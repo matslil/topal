@@ -2287,6 +2287,14 @@ within the existing caller reserve. Earlier profiles keep their exact layout.
 
 ### Kernel-image protection refinement
 
+An explicitly selected private terminal driver may test actual participant
+entry after consuming qualified startup/support ownership. It retains all
+backing and stops at the native result, without executing or certifying the
+ordinary source continuation. Such evidence cannot enable public source
+initialization or substitute for asynchronous/failure/lifetime qualification.
+See `TOPAL-SYSTEMS-BOOT-PARTICIPANT-EXPERIMENT-001` and
+[TK-DEC-297](../linux-kernel/design/boot-participant-entry-experiment.md).
+
 Participant entry may bind an ordered collection of separately owned root
 backings, including noncontiguous tables. Every referenced extent must have
 whole live ownership, an exact role and explicit compatible sharing. A qualified

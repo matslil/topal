@@ -94,6 +94,15 @@ pub(super) fn llvm(plan: &Plan, bindings: &Bindings) -> Result<String, CompileEr
             "  call void @s.startup.verify(i64 %b,i64 %p)\n  call void @e.support(i1 false)\n",
         );
         runtime.push_str(&crate::systems_boot_image::participant_backing::llvm(plan)?);
+        if plan.is_entry_experiment() {
+            runtime.push_str(
+                "\n@topal_x86_entry_experiment_v1 = global [128 x i64] zeroinitializer,align 8\n",
+            );
+            runtime=runtime.replace("  call void @e.range(i64 %journal,i64 256)\n",
+                "  call void @e.range(i64 %journal,i64 256)\n  call void @e.range(i64 ptrtoint (ptr @topal_x86_entry_experiment_v1 to i64),i64 1024)\n");
+            runtime=runtime.replace("  call void @k.image.verify_zero(i64 %journal,i64 32)\n",
+                "  call void @k.image.verify_zero(i64 %journal,i64 32)\n  call void @k.image.verify_zero(i64 ptrtoint (ptr @topal_x86_entry_experiment_v1 to i64),i64 128)\n");
+        }
     }
     let text = (common + &runtime)
         .replace(

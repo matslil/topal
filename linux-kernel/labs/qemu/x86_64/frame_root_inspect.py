@@ -238,7 +238,7 @@ class OutputActivity:
 
 def main(*, work_name='guest', program_prefix='', expect_backing=True, ram_mib=None,
          process_command=None, input_scope='ABI fixture', guest_timeout_seconds=300,
-         serial_dialogue=(), output_activity_seconds=None, cpu_trace_sites=()):
+         serial_dialogue=(), output_activity_seconds=None, cpu_trace_sites=(), completion_scope=None):
     assert isinstance(guest_timeout_seconds, int) and 0 < guest_timeout_seconds <= 3600
     if output_activity_seconds is not None:
         assert isinstance(output_activity_seconds, int) and 0 < output_activity_seconds <= guest_timeout_seconds
@@ -343,7 +343,8 @@ def main(*, work_name='guest', program_prefix='', expect_backing=True, ram_mib=N
             process.wait(timeout=5)
             os.close(master)
             os.close(slave)
-    print(f'FRAME_ROOT_PASS: real firmware map, source allocations, mapping pins, release and {input_scope}')
+    print('FRAME_ROOT_PASS: '+(completion_scope or
+          f'real firmware map, source allocations, mapping pins, release and {input_scope}'))
 
 
 if __name__ == '__main__':

@@ -1,5 +1,13 @@
 # Owned user-memory model
 
+The [terminal entry stage](../../step-4-boot-participant-entry.md) observes
+actual CPU entry, ordered acknowledgment, retained timeout and rejected late
+publication in the authorized VM. The [runner](run_participant_entry.py),
+[byte oracle](participant_entry.py) and [offline replay](readback_participant_entry.py)
+bind complete code, actual mode/memory-type state and all retained owners. They
+distinguish native failure evidence from altered saved records and preserve
+public source refusal and unrun asynchronous/protection acceptance blockers.
+
 The [participant-backing stage](../../step-4-boot-participant-backing.md) extends
 the arrival model with separately whole supporting-root owners and validates
 native static entry support. The [runner](run_participant_backing.py) executes

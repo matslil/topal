@@ -7,6 +7,16 @@ Linux kernel for distribution, Docker/Podman or VM-host qualification.
 The approved implementation target remains x86-64. Other architectures inform
 systems abstractions; ARM64 implementation is outside the current focus.
 
+The [terminal participant-entry stage](step-4-boot-participant-entry.md) checks
+actual secondary-CPU execution and ordered acknowledgment, separately from
+dispatch completion. Source-built withholding and late-publication cases retain
+poison and all old/new owners. All 29 leaf commands pass over 1,030 stable inputs,
+including five VM protocols, 90 new offline controls and 414 memory models.
+Older images retain their bytes. This explicit experiment does not execute or
+certify the ordinary source continuation. Public initialization, unrun firmware/
+asynchronous/failure paths, continuous exclusion and all-root protection remain
+acceptance blockers.
+
 The [participant-backing stage](step-4-boot-participant-backing.md) binds
 separately whole supporting-root owners and retains independent image-owned
 root/stack/mailbox/exception storage. All 22 leaf commands pass over 1,017
