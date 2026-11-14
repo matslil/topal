@@ -7,6 +7,30 @@ impl RootEncoder {
         self.image_backing_call(crate::systems_image_backing::TABLE_RETAIN)?;
         self.image_backing_live=false;
         self.image_tables_retained=true;
+        #[cfg(test)]
+        if self.image_backing_plan.as_ref().is_some_and(|p|p.is_entry_experiment()) {
+            self.adopt_participant_entry_experiment()?;
+        }
+        Ok(())
+    }
+
+    #[cfg(test)]
+    fn adopt_participant_entry_experiment(&mut self)->Result<(),CompileError>{
+        // A private terminal driver, never public source initialization.
+        self.frame_address(&[0x48,0x8d,0x05],"topal_x86_boot_startup_storage_v1",0);
+        self.bytes.extend_from_slice(&[0x48,0x83,0x38,3]);
+        self.jump_to_fatal_if(0x85)?;
+        self.frame_address(&[0x48,0x8d,0x15],"topal_x86_participant_support_v1",0);
+        self.bytes.extend_from_slice(&[0x48,0x83,0x3a,1]);
+        self.jump_to_fatal_if(0x85)?;
+        self.frame_address(&[0x48,0x8d,0x0d],"topal_x86_entry_experiment_v1",0);
+        self.bytes.extend_from_slice(&[0x48,0x83,0x39,0]);
+        self.jump_to_fatal_if(0x85)?;
+        self.bytes.extend_from_slice(&[0x48,0xc7,0x00,5,0,0,0,0x48,0xc7,0x02,3,0,0,0,0x48,0xc7,0x01,1,0,0,0]);
+        self.frame_address(&[0x48,0x8d,0x25],"topal_x86_participant_slots_v1",8192);
+        self.bytes.extend_from_slice(&[0x6a,0,0x31,0xed,0xe9]);
+        self.frame_relocations.push((self.bytes.len() as u64,"topal_x86_boot_participant_experiment_v1",0,true));
+        self.bytes.extend_from_slice(&[0;4]);
         Ok(())
     }
 

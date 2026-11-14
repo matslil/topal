@@ -3178,6 +3178,14 @@ selection, linking, publication, or boot.
 
 ## TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001 — Image protection realization
 
+An explicitly selected private terminal participant driver shall bind actual
+ready owners, generated entry/component code and a separately bounded owned
+stack before native effects. It shall report actual per-target entry/acknowledgment,
+bounded dispatch/deadline outcomes and retained partial failure under
+`TOPAL-SYSTEMS-BOOT-PARTICIPANT-EXPERIMENT-001`, without lowering or certifying
+the still-unqualified public source selection. Normal profile bytes and prior
+owner/USER validators shall retain their behavior.
+
 Private participant-support preparation shall retain exact noncontiguous root
 collections and derive separate static role owners from the complete linked
 image/handoff. Native whole-region zero/provenance/exclusion checks, independent

@@ -1234,9 +1234,25 @@ fn build_guest(
             "image-backing"
         }
     });
+    let entry_experiment = image_backing.is_some_and(|(plan, _)| plan.is_entry_experiment());
+    if entry_experiment {
+        assert!(process_memory);
+        let mode = image_backing.unwrap().0.entry_experiment_mode().unwrap();
+        let entry = crate::systems_boot_image::participant_entry::llvm(mode);
+        crate::systems_frame_publication::compile("participant-entry", &entry, tools, work)
+            .unwrap();
+    }
     let legacy = &baseline.directory;
-    let prepared = process_memory
-        .then(|| closed_link::prepare(work, tools, legacy, owned_callers, image_component));
+    let prepared = process_memory.then(|| {
+        closed_link::prepare(
+            work,
+            tools,
+            legacy,
+            owned_callers,
+            image_component,
+            entry_experiment,
+        )
+    });
     let objects = [
         "namespace-library.o",
         "inode-mode-library.o",
@@ -1315,6 +1331,9 @@ fn build_guest(
         }
         if let Some(role) = image_component {
             link.arg(prepared.as_ref().unwrap().path(&format!("{role}.o")));
+        }
+        if entry_experiment {
+            link.arg(prepared.as_ref().unwrap().path("participant-entry.o"));
         }
         link.arg("-o").arg(work.join("kernel.elf"));
         run(work, label, &mut link);

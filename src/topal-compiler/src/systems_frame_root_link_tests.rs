@@ -40,6 +40,7 @@ pub(super) fn prepare(
     baseline: &Path,
     owned: bool,
     image_component: Option<&str>,
+    entry_experiment: bool,
 ) -> Prepared {
     let mut inputs = vec![
         ("root", "root"),
@@ -62,6 +63,10 @@ pub(super) fn prepare(
     });
     if let Some(role) = image_component {
         inputs.push((role, role));
+    }
+    if entry_experiment {
+        assert_eq!(image_component, Some("image-tables"));
+        inputs.push(("participant-entry", "participant-entry"));
     }
     for name in [
         "kernel",

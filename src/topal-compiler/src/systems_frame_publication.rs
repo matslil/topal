@@ -541,6 +541,19 @@ pub(crate) fn compile(
         )?;
     }
     #[cfg(test)]
+    if role == crate::systems_boot_image::participant_entry::ROLE {
+        let inspection = crate::systems_boot_image::participant_entry::inspect(
+            &fs::read(work.join(format!("{role}.o"))).map_err(invalid)?,
+            &fs::read_to_string(work.join(format!("{role}-disassembly.stdout.log")))
+                .map_err(invalid)?,
+        )?;
+        fs::write(
+            work.join(format!("{role}-component.json")),
+            serde_json::to_vec_pretty(&inspection).map_err(invalid)?,
+        )
+        .map_err(invalid)?;
+    }
+    #[cfg(test)]
     if role == "image-backing" || role == "image-tables" {
         crate::systems_image_backing::inspect_instructions_selected(
             &fs::read_to_string(work.join(format!("{role}-disassembly.stdout.log")))

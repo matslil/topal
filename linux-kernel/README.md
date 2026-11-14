@@ -11,6 +11,13 @@ kernel. Other architectures inform the abstraction of new Topal elements, but
 they do not receive code generation, a boot target, or conformance commitments
 in this phase.
 
+The [terminal participant-entry stage](step-4-boot-participant-entry.md) observes
+actual secondary-CPU execution, ordered acknowledgment and retained timeout/late
+failure in three source-built VM fixtures. All 29 leaf commands pass over 1,030
+stable inputs, including five VM protocols and 90 new offline controls. Older
+images retain their bytes. Ordinary source integration, asynchronous qualification
+and all-root protection remain unfinished; public initialization stays refused.
+
 The [participant-backing stage](step-4-boot-participant-backing.md) binds
 noncontiguous root owners and prepares independent static entry support.
 All 22 leaf commands pass over 1,017 stable inputs, including two VM runs,

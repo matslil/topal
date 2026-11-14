@@ -9372,6 +9372,41 @@ Initialization SHALL retain semantic identity
 retain `topal.systems.boot-participants.retain-kernel-lifetime/1`. The checked
 trace SHALL preserve the typed entry descriptor on the arrival requirement.
 
+### TOPAL-SYSTEMS-BOOT-PARTICIPANT-EXPERIMENT-001 — Terminal native entry evidence
+
+An explicitly selected private fixture MAY invoke a terminal native entry driver
+after actual startup/support preparation. Its artifact SHALL identify this
+experimental scope and SHALL NOT certify successful execution of the ordinary
+Topal source continuation. Existing profiles and the public native selection
+refusal under `TOPAL-SYSTEMS-BOOT-PARTICIPANT-SOURCE-001` SHALL remain unchanged.
+
+Before entry effects, the driver SHALL consume exact ready states into a distinct
+entry domain and preserve every prior owner, provenance, extent, role, sharing,
+exclusion and retained-lifetime obligation. Armed code, active stacks and initialized
+descriptors SHALL use distinct validators rather than silently disabling the
+storage-only checks. Startup-page decomposition SHALL bind disjoint code and
+participant-private early stacks. Original frame/USER validators SHALL NOT be
+weakened. A separate entry component and stack transfer SHALL require complete
+code/data/import/relocation binding and an independent whole-stack bound.
+
+The experimental coordinator SHALL bind complete supported membership, actual
+boot/image instance and a fresh non-reused epoch. Target-local code SHALL check
+its actual identity, capabilities, mode and owned entry/root/stack/descriptor
+bindings before publishing its matching acknowledgment. Optional register access
+SHALL require local capability checks; physical-memory interpretation SHALL be
+compatible before publication. Release/acquire acknowledgment and separate
+dispatch completion SHALL both be required. All relevant participants SHALL be
+pending before arming. Deadlines SHALL cover dispatch/arrival and SHALL remain
+finite on counter/progress failure. Failure SHALL retain/poison the entire domain
+with no ordinary success, retry, reuse or reclamation.
+
+Both success and failure SHALL terminate at their declared native observation
+and retain all supporting owners. The observer SHALL remain read-only. Offline
+records SHALL NOT constitute native entry or failure evidence. Normal entry
+SHALL NOT qualify unrun firmware-first-instruction, NMI/SMI, mode-transition,
+later-fault/writer, continuous-exclusion or image-protection obligations. These
+gaps SHALL remain acceptance blockers and SHALL NOT open the source/native gate.
+
 ### TOPAL-SYSTEMS-BOOT-PARTICIPANT-BACKING-001 — Complete entry backing
 
 An entry's root binding MAY include an ordered tuple of supporting root owners

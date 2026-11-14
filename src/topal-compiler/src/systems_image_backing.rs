@@ -20,6 +20,8 @@ pub(crate) struct Plan {
     startup_storage: bool,
     participant_backing: bool,
     #[cfg(test)]
+    entry_experiment: Option<crate::systems_boot_image::participant_entry::Mode>,
+    #[cfg(test)]
     participant_mutable: Vec<(u64, u64)>,
     #[cfg(test)]
     table_plan: Option<crate::systems_kernel_image_layout::InactiveTablePlan>,
@@ -36,6 +38,7 @@ impl Plan {
             retained: false,
             startup_storage: false,
             participant_backing: false,
+            entry_experiment: None,
             participant_mutable: Vec::new(),
             table_plan: None,
         })
@@ -51,6 +54,7 @@ impl Plan {
             retained: false,
             startup_storage: false,
             participant_backing: false,
+            entry_experiment: None,
             participant_mutable: Vec::new(),
             table_plan: Some(table_plan),
         })
@@ -66,6 +70,34 @@ impl Plan {
     }
     pub(crate) fn has_participant_backing(&self) -> bool {
         self.participant_backing
+    }
+    #[cfg(test)]
+    pub(crate) fn is_entry_experiment(&self) -> bool {
+        self.entry_experiment.is_some()
+    }
+    #[cfg(test)]
+    pub(crate) fn entry_experiment_mode(
+        &self,
+    ) -> Option<crate::systems_boot_image::participant_entry::Mode> {
+        self.entry_experiment
+    }
+    #[cfg(test)]
+    pub(crate) fn for_entry_experiment(
+        layout: &crate::SystemsKernelImageLayout,
+    ) -> Result<Self, CompileError> {
+        Self::for_entry_experiment_mode(
+            layout,
+            crate::systems_boot_image::participant_entry::Mode::Normal,
+        )
+    }
+    #[cfg(test)]
+    pub(crate) fn for_entry_experiment_mode(
+        layout: &crate::SystemsKernelImageLayout,
+        mode: crate::systems_boot_image::participant_entry::Mode,
+    ) -> Result<Self, CompileError> {
+        let mut plan = Self::for_participant_backing(layout)?;
+        plan.entry_experiment = Some(mode);
+        Ok(plan)
     }
     #[cfg(test)]
     pub(crate) fn participant_mutable(&self) -> &[(u64, u64)] {

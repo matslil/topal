@@ -73,6 +73,10 @@ pub(crate) mod startup;
 #[path = "systems_boot_participant_backing.rs"]
 pub(crate) mod participant_backing;
 
+#[cfg(test)]
+#[path = "systems_boot_participant_entry.rs"]
+pub(crate) mod participant_entry;
+
 static NEXT_BOOT_STAGE: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

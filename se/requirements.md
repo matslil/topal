@@ -1981,6 +1981,13 @@ observations. See
 
 ## TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001 — Explicit image protection
 
+Private native participant experiments shall explicitly select a terminal
+driver, consume actual ready owners into the entry domain and retain all
+backing. They shall distinguish real target-local entry and ordered acknowledgment
+from dispatch completion, use bounded deadlines and retain/poison partial failure.
+They shall not certify source execution, enable public native initialization or
+close unrun asynchronous, firmware, lifetime or protection acceptance gaps.
+
 Participant entry shall retain every separately owned backing referenced by its
 root, including noncontiguous tables, with exact role/sharing bindings. Static
 entry support shall derive ownership from a qualified complete image/handoff,

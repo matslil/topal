@@ -1,5 +1,20 @@
 # Traceability
 
+The terminal participant-entry experiment (`TK-DEC-297`) connects
+`TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001` and
+`TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001` through the
+[systems design](../linux-kernel/design/boot-participant-entry-experiment.md) and
+`TOPAL-SYSTEMS-BOOT-PARTICIPANT-EXPERIMENT-001` to the
+[compiler entry component](../src/topal-compiler/src/systems_boot_participant_entry.rs),
+[native coordinator/target](../src/topal-compiler/src/runtime/kernel_participant_entry.ll),
+[read-only observer](../linux-kernel/labs/qemu/x86_64/participant_entry_inspect.py) and
+[independent byte reader](../linux-kernel/tools/user-memory/participant_entry.py).
+The [stage report](../linux-kernel/step-4-boot-participant-entry.md) and
+[receipt](../linux-kernel/tools/user-memory/results/stage-4-boot-participant-entry.json)
+record normal entry and retained timeout/late-publication VM evidence. Ordinary
+source integration, unrun asynchronous/failure paths and all-root protection
+remain open; public native initialization is still refused.
+
 The participant-backing refinement (`TK-DEC-296`) connects
 `TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001` and
 `TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001` through the
