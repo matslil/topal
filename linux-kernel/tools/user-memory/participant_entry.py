@@ -34,6 +34,22 @@ def captured(fact, read, length, start=None):
     return raw
 
 
+def check_monitor(cpu):
+    """Bind a monitor read to the corresponding stopped GDB CPU, not CPU 0."""
+    ptid=cpu['ptid']
+    require(type(ptid) is list and len(ptid)==3 and ptid[1] in [1,2], 'explicit two-CPU debugger identity')
+    monitor=cpu['monitor']
+    require(re.findall(r'CPU#(\d+)',monitor)==[str(ptid[1]-1)], 'explicit matching monitor CPU')
+    for name in ['rip','rsp','cr0','cr3','cr4']:
+        spelling={'rip':'(?:RIP|EIP)','rsp':'(?:RSP|ESP)'}.get(name,name.upper())
+        found=re.search(r'\b'+spelling+r'=([0-9a-fA-F]+)',monitor)
+        require(found is not None and int(found.group(1),16)==cpu['registers'][name],
+                'same stopped CPU monitor and debugger registers')
+    efer=re.search(r'\bEFER=([0-9a-fA-F]+)',monitor)
+    require(efer is not None, 'actual monitor EFER')
+    return int(efer.group(1),16)
+
+
 def normalized_root(raw, base):
     expected = struct.unpack('<2048Q', root_bytes(base))
     actual = struct.unpack('<2048Q', raw)
@@ -67,7 +83,7 @@ def descriptors(base, low, fault, busy):
     return bytes(raw)
 
 
-def check_packet(packet, index, base, root, member, boot):
+def check_packet(packet, index, base, root, member, boot, *, continuation=False):
     u64s(packet,512)
     state = packet[0]
     kind, uid, apic, flags = member
@@ -84,12 +100,15 @@ def check_packet(packet, index, base, root, member, boot):
     require(packet[25] >> 24 == apic and packet[27] & 0x11268 == 0x11268,
             'target-local identity and required capabilities')
     require(packet[28] >= 0x80000001 and packet[29] & 0x20100000 == 0x20100000, 'target-local long mode and NX')
-    require(packet[30:37] == [0x80010011, 0x101000 if index == 0 else root, 0x20, 0xd00, boot[6], boot[7], boot[8]],
+    initial = continuation and index == 0
+    require(packet[30:37] == [boot[1] if initial else 0x80010011, 0x101000 if index == 0 else root,
+            0x20, boot[4] if initial else 0xd00, boot[6], boot[7], boot[8]],
             'actual effective mode, root and memory-type controls')
     require(base < packet[37] < base + 8192 and packet[38] == 16 and packet[39] & 0x700 == 0,
             'owned actual stack, code selector and masked interrupts')
     ex = base + 12288
-    require(packet[40:47] == [ex, 63, ex + 8192, 4095, 32, 24, 24], 'actual GDTR/IDTR/TR/data/stack selectors')
+    descriptor_state = [boot[9], boot[10], boot[11], boot[12], 0, 24, 24] if initial else [ex, 63, ex + 8192, 4095, 32, 24, 24]
+    require(packet[40:47] == descriptor_state, 'actual GDTR/IDTR/TR/data/stack selectors')
     fixed = boot[40:51] if boot[7] & 0x100 else [0] * 11
     require(packet[48:59] == fixed, 'all locally supported fixed MTRRs')
     count = boot[7] & 255
@@ -97,13 +116,13 @@ def check_packet(packet, index, base, root, member, boot):
             'all locally supported variable MTRRs')
 
 
-def inspect(native, contract, layout, kernel, read):
+def inspect(native, contract, layout, kernel, read, *, continuation=False):
     digest = hashlib.sha256(kernel).hexdigest()
-    require(contract['schema'] == 'topal.boot-participant-entry-experiment.x86_64/1' and
+    schema = 'topal.boot-participant-continuation.x86_64/1' if continuation else 'topal.boot-participant-entry-experiment.x86_64/1'
+    require(contract['schema'] == schema and
             contract['kernel_sha256'] == layout['kernel_sha256'] == digest, 'actual final experiment image')
-    require(contract['terminal'] is True and contract['source_continuation_executed'] is False and
-            contract['public_source_initialization'] is contract['production_qualified'] is False,
-            'terminal scope preserves public refusal')
+    require(contract['public_source_initialization'] is contract['production_qualified'] is False,
+            'private scope preserves public refusal')
     mode = contract['mode']
     require(type(mode) is int and mode in [0,1,2], 'explicit fixture mode')
     expected = dict(schema='topal.boot-participant-entry-experiment.x86_64/1',kernel_sha256=digest,
@@ -112,7 +131,14 @@ def inspect(native, contract, layout, kernel, read):
         low_gdtr=dict(offset=432,bytes=6),low_idtr=dict(offset=448,bytes=6),low_real_idt=dict(offset=1024,bytes=1024),
         capacity=16,required_members=2,epoch=1,terminal=True,mode=mode,source_continuation_executed=False,
         public_source_initialization=False,production_qualified=False)
-    require(set(contract)==set(expected)|{'regions','backing','trampoline_fixups'} and
+    extra = {'regions','backing','trampoline_fixups'}
+    if continuation:
+        expected.update(schema=schema,scope='Explicit private context-preserving continuation fixture',
+            terminal=False,source_continuation_expected=mode==0,source_initialization_certified=False,
+            snapshot_words=77248,bridge_caller_stack_bytes=64)
+        del expected['source_continuation_executed']
+        extra |= {'continuation_regions','bridge_return'}
+    require(set(contract)==set(expected)|extra and
             all(contract[k]==v and type(contract[k]) is type(v) for k,v in expected.items()), 'closed terminal experiment contract')
     names = [DRIVER, TARGET, FAULT, OBSERVE, TEMPLATE, JOURNAL, MODE] + [v[0] for v in NAMES.values()]
     actual = symbols(kernel, names)
@@ -132,10 +158,13 @@ def inspect(native, contract, layout, kernel, read):
         require(regions[role] == dict(symbol=name,start=actual[name]['address'],bytes=length,alignment=alignment), 'actual static backing')
         require(loaded_bytes(kernel,regions[role]['start'],length) == bytes(length), 'loaded zero backing provenance')
     root, slots = regions['root']['start'], regions['slots']['start']
-    require(native['passed'] is True and native['target_state_injected'] is False and
-            native['terminal_entry_experiment'] is True and native['source_continuation_executed'] is False, 'native terminal result')
+    require(native['passed'] is True and native['target_state_injected'] is False, 'native read-only result')
+    if not continuation:
+        require(native['terminal_entry_experiment'] is True and native['source_continuation_executed'] is False,
+                'native terminal result')
     phases = native['phases']
-    require([r['phase'] for r in phases] == [0,1,2,3], 'complete preparation without ordinary continuation')
+    require([r['phase'] for r in phases] == (list(range(7)) if continuation and mode==0 else [0,1,2,3]),
+            'complete preparation and explicitly selected continuation scope')
     first = phases[0]
     boot = first['boot_registers']
     inventory = first['processor_registers']
@@ -209,16 +238,22 @@ def inspect(native, contract, layout, kernel, read):
         else:
             require(slot == int(kind in [3,4]) and event['thread'] == (target['thread'] if slot else bsp), 'actual checkpoint participant')
         require(event['processor_registers'] == inventory and len(event['cpus']) == 2, 'unchanged complete inventory and VM CPU count')
+        require({c['ptid'][1] for c in event['cpus']}=={1,2} and
+                len({c['thread'] for c in event['cpus']})==2, 'both actual debugger CPUs')
+        for cpu in event['cpus']:
+            check_monitor(cpu)
         registers = event['registers']
         base = slots + slot * STRIDE
         require(base < registers['rsp'] < base + 8192 and registers['rip'] == actual[OBSERVE]['address'] and
                 registers['cs'] == 16 and registers['eflags'] & 0x700 == 0, 'native code, stack and mode')
         require(registers['cr3'] == (root if slot else 0x101000) and registers['cr4'] == 32, 'native active participant root')
         if kind:
-            require(registers['cr0'] == 0x80010011, 'actual write protection enabled')
+            initial = continuation and slot==0
+            require(registers['cr0'] == (boot[1] if initial else 0x80010011), 'actual required processor protection state')
             current = next(c for c in event['cpus'] if c['thread'] == event['thread'])
             efer = re.search(r'\bEFER=([0-9a-fA-F]+)',current['monitor'])
-            require(efer is not None and int(efer.group(1),16) == 0xd00, 'actual long mode and NX enabled')
+            require(efer is not None and int(efer.group(1),16) == (boot[4] if initial else 0xd00),
+                    'original BSP mode or actual target long mode and NX')
         journal = event['entry_journal']
         u64s(journal,128)
         require(len(journal) == 128 and journal[1:5] == [1001 if kind==6 else 0,2,1,low] and journal[10:12] == [0,0] and
@@ -230,7 +265,12 @@ def inspect(native, contract, layout, kernel, read):
         else:
             require(journal[5] == 10000000 and journal[6] in [0,1] and journal[8:10] == [1000000,100000000] and
                     journal[12:14] == [boot[1],boot[4]], 'checked HPET and original control bindings')
-            require(ctrl & 255 == (4 if kind == 5 else 2) and ctrl & (1<<16), 'armed before acknowledgment')
+            # AP observation follows publication. The coordinator may already
+            # have consumed that acknowledgment before the AP hits kind 4.
+            phases_allowed = [4] if kind==5 else [2,4] if kind==4 and mode==0 else [2]
+            require(ctrl & 255 in phases_allowed and ctrl & (1<<16), 'armed before acknowledgment')
+            if kind==4 and ctrl & 255==4:
+                require(ctrl==DISPATCH|ACKS|4, 'only complete publication may race target observation')
         if kind in [2,5]: require(ctrl & DISPATCH, 'dispatch completion separate from entry')
         if kind in [4,5]: require(ctrl & (1<<17), 'ordered target acknowledgment')
         if kind == 5: require(ctrl == DISPATCH | ACKS | 4, 'complete terminal publication')
@@ -267,7 +307,7 @@ def inspect(native, contract, layout, kernel, read):
                             packet[25]>>24 == member[2] and packet[27]&0x11268 == 0x11268 and
                             packet[28]>=0x80000001 and packet[29]&0x20100000 == 0x20100000, 'actual BSP-local pre-entry capabilities')
                 continue
-            check_packet(packet,index,slots+index*STRIDE,root,member,boot)
+            check_packet(packet,index,slots+index*STRIDE,root,member,boot,continuation=continuation)
             if ctrl & (1<<(index+16)): require(packet[0] == 4 and packet[18] == 1, 'acknowledgment follows complete data')
             if kind == 5: require(packet[0] == 4 and packet[17] == index, 'all participant dispatch and entry complete')
             if kind==6 and index==1:
@@ -277,7 +317,8 @@ def inspect(native, contract, layout, kernel, read):
                 require(packet[0] in allowed_states and packet[18] in expected_epochs and packet[17]==1,
                         'withheld or tentative late data never grants acknowledgment')
             ex = part[12288:]
-            expected = descriptors(slots+index*STRIDE,low,actual[FAULT]['address'],index == 0 or packet[0] >= 3)
+            busy = (not continuation) if index==0 else packet[0]>=3
+            expected = descriptors(slots+index*STRIDE,low,actual[FAULT]['address'],busy)
             if index == 1 and packet[0] == 2:
                 # A read-only stop may catch the AP between LTR and its final
                 # state publication. Only that architectural busy bit may vary.

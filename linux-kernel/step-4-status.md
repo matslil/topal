@@ -7,6 +7,16 @@ Linux kernel for distribution, Docker/Podman or VM-host qualification.
 The approved implementation target remains x86-64. Other architectures inform
 systems abstractions; ARM64 implementation is outside the current focus.
 
+The [private participant-continuation stage](step-4-boot-participant-continuation.md)
+returns from actual CPU entry with the original caller context intact and retains
+the armed domain through three successful execs, eight checked console copies
+and whole inactive-bank retirement. All 36 leaf checks pass over 1,042 unchanged
+inputs, including eight VM protocols, 67 new offline controls and 414 memory
+models. Independent replay checks 40 retained-domain snapshots and actual target
+mode/root/stack. Predecessor images retain their bytes. Public initialization,
+unrun firmware/asynchronous/fatal lifetime paths and effective all-root protection
+remain acceptance blockers; the private fixture does not certify those features.
+
 The [terminal participant-entry stage](step-4-boot-participant-entry.md) checks
 actual secondary-CPU execution and ordered acknowledgment, separately from
 dispatch completion. Source-built withholding and late-publication cases retain

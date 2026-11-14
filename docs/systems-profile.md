@@ -2295,6 +2295,14 @@ initialization or substitute for asynchronous/failure/lifetime qualification.
 See `TOPAL-SYSTEMS-BOOT-PARTICIPANT-EXPERIMENT-001` and
 [TK-DEC-297](../linux-kernel/design/boot-participant-entry-experiment.md).
 
+An explicitly selected continuation fixture may separately validate restoration
+of the BSP's original calling context and ordinary execution after native entry.
+It preserves original BSP controls and requires distinct whole-owner checks for
+the retained armed domain. It does not implement or certify the still-refused
+source initialization operation. See
+`TOPAL-SYSTEMS-BOOT-PARTICIPANT-CONTINUATION-EXPERIMENT-001` and
+[TK-DEC-298](../linux-kernel/design/boot-participant-continuation.md).
+
 Participant entry may bind an ordered collection of separately owned root
 backings, including noncontiguous tables. Every referenced extent must have
 whole live ownership, an exact role and explicit compatible sharing. A qualified

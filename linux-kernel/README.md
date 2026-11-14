@@ -11,6 +11,14 @@ kernel. Other architectures inform the abstraction of new Topal elements, but
 they do not receive code generation, a boot target, or conformance commitments
 in this phase.
 
+The [private participant-continuation stage](step-4-boot-participant-continuation.md)
+preserves the boot processor's caller context after actual secondary-CPU entry,
+then completes ordinary application execution and inactive-owner retirement.
+All 36 leaf checks pass over 1,042 unchanged inputs, including eight VM protocols
+and 67 new offline controls. Forty retained-domain snapshots bind code, metadata,
+roots and actual target state. Public initialization, asynchronous/fatal lifetime
+qualification, effective image protection and full kernel replacement remain open.
+
 The [terminal participant-entry stage](step-4-boot-participant-entry.md) observes
 actual secondary-CPU execution, ordered acknowledgment and retained timeout/late
 failure in three source-built VM fixtures. All 29 leaf commands pass over 1,030

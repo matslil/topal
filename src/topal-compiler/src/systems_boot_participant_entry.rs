@@ -15,6 +15,7 @@ pub(crate) enum Mode {
 #[path = "systems_boot_participant_entry_inspection.rs"]
 mod inspection;
 pub(crate) use inspection::inspect;
+pub(crate) use inspection::inspect_continuation;
 #[path = "systems_boot_participant_entry_bindings.rs"]
 mod bindings;
 #[path = "systems_boot_participant_entry_contract.rs"]

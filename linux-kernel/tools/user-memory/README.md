@@ -1,5 +1,15 @@
 # Owned user-memory model
 
+The [private continuation stage](../../step-4-boot-participant-continuation.md)
+integrates actual CPU entry with ordinary application execution and retained
+armed-domain validation. Its [runner](run_participant_continuation.py),
+[byte oracle](participant_continuation.py) and
+[offline replay](readback_participant_continuation.py) bind both real caller
+returns and 40 complete retained-domain snapshots, rejecting 67 new altered
+records. Explicit monitor CPU selection binds monitor and debugger registers.
+Public initialization and unqualified asynchronous/fatal/protection obligations
+remain separate acceptance blockers.
+
 The [terminal entry stage](../../step-4-boot-participant-entry.md) observes
 actual CPU entry, ordered acknowledgment, retained timeout and rejected late
 publication in the authorized VM. The [runner](run_participant_entry.py),

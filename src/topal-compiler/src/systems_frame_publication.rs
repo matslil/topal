@@ -554,16 +554,36 @@ pub(crate) fn compile(
         .map_err(invalid)?;
     }
     #[cfg(test)]
-    if role == "image-backing" || role == "image-tables" {
+    if role == crate::systems_boot_image::participant_continuation::ROLE {
+        let inspection = crate::systems_boot_image::participant_entry::inspect_continuation(
+            &fs::read(work.join(format!("{role}.o"))).map_err(invalid)?,
+            &fs::read_to_string(work.join(format!("{role}-disassembly.stdout.log")))
+                .map_err(invalid)?,
+        )?;
+        fs::write(
+            work.join(format!("{role}-component.json")),
+            serde_json::to_vec_pretty(&inspection).map_err(invalid)?,
+        )
+        .map_err(invalid)?;
+    }
+    #[cfg(test)]
+    if role == "image-backing"
+        || role == "image-tables"
+        || role == crate::systems_boot_image::participant_continuation::TABLE_ROLE
+    {
+        let tables = role != "image-backing";
         crate::systems_image_backing::inspect_instructions_selected(
             &fs::read_to_string(work.join(format!("{role}-disassembly.stdout.log")))
                 .map_err(invalid)?,
-            role == "image-tables",
+            tables,
         )?;
-        let inspection = crate::systems_image_backing::inspect_selected(
-            &fs::read(work.join(format!("{role}.o"))).map_err(invalid)?,
-            role == "image-tables",
-        )?;
+        let bytes = fs::read(work.join(format!("{role}.o"))).map_err(invalid)?;
+        let inspection = if role == crate::systems_boot_image::participant_continuation::TABLE_ROLE
+        {
+            crate::systems_image_backing::inspect_continuation(&bytes)?
+        } else {
+            crate::systems_image_backing::inspect_selected(&bytes, tables)?
+        };
         fs::write(
             work.join(format!("{role}-component.json")),
             serde_json::to_vec_pretty(&inspection).map_err(invalid)?,

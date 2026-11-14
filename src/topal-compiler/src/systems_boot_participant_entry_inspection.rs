@@ -9,6 +9,21 @@ fn invalid(message: &str) -> CompileError {
 }
 
 pub(crate) fn inspect(bytes: &[u8], disassembly: &str) -> Result<serde_json::Value, CompileError> {
+    inspect_selected(bytes, disassembly, false)
+}
+
+pub(crate) fn inspect_continuation(
+    bytes: &[u8],
+    disassembly: &str,
+) -> Result<serde_json::Value, CompileError> {
+    inspect_selected(bytes, disassembly, true)
+}
+
+fn inspect_selected(
+    bytes: &[u8],
+    disassembly: &str,
+    continuation: bool,
+) -> Result<serde_json::Value, CompileError> {
     let file = object::File::parse(bytes).map_err(|_| invalid("invalid object"))?;
     let names = file
         .symbols()
@@ -25,7 +40,7 @@ pub(crate) fn inspect(bytes: &[u8], disassembly: &str) -> Result<serde_json::Val
         .filter_map(|s| s.name().ok())
         .filter(|s| !s.is_empty())
         .collect::<BTreeSet<_>>();
-    let expected = BTreeSet::from([
+    let mut expected = BTreeSet::from([
         "topal_x86_participant_root_v1",
         "topal_x86_participant_slots_v1",
         "topal_x86_participant_support_v1",
@@ -35,6 +50,12 @@ pub(crate) fn inspect(bytes: &[u8], disassembly: &str) -> Result<serde_json::Val
         "topal_x86_boot_processors_v1",
         "topal_x86_kernel_reservation_end_v1",
     ]);
+    if continuation {
+        expected.extend([
+            super::super::participant_continuation::bridge::STATE,
+            super::super::participant_continuation::state::SNAPSHOT,
+        ]);
+    }
     let roots = [
         DRIVER,
         TARGET,
@@ -45,6 +66,7 @@ pub(crate) fn inspect(bytes: &[u8], disassembly: &str) -> Result<serde_json::Val
     if imports != expected
         || frames.keys().cloned().collect::<BTreeSet<_>>() != names
         || !roots.iter().all(|s| names.contains(*s))
+        || continuation && !names.contains(super::super::participant_continuation::bridge::VERIFY)
     {
         return Err(invalid("incomplete imports, entries or stack records"));
     }
@@ -85,9 +107,14 @@ pub(crate) fn inspect(bytes: &[u8], disassembly: &str) -> Result<serde_json::Val
         .and_then(|sum| sum.checked_add(8 + 15 + 8 + 48))
         .filter(|sum| *sum <= 8192)
         .ok_or_else(|| invalid("owned stack bound exceeded"))?;
-    let sites = instructions(disassembly)?;
+    let sites = instructions(disassembly, continuation)?;
+    let scope = if continuation {
+        "Private context-preserving entry constructor; no public initialization certification"
+    } else {
+        "Private terminal participant entry; no source continuation or production qualification"
+    };
     Ok(serde_json::json!({
-        "scope":"Private terminal participant entry; no source continuation or production qualification",
+        "scope":scope,
         "object_sha256":crate::artifact::sha256(bytes),"imports":imports,"frames":frames,
         "calls":calls,"acyclic":true,"conservative_stack_bytes":stack,
         "stack_allowance_bytes":8192,"inline_flags_stack_bytes":8,"fault_alignment_bytes":15,
@@ -96,7 +123,7 @@ pub(crate) fn inspect(bytes: &[u8], disassembly: &str) -> Result<serde_json::Val
     }))
 }
 
-fn instructions(text: &str) -> Result<BTreeMap<String, u64>, CompileError> {
+fn instructions(text: &str, continuation: bool) -> Result<BTreeMap<String, u64>, CompileError> {
     let mut function = "";
     let mut sites = BTreeMap::<String, u64>::new();
     let mut ordinary = String::new();
@@ -198,7 +225,15 @@ fn instructions(text: &str) -> Result<BTreeMap<String, u64>, CompileError> {
     ]
     .into_iter()
     .map(str::to_owned)
-    .chain(["lgdt", "lidt", "ltr", "wbinvd"].map(|s| format!("{DRIVER}:{s}")))
+    .chain(
+        if continuation {
+            vec!["wbinvd"]
+        } else {
+            vec!["lgdt", "lidt", "ltr", "wbinvd"]
+        }
+        .into_iter()
+        .map(|s| format!("{DRIVER}:{s}")),
+    )
     .collect::<BTreeSet<_>>();
     if sites.keys().cloned().collect::<BTreeSet<_>>() != expected || sites.values().any(|n| *n != 1)
     {

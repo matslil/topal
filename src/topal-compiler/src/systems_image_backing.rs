@@ -22,6 +22,8 @@ pub(crate) struct Plan {
     #[cfg(test)]
     entry_experiment: Option<crate::systems_boot_image::participant_entry::Mode>,
     #[cfg(test)]
+    participant_continuation: bool,
+    #[cfg(test)]
     participant_mutable: Vec<(u64, u64)>,
     #[cfg(test)]
     table_plan: Option<crate::systems_kernel_image_layout::InactiveTablePlan>,
@@ -39,6 +41,7 @@ impl Plan {
             startup_storage: false,
             participant_backing: false,
             entry_experiment: None,
+            participant_continuation: false,
             participant_mutable: Vec::new(),
             table_plan: None,
         })
@@ -55,6 +58,7 @@ impl Plan {
             startup_storage: false,
             participant_backing: false,
             entry_experiment: None,
+            participant_continuation: false,
             participant_mutable: Vec::new(),
             table_plan: Some(table_plan),
         })
@@ -80,6 +84,19 @@ impl Plan {
         &self,
     ) -> Option<crate::systems_boot_image::participant_entry::Mode> {
         self.entry_experiment
+    }
+    #[cfg(test)]
+    pub(crate) fn is_participant_continuation(&self) -> bool {
+        self.participant_continuation
+    }
+    #[cfg(test)]
+    pub(crate) fn for_participant_continuation(
+        layout: &crate::SystemsKernelImageLayout,
+        mode: crate::systems_boot_image::participant_entry::Mode,
+    ) -> Result<Self, CompileError> {
+        let mut plan = Self::for_entry_experiment_mode(layout, mode)?;
+        plan.participant_continuation = true;
+        Ok(plan)
     }
     #[cfg(test)]
     pub(crate) fn for_entry_experiment(
@@ -239,6 +256,8 @@ pub(crate) use native::{inspect_instructions_selected, llvm};
 mod inspection;
 #[cfg(test)]
 pub(crate) use inspection::inspect;
+#[cfg(test)]
+pub(crate) use inspection::inspect_continuation;
 #[cfg(test)]
 pub(crate) use inspection::inspect_selected;
 

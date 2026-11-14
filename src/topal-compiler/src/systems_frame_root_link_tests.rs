@@ -41,6 +41,7 @@ pub(super) fn prepare(
     owned: bool,
     image_component: Option<&str>,
     entry_experiment: bool,
+    continuation: bool,
 ) -> Prepared {
     let mut inputs = vec![
         ("root", "root"),
@@ -64,7 +65,15 @@ pub(super) fn prepare(
     if let Some(role) = image_component {
         inputs.push((role, role));
     }
-    if entry_experiment {
+    if continuation {
+        assert!(entry_experiment);
+        assert_eq!(image_component, Some("image-tables-continuation"));
+        inputs.push(("participant-continuation", "participant-continuation"));
+        inputs.push((
+            "participant-continuation-bridge",
+            "participant-continuation-bridge",
+        ));
+    } else if entry_experiment {
         assert_eq!(image_component, Some("image-tables"));
         inputs.push(("participant-entry", "participant-entry"));
     }

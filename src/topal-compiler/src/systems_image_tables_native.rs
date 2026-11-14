@@ -103,6 +103,9 @@ pub(super) fn llvm(plan: &Plan, bindings: &Bindings) -> Result<String, CompileEr
             runtime=runtime.replace("  call void @k.image.verify_zero(i64 %journal,i64 32)\n",
                 "  call void @k.image.verify_zero(i64 %journal,i64 32)\n  call void @k.image.verify_zero(i64 ptrtoint (ptr @topal_x86_entry_experiment_v1 to i64),i64 128)\n");
         }
+        if plan.is_participant_continuation() {
+            runtime = crate::systems_boot_image::participant_continuation::table_support(runtime);
+        }
     }
     let text = (common + &runtime)
         .replace(

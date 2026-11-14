@@ -11,6 +11,18 @@ pub(crate) fn inspect_selected(
     bytes: &[u8],
     tables: bool,
 ) -> Result<serde_json::Value, CompileError> {
+    inspect_profile(bytes, tables, false)
+}
+
+pub(crate) fn inspect_continuation(bytes: &[u8]) -> Result<serde_json::Value, CompileError> {
+    inspect_profile(bytes, true, true)
+}
+
+fn inspect_profile(
+    bytes: &[u8],
+    tables: bool,
+    continuation: bool,
+) -> Result<serde_json::Value, CompileError> {
     let invalid =
         || CompileError::Tool("incomplete image-backing component closure or stack bound".into());
     let file = object::File::parse(bytes).map_err(|_| invalid())?;
@@ -46,14 +58,18 @@ pub(crate) fn inspect_selected(
         ]);
     }
     let frames = crate::systems_library::stack_sizes(&file)?;
+    let bridge = crate::systems_boot_image::participant_continuation::bridge::CALL;
+    if continuation {
+        expected.insert(bridge);
+    }
     if imports != expected || frames.keys().cloned().collect::<BTreeSet<_>>() != names {
         return Err(invalid());
     }
-    let calls = crate::systems_numeric_library::library_object_calls(
-        &file,
-        &names,
-        &["topal_x86_frame_gateway_v1", "topal_x86_systems_fatal"],
-    )?;
+    let mut code_imports = vec!["topal_x86_frame_gateway_v1", "topal_x86_systems_fatal"];
+    if continuation {
+        code_imports.push(bridge);
+    }
+    let calls = crate::systems_numeric_library::library_object_calls(&file, &names, &code_imports)?;
     fn visit(
         name: &str,
         calls: &BTreeMap<String, BTreeSet<String>>,
@@ -93,6 +109,13 @@ pub(crate) fn inspect_selected(
         .ok_or_else(invalid)?;
     let combined = helper
         .checked_add(4096)
+        .and_then(|n| {
+            n.checked_add(if continuation {
+                crate::systems_boot_image::participant_continuation::bridge::CALLER_BYTES
+            } else {
+                0
+            })
+        })
         .filter(|n| *n <= 8192)
         .ok_or_else(invalid)?;
     let roots = if tables {
@@ -107,7 +130,7 @@ pub(crate) fn inspect_selected(
     if !roots.iter().all(|s| names.contains(*s)) {
         return Err(invalid());
     }
-    Ok(serde_json::json!({
+    let mut result = serde_json::json!({
         "scope": "Private inactive-preparation direct-call closure and conservative normal boot-stack bound; fatal recovery and production publication excluded",
         "object_sha256": crate::artifact::sha256(bytes), "imports": imports,
         "frames": frames, "calls": calls, "acyclic": true,
@@ -116,5 +139,12 @@ pub(crate) fn inspect_selected(
         "protected_context": false, "production_qualified": false,
         "inactive_tables": tables,
         "inline_flags_stack_bytes": if tables {8} else {0},
-    }))
+    });
+    if continuation {
+        result["participant_continuation"] = serde_json::json!(true);
+        result["external_bridge_caller_bytes"] = serde_json::json!(
+            crate::systems_boot_image::participant_continuation::bridge::CALLER_BYTES
+        );
+    }
+    Ok(result)
 }

@@ -1988,6 +1988,12 @@ from dispatch completion, use bounded deadlines and retain/poison partial failur
 They shall not certify source execution, enable public native initialization or
 close unrun asynchronous, firmware, lifetime or protection acceptance gaps.
 
+Private continuation integration shall preserve the original BSP control and
+calling context, separately bound borrowed/caller stacks and retained domain
+owners through ordinary execution and unrelated inactive-bank retirement. It
+shall preserve public initialization refusal and all unqualified protection,
+firmware, asynchronous, failure and lifetime acceptance obligations.
+
 Participant entry shall retain every separately owned backing referenced by its
 root, including noncontiguous tables, with exact role/sharing bindings. Static
 entry support shall derive ownership from a qualified complete image/handoff,
