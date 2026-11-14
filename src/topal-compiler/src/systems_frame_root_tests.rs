@@ -1216,7 +1216,9 @@ fn build_guest(
     if let Some((plan, bindings)) = image_backing {
         let text = crate::systems_image_backing::llvm(plan, bindings).unwrap();
         crate::systems_frame_publication::compile(
-            if plan.is_participant_continuation() {
+            if plan.has_domain_failure() {
+                crate::systems_boot_image::domain_failure::TABLE_ROLE
+            } else if plan.is_participant_continuation() {
                 crate::systems_boot_image::participant_continuation::TABLE_ROLE
             } else if plan.is_tables() {
                 "image-tables"
@@ -1230,7 +1232,9 @@ fn build_guest(
         .unwrap();
     }
     let image_component = image_backing.map(|(plan, _)| {
-        if plan.is_participant_continuation() {
+        if plan.has_domain_failure() {
+            crate::systems_boot_image::domain_failure::TABLE_ROLE
+        } else if plan.is_participant_continuation() {
             crate::systems_boot_image::participant_continuation::TABLE_ROLE
         } else if plan.is_tables() {
             "image-tables"
@@ -1240,6 +1244,16 @@ fn build_guest(
     });
     let entry_experiment = image_backing.is_some_and(|(plan, _)| plan.is_entry_experiment());
     let continuation = image_backing.is_some_and(|(plan, _)| plan.is_participant_continuation());
+    let domain = image_backing.is_some_and(|(plan, _)| plan.has_domain_failure());
+    let domain_constructor = image_backing
+        .and_then(|(plan, _)| plan.domain_failure_mode())
+        .map(|mode| {
+            if mode == crate::systems_boot_image::domain_failure::Mode::UserspaceFault {
+                crate::systems_boot_image::domain_failure::user_probe::ROLE
+            } else {
+                crate::systems_boot_image::domain_failure::CONSTRUCTOR_ROLE
+            }
+        });
     if entry_experiment {
         assert!(process_memory);
         let mode = image_backing.unwrap().0.entry_experiment_mode().unwrap();
@@ -1252,7 +1266,30 @@ fn build_guest(
                 serde_json::to_vec_pretty(&c::bridge::inspect(&bridge).unwrap()).unwrap(),
             )
             .unwrap();
-            (c::ROLE, c::llvm(mode))
+            if domain {
+                use crate::systems_boot_image::domain_failure as d;
+                let vectors = d::vector_object().unwrap();
+                d::inspect_vectors(&vectors).unwrap();
+                fs::write(work.join(format!("{}.o", d::ROLE)), vectors).unwrap();
+                crate::systems_frame_publication::compile(
+                    d::RUNTIME_ROLE,
+                    d::runtime(),
+                    tools,
+                    work,
+                )
+                .unwrap();
+                let selected = image_backing.unwrap().0.domain_failure_mode().unwrap();
+                if selected == d::Mode::UserspaceFault {
+                    (
+                        d::user_probe::ROLE,
+                        d::user_probe::llvm(owner_bindings.unwrap()).unwrap(),
+                    )
+                } else {
+                    (d::CONSTRUCTOR_ROLE, d::constructor::llvm(selected))
+                }
+            } else {
+                (c::ROLE, c::llvm(mode))
+            }
         } else {
             (
                 "participant-entry",
@@ -1271,6 +1308,7 @@ fn build_guest(
             image_component,
             entry_experiment,
             continuation,
+            domain_constructor,
         )
     });
     let objects = [
@@ -1353,7 +1391,21 @@ fn build_guest(
             link.arg(prepared.as_ref().unwrap().path(&format!("{role}.o")));
         }
         if entry_experiment {
-            if continuation {
+            if domain {
+                link.arg(
+                    prepared
+                        .as_ref()
+                        .unwrap()
+                        .path(&format!("{}.o", domain_constructor.unwrap())),
+                );
+                for name in [
+                    "boot-domain-runtime.o",
+                    "boot-domain-fault-entry.o",
+                    "participant-continuation-bridge.o",
+                ] {
+                    link.arg(prepared.as_ref().unwrap().path(name));
+                }
+            } else if continuation {
                 for name in [
                     "participant-continuation.o",
                     "participant-continuation-bridge.o",

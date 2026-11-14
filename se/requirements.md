@@ -1994,6 +1994,13 @@ owners through ordinary execution and unrelated inactive-bank retirement. It
 shall preserve public initialization refusal and all unqualified protection,
 firmware, asynchronous, failure and lifetime acceptance obligations.
 
+Boot-domain failure shall close ordinary success admission and retain the first
+reason, complete membership and all affected owners. Notification delivery and
+actual non-returning terminal participation shall remain distinct. Qualified
+exception/current-context/stack and bounded deadline routes shall preserve
+ordinary application-fault and user-copy recovery contracts. Failure or missing
+participation shall grant no reclamation, restart or protected execution.
+
 Participant entry shall retain every separately owned backing referenced by its
 root, including noncontiguous tables, with exact role/sharing bindings. Static
 entry support shall derive ownership from a qualified complete image/handoff,

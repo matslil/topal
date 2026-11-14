@@ -2287,6 +2287,16 @@ within the existing caller reserve. Earlier profiles keep their exact layout.
 
 ### Kernel-image protection refinement
 
+Boot-domain failure must retain complete membership and ownership after possible
+entry. Poison closes ordinary success admission; notification delivery alone
+does not establish another CPU's terminal participation. A qualified provider
+binds actual non-returning terminal entries, owned exception state and bounded
+notification/deadline behavior to the same session. Existing application-fault
+and user-copy recovery contracts remain required. No terminal observation grants
+reclamation or protected execution. See
+`TOPAL-SYSTEMS-BOOT-DOMAIN-FAILURE-001` and
+[TK-DEC-299](../linux-kernel/design/boot-domain-failure.md).
+
 An explicitly selected private terminal driver may test actual participant
 entry after consuming qualified startup/support ownership. It retains all
 backing and stops at the native result, without executing or certifying the

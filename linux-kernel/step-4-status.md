@@ -7,6 +7,17 @@ Linux kernel for distribution, Docker/Podman or VM-host qualification.
 The approved implementation target remains x86-64. Other architectures inform
 systems abstractions; ARM64 implementation is outside the current focus.
 
+The [retained-domain failure stage](step-4-boot-domain-failure.md) adds owned
+BSP exception routes, a retained deadline clock and monotonic failure records.
+Fresh healthy, kernel-fault and USER-interruption cases pass, including actual
+peer terminal entry and a separate post-debugger hardware-halt observation.
+All 44 leaf checks pass over 1,068 unchanged inputs: eleven VM protocols, 57 new
+altered-record controls, 661 frontend tests, 263 semantics tests and 429 memory
+models. Preceding native images retain their bytes. This qualifies the explicit
+private AP-fault/BSP-notification profile; public initialization, general fatal
+integration, firmware/asynchronous coverage and effective all-root protection
+remain acceptance blockers.
+
 The [private participant-continuation stage](step-4-boot-participant-continuation.md)
 returns from actual CPU entry with the original caller context intact and retains
 the armed domain through three successful execs, eight checked console copies

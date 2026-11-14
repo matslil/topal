@@ -106,6 +106,9 @@ pub(super) fn llvm(plan: &Plan, bindings: &Bindings) -> Result<String, CompileEr
         if plan.is_participant_continuation() {
             runtime = crate::systems_boot_image::participant_continuation::table_support(runtime);
         }
+        if plan.has_domain_failure() {
+            runtime = crate::systems_boot_image::domain_failure::table_support(runtime);
+        }
     }
     let text = (common + &runtime)
         .replace(

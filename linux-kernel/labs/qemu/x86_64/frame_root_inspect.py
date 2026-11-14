@@ -238,7 +238,8 @@ class OutputActivity:
 
 def main(*, work_name='guest', program_prefix='', expect_backing=True, ram_mib=None,
          process_command=None, input_scope='ABI fixture', guest_timeout_seconds=300,
-         serial_dialogue=(), output_activity_seconds=None, cpu_trace_sites=(), completion_scope=None):
+         serial_dialogue=(), output_activity_seconds=None, cpu_trace_sites=(), completion_scope=None,
+         post_detach_cpu_count=None):
     assert isinstance(guest_timeout_seconds, int) and 0 < guest_timeout_seconds <= 3600
     if output_activity_seconds is not None:
         assert isinstance(output_activity_seconds, int) and 0 < output_activity_seconds <= guest_timeout_seconds
@@ -248,6 +249,7 @@ def main(*, work_name='guest', program_prefix='', expect_backing=True, ram_mib=N
     build = args.work.resolve()
     work = build / work_name
     work.mkdir()
+    assert post_detach_cpu_count is None or type(post_detach_cpu_count) is int and 0 < post_detach_cpu_count <= 16
     assert all(isinstance(marker,bytes) and marker and isinstance(payload,bytes) and
                0<len(payload)<=16 for marker,payload in serial_dialogue)
     tokens = json.loads((build / 'root-tokens.json').read_text())
@@ -267,6 +269,11 @@ def main(*, work_name='guest', program_prefix='', expect_backing=True, ram_mib=N
         assert isinstance(ram_mib, int) and ram_mib > 0
         command[command.index('-m') + 1] = f'{ram_mib}M'
     command += ['-S', '-gdb', f'tcp:127.0.0.1:{port}']
+    qmp_path = None
+    if post_detach_cpu_count is not None:
+        qmp_path = work.parent.parent/f'domain-qmp-{os.getpid()}-{time.time_ns()}.sock'
+        assert len(str(qmp_path).encode()) < 108 and not qmp_path.exists()
+        command += ['-qmp',f'unix:{qmp_path},server=on,wait=off']
     (work / 'qemu.command.json').write_text(json.dumps(command, indent=2))
     script = work / 'inspect.gdb'
     script.write_text('set pagination off\nset confirm off\nset remotetimeout 10\n'
@@ -292,6 +299,11 @@ def main(*, work_name='guest', program_prefix='', expect_backing=True, ram_mib=N
                     if time.monotonic() >= deadline:
                         raise
                     time.sleep(.05)
+            if qmp_path is not None:
+                while not qmp_path.exists():
+                    assert process.poll() is None and time.monotonic() < deadline
+                    time.sleep(.01)
+                qmp_path.chmod(0o600)
             with (work / 'gdb.stdout.log').open('wb') as gout, (work / 'gdb.stderr.log').open('wb') as gerr:
                 debugger = subprocess.Popen(['gdb', '-nx', '-batch', '-x', str(script)],
                                             stdout=gout, stderr=gerr)
@@ -334,6 +346,10 @@ def main(*, work_name='guest', program_prefix='', expect_backing=True, ram_mib=N
             if expect_backing:
                 assert b'TOPAL_KERNEL_USER_BACKING_OK' in received, received.decode(errors='replace')
                 assert sent_read and sent_command
+            if qmp_path is not None:
+                assert b'[Inferior 1 (process 1) detached]' in stdout
+                from qmp_halt import observe
+                observe(qmp_path,work,post_detach_cpu_count)
         finally:
             if debugger is not None and debugger.poll() is None:
                 debugger.kill()
@@ -341,6 +357,8 @@ def main(*, work_name='guest', program_prefix='', expect_backing=True, ram_mib=N
             if process.poll() is None:
                 process.kill()
             process.wait(timeout=5)
+            if qmp_path is not None:
+                qmp_path.unlink(missing_ok=True)
             os.close(master)
             os.close(slave)
     print('FRAME_ROOT_PASS: '+(completion_scope or

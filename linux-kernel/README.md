@@ -11,6 +11,14 @@ kernel. Other architectures inform the abstraction of new Topal elements, but
 they do not receive code generation, a boot target, or conformance commitments
 in this phase.
 
+The [retained-domain failure stage](step-4-boot-domain-failure.md) preserves
+owned exception routes and the first failure reason across ordinary execution.
+Actual kernel and USER-context fault cases distinguish notification delivery,
+terminal entry and hardware halt after debugger detach. All 44 leaf checks pass
+over 1,068 unchanged inputs, including eleven VM protocols and 57 new altered-record
+controls. Public initialization, complete fatal/asynchronous lifetime coverage,
+effective image protection and full kernel replacement remain open.
+
 The [private participant-continuation stage](step-4-boot-participant-continuation.md)
 preserves the boot processor's caller context after actual secondary-CPU entry,
 then completes ordinary application execution and inactive-owner retirement.

@@ -24,6 +24,8 @@ pub(crate) struct Plan {
     #[cfg(test)]
     participant_continuation: bool,
     #[cfg(test)]
+    domain_failure: Option<crate::systems_boot_image::domain_failure::Mode>,
+    #[cfg(test)]
     participant_mutable: Vec<(u64, u64)>,
     #[cfg(test)]
     table_plan: Option<crate::systems_kernel_image_layout::InactiveTablePlan>,
@@ -42,6 +44,7 @@ impl Plan {
             participant_backing: false,
             entry_experiment: None,
             participant_continuation: false,
+            domain_failure: None,
             participant_mutable: Vec::new(),
             table_plan: None,
         })
@@ -59,6 +62,7 @@ impl Plan {
             participant_backing: false,
             entry_experiment: None,
             participant_continuation: false,
+            domain_failure: None,
             participant_mutable: Vec::new(),
             table_plan: Some(table_plan),
         })
@@ -88,6 +92,28 @@ impl Plan {
     #[cfg(test)]
     pub(crate) fn is_participant_continuation(&self) -> bool {
         self.participant_continuation
+    }
+    #[cfg(test)]
+    pub(crate) fn has_domain_failure(&self) -> bool {
+        self.domain_failure.is_some()
+    }
+    #[cfg(test)]
+    pub(crate) fn for_domain_failure(
+        layout: &crate::SystemsKernelImageLayout,
+        mode: crate::systems_boot_image::domain_failure::Mode,
+    ) -> Result<Self, CompileError> {
+        let mut plan = Self::for_participant_continuation(
+            layout,
+            crate::systems_boot_image::participant_entry::Mode::Normal,
+        )?;
+        plan.domain_failure = Some(mode);
+        Ok(plan)
+    }
+    #[cfg(test)]
+    pub(crate) fn domain_failure_mode(
+        &self,
+    ) -> Option<crate::systems_boot_image::domain_failure::Mode> {
+        self.domain_failure
     }
     #[cfg(test)]
     pub(crate) fn for_participant_continuation(
