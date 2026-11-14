@@ -11,6 +11,12 @@ kernel. Other architectures inform the abstraction of new Topal elements, but
 they do not receive code generation, a boot target, or conformance commitments
 in this phase.
 
+The [participant-backing stage](step-4-boot-participant-backing.md) binds
+noncontiguous root owners and prepares independent static entry support.
+All 22 leaf commands pass over 1,017 stable inputs, including two VM runs,
+41 complete support snapshots and unchanged predecessor image bytes. Actual
+CPU entry, exception initialization and all-root protection remain unfinished.
+
 The [startup-storage stage](step-4-boot-startup-storage.md) qualifies a complete
 boot-owned low page before writes and retains it through ordinary execution.
 Independent native readback checks 44 snapshots across three successful exec

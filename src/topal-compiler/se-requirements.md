@@ -3178,6 +3178,14 @@ selection, linking, publication, or boot.
 
 ## TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001 — Image protection realization
 
+Private participant-support preparation shall retain exact noncontiguous root
+collections and derive separate static role owners from the complete linked
+image/handoff. Native whole-region zero/provenance/exclusion checks, independent
+root reconstruction and later full revalidation shall qualify
+`TOPAL-SYSTEMS-BOOT-PARTICIPANT-BACKING-001`. Numeric records shall not mint
+ownership, frame validators shall retain their meaning, and preparing support
+shall not enable the unqualified native participant source selection.
+
 An explicitly selected private startup-storage adapter shall reconstruct its
 complete loaded setup extent, derive a boot-owned full page and validate actual
 header/bytes, bounded firmware provenance and all conflicting live extents before

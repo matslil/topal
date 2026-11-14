@@ -1981,6 +1981,13 @@ observations. See
 
 ## TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001 — Explicit image protection
 
+Participant entry shall retain every separately owned backing referenced by its
+root, including noncontiguous tables, with exact role/sharing bindings. Static
+entry support shall derive ownership from a qualified complete image/handoff,
+with loaded bytes, RAM provenance, disjointness and allocator exclusion checked
+before writes. It shall retain a distinct boot issuer and shall not fabricate
+frame tokens or grant entry authority merely by preparing storage.
+
 Startup storage shall derive from an explicitly selected complete boot-adapter
 handoff, with exact loaded extent/bytes, RAM provenance, firmware/input exclusion
 and retained ownership checked before writes. It shall stay unavailable to

@@ -69,6 +69,10 @@ pub(crate) use fixture::unpublished_component_fixture;
 #[path = "systems_boot_startup.rs"]
 pub(crate) mod startup;
 
+#[cfg(test)]
+#[path = "systems_boot_participant_backing.rs"]
+pub(crate) mod participant_backing;
+
 static NEXT_BOOT_STAGE: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

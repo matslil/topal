@@ -2287,6 +2287,16 @@ within the existing caller reserve. Earlier profiles keep their exact layout.
 
 ### Kernel-image protection refinement
 
+Participant entry may bind an ordered collection of separately owned root
+backings, including noncontiguous tables. Every referenced extent must have
+whole live ownership, an exact role and explicit compatible sharing. A qualified
+provider may retain image-owned static entry support under a distinct boot
+issuer; it must establish complete loaded bytes, RAM provenance and exclusions
+before writing, without manufacturing frame tokens. Prepared storage does not
+initialize exception handlers or grant entry/activation authority. See
+`TOPAL-SYSTEMS-BOOT-PARTICIPANT-BACKING-001` and
+[TK-DEC-296](../linux-kernel/design/boot-participant-backing.md).
+
 An explicitly selected boot adapter may retain a complete startup-storage page
 from its loaded setup image. The provider must bind the actual boot instance,
 whole loaded bytes, RAM provenance and disjoint boot/firmware/input extents

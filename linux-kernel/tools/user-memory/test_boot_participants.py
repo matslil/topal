@@ -37,6 +37,52 @@ def arrive(model, session, participant, owners):
 
 
 class BootParticipants(unittest.TestCase):
+    def test_noncontiguous_root_members_are_individually_owned_and_explicitly_shared(self):
+        # TOPAL-SYSTEMS-BOOT-PARTICIPANT-BACKING-001; topology is a provider fact.
+        session, participants, owners, shared = fixture()
+        owners += (Owner('mmio-root', 'boot', 100, 1, 0x107000, 4096, 'root'),)
+        participants = tuple(replace(p, entry=replace(p.entry, supporting_roots=('mmio-root',)))
+                             for p in participants)
+        model = Rendezvous(session, 'cpu-0', participants, owners, shared + ('mmio-root',))
+        model.arm(owners, participants)
+        for p in participants:arrive(model, session, p, owners)
+        self.assertEqual(model.complete(owners, participants).participants, ('cpu-0', 'cpu-1'))
+        self.assertEqual(model.retained, owners)
+
+    def test_supporting_roots_refuse_ambiguous_missing_and_wrong_role_members(self):
+        session, participants, owners, shared = fixture(1)
+        owner = Owner('mmio-root', 'boot', 100, 1, 0x107000, 4096, 'root')
+        for roots in (['mmio-root'], ('',), ('root',), ('mmio-root', 'mmio-root'),
+                      ('missing',), ('stack-0',), (True,)):
+            entry = replace(participants[0].entry, supporting_roots=roots)
+            with self.subTest(roots=roots), self.assertRaises(ValueError):
+                Rendezvous(session, 'cpu-0', (replace(participants[0], entry=entry),), owners + (owner,), shared)
+
+    def test_supporting_root_sharing_is_not_implied_by_shared_primary_root(self):
+        session, participants, owners, shared = fixture()
+        owners += (Owner('mmio-root', 'boot', 100, 1, 0x107000, 4096, 'root'),)
+        participants = tuple(replace(p, entry=replace(p.entry, supporting_roots=('mmio-root',)))
+                             for p in participants)
+        with self.assertRaises(ValueError):Rendezvous(session, 'cpu-0', participants, owners, shared)
+        wrong = owners[:-1] + (replace(owners[-1], start=owners[1].start),)
+        with self.assertRaises(ValueError):
+            Rendezvous(session, 'cpu-0', participants, wrong, shared + ('mmio-root',))
+
+    def test_changed_supporting_root_generation_or_entry_retains_failed_domain(self):
+        for changed_entry in (False, True):
+            session, participants, owners, shared = fixture(1)
+            owners += (Owner('mmio-root', 'boot', 100, 1, 0x107000, 4096, 'root'),)
+            participants = (replace(participants[0], entry=replace(participants[0].entry,
+                                                                  supporting_roots=('mmio-root',))),)
+            model = Rendezvous(session, 'cpu-0', participants, owners, shared)
+            model.arm(owners, participants)
+            entry = replace(participants[0].entry, supporting_roots=()) if changed_entry else participants[0].entry
+            actual = owners if changed_entry else owners[:-1] + (replace(owners[-1], generation=2),)
+            with self.subTest(changed_entry=changed_entry), self.assertRaises(ValueError):
+                model.enter(session, 'cpu-0', entry, actual)
+            self.assertEqual(model.phase, 'fatal')
+            self.assertEqual(model.retained, owners)
+
     def test_every_three_cpu_interleaving_matches_independent_prefix_oracle(self):
         # 8! event orders with immediate successful dispatch returns, with a
         # separate per-participant precedence oracle:
