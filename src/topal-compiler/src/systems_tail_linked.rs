@@ -125,7 +125,10 @@ pub(crate) fn prepare(
             && [
                 "image-backing",
                 "image-tables",
+                "image-tables-continuation",
                 "participant-entry",
+                "participant-continuation",
+                "participant-continuation-bridge",
                 "frame-extent",
                 "frame-extent-callers",
                 "frame-extent-bridge",

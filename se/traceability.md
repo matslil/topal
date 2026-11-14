@@ -1,5 +1,21 @@
 # Traceability
 
+The private participant-continuation integration (`TK-DEC-298`) connects
+`TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001` and
+`TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001` through the
+[systems design](../linux-kernel/design/boot-participant-continuation.md) and
+`TOPAL-SYSTEMS-BOOT-PARTICIPANT-CONTINUATION-EXPERIMENT-001` to the
+[constructor](../src/topal-compiler/src/systems_boot_participant_continuation.rs),
+[context bridge](../src/topal-compiler/src/systems_boot_participant_call_bridge.rs),
+[lifetime validator](../src/topal-compiler/src/runtime/kernel_participant_continuation_state.ll),
+[compiler/native tests](../src/topal-compiler/src/systems_boot_participant_continuation_tests.rs)
+and [independent reader](../linux-kernel/tools/user-memory/participant_continuation.py).
+The [stage report](../linux-kernel/step-4-boot-participant-continuation.md) and
+[receipt](../linux-kernel/tools/user-memory/results/stage-4-boot-participant-continuation.json)
+record ordinary continuation and retained timeout/late-publication evidence.
+Public initialization, unrun asynchronous/fatal lifetime paths and all-root
+protection remain open. No core-language meaning changes.
+
 The terminal participant-entry experiment (`TK-DEC-297`) connects
 `TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001` and
 `TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001` through the

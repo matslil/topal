@@ -285,7 +285,11 @@ fn encode_operations(
             CompilerSystemsOperation::RestoreCritical { domain } => {
                 encoder.restore_critical(*domain)?;
             }
-            CompilerSystemsOperation::ConsoleWrite { text } => encoder.console_write(text),
+            CompilerSystemsOperation::ConsoleWrite { text } => {
+                encoder.console_write(text);
+                #[cfg(test)]
+                encoder.maybe_enter_participant_continuation(text)?;
+            }
             CompilerSystemsOperation::DebugBreak => encoder.call(ProviderSymbol::DebugBreak),
             CompilerSystemsOperation::BootstrapAllocate { request } => {
                 encoder.allocate_bootstrap_region(*request)?;

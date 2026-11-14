@@ -1216,7 +1216,9 @@ fn build_guest(
     if let Some((plan, bindings)) = image_backing {
         let text = crate::systems_image_backing::llvm(plan, bindings).unwrap();
         crate::systems_frame_publication::compile(
-            if plan.is_tables() {
+            if plan.is_participant_continuation() {
+                crate::systems_boot_image::participant_continuation::TABLE_ROLE
+            } else if plan.is_tables() {
                 "image-tables"
             } else {
                 "image-backing"
@@ -1228,19 +1230,36 @@ fn build_guest(
         .unwrap();
     }
     let image_component = image_backing.map(|(plan, _)| {
-        if plan.is_tables() {
+        if plan.is_participant_continuation() {
+            crate::systems_boot_image::participant_continuation::TABLE_ROLE
+        } else if plan.is_tables() {
             "image-tables"
         } else {
             "image-backing"
         }
     });
     let entry_experiment = image_backing.is_some_and(|(plan, _)| plan.is_entry_experiment());
+    let continuation = image_backing.is_some_and(|(plan, _)| plan.is_participant_continuation());
     if entry_experiment {
         assert!(process_memory);
         let mode = image_backing.unwrap().0.entry_experiment_mode().unwrap();
-        let entry = crate::systems_boot_image::participant_entry::llvm(mode);
-        crate::systems_frame_publication::compile("participant-entry", &entry, tools, work)
+        let (role, entry) = if continuation {
+            use crate::systems_boot_image::participant_continuation as c;
+            let bridge = c::bridge::object().unwrap();
+            fs::write(work.join(format!("{}.o", c::bridge::ROLE)), &bridge).unwrap();
+            fs::write(
+                work.join(format!("{}-component.json", c::bridge::ROLE)),
+                serde_json::to_vec_pretty(&c::bridge::inspect(&bridge).unwrap()).unwrap(),
+            )
             .unwrap();
+            (c::ROLE, c::llvm(mode))
+        } else {
+            (
+                "participant-entry",
+                crate::systems_boot_image::participant_entry::llvm(mode),
+            )
+        };
+        crate::systems_frame_publication::compile(role, &entry, tools, work).unwrap();
     }
     let legacy = &baseline.directory;
     let prepared = process_memory.then(|| {
@@ -1251,6 +1270,7 @@ fn build_guest(
             owned_callers,
             image_component,
             entry_experiment,
+            continuation,
         )
     });
     let objects = [
@@ -1333,7 +1353,16 @@ fn build_guest(
             link.arg(prepared.as_ref().unwrap().path(&format!("{role}.o")));
         }
         if entry_experiment {
-            link.arg(prepared.as_ref().unwrap().path("participant-entry.o"));
+            if continuation {
+                for name in [
+                    "participant-continuation.o",
+                    "participant-continuation-bridge.o",
+                ] {
+                    link.arg(prepared.as_ref().unwrap().path(name));
+                }
+            } else {
+                link.arg(prepared.as_ref().unwrap().path("participant-entry.o"));
+            }
         }
         link.arg("-o").arg(work.join("kernel.elf"));
         run(work, label, &mut link);

@@ -3186,6 +3186,12 @@ bounded dispatch/deadline outcomes and retained partial failure under
 the still-unqualified public source selection. Normal profile bytes and prior
 owner/USER validators shall retain their behavior.
 
+Private continuation fixtures shall preserve complete BSP context and separate
+stack bounds, use distinct retained armed-domain validation, and exercise real
+ordinary continuation without lowering or certifying public initialization under
+`TOPAL-SYSTEMS-BOOT-PARTICIPANT-CONTINUATION-EXPERIMENT-001`. Earlier profiles,
+owner/USER checks and public refusal shall remain unchanged.
+
 Private participant-support preparation shall retain exact noncontiguous root
 collections and derive separate static role owners from the complete linked
 image/handoff. Native whole-region zero/provenance/exclusion checks, independent

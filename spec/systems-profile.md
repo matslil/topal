@@ -9407,6 +9407,35 @@ SHALL NOT qualify unrun firmware-first-instruction, NMI/SMI, mode-transition,
 later-fault/writer, continuous-exclusion or image-protection obligations. These
 gaps SHALL remain acceptance blockers and SHALL NOT open the source/native gate.
 
+### TOPAL-SYSTEMS-BOOT-PARTICIPANT-CONTINUATION-EXPERIMENT-001 — Private continuation integration
+
+A separate explicitly selected private fixture MAY validate ordinary execution
+after native entry without lowering or certifying the source initialization
+operations. Public refusal under `TOPAL-SYSTEMS-BOOT-PARTICIPANT-SOURCE-001` and
+the terminal fixture under `TOPAL-SYSTEMS-BOOT-PARTICIPANT-EXPERIMENT-001` SHALL
+remain unchanged.
+
+The fixture SHALL preserve the BSP's original processor controls, descriptors,
+task state and complete calling context. A bridge SHALL independently bound
+the retained caller stack and exclusively borrowed participant stack and SHALL
+restore callee-saved registers and stack identity before ordinary execution.
+It SHALL NOT clear newly enabled protection to satisfy historical checks.
+Clock borrowing SHALL preserve the declared prior owner/configuration contract.
+Possible entry failure SHALL retain/poison authority and SHALL NOT return.
+
+The armed code, descriptors, used stacks and acknowledgment records SHALL have
+distinct complete retained-domain validators. No historical check SHALL be
+silently bypassed. Original provenance, identity/generation, extents, roles,
+sharing, exclusion and lifetime obligations SHALL remain required. Independent
+inactive table banks MAY retire only through their unchanged whole-owner
+contract, with no participant hierarchy reference to those banks.
+
+Artifacts SHALL distinguish actual ordinary execution under the private fixture
+from certification of public participant initialization. Neither continuation
+nor an arrival snapshot SHALL qualify unrun firmware, asynchronous/fault,
+later-writer, effective-protection or continuous-exclusion obligations. These
+SHALL remain acceptance blockers.
+
 ### TOPAL-SYSTEMS-BOOT-PARTICIPANT-BACKING-001 — Complete entry backing
 
 An entry's root binding MAY include an ordered tuple of supporting root owners

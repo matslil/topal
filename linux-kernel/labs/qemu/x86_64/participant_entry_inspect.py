@@ -45,7 +45,7 @@ class EntryObservation(gdb.Breakpoint):
                 cpu.switch()
                 row['cpus'].append(dict(thread=cpu.num,ptid=list(cpu.ptid),
                     registers={n:reg(n) for n in ['cr0','cr3','cr4','cs','rip','rsp','eflags']},
-                    monitor=gdb.execute('monitor info registers',to_string=True)))
+                    monitor=monitor_registers()))
             thread.switch()
             rows.append(row)
             print('PARTICIPANT_ENTRY_EVENT',kind,slot,thread.num,flush=True)
@@ -102,9 +102,10 @@ def main():
         from boot_processors_inspect import GDB_HELPERS as PROCESSORS
         from boot_startup_storage_inspect import GDB_HELPERS as STARTUP
         from participant_backing_inspect import GDB_HELPERS as BACKING
+        from processor_monitor import GDB_HELPERS as MONITOR
         assert STARTUP.count('RetainedEvent()') == 1
         prefix = (f'profile={profile!r}\nimport sys\nsys.path.insert(0,{str(topal_gate.LINUX_KERNEL/"tools/user-memory")!r})\n'
-            'from inactive_image_tables import encode as table_encode\n'+PROCESSORS+BACKING+
+            'from inactive_image_tables import encode as table_encode\n'+PROCESSORS+BACKING+MONITOR+
             STARTUP.replace('RetainedEvent()','EntryObservation()')+ENTRY_HELPERS)
         # All ordinary preparation checks are retained. The freed startup
         # observation slot becomes the entry breakpoint; at most four are live.
