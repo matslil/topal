@@ -7,6 +7,15 @@ Linux kernel for distribution, Docker/Podman or VM-host qualification.
 The approved implementation target remains x86-64. Other architectures inform
 systems abstractions; ARM64 implementation is outside the current focus.
 
+The [participant-backing stage](step-4-boot-participant-backing.md) binds
+separately whole supporting-root owners and retains independent image-owned
+root/stack/mailbox/exception storage. All 22 leaf commands pass over 1,017
+stable inputs, including two VM runs and 414 memory-model tests. Independent
+readback checks 41 support snapshots and 14 new offline controls. Both preceding
+startup-storage images and the legacy kernel retain their bytes. Prepared
+support remains inactive and grants no CPU-entry or protection witness; native
+entry, mode/exception setup and failure/asynchronous coverage remain blockers.
+
 The [startup-storage stage](step-4-boot-startup-storage.md) qualifies a whole
 boot-owned low page before writes, probes/restores it and retains/revalidates
 it through ordinary execution and final root restoration. All nineteen leaf

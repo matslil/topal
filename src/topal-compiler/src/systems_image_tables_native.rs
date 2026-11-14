@@ -81,6 +81,20 @@ pub(super) fn llvm(plan: &Plan, bindings: &Bindings) -> Result<String, CompileEr
         runtime.insert_str(entry, "  call void @s.startup.verify(i64 %b,i64 %p)\n");
         runtime.push_str(&crate::systems_boot_image::startup::llvm());
     }
+    if plan.has_participant_backing() {
+        if !plan.has_startup_storage() {
+            return Err(CompileError::Tool(
+                "participant backing requires its boot-owned startup profile".into(),
+            ));
+        }
+        runtime=runtime.replace("  call void @s.startup.claim(i64 %startup_b,i64 %startup_p)\n",
+            "  call void @s.startup.claim(i64 %startup_b,i64 %startup_p)\n  call void @e.support(i1 true)\n");
+        runtime = runtime.replace(
+            "  call void @s.startup.verify(i64 %b,i64 %p)\n",
+            "  call void @s.startup.verify(i64 %b,i64 %p)\n  call void @e.support(i1 false)\n",
+        );
+        runtime.push_str(&crate::systems_boot_image::participant_backing::llvm(plan)?);
+    }
     let text = (common + &runtime)
         .replace(
             "@topal_x86_image_backing_observation_v1",

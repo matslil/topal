@@ -63,6 +63,7 @@ class RetainedEvent(gdb.Breakpoint):
                 event['ordinary_owners'].append(dict(owner=owner,token=token,record=record,cells=cells,base=base))
             assert event['controls']['cr3']==event['ordinary_owners'][1]['base']
             if profile.get('startup_storage'):event['startup_storage']=capture_startup('event-'+str(len(events)))
+            if profile.get('participant_backing'):event['participant_backing']=capture_participant_backing('event-'+str(len(events)))
             events.append(event)
             print('RETAINED_TABLES_SYSCALL',number,len(events),flush=True)
             return False

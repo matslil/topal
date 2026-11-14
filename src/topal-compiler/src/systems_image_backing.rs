@@ -18,6 +18,9 @@ pub(crate) struct Plan {
     tables: bool,
     retained: bool,
     startup_storage: bool,
+    participant_backing: bool,
+    #[cfg(test)]
+    participant_mutable: Vec<(u64, u64)>,
     #[cfg(test)]
     table_plan: Option<crate::systems_kernel_image_layout::InactiveTablePlan>,
 }
@@ -32,6 +35,8 @@ impl Plan {
             tables: false,
             retained: false,
             startup_storage: false,
+            participant_backing: false,
+            participant_mutable: Vec::new(),
             table_plan: None,
         })
     }
@@ -45,6 +50,8 @@ impl Plan {
             tables: true,
             retained: false,
             startup_storage: false,
+            participant_backing: false,
+            participant_mutable: Vec::new(),
             table_plan: Some(table_plan),
         })
     }
@@ -56,6 +63,32 @@ impl Plan {
     }
     pub(crate) fn has_startup_storage(&self) -> bool {
         self.startup_storage
+    }
+    pub(crate) fn has_participant_backing(&self) -> bool {
+        self.participant_backing
+    }
+    #[cfg(test)]
+    pub(crate) fn participant_mutable(&self) -> &[(u64, u64)] {
+        &self.participant_mutable
+    }
+    #[cfg(test)]
+    pub(crate) fn for_participant_backing(
+        layout: &crate::SystemsKernelImageLayout,
+    ) -> Result<Self, CompileError> {
+        let mut plan = Self::for_startup_storage(layout)?;
+        plan.participant_backing = true;
+        plan.participant_mutable = layout
+            .spans
+            .iter()
+            .filter(|s| s.role == crate::SystemsKernelImageRole::Mutable)
+            .map(|s| (s.start, s.end))
+            .collect();
+        if plan.participant_mutable.is_empty() {
+            return Err(CompileError::Tool(
+                "participant backing requires actual mutable image spans".into(),
+            ));
+        }
+        Ok(plan)
     }
     #[cfg(test)]
     pub(crate) fn for_startup_storage(

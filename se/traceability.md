@@ -1,5 +1,19 @@
 # Traceability
 
+The participant-backing refinement (`TK-DEC-296`) connects
+`TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001` and
+`TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001` through the
+[systems design](../linux-kernel/design/boot-participant-backing.md) and
+`TOPAL-SYSTEMS-BOOT-PARTICIPANT-BACKING-001` to the
+[owner collection](../linux-kernel/tools/user-memory/boot_participants.py),
+[compiler/static binding](../src/topal-compiler/src/systems_boot_participant_backing.rs),
+[native constructor](../src/topal-compiler/src/runtime/kernel_participant_backing.ll)
+and [independent byte reader](../linux-kernel/tools/user-memory/participant_backing.py).
+The [stage report](../linux-kernel/step-4-boot-participant-backing.md) and
+[receipt](../linux-kernel/tools/user-memory/results/stage-4-boot-participant-backing.json)
+record two passing native protocols and exact predecessor bytes. Actual CPU
+entry, exception/failure/asynchronous qualification and full acceptance remain open.
+
 The boot-owned startup-storage refinement (`TK-DEC-295`) connects
 `TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001` and
 `TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001` through the

@@ -63,13 +63,18 @@ class Entry:
     exceptions: str
     mode: str
     supporting_code: tuple = ()
+    supporting_roots: tuple = ()
 
     def roles(self):
         require(type(self.supporting_code) is tuple and all(name(x) for x in self.supporting_code)
                 and len(set(self.supporting_code + (self.code,))) == len(self.supporting_code) + 1,
                 'distinct supporting entry-code owners')
+        require(type(self.supporting_roots) is tuple and all(name(x) for x in self.supporting_roots)
+                and len(set(self.supporting_roots + (self.root,))) == len(self.supporting_roots) + 1,
+                'distinct supporting root owners')
         return (((self.code, 'entry-code'),) + tuple((x, 'entry-code') for x in self.supporting_code)
-                + ((self.root, 'root'), (self.stack, 'stack'), (self.mailbox, 'mailbox'),
+                + ((self.root, 'root'),) + tuple((x, 'root') for x in self.supporting_roots)
+                + ((self.stack, 'stack'), (self.mailbox, 'mailbox'),
                    (self.exceptions, 'exceptions')))
 
 

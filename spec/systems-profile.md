@@ -9372,6 +9372,43 @@ Initialization SHALL retain semantic identity
 retain `topal.systems.boot-participants.retain-kernel-lifetime/1`. The checked
 trace SHALL preserve the typed entry descriptor on the arrival requirement.
 
+### TOPAL-SYSTEMS-BOOT-PARTICIPANT-BACKING-001 — Complete entry backing
+
+An entry's root binding MAY include an ordered tuple of supporting root owners
+in addition to its primary owner. Every referenced owner SHALL have role `root`,
+remain whole/live/pinned and bind its exact issuer, identity, generation and
+extent. Labels SHALL be distinct; all actual hierarchy references SHALL remain
+within the independently qualified collection. Explicit sharing SHALL cover
+each shared member. Physically separate tables SHALL NOT be represented by an
+overlapping or falsely contiguous owner. Other participant-private roles and
+the complete inventory/retention obligations SHALL retain their meaning.
+
+A qualified provider MAY derive static entry-support ownership from its complete
+allocated-image/loader binding. It SHALL validate actual linked symbols, complete
+declared regions and loaded zero bytes, available RAM without conflicting claims,
+page coverage, pairwise disjointness, kernel/resource bounds and ordinary
+allocator exclusion before writes. Numeric metadata or a reservation alone
+SHALL NOT mint ownership. Static regions SHALL use a distinct boot-domain
+issuer; they SHALL NOT impersonate frame allocations or weaken their validators.
+Declared role subregions SHALL remain disjoint, and unused capacity SHALL remain
+retained under the enclosing boot-domain owner.
+
+The private x86 preparation profile SHALL retain a separate four-page rebased
+legacy root and sixteen nine-page support slots. Each slot SHALL contain two
+stack pages, one mailbox page and six exception-support pages. Firmware-selected
+members SHALL preserve their actual identities, including the BSP; unsupported
+membership SHALL be refused before writes. The provider SHALL independently
+verify complete original/rebased table bytes, initialized slot data and all
+retained owner fields again before ordinary inactive-table retirement.
+
+Preparation SHALL NOT activate a root, request startup, acknowledge arrival,
+initialize exception handlers or grant protection. The native source refusal
+SHALL remain until the separately required complete entry realization is
+qualified. Whole static support SHALL remain retained for kernel lifetime;
+failure SHALL retain/poison it and enter fatal. All active/restorable roots,
+aliases, later writers, modes, asynchronous entries and publication obligations
+SHALL remain independent acceptance requirements.
+
 ### TOPAL-SYSTEMS-BOOT-STARTUP-STORAGE-001 — Boot-owned startup backing
 
 An explicitly selected boot adapter MAY derive an internal `BootStartupStorage`

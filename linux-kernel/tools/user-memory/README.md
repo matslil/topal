@@ -1,5 +1,13 @@
 # Owned user-memory model
 
+The [participant-backing stage](../../step-4-boot-participant-backing.md) extends
+the arrival model with separately whole supporting-root owners and validates
+native static entry support. The [runner](run_participant_backing.py) executes
+both new and preceding VM protocols. The [byte reader](participant_backing.py),
+[counterexamples](test_participant_backing.py) and
+[offline replay](readback_participant_backing.py) bind all root/slot bytes,
+actual image symbols and retained membership without granting entry authority.
+
 The [startup-storage stage](../../step-4-boot-startup-storage.md) binds actual
 loaded setup bytes, whole RAM provenance, exclusions and lifetime to a private
 boot owner. The [bounded runner](run_boot_startup_storage.py) exercises native
