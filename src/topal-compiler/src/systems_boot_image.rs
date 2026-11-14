@@ -58,28 +58,7 @@ const PAGE_FAULT_VECTOR: usize = 14;
 const MAX_PROTECTED_PAYLOAD_BYTES: u64 = 64 * 1024 * 1024;
 
 #[cfg(test)]
-#[path = "systems_boot_image_fixture.rs"]
-mod fixture;
-#[cfg(test)]
-#[path = "systems_boot_image_contract.rs"]
-pub(crate) mod image_contract;
-#[cfg(test)]
-pub(crate) use fixture::unpublished_component_fixture;
-#[cfg(test)]
-#[path = "systems_boot_startup.rs"]
-pub(crate) mod startup;
-
-#[cfg(test)]
-#[path = "systems_boot_participant_backing.rs"]
-pub(crate) mod participant_backing;
-
-#[cfg(test)]
-#[path = "systems_boot_participant_entry.rs"]
-pub(crate) mod participant_entry;
-
-#[cfg(test)]
-#[path = "systems_boot_participant_continuation.rs"]
-pub(crate) mod participant_continuation;
+include!("systems_boot_test_components.rs");
 
 static NEXT_BOOT_STAGE: AtomicU64 = AtomicU64::new(0);
 

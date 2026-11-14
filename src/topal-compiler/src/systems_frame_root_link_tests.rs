@@ -42,6 +42,7 @@ pub(super) fn prepare(
     image_component: Option<&str>,
     entry_experiment: bool,
     continuation: bool,
+    domain_constructor: Option<&'static str>,
 ) -> Prepared {
     let mut inputs = vec![
         ("root", "root"),
@@ -65,7 +66,18 @@ pub(super) fn prepare(
     if let Some(role) = image_component {
         inputs.push((role, role));
     }
-    if continuation {
+    if let Some(constructor) = domain_constructor {
+        assert!(continuation && entry_experiment);
+        assert_eq!(image_component, Some("image-tables-domain"));
+        for role in [
+            constructor,
+            "boot-domain-runtime",
+            "boot-domain-fault-entry",
+            "participant-continuation-bridge",
+        ] {
+            inputs.push((role, role));
+        }
+    } else if continuation {
         assert!(entry_experiment);
         assert_eq!(image_component, Some("image-tables-continuation"));
         inputs.push(("participant-continuation", "participant-continuation"));

@@ -9,20 +9,36 @@ fn invalid(message: &str) -> CompileError {
 }
 
 pub(crate) fn inspect(bytes: &[u8], disassembly: &str) -> Result<serde_json::Value, CompileError> {
-    inspect_selected(bytes, disassembly, false)
+    inspect_selected(bytes, disassembly, false, false, false)
 }
 
 pub(crate) fn inspect_continuation(
     bytes: &[u8],
     disassembly: &str,
 ) -> Result<serde_json::Value, CompileError> {
-    inspect_selected(bytes, disassembly, true)
+    inspect_selected(bytes, disassembly, true, false, false)
+}
+
+pub(crate) fn inspect_domain(
+    bytes: &[u8],
+    disassembly: &str,
+) -> Result<serde_json::Value, CompileError> {
+    inspect_selected(bytes, disassembly, true, true, false)
+}
+
+pub(crate) fn inspect_user_domain(
+    bytes: &[u8],
+    disassembly: &str,
+) -> Result<serde_json::Value, CompileError> {
+    inspect_selected(bytes, disassembly, true, true, true)
 }
 
 fn inspect_selected(
     bytes: &[u8],
     disassembly: &str,
     continuation: bool,
+    domain: bool,
+    user_domain: bool,
 ) -> Result<serde_json::Value, CompileError> {
     let file = object::File::parse(bytes).map_err(|_| invalid("invalid object"))?;
     let names = file
@@ -56,6 +72,21 @@ fn inspect_selected(
             super::super::participant_continuation::state::SNAPSHOT,
         ]);
     }
+    let external_code = if domain {
+        use super::super::domain_failure as d;
+        expected.extend([d::JOURNAL, d::TABLE, d::ABORT]);
+        vec![d::ABORT]
+    } else {
+        Vec::new()
+    };
+    if user_domain {
+        expected.extend([
+            "topal_x86_frame_context_v1",
+            "topal_x86_frame_registry_v1",
+            "topal_x86_frame_table_v1",
+            "topal_x86_frame_root_tokens_v1",
+        ]);
+    }
     let roots = [
         DRIVER,
         TARGET,
@@ -70,14 +101,15 @@ fn inspect_selected(
     {
         return Err(invalid("incomplete imports, entries or stack records"));
     }
-    let calls = crate::systems_numeric_library::library_object_calls(&file, &names, &[])?;
+    let calls =
+        crate::systems_numeric_library::library_object_calls(&file, &names, &external_code)?;
     fn visit(
         name: &str,
         calls: &BTreeMap<String, BTreeSet<String>>,
         active: &mut BTreeSet<String>,
         done: &mut BTreeSet<String>,
     ) -> bool {
-        if done.contains(name) {
+        if done.contains(name) || !calls.contains_key(name) {
             return true;
         }
         if !active.insert(name.into()) {
@@ -105,10 +137,15 @@ fn inspect_selected(
         .values()
         .try_fold(0u64, |sum, size| sum.checked_add(*size)?.checked_add(8))
         .and_then(|sum| sum.checked_add(8 + 15 + 8 + 48))
+        // The separately inspected runtime's full allowance covers its imported
+        // non-returning abort path. Hardware IST entry uses a separate stack.
+        .and_then(|sum| sum.checked_add(if domain { 4096 } else { 0 }))
         .filter(|sum| *sum <= 8192)
         .ok_or_else(|| invalid("owned stack bound exceeded"))?;
-    let sites = instructions(disassembly, continuation)?;
-    let scope = if continuation {
+    let sites = instructions(disassembly, continuation, domain)?;
+    let scope = if domain {
+        "Private retained-domain constructor object; no native session or public initialization certification"
+    } else if continuation {
         "Private context-preserving entry constructor; no public initialization certification"
     } else {
         "Private terminal participant entry; no source continuation or production qualification"
@@ -123,7 +160,11 @@ fn inspect_selected(
     }))
 }
 
-fn instructions(text: &str, continuation: bool) -> Result<BTreeMap<String, u64>, CompileError> {
+fn instructions(
+    text: &str,
+    continuation: bool,
+    domain: bool,
+) -> Result<BTreeMap<String, u64>, CompileError> {
     let mut function = "";
     let mut sites = BTreeMap::<String, u64>::new();
     let mut ordinary = String::new();
@@ -145,7 +186,7 @@ fn instructions(text: &str, continuation: bool) -> Result<BTreeMap<String, u64>,
         };
         let control = [
             "cpuid", "rdmsr", "wrmsr", "wbinvd", "cli", "hlt", "lgdtq", "lidtq", "lgdt", "lidt",
-            "ltrw", "ltr", "sgdtq", "sidtq", "sgdt", "sidt", "strw", "str",
+            "ltrw", "ltr", "sgdtq", "sidtq", "sgdt", "sidt", "strw", "str", "ud2",
         ];
         let segment = body
             .split(|c: char| c.is_whitespace() || c == ',')
@@ -174,12 +215,19 @@ fn instructions(text: &str, continuation: bool) -> Result<BTreeMap<String, u64>,
                 ("p.descriptor_snapshot", ["sgdtq" | "sgdt", _]) => "sgdt",
                 ("p.descriptor_snapshot", ["sidtq" | "sidt", _]) => "sidt",
                 ("p.descriptor_snapshot", ["strw" | "str", reg]) if reg.starts_with('%') => "str",
+                ("p.domain.adopt", ["strw" | "str", reg]) if domain && reg.starts_with('%') => {
+                    "str"
+                }
+                ("p.domain.adopt", ["lgdtq" | "lgdt", _]) if domain => "lgdt",
+                ("p.domain.adopt", ["lidtq" | "lidt", _]) if domain => "lidt",
+                ("p.domain.adopt", ["ltrw" | "ltr", "%ax"]) if domain => "ltr",
                 (DRIVER, ["lgdtq" | "lgdt", _]) => "lgdt",
                 (DRIVER, ["lidtq" | "lidt", _]) => "lidt",
                 (DRIVER, ["ltrw" | "ltr", "%ax"]) => "ltr",
                 ("p.cache" | DRIVER, ["wbinvd"]) => "wbinvd",
                 ("p.park", ["cli"]) => "cli",
                 ("p.park", ["hlt"]) => "hlt",
+                ("topal_x86_boot_domain_kernel_probe_v1", ["ud2"]) if domain => "kernel-probe",
                 _ => {
                     return Err(CompileError::Tool(format!(
                         "E-SYSTEMS-PARTICIPANT-ENTRY: unexpected architectural instruction in {function}: {}",
@@ -234,6 +282,20 @@ fn instructions(text: &str, continuation: bool) -> Result<BTreeMap<String, u64>,
         .into_iter()
         .map(|s| format!("{DRIVER}:{s}")),
     )
+    .chain(
+        if domain {
+            vec!["str", "lgdt", "lidt", "ltr"]
+        } else {
+            Vec::new()
+        }
+        .into_iter()
+        .map(|s| format!("p.domain.adopt:{s}")),
+    )
+    .chain(if domain {
+        Some("topal_x86_boot_domain_kernel_probe_v1:kernel-probe".to_owned())
+    } else {
+        None
+    })
     .collect::<BTreeSet<_>>();
     if sites.keys().cloned().collect::<BTreeSet<_>>() != expected || sites.values().any(|n| *n != 1)
     {

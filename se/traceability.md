@@ -1,5 +1,22 @@
 # Traceability
 
+The retained-domain failure refinement (`TK-DEC-299`) connects
+`TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001` and `TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001`
+through the [systems design](../linux-kernel/design/boot-domain-failure.md) and
+`TOPAL-SYSTEMS-BOOT-DOMAIN-FAILURE-001` to the
+[portable protocol](../linux-kernel/tools/user-memory/boot_domain_failure.py),
+[compiler entry objects](../src/topal-compiler/src/systems_boot_domain_failure.rs),
+[retained constructor](../src/topal-compiler/src/systems_boot_domain_constructor.rs),
+[terminal runtime](../src/topal-compiler/src/runtime/kernel_boot_domain_failure.ll),
+[native tests](../src/topal-compiler/src/systems_boot_domain_native_tests.rs) and
+[independent reader](../linux-kernel/tools/user-memory/boot_domain_failure_native.py).
+The [stage report](../linux-kernel/step-4-boot-domain-failure.md) and
+[receipt](../linux-kernel/tools/user-memory/results/stage-4-boot-domain-failure.json)
+separate actual healthy execution, kernel/USER fault entry and post-detach halt
+from portable models and altered-record controls. Public initialization,
+protected execution and complete future-writer/firmware qualification remain
+separate obligations.
+
 The private participant-continuation integration (`TK-DEC-298`) connects
 `TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001` and
 `TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001` through the

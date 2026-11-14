@@ -1,5 +1,15 @@
 # Owned user-memory model
 
+The [retained-domain failure stage](../../step-4-boot-domain-failure.md)
+checks healthy continuation and real kernel faults during kernel and USER
+execution. Its [runner](run_boot_domain_failure.py), [portable protocol](boot_domain_failure.py)
+and [independent replay](readback_boot_domain.py) distinguish request, delivery,
+actual terminal entry and post-detach hardware halt. The source-built USER probe
+uses its owned stack mapping; pinned application binaries remain unchanged.
+Fifty-seven altered saved records are rejected separately from native evidence.
+Public initialization and remaining fatal/asynchronous/protection obligations
+remain acceptance blockers.
+
 The [private continuation stage](../../step-4-boot-participant-continuation.md)
 integrates actual CPU entry with ordinary application execution and retained
 armed-domain validation. Its [runner](run_participant_continuation.py),

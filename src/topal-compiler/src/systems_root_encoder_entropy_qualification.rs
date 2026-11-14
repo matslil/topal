@@ -523,6 +523,18 @@ impl RootEncoder {
             0x48, 0x8d, 0x05, // private context
         ]);
         self.rip_relative_storage(512, 0)?;
+        #[cfg(test)]
+        if self.image_backing_plan.as_ref().is_some_and(|p|
+            p.domain_failure_mode() == Some(crate::systems_boot_image::domain_failure::Mode::UserspaceFault)) {
+            // Publish the actual typed process call's root and upper stack
+            // backing. RAX still names its private context argument. R11 is a
+            // native caller scratch register; all process arguments survive.
+            let journal = crate::systems_boot_image::domain_failure::JOURNAL;
+            self.frame_address(&[0x48,0x89,0x2d],journal,22*8);
+            self.frame_address(&[0x48,0x89,0x1d],journal,23*8);
+            self.bytes.extend_from_slice(&[0x41,0xbb,1,0,0,0]);
+            self.frame_address(&[0x4c,0x89,0x1d],journal,24*8);
+        }
         self.bytes.push(0x50); // seventh System V argument
         self.call_checked_bool(ProviderSymbol::EnterStaticImageProcess)?;
         self.bytes.extend_from_slice(&[

@@ -197,6 +197,10 @@ pub(crate) fn build(work: &Path, tools: &crate::LlvmTools) -> Vec<u8> {
     build_selected(work, tools, "transfers")
 }
 
+pub(crate) fn build_boot_domain(work: &Path, tools: &crate::LlvmTools) -> Vec<u8> {
+    build_selected(work, tools, "boot-domain")
+}
+
 pub(crate) fn build_exec(work: &Path, tools: &crate::LlvmTools) -> Vec<u8> {
     build_selected(work, tools, "exec")
 }
@@ -367,6 +371,10 @@ fn build_configured(
         ),
         "pipes" => ("topal_user_extent_pipe_cases", Some(("pipe", "pipe-cases"))),
         "transfers" | "prelude-stat" => ("topal_user_extent_source_cases", None),
+        "boot-domain" => (
+            "topal_user_extent_boot_domain_cases",
+            Some(("boot_domain", "boot-domain-cases")),
+        ),
         "exec" => ("topal_user_extent_exec_cases", Some(("exec", "exec-cases"))),
         "signals" => (
             "topal_user_extent_signal_cases",
@@ -595,6 +603,11 @@ fn build_configured(
         "linked_sha256": format!("{:x}", Sha256::digest(&linked)),
         "image_sha256": format!("{:x}", Sha256::digest(&image)),
         "base": BASE, "entry": elf.entry(), "syscall": syscall.address(),
+        "boot_domain": if mode == "boot-domain" { Some(serde_json::json!({
+            "entry":elf.symbol_by_name("topal_user_extent_boot_domain_cases").unwrap().address(),
+            "bytes":elf.symbol_by_name("topal_user_extent_boot_domain_cases").unwrap().size(),
+            "signal_virtual":0x7fe000,"signal":0x544f50414c554d32u64,
+        })) } else { None },
         "startup": source_startup.address(), "startup_call": startup.address(),
         "syscall4": syscall4.address(),
         "mode": mode,

@@ -9436,6 +9436,52 @@ nor an arrival snapshot SHALL qualify unrun firmware, asynchronous/fault,
 later-writer, effective-protection or continuous-exclusion obligations. These
 SHALL remain acceptance blockers.
 
+### TOPAL-SYSTEMS-BOOT-DOMAIN-FAILURE-001 — Retained terminal participation
+
+After possible participant entry, a fault or protocol failure SHALL poison the
+same boot/image/session and close ordinary success admission. Its first failure
+reason, complete inventory and every supporting owner SHALL remain retained.
+An unresponsive, unentered or not-yet-terminal participant SHALL remain pending;
+it SHALL NOT disappear from the domain or permit storage reclamation.
+
+A notification request and its delivery result SHALL remain distinct from the
+target's actual matching terminal entry. A terminal acknowledgment SHALL require
+that participant's qualified local entry into a retained non-returning terminal
+route under the same failed session, exact ownership and supported local context.
+Debugger suspension, a mailbox value, controller delivery or a halt snapshot
+alone SHALL NOT supply that acknowledgment. Reentry SHALL preserve the first
+reason and all owners, SHALL NOT reset live exception storage and SHALL NOT
+revive successful initialization. Terminal participation SHALL grant neither
+reclamation nor protected-execution authority.
+
+Before ordinary continuation, the selected provider SHALL qualify required
+exception/terminal code, descriptors, current/restorable context and independently
+bounded entry stacks, together with notification and deadline mechanisms. Native
+entry SHALL establish its compiled calling convention without trusting user
+stack/pointers, direction flags, TLS or floating-point state. Ordinary
+application-fault and user-copy recovery contracts SHALL remain required;
+application faults SHALL NOT implicitly become kernel participant failures.
+Adoption of a new exception/task route SHALL have its own owned current-context
+binding and SHALL NOT rely on a stale initial boot snapshot.
+
+An early target with unqualified local memory interpretation or terminal routing
+SHALL NOT publish shared failure/terminal records using unqualified memory
+semantics. Missing participation SHALL remain pending. A qualified coordinator's
+bounded failure route SHALL retain the domain without inventing target entry,
+terminal acknowledgment or the cause of an unobserved early fault.
+
+The protocol SHALL bound unresolved terminal participation and retain/poison on
+notification failure, deadline expiry or inconsistent evidence. These paths
+SHALL take their qualified fatal disposition without ordinary success, retry,
+restart or backing release. Already performed effects SHALL NOT be assumed
+rolled back. Any in-flight concurrent work reaching the terminal route SHALL
+remain explicit; notification SHALL NOT imply instantaneous peer suspension.
+
+This rule refines failure realization for
+`TOPAL-SYSTEMS-BOOT-PARTICIPANT-ARRIVAL-001` and `SOURCE-001`. It SHALL NOT enable
+public initialization, replace unrun native evidence or discharge the remaining
+firmware/asynchronous, lifetime and all-root protection obligations by itself.
+
 ### TOPAL-SYSTEMS-BOOT-PARTICIPANT-BACKING-001 — Complete entry backing
 
 An entry's root binding MAY include an ordered tuple of supporting root owners

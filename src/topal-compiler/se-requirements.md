@@ -3192,6 +3192,13 @@ ordinary continuation without lowering or certifying public initialization under
 `TOPAL-SYSTEMS-BOOT-PARTICIPANT-CONTINUATION-EXPERIMENT-001`. Earlier profiles,
 owner/USER checks and public refusal shall remain unchanged.
 
+Boot-domain failure realization shall distinguish notification delivery from
+actual participant terminal entry under
+`TOPAL-SYSTEMS-BOOT-DOMAIN-FAILURE-001`, retain complete failed ownership and
+membership, and preserve existing ordinary fault/recovery contracts. Any adopted
+exception/task route shall bind its actual current context and stack bounds.
+Unqualified native terminal paths shall preserve the public refusal gate.
+
 Private participant-support preparation shall retain exact noncontiguous root
 collections and derive separate static role owners from the complete linked
 image/handoff. Native whole-region zero/provenance/exclusion checks, independent
