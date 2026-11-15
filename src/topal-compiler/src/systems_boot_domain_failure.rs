@@ -85,6 +85,9 @@ pub(crate) mod returned_writers;
 #[path = "systems_boot_domain_entry_anchor.rs"]
 pub(crate) mod entry_anchor;
 
+#[path = "systems_boot_domain_returned_view.rs"]
+pub(crate) mod returned_view;
+
 pub(crate) fn runtime() -> String {
     runtime_for(None).unwrap()
 }

@@ -1,5 +1,12 @@
 # Owned user-memory model
 
+The [normalized returned-view component](../../step-4-returned-view-component.md)
+uses its [bounded component runner](run_returned_view_component.py) to bind
+compiled call/reference closure, 32 ordinary host snapshot verdicts, complete
+stack accounting and fresh predecessor byte preservation. No image selects this
+component and no new VM runs; actual linked-entry/owner qualification and phase
+consumption remain required before returned terminal activation.
+
 The [interrupted-root entry stage](../../step-4-entry-anchor.md) uses its
 [reader](boot_domain_entry_anchor.py), [runner](run_boot_domain_entry_anchor.py)
 and [observer](../../labs/qemu/x86_64/boot_domain_entry_anchor_observer.py)

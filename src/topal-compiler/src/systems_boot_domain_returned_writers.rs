@@ -24,14 +24,7 @@ pub(crate) fn runtime(owners: &Owners, selection: Selection) -> Result<String, C
         cases += &format!("i64 {kind},label %site{kind} ");
         returns += &format!("site{kind}:\n  ret i64 ptrtoint (ptr @{site} to i64)\n");
     }
-    let mut bindings = String::new();
-    let all = std::iter::once(owners.bootstrap).chain(owners.roles).collect::<Vec<_>>();
-    for (i, owner) in all.iter().enumerate() {
-        bindings += &format!("  %token{i} = getelementptr i8,ptr @topal_x86_frame_root_tokens_v1,i64 {}\n  %owner{i} = call i64 @d.owner(ptr %token{i},i64 {},i64 {})\n  call void @d.local_put(ptr %owners,i64 {i},i64 %owner{i})\n",owner.slot*24,owner.count,owner.pins);
-        for (j, prior) in all[..i].iter().enumerate() {
-            bindings += &format!("  %end{i}_{j} = add i64 %owner{i},{}\n  %end{j}_{i} = add i64 %owner{j},{}\n  %lo{i}_{j} = icmp ule i64 %end{i}_{j},%owner{j}\n  %hi{i}_{j} = icmp ule i64 %end{j}_{i},%owner{i}\n  %apart{i}_{j} = or i1 %lo{i}_{j},%hi{i}_{j}\n  call void @v.require(i1 %apart{i}_{j})\n",owner.count*4096,prior.count*4096);
-        }
-    }
+    let bindings = owner_bindings(owners);
     let mut header = String::new();
     let (low, high) = super::super::image_contract::bootstrap_stack_range();
     let expected: Vec<(usize,String)> = vec![
@@ -60,6 +53,19 @@ pub(crate) fn runtime(owners: &Owners, selection: Selection) -> Result<String, C
         .replace("{{STACK_END}}",&high.to_string()).replace("{{STACK_MIN}}",&(low+4096).to_string());
     if body.contains("{{") {return Err(CompileError::Tool("E-SYSTEMS-RETURNED-WRITERS: unresolved binding".into()));}
     Ok(super::syscall_context::runtime(owners)?+&body)
+}
+
+// Preserve the complete original validator and exclusion text in both paths.
+pub(super) fn owner_bindings(owners: &Owners) -> String {
+    let mut bindings = String::new();
+    let all = std::iter::once(owners.bootstrap).chain(owners.roles).collect::<Vec<_>>();
+    for (i, owner) in all.iter().enumerate() {
+        bindings += &format!("  %token{i} = getelementptr i8,ptr @topal_x86_frame_root_tokens_v1,i64 {}\n  %owner{i} = call i64 @d.owner(ptr %token{i},i64 {},i64 {})\n  call void @d.local_put(ptr %owners,i64 {i},i64 %owner{i})\n",owner.slot*24,owner.count,owner.pins);
+        for (j, prior) in all[..i].iter().enumerate() {
+            bindings += &format!("  %end{i}_{j} = add i64 %owner{i},{}\n  %end{j}_{i} = add i64 %owner{j},{}\n  %lo{i}_{j} = icmp ule i64 %end{i}_{j},%owner{j}\n  %hi{i}_{j} = icmp ule i64 %end{j}_{i},%owner{i}\n  %apart{i}_{j} = or i1 %lo{i}_{j},%hi{i}_{j}\n  call void @v.require(i1 %apart{i}_{j})\n",owner.count*4096,prior.count*4096);
+        }
+    }
+    bindings
 }
 
 pub(crate) fn contract(selection: Selection) -> serde_json::Value {

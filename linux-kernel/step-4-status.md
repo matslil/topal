@@ -7,6 +7,17 @@ Linux kernel for distribution, Docker/Podman or VM-host qualification.
 The approved implementation target remains x86-64. Other architectures inform
 systems abstractions; ARM64 implementation is outside the current focus.
 
+The [normalized returned-view component](step-4-returned-view-component.md)
+checks the exception-entry controls/frame separately from ordinary-call writers,
+then retains complete five-owner and 2560-word bootstrap checks before any phase
+lookup. Its compiled view closure excludes phase/terminal effects; direct record
+references are checked separately. The component fits 2967 / 4096 stack bytes.
+All 34 selected compiler tests, one fresh preservation-construction test and 471
+memory-model tests pass. Thirty-two source-built local snapshot verdicts are
+distinct from real exception execution. No image selects this component yet;
+linked-entry/native qualification, phase consumption and the original returned
+gate remain unfinished.
+
 The [interrupted-root entry stage](step-4-entry-anchor.md) preserves the
 raw source register before compiled entry and passes it explicitly. A selected
 BSP gate enables actual post-retirement vector-6/frame/argument observation and

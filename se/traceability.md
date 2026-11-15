@@ -1,5 +1,20 @@
 # Traceability
 
+Normalized returned-view component (`TK-DEC-309`) refines
+`TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001` and
+`TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001` through
+[view before lookup](../linux-kernel/design/normalized-returned-view.md) and
+`TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-VIEW-001`. Guard actual scalar/frame state
+before external metadata, retain independent closed-entry interpretation, then
+check complete owners and translations. Compiled reachable view code must not
+access phase state or publish terminal effects. Component/snapshot evidence
+does not qualify actual native entry; the full returned-purpose gate remains.
+The [component report](../linux-kernel/step-4-returned-view-component.md),
+[receipt](../linux-kernel/tools/user-memory/results/stage-4-returned-view-component.json)
+and [bounded runner](../linux-kernel/tools/user-memory/run_returned_view_component.py)
+bind compiled closure/reference checks, local snapshot execution and fresh
+predecessor image preservation separately from the remaining native obligations.
+
 Interrupted root argument (`TK-DEC-308`) refines
 `TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001` and `TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001`
 through [entry anchoring](../linux-kernel/design/returned-entry-anchor.md) and
