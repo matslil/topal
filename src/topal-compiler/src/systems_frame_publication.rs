@@ -570,9 +570,12 @@ pub(crate) fn compile(
     if role == crate::systems_boot_image::domain_failure::entry_anchor::ROLE
         || role == crate::systems_boot_image::domain_failure::normalized_view::ROLE
         || role == crate::systems_boot_image::domain_failure::phase_selection::ADAPTER
+        || role == crate::systems_boot_image::domain_failure::returned_native::ADAPTER
     {
-        let inspect = if role == crate::systems_boot_image::domain_failure::phase_selection::ADAPTER
+        let inspect = if role == crate::systems_boot_image::domain_failure::returned_native::ADAPTER
         {
+            crate::systems_boot_image::domain_failure::returned_native::inspect_adapter
+        } else if role == crate::systems_boot_image::domain_failure::phase_selection::ADAPTER {
             crate::systems_boot_image::domain_failure::phase_selection::inspect_adapter
         } else if role == crate::systems_boot_image::domain_failure::normalized_view::ROLE {
             crate::systems_boot_image::domain_failure::normalized_view::inspect
@@ -608,9 +611,12 @@ pub(crate) fn compile(
         || role == crate::systems_boot_image::domain_failure::returned_writers::ROLE
         || role == crate::systems_boot_image::domain_failure::returned_view::ROLE
         || role == crate::systems_boot_image::domain_failure::phase_selection::ROLE
+        || role == crate::systems_boot_image::domain_failure::returned_native::ROLE
     {
-        let inspector = if role == crate::systems_boot_image::domain_failure::phase_selection::ROLE
+        let inspector = if role == crate::systems_boot_image::domain_failure::returned_native::ROLE
         {
+            crate::systems_boot_image::domain_failure::returned_native::inspect
+        } else if role == crate::systems_boot_image::domain_failure::phase_selection::ROLE {
             crate::systems_boot_image::domain_failure::phase_selection::inspect
         } else if role == crate::systems_boot_image::domain_failure::returned_view::ROLE {
             crate::systems_boot_image::domain_failure::returned_view::inspect

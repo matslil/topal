@@ -70,11 +70,13 @@ pub(crate) fn generate_source_participant_provider(
     let plan = crate::systems_provider::plan_source_participant_provider(checked, selection)?;
     let probe = if matches!(profile, ParticipantSourceProvider::Owned | ParticipantSourceProvider::Process) {
         use crate::systems_boot_image::domain_failure::syscall_context::Selection as S;
-        match selection.provider_failure() {
+        if selection.returned_native()==Some(crate::systems_boot_image::domain_failure::returned_native::Case::Early) {
+            KernelFailureProbe::EarlyReturned
+        } else {match selection.provider_failure() {
             Some(S::SyscallFatal) => KernelFailureProbe::Fatal,
             Some(S::RejectedSyscallContext) => KernelFailureProbe::RejectedRoot,
             _ => KernelFailureProbe::None,
-        }
+        }}
     } else {
         KernelFailureProbe::None
     };

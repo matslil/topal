@@ -582,11 +582,18 @@ impl RootEncoder {
             self.returned_hook(3)?;
             self.returned_writer_phase=4;
             if self.image_backing_plan.as_ref().is_some_and(|p|p.has_entry_anchor()) {
+                use crate::systems_boot_image::domain_failure::returned_native::Case;
+                let case=self.image_backing_plan.as_ref().and_then(|p|p.returned_native());
                 // Actual hardware entry after full retirement. Expiration for
                 // the next source operation remains emitted after this
                 // nonreturning fault; it cannot grant this context admission.
-                self.returned_label(crate::systems_boot_image::domain_failure::entry_anchor::FAULT)?;
-                self.bytes.extend_from_slice(&[0x0f,0x0b]);
+                if case!=Some(Case::Expired) {
+                    if matches!(case,Some(Case::Healthy | Case::Early)) {
+                        self.bytes.extend_from_slice(&[0xeb,2]);
+                    }
+                    self.returned_label(crate::systems_boot_image::domain_failure::entry_anchor::FAULT)?;
+                    self.bytes.extend_from_slice(&[0x0f,0x0b]);
+                }
             }
         }
         self.static_image = RootStaticImageState::CompletedProcess;
@@ -607,7 +614,8 @@ impl RootEncoder {
         }
         self.load_bootstrap_storage_address(512)?;
         #[cfg(test)]
-        let expired_rejection=self.returned_writer_selection()==Some(crate::systems_boot_image::domain_failure::returned_writers::Selection::ExpiredRejection);
+        let expired_rejection=self.returned_writer_selection()==Some(crate::systems_boot_image::domain_failure::returned_writers::Selection::ExpiredRejection)
+            || self.image_backing_plan.as_ref().and_then(|p|p.returned_native())==Some(crate::systems_boot_image::domain_failure::returned_native::Case::Expired);
         #[cfg(not(test))]
         let expired_rejection=false;
         if expired_rejection {
@@ -618,7 +626,9 @@ impl RootEncoder {
                 self.bytes.extend_from_slice(&[0x31,0xff]);
                 self.call(ProviderSymbol::RestoreStaticImageProcessEntry);
                 self.bytes.extend_from_slice(&[0x84,0xc0,0x74,2,0x0f,0x0b]);
-                self.returned_hook(5)?;
+                if self.image_backing_plan.as_ref().and_then(|p|p.returned_native())==Some(crate::systems_boot_image::domain_failure::returned_native::Case::Expired) {
+                    self.returned_label(crate::systems_boot_image::domain_failure::entry_anchor::FAULT)?;
+                } else {self.returned_hook(5)?;}
                 self.bytes.extend_from_slice(&[0x0f,0x0b]);
             }
         } else {

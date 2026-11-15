@@ -2386,6 +2386,14 @@ Component evidence cannot activate the native purpose; all four original
 native cases remain required. See `TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-TERMINAL-001`
 and [TK-DEC-312](../linux-kernel/design/returned-terminal-component.md).
 
+Explicit private qualification candidates may execute that component in the
+owned VM to establish the four original native cases. Give each case exact
+compiler/provider fault timing and a distinct guarded identity; preserve old
+profiles and production refusal. Candidate execution does not establish the
+acceptance gate until every case passes. See
+`TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-NATIVE-001` and
+[TK-DEC-313](../linux-kernel/design/returned-native-qualification.md).
+
 Boot-domain failure must retain complete membership and ownership after possible
 entry. Poison closes ordinary success admission; notification delivery alone
 does not establish another CPU's terminal participation. A qualified provider

@@ -97,6 +97,10 @@ pub(crate) mod phase_selection;
 #[path = "systems_boot_domain_returned_terminal.rs"]
 pub(crate) mod returned_terminal;
 
+#[cfg(test)]
+#[path = "systems_boot_domain_returned_native.rs"]
+pub(crate) mod returned_native;
+
 pub(crate) fn runtime() -> String {
     runtime_for(None).unwrap()
 }

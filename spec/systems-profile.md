@@ -9812,6 +9812,37 @@ Public initialization and broader kernel replacement/protection obligations
 SHALL remain unchanged. This rule grants no general reentry, retry, reclamation,
 owner-release or restart authority.
 
+### TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-NATIVE-001 — Private native qualification
+
+Explicit test-only candidates MAY implement
+[TK-DEC-313](../linux-kernel/design/returned-native-qualification.md). Candidate
+execution SHALL NOT grant public initialization or production link authority.
+Distinct exact case/schema/role guards SHALL preserve all preceding profiles.
+The same closed terminal component and raw anchored adapter SHALL serve all cases.
+
+Healthy execution SHALL skip the private fault, expire before the next effect
+and complete ordinary cleanup. Returned failure SHALL execute the actual full-
+retirement fault and demonstrate selection, independent local admission, actual
+initialized thirteen-word context, record-before-ack, peer NMI participation and
+terminal completion, with hardware halt observed separately.
+
+Early cleanup SHALL fault in the first-party provider immediately after its
+state-2 store and before saved-register clearing, SWAPGS, RET and caller retirement.
+Its incomplete current interpretation SHALL be rejected before phase lookup.
+Expired failure SHALL expire before the ordinary restore call, use its null
+argument, observe false and fault on that actual failure edge while the compiler
+enum remains `CompletedProcess`. Valid interpretation SHALL NOT reopen phase 5.
+Both rejected cases SHALL retain pending membership without poison, record or ack.
+
+Qualification SHALL bind exact source/provider/hook/fault sites, complete producer,
+owners/mappings, retained record/header, domain/session and stacks. Adapter/runtime
+SHALL remain within 4096 bytes, constructor within 8192. Observers SHALL inject
+no guest application/register/memory state and SHALL use at most four concurrent
+hardware sites. Offline controls SHALL remain separate from native evidence.
+All four fresh cases and predecessor preservation SHALL be required before
+claiming the selected protocol qualified. Broader kernel acceptance and public
+activation/protection obligations SHALL remain unchanged.
+
 ### TOPAL-SYSTEMS-BOOT-PARTICIPANT-EXPERIMENT-001 — Terminal native entry evidence
 
 An explicitly selected private fixture MAY invoke a terminal native entry driver
