@@ -46,6 +46,8 @@ pub(crate) struct Plan {
     #[cfg(test)]
     terminal_reentry: bool,
     #[cfg(test)]
+    record_reentry: Option<crate::systems_boot_image::domain_failure::record_reentry::Case>,
+    #[cfg(test)]
     returned_writers:
         Option<crate::systems_boot_image::domain_failure::returned_writers::Selection>,
     #[cfg(test)]
@@ -81,6 +83,7 @@ impl Plan {
             phase_selection: false,
             returned_native: None,
             terminal_reentry: false,
+            record_reentry: None,
             returned_writers: None,
             returned_rejection: None,
             participant_mutable: Vec::new(),
@@ -111,6 +114,7 @@ impl Plan {
             phase_selection: false,
             returned_native: None,
             terminal_reentry: false,
+            record_reentry: None,
             returned_writers: None,
             returned_rejection: None,
             participant_mutable: Vec::new(),
@@ -204,6 +208,24 @@ impl Plan {
     #[cfg(test)]
     pub(crate) fn terminal_reentry(&self) -> bool {
         self.terminal_reentry
+    }
+    #[cfg(test)]
+    pub(crate) fn record_reentry(
+        &self,
+    ) -> Option<crate::systems_boot_image::domain_failure::record_reentry::Case> {
+        self.record_reentry
+    }
+    #[cfg(test)]
+    pub(crate) fn for_record_reentry(
+        layout: &crate::SystemsKernelImageLayout,
+        case: crate::systems_boot_image::domain_failure::record_reentry::Case,
+    ) -> Result<Self, CompileError> {
+        let mut plan = Self::for_returned_native(
+            layout,
+            crate::systems_boot_image::domain_failure::returned_native::Case::Returned,
+        )?;
+        plan.record_reentry = Some(case);
+        Ok(plan)
     }
     #[cfg(test)]
     pub(crate) fn for_terminal_reentry(

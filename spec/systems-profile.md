@@ -9876,6 +9876,43 @@ asynchronous/firmware/lifetime/all-root/alias/future-writer obligations SHALL
 remain separate acceptance blockers. Public initialization and full kernel
 replacement obligations SHALL remain unchanged.
 
+### TOPAL-SYSTEMS-BOOT-DOMAIN-RECORD-REENTRY-001 — Reentry before record acknowledgment
+
+Explicit private candidates MAY implement
+[TK-DEC-315](../linux-kernel/design/record-reentry-qualification.md). They SHALL
+interrupt the admitted peer at three exact boundaries: before record reservation,
+after reservation/vector/frame-pointer stores but before frame-word copying,
+and after complete release publication but before acknowledgment. Peer record
+state SHALL remain respectively empty, incomplete state 1 with only its actual
+initialized fields, or the complete state-2 record with original purpose 2.
+Reservation and complete publication SHALL NOT independently acknowledge entry.
+
+Each candidate SHALL use one reference-free peer-only diagnostic and bind its
+actual compiled caller/predicate. Original record stores, CAS, publication and
+acknowledgment order SHALL remain intact. Original peer record arguments and all
+thirteen local context words SHALL establish its initial NMI admission separately
+from the later nested context. The nested ordinary exception SHALL use a distinct
+owned ordinary IST stack and SHALL be rejected by existing view/local checks.
+Actual frames/context SHALL bind saved stack bytes; the complete NMI stack and
+its live original frame/context SHALL remain unchanged from fault to rejection.
+
+The BSP's complete first record, first reason, original acknowledgment and all
+owners SHALL remain retained. Peer state SHALL NOT be reset, completed beyond
+its selected boundary or given another record/acknowledgment. Ack mask 1 and
+pending mask 2 SHALL persist through the existing coordinator's bounded-wait
+failure, without successful terminal completion. Exhaustion and nested rejection
+SHALL be independently observed in either order without debugger scheduling
+injection. Both CPUs' later halt SHALL be separately verified and SHALL NOT
+certify the missing acknowledgment.
+
+All three fresh native cases, exact private profile guards, predecessor image
+preservation, preceding capture replay, bounded stacks and public refusal SHALL
+remain qualification obligations. Host predicates and altered saved buffers
+SHALL NOT establish native execution. Broader nesting/asynchronous/firmware,
+continuous lifetime, all-root/alias/future-writer and full kernel obligations
+SHALL remain separate blockers. No retry, reset, owner release, reclamation,
+source continuation or restart authority is introduced.
+
 ### TOPAL-SYSTEMS-BOOT-PARTICIPANT-EXPERIMENT-001 — Terminal native entry evidence
 
 An explicitly selected private fixture MAY invoke a terminal native entry driver

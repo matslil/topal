@@ -1277,7 +1277,10 @@ fn build_guest(
     let phase_selection = image_backing.is_some_and(|(plan, _)| plan.has_phase_selection());
     let returned_native = image_backing.and_then(|(plan, _)| plan.returned_native());
     let terminal_reentry = image_backing.is_some_and(|(plan, _)| plan.terminal_reentry());
-    let anchor_adapter_role = if terminal_reentry {
+    let record_reentry = image_backing.and_then(|(plan, _)| plan.record_reentry());
+    let anchor_adapter_role = if record_reentry.is_some() {
+        crate::systems_boot_image::domain_failure::record_reentry::ADAPTER
+    } else if terminal_reentry {
         crate::systems_boot_image::domain_failure::terminal_reentry::ADAPTER
     } else if returned_native.is_some() {
         crate::systems_boot_image::domain_failure::returned_native::ADAPTER
@@ -1293,7 +1296,9 @@ fn build_guest(
     } else {
         "boot-domain-fault-entry"
     };
-    let domain_runtime = if terminal_reentry {
+    let domain_runtime = if record_reentry.is_some() {
+        crate::systems_boot_image::domain_failure::record_reentry::ROLE
+    } else if terminal_reentry {
         crate::systems_boot_image::domain_failure::terminal_reentry::ROLE
     } else if returned_native.is_some() {
         crate::systems_boot_image::domain_failure::returned_native::ROLE
@@ -1362,7 +1367,9 @@ fn build_guest(
                     .unwrap();
                     crate::systems_frame_publication::compile(
                         anchor_adapter_role,
-                        &if terminal_reentry {
+                        &if record_reentry.is_some() {
+                            d::record_reentry::adapter().unwrap()
+                        } else if terminal_reentry {
                             d::terminal_reentry::adapter().unwrap()
                         } else if returned_native.is_some() {
                             d::returned_native::adapter().unwrap()
@@ -1379,7 +1386,9 @@ fn build_guest(
                     .unwrap();
                 }
                 let selected = image_backing.unwrap().0.domain_failure_mode().unwrap();
-                let runtime = if terminal_reentry {
+                let runtime = if let Some(case) = record_reentry {
+                    d::record_reentry::runtime(owner_bindings.unwrap(), case)
+                } else if terminal_reentry {
                     d::terminal_reentry::runtime(owner_bindings.unwrap())
                 } else if returned_native.is_some() {
                     d::returned_native::runtime(owner_bindings.unwrap())

@@ -37,8 +37,15 @@ pub(super) fn inspect_reentry_runtime(bytes: &[u8],disassembly: &str) -> Result<
     inspect_runtime_selected(bytes,disassembly,Extension::Reentry)
 }
 
+pub(super) fn inspect_record_reentry_runtime(bytes: &[u8],disassembly: &str) -> Result<serde_json::Value,CompileError> {
+    inspect_runtime_selected(bytes,disassembly,Extension::RecordReentry)
+}
+
 #[derive(Clone,Copy)]
-enum Extension {Base,Syscall,Writer,View,Phase,Terminal,Reentry}
+pub(super) enum Reentry {None,PostAck,Record}
+
+#[derive(Clone,Copy)]
+enum Extension {Base,Syscall,Writer,View,Phase,Terminal,Reentry,RecordReentry}
 
 fn inspect_runtime_selected(
     bytes: &[u8],
@@ -47,10 +54,10 @@ fn inspect_runtime_selected(
 ) -> Result<serde_json::Value, CompileError> {
     let syscall=!matches!(extension,Extension::Base);
     let returned_writer=!matches!(extension,Extension::Base | Extension::Syscall);
-    let returned_view=matches!(extension,Extension::View | Extension::Phase | Extension::Terminal | Extension::Reentry);
-    let phase=matches!(extension,Extension::Phase | Extension::Terminal | Extension::Reentry);
-    let terminal=matches!(extension,Extension::Terminal | Extension::Reentry);
-    let reentry=matches!(extension,Extension::Reentry);
+    let returned_view=matches!(extension,Extension::View | Extension::Phase | Extension::Terminal | Extension::Reentry | Extension::RecordReentry);
+    let phase=matches!(extension,Extension::Phase | Extension::Terminal | Extension::Reentry | Extension::RecordReentry);
+    let terminal=matches!(extension,Extension::Terminal | Extension::Reentry | Extension::RecordReentry);
+    let reentry=matches!(extension,Extension::Reentry | Extension::RecordReentry);
     let invalid =
         || CompileError::Tool("E-SYSTEMS-BOOT-DOMAIN: incomplete closed failure component".into());
     let file = object::File::parse(bytes).map_err(|_| invalid())?;
@@ -109,6 +116,9 @@ fn inspect_runtime_selected(
     if phase {expected.extend(super::phase_selection::FUNCTIONS.map(str::to_owned));}
     if terminal {expected.extend(super::returned_terminal::FUNCTIONS.map(str::to_owned));}
     if reentry {expected.insert(super::terminal_reentry::PROBE.into());}
+    if matches!(extension,Extension::RecordReentry) {
+        expected.insert(super::record_reentry::case_in_object(&file)?.helper().into());
+    }
     let imports = file
         .symbols()
         .filter(|s| s.is_undefined())

@@ -1,5 +1,6 @@
 //! TOPAL-SYSTEMS-BOOT-DOMAIN-PHASE-SELECTION-001. No terminal admission.
 use crate::{CompileError,systems_user_extent::Owners};
+use super::inspection::Reentry;
 use object::{Object,ObjectSection,ObjectSymbol,RelocationTarget,SymbolKind};
 pub(crate) const ROLE: &str="boot-domain-returned-phase-runtime";
 pub(crate) const ADAPTER: &str="boot-domain-phase-selector-adapter";
@@ -33,16 +34,23 @@ pub(crate) fn inspect_adapter(bytes: &[u8],disassembly: &str) -> Result<serde_js
 }
 
 pub(crate) fn inspect(bytes: &[u8],disassembly: &str) -> Result<serde_json::Value,CompileError> {
-    inspect_selected(bytes,disassembly,false,false)
+    inspect_selected(bytes,disassembly,false,Reentry::None)
 }
 pub(super) fn inspect_with_terminal(bytes: &[u8],disassembly: &str) -> Result<serde_json::Value,CompileError> {
-    inspect_selected(bytes,disassembly,true,false)
+    inspect_selected(bytes,disassembly,true,Reentry::None)
 }
 pub(super) fn inspect_with_reentry(bytes: &[u8],disassembly: &str) -> Result<serde_json::Value,CompileError> {
-    inspect_selected(bytes,disassembly,true,true)
+    inspect_selected(bytes,disassembly,true,Reentry::PostAck)
 }
-fn inspect_selected(bytes: &[u8],disassembly: &str,terminal: bool,reentry: bool) -> Result<serde_json::Value,CompileError> {
-    let inspect=if reentry {super::returned_view::inspect_with_reentry} else if terminal {super::returned_view::inspect_with_terminal} else {super::returned_view::inspect_with_phase};
+pub(super) fn inspect_with_record_reentry(bytes: &[u8],disassembly: &str) -> Result<serde_json::Value,CompileError> {
+    inspect_selected(bytes,disassembly,true,Reentry::Record)
+}
+fn inspect_selected(bytes: &[u8],disassembly: &str,terminal: bool,reentry: Reentry) -> Result<serde_json::Value,CompileError> {
+    let inspect=match reentry {
+        Reentry::Record=>super::returned_view::inspect_with_record_reentry,
+        Reentry::PostAck=>super::returned_view::inspect_with_reentry,
+        Reentry::None=>if terminal {super::returned_view::inspect_with_terminal} else {super::returned_view::inspect_with_phase},
+    };
     let mut proof=inspect(bytes,disassembly)?;
     let calls=proof["calls"].as_object().unwrap();
     let mut pending=vec![ENTRY];let mut seen=std::collections::BTreeSet::new();

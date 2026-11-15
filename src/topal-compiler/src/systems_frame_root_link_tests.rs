@@ -101,6 +101,10 @@ pub(super) fn prepare(
         }
         if entry_anchor {
             let role = if selected_domain_runtime
+                == Some(crate::systems_boot_image::domain_failure::record_reentry::ROLE)
+            {
+                crate::systems_boot_image::domain_failure::record_reentry::ADAPTER
+            } else if selected_domain_runtime
                 == Some(crate::systems_boot_image::domain_failure::terminal_reentry::ROLE)
             {
                 crate::systems_boot_image::domain_failure::terminal_reentry::ADAPTER

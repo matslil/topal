@@ -61,11 +61,16 @@ def inspect_storage(data,metadata):
 
 def inspect_entry(o,c,kernel,site,read,owners):
     result=base._inspect_entry(o,c,kernel,site,read,owners,check_contract,anchor_vectors)
-    extra=o['terminal_reentry'];order=['source','vector','argument','snapshot','selection','rejected']
-    assert set(extra)==set(order)
     before=o['terminal_events'][3];assert (before['kind'],before['slot'])==(3,1)
-    immutable=before['state']['journal'];assert immutable[7]==3
-    code=anchor_vectors(kernel,c);slot=c['continuation']['backing']['regions']['slots']['start']+36864
+    result['terminal_reentry']=_inspect_nested(o,c,kernel,read,owners,o['terminal_reentry'],before,
+        anchor_vectors(kernel,c),ack_mask=3,terminal_events=5)
+    return result
+
+def _inspect_nested(o,c,kernel,read,owners,extra,before,code,*,ack_mask,terminal_events,journal_check=None):
+    order=['source','vector','argument','snapshot','selection','rejected']
+    assert set(extra)==set(order)
+    immutable=before['state']['journal'];assert immutable[7]==ack_mask
+    slot=c['continuation']['backing']['regions']['slots']['start']+36864
     nmi_low,nmi_top=slot+32768,slot+36864;ordinary_top=slot+32768
     nmi_data=None;control=257
     addresses={name:value['address'] for name,value in symbols(kernel,
@@ -78,13 +83,16 @@ def inspect_entry(o,c,kernel,site,read,owners):
         assert all(all(a[k]==b[k] for k in ['owner','token','record','cells','start','bytes'])
             for a,b in zip(row['active_owners'],before['active_owners']))
         raw.inspect_retained_state(row['state'],o,c,addresses,read)
-        journal=row['state']['journal'];assert journal[0] in [257,259] and journal[0]>=control;control=journal[0]
-        assert all(journal[i]==immutable[i] for i in range(256) if i not in [0,6])
-        assert journal[6] in [immutable[6],2] and journal[6]&~journal[5]==0
-        assert journal[192:224]==[0]*32 and journal[7]==3
+        journal=row['state']['journal']
+        if journal_check is None:
+            assert journal[0] in [257,259] and journal[0]>=control;control=journal[0]
+            assert all(journal[i]==immutable[i] for i in range(256) if i not in [0,6])
+            assert journal[6] in [immutable[6],2] and journal[6]&~journal[5]==0
+        else:journal_check(row)
+        assert journal[192:224]==[0]*32 and journal[7]==ack_mask
         assert row['state']['entry']==before['state']['entry'] and row['state']['bridge']==before['state']['bridge']
         assert [regs[k] for k in ['cr0','cr4','cs','ss']]==[0x80010011,32,16,0]
-        assert regs['cr3']==before['registers']['cr3'] and base._monitor(row,'EFER')==0xd00
+        assert regs['cr3']==before['context']['registers']['cr3'] and base._monitor(row,'EFER')==0xd00
         assert regs['eflags']&0x700==0
         for descriptor,wanted in [('GDT',(slot+12288,63)),('IDT',(slot+20480,4095))]:
             found=re.search(descriptor+r'=\s*([0-9a-fA-F]+)\s+([0-9a-fA-F]+)',row['context']['monitor'])
@@ -125,11 +133,17 @@ def inspect_entry(o,c,kernel,site,read,owners):
     rejected_site=symbols(kernel,['topal_x86_boot_domain_context_rejected_v1'])['topal_x86_boot_domain_context_rejected_v1']['address']
     assert regs['rip']==rejected_site and [regs['rdi'],regs['rsi'],regs['rdx']]==[1,6,frame]
     assert rejected['slot']==1 and rejected['vector']==6 and rejected['frame_address']==frame
-    assert rejected['frame_words']==argument['frame_words'] and len(o['terminal_events'])==5
-    result['terminal_reentry']=dict(passed=True,native_points=6,original_ack_mask=3,new_ack_events=0,
+    assert rejected['frame_words']==argument['frame_words'] and len(o['terminal_events'])==terminal_events
+    # Bind each decoded frame to the saved bytes, independently of its metadata.
+    assert struct.unpack_from('<5Q',read(vector['stack']['file']),0)==tuple(hardware)
+    for name in ['argument','snapshot','selection','rejected']:
+        row=extra[name];stack=row['stack']
+        assert struct.unpack_from('<7Q',read(stack['file']),frame-stack['start'])==tuple(argument['frame_words'])
+    frozen=source['nmi_stack']
+    assert struct.unpack_from('<7Q',read(frozen['file']),before['frame_address']-frozen['start'])==tuple(before['frame_words'])
+    return dict(passed=True,native_points=6,original_ack_mask=ack_mask,new_ack_events=0,
         first_records_immutable=True,nmi_stack_bytes_preserved=4096,nested_context_rejected=True,
         ordinary_stack_distinct=True,complete_protocol=False)
-    return result
 
 def inspect_native(o,c,kernel,site,read,*,layout,boot_contract,owners):
     return base._inspect_native(o,c,kernel,site,read,layout=layout,boot_contract=boot_contract,owners=owners,

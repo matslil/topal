@@ -1,5 +1,6 @@
 //! TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-TERMINAL-001. No image activation.
 use crate::{CompileError, systems_user_extent::Owners};
+use super::inspection::Reentry;
 use object::{Object, ObjectSection, ObjectSymbol, RelocationTarget, SymbolKind};
 use std::collections::BTreeSet;
 
@@ -53,15 +54,22 @@ fn invalid(message: &str) -> CompileError {
 }
 
 pub(crate) fn inspect(bytes: &[u8], disassembly: &str) -> Result<serde_json::Value, CompileError> {
-    inspect_selected(bytes,disassembly,false)
+    inspect_selected(bytes,disassembly,Reentry::None)
 }
 pub(super) fn inspect_with_reentry(bytes: &[u8], disassembly: &str) -> Result<serde_json::Value, CompileError> {
-    inspect_selected(bytes,disassembly,true)
+    inspect_selected(bytes,disassembly,Reentry::PostAck)
 }
-fn inspect_selected(bytes: &[u8], disassembly: &str, reentry: bool) -> Result<serde_json::Value, CompileError> {
+pub(super) fn inspect_with_record_reentry(bytes: &[u8], disassembly: &str) -> Result<serde_json::Value, CompileError> {
+    inspect_selected(bytes,disassembly,Reentry::Record)
+}
+fn inspect_selected(bytes: &[u8], disassembly: &str, reentry: Reentry) -> Result<serde_json::Value, CompileError> {
     // These independently verify the view's no-record closure and the
     // selector's no-terminal-effect closure even in the extended component.
-    let inspector=if reentry {super::phase_selection::inspect_with_reentry} else {super::phase_selection::inspect_with_terminal};
+    let inspector=match reentry {
+        Reentry::Record=>super::phase_selection::inspect_with_record_reentry,
+        Reentry::PostAck=>super::phase_selection::inspect_with_reentry,
+        Reentry::None=>super::phase_selection::inspect_with_terminal,
+    };
     let mut proof = inspector(bytes, disassembly)?;
     let calls = proof["calls"].as_object().ok_or_else(|| invalid("missing graph"))?;
     let requirements: [(&str, Vec<&str>); 4] = [
