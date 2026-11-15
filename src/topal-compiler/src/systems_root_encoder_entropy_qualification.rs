@@ -581,6 +581,13 @@ impl RootEncoder {
         if returned_writers {
             self.returned_hook(3)?;
             self.returned_writer_phase=4;
+            if self.image_backing_plan.as_ref().is_some_and(|p|p.has_entry_anchor()) {
+                // Actual hardware entry after full retirement. Expiration for
+                // the next source operation remains emitted after this
+                // nonreturning fault; it cannot grant this context admission.
+                self.returned_label(crate::systems_boot_image::domain_failure::entry_anchor::FAULT)?;
+                self.bytes.extend_from_slice(&[0x0f,0x0b]);
+            }
         }
         self.static_image = RootStaticImageState::CompletedProcess;
         Ok(())

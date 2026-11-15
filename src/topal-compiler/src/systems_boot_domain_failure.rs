@@ -53,6 +53,7 @@ pub(crate) mod user_probe;
 #[path = "systems_boot_domain_contract.rs"]
 mod contract;
 pub(crate) use contract::contract;
+pub(crate) use contract::contract_anchored;
 
 #[path = "systems_boot_domain_inspection.rs"]
 mod inspection;
@@ -81,6 +82,9 @@ pub(crate) mod returned_content;
 #[path = "systems_boot_domain_returned_writers.rs"]
 pub(crate) mod returned_writers;
 
+#[path = "systems_boot_domain_entry_anchor.rs"]
+pub(crate) mod entry_anchor;
+
 pub(crate) fn runtime() -> String {
     runtime_for(None).unwrap()
 }
@@ -99,6 +103,14 @@ pub(crate) fn vector_name(vector: u64) -> String {
 }
 
 pub(crate) fn vector_object() -> Result<Vec<u8>, CompileError> {
+    vector_object_selected(HANDLER, false)
+}
+
+pub(super) fn anchored_vector_object() -> Result<Vec<u8>, CompileError> {
+    vector_object_selected(entry_anchor::ENTRY, true)
+}
+
+fn vector_object_selected(handler_name: &str, root_anchor: bool) -> Result<Vec<u8>, CompileError> {
     let invalid = |error: String| CompileError::Tool(error);
     let mut file = Object::new(BinaryFormat::Elf, Architecture::X86_64, Endianness::Little);
     let text = file.add_section(
@@ -107,7 +119,7 @@ pub(crate) fn vector_object() -> Result<Vec<u8>, CompileError> {
         SectionKind::Text,
     );
     let handler = file.add_symbol(Symbol {
-        name: HANDLER.as_bytes().to_vec(),
+        name: handler_name.as_bytes().to_vec(),
         value: 0,
         size: 0,
         kind: SymbolKind::Text,
@@ -132,6 +144,11 @@ pub(crate) fn vector_object() -> Result<Vec<u8>, CompileError> {
         code.extend_from_slice(&[0x48, 0x89, 0xe6]); // RSI -> vector,error,RIP,CS,RFLAGS,RSP,SS
         code.push(0xbf);
         code.extend_from_slice(&(vector as u32).to_le_bytes());
+        if root_anchor {
+            // Preserve interrupted R15 before the first compiled instruction
+            // can allocate it for another purpose. This raw value is no owner.
+            code.extend_from_slice(&[0x4c, 0x89, 0xfa]); // RDX <- R15
+        }
         code.extend_from_slice(&[0x48, 0x83, 0xe4, 0xf0, 0xe8]);
         calls.push(code.len() as u64);
         code.extend_from_slice(&[0; 4]);

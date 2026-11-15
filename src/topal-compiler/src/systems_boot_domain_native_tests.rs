@@ -10,7 +10,7 @@ fn prepare_fixture(mode: Mode) -> PathBuf {
 }
 
 pub(super) fn prepare_fixture_selected(mode: Mode, source: bool) -> PathBuf {
-    prepare_fixture_configured(mode, source, None, false, false, None, false, None)
+    prepare_fixture_configured(mode, source, None, false, false, None, false, None, false)
 }
 
 pub(super) fn prepare_provider_fixture(selection: syscall_context::Selection) -> PathBuf {
@@ -23,6 +23,7 @@ pub(super) fn prepare_provider_fixture(selection: syscall_context::Selection) ->
         None,
         false,
         None,
+        false,
     )
 }
 
@@ -36,6 +37,7 @@ pub(super) fn prepare_returned_resource_fixture() -> PathBuf {
         None,
         false,
         None,
+        false,
     )
 }
 
@@ -49,6 +51,7 @@ pub(super) fn prepare_returned_adoption_fixture() -> PathBuf {
         None,
         false,
         None,
+        false,
     )
 }
 
@@ -64,20 +67,28 @@ pub(super) fn prepare_returned_rejection_fixture(
         Some(selection),
         false,
         None,
+        false,
     )
 }
 
 pub(super) fn prepare_returned_content_fixture() -> PathBuf {
     prepare_fixture_configured(
         Mode::UserspaceFault, true, Some(syscall_context::Selection::Healthy),
-        true, true, None, true, None,
+        true, true, None, true, None, false,
     )
 }
 
 pub(super) fn prepare_returned_writer_fixture(selection: returned_writers::Selection) -> PathBuf {
     prepare_fixture_configured(
         Mode::UserspaceFault, true, Some(syscall_context::Selection::Healthy),
-        true, true, None, true, Some(selection),
+        true, true, None, true, Some(selection), false,
+    )
+}
+
+pub(super) fn prepare_entry_anchor_fixture() -> PathBuf {
+    prepare_fixture_configured(
+        Mode::UserspaceFault,true,Some(syscall_context::Selection::Healthy),
+        true,true,None,true,Some(returned_writers::Selection::Healthy),true,
     )
 }
 
@@ -90,6 +101,7 @@ fn prepare_fixture_configured(
     returned_rejection: Option<returned_rejection::Selection>,
     returned_content: bool,
     returned_writers: Option<returned_writers::Selection>,
+    entry_anchor: bool,
 ) -> PathBuf {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let nonce = std::time::SystemTime::now()
@@ -122,7 +134,9 @@ fn prepare_fixture_configured(
     let mut attempts =
         vec![serde_json::json!({"build":seed,"seed_only":true,"loaded_during_sizing":false})];
     for _ in 0..6 {
-        let plan = if let Some(selection) = returned_writers {
+        let plan = if entry_anchor {
+            crate::systems_image_backing::Plan::for_entry_anchor(&actual)
+        } else if let Some(selection) = returned_writers {
             crate::systems_image_backing::Plan::for_returned_writers(&actual, selection)
         } else if returned_content {
             crate::systems_image_backing::Plan::for_returned_content(&actual)
@@ -154,7 +168,8 @@ fn prepare_fixture_configured(
         )
         .unwrap();
         if matched {
-            let mut record = contract(
+            let bind = if entry_anchor {contract_anchored} else {contract};
+            let mut record = bind(
                 &fs::read(candidate.join("kernel.elf")).unwrap(),
                 &layout,
                 mode,
@@ -212,6 +227,21 @@ fn prepare_fixture_configured(
                 record["returned_writers"] = super::returned_writers::contract(selection);
                 record["provider_failure"]["runtime"] = super::returned_writers::ROLE.into();
             }
+            if entry_anchor {
+                record["schema"]="topal.boot-domain.entry-anchor-fixture.x86_64/1".into();
+                record["entry_anchor"]=super::entry_anchor::contract();
+                for key in ["provider_failure","returned_adoption","returned_content"] {
+                    record[key]["constructor"]=super::entry_anchor::CONSTRUCTOR_ROLE.into();
+                }
+                let adapter:serde_json::Value=serde_json::from_slice(&fs::read(candidate.join(
+                    format!("{}-component.json",super::entry_anchor::ROLE))).unwrap()).unwrap();
+                let runtime:serde_json::Value=serde_json::from_slice(&fs::read(candidate.join(
+                    format!("{}-component.json",super::returned_writers::ROLE))).unwrap()).unwrap();
+                let combined=adapter["adapter_stack_bytes"].as_u64().unwrap()
+                    .checked_add(runtime["conservative_stack_bytes"].as_u64().unwrap()).unwrap();
+                assert!(combined<=4096,"entry adapter exceeds the existing complete runtime budget");
+                record["entry_anchor"]["combined_runtime_stack_bytes"]=combined.into();
+            }
             fs::write(
                 candidate.join("boot-domain-contract.json"),
                 serde_json::to_vec_pretty(&record).unwrap(),
@@ -247,6 +277,7 @@ fn prepare_fixture_configured(
             if let Some(selection) = returned_writers {
                 plan_binding["returned_writers"] = (selection as u64).into();
             }
+            if entry_anchor {plan_binding["entry_anchor"]=true.into();}
             fs::write(
                 candidate.join("image-tables-plan-binding.json"),
                 serde_json::to_vec_pretty(&plan_binding).unwrap(),

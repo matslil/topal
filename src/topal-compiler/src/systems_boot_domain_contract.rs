@@ -8,6 +8,18 @@ pub(crate) fn contract(
     layout: &SystemsKernelImageLayout,
     mode: Mode,
 ) -> Result<serde_json::Value, CompileError> {
+    contract_selected(kernel,layout,mode,false)
+}
+
+pub(crate) fn contract_anchored(
+    kernel: &[u8],layout: &SystemsKernelImageLayout,mode: Mode,
+) -> Result<serde_json::Value,CompileError> {
+    contract_selected(kernel,layout,mode,true)
+}
+
+fn contract_selected(
+    kernel: &[u8],layout: &SystemsKernelImageLayout,mode: Mode,anchored: bool,
+) -> Result<serde_json::Value,CompileError> {
     let invalid = || CompileError::Tool("incomplete final retained-domain binding".into());
     let continuation = super::super::participant_continuation::contract(
         kernel,
@@ -67,7 +79,8 @@ pub(crate) fn contract(
         );
     }
     // Compare the complete relocated vector table, not merely its symbol size.
-    let bytes = vector_object()?;
+    let bytes = if anchored {entry_anchor::vectors()?} else {vector_object()?};
+    let handler_name=if anchored {entry_anchor::ENTRY} else {HANDLER};
     let source = object::File::parse(bytes.as_slice()).map_err(|_| invalid())?;
     let symbol = source.symbol_by_name(TABLE).ok_or_else(invalid)?;
     let section = source
@@ -75,7 +88,7 @@ pub(crate) fn contract(
         .map_err(|_| invalid())?;
     let mut expected = section.data().map_err(|_| invalid())?.to_vec();
     let table = file.symbol_by_name(TABLE).ok_or_else(invalid)?;
-    let handler = file.symbol_by_name(HANDLER).ok_or_else(invalid)?;
+    let handler = file.symbol_by_name(handler_name).ok_or_else(invalid)?;
     for (offset, relocation) in section.relocations() {
         let RelocationTarget::Symbol(target) = relocation.target() else {
             return Err(invalid());
@@ -85,7 +98,7 @@ pub(crate) fn contract(
             .map_err(|_| invalid())?
             .name()
             .ok()
-            != Some(HANDLER)
+            != Some(handler_name)
         {
             return Err(invalid());
         }

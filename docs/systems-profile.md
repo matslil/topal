@@ -2347,6 +2347,14 @@ a distinct return contract. Experimental active-candidate state does not enable
 terminal acknowledgment. See `TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-WRITERS-001`
 and [TK-DEC-307](../linux-kernel/design/returned-phase-writers.md).
 
+Normalized entry must preserve an interrupted continuation's root anchor before
+compiled entry code may reuse its architecture-assigned register. Carry the raw
+value through an explicit provider ABI argument; it does not establish memory
+interpretation or ownership. The private anchor adapter preserves existing
+frame/stack and handler admission contracts and grants no returned purpose.
+See `TOPAL-SYSTEMS-BOOT-DOMAIN-ENTRY-ANCHOR-001` and
+[TK-DEC-308](../linux-kernel/design/returned-entry-anchor.md).
+
 Boot-domain failure must retain complete membership and ownership after possible
 entry. Poison closes ordinary success admission; notification delivery alone
 does not establish another CPU's terminal participation. A qualified provider

@@ -1,5 +1,20 @@
 # Traceability
 
+Interrupted root argument (`TK-DEC-308`) refines
+`TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001` and `TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001`
+through [entry anchoring](../linux-kernel/design/returned-entry-anchor.md) and
+`TOPAL-SYSTEMS-BOOT-DOMAIN-ENTRY-ANCHOR-001`. Preserve the architecture source
+register before compiled entry, retain frame/stack and old handler contracts,
+and distinguish raw argument observation from ownership or terminal admission.
+Actual post-retirement fault/rejection and separate hardware halt remain
+qualification obligations; the original returned-purpose gate stays intact.
+The [stage report](../linux-kernel/step-4-entry-anchor.md),
+[receipt](../linux-kernel/tools/user-memory/results/stage-4-entry-anchor.json),
+[runner](../linux-kernel/tools/user-memory/run_boot_domain_entry_anchor.py)
+and [reader](../linux-kernel/tools/user-memory/boot_domain_entry_anchor.py)
+bind actual raw entry/frame observations, unchanged-handler rejection and
+the separate remaining normalized-admission obligations.
+
 Experimental caller writers (`TK-DEC-307`) refine
 `TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001` and `TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001`
 through [writer qualification](../linux-kernel/design/returned-phase-writers.md)

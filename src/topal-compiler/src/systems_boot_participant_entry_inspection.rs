@@ -9,42 +9,42 @@ fn invalid(message: &str) -> CompileError {
 }
 
 pub(crate) fn inspect(bytes: &[u8], disassembly: &str) -> Result<serde_json::Value, CompileError> {
-    inspect_selected(bytes, disassembly, false, false, false, false, false)
+    inspect_selected(bytes, disassembly, false, false, false, false, false, false)
 }
 
 pub(crate) fn inspect_continuation(
     bytes: &[u8],
     disassembly: &str,
 ) -> Result<serde_json::Value, CompileError> {
-    inspect_selected(bytes, disassembly, true, false, false, false, false)
+    inspect_selected(bytes, disassembly, true, false, false, false, false, false)
 }
 
 pub(crate) fn inspect_domain(
     bytes: &[u8],
     disassembly: &str,
 ) -> Result<serde_json::Value, CompileError> {
-    inspect_selected(bytes, disassembly, true, true, false, false, false)
+    inspect_selected(bytes, disassembly, true, true, false, false, false, false)
 }
 
 pub(crate) fn inspect_user_domain(
     bytes: &[u8],
     disassembly: &str,
 ) -> Result<serde_json::Value, CompileError> {
-    inspect_selected(bytes, disassembly, true, true, true, false, false)
+    inspect_selected(bytes, disassembly, true, true, true, false, false, false)
 }
 
 pub(crate) fn inspect_returned_adoption(
     bytes: &[u8],
     disassembly: &str,
 ) -> Result<serde_json::Value, CompileError> {
-    inspect_selected(bytes, disassembly, true, true, false, true, false)
+    inspect_selected(bytes, disassembly, true, true, false, true, false, false)
 }
 
 pub(crate) fn inspect_returned_content(
     bytes: &[u8],
     disassembly: &str,
 ) -> Result<serde_json::Value, CompileError> {
-    inspect_selected(bytes, disassembly, true, true, false, true, true)
+    inspect_selected(bytes, disassembly, true, true, false, true, true, false)
 }
 
 pub(crate) fn inspect_returned_rejection(
@@ -58,6 +58,10 @@ pub(crate) fn inspect_returned_rejection(
     Ok(record)
 }
 
+pub(crate) fn inspect_entry_anchor(bytes: &[u8],disassembly: &str) -> Result<serde_json::Value,CompileError> {
+    inspect_selected(bytes,disassembly,true,true,false,true,true,true)
+}
+
 fn inspect_selected(
     bytes: &[u8],
     disassembly: &str,
@@ -66,6 +70,7 @@ fn inspect_selected(
     user_domain: bool,
     returned_adoption: bool,
     returned_content: bool,
+    entry_anchor: bool,
 ) -> Result<serde_json::Value, CompileError> {
     let file = object::File::parse(bytes).map_err(|_| invalid("invalid object"))?;
     let names = file
@@ -99,7 +104,7 @@ fn inspect_selected(
             super::super::participant_continuation::state::SNAPSHOT,
         ]);
     }
-    let external_code = if domain {
+    let mut external_code = if domain {
         use super::super::domain_failure as d;
         expected.extend([d::JOURNAL, d::TABLE, d::ABORT]);
         vec![d::ABORT]
@@ -135,6 +140,11 @@ fn inspect_selected(
         if !names.contains(content::INITIALIZE) || !names.contains(content::OBSERVE) {
             return Err(invalid("missing returned-content constructor functions"));
         }
+    }
+    if entry_anchor {
+        let policy=super::super::domain_failure::entry_anchor::PRESERVE;
+        expected.insert(policy);
+        external_code.push(policy);
     }
     let roots = [
         DRIVER,
@@ -215,6 +225,12 @@ fn inspect_selected(
         use super::super::domain_failure::returned_content as content;
         result["returned_record_adoption"]["constructor"] = content::ROLE.into();
         result["returned_content"] = content::contract();
+    }
+    if entry_anchor {
+        use super::super::domain_failure::entry_anchor as anchor;
+        result["entry_anchor_constructor"]=anchor::contract();
+        result["returned_record_adoption"]["constructor"]=anchor::CONSTRUCTOR_ROLE.into();
+        result["returned_content"]["constructor"]=anchor::CONSTRUCTOR_ROLE.into();
     }
     Ok(result)
 }

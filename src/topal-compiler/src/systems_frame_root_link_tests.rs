@@ -44,6 +44,7 @@ pub(super) fn prepare(
     continuation: bool,
     domain_constructor: Option<&'static str>,
     selected_domain_runtime: Option<&'static str>,
+    entry_anchor: bool,
 ) -> Prepared {
     let mut inputs = vec![
         ("root", "root"),
@@ -84,12 +85,21 @@ pub(super) fn prepare(
         } else {
             crate::systems_boot_image::domain_failure::RUNTIME_ROLE
         };
+        let vectors = if entry_anchor {
+            crate::systems_boot_image::domain_failure::entry_anchor::VECTOR_ROLE
+        } else {
+            "boot-domain-fault-entry"
+        };
         for role in [
             constructor,
             runtime,
-            "boot-domain-fault-entry",
+            vectors,
             "participant-continuation-bridge",
         ] {
+            inputs.push((role, role));
+        }
+        if entry_anchor {
+            let role = crate::systems_boot_image::domain_failure::entry_anchor::ROLE;
             inputs.push((role, role));
         }
     } else if continuation {

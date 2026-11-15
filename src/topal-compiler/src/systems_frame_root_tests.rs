@@ -1272,6 +1272,12 @@ fn build_guest(
     let continuation = image_backing.is_some_and(|(plan, _)| plan.is_participant_continuation());
     let domain = image_backing.is_some_and(|(plan, _)| plan.has_domain_failure());
     let provider_failure = image_backing.and_then(|(plan, _)| plan.provider_failure());
+    let entry_anchor = image_backing.is_some_and(|(plan, _)| plan.has_entry_anchor());
+    let vector_role = if entry_anchor {
+        crate::systems_boot_image::domain_failure::entry_anchor::VECTOR_ROLE
+    } else {
+        "boot-domain-fault-entry"
+    };
     let domain_runtime = if image_backing.is_some_and(|(plan, _)| plan.returned_writers().is_some())
     {
         crate::systems_boot_image::domain_failure::returned_writers::ROLE
@@ -1283,7 +1289,9 @@ fn build_guest(
     let domain_constructor = image_backing
         .and_then(|(plan, _)| plan.domain_failure_mode())
         .map(|mode| {
-            if image_backing.is_some_and(|(plan, _)| plan.has_returned_content()) {
+            if entry_anchor {
+                crate::systems_boot_image::domain_failure::entry_anchor::CONSTRUCTOR_ROLE
+            } else if image_backing.is_some_and(|(plan, _)| plan.has_returned_content()) {
                 crate::systems_boot_image::domain_failure::returned_content::ROLE
             } else if image_backing.is_some_and(|(plan, _)| plan.returned_rejection().is_some()) {
                 crate::systems_boot_image::domain_failure::returned_rejection::ROLE
@@ -1311,9 +1319,33 @@ fn build_guest(
             .unwrap();
             if domain {
                 use crate::systems_boot_image::domain_failure as d;
-                let vectors = d::vector_object().unwrap();
-                d::inspect_vectors(&vectors).unwrap();
-                fs::write(work.join(format!("{}.o", d::ROLE)), vectors).unwrap();
+                let vectors = if entry_anchor {
+                    d::entry_anchor::vectors()
+                } else {
+                    d::vector_object()
+                }
+                .unwrap();
+                let vector_info = if entry_anchor {
+                    d::entry_anchor::inspect_vectors(&vectors)
+                } else {
+                    d::inspect_vectors(&vectors)
+                }
+                .unwrap();
+                fs::write(work.join(format!("{vector_role}.o")), vectors).unwrap();
+                if entry_anchor {
+                    fs::write(
+                        work.join(format!("{vector_role}-component.json")),
+                        serde_json::to_vec_pretty(&vector_info).unwrap(),
+                    )
+                    .unwrap();
+                    crate::systems_frame_publication::compile(
+                        d::entry_anchor::ROLE,
+                        &d::entry_anchor::llvm(),
+                        tools,
+                        work,
+                    )
+                    .unwrap();
+                }
                 let selected = image_backing.unwrap().0.domain_failure_mode().unwrap();
                 let runtime = if let Some(selection) =
                     image_backing.and_then(|(plan, _)| plan.returned_writers())
@@ -1331,7 +1363,12 @@ fn build_guest(
                 .unwrap();
                 crate::systems_frame_publication::compile(domain_runtime, &runtime, tools, work)
                     .unwrap();
-                if image_backing.is_some_and(|(plan, _)| plan.has_returned_content()) {
+                if entry_anchor {
+                    (
+                        d::entry_anchor::CONSTRUCTOR_ROLE,
+                        d::entry_anchor::constructor(image_backing.unwrap().0).unwrap(),
+                    )
+                } else if image_backing.is_some_and(|(plan, _)| plan.has_returned_content()) {
                     (
                         d::returned_content::ROLE,
                         d::returned_content::constructor(image_backing.unwrap().0).unwrap(),
@@ -1383,6 +1420,7 @@ fn build_guest(
             continuation,
             domain_constructor,
             domain.then_some(domain_runtime),
+            entry_anchor,
         )
     });
     let objects = [
@@ -1474,10 +1512,16 @@ fn build_guest(
                 );
                 for role in [
                     domain_runtime,
-                    "boot-domain-fault-entry",
+                    vector_role,
                     "participant-continuation-bridge",
                 ] {
                     link.arg(prepared.as_ref().unwrap().path(&format!("{role}.o")));
+                }
+                if entry_anchor {
+                    link.arg(prepared.as_ref().unwrap().path(&format!(
+                        "{}.o",
+                        crate::systems_boot_image::domain_failure::entry_anchor::ROLE
+                    )));
                 }
             } else if continuation {
                 for name in [

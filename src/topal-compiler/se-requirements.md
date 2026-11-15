@@ -3261,6 +3261,17 @@ prepared/quiescent producer state and preserve native results, earlier profile
 bytes, existing stack limits and public refusal. Candidate state shall grant no
 terminal acknowledgment before complete returned-purpose native qualification.
 
+The private interrupted-anchor adapter shall realize
+`TOPAL-SYSTEMS-BOOT-DOMAIN-ENTRY-ANCHOR-001`: preserve the source anchor in the
+architecture stub before compiled entry, pass it explicitly, retain the complete
+frame/nonreturning/stack contracts and unchanged handler admission, and treat the
+raw value as descriptive only. Qualify the real post-retirement fault and local
+unsupported-context rejection separately from static controls and hardware halt.
+Preserve predecessor bytes and the complete returned-purpose/public gates.
+Its distinct constructor shall install the selected BSP vector-6 gate on the
+existing ordinary-fault IST 2 through an explicit policy provider, preserve all
+other BSP gates and the AP policy, and retain old constructor-inspector refusal.
+
 Terminal current-context checking shall realize
 `TOPAL-SYSTEMS-BOOT-DOMAIN-CONTEXT-001` before publishing acknowledgment, with
 bounded nonrecursive native code, actual producer/whole-owner bindings and
