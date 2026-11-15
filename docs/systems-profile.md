@@ -2308,6 +2308,18 @@ retain their existing behavior. See
 `TOPAL-SYSTEMS-BOOT-DOMAIN-PROVIDER-FATAL-001` and
 [TK-DEC-302](../linux-kernel/design/boot-domain-provider-fatal.md).
 
+A returned provider continuation needs its own phase and lifetime contract.
+Internal completion markers may precede cleanup and cannot establish that the
+caller admitted the result or retired its arguments. Open a retained returned
+phase only after those actual steps, and expire it before another provider or
+context-changing effect begins. A failed call cannot retain permission merely
+because the compiler still names the preceding completed-process state. Bind
+the private phase resource to the same producer, image, session and owners;
+establish its readable view before consulting it. This grants no source-visible
+current-context witness. See
+`TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-PHASE-001` and
+[TK-DEC-303](../linux-kernel/design/returned-provider-phase.md).
+
 Boot-domain failure must retain complete membership and ownership after possible
 entry. Poison closes ordinary success admission; notification delivery alone
 does not establish another CPU's terminal participation. A qualified provider

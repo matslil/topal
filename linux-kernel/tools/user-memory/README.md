@@ -1,5 +1,14 @@
 # Owned user-memory model
 
+The [returned-phase model stage](../../step-4-returned-provider-phase-model.md)
+uses its [model](boot_domain_returned_phase.py),
+[transition tests](test_boot_domain_returned_phase.py),
+[historical x86 decoder](boot_domain_returned_producer.py) and
+[runner](run_boot_domain_returned_phase.py) to distinguish return/admission/frame
+retirement from internal completion, and expiration from a later effect's result.
+Assumed model contracts and decoded instructions grant no live authority. The
+private phase resource and native returned-purpose qualification remain pending.
+
 The [provider-failure stage](../../step-4-boot-domain-provider-fatal.md) uses
 its [runner](run_boot_domain_provider.py) for five selected native profiles and
 the full predecessor cohort. The [producer decoder](boot_domain_process_producer.py),

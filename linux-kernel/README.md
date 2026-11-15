@@ -11,6 +11,13 @@ kernel. Other architectures inform the abstraction of new Topal elements, but
 they do not receive code generation, a boot target, or conformance commitments
 in this phase.
 
+The [returned-phase model stage](step-4-returned-provider-phase-model.md)
+defines caller admission and expiration before later provider effects. All 15 new
+ordering tests, 470 combined model/reader tests and ten static instruction controls
+pass. It binds historical native return evidence while preserving compiler and
+image identities. The phase resource and native purpose remain unimplemented;
+public initialization and full kernel replacement remain unfinished.
+
 The [provider-failure stage](step-4-boot-domain-provider-fatal.md) qualifies
 selected bootstrap/syscall fatal routes, early unready-participant failure and
 actual context rejection, alongside healthy continuation. Its frozen cohort

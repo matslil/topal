@@ -1,5 +1,22 @@
 # Traceability
 
+Returned-provider phase admission (`TK-DEC-303`) refines
+`TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001` and `TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001`
+through the [systems design](../linux-kernel/design/returned-provider-phase.md)
+and `TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-PHASE-001`. The
+[ordering model](../linux-kernel/tools/user-memory/boot_domain_returned_phase.py)
+and [transition tests](../linux-kernel/tools/user-memory/test_boot_domain_returned_phase.py)
+check actual-step ordering and expiration from assumed bindings; they establish
+no native ownership, current interpretation or terminal entry. Complete private
+resource/producer/owner/stack binding and native positive/rejection qualification
+remain required before activation. Ordinary recovery, preceding purposes and
+public refusal remain unchanged. The
+[model-stage report](../linux-kernel/step-4-returned-provider-phase-model.md),
+[receipt](../linux-kernel/tools/user-memory/results/stage-4-returned-provider-phase-model.json),
+[historical producer decoder](../linux-kernel/tools/user-memory/boot_domain_returned_producer.py)
+and [runner](../linux-kernel/tools/user-memory/run_boot_domain_returned_phase.py)
+bind the qualified model/static scope separately from pending native activation.
+
 The provider-fatal integration (`TK-DEC-302`) refines
 `TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001` and `TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001`
 through the [systems design](../linux-kernel/design/boot-domain-provider-fatal.md)
