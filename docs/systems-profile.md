@@ -2410,6 +2410,14 @@ record alone does not acknowledge terminal entry. See
 `TOPAL-SYSTEMS-BOOT-DOMAIN-RECORD-REENTRY-001` and
 [TK-DEC-315](../linux-kernel/design/record-reentry-qualification.md).
 
+A private retained-entry component may separate disposable hardware landing
+from a complete retained frame before compiled work. Unsupported nesting must
+stop without reusing live retained storage or publishing another record/ack.
+Keep the component unselected until complete frame/stack integration and actual
+same-stack native reentry are qualified. Early asynchronous overwrite remains
+an independent blocker. See `TOPAL-SYSTEMS-BOOT-DOMAIN-RETAINED-ENTRY-001` and
+[TK-DEC-316](../linux-kernel/design/retained-exception-entry.md).
+
 Boot-domain failure must retain complete membership and ownership after possible
 entry. Poison closes ordinary success admission; notification delivery alone
 does not establish another CPU's terminal participation. A qualified provider

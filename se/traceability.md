@@ -1,5 +1,18 @@
 # Traceability
 
+Private retained exception entry (`TK-DEC-316`) refines
+`TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001` and
+`TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001` through
+[retained entry](../linux-kernel/design/retained-exception-entry.md) and
+`TOPAL-SYSTEMS-BOOT-DOMAIN-RETAINED-ENTRY-001`. The
+[compiler component](../src/topal-compiler/src/systems_boot_domain_retained_entry.rs)
+and [tests](../src/topal-compiler/src/systems_boot_domain_retained_entry_tests.rs)
+separate hardware landing from a copied frame, reject nested saved SS zero
+before retained writes and keep the new image role refused. Exact component and
+ordinary host leaf checks do not qualify hardware entry, stack transfer, native
+same-IST nesting or the early asynchronous copy window. Those and the complete
+frame/stack integration remain required before selection.
+
 Private record-publication reentry (`TK-DEC-315`) refines
 `TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001` and
 `TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001` through

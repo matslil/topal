@@ -1,5 +1,12 @@
 # Owned user-memory model
 
+The [retained-entry component](../../step-4-retained-entry-component.md) uses
+[a bounded runner](run_retained_entry_component.py) for exact entry-object checks,
+ordinary host copy/rejection and preceding-image preservation. It launches no VM,
+executes no privileged host instruction and keeps the new image role refused.
+Hardware entry, stack transfer, same-IST nesting and the early asynchronous copy
+window require separate qualification before activation.
+
 The [record-publication matrix](../../step-4-record-reentry.md) uses the
 [runner](run_boot_domain_record_reentry.py), [reader](boot_domain_record_reentry.py)
 and [observer](../../labs/qemu/x86_64/boot_domain_record_reentry_observer.py) to bind

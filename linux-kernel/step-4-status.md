@@ -7,6 +7,14 @@ Linux kernel for distribution, Docker/Podman or VM-host qualification.
 The approved implementation target remains x86-64. Other architectures inform
 systems abstractions; ARM64 implementation is outside the current focus.
 
+The [retained-entry component](step-4-retained-entry-component.md) separates
+hardware landing from a copied exception frame before compiled work. Its exact
+256-vector object and 5120 ordinary host copy/rejection cases pass; the new image
+role remains refused. All 48 selected compiler tests, 489 memory/observer tests
+and the separate preservation test pass. Three preceding kernel/boot-image pairs
+retain their bytes and ten saved VM captures replay unchanged. Native same-IST
+entry, stack transfer and the early asynchronous copy window remain unqualified.
+
 The [record-publication reentry stage](step-4-record-reentry.md) executes
 three peer failures before record reservation, during a partial record and after
 complete publication but before acknowledgment. Actual original NMI admission

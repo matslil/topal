@@ -103,6 +103,9 @@ pub(crate) mod terminal_reentry;
 #[path = "systems_boot_domain_record_reentry.rs"]
 pub(crate) mod record_reentry;
 
+#[path = "systems_boot_domain_retained_entry.rs"]
+pub(crate) mod retained_entry;
+
 #[cfg(test)]
 #[path = "systems_boot_domain_returned_native.rs"]
 pub(crate) mod returned_native;
