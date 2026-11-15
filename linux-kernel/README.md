@@ -11,6 +11,15 @@ kernel. Other architectures inform the abstraction of new Topal elements, but
 they do not receive code generation, a boot target, or conformance commitments
 in this phase.
 
+The [provider-failure stage](step-4-boot-domain-provider-fatal.md) qualifies
+selected bootstrap/syscall fatal routes, early unready-participant failure and
+actual context rejection, alongside healthy continuation. Its frozen cohort
+passes 78 leaf commands over 1,088 unchanged inputs, including
+21 explicitly selected VM protocols; the full compiler suite also runs legacy
+VM fixtures. Privileged syscall admission retains complete source ownership and
+the existing stack bounds. Public initialization and full kernel replacement
+remain unfinished.
+
 The [checked source-operation stage](step-4-boot-participant-source-lowering.md)
 connects explicit initialization and immediate affine lifetime consumption to
 actual native entry and retained validation. The frozen cohort passes 57 leaf

@@ -313,6 +313,29 @@ fn emit_static_process_start(
     code.jump_if(0x85, "fatal");
     // Linux x86-64 selects a syscall with the low native 32-bit number.
     code.bytes(&[0x89, 0xc0]);
+    #[cfg(test)]
+    if code.kernel_failure_probe != KernelFailureProbe::None {
+        // This selected first-party diagnostic is reached only after the full
+        // USER register save, privileged-stack switch and live producer check.
+        // Preserve all ordinary syscall behavior outside the selected getpid.
+        code.bytes(&[0x83, 0xf8, 39]);
+        code.jump_if(0x85, "boot-provider-syscall-ordinary");
+        code.bind("boot-provider-syscall-failure")?;
+        // The actual producer's five saved words leave its resume RSP at
+        // 8 modulo 16. Adapt this nonreturning call without changing the saved
+        // continuation, and include this word in the existing stack budget.
+        code.bytes(&[0x48, 0x83, 0xec, 8]);
+        if code.kernel_failure_probe == KernelFailureProbe::RejectedRoot {
+            // Negative context case: an existing retained valid adapter root
+            // is still a different root from the current process owner.
+            code.bytes(&[0x41, 0xba, 0x00, 0x10, 0x10, 0x00, 0x41, 0x0f, 0x22, 0xda]);
+        }
+        code.bytes(&[0xbf]);
+        code.bytes(&crate::systems_boot_image::domain_failure::syscall_context::SYSCALL_REASON.to_le_bytes());
+        code.external_call(crate::systems_boot_image::domain_failure::ABORT);
+        code.bytes(&[0x0f, 0x0b]);
+        code.bind("boot-provider-syscall-ordinary")?;
+    }
     if frame_memory {
         frame_memory::capture(code);
     }

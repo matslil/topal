@@ -281,6 +281,16 @@ struct LinkableX86Function {
     byte_origins: Option<serde_json::Value>,
 }
 
+#[derive(Clone, Copy, Default, Eq, PartialEq)]
+enum KernelFailureProbe {
+    #[default]
+    None,
+    #[cfg(test)]
+    Fatal,
+    #[cfg(test)]
+    RejectedRoot,
+}
+
 #[derive(Default)]
 struct X86FunctionEncoder {
     // Private emitter selection; no source value or serialized flag can enable
@@ -288,6 +298,8 @@ struct X86FunctionEncoder {
     owned_user_extents: bool,
     // Private experimental process-MM selection; never source-constructible.
     process_memory: bool,
+    #[cfg(test)]
+    kernel_failure_probe: KernelFailureProbe,
     bytes: Vec<u8>,
     labels: BTreeMap<String, usize>,
     fixups: Vec<(usize, String)>,

@@ -57,9 +57,13 @@ pub(crate) use contract::contract;
 #[path = "systems_boot_domain_inspection.rs"]
 mod inspection;
 pub(crate) use inspection::inspect_runtime;
+pub(crate) use inspection::inspect_syscall_runtime;
 
 #[path = "systems_boot_domain_context.rs"]
 pub(crate) mod context;
+
+#[path = "systems_boot_domain_syscall_context.rs"]
+pub(crate) mod syscall_context;
 
 pub(crate) fn runtime() -> String {
     runtime_for(None).unwrap()

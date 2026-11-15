@@ -33,6 +33,16 @@ fn retained_roles() -> [(&'static str, u64, u64); 7] {
     ]
 }
 
+/// Geometry of the actual adapter's retained stack resource. This describes
+/// its producer; it does not create an owner or a current-context witness.
+pub(crate) fn bootstrap_stack_range() -> (u64, u64) {
+    let (_, start, end) = retained_roles()
+        .into_iter()
+        .find(|(name, _, _)| *name == "bootstrap-stack")
+        .unwrap();
+    (start, end)
+}
+
 pub(crate) fn inspect(kernel: &[u8], image: &[u8]) -> Result<serde_json::Value, CompileError> {
     inspect_selected(kernel, image, false)
 }

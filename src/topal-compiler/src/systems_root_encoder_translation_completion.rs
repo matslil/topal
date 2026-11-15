@@ -598,6 +598,18 @@ impl RootEncoder {
     }
 
     fn jump_to_fatal_if(&mut self, condition: u8) -> Result<(), CompileError> {
+        #[cfg(test)]
+        if self.qualified_bootstrap_failure_phase() {
+            if !(0x80..=0x8f).contains(&condition) {
+                return Err(Self::participant_source_error());
+            }
+            // Invert the existing condition and skip exactly MOV/CALL/UD2.
+            // The successful path preserves flags and performs no shared read.
+            self.bytes.extend_from_slice(&[0x70 | ((condition ^ 1) & 15), 12]);
+            return self.qualified_bootstrap_abort(
+                crate::systems_boot_image::domain_failure::syscall_context::BOOTSTRAP_REASON,
+            );
+        }
         self.bytes.extend_from_slice(&[0x0f, condition]);
         self.relocations.push(PendingRelocation {
             offset: u64::try_from(self.bytes.len()).map_err(|_| {

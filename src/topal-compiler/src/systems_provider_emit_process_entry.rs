@@ -209,6 +209,7 @@ fn static_image_process_enter(
         false,
         false,
         false,
+        KernelFailureProbe::None,
     )
 }
 
@@ -230,9 +231,11 @@ fn static_image_process_enter_selected(
     user_extent_probe: bool,
     owned_user_extents: bool,
     process_memory: bool,
+    kernel_failure_probe: KernelFailureProbe,
 ) -> Result<LinkableX86Function, CompileError> {
     if (owned_user_extents && (!frame_memory || user_extent_probe))
         || (process_memory && !owned_user_extents)
+        || (kernel_failure_probe != KernelFailureProbe::None && !owned_user_extents)
     {
         return Err(CompileError::Tool(
             "E-SYSTEMS-USER-EXTENT: caller migration needs its own frame selection".into(),
@@ -241,6 +244,8 @@ fn static_image_process_enter_selected(
     let mut code = X86FunctionEncoder {
         owned_user_extents,
         process_memory,
+        #[cfg(test)]
+        kernel_failure_probe,
         ..Default::default()
     };
     emit_static_process_start(
@@ -295,6 +300,11 @@ fn static_image_process_enter_selected(
     } else {
         vec![]
     };
+    #[cfg(test)]
+    if kernel_failure_probe != KernelFailureProbe::None {
+        markers.push(("topal_x86_boot_provider_syscall_failure_v1",
+            code.labels["boot-provider-syscall-failure"] as u64));
+    }
     if user_extent_probe || owned_user_extents {
         for (symbol, label) in [
             (

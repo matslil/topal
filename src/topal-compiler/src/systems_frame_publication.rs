@@ -580,8 +580,22 @@ pub(crate) fn compile(
         .map_err(invalid)?;
     }
     #[cfg(test)]
+    if role == crate::systems_boot_image::domain_failure::syscall_context::ROLE {
+        let inspection = crate::systems_boot_image::domain_failure::inspect_syscall_runtime(
+            &fs::read(work.join(format!("{role}.o"))).map_err(invalid)?,
+            &fs::read_to_string(work.join(format!("{role}-disassembly.stdout.log")))
+                .map_err(invalid)?,
+        )?;
+        fs::write(
+            work.join(format!("{role}-component.json")),
+            serde_json::to_vec_pretty(&inspection).map_err(invalid)?,
+        )
+        .map_err(invalid)?;
+    }
+    #[cfg(test)]
     if role == crate::systems_boot_image::domain_failure::CONSTRUCTOR_ROLE
         || role == crate::systems_boot_image::domain_failure::user_probe::ROLE
+        || role == crate::systems_boot_image::domain_failure::syscall_context::CONSTRUCTOR_ROLE
     {
         let inspect = if role == crate::systems_boot_image::domain_failure::user_probe::ROLE {
             crate::systems_boot_image::participant_entry::inspect_user_domain

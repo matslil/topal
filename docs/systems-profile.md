@@ -2296,6 +2296,18 @@ remaining failure/lifetime paths. See
 `TOPAL-SYSTEMS-BOOT-PARTICIPANT-SOURCE-LOWERING-001` and
 [TK-DEC-301](../linux-kernel/design/boot-participant-source-lowering.md).
 
+A retained terminal route may be selected only for source/provider phases whose
+current producer and owner contracts establish its memory and entry prerequisites.
+Kernel execution inside a syscall under a process root needs a distinct current
+purpose and its actual retained privileged-stack binding; interrupted USER
+execution does not supply that evidence. Adapt the actual producer's saved
+continuation to the native call ABI without changing that saved continuation;
+alignment storage belongs inside the existing complete stack allowance.
+Ordinary application errors and recovery
+retain their existing behavior. See
+`TOPAL-SYSTEMS-BOOT-DOMAIN-PROVIDER-FATAL-001` and
+[TK-DEC-302](../linux-kernel/design/boot-domain-provider-fatal.md).
+
 Boot-domain failure must retain complete membership and ownership after possible
 entry. Poison closes ordinary success admission; notification delivery alone
 does not establish another CPU's terminal participation. A qualified provider

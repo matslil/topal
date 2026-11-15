@@ -130,6 +130,8 @@ pub(crate) fn prepare(
                 "boot-domain-constructor",
                 "boot-domain-user-constructor",
                 "boot-domain-runtime",
+                "boot-domain-syscall-constructor",
+                "boot-domain-syscall-runtime",
                 "boot-domain-fault-entry",
                 "participant-entry",
                 "participant-continuation",

@@ -9404,6 +9404,43 @@ a missing post-ack stop SHALL NOT excuse missing actual entry or acknowledgment.
 Public refusal and all unqualified failure/lifetime/protection obligations SHALL
 remain required; this rule SHALL NOT grant public initialization authority.
 
+### TOPAL-SYSTEMS-BOOT-DOMAIN-PROVIDER-FATAL-001 — Qualified provider terminal routes
+
+A source/provider fatal route SHALL require an existing phase, current producer
+and owner contract establishing memory interpretation and owned entry before
+reading shared domain state. A readiness lookup SHALL NOT establish the safety
+of its own access. An unqualified context SHALL NOT publish terminal authority.
+
+Kernel execution inside a syscall under a source-owned process root SHALL be a
+distinct current purpose. Its admission SHALL bind the actual compiled entry,
+saved privileged continuation and live process state to the same retained image
+and session. It SHALL preserve all existing whole-owner checks and separately
+establish the retained initial-adapter privileged-stack resource and its complete
+mapping. A matching numeric root/stack, an application pointer or interrupted
+USER evidence SHALL NOT supply that binding. Existing USER-purpose admission and
+the complete syscall save/stack-switch contract SHALL remain required.
+The selected call SHALL preserve the producer's saved resume value and adapt its
+actual stack shape to the callee ABI. Alignment storage and the call return word
+SHALL remain inside the existing complete stack allowance. Admission SHALL bind
+the actual producer alignment and interrupted callee window rather than assume
+that the saved resume boundary is itself a C call boundary.
+
+Only already nonreturning kernel/provider failures MAY select this route.
+Ordinary application errors, copy recovery, source cleanup and retirement SHALL
+retain their specified behavior. Hosted component-adapter traps SHALL remain
+separate. Dispatch/delivery SHALL NOT acknowledge participation. Each local ack
+SHALL require actual admitted native entry and matching immutable context/frame.
+Early unready failure SHALL retain complete unresolved membership and bounded
+coordinator failure without inventing an entry, reason or source arrival.
+
+Native qualification SHALL cover healthy continuation, BSP bootstrap fatal,
+kernel fatal inside an ordinary syscall, and early unready-participant failure.
+Each entry mechanism SHALL retain its own qualified frame contract. Nonrecursive
+failure, existing stack allowances and public refusal SHALL remain required.
+This rule SHALL NOT certify unrun fatal, transition, firmware/asynchronous,
+continuous-lifetime or all-root/alias/future-writer paths, nor grant restoration,
+restart, reclamation or public participant initialization authority.
+
 ### TOPAL-SYSTEMS-BOOT-PARTICIPANT-EXPERIMENT-001 — Terminal native entry evidence
 
 An explicitly selected private fixture MAY invoke a terminal native entry driver

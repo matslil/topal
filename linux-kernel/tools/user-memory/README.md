@@ -1,5 +1,16 @@
 # Owned user-memory model
 
+The [provider-failure stage](../../step-4-boot-domain-provider-fatal.md) uses
+its [runner](run_boot_domain_provider.py) for five selected native profiles and
+the full predecessor cohort. The [producer decoder](boot_domain_process_producer.py),
+[context/owner reader](boot_domain_provider_context.py),
+[native replay](boot_domain_provider_native.py) and
+[saved-record controls](boot_domain_provider_controls.py) bind actual phase,
+compiled entry, privileged stack, complete owners and terminal evidence.
+Early unready membership and actual rejected context remain pending; hardware
+HLT is checked separately. Public initialization and remaining kernel acceptance
+obligations stay open.
+
 The [checked source-operation stage](../../step-4-boot-participant-source-lowering.md)
 uses its [runner](run_boot_participant_source_lowering.py) to exercise actual
 initialization and immediate lifetime consumption in an explicit qualification

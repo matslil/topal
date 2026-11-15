@@ -1,5 +1,21 @@
 # Traceability
 
+The provider-fatal integration (`TK-DEC-302`) refines
+`TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001` and `TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001`
+through the [systems design](../linux-kernel/design/boot-domain-provider-fatal.md)
+and `TOPAL-SYSTEMS-BOOT-DOMAIN-PROVIDER-FATAL-001`. Actual producer, privileged
+stack, complete source-owner and native failure-path evidence is required before
+activating its selection. Existing USER admission, ordinary recovery, retained
+pending membership and public refusal remain obligations. The [selected private stage report](../linux-kernel/step-4-boot-domain-provider-fatal.md)
+and [qualification receipt](../linux-kernel/tools/user-memory/results/stage-4-boot-domain-provider-fatal.json)
+record its actual source/provider execution, native admission/rejection and
+independent controls. The [component](../src/topal-compiler/src/systems_boot_domain_syscall_context.rs),
+[producer reader](../linux-kernel/tools/user-memory/boot_domain_process_producer.py)
+and [permanent runner](../linux-kernel/tools/user-memory/run_boot_domain_provider.py)
+retain implementation links. General fatal/transition/firmware/asynchronous and
+continuous protection obligations remain incomplete; public initialization
+continues to be refused.
+
 The source-operation/native connection (`TK-DEC-301`) refines
 `TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001` and `TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001`
 through the [systems design](../linux-kernel/design/boot-participant-source-lowering.md)

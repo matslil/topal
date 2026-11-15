@@ -1271,10 +1271,18 @@ fn build_guest(
     let entry_experiment = image_backing.is_some_and(|(plan, _)| plan.is_entry_experiment());
     let continuation = image_backing.is_some_and(|(plan, _)| plan.is_participant_continuation());
     let domain = image_backing.is_some_and(|(plan, _)| plan.has_domain_failure());
+    let provider_failure = image_backing.and_then(|(plan, _)| plan.provider_failure());
+    let domain_runtime = if provider_failure.is_some() {
+        crate::systems_boot_image::domain_failure::syscall_context::ROLE
+    } else {
+        crate::systems_boot_image::domain_failure::RUNTIME_ROLE
+    };
     let domain_constructor = image_backing
         .and_then(|(plan, _)| plan.domain_failure_mode())
         .map(|mode| {
-            if mode == crate::systems_boot_image::domain_failure::Mode::UserspaceFault {
+            if provider_failure.is_some() {
+                crate::systems_boot_image::domain_failure::syscall_context::CONSTRUCTOR_ROLE
+            } else if mode == crate::systems_boot_image::domain_failure::Mode::UserspaceFault {
                 crate::systems_boot_image::domain_failure::user_probe::ROLE
             } else {
                 crate::systems_boot_image::domain_failure::CONSTRUCTOR_ROLE
@@ -1298,15 +1306,24 @@ fn build_guest(
                 d::inspect_vectors(&vectors).unwrap();
                 fs::write(work.join(format!("{}.o", d::ROLE)), vectors).unwrap();
                 let selected = image_backing.unwrap().0.domain_failure_mode().unwrap();
-                let runtime = d::runtime_for(if selected == d::Mode::UserspaceFault {
-                    owner_bindings
+                let runtime = if provider_failure.is_some() {
+                    d::syscall_context::runtime(owner_bindings.unwrap())
                 } else {
-                    None
-                })
+                    d::runtime_for(if selected == d::Mode::UserspaceFault {
+                        owner_bindings
+                    } else {
+                        None
+                    })
+                }
                 .unwrap();
-                crate::systems_frame_publication::compile(d::RUNTIME_ROLE, &runtime, tools, work)
+                crate::systems_frame_publication::compile(domain_runtime, &runtime, tools, work)
                     .unwrap();
-                if selected == d::Mode::UserspaceFault {
+                if let Some(selection) = provider_failure {
+                    (
+                        d::syscall_context::CONSTRUCTOR_ROLE,
+                        d::syscall_context::constructor_selected(selection).unwrap(),
+                    )
+                } else if selected == d::Mode::UserspaceFault {
                     (
                         d::user_probe::ROLE,
                         d::user_probe::llvm(owner_bindings.unwrap()).unwrap(),
@@ -1425,12 +1442,12 @@ fn build_guest(
                         .unwrap()
                         .path(&format!("{}.o", domain_constructor.unwrap())),
                 );
-                for name in [
-                    "boot-domain-runtime.o",
-                    "boot-domain-fault-entry.o",
-                    "participant-continuation-bridge.o",
+                for role in [
+                    domain_runtime,
+                    "boot-domain-fault-entry",
+                    "participant-continuation-bridge",
                 ] {
-                    link.arg(prepared.as_ref().unwrap().path(name));
+                    link.arg(prepared.as_ref().unwrap().path(&format!("{role}.o")));
                 }
             } else if continuation {
                 for name in [

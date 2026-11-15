@@ -18,14 +18,14 @@ pub fn generate_x86_64_systems_provider_object(
     program: &CompilerSystemsProgram,
 ) -> Result<GeneratedSystemsProviderObject, CompileError> {
     let plan = plan_x86_64_systems_provider(program)?;
-    generate_provider_selected(program, plan, false, false, false, false)
+    generate_provider_selected(program, plan, false, false, false, false, KernelFailureProbe::None)
 }
 
 pub(crate) fn generate_frame_memory_provider(
     checked: &crate::systems_frame_policy_binding::Checked,
 ) -> Result<GeneratedSystemsProviderObject, CompileError> {
     let plan = crate::systems_provider::plan_frame_systems_provider(checked)?;
-    generate_provider_selected(&checked.program, plan, true, false, false, false)
+    generate_provider_selected(&checked.program, plan, true, false, false, false, KernelFailureProbe::None)
 }
 
 #[cfg(test)]
@@ -33,7 +33,7 @@ pub(crate) fn generate_user_extent_probe_provider(
     checked: &crate::systems_frame_policy_binding::Checked,
 ) -> Result<GeneratedSystemsProviderObject, CompileError> {
     let plan = crate::systems_provider::plan_frame_systems_provider(checked)?;
-    generate_provider_selected(&checked.program, plan, true, true, false, false)
+    generate_provider_selected(&checked.program, plan, true, true, false, false, KernelFailureProbe::None)
 }
 
 #[cfg(test)]
@@ -41,7 +41,7 @@ pub(crate) fn generate_owned_user_extent_provider(
     checked: &crate::systems_frame_policy_binding::Checked,
 ) -> Result<GeneratedSystemsProviderObject, CompileError> {
     let plan = crate::systems_provider::plan_frame_systems_provider(checked)?;
-    generate_provider_selected(&checked.program, plan, true, false, true, false)
+    generate_provider_selected(&checked.program, plan, true, false, true, false, KernelFailureProbe::None)
 }
 
 #[cfg(test)]
@@ -49,7 +49,7 @@ pub(crate) fn generate_process_memory_provider(
     checked: &crate::systems_frame_policy_binding::Checked,
 ) -> Result<GeneratedSystemsProviderObject, CompileError> {
     let plan = crate::systems_provider::plan_frame_systems_provider(checked)?;
-    generate_provider_selected(&checked.program, plan, true, false, true, true)
+    generate_provider_selected(&checked.program, plan, true, false, true, true, KernelFailureProbe::None)
 }
 
 #[cfg(test)]
@@ -68,6 +68,16 @@ pub(crate) fn generate_source_participant_provider(
     profile: ParticipantSourceProvider,
 ) -> Result<GeneratedSystemsProviderObject, CompileError> {
     let plan = crate::systems_provider::plan_source_participant_provider(checked, selection)?;
+    let probe = if matches!(profile, ParticipantSourceProvider::Owned | ParticipantSourceProvider::Process) {
+        use crate::systems_boot_image::domain_failure::syscall_context::Selection as S;
+        match selection.provider_failure() {
+            Some(S::SyscallFatal) => KernelFailureProbe::Fatal,
+            Some(S::RejectedSyscallContext) => KernelFailureProbe::RejectedRoot,
+            _ => KernelFailureProbe::None,
+        }
+    } else {
+        KernelFailureProbe::None
+    };
     generate_provider_selected(
         &checked.program,
         plan,
@@ -78,6 +88,7 @@ pub(crate) fn generate_source_participant_provider(
             ParticipantSourceProvider::Owned | ParticipantSourceProvider::Process
         ),
         matches!(profile, ParticipantSourceProvider::Process),
+        probe,
     )
 }
 
@@ -88,6 +99,7 @@ fn generate_provider_selected(
     user_extent_probe: bool,
     owned_user_extents: bool,
     process_memory: bool,
+    kernel_failure_probe: KernelFailureProbe,
 ) -> Result<GeneratedSystemsProviderObject, CompileError> {
     let mut object = Object::new(BinaryFormat::Elf, Architecture::X86_64, Endianness::Little);
     object.add_file_symbol(b"topal-generated-x86-systems-provider".to_vec());
@@ -520,6 +532,7 @@ fn generate_provider_selected(
             user_extent_probe,
             owned_user_extents,
             process_memory,
+            kernel_failure_probe,
         )?;
     #[cfg(test)]
     let extent_inventory = process_enter.extent_inventory.clone();
