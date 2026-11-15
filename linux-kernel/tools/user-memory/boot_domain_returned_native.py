@@ -52,11 +52,14 @@ def anchor_vectors(kernel,c):
     return result
 
 def source_sites(kernel,c):
-    case=check_contract(c)
+    return _source_sites(kernel,c,check_contract,RUNTIME,'topal.kernel.returned-native-sites.x86_64/1')
+
+def _source_sites(kernel,c,guard,runtime,site_schema):
+    case=guard(c)
     assert c['mode']==2 and c['provider_failure']['constructor']==ROLE
-    assert c['provider_failure']['runtime']==RUNTIME
+    assert c['provider_failure']['runtime']==runtime
     wanted=dict(schema='topal.boot-domain.returned-writers.x86_64/1',
-        rule='TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-WRITERS-001',selection=0,runtime=RUNTIME,
+        rule='TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-WRITERS-001',selection=0,runtime=runtime,
         hook=raw.HOOK,sites=raw.SITES[:5],process_return=raw.PROCESS_RETURN,
         callback_kinds=['begin','returned','admitted','retired','expired','require-active'],
         controller_bytes=624,argument_bytes=104,native_qualified=False,
@@ -129,9 +132,9 @@ def source_sites(kernel,c):
         assert loaded(kernel,reject,3)==bytes.fromhex('31c0c3')
         failure=dict(call=start+2,return_pc=start+7,target=restore['address'],argument=0,expected_result=0)
     assert calls[-1]['return_pc']+10<=hooks[0]['start']<producer['root_calls'][0]['argument']<returned
-    marker=owned_functions(kernel,RUNTIME,['v.observe'])
+    marker=owned_functions(kernel,runtime,['v.observe'])
     actual_fault=producer['process']['address']+at+len(PREFIX) if case==2 else fault['address']
-    return dict(schema='topal.kernel.returned-native-sites.x86_64/1',case=case,selection=0,
+    return dict(schema=site_schema,case=case,selection=0,
         kernel_sha256=raw.digest(kernel),producer=producer,source_calls=calls,hooks=hooks,
         anchor_fault=actual_fault,compiled_view_fault=fault['address'],process_return=returned,
         success_ret=producer['process']['address']+process.index(EPILOGUE)+len(EPILOGUE)-1,
@@ -198,8 +201,11 @@ def _snapshot(row,code,root,frame,slot,read,*,valid):
     assert scalar is valid
 
 def inspect_entry(o,c,kernel,site,read,owners):
-    case=check_contract(c);assert case in [1,2,3]
-    code=anchor_vectors(kernel,c);runtime=code['runtime']
+    return _inspect_entry(o,c,kernel,site,read,owners,check_contract,anchor_vectors)
+
+def _inspect_entry(o,c,kernel,site,read,owners,guard,vectors_reader):
+    case=guard(c);assert case in [1,2,3]
+    code=vectors_reader(kernel,c);runtime=code['runtime']
     source=o['anchor_source_fault'];vector=o['anchor_vector_entry'];argument=o['anchor_argument']
     last=o['returned_writers'][-1];record=last['record_words'];phase={1:4,2:1,3:5}[case]
     controller=source['controller_words'] if case==2 else last['controller_words']
@@ -330,7 +336,11 @@ def inspect_terminal(o,c,kernel,site,read,owners,record,controller,prior,local):
 def source_entry(o):return o['anchor_source_fault']['state']['entry']
 
 def inspect_native(o,c,kernel,site,read,*,layout,boot_contract,owners):
-    case=check_contract(c)
+    return _inspect_native(o,c,kernel,site,read,layout=layout,boot_contract=boot_contract,owners=owners,
+        guard=check_contract,entry_reader=inspect_entry,schema=SCHEMA)
+
+def _inspect_native(o,c,kernel,site,read,*,layout,boot_contract,owners,guard,entry_reader,schema):
+    case=guard(c)
     assert o['passed'] is True and o['target_state_injected'] is False
     assert c['kernel_sha256']==site['kernel_sha256']==raw.digest(kernel)
     assert all(not o.get(k) for k in ['provider_abort','context_rejection','early_ap','process_entry','application_syscall','kernel_failure_site'])
@@ -346,7 +356,7 @@ def inspect_native(o,c,kernel,site,read,*,layout,boot_contract,owners):
             assert code[0]==0xe8 and row['return_pc']+struct.unpack_from('<i',code,1)[0]==bridge
     initial=raw.inspect_initial_boot(o,boot_contract,c,layout,kernel,read('bzImage'),read)
     initialized=raw.inspect_initialization(o,c,kernel,site,read,layout,boot_contract)
-    writers=raw._inspect_writer_prefix(o,c,kernel,site,read,layout,boot_contract,owners,SCHEMA,{0:5,1:4,2:1,3:5}[case])
+    writers=raw._inspect_writer_prefix(o,c,kernel,site,read,layout,boot_contract,owners,schema,{0:5,1:4,2:1,3:5}[case])
     ordinary=entry=None
     if case==0:
         from retained_image_tables import inspect as retirement
@@ -355,7 +365,7 @@ def inspect_native(o,c,kernel,site,read,*,layout,boot_contract,owners):
         assert len(o['phases'])==7
     else:
         assert len(o['phases'])==4
-        entry=inspect_entry(o,c,kernel,site,read,owners)
+        entry=entry_reader(o,c,kernel,site,read,owners)
     assert len(o['retention_events'])==33
     content=initialized['initial_content'];fixed=[i for i in range(32) if i not in [21,22,25,27,28,31]]
     adopted=published=False;final_phase={0:5,1:6,2:1,3:5}[case]

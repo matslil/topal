@@ -53,9 +53,16 @@ fn invalid(message: &str) -> CompileError {
 }
 
 pub(crate) fn inspect(bytes: &[u8], disassembly: &str) -> Result<serde_json::Value, CompileError> {
+    inspect_selected(bytes,disassembly,false)
+}
+pub(super) fn inspect_with_reentry(bytes: &[u8], disassembly: &str) -> Result<serde_json::Value, CompileError> {
+    inspect_selected(bytes,disassembly,true)
+}
+fn inspect_selected(bytes: &[u8], disassembly: &str, reentry: bool) -> Result<serde_json::Value, CompileError> {
     // These independently verify the view's no-record closure and the
     // selector's no-terminal-effect closure even in the extended component.
-    let mut proof = super::phase_selection::inspect_with_terminal(bytes, disassembly)?;
+    let inspector=if reentry {super::phase_selection::inspect_with_reentry} else {super::phase_selection::inspect_with_terminal};
+    let mut proof = inspector(bytes, disassembly)?;
     let calls = proof["calls"].as_object().ok_or_else(|| invalid("missing graph"))?;
     let requirements: [(&str, Vec<&str>); 4] = [
         ("t.observe", vec![]),

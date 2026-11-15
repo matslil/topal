@@ -7,41 +7,50 @@ pub(crate) fn inspect_runtime(
     bytes: &[u8],
     disassembly: &str,
 ) -> Result<serde_json::Value, CompileError> {
-    inspect_runtime_selected(bytes, disassembly, false, false, false, false, false)
+    inspect_runtime_selected(bytes, disassembly, Extension::Base)
 }
 
 pub(crate) fn inspect_syscall_runtime(
     bytes: &[u8],
     disassembly: &str,
 ) -> Result<serde_json::Value, CompileError> {
-    inspect_runtime_selected(bytes, disassembly, true, false, false, false, false)
+    inspect_runtime_selected(bytes, disassembly, Extension::Syscall)
 }
 
 pub(crate) fn inspect_returned_writer_runtime(bytes: &[u8],disassembly: &str) -> Result<serde_json::Value,CompileError> {
-    inspect_runtime_selected(bytes,disassembly,true,true,false,false,false)
+    inspect_runtime_selected(bytes,disassembly,Extension::Writer)
 }
 
 pub(super) fn inspect_returned_view_runtime(bytes: &[u8],disassembly: &str) -> Result<serde_json::Value,CompileError> {
-    inspect_runtime_selected(bytes,disassembly,true,true,true,false,false)
+    inspect_runtime_selected(bytes,disassembly,Extension::View)
 }
 
 pub(super) fn inspect_phase_runtime(bytes: &[u8],disassembly: &str) -> Result<serde_json::Value,CompileError> {
-    inspect_runtime_selected(bytes,disassembly,true,true,true,true,false)
+    inspect_runtime_selected(bytes,disassembly,Extension::Phase)
 }
 
 pub(super) fn inspect_terminal_runtime(bytes: &[u8],disassembly: &str) -> Result<serde_json::Value,CompileError> {
-    inspect_runtime_selected(bytes,disassembly,true,true,true,true,true)
+    inspect_runtime_selected(bytes,disassembly,Extension::Terminal)
 }
+
+pub(super) fn inspect_reentry_runtime(bytes: &[u8],disassembly: &str) -> Result<serde_json::Value,CompileError> {
+    inspect_runtime_selected(bytes,disassembly,Extension::Reentry)
+}
+
+#[derive(Clone,Copy)]
+enum Extension {Base,Syscall,Writer,View,Phase,Terminal,Reentry}
 
 fn inspect_runtime_selected(
     bytes: &[u8],
     disassembly: &str,
-    syscall: bool,
-    returned_writer: bool,
-    returned_view: bool,
-    phase: bool,
-    terminal: bool,
+    extension: Extension,
 ) -> Result<serde_json::Value, CompileError> {
+    let syscall=!matches!(extension,Extension::Base);
+    let returned_writer=!matches!(extension,Extension::Base | Extension::Syscall);
+    let returned_view=matches!(extension,Extension::View | Extension::Phase | Extension::Terminal | Extension::Reentry);
+    let phase=matches!(extension,Extension::Phase | Extension::Terminal | Extension::Reentry);
+    let terminal=matches!(extension,Extension::Terminal | Extension::Reentry);
+    let reentry=matches!(extension,Extension::Reentry);
     let invalid =
         || CompileError::Tool("E-SYSTEMS-BOOT-DOMAIN: incomplete closed failure component".into());
     let file = object::File::parse(bytes).map_err(|_| invalid())?;
@@ -99,6 +108,7 @@ fn inspect_runtime_selected(
     if returned_view {expected.extend(super::returned_view::FUNCTIONS.map(str::to_owned));}
     if phase {expected.extend(super::phase_selection::FUNCTIONS.map(str::to_owned));}
     if terminal {expected.extend(super::returned_terminal::FUNCTIONS.map(str::to_owned));}
+    if reentry {expected.insert(super::terminal_reentry::PROBE.into());}
     let imports = file
         .symbols()
         .filter(|s| s.is_undefined())
@@ -202,6 +212,7 @@ fn inspect_runtime_selected(
             "cpuid", "cli", "hlt", "rdmsr", "strw", "sgdtq", "sidtq", "pushfq",
         ]
         .contains(&op)
+            || reentry && function==super::terminal_reentry::PROBE && op=="ud2"
             || body.contains("%cr")
             || op == "movw" && (body.contains("%cs") || body.contains("%ss"))
         {
@@ -220,6 +231,7 @@ fn inspect_runtime_selected(
                 ("d.capture", ["movw", "%cs,", "%ax"]) => "read-cs",
                 ("d.capture", ["movw", "%ss,", "%ax"]) => "read-ss",
                 ("d.capture", ["pushfq"]) => "read-flags",
+                (name, ["ud2"]) if reentry && name==super::terminal_reentry::PROBE => "reentry-ud2",
                 _ => {
                     return Err(CompileError::Tool(format!(
                         "E-SYSTEMS-BOOT-DOMAIN: unqualified architecture instruction in {function}: {body}"
@@ -235,8 +247,7 @@ fn inspect_runtime_selected(
             ordinary.push('\n');
         }
     }
-    if sites
-        != BTreeMap::from([
+    let mut expected_sites=BTreeMap::from([
             ("d.apic:cpuid".into(), 1),
             ("d.park:cli".into(), 1),
             ("d.park:hlt".into(), 1),
@@ -251,8 +262,9 @@ fn inspect_runtime_selected(
             ("d.capture:read-cs".into(), 1),
             ("d.capture:read-ss".into(), 1),
             ("d.capture:read-flags".into(), 1),
-        ])
-    {
+        ]);
+    if reentry {expected_sites.insert(format!("{}:reentry-ud2",super::terminal_reentry::PROBE),1);}
+    if sites!=expected_sites {
         return Err(CompileError::Tool(format!(
             "E-SYSTEMS-BOOT-DOMAIN: incomplete architecture sites: {sites:?}"
         )));

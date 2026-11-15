@@ -11,6 +11,15 @@ kernel. Other architectures inform the abstraction of new Topal elements, but
 they do not receive code generation, a boot target, or conformance commitments
 in this phase.
 
+The [post-ack reentry stage](step-4-terminal-reentry.md) executes a real
+nested exception on the peer after its first record and acknowledgment. The
+existing checks reject the unsupported context on a separate owned ordinary
+stack, preserving both first records, ack mask 3 and all 4096 NMI-stack bytes.
+Coordinator completion and both CPUs' later halt are independently observed.
+All 44 selected compiler tests and 483 memory/observer tests pass; six preceding
+VM captures replay unchanged and the preceding returned image is reproduced
+byte-for-byte. Broader reentry and full Linux replacement remain unfinished.
+
 The [four-case returned native stage](step-4-returned-native.md) executes
 healthy cleanup, fully retired returned admission, earlier provider-cleanup
 rejection and expired failed-effect rejection in four owned two-CPU VMs. It
