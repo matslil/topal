@@ -1,5 +1,19 @@
 # Traceability
 
+Private post-ack exception reentry (`TK-DEC-314`) refines
+`TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001` and
+`TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001` through
+[terminal reentry qualification](../linux-kernel/design/terminal-reentry-qualification.md)
+and `TOPAL-SYSTEMS-BOOT-DOMAIN-TERMINAL-REENTRY-001`. The
+[runner](../linux-kernel/tools/user-memory/run_boot_domain_terminal_reentry.py),
+[reader](../linux-kernel/tools/user-memory/boot_domain_terminal_reentry.py) and
+[observer](../linux-kernel/labs/qemu/x86_64/boot_domain_terminal_reentry_observer.py)
+must bind the actual nested exception to a distinct owned ordinary stack,
+reject its unsupported context and retain the original records, acknowledgment,
+owners and complete NMI stack. Qualification requires fresh native evidence,
+predecessor preservation and replay; broader reentry and public activation
+remain separate obligations.
+
 Private returned native qualification (`TK-DEC-313`) refines
 `TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001` and
 `TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001` through

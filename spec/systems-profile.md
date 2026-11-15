@@ -9843,6 +9843,39 @@ All four fresh cases and predecessor preservation SHALL be required before
 claiming the selected protocol qualified. Broader kernel acceptance and public
 activation/protection obligations SHALL remain unchanged.
 
+### TOPAL-SYSTEMS-BOOT-DOMAIN-TERMINAL-REENTRY-001 — Post-ack exception reentry
+
+An explicit private candidate MAY implement
+[TK-DEC-314](../linux-kernel/design/terminal-reentry-qualification.md). It SHALL
+execute a first-party diagnostic only on the actual peer's kind-3 post-ack
+boundary, after complete original record publication. The diagnostic SHALL
+read and write no shared state and SHALL execute exactly one UD2 instruction.
+Distinct test-only roles and guards SHALL preserve public refusal and all
+preceding profile bytes and admission meanings.
+
+The nested ordinary exception SHALL use the peer's separate owned ordinary IST
+stack. Its saved SP SHALL bind the retained NMI stack and its saved SS the first
+handler's actual current selector. Existing context checks SHALL reject the
+unsupported nested context without widening any purpose, publishing a new
+record or issuing another acknowledgment. The original complete first records,
+reason, ack mask, owner identities/generations/pins and descriptor support SHALL
+remain retained. The complete NMI-stack bytes SHALL remain unchanged between
+the diagnostic fault and nested rejection. Both stack extents and all compiled
+depth SHALL remain within existing budgets.
+
+The observer SHALL capture actual source fault, hardware/normalized frames, view
+input and local rejection without guest register/memory injection. It SHALL
+observe both coordinator completion and nested rejection, allowing either order,
+and separately establish both CPUs halted after detachment. Disabling unused
+ordinary-retirement observation sites after actual nonreturning fault entry MAY
+retain the four-hardware-site limit. No prior ack SHALL certify the nested entry.
+
+The candidate SHALL NOT reset storage, release owners, resume source execution
+or introduce retry/restart authority. Incomplete-record reentry and broader
+asynchronous/firmware/lifetime/all-root/alias/future-writer obligations SHALL
+remain separate acceptance blockers. Public initialization and full kernel
+replacement obligations SHALL remain unchanged.
+
 ### TOPAL-SYSTEMS-BOOT-PARTICIPANT-EXPERIMENT-001 — Terminal native entry evidence
 
 An explicitly selected private fixture MAY invoke a terminal native entry driver

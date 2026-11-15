@@ -1,5 +1,13 @@
 # Owned user-memory model
 
+The [post-ack reentry stage](../../step-4-terminal-reentry.md) uses the
+[runner](run_boot_domain_terminal_reentry.py),
+[reader](boot_domain_terminal_reentry.py) and
+[read-only observer](../../labs/qemu/x86_64/boot_domain_terminal_reentry_observer.py)
+to bind actual nested rejection on a distinct owned stack while retaining first
+records, acknowledgment and the complete NMI stack. Its selected native evidence
+does not qualify broader reentry or public initialization.
+
 The [four-case native stage](../../step-4-returned-native.md) uses the
 [candidate runner](run_boot_domain_returned_native.py),
 [independent reader](boot_domain_returned_native.py) and

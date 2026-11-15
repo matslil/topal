@@ -113,7 +113,12 @@ pub(super) fn prepare_normalized_view_fixture() -> PathBuf {
 }
 
 #[derive(Clone,Copy)]
-enum ViewMode {None,View,Phase,Terminal(returned_native::Case)}
+enum ViewMode {None,View,Phase,Terminal(returned_native::Case),Reentry}
+
+pub(super) fn prepare_terminal_reentry_fixture() -> PathBuf {
+    prepare_fixture_with_view(Mode::UserspaceFault,true,Some(syscall_context::Selection::Healthy),
+        true,true,None,true,Some(returned_writers::Selection::Healthy),true,ViewMode::Reentry)
+}
 
 pub(super) fn prepare_returned_native_fixture(case: returned_native::Case) -> PathBuf {
     prepare_fixture_with_view(Mode::UserspaceFault,true,Some(syscall_context::Selection::Healthy),
@@ -139,7 +144,8 @@ fn prepare_fixture_with_view(
 ) -> PathBuf {
     let normalized_view=!matches!(view,ViewMode::None);
     let phase_selection=matches!(view,ViewMode::Phase);
-    let returned_native=if let ViewMode::Terminal(case)=view {Some(case)} else {None};
+    let terminal_reentry=matches!(view,ViewMode::Reentry);
+    let returned_native=if let ViewMode::Terminal(case)=view {Some(case)} else if terminal_reentry {Some(returned_native::Case::Returned)} else {None};
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -171,7 +177,9 @@ fn prepare_fixture_with_view(
     let mut attempts =
         vec![serde_json::json!({"build":seed,"seed_only":true,"loaded_during_sizing":false})];
     for _ in 0..6 {
-        let plan = if let Some(case)=returned_native {
+        let plan = if terminal_reentry {
+            crate::systems_image_backing::Plan::for_terminal_reentry(&actual)
+        } else if let Some(case)=returned_native {
             crate::systems_image_backing::Plan::for_returned_native(&actual,case)
         } else if phase_selection {
             crate::systems_image_backing::Plan::for_phase_selection(&actual)
@@ -272,14 +280,14 @@ fn prepare_fixture_with_view(
             }
             if entry_anchor {
                 record["schema"]="topal.boot-domain.entry-anchor-fixture.x86_64/1".into();
-                record["entry_anchor"]=if returned_native.is_some() {super::returned_native::entry_contract()} else if phase_selection {super::phase_selection::entry_contract()} else if normalized_view {super::normalized_view::entry_contract()} else {super::entry_anchor::contract()};
+                record["entry_anchor"]=if terminal_reentry {super::terminal_reentry::entry_contract()} else if returned_native.is_some() {super::returned_native::entry_contract()} else if phase_selection {super::phase_selection::entry_contract()} else if normalized_view {super::normalized_view::entry_contract()} else {super::entry_anchor::contract()};
                 for key in ["provider_failure","returned_adoption","returned_content"] {
                     record[key]["constructor"]=super::entry_anchor::CONSTRUCTOR_ROLE.into();
                 }
                 let adapter:serde_json::Value=serde_json::from_slice(&fs::read(candidate.join(
-                    format!("{}-component.json",if returned_native.is_some() {super::returned_native::ADAPTER} else if phase_selection {super::phase_selection::ADAPTER} else if normalized_view {super::normalized_view::ROLE} else {super::entry_anchor::ROLE}))).unwrap()).unwrap();
+                    format!("{}-component.json",if terminal_reentry {super::terminal_reentry::ADAPTER} else if returned_native.is_some() {super::returned_native::ADAPTER} else if phase_selection {super::phase_selection::ADAPTER} else if normalized_view {super::normalized_view::ROLE} else {super::entry_anchor::ROLE}))).unwrap()).unwrap();
                 let runtime:serde_json::Value=serde_json::from_slice(&fs::read(candidate.join(
-                    format!("{}-component.json",if returned_native.is_some() {super::returned_native::ROLE} else if phase_selection {super::phase_selection::ROLE} else if normalized_view {super::returned_view::ROLE} else {super::returned_writers::ROLE}))).unwrap()).unwrap();
+                    format!("{}-component.json",if terminal_reentry {super::terminal_reentry::ROLE} else if returned_native.is_some() {super::returned_native::ROLE} else if phase_selection {super::phase_selection::ROLE} else if normalized_view {super::returned_view::ROLE} else {super::returned_writers::ROLE}))).unwrap()).unwrap();
                 let combined=adapter["adapter_stack_bytes"].as_u64().unwrap()
                     .checked_add(runtime["conservative_stack_bytes"].as_u64().unwrap()).unwrap();
                 assert!(combined<=4096,"entry adapter exceeds the existing complete runtime budget");
@@ -304,6 +312,14 @@ fn prepare_fixture_with_view(
                 record["returned_native"]=super::returned_native::contract(case);
                 record["provider_failure"]["runtime"]=super::returned_native::ROLE.into();
                 record["returned_writers"]["runtime"]=super::returned_native::ROLE.into();
+            }
+            if terminal_reentry {
+                record["schema"]="topal.boot-domain.terminal-reentry-fixture.x86_64/1".into();
+                record["terminal_reentry"]=super::terminal_reentry::contract();
+                for key in ["returned_native","provider_failure","returned_writers"] {
+                    record[key]["runtime"]=super::terminal_reentry::ROLE.into();
+                }
+                record["returned_native"]["adapter"]=super::terminal_reentry::ADAPTER.into();
             }
             fs::write(
                 candidate.join("boot-domain-contract.json"),
@@ -344,6 +360,7 @@ fn prepare_fixture_with_view(
             if normalized_view {plan_binding["normalized_view"]=true.into();}
             if phase_selection {plan_binding["phase_selection"]=true.into();}
             if let Some(case)=returned_native {plan_binding["returned_native"]=(case as u64).into();}
+            if terminal_reentry {plan_binding["terminal_reentry"]=true.into();}
             fs::write(
                 candidate.join("image-tables-plan-binding.json"),
                 serde_json::to_vec_pretty(&plan_binding).unwrap(),

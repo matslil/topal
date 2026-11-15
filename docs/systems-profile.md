@@ -2394,6 +2394,14 @@ acceptance gate until every case passes. See
 `TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-NATIVE-001` and
 [TK-DEC-313](../linux-kernel/design/returned-native-qualification.md).
 
+A private already-terminal reentry candidate may fault after a peer's actual
+record publication and acknowledgment. Bind its separate exception stack and
+preserve the original immutable records, first reason and retained ownership.
+Reject unsupported nested context without granting it a new acknowledgment;
+observe coordinator completion independently of nested rejection. See
+`TOPAL-SYSTEMS-BOOT-DOMAIN-TERMINAL-REENTRY-001` and
+[TK-DEC-314](../linux-kernel/design/terminal-reentry-qualification.md).
+
 Boot-domain failure must retain complete membership and ownership after possible
 entry. Poison closes ordinary success admission; notification delivery alone
 does not establish another CPU's terminal participation. A qualified provider

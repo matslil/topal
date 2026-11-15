@@ -3310,6 +3310,13 @@ complete native publication and rejection evidence, ordinary healthy retirement
 and predecessor preservation. Candidate execution shall not grant public or
 production authority; the entire four-case gate remains required.
 
+Private terminal reentry qualification shall implement
+`TOPAL-SYSTEMS-BOOT-DOMAIN-TERMINAL-REENTRY-001`: an exact post-ack peer probe,
+separately owned ordinary/NMI stacks, actual nested rejection, immutable first
+records/reason and retained ownership, no additional ack, and independent
+coordinator completion/halt observations. Preserve all preceding profiles,
+closed view/admission checks, stack budgets and public refusal.
+
 Terminal current-context checking shall realize
 `TOPAL-SYSTEMS-BOOT-DOMAIN-CONTEXT-001` before publishing acknowledgment, with
 bounded nonrecursive native code, actual producer/whole-owner bindings and

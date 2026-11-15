@@ -97,6 +97,9 @@ pub(crate) mod phase_selection;
 #[path = "systems_boot_domain_returned_terminal.rs"]
 pub(crate) mod returned_terminal;
 
+#[path = "systems_boot_domain_terminal_reentry.rs"]
+pub(crate) mod terminal_reentry;
+
 #[cfg(test)]
 #[path = "systems_boot_domain_returned_native.rs"]
 pub(crate) mod returned_native;

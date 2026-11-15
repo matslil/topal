@@ -1276,7 +1276,10 @@ fn build_guest(
     let normalized_view = image_backing.is_some_and(|(plan, _)| plan.has_normalized_view());
     let phase_selection = image_backing.is_some_and(|(plan, _)| plan.has_phase_selection());
     let returned_native = image_backing.and_then(|(plan, _)| plan.returned_native());
-    let anchor_adapter_role = if returned_native.is_some() {
+    let terminal_reentry = image_backing.is_some_and(|(plan, _)| plan.terminal_reentry());
+    let anchor_adapter_role = if terminal_reentry {
+        crate::systems_boot_image::domain_failure::terminal_reentry::ADAPTER
+    } else if returned_native.is_some() {
         crate::systems_boot_image::domain_failure::returned_native::ADAPTER
     } else if phase_selection {
         crate::systems_boot_image::domain_failure::phase_selection::ADAPTER
@@ -1290,7 +1293,9 @@ fn build_guest(
     } else {
         "boot-domain-fault-entry"
     };
-    let domain_runtime = if returned_native.is_some() {
+    let domain_runtime = if terminal_reentry {
+        crate::systems_boot_image::domain_failure::terminal_reentry::ROLE
+    } else if returned_native.is_some() {
         crate::systems_boot_image::domain_failure::returned_native::ROLE
     } else if phase_selection {
         crate::systems_boot_image::domain_failure::phase_selection::ROLE
@@ -1357,7 +1362,9 @@ fn build_guest(
                     .unwrap();
                     crate::systems_frame_publication::compile(
                         anchor_adapter_role,
-                        &if returned_native.is_some() {
+                        &if terminal_reentry {
+                            d::terminal_reentry::adapter().unwrap()
+                        } else if returned_native.is_some() {
                             d::returned_native::adapter().unwrap()
                         } else if phase_selection {
                             d::phase_selection::adapter().unwrap()
@@ -1372,7 +1379,9 @@ fn build_guest(
                     .unwrap();
                 }
                 let selected = image_backing.unwrap().0.domain_failure_mode().unwrap();
-                let runtime = if returned_native.is_some() {
+                let runtime = if terminal_reentry {
+                    d::terminal_reentry::runtime(owner_bindings.unwrap())
+                } else if returned_native.is_some() {
                     d::returned_native::runtime(owner_bindings.unwrap())
                 } else if phase_selection {
                     d::phase_selection::runtime(owner_bindings.unwrap())
