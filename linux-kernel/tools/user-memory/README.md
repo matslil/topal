@@ -1,5 +1,13 @@
 # Owned user-memory model
 
+The [returned terminal component](../../step-4-returned-terminal-component.md)
+uses its [bounded runner](run_returned_terminal_component.py) and ordinary
+[host harness](returned_terminal_component.c) to check actual compiled control
+flow under explicit view/owner/CPU/route assumptions. Nineteen host cases and
+three executed source-built controls verify rejection and record-before-ack
+ordering separately from privileged execution. No image or native purpose is
+activated; the complete four-case native matrix remains required.
+
 The [one-shot phase-selection stage](../../step-4-phase-selection.md) uses its
 [runner](run_boot_domain_phase_selection.py), [reader](boot_domain_phase_selection.py)
 and [observer](../../labs/qemu/x86_64/boot_domain_phase_selection_observer.py)

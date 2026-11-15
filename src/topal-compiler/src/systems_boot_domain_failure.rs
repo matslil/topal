@@ -94,6 +94,9 @@ pub(crate) mod normalized_view;
 #[path = "systems_boot_domain_phase_selection.rs"]
 pub(crate) mod phase_selection;
 
+#[path = "systems_boot_domain_returned_terminal.rs"]
+pub(crate) mod returned_terminal;
+
 pub(crate) fn runtime() -> String {
     runtime_for(None).unwrap()
 }

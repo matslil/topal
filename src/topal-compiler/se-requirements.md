@@ -3296,6 +3296,13 @@ selection and rejection of repetition without reopening. Qualify two actual
 attempts with complete independent views and unchanged pending domain state,
 retaining old inspectors/images, stack limits and all terminal/public gates.
 
+The private returned terminal component shall implement
+`TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-TERMINAL-001`: only a winning selector may
+enter new local admission, which repeats independent view and exact selected
+bindings before purpose 5 initialization. Publish the complete existing record
+before ack; failed local admission shall park without fallback or publication.
+Retain old roles and bytes, stack limits and the four-case native activation gate.
+
 Terminal current-context checking shall realize
 `TOPAL-SYSTEMS-BOOT-DOMAIN-CONTEXT-001` before publishing acknowledgment, with
 bounded nonrecursive native code, actual producer/whole-owner bindings and

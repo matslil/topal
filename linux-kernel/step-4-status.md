@@ -7,14 +7,23 @@ Linux kernel for distribution, Docker/Podman or VM-host qualification.
 The approved implementation target remains x86-64. Other architectures inform
 systems abstractions; ARM64 implementation is outside the current focus.
 
+The [returned terminal component](step-4-returned-terminal-component.md)
+connects winning selection to a separately revalidated local purpose, orders the
+complete terminal record before ack and parks failed local admission without
+fallback. All 41 selected compiler tests and 477 memory/observer tests pass;
+19 assumed-predicate host cases remain distinct from native admission. Its
+3559 / 4096-byte adapter/runtime preserves 51 preceding functions and their
+references, call graphs and stack frames. New link roles remain refused. No VM
+is launched and all four native activation cases remain outstanding.
+
 The [one-shot phase-selection stage](step-4-phase-selection.md) validates the
 complete current view and quiescent producer before lookup, binds the initial
 invocation and retirement, then atomically selects phase 4 to 6 once. One VM
 observes results 1 then 0 for two real attempts, with independent views and no
 reopening. All 38 selected compiler tests and 477 memory/observer tests pass;
 preceding view images retain their bytes. Selection changes no shared failure
-or terminal acknowledgment. Actual admission and all four original returned-
-phase native cases remain required before returned-purpose activation.
+or terminal acknowledgment. The component above adds the local protocol; all
+four original native cases remain required before returned-purpose activation.
 
 The [native normalized-view stage](step-4-normalized-view-native.md) binds a
 distinct adapter to the actual local scalar/frame/owner/table checks and captures

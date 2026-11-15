@@ -33,7 +33,14 @@ pub(crate) fn inspect_adapter(bytes: &[u8],disassembly: &str) -> Result<serde_js
 }
 
 pub(crate) fn inspect(bytes: &[u8],disassembly: &str) -> Result<serde_json::Value,CompileError> {
-    let mut proof=super::returned_view::inspect_with_phase(bytes,disassembly)?;
+    inspect_selected(bytes,disassembly,false)
+}
+pub(super) fn inspect_with_terminal(bytes: &[u8],disassembly: &str) -> Result<serde_json::Value,CompileError> {
+    inspect_selected(bytes,disassembly,true)
+}
+fn inspect_selected(bytes: &[u8],disassembly: &str,terminal: bool) -> Result<serde_json::Value,CompileError> {
+    let inspect=if terminal {super::returned_view::inspect_with_terminal} else {super::returned_view::inspect_with_phase};
+    let mut proof=inspect(bytes,disassembly)?;
     let calls=proof["calls"].as_object().unwrap();
     let mut pending=vec![ENTRY];let mut seen=std::collections::BTreeSet::new();
     while let Some(name)=pending.pop() {
