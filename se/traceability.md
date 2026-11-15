@@ -1,5 +1,19 @@
 # Traceability
 
+Native returned-record rejection (`TK-DEC-305`) qualifies freshness/current-view
+failure under `TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-ADOPTION-001` and the
+[native fixture design](../linux-kernel/design/returned-phase-adoption.md#native-rejection-fixtures).
+Actual calls, lookup counts, unchanged header/pending membership and separately
+observed post-detach halt remain distinct from saved-record controls and later
+returned-phase activation.
+The [stage report](../linux-kernel/step-4-returned-record-rejection.md),
+[receipt](../linux-kernel/tools/user-memory/results/stage-4-returned-record-rejection.json),
+[native runner](../linux-kernel/tools/user-memory/run_boot_domain_returned_rejection.py)
+and [independent reader](../linux-kernel/tools/user-memory/boot_domain_returned_rejection.py)
+bind both selected native cases, retained pending membership, separate hardware
+halt evidence and unchanged preceding Healthy images. Invocation activation,
+expiration and general later-root interpretation remain separate blockers.
+
 Returned-record adoption (`TK-DEC-304`) refines
 `TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001` and `TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001`
 through the [adoption design](../linux-kernel/design/returned-phase-adoption.md)

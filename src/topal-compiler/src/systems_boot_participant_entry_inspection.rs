@@ -40,6 +40,17 @@ pub(crate) fn inspect_returned_adoption(
     inspect_selected(bytes, disassembly, true, true, false, true)
 }
 
+pub(crate) fn inspect_returned_rejection(
+    bytes: &[u8],
+    disassembly: &str,
+) -> Result<serde_json::Value, CompileError> {
+    let mut record = inspect_returned_adoption(bytes, disassembly)?;
+    record["returned_record_adoption"]["constructor"] =
+        super::super::domain_failure::returned_rejection::ROLE.into();
+    record["returned_adoption_misuse_fixture"] = true.into();
+    Ok(record)
+}
+
 fn inspect_selected(
     bytes: &[u8],
     disassembly: &str,

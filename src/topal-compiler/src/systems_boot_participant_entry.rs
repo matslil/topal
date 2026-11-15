@@ -18,6 +18,7 @@ pub(crate) use inspection::inspect;
 pub(crate) use inspection::inspect_continuation;
 pub(crate) use inspection::inspect_domain;
 pub(crate) use inspection::inspect_returned_adoption;
+pub(crate) use inspection::inspect_returned_rejection;
 pub(crate) use inspection::inspect_user_domain;
 #[path = "systems_boot_participant_entry_bindings.rs"]
 mod bindings;

@@ -72,6 +72,7 @@ pub(super) fn prepare(
         let runtime = if [
             crate::systems_boot_image::domain_failure::syscall_context::CONSTRUCTOR_ROLE,
             crate::systems_boot_image::domain_failure::returned_adoption::ROLE,
+            crate::systems_boot_image::domain_failure::returned_rejection::ROLE,
         ]
         .contains(&constructor)
         {

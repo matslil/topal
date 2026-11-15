@@ -9530,6 +9530,17 @@ rejection. No such evidence SHALL activate invocation writers, caller admission,
 expiration or a returned terminal purpose without the complete returned-phase
 qualification required by `TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-PHASE-001`.
 
+Explicit native rejection fixtures SHALL use separate selection/schema/constructor
+bindings. Repeated adoption at the valid initial view SHALL reject the already
+published header before another claim or write. An attempt after actual ordinary
+root/control evolution SHALL reject before any record-word lookup. The tests
+SHALL bind actual native calls, lookup counts, unchanged header and unresolved
+membership, and distinguish debugger entry/rejection from hardware halt observed
+after detach while the VM remains running. Neither halt nor test observation
+SHALL acknowledge entry or release ownership. Earlier healthy image bytes and
+all existing initializer checks SHALL remain preserved; these selected cases
+SHALL NOT certify every invalid context or a returned terminal purpose.
+
 ### TOPAL-SYSTEMS-BOOT-PARTICIPANT-EXPERIMENT-001 — Terminal native entry evidence
 
 An explicitly selected private fixture MAY invoke a terminal native entry driver
