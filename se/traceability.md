@@ -1,5 +1,14 @@
 # Traceability
 
+Returned terminal component (`TK-DEC-312`) refines
+`TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001` and
+`TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001` through
+[local terminal admission](../linux-kernel/design/returned-terminal-component.md)
+and `TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-TERMINAL-001`. Bind a winning selection,
+repeated complete view/selected producer, fully initialized purpose and
+record-before-ack ordering without activating an image or counting assumed host
+predicates as native evidence. All four original native cases remain required.
+
 One-shot returned-phase selection (`TK-DEC-311`) refines
 `TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001` and
 `TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001` through

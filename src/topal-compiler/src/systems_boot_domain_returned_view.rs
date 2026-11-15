@@ -46,13 +46,16 @@ pub(crate) fn runtime(owners: &Owners) -> Result<String,CompileError> {
 }
 
 pub(crate) fn inspect(bytes: &[u8],disassembly: &str) -> Result<serde_json::Value,CompileError> {
-    inspect_selected(bytes,disassembly,false)
+    inspect_selected(bytes,disassembly,false,false)
 }
 pub(super) fn inspect_with_phase(bytes: &[u8],disassembly: &str) -> Result<serde_json::Value,CompileError> {
-    inspect_selected(bytes,disassembly,true)
+    inspect_selected(bytes,disassembly,true,false)
 }
-fn inspect_selected(bytes: &[u8],disassembly: &str,phase: bool) -> Result<serde_json::Value,CompileError> {
-    let inspect=if phase {super::inspection::inspect_phase_runtime} else {super::inspection::inspect_returned_view_runtime};
+pub(super) fn inspect_with_terminal(bytes: &[u8],disassembly: &str) -> Result<serde_json::Value,CompileError> {
+    inspect_selected(bytes,disassembly,true,true)
+}
+fn inspect_selected(bytes: &[u8],disassembly: &str,phase: bool,terminal: bool) -> Result<serde_json::Value,CompileError> {
+    let inspect=if terminal {super::inspection::inspect_terminal_runtime} else if phase {super::inspection::inspect_phase_runtime} else {super::inspection::inspect_returned_view_runtime};
     let mut proof=inspect(bytes,disassembly)?;
     let calls=proof["calls"].as_object().ok_or_else(||CompileError::Tool("E-SYSTEMS-RETURNED-VIEW: absent graph".into()))?;
     let mut pending=vec![ENTRY];

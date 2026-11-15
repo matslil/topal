@@ -9775,6 +9775,43 @@ Actual purpose admission and all four original returned-phase native cases
 SHALL remain activation blockers. Public initialization and broader kernel
 replacement/protection obligations SHALL remain unchanged.
 
+### TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-TERMINAL-001 — Returned terminal component
+
+An explicit private component MAY implement
+[TK-DEC-312](../linux-kernel/design/returned-terminal-component.md). Its entry
+SHALL call the existing one-shot selector exactly once. An unselected result
+SHALL forward to the unchanged handler. Only the winning edge SHALL attempt
+returned local admission; other existing purposes SHALL retain their contracts.
+
+The winning edge SHALL require usable caching, BSP identity, route readiness
+and the complete normalized frame. It SHALL repeat the complete independent
+view before new phase lookup, then require all selected record/header, retained
+image/session/domain, initial invocation, producer, owners, full quiescent
+controller, return site, retirement, root and result bindings, with phase 6.
+It SHALL recapture and validate all twelve control words before initializing
+local word 12 to returned purpose 5. Saved SP SHALL NOT be dereferenced at the
+adapter end. No phase transition after selection is authorized by this component.
+
+Only complete local admission SHALL reach first-reason preservation, domain
+poisoning, publication of the existing full terminal record, BSP acknowledgment
+and the existing notification/wait protocol, in that order. The complete record
+SHALL precede ack. A failed local predicate after selection SHALL park without
+poison, record, ack or fallback to another purpose. Selection SHALL remain
+consumed. Every entry disposition SHALL be nonreturning.
+
+Distinct component roles and closed-function/import checks SHALL preserve
+preceding inspectors and object bytes. The complete view closure SHALL retain
+no phase access and the selector closure SHALL retain no terminal publication.
+Combined adapter/runtime SHALL fit the existing 4096-byte allowance; constructor
+allowance SHALL remain 8192. This component stage SHALL NOT add a link role or
+image-plan selection. Assumption-based host execution SHALL NOT count as native
+view, ownership, entry or acknowledgment evidence.
+
+All four original native cases SHALL remain required before purpose activation.
+Public initialization and broader kernel replacement/protection obligations
+SHALL remain unchanged. This rule grants no general reentry, retry, reclamation,
+owner-release or restart authority.
+
 ### TOPAL-SYSTEMS-BOOT-PARTICIPANT-EXPERIMENT-001 — Terminal native entry evidence
 
 An explicitly selected private fixture MAY invoke a terminal native entry driver

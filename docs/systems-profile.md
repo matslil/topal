@@ -2377,6 +2377,15 @@ atomic transition; repetition or expiration cannot reopen it. Selection alone
 grants no terminal admission. See `TOPAL-SYSTEMS-BOOT-DOMAIN-PHASE-SELECTION-001`
 and [TK-DEC-311](../linux-kernel/design/returned-phase-selection.md).
 
+A private terminal component may connect the winning selection to local
+admission only after repeating the independent view and selected producer/frame
+bindings. Initialize a complete local purpose before publishing a terminal
+record, and publish that record before acknowledgment. Failed local admission
+must park without falling back to another purpose or reopening selection.
+Component evidence cannot activate the native purpose; all four original
+native cases remain required. See `TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-TERMINAL-001`
+and [TK-DEC-312](../linux-kernel/design/returned-terminal-component.md).
+
 Boot-domain failure must retain complete membership and ownership after possible
 entry. Poison closes ordinary success admission; notification delivery alone
 does not establish another CPU's terminal participation. A qualified provider
