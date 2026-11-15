@@ -11,6 +11,15 @@ kernel. Other architectures inform the abstraction of new Topal elements, but
 they do not receive code generation, a boot target, or conformance commitments
 in this phase.
 
+The [inactive invocation-content stage](step-4-returned-record-content.md)
+defines the private provider/controller/caller-retirement/stack ABI and initializes
+its suffix once after complete initial-view/freshness checks. One native VM
+passes initialization and full ordinary retirement with 53 record captures,
+31 saved controls and ten static producer controls. All 25 selected compiler
+tests and 470 models pass; the preceding Healthy images retain their bytes.
+Invocation/phase stay zero. Exact writers, safe later-root lookup and returned
+admission remain unfinished; public initialization stays refused.
+
 The [native returned-record rejection stage](step-4-returned-record-rejection.md)
 qualifies repeated adoption and unsupported later-context adoption without
 changing initializer checks. Actual second attempts perform one and zero word

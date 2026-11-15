@@ -2329,6 +2329,15 @@ Existing mailboxes and continuation snapshots retain their complete checks.
 See `TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-ADOPTION-001` and
 [TK-DEC-304](../linux-kernel/design/returned-phase-adoption.md).
 
+Give the private invocation record an explicit content ABI before activating its
+writers. Bind its actual provider, controller, complete call retirement and
+retained privileged stack resource through architecture-specific contracts.
+An initial constructor may publish an inactive versioned suffix after its own
+complete view and freshness checks; this does not issue an invocation or permit
+lookup from a later address space. Earlier zero-suffix profiles remain intact.
+See `TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-CONTENT-001` and
+[TK-DEC-306](../linux-kernel/design/returned-phase-content.md).
+
 Boot-domain failure must retain complete membership and ownership after possible
 entry. Poison closes ordinary success admission; notification delivery alone
 does not establish another CPU's terminal participation. A qualified provider

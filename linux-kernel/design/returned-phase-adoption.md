@@ -61,8 +61,10 @@ continuation snapshots. Words 0 through 19 form the adoption header:
 | 18 | actual retained initial-resource end |
 | 19 | retained domain vector allocation |
 
-Words 20 through 31 remain zero and reserved for the later invocation/phase
-content ABI. Adoption does not initialize that ABI or open a returned phase.
+Words 20 through 31 remain zero at adoption and in the preceding profiles. The
+separately selected [content constructor](returned-phase-content.md) may initialize
+their declared invocation/phase ABI only after its complete additional checks.
+Adoption itself does not initialize that ABI or open a returned phase.
 The header's references bind the already-owned image/boot/domain instance; they
 are not globally unique capabilities or a new session supplied by numbers.
 

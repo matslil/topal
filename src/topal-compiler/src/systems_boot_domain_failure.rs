@@ -74,6 +74,9 @@ pub(crate) mod returned_adoption;
 #[path = "systems_boot_domain_returned_rejection.rs"]
 pub(crate) mod returned_rejection;
 
+#[path = "systems_boot_domain_returned_content.rs"]
+pub(crate) mod returned_content;
+
 pub(crate) fn runtime() -> String {
     runtime_for(None).unwrap()
 }

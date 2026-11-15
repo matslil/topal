@@ -1,5 +1,20 @@
 # Traceability
 
+Private invocation content (`TK-DEC-306`) refines
+`TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001` and `TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001`
+through the [content ABI](../linux-kernel/design/returned-phase-content.md) and
+`TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-CONTENT-001`. It binds the actual provider,
+controller and retained privileged-stack resource, initializes the suffix once
+under complete initial-view/freshness checks, and leaves invocation 0/phase 0
+inactive. Native initialization and later writer/admission qualification remain
+separate; older zero-suffix selections and public refusal stay preserved.
+The [stage report](../linux-kernel/step-4-returned-record-content.md),
+[receipt](../linux-kernel/tools/user-memory/results/stage-4-returned-record-content.json),
+[native runner](../linux-kernel/tools/user-memory/run_boot_domain_returned_content.py)
+and [reader](../linux-kernel/tools/user-memory/boot_domain_returned_content.py)
+bind actual inactive initialization, full ordinary retirement and remaining
+writer/admission obligations; construction and saved controls remain separate.
+
 Native returned-record rejection (`TK-DEC-305`) qualifies freshness/current-view
 failure under `TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-ADOPTION-001` and the
 [native fixture design](../linux-kernel/design/returned-phase-adoption.md#native-rejection-fixtures).

@@ -34,6 +34,8 @@ pub(crate) struct Plan {
     #[cfg(test)]
     returned_adoption: bool,
     #[cfg(test)]
+    returned_content: bool,
+    #[cfg(test)]
     returned_rejection:
         Option<crate::systems_boot_image::domain_failure::returned_rejection::Selection>,
     #[cfg(test)]
@@ -60,6 +62,7 @@ impl Plan {
             provider_failure: None,
             returned_resource: false,
             returned_adoption: false,
+            returned_content: false,
             returned_rejection: None,
             participant_mutable: Vec::new(),
             table_plan: None,
@@ -83,6 +86,7 @@ impl Plan {
             provider_failure: None,
             returned_resource: false,
             returned_adoption: false,
+            returned_content: false,
             returned_rejection: None,
             participant_mutable: Vec::new(),
             table_plan: Some(table_plan),
@@ -149,6 +153,18 @@ impl Plan {
     #[cfg(test)]
     pub(crate) fn has_returned_adoption(&self) -> bool {
         self.returned_adoption
+    }
+    #[cfg(test)]
+    pub(crate) fn has_returned_content(&self) -> bool {
+        self.returned_content
+    }
+    #[cfg(test)]
+    pub(crate) fn for_returned_content(
+        layout: &crate::SystemsKernelImageLayout,
+    ) -> Result<Self, CompileError> {
+        let mut plan = Self::for_returned_adoption(layout)?;
+        plan.returned_content = true;
+        Ok(plan)
     }
     #[cfg(test)]
     pub(crate) fn returned_rejection(
