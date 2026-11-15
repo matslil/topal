@@ -45,6 +45,14 @@ pub(crate) fn constructor(plan: &crate::systems_image_backing::Plan) -> Result<S
 }
 
 pub(crate) fn inspect(bytes: &[u8],disassembly: &str) -> Result<serde_json::Value,CompileError> {
+    inspect_selected(bytes,disassembly,false)
+}
+
+pub(super) fn inspect_with_view(bytes: &[u8],disassembly: &str) -> Result<serde_json::Value,CompileError> {
+    inspect_selected(bytes,disassembly,true)
+}
+
+fn inspect_selected(bytes: &[u8],disassembly: &str,view: bool) -> Result<serde_json::Value,CompileError> {
     let invalid=||CompileError::Tool("E-SYSTEMS-ENTRY-ANCHOR: incomplete closed raw adapter".into());
     let file=object::File::parse(bytes).map_err(|_|invalid())?;
     let names=file.symbols().filter(|s|s.is_definition() && s.kind()==SymbolKind::Text)
@@ -52,18 +60,24 @@ pub(crate) fn inspect(bytes: &[u8],disassembly: &str) -> Result<serde_json::Valu
     let imports=file.symbols().filter(|s|s.is_undefined()).filter_map(|s|s.name().ok())
         .filter(|s|!s.is_empty()).collect::<BTreeSet<_>>();
     let frames=crate::systems_library::stack_sizes(&file)?;
-    if names!=BTreeSet::from([ENTRY.to_owned(),OBSERVE.to_owned(),PRESERVE.to_owned()])
-        || imports!=BTreeSet::from([super::HANDLER])
+    let mut expected=BTreeSet::from([ENTRY.to_owned(),OBSERVE.to_owned(),PRESERVE.to_owned()]);
+    let mut expected_imports=BTreeSet::from([super::HANDLER]);
+    if view {expected.insert(super::normalized_view::RESULT.to_owned());expected_imports.insert(super::returned_view::ENTRY);}
+    if names!=expected || imports!=expected_imports
         || frames.keys().cloned().collect::<BTreeSet<_>>()!=names {return Err(invalid());}
-    let calls=crate::systems_numeric_library::library_object_calls(&file,&names,&[super::HANDLER])?;
-    if calls[ENTRY]!=BTreeSet::from([OBSERVE.to_owned(),super::HANDLER.to_owned()])
+    let allowed=expected_imports.iter().copied().collect::<Vec<_>>();
+    let calls=crate::systems_numeric_library::library_object_calls(&file,&names,&allowed)?;
+    let mut entry_calls=BTreeSet::from([OBSERVE.to_owned(),super::HANDLER.to_owned()]);
+    if view {entry_calls.extend([super::returned_view::ENTRY.to_owned(),super::normalized_view::RESULT.to_owned()]);}
+    if calls[ENTRY]!=entry_calls
         || !calls[OBSERVE].is_empty() || !calls[PRESERVE].is_empty() {return Err(invalid());}
+    if view && !calls[super::normalized_view::RESULT].is_empty() {return Err(invalid());}
     crate::systems_library::inspect_instructions(disassembly)?;
     let stack=frames.values().try_fold(0_u64,|sum,n|sum.checked_add(*n)?.checked_add(8)).ok_or_else(invalid)?;
-    Ok(serde_json::json!({"schema":"topal.boot-domain.entry-anchor-adapter.x86_64/1",
-        "role":ROLE,"object_sha256":crate::artifact::sha256(bytes),"imports":imports,
+    Ok(serde_json::json!({"schema":if view {"topal.boot-domain.normalized-view-adapter.x86_64/1"} else {"topal.boot-domain.entry-anchor-adapter.x86_64/1"},
+        "role":if view {super::normalized_view::ROLE} else {ROLE},"object_sha256":crate::artifact::sha256(bytes),"imports":imports,
         "calls":calls,"frames":frames,"acyclic":true,"adapter_stack_bytes":stack,
-        "raw_anchor_only":true,"record_lookup":false,"native_execution":false,
+        "raw_anchor_only":!view,"record_lookup":false,"native_execution":false,
         "returned_terminal_admission":false,"public_initialization":false}))
 }
 

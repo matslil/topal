@@ -9703,6 +9703,41 @@ complete native qualification SHALL remain activation blockers, followed by
 phase consumption and all four original returned-phase cases. Earlier profiles,
 existing purposes and public refusal SHALL remain unchanged.
 
+### TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-VIEW-NATIVE-001 — Native view integration
+
+An explicit private fixture MAY implement
+[TK-DEC-310](../linux-kernel/design/normalized-returned-view-native.md). It SHALL
+bind the complete linked source/producer, entry, constructor, image/session and
+retained resources before native execution, preserving the component's independent
+initial-interpretation and whole-owner/mapping prerequisites. It SHALL use a
+distinct adapter/schema and retain the interrupted-anchor vector ABI. The
+adapter SHALL observe raw arguments, call the view validator, observe its result
+as a machine word and forward the original vector/frame to the unchanged handler
+regardless of that result. It SHALL NOT consume phase or grant terminal authority.
+
+Complete adapter plus runtime cost SHALL remain within 4096 bytes and constructor
+within 8192. The constructor's complete BSP/AP gate policy SHALL remain unchanged.
+Absent this selection, preceding image bytes and public refusal SHALL remain
+unchanged. Older adapter and fixture inspectors SHALL reject the new selection.
+
+Native qualification SHALL capture actual source fault, hardware entry, raw
+argument, local scalar-predicate input, successful scalar/frame/owner/table
+boundaries, actual returned view result and existing-handler rejection.
+Independent read-only reconstruction SHALL bind complete owners/pins, all
+2560 hierarchy words, current controls, saved frame, controller and session.
+Candidate phase 4 and invocation 1 SHALL remain unchanged with no reason, poison,
+terminal record or acknowledgment and both members pending. Separate post-detach
+halt SHALL NOT establish admission. Observers SHALL retain the four-hardware-site
+bound, owned stacks, application bytes and host protections.
+
+Shared readers SHALL keep exact separate schema/role guards and SHALL NOT relabel
+newer contracts to pass older guards. Earlier saved evidence SHALL be replayed
+after factoring common checks. Saved/static controls SHALL remain distinct from
+native evidence. Producer/controller binding, phase consumption and all four
+original native returned-phase cases SHALL remain required before terminal
+activation. Public initialization and all broader Linux replacement obligations
+SHALL remain unfinished until their own acceptance evidence exists.
+
 ### TOPAL-SYSTEMS-BOOT-PARTICIPANT-EXPERIMENT-001 — Terminal native entry evidence
 
 An explicitly selected private fixture MAY invoke a terminal native entry driver

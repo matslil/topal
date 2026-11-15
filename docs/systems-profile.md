@@ -2363,6 +2363,13 @@ or terminal acknowledgment. Component/snapshot evidence does not replace actual
 native entry qualification. See `TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-VIEW-001`
 and [TK-DEC-309](../linux-kernel/design/normalized-returned-view.md).
 
+A private native integration may call this component through a distinct closed
+normalized-entry adapter. Bind the actual linked entry, source/producer and
+retained resources and observe the local validation boundaries and result in
+the VM. Forward to the existing handler without treating that result as phase
+or terminal authority. See `TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-VIEW-NATIVE-001`
+and [TK-DEC-310](../linux-kernel/design/normalized-returned-view-native.md).
+
 Boot-domain failure must retain complete membership and ownership after possible
 entry. Poison closes ordinary success admission; notification delivery alone
 does not establish another CPU's terminal participation. A qualified provider

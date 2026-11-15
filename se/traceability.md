@@ -1,5 +1,22 @@
 # Traceability
 
+Native normalized-view integration (`TK-DEC-310`) refines
+`TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001` and
+`TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001` through
+[native view](../linux-kernel/design/normalized-returned-view-native.md) and
+`TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-VIEW-NATIVE-001`. Bind actual closed linked
+entry/source/producer and retained resources, then observe local scalar/frame/
+owner/table validation and the returned result separately from unchanged-handler
+rejection and hardware halt. A valid view grants no phase or terminal authority;
+the full original returned-purpose activation gate remains required.
+The [native view report](../linux-kernel/step-4-normalized-view-native.md),
+[receipt](../linux-kernel/tools/user-memory/results/stage-4-normalized-view-native.json),
+[runner](../linux-kernel/tools/user-memory/run_boot_domain_normalized_view.py),
+[reader](../linux-kernel/tools/user-memory/boot_domain_normalized_view.py) and
+[observer](../linux-kernel/labs/qemu/x86_64/boot_domain_normalized_view_observer.py)
+bind the selected adapter/runtime, local native view result and pending
+membership separately from remaining phase/terminal admission obligations.
+
 Normalized returned-view component (`TK-DEC-309`) refines
 `TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001` and
 `TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001` through

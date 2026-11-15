@@ -1273,13 +1273,20 @@ fn build_guest(
     let domain = image_backing.is_some_and(|(plan, _)| plan.has_domain_failure());
     let provider_failure = image_backing.and_then(|(plan, _)| plan.provider_failure());
     let entry_anchor = image_backing.is_some_and(|(plan, _)| plan.has_entry_anchor());
+    let normalized_view = image_backing.is_some_and(|(plan, _)| plan.has_normalized_view());
+    let anchor_adapter_role = if normalized_view {
+        crate::systems_boot_image::domain_failure::normalized_view::ROLE
+    } else {
+        crate::systems_boot_image::domain_failure::entry_anchor::ROLE
+    };
     let vector_role = if entry_anchor {
         crate::systems_boot_image::domain_failure::entry_anchor::VECTOR_ROLE
     } else {
         "boot-domain-fault-entry"
     };
-    let domain_runtime = if image_backing.is_some_and(|(plan, _)| plan.returned_writers().is_some())
-    {
+    let domain_runtime = if normalized_view {
+        crate::systems_boot_image::domain_failure::returned_view::ROLE
+    } else if image_backing.is_some_and(|(plan, _)| plan.returned_writers().is_some()) {
         crate::systems_boot_image::domain_failure::returned_writers::ROLE
     } else if provider_failure.is_some() {
         crate::systems_boot_image::domain_failure::syscall_context::ROLE
@@ -1339,15 +1346,21 @@ fn build_guest(
                     )
                     .unwrap();
                     crate::systems_frame_publication::compile(
-                        d::entry_anchor::ROLE,
-                        &d::entry_anchor::llvm(),
+                        anchor_adapter_role,
+                        &if normalized_view {
+                            d::normalized_view::llvm().unwrap()
+                        } else {
+                            d::entry_anchor::llvm()
+                        },
                         tools,
                         work,
                     )
                     .unwrap();
                 }
                 let selected = image_backing.unwrap().0.domain_failure_mode().unwrap();
-                let runtime = if let Some(selection) =
+                let runtime = if normalized_view {
+                    d::returned_view::runtime(owner_bindings.unwrap())
+                } else if let Some(selection) =
                     image_backing.and_then(|(plan, _)| plan.returned_writers())
                 {
                     d::returned_writers::runtime(owner_bindings.unwrap(), selection)
@@ -1421,6 +1434,7 @@ fn build_guest(
             domain_constructor,
             domain.then_some(domain_runtime),
             entry_anchor,
+            normalized_view,
         )
     });
     let objects = [
@@ -1518,10 +1532,12 @@ fn build_guest(
                     link.arg(prepared.as_ref().unwrap().path(&format!("{role}.o")));
                 }
                 if entry_anchor {
-                    link.arg(prepared.as_ref().unwrap().path(&format!(
-                        "{}.o",
-                        crate::systems_boot_image::domain_failure::entry_anchor::ROLE
-                    )));
+                    link.arg(
+                        prepared
+                            .as_ref()
+                            .unwrap()
+                            .path(&format!("{}.o", anchor_adapter_role)),
+                    );
                 }
             } else if continuation {
                 for name in [

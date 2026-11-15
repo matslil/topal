@@ -45,6 +45,7 @@ pub(super) fn prepare(
     domain_constructor: Option<&'static str>,
     selected_domain_runtime: Option<&'static str>,
     entry_anchor: bool,
+    normalized_view: bool,
 ) -> Prepared {
     let mut inputs = vec![
         ("root", "root"),
@@ -99,7 +100,11 @@ pub(super) fn prepare(
             inputs.push((role, role));
         }
         if entry_anchor {
-            let role = crate::systems_boot_image::domain_failure::entry_anchor::ROLE;
+            let role = if normalized_view {
+                crate::systems_boot_image::domain_failure::normalized_view::ROLE
+            } else {
+                crate::systems_boot_image::domain_failure::entry_anchor::ROLE
+            };
             inputs.push((role, role));
         }
     } else if continuation {

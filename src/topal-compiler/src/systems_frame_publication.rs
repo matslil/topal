@@ -567,8 +567,15 @@ pub(crate) fn compile(
         .map_err(invalid)?;
     }
     #[cfg(test)]
-    if role == crate::systems_boot_image::domain_failure::entry_anchor::ROLE {
-        let inspection = crate::systems_boot_image::domain_failure::entry_anchor::inspect(
+    if role == crate::systems_boot_image::domain_failure::entry_anchor::ROLE
+        || role == crate::systems_boot_image::domain_failure::normalized_view::ROLE
+    {
+        let inspect = if role == crate::systems_boot_image::domain_failure::normalized_view::ROLE {
+            crate::systems_boot_image::domain_failure::normalized_view::inspect
+        } else {
+            crate::systems_boot_image::domain_failure::entry_anchor::inspect
+        };
+        let inspection = inspect(
             &fs::read(work.join(format!("{role}.o"))).map_err(invalid)?,
             &fs::read_to_string(work.join(format!("{role}-disassembly.stdout.log")))
                 .map_err(invalid)?,
@@ -595,9 +602,11 @@ pub(crate) fn compile(
     #[cfg(test)]
     if role == crate::systems_boot_image::domain_failure::syscall_context::ROLE
         || role == crate::systems_boot_image::domain_failure::returned_writers::ROLE
+        || role == crate::systems_boot_image::domain_failure::returned_view::ROLE
     {
-        let inspector = if role == crate::systems_boot_image::domain_failure::returned_writers::ROLE
-        {
+        let inspector = if role == crate::systems_boot_image::domain_failure::returned_view::ROLE {
+            crate::systems_boot_image::domain_failure::returned_view::inspect
+        } else if role == crate::systems_boot_image::domain_failure::returned_writers::ROLE {
             crate::systems_boot_image::domain_failure::inspect_returned_writer_runtime
         } else {
             crate::systems_boot_image::domain_failure::inspect_syscall_runtime
