@@ -11,6 +11,14 @@ kernel. Other architectures inform the abstraction of new Topal elements, but
 they do not receive code generation, a boot target, or conformance commitments
 in this phase.
 
+The [retained-entry component](step-4-retained-entry-component.md) separates
+hardware landing from a copied exception frame before compiled work. Its exact
+256-vector object and 5120 ordinary host copy/rejection cases pass; the new image
+role remains refused. All 48 selected compiler tests, 489 memory/observer tests
+and the separate preservation test pass. Three preceding kernel/boot-image pairs
+retain their bytes and ten saved VM captures replay unchanged. Native same-IST
+entry, stack transfer and the early asynchronous copy window remain unqualified.
+
 The [record-publication reentry stage](step-4-record-reentry.md) executes
 three peer failures before record reservation, during a partial record and after
 complete publication but before acknowledgment. Actual original NMI admission

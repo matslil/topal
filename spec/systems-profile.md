@@ -9913,6 +9913,45 @@ continuous lifetime, all-root/alias/future-writer and full kernel obligations
 SHALL remain separate blockers. No retry, reset, owner release, reclamation,
 source continuation or restart authority is introduced.
 
+### TOPAL-SYSTEMS-BOOT-DOMAIN-RETAINED-ENTRY-001 — Retained frame before compiled work
+
+A private component MAY implement
+[TK-DEC-316](../linux-kernel/design/retained-exception-entry.md). It SHALL reserve
+the owned stack's upper 128 bytes for hardware landing and early entry, copy the
+complete normalized seven-word frame from `top - 56` to `top - 184` and enter
+compiled work only with that retained frame and a stack below the landing region.
+It SHALL preserve the raw interrupted anchor argument and establish the compiled
+calling convention. Copying frame words SHALL NOT follow addresses they contain
+or replace independent frame/control/owner admission.
+
+For this pinned private x86 profile, normalized saved SS zero SHALL reject
+unsupported nesting before any retained-frame store. The leaf SHALL have no
+stack-relative access, push, call or shared reference. Its rejection SHALL reach
+a local non-returning stop without compiled calls, record/ack publication or
+retained-storage writes. Only the vector normalization and one temporary call
+word within the disposable landing SHALL precede that decision. A nonzero saved
+SS SHALL NOT establish ownership, legitimate context or terminal participation.
+
+The component SHALL have a distinct closed role, and existing image selection
+SHALL refuse it. Exact vectors/error layouts, references, frame-copy fields,
+register preservation, branch targets, pivot/alignment and stop bytes SHALL be
+qualified. Ordinary host leaf execution SHALL remain distinct from hardware
+entry, stack transfer and native halt. Existing profiles SHALL remain unchanged.
+
+Before native selection, every affected frame validator/constructor/adapter/
+record/reader and the complete lower-stack budget SHALL be qualified together.
+Actual same-IST reentry after retention SHALL preserve live retained storage,
+the first reason, exact publication state, acknowledgment and all owners.
+Unacknowledged members SHALL remain pending through bounded disposition.
+
+An asynchronous same-IST entry before copy completion SHALL NOT be assumed safe.
+Fault-free backing and independently treated asynchronous classes SHALL remain
+explicit obligations. The original landing remains live until the complete
+retained copy exists; this rule SHALL NOT permit its premature overwrite.
+Component/host evidence SHALL NOT discharge those native/asynchronous obligations
+or enable public initialization. No reset, restart, retry, release, reclamation
+or broader Linux-compatibility authority is introduced.
+
 ### TOPAL-SYSTEMS-BOOT-PARTICIPANT-EXPERIMENT-001 — Terminal native entry evidence
 
 An explicitly selected private fixture MAY invoke a terminal native entry driver
