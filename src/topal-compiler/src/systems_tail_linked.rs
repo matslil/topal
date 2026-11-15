@@ -143,6 +143,8 @@ pub(crate) fn prepare(
                 "boot-domain-returned-qualification-adapter",
                 "boot-domain-terminal-reentry-runtime",
                 "boot-domain-terminal-reentry-adapter",
+                "boot-domain-record-reentry-runtime",
+                "boot-domain-record-reentry-adapter",
                 "boot-domain-anchored-fault-entry",
                 "boot-domain-root-anchor-adapter",
                 "boot-domain-entry-anchor-constructor",

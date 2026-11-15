@@ -2402,6 +2402,14 @@ observe coordinator completion independently of nested rejection. See
 `TOPAL-SYSTEMS-BOOT-DOMAIN-TERMINAL-REENTRY-001` and
 [TK-DEC-314](../linux-kernel/design/terminal-reentry-qualification.md).
 
+A private record-publication reentry matrix may interrupt an admitted peer
+before reservation, during an incomplete record or after complete publication
+but before acknowledgment. Reject the nested context, retain the exact original
+record state and keep the peer pending through bounded-wait failure. A completed
+record alone does not acknowledge terminal entry. See
+`TOPAL-SYSTEMS-BOOT-DOMAIN-RECORD-REENTRY-001` and
+[TK-DEC-315](../linux-kernel/design/record-reentry-qualification.md).
+
 Boot-domain failure must retain complete membership and ownership after possible
 entry. Poison closes ordinary success admission; notification delivery alone
 does not establish another CPU's terminal participation. A qualified provider

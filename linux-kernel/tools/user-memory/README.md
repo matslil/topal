@@ -1,5 +1,12 @@
 # Owned user-memory model
 
+The [record-publication matrix](../../step-4-record-reentry.md) uses the
+[runner](run_boot_domain_record_reentry.py), [reader](boot_domain_record_reentry.py)
+and [observer](../../labs/qemu/x86_64/boot_domain_record_reentry_observer.py) to bind
+empty, partial and complete peer records before acknowledgment. Separate original
+NMI and nested-context evidence preserves pending membership through wait failure.
+The matrix grants no public initialization or broader reentry qualification.
+
 The [post-ack reentry stage](../../step-4-terminal-reentry.md) uses the
 [runner](run_boot_domain_terminal_reentry.py),
 [reader](boot_domain_terminal_reentry.py) and

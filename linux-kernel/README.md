@@ -11,6 +11,16 @@ kernel. Other architectures inform the abstraction of new Topal elements, but
 they do not receive code generation, a boot target, or conformance commitments
 in this phase.
 
+The [record-publication reentry stage](step-4-record-reentry.md) executes
+three peer failures before record reservation, during a partial record and after
+complete publication but before acknowledgment. Actual original NMI admission
+and later nested rejection are independently bound. The exact record state,
+first reason, owners and whole NMI stack remain retained; ack 1 and pending 2
+persist through bounded-wait failure and separately verified hardware halt.
+All 46 selected compiler tests and 489 memory/observer tests pass. Seven prior
+VM captures replay unchanged and preceding post-ack image bytes are preserved.
+Broader reentry, public initialization and full Linux replacement remain open.
+
 The [post-ack reentry stage](step-4-terminal-reentry.md) executes a real
 nested exception on the peer after its first record and acknowledgment. The
 existing checks reject the unsupported context on a separate owned ordinary

@@ -1,5 +1,16 @@
 # Traceability
 
+Private record-publication reentry (`TK-DEC-315`) refines
+`TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001` and
+`TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001` through
+[record reentry qualification](../linux-kernel/design/record-reentry-qualification.md)
+and `TOPAL-SYSTEMS-BOOT-DOMAIN-RECORD-REENTRY-001`. Bind original peer admission
+separately from unsupported nested entry at three exact publication boundaries.
+Retain the selected empty/partial/complete record state without acknowledging
+the peer; require actual nested rejection, bounded-wait failure, complete retained
+ownership, unchanged NMI-stack bytes and independent hardware halt. Native
+qualification, predecessor preservation and public refusal remain required.
+
 Private post-ack exception reentry (`TK-DEC-314`) refines
 `TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001` and
 `TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001` through

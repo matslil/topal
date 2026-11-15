@@ -3317,6 +3317,14 @@ records/reason and retained ownership, no additional ack, and independent
 coordinator completion/halt observations. Preserve all preceding profiles,
 closed view/admission checks, stack budgets and public refusal.
 
+Private record-publication reentry qualification shall implement
+`TOPAL-SYSTEMS-BOOT-DOMAIN-RECORD-REENTRY-001`: three exact peer-only diagnostic
+boundaries, actual original NMI context, unsupported nested rejection on a
+distinct owned ordinary stack, preserved empty/partial/complete record state,
+ack mask 1 and pending mask 2, retained first reason and ownership, bounded-wait
+failure and separate hardware halt. Preserve original stores/CAS/publication,
+all preceding profile bytes, stack budgets and public refusal.
+
 Terminal current-context checking shall realize
 `TOPAL-SYSTEMS-BOOT-DOMAIN-CONTEXT-001` before publishing acknowledgment, with
 bounded nonrecursive native code, actual producer/whole-owner bindings and

@@ -203,7 +203,7 @@ def _snapshot(row,code,root,frame,slot,read,*,valid):
 def inspect_entry(o,c,kernel,site,read,owners):
     return _inspect_entry(o,c,kernel,site,read,owners,check_contract,anchor_vectors)
 
-def _inspect_entry(o,c,kernel,site,read,owners,guard,vectors_reader):
+def _inspect_entry(o,c,kernel,site,read,owners,guard,vectors_reader,terminal_reader=None):
     case=guard(c);assert case in [1,2,3]
     code=vectors_reader(kernel,c);runtime=code['runtime']
     source=o['anchor_source_fault'];vector=o['anchor_vector_entry'];argument=o['anchor_argument']
@@ -286,10 +286,11 @@ def _inspect_entry(o,c,kernel,site,read,owners,guard,vectors_reader):
     assert struct.unpack_from('<13Q',read(inp['stack']['file']),at-inp['stack']['start'])==tuple(words)
     poisoned=prior[:];poisoned[0]=257;poisoned[1]=first
     assert inp['state']['journal']==poisoned
-    terminal=inspect_terminal(o,c,kernel,site,read,owners,record,controller,prior,words)
+    consume=inspect_terminal if terminal_reader is None else terminal_reader
+    terminal=consume(o,c,kernel,site,read,owners,record,controller,prior,words)
     return dict(passed=True,case=case,native_points=points+4+len(o['terminal_events']),view_attempts=2,
         selection_won=True,phase=6,actual_local_context_words=13,terminal=terminal,
-        pending_mask=0,terminal_acknowledgment=True,hardware_halt_verified=False)
+        pending_mask=terminal.get('pending_mask',0),terminal_acknowledgment=True,hardware_halt_verified=False)
 
 def inspect_terminal(o,c,kernel,site,read,owners,record,controller,prior,local):
     from boot_domain_process_producer import check_bsp_first_progress
