@@ -9585,6 +9585,49 @@ activation. Exact future writers, independently safe later-root interpretation
 and all returned-phase native cases SHALL remain prerequisites for returned
 admission. Existing stack allowances, recovery and public refusal SHALL remain.
 
+### TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-WRITERS-001 — Experimental caller writers
+
+An explicit private qualification selection MAY emit the writers in
+[TK-DEC-307](../linux-kernel/design/returned-phase-writers.md). It SHALL NOT
+enable public initialization or a returned terminal-admission purpose.
+
+Each callback SHALL bind its actual native return address to its exact compiled
+bootstrap call site, the retained adapter stack, the affine R15 bootstrap owner
+and actual current controls before allocator or record lookup. Its initial
+metadata/root interpretation SHALL derive from the retained compiled entry and
+sealed provider contracts, never a record value or numeric geometry alone.
+It SHALL then preserve complete issuer/identity/generation/registry/cell/pin
+checks for all five source owners, bind actual CR3 to the bootstrap owner and
+verify every word of its five-page hierarchy, allowing only applicable status
+bits. This rule SHALL NOT qualify arbitrary native or normalized interrupt entry.
+
+For the selected x86 callbacks, before process entry CR0 SHALL be 0x80000011;
+after successful return it SHALL be 0x80010011. CR4 SHALL be 32 and EFER SHALL be
+0xd00 at these boundaries. The complete 624-byte producer view SHALL be checked.
+Pre-entry prepared entropy/self state SHALL remain permitted. Successful return
+SHALL bind the exact quiescent controller, provider, invocation, caller and root.
+Callback call/padding/frame costs SHALL remain inside existing stack limits.
+
+Begin SHALL bind the exact provider-return label, complete outgoing extent,
+retired SP and root, issuing a positive increasing nonwrapping invocation only
+from inactive or expired state. Actual native return SHALL precede state 2;
+actual caller result admission SHALL precede state 3; complete 104-byte argument
+retirement and exact retired-SP confirmation SHALL precede candidate state 4.
+The original result SHALL survive callbacks. Expiration to 5 SHALL occur before
+lowering the next operation's calls, stores or ownership/context effects,
+including its failure edge. Stale callbacks SHALL NOT reopen the invocation.
+Compiler completion SHALL reject an unclosed candidate. Earlier selections
+SHALL emit no callbacks and preserve their qualified image bytes.
+
+Qualification SHALL distinguish actual healthy transitions, expiration before a
+real failed restoration call and local rejected consumption from source/object
+checks and altered saved controls. Unsupported views or stale phases SHALL
+retain local nonrecursive failure and pending membership. Experimental candidate
+state SHALL NOT publish terminal acknowledgment. Complete returned failure/
+early-cleanup native cases and normalized-entry interpretation SHALL remain
+required before enabling the returned terminal purpose; ordinary recovery,
+existing purposes and public refusal SHALL remain preserved.
+
 ### TOPAL-SYSTEMS-BOOT-PARTICIPANT-EXPERIMENT-001 — Terminal native entry evidence
 
 An explicitly selected private fixture MAY invoke a terminal native entry driver

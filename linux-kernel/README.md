@@ -11,6 +11,15 @@ kernel. Other architectures inform the abstraction of new Topal elements, but
 they do not receive code generation, a boot target, or conformance commitments
 in this phase.
 
+The [experimental returned-writer stage](step-4-returned-writers.md) binds
+actual provider return, caller result admission, argument retirement and
+expiration before subsequent effects. Healthy and failed-restoration native
+selections pass, including local expired-candidate rejection and separate
+post-detach halt evidence. All 28 selected compiler tests and 471 memory/observer tests pass;
+the preceding content images retain their bytes. Candidate state grants no
+returned terminal admission. The original four-case gate, normalized-entry
+adaptation and full Linux replacement remain unfinished.
+
 The [inactive invocation-content stage](step-4-returned-record-content.md)
 defines the private provider/controller/caller-retirement/stack ABI and initializes
 its suffix once after complete initial-view/freshness checks. One native VM

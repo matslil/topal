@@ -3252,6 +3252,15 @@ initialize/read back the declared inactive content once, and release-publish
 its version without activating invocation writers or returned admission. Earlier
 profiles, complete stack bounds and public refusal shall remain preserved.
 
+Experimental returned writers shall implement
+`TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-WRITERS-001`: exact call-site/current-view,
+full-owner and stack binding shall precede record access. Emit begin, actual
+native return, caller admission and complete frame retirement separately, and
+expire before lowering subsequent effects, including failed-call paths. Qualify
+prepared/quiescent producer state and preserve native results, earlier profile
+bytes, existing stack limits and public refusal. Candidate state shall grant no
+terminal acknowledgment before complete returned-purpose native qualification.
+
 Terminal current-context checking shall realize
 `TOPAL-SYSTEMS-BOOT-DOMAIN-CONTEXT-001` before publishing acknowledgment, with
 bounded nonrecursive native code, actual producer/whole-owner bindings and

@@ -58,6 +58,7 @@ pub(crate) use contract::contract;
 mod inspection;
 pub(crate) use inspection::inspect_runtime;
 pub(crate) use inspection::inspect_syscall_runtime;
+pub(crate) use inspection::inspect_returned_writer_runtime;
 
 #[path = "systems_boot_domain_context.rs"]
 pub(crate) mod context;
@@ -76,6 +77,9 @@ pub(crate) mod returned_rejection;
 
 #[path = "systems_boot_domain_returned_content.rs"]
 pub(crate) mod returned_content;
+
+#[path = "systems_boot_domain_returned_writers.rs"]
+pub(crate) mod returned_writers;
 
 pub(crate) fn runtime() -> String {
     runtime_for(None).unwrap()

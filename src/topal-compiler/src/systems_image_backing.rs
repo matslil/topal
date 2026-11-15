@@ -36,6 +36,9 @@ pub(crate) struct Plan {
     #[cfg(test)]
     returned_content: bool,
     #[cfg(test)]
+    returned_writers:
+        Option<crate::systems_boot_image::domain_failure::returned_writers::Selection>,
+    #[cfg(test)]
     returned_rejection:
         Option<crate::systems_boot_image::domain_failure::returned_rejection::Selection>,
     #[cfg(test)]
@@ -63,6 +66,7 @@ impl Plan {
             returned_resource: false,
             returned_adoption: false,
             returned_content: false,
+            returned_writers: None,
             returned_rejection: None,
             participant_mutable: Vec::new(),
             table_plan: None,
@@ -87,6 +91,7 @@ impl Plan {
             returned_resource: false,
             returned_adoption: false,
             returned_content: false,
+            returned_writers: None,
             returned_rejection: None,
             participant_mutable: Vec::new(),
             table_plan: Some(table_plan),
@@ -157,6 +162,21 @@ impl Plan {
     #[cfg(test)]
     pub(crate) fn has_returned_content(&self) -> bool {
         self.returned_content
+    }
+    #[cfg(test)]
+    pub(crate) fn returned_writers(
+        &self,
+    ) -> Option<crate::systems_boot_image::domain_failure::returned_writers::Selection> {
+        self.returned_writers
+    }
+    #[cfg(test)]
+    pub(crate) fn for_returned_writers(
+        layout: &crate::SystemsKernelImageLayout,
+        selection: crate::systems_boot_image::domain_failure::returned_writers::Selection,
+    ) -> Result<Self, CompileError> {
+        let mut plan = Self::for_returned_content(layout)?;
+        plan.returned_writers = Some(selection);
+        Ok(plan)
     }
     #[cfg(test)]
     pub(crate) fn for_returned_content(

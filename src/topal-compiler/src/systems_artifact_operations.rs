@@ -5,6 +5,8 @@ fn encode_operations(
     for operation in operations {
         #[cfg(test)]
         encoder.check_participant_source_operation(operation)?;
+        #[cfg(test)]
+        encoder.expire_returned_before_operation()?;
         match operation {
             CompilerSystemsOperation::InitializeBootParticipants { .. } => {
                 encoder.initialize_source_boot_participants()?;
@@ -546,6 +548,14 @@ fn append_root(
         section: SymbolSection::Section(section),
         flags: SymbolFlags::None,
     });
+    #[cfg(test)]
+    for (label,offset) in &encoded.returned_writer_labels {
+        object.add_symbol(Symbol {
+            name:label.as_bytes().to_vec(),value:start+offset,size:0,
+            kind:SymbolKind::Text,scope:SymbolScope::Linkage,weak:false,
+            section:SymbolSection::Section(section),flags:SymbolFlags::None,
+        });
+    }
     for (offset, name, addend, call) in &encoded.frame_relocations {
         let symbol = object.symbol_id(name.as_bytes()).unwrap_or_else(|| {
             object.add_symbol(Symbol {

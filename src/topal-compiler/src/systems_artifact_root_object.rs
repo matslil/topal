@@ -937,6 +937,8 @@ fn generate_root_object_selected(
     encode_operations(&mut bootstrap, &program.bootstrap.handler.operations)?;
     #[cfg(test)]
     bootstrap.finish_participant_source()?;
+    #[cfg(test)]
+    bootstrap.finish_returned_writers()?;
     if let Some(output) = preparation {
         let frame = bootstrap.frame_policy.as_ref().ok_or_else(|| CompileError::Tool("image preparation requires source-owned frames".into()))?;
         let mut bindings = frame.image_preparation.clone().ok_or_else(|| CompileError::Tool("source does not perform image preparation".into()))?;

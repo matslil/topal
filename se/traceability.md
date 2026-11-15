@@ -1,5 +1,20 @@
 # Traceability
 
+Experimental caller writers (`TK-DEC-307`) refine
+`TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001` and `TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001`
+through [writer qualification](../linux-kernel/design/returned-phase-writers.md)
+and `TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-WRITERS-001`. Exact native callback sites,
+independent complete owned-root views, result/frame retirement and expiration
+before all subsequent operation effects remain distinct from terminal admission.
+Prepared and quiescent producer states have separate contracts. Public refusal
+and complete returned-purpose native acceptance remain required.
+The [stage report](../linux-kernel/step-4-returned-writers.md),
+[receipt](../linux-kernel/tools/user-memory/results/stage-4-returned-writers.json),
+[runner](../linux-kernel/tools/user-memory/run_boot_domain_returned_writers.py)
+and [reader](../linux-kernel/tools/user-memory/boot_domain_returned_writers.py)
+bind actual callback ordering and failure-edge rejection, separately from
+the retained returned-purpose acceptance gate.
+
 Private invocation content (`TK-DEC-306`) refines
 `TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001` and `TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001`
 through the [content ABI](../linux-kernel/design/returned-phase-content.md) and

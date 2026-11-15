@@ -10,7 +10,7 @@ fn prepare_fixture(mode: Mode) -> PathBuf {
 }
 
 pub(super) fn prepare_fixture_selected(mode: Mode, source: bool) -> PathBuf {
-    prepare_fixture_configured(mode, source, None, false, false, None, false)
+    prepare_fixture_configured(mode, source, None, false, false, None, false, None)
 }
 
 pub(super) fn prepare_provider_fixture(selection: syscall_context::Selection) -> PathBuf {
@@ -22,6 +22,7 @@ pub(super) fn prepare_provider_fixture(selection: syscall_context::Selection) ->
         false,
         None,
         false,
+        None,
     )
 }
 
@@ -34,6 +35,7 @@ pub(super) fn prepare_returned_resource_fixture() -> PathBuf {
         false,
         None,
         false,
+        None,
     )
 }
 
@@ -46,6 +48,7 @@ pub(super) fn prepare_returned_adoption_fixture() -> PathBuf {
         true,
         None,
         false,
+        None,
     )
 }
 
@@ -60,13 +63,21 @@ pub(super) fn prepare_returned_rejection_fixture(
         true,
         Some(selection),
         false,
+        None,
     )
 }
 
 pub(super) fn prepare_returned_content_fixture() -> PathBuf {
     prepare_fixture_configured(
         Mode::UserspaceFault, true, Some(syscall_context::Selection::Healthy),
-        true, true, None, true,
+        true, true, None, true, None,
+    )
+}
+
+pub(super) fn prepare_returned_writer_fixture(selection: returned_writers::Selection) -> PathBuf {
+    prepare_fixture_configured(
+        Mode::UserspaceFault, true, Some(syscall_context::Selection::Healthy),
+        true, true, None, true, Some(selection),
     )
 }
 
@@ -78,6 +89,7 @@ fn prepare_fixture_configured(
     returned_adoption: bool,
     returned_rejection: Option<returned_rejection::Selection>,
     returned_content: bool,
+    returned_writers: Option<returned_writers::Selection>,
 ) -> PathBuf {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let nonce = std::time::SystemTime::now()
@@ -110,7 +122,9 @@ fn prepare_fixture_configured(
     let mut attempts =
         vec![serde_json::json!({"build":seed,"seed_only":true,"loaded_during_sizing":false})];
     for _ in 0..6 {
-        let plan = if returned_content {
+        let plan = if let Some(selection) = returned_writers {
+            crate::systems_image_backing::Plan::for_returned_writers(&actual, selection)
+        } else if returned_content {
             crate::systems_image_backing::Plan::for_returned_content(&actual)
         } else if let Some(selection) = returned_rejection {
             crate::systems_image_backing::Plan::for_returned_rejection(&actual, selection)
@@ -193,6 +207,11 @@ fn prepare_fixture_configured(
                 record["returned_adoption"]["constructor"] = super::returned_content::ROLE.into();
                 record["provider_failure"]["constructor"] = super::returned_content::ROLE.into();
             }
+            if let Some(selection) = returned_writers {
+                record["schema"] = "topal.boot-domain.returned-writer-fixture.x86_64/1".into();
+                record["returned_writers"] = super::returned_writers::contract(selection);
+                record["provider_failure"]["runtime"] = super::returned_writers::ROLE.into();
+            }
             fs::write(
                 candidate.join("boot-domain-contract.json"),
                 serde_json::to_vec_pretty(&record).unwrap(),
@@ -224,6 +243,9 @@ fn prepare_fixture_configured(
             }
             if returned_content {
                 plan_binding["returned_content"] = true.into();
+            }
+            if let Some(selection) = returned_writers {
+                plan_binding["returned_writers"] = (selection as u64).into();
             }
             fs::write(
                 candidate.join("image-tables-plan-binding.json"),

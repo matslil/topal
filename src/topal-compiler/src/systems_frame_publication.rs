@@ -580,8 +580,16 @@ pub(crate) fn compile(
         .map_err(invalid)?;
     }
     #[cfg(test)]
-    if role == crate::systems_boot_image::domain_failure::syscall_context::ROLE {
-        let inspection = crate::systems_boot_image::domain_failure::inspect_syscall_runtime(
+    if role == crate::systems_boot_image::domain_failure::syscall_context::ROLE
+        || role == crate::systems_boot_image::domain_failure::returned_writers::ROLE
+    {
+        let inspector = if role == crate::systems_boot_image::domain_failure::returned_writers::ROLE
+        {
+            crate::systems_boot_image::domain_failure::inspect_returned_writer_runtime
+        } else {
+            crate::systems_boot_image::domain_failure::inspect_syscall_runtime
+        };
+        let inspection = inspector(
             &fs::read(work.join(format!("{role}.o"))).map_err(invalid)?,
             &fs::read_to_string(work.join(format!("{role}-disassembly.stdout.log")))
                 .map_err(invalid)?,

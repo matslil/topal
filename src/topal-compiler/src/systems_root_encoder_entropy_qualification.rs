@@ -415,6 +415,14 @@ impl RootEncoder {
         }
         // Retain ABI stack alignment with one pad above the twelfth argument.
         // The process borrows the root's existing clock; it owns no new timeline.
+        #[cfg(test)]
+        if self.returned_writer_selection().is_some() {
+            if !self.process_identity_library || self.returned_writer_phase!=0 {
+                return Err(CompileError::Tool("E-SYSTEMS-RETURNED-WRITERS: exact nineteen-argument invocation required".into()));
+            }
+            self.returned_hook(0)?;
+            self.returned_writer_phase=1;
+        }
         if self.process_identity_library {
             // Nineteen owns the selected store, or is a zero scalar-only pad.
             if self.retained_identity {
@@ -536,7 +544,25 @@ impl RootEncoder {
             self.frame_address(&[0x4c,0x89,0x1d],journal,24*8);
         }
         self.bytes.push(0x50); // seventh System V argument
-        self.call_checked_bool(ProviderSymbol::EnterStaticImageProcess)?;
+        #[cfg(test)]
+        let returned_writers=self.returned_writer_selection().is_some();
+        #[cfg(not(test))]
+        let returned_writers=false;
+        if returned_writers {
+            #[cfg(test)]
+            {
+                self.call(ProviderSymbol::EnterStaticImageProcess);
+                self.returned_label(crate::systems_boot_image::domain_failure::returned_writers::PROCESS_RETURN)?;
+                self.returned_hook(1)?;
+                self.returned_writer_phase=2;
+                self.bytes.extend_from_slice(&[0x84,0xc0]);
+                self.jump_to_fatal_if(0x84)?;
+                self.returned_hook(2)?;
+                self.returned_writer_phase=3;
+            }
+        } else {
+            self.call_checked_bool(ProviderSymbol::EnterStaticImageProcess)?;
+        }
         self.bytes.extend_from_slice(&[
             0x48,
             0x83,
@@ -551,6 +577,11 @@ impl RootEncoder {
                 0x38
             },
         ]);
+        #[cfg(test)]
+        if returned_writers {
+            self.returned_hook(3)?;
+            self.returned_writer_phase=4;
+        }
         self.static_image = RootStaticImageState::CompletedProcess;
         Ok(())
     }
@@ -568,7 +599,24 @@ impl RootEncoder {
             ));
         }
         self.load_bootstrap_storage_address(512)?;
-        self.call_checked_bool(ProviderSymbol::RestoreStaticImageProcessEntry)?;
+        #[cfg(test)]
+        let expired_rejection=self.returned_writer_selection()==Some(crate::systems_boot_image::domain_failure::returned_writers::Selection::ExpiredRejection);
+        #[cfg(not(test))]
+        let expired_rejection=false;
+        if expired_rejection {
+            #[cfg(test)]
+            {
+                // The existing native provider checks null before dereference.
+                // This selected failure edge cannot claim a completed restore.
+                self.bytes.extend_from_slice(&[0x31,0xff]);
+                self.call(ProviderSymbol::RestoreStaticImageProcessEntry);
+                self.bytes.extend_from_slice(&[0x84,0xc0,0x74,2,0x0f,0x0b]);
+                self.returned_hook(5)?;
+                self.bytes.extend_from_slice(&[0x0f,0x0b]);
+            }
+        } else {
+            self.call_checked_bool(ProviderSymbol::RestoreStaticImageProcessEntry)?;
+        }
         self.static_image = RootStaticImageState::RandomizedProcess;
         Ok(())
     }

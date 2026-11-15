@@ -1,5 +1,12 @@
 # Owned user-memory model
 
+The [experimental writer stage](../../step-4-returned-writers.md) uses its
+[reader](boot_domain_returned_writers.py), [runner](run_boot_domain_returned_writers.py)
+and [observer](../../labs/qemu/x86_64/boot_domain_returned_writers_observer.py)
+to qualify exact private callback ordering, complete owned-root views and
+expired-candidate rejection after a failed restoration call. Its separate schema
+preserves old guards. Returned terminal admission remains gated.
+
 The [inactive invocation-content stage](../../step-4-returned-record-content.md)
 uses its [reader](boot_domain_returned_content.py),
 [runner](run_boot_domain_returned_content.py) and
