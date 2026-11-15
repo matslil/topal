@@ -39,5 +39,11 @@ if __name__ == '__main__':
             json.loads((work/'post-detach-halt.json').read_text()),
             **inputs)
         result['counterexamples']=controls
+    if contract.get('source_lowering'):
+        from boot_participant_source_lowering import check_inputs,altered_record_controls
+        result['source_inputs']=check_inputs(contract,(build/'root.t').read_bytes(),(build/'root.o').read_bytes())
+        work=build/(args.work_name or ('boot-domain-native' if contract['mode']==0 else 'boot-domain-fault-native'))
+        result['source_controls']=altered_record_controls(json.loads((work/'observations.json').read_text()),
+            contract,(build/'kernel.elf').read_bytes())
     (build/'boot-domain-readback.json').write_text(json.dumps(result,indent=2)+'\n')
     print(json.dumps(result,indent=2))

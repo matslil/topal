@@ -11,6 +11,15 @@ kernel. Other architectures inform the abstraction of new Topal elements, but
 they do not receive code generation, a boot target, or conformance commitments
 in this phase.
 
+The [checked source-operation stage](step-4-boot-participant-source-lowering.md)
+connects explicit initialization and immediate affine lifetime consumption to
+actual native entry and retained validation. The frozen cohort passes 57 leaf
+commands over 1,380 unchanged inputs, including sixteen explicitly selected VM
+protocols; the full compiler suite also runs legacy VM integration fixtures.
+Four new source cases distinguish successful continuation, kernel and USER
+faults, and an unqualified participant root. Public initialization and full
+Linux-compatible kernel replacement remain unfinished.
+
 The [native current-context stage](step-4-boot-domain-context.md) checks actual
 controls, owned exception routes and source process owners before terminal ack.
 A real unqualified-root fault remains pending through a delivered peer NMI and

@@ -1,5 +1,16 @@
 # Owned user-memory model
 
+The [checked source-operation stage](../../step-4-boot-participant-source-lowering.md)
+uses its [runner](run_boot_participant_source_lowering.py) to exercise actual
+initialization and immediate lifetime consumption in an explicit qualification
+fixture. The [source/call reader](boot_participant_source_lowering.py) binds
+checked inputs, emitted root calls and saved native return sites; altered-record
+controls remain separate. [Terminal ordering models](test_boot_domain_terminal_progress.py)
+require actual pre-ack entries, immutable contexts and monotonic target-local
+acknowledgment, without requiring a fixed number of debugger stops. Full compiler
+VM integrations are separate from the sixteen explicitly selected protocols.
+Public initialization and remaining kernel acceptance obligations stay open.
+
 The [native current-context stage](../../step-4-boot-domain-context.md) binds
 the handler's captured state to independent hardware observations with its
 [capture reader](boot_domain_context.py) and [reader tests](test_boot_domain_context.py).

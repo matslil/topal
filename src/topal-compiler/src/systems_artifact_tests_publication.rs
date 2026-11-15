@@ -28,7 +28,7 @@ fn publishes_one_closed_freestanding_artifact_directory() {
     assert_eq!(decoded.schema, X86_SYSTEMS_ARTIFACT_REVISION);
     assert_eq!(decoded.target, "x86_64-unknown-none");
     assert_eq!(decoded.outputs.len(), 4);
-    assert_eq!(decoded.placements.len(), 65);
+    assert_eq!(decoded.placements.len(), 66);
     assert_eq!(decoded.bootstrap_storage_capacity, 65_536);
     assert_eq!(decoded.bootstrap_storage_alignment, 4096);
     assert_eq!(decoded.semantic_trace.len(), 483);

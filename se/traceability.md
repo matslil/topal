@@ -1,5 +1,19 @@
 # Traceability
 
+The source-operation/native connection (`TK-DEC-301`) refines
+`TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001` and `TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001`
+through the [systems design](../linux-kernel/design/boot-participant-source-lowering.md)
+and `TOPAL-SYSTEMS-BOOT-PARTICIPANT-SOURCE-LOWERING-001`. Its explicitly selected
+fixture must bind complete checked source/IR to real initialization and immediate
+retained validation, distinguish native observations from model evidence and
+preserve public refusal until the remaining protocol is qualified.
+The [stage report](../linux-kernel/step-4-boot-participant-source-lowering.md),
+[native emitter](../src/topal-compiler/src/systems_root_encoder_boot_participants.rs),
+[boundary tests](../src/topal-compiler/src/systems_artifact_tests_boot_participants.rs),
+[source/call reader](../linux-kernel/tools/user-memory/boot_participant_source_lowering.py)
+and [qualification receipt](../linux-kernel/tools/user-memory/results/stage-4-boot-participant-source-lowering.json)
+retain the corresponding implementation and evidence links.
+
 The terminal current-context refinement (`TK-DEC-300`) connects
 `TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001` and `TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001`
 through the [systems design](../linux-kernel/design/boot-domain-context.md) and

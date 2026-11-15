@@ -7,6 +7,19 @@ Linux kernel for distribution, Docker/Podman or VM-host qualification.
 The approved implementation target remains x86-64. Other architectures inform
 systems abstractions; ARM64 implementation is outside the current focus.
 
+The [checked source-operation stage](step-4-boot-participant-source-lowering.md)
+emits actual initialization and immediate retained-domain validation from the
+checked boot source. Console observations no longer trigger entry in this
+explicit selection. All 57 leaf commands pass over 1,380 unchanged inputs:
+sixteen explicitly selected VM protocols, 431 full
+compiler-library tests, 661 frontend tests, 263 semantics tests and 439 memory/
+model/reader tests. The full compiler suite also runs legacy VM integration
+fixtures beyond those sixteen protocols. Independent readback rejects 28 source
+and 110 domain saved-record controls. Twelve preceding native profiles and the
+legacy build-only kernel preserve their recorded bytes. Public initialization,
+general provider-fatal integration, remaining asynchronous/lifetime/protection
+paths and distribution/container/VM-host replacement remain acceptance blockers.
+
 The [native current-context stage](step-4-boot-domain-context.md) moves selected
 controls/descriptor/session and source-owner checks into the terminal handler.
 Kernel and actual USER interruption cases retain matching captures before ack.

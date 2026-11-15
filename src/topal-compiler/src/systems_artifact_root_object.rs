@@ -91,6 +91,16 @@ fn generate_root_object_selected(
             ));
         }
         model_systems_transitions(program).map_err(|e| CompileError::Tool(e.to_string()))?;
+        #[cfg(test)]
+        let source_selection = image_backing_plan.filter(|p|p.has_source_participants());
+        #[cfg(test)]
+        if let Some(selection) = source_selection {
+            crate::systems_provider_object::generate_source_participant_provider(checked, selection,
+                crate::systems_provider_object::ParticipantSourceProvider::Frame)?;
+        } else {
+            crate::systems_provider_object::generate_frame_memory_provider(checked)?;
+        }
+        #[cfg(not(test))]
         crate::systems_provider_object::generate_frame_memory_provider(checked)?;
     } else {
         generate_x86_64_systems_provider_object(program)?;
@@ -925,6 +935,8 @@ fn generate_root_object_selected(
         ..RootEncoder::default()
     };
     encode_operations(&mut bootstrap, &program.bootstrap.handler.operations)?;
+    #[cfg(test)]
+    bootstrap.finish_participant_source()?;
     if let Some(output) = preparation {
         let frame = bootstrap.frame_policy.as_ref().ok_or_else(|| CompileError::Tool("image preparation requires source-owned frames".into()))?;
         let mut bindings = frame.image_preparation.clone().ok_or_else(|| CompileError::Tool("source does not perform image preparation".into()))?;

@@ -3,10 +3,14 @@ fn encode_operations(
     operations: &[CompilerSystemsOperation],
 ) -> Result<(), CompileError> {
     for operation in operations {
+        #[cfg(test)]
+        encoder.check_participant_source_operation(operation)?;
         match operation {
-            CompilerSystemsOperation::InitializeBootParticipants { .. }
-            | CompilerSystemsOperation::RetainBootParticipantsForKernelLifetime => {
-                return Err(CompileError::Tool("E-SYSTEMS-BOOT-PARTICIPANTS: native participant entry and retained lifetime are not yet qualified".into()));
+            CompilerSystemsOperation::InitializeBootParticipants { .. } => {
+                encoder.initialize_source_boot_participants()?;
+            }
+            CompilerSystemsOperation::RetainBootParticipantsForKernelLifetime => {
+                encoder.retain_source_boot_participants()?;
             }
             CompilerSystemsOperation::DescribeBootMemory { .. } => {
                 encoder.describe_boot_memory()?;

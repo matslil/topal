@@ -79,7 +79,7 @@ def main():
                 assert native['actual_terminal_participants']==(1 if mode==3 else 2) and native['hardware_halt_verified']
                 assert native['userspace_interruption_verified']==(mode==2)
                 assert native['native_current_context_checked'] and len(native['current_contexts'])==(1 if mode==3 else 2)
-                assert replay['counterexamples']['rejected']==(13 if mode==3 else 45 if mode==2 else 40)
+                assert replay['counterexamples']['rejected']==(13 if mode==3 else 51 if mode==2 else 46)
                 if mode==3:
                     assert native['native_context_rejection_verified'] and native['pending_participants']==1
             constructor='boot-domain-user-constructor' if mode==2 else 'boot-domain-constructor'

@@ -26,6 +26,8 @@ pub(crate) struct Plan {
     #[cfg(test)]
     domain_failure: Option<crate::systems_boot_image::domain_failure::Mode>,
     #[cfg(test)]
+    source_participants: bool,
+    #[cfg(test)]
     participant_mutable: Vec<(u64, u64)>,
     #[cfg(test)]
     table_plan: Option<crate::systems_kernel_image_layout::InactiveTablePlan>,
@@ -45,6 +47,7 @@ impl Plan {
             entry_experiment: None,
             participant_continuation: false,
             domain_failure: None,
+            source_participants: false,
             participant_mutable: Vec::new(),
             table_plan: None,
         })
@@ -63,6 +66,7 @@ impl Plan {
             entry_experiment: None,
             participant_continuation: false,
             domain_failure: None,
+            source_participants: false,
             participant_mutable: Vec::new(),
             table_plan: Some(table_plan),
         })
@@ -96,6 +100,19 @@ impl Plan {
     #[cfg(test)]
     pub(crate) fn has_domain_failure(&self) -> bool {
         self.domain_failure.is_some()
+    }
+    #[cfg(test)]
+    pub(crate) fn has_source_participants(&self) -> bool {
+        self.source_participants
+    }
+    #[cfg(test)]
+    pub(crate) fn for_source_participants(
+        layout: &crate::SystemsKernelImageLayout,
+        mode: crate::systems_boot_image::domain_failure::Mode,
+    ) -> Result<Self, CompileError> {
+        let mut plan = Self::for_domain_failure(layout, mode)?;
+        plan.source_participants = true;
+        Ok(plan)
     }
     #[cfg(test)]
     pub(crate) fn for_domain_failure(
@@ -292,6 +309,12 @@ pub(crate) use inspection::inspect_selected;
 mod source;
 #[cfg(test)]
 pub(crate) use source::{with_image_preparation, with_image_tables, with_retained_image_tables};
+
+#[cfg(test)]
+#[path = "../../../linux-kernel/tools/user-memory/boot_participant_source.rs"]
+mod participant_source;
+#[cfg(test)]
+pub(crate) use participant_source::with_boot_participants;
 #[cfg(test)]
 #[path = "systems_image_backing_tests.rs"]
 mod tests;

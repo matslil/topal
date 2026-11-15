@@ -653,6 +653,8 @@ struct RootEncoder {
     image_retention_completed: bool,
     #[cfg(test)]
     participant_continuation_entered: bool,
+    #[cfg(test)]
+    participant_source_state: ParticipantSourceState,
     frame_policy: Option<RootFramePolicy>,
     frame_relocations: Vec<(u64, &'static str, u64, bool)>,
     bootstrap_capacity: u64,
@@ -1029,6 +1031,7 @@ struct ProviderSymbols {
 include!("systems_root_encoder_memory.rs");
 include!("systems_root_encoder_frames.rs");
 include!("systems_root_encoder_image_backing.rs");
+include!("systems_root_encoder_boot_participants.rs");
 
 include!("systems_root_encoder_stack_metadata.rs");
 

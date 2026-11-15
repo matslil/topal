@@ -183,3 +183,7 @@ mod tests;
 #[cfg(test)]
 #[path = "systems_boot_domain_native_tests.rs"]
 mod native_tests;
+
+#[cfg(test)]
+#[path = "systems_boot_participant_source_lowering.rs"]
+mod source_lowering;

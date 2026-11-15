@@ -143,6 +143,10 @@ def finish(build, *, work_name='boot-domain-fault-native', require_halt=False):
         result['halt_replay'] = inspect_halt(halt)
         result['hardware_halt_verified'] = True
     serial = (work/'serial.log').read_bytes()
+    if contract.get('source_lowering'):
+        from boot_participant_source_lowering import inspect as inspect_source
+        result['source_lowering']=inspect_source(observed,contract,(build/'kernel.elf').read_bytes())
+        assert serial.count(b'TOPAL_BOOT_PARTICIPANTS_ARRIVED')==(1 if user else 0)
     assert b'TOPAL_KERNEL_PROCESS_EXEC_COMMITTED' not in serial
     assert (b'TOPAL_KERNEL_STATIC_ELF_INITIAL_RANDOM_DELIVERED_OK' in serial) is user
     (build/'boot-domain-fault-observations.json').write_text(json.dumps(result,indent=2)+'\n')

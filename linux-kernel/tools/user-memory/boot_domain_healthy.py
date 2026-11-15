@@ -56,7 +56,8 @@ def inspect(observed, contract, kernel, read):
     addresses = {name: row['address'] for name, row in symbols(kernel,names).items()}
     calls = observed['domain_calls']
     assert observed['passed'] is True and 'domain_failure' not in observed
-    assert [c['operation'] for c in calls] == [0,1]
+    source=bool(contract.get('source_lowering'))
+    assert [c['operation'] for c in calls] == ([0,1,1] if source else [0,1])
     original_gdt = bytes.fromhex(observed['original_gdt'])
     original_idt = bytes.fromhex(observed['original_idt'])
     initial = calls[0]['state_before']['backing']['journal']
@@ -64,12 +65,13 @@ def inspect(observed, contract, kernel, read):
     slot_region = contract['continuation']['backing']['regions']['slots']
     assert slot_region['start'] == addresses['topal_x86_participant_slots_v1']
     checked = 0
-    for operation, call in enumerate(calls):
+    for ordinal, call in enumerate(calls):
+        operation=call['operation']
         assert call['before']['registers'] == call['after']['registers']
         state = call['state_after']
         assert state['backing']['journal'] == initial
         assert state['entry'][0:4] == [8590131204,0,2,1]
-        assert state['bridge'] == [0,0,operation,operation+1,1]+[0]*11
+        assert state['bridge'] == [0,0,operation,ordinal+1,1]+[0]*11
         expected = [0]*256
         expected[:9] = [1,0,1,2,3,0,0,0,100000000]
         expected[12:20] = [1,addresses[names[1]],addresses[names[2]],addresses[names[3]],
@@ -86,5 +88,5 @@ def inspect(observed, contract, kernel, read):
             checked += 1
         assert len(state['cpus']) == 2
         assert len({tuple(c['ptid']) for c in state['cpus']}) == 2
-    return dict(passed=True,checked_exception_owners=checked,checked_complete_journals=2,
+    return dict(passed=True,checked_exception_owners=checked,checked_complete_journals=len(calls),
         source_initialization_certified=False,failure_qualified=False,protected_context=False)
