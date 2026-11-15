@@ -9952,6 +9952,51 @@ Component/host evidence SHALL NOT discharge those native/asynchronous obligation
 or enable public initialization. No reset, restart, retry, release, reclamation
 or broader Linux-compatibility authority is introduced.
 
+### TOPAL-SYSTEMS-BOOT-DOMAIN-RETAINED-NATIVE-001 — Integrated retained-entry candidates
+
+Explicit private candidates MAY implement
+[TK-DEC-317](../linux-kernel/design/retained-entry-native-qualification.md). They
+SHALL have distinct guarded plan/vector/runtime/adapter identities. The original
+component role and public/production selection SHALL remain refused. Every
+selected frame validator, normalized view, adapter, local capture, record and
+reader SHALL bind the retained `top - 184` frame; the disposable `top - 56`
+landing SHALL NOT satisfy that binding. Existing controls/owners/purposes SHALL
+retain their complete checks. The compiled closure SHALL fit the lower 3968
+bytes, separately from the 128-byte landing allowance. All final vector/dispatch/
+copy sections and their references SHALL be bound before execution.
+
+Four candidates SHALL interrupt the original admitted BSP vector-6 entry with
+one BSP-only reference-free diagnostic: before record reservation, after the
+reservation/vector/frame-pointer stores but before frame copying, after complete
+release publication but before ack, and after actual coordinator completion.
+Their record states SHALL be respectively empty, partial state 1, complete BSP
+state 2, and complete BSP/AP records. Original record/ack order SHALL remain.
+Initial record arguments and thirteen local context words SHALL establish
+purpose-5 admission separately from nested rejection.
+
+The second vector 6 SHALL use the same BSP ordinary IST. Actual fault, hardware/
+normalized landing, zero copy result and local-stop transfer SHALL be observed.
+The complete lower 3968 bytes SHALL remain unchanged from fault through stop.
+The nested saved SS/RSP SHALL bind the actual source; no second compiled adapter,
+view, local handler, record or ack SHALL be admitted. The first reason, exact
+record state, inventory/domain/epoch and every owner SHALL remain retained.
+
+The first three cases SHALL retain ack 0 and pending 3 without inventing peer
+notification, coordinator entry, wait expiry or successful completion. The AP's
+preexisting parked state SHALL NOT acknowledge terminal entry. The final case
+SHALL independently bind original AP NMI/purpose-2 participation, both records,
+ack 3 and actual coordinator completion before reentry. Local rejection or later
+halt SHALL NOT certify missing participation or the full fatal-domain protocol.
+
+All four fresh native cases, exact profile guards, predecessor image preservation,
+preceding capture replay and separate post-detach halt evidence SHALL remain
+qualification requirements. Observation SHALL preserve host/VM boundaries and
+the four-hardware-site limit without guest state injection. Host/model evidence
+SHALL NOT supply native execution. Full frame/stack/invariant review SHALL precede
+candidate execution. Early asynchronous copy-window, firmware, continuous-lifetime,
+all-root/alias/future-writer and initial Linux acceptance obligations remain.
+No public initialization, reset, retry, restart, release or reclamation is enabled.
+
 ### TOPAL-SYSTEMS-BOOT-PARTICIPANT-EXPERIMENT-001 — Terminal native entry evidence
 
 An explicitly selected private fixture MAY invoke a terminal native entry driver

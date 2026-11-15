@@ -41,11 +41,15 @@ pub(super) fn inspect_record_reentry_runtime(bytes: &[u8],disassembly: &str) -> 
     inspect_runtime_selected(bytes,disassembly,Extension::RecordReentry)
 }
 
-#[derive(Clone,Copy)]
-pub(super) enum Reentry {None,PostAck,Record}
+pub(super) fn inspect_retained_native_runtime(bytes: &[u8],disassembly: &str) -> Result<serde_json::Value,CompileError> {
+    inspect_runtime_selected(bytes,disassembly,Extension::RetainedNative)
+}
 
 #[derive(Clone,Copy)]
-enum Extension {Base,Syscall,Writer,View,Phase,Terminal,Reentry,RecordReentry}
+pub(super) enum Reentry {None,PostAck,Record,Retained}
+
+#[derive(Clone,Copy)]
+enum Extension {Base,Syscall,Writer,View,Phase,Terminal,Reentry,RecordReentry,RetainedNative}
 
 fn inspect_runtime_selected(
     bytes: &[u8],
@@ -54,10 +58,10 @@ fn inspect_runtime_selected(
 ) -> Result<serde_json::Value, CompileError> {
     let syscall=!matches!(extension,Extension::Base);
     let returned_writer=!matches!(extension,Extension::Base | Extension::Syscall);
-    let returned_view=matches!(extension,Extension::View | Extension::Phase | Extension::Terminal | Extension::Reentry | Extension::RecordReentry);
-    let phase=matches!(extension,Extension::Phase | Extension::Terminal | Extension::Reentry | Extension::RecordReentry);
-    let terminal=matches!(extension,Extension::Terminal | Extension::Reentry | Extension::RecordReentry);
-    let reentry=matches!(extension,Extension::Reentry | Extension::RecordReentry);
+    let returned_view=matches!(extension,Extension::View | Extension::Phase | Extension::Terminal | Extension::Reentry | Extension::RecordReentry | Extension::RetainedNative);
+    let phase=matches!(extension,Extension::Phase | Extension::Terminal | Extension::Reentry | Extension::RecordReentry | Extension::RetainedNative);
+    let terminal=matches!(extension,Extension::Terminal | Extension::Reentry | Extension::RecordReentry | Extension::RetainedNative);
+    let reentry=matches!(extension,Extension::Reentry | Extension::RecordReentry | Extension::RetainedNative);
     let invalid =
         || CompileError::Tool("E-SYSTEMS-BOOT-DOMAIN: incomplete closed failure component".into());
     let file = object::File::parse(bytes).map_err(|_| invalid())?;
@@ -118,6 +122,9 @@ fn inspect_runtime_selected(
     if reentry {expected.insert(super::terminal_reentry::PROBE.into());}
     if matches!(extension,Extension::RecordReentry) {
         expected.insert(super::record_reentry::case_in_object(&file)?.helper().into());
+    }
+    if matches!(extension,Extension::RetainedNative) {
+        expected.insert(super::retained_native::case_in_object(&file)?.helper().into());
     }
     let imports = file
         .symbols()

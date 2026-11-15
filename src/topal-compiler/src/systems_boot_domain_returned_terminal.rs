@@ -62,10 +62,14 @@ pub(super) fn inspect_with_reentry(bytes: &[u8], disassembly: &str) -> Result<se
 pub(super) fn inspect_with_record_reentry(bytes: &[u8], disassembly: &str) -> Result<serde_json::Value, CompileError> {
     inspect_selected(bytes,disassembly,Reentry::Record)
 }
+pub(super) fn inspect_with_retained_native(bytes: &[u8], disassembly: &str) -> Result<serde_json::Value, CompileError> {
+    inspect_selected(bytes,disassembly,Reentry::Retained)
+}
 fn inspect_selected(bytes: &[u8], disassembly: &str, reentry: Reentry) -> Result<serde_json::Value, CompileError> {
     // These independently verify the view's no-record closure and the
     // selector's no-terminal-effect closure even in the extended component.
     let inspector=match reentry {
+        Reentry::Retained=>super::phase_selection::inspect_with_retained_native,
         Reentry::Record=>super::phase_selection::inspect_with_record_reentry,
         Reentry::PostAck=>super::phase_selection::inspect_with_reentry,
         Reentry::None=>super::phase_selection::inspect_with_terminal,

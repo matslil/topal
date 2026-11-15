@@ -573,9 +573,12 @@ pub(crate) fn compile(
         || role == crate::systems_boot_image::domain_failure::returned_native::ADAPTER
         || role == crate::systems_boot_image::domain_failure::terminal_reentry::ADAPTER
         || role == crate::systems_boot_image::domain_failure::record_reentry::ADAPTER
+        || role == crate::systems_boot_image::domain_failure::retained_native::ADAPTER
     {
-        let inspect = if role == crate::systems_boot_image::domain_failure::record_reentry::ADAPTER
+        let inspect = if role == crate::systems_boot_image::domain_failure::retained_native::ADAPTER
         {
+            crate::systems_boot_image::domain_failure::retained_native::inspect_adapter
+        } else if role == crate::systems_boot_image::domain_failure::record_reentry::ADAPTER {
             crate::systems_boot_image::domain_failure::record_reentry::inspect_adapter
         } else if role == crate::systems_boot_image::domain_failure::terminal_reentry::ADAPTER {
             crate::systems_boot_image::domain_failure::terminal_reentry::inspect_adapter
@@ -620,8 +623,12 @@ pub(crate) fn compile(
         || role == crate::systems_boot_image::domain_failure::returned_native::ROLE
         || role == crate::systems_boot_image::domain_failure::terminal_reentry::ROLE
         || role == crate::systems_boot_image::domain_failure::record_reentry::ROLE
+        || role == crate::systems_boot_image::domain_failure::retained_native::ROLE
     {
-        let inspector = if role == crate::systems_boot_image::domain_failure::record_reentry::ROLE {
+        let inspector = if role == crate::systems_boot_image::domain_failure::retained_native::ROLE
+        {
+            crate::systems_boot_image::domain_failure::retained_native::inspect
+        } else if role == crate::systems_boot_image::domain_failure::record_reentry::ROLE {
             crate::systems_boot_image::domain_failure::record_reentry::inspect
         } else if role == crate::systems_boot_image::domain_failure::terminal_reentry::ROLE {
             crate::systems_boot_image::domain_failure::terminal_reentry::inspect

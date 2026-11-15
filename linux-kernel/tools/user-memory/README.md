@@ -1,5 +1,13 @@
 # Owned user-memory model
 
+The [retained-frame native matrix](../../step-4-retained-native.md) uses the
+[runner](run_boot_domain_retained_native.py), [reader](boot_domain_retained_native.py)
+and [observer](../../labs/qemu/x86_64/boot_domain_retained_native_observer.py)
+to exercise four actual same-IST failures with an unchanged lower retained
+region. The snapshot host check binds exact selected function bytes/references.
+Unstarted coordinator, actual completion and separate halt remain distinct;
+public initialization and the early asynchronous copy window remain unqualified.
+
 The [retained-entry component](../../step-4-retained-entry-component.md) uses
 [a bounded runner](run_retained_entry_component.py) for exact entry-object checks,
 ordinary host copy/rejection and preceding-image preservation. It launches no VM,

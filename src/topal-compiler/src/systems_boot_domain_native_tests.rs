@@ -113,7 +113,12 @@ pub(super) fn prepare_normalized_view_fixture() -> PathBuf {
 }
 
 #[derive(Clone,Copy)]
-enum ViewMode {None,View,Phase,Terminal(returned_native::Case),Reentry,Record(super::record_reentry::Case)}
+enum ViewMode {None,View,Phase,Terminal(returned_native::Case),Reentry,Record(super::record_reentry::Case),Retained(super::retained_native::Case)}
+
+pub(super) fn prepare_retained_native_fixture(case: super::retained_native::Case) -> PathBuf {
+    prepare_fixture_with_view(Mode::UserspaceFault,true,Some(syscall_context::Selection::Healthy),
+        true,true,None,true,Some(returned_writers::Selection::Healthy),true,ViewMode::Retained(case))
+}
 
 pub(super) fn prepare_record_reentry_fixture(case: super::record_reentry::Case) -> PathBuf {
     prepare_fixture_with_view(Mode::UserspaceFault,true,Some(syscall_context::Selection::Healthy),
@@ -151,7 +156,8 @@ fn prepare_fixture_with_view(
     let phase_selection=matches!(view,ViewMode::Phase);
     let terminal_reentry=matches!(view,ViewMode::Reentry);
     let record_reentry=if let ViewMode::Record(case)=view {Some(case)} else {None};
-    let returned_native=if let ViewMode::Terminal(case)=view {Some(case)} else if terminal_reentry || record_reentry.is_some() {Some(returned_native::Case::Returned)} else {None};
+    let retained_native=if let ViewMode::Retained(case)=view {Some(case)} else {None};
+    let returned_native=if let ViewMode::Terminal(case)=view {Some(case)} else if terminal_reentry || record_reentry.is_some() || retained_native.is_some() {Some(returned_native::Case::Returned)} else {None};
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -183,7 +189,9 @@ fn prepare_fixture_with_view(
     let mut attempts =
         vec![serde_json::json!({"build":seed,"seed_only":true,"loaded_during_sizing":false})];
     for _ in 0..6 {
-        let plan = if let Some(case)=record_reentry {
+        let plan = if let Some(case)=retained_native {
+            crate::systems_image_backing::Plan::for_retained_native(&actual,case)
+        } else if let Some(case)=record_reentry {
             crate::systems_image_backing::Plan::for_record_reentry(&actual,case)
         } else if terminal_reentry {
             crate::systems_image_backing::Plan::for_terminal_reentry(&actual)
@@ -227,7 +235,7 @@ fn prepare_fixture_with_view(
         )
         .unwrap();
         if matched {
-            let bind = if entry_anchor {contract_anchored} else {contract};
+            let bind = if retained_native.is_some() {contract_retained} else if entry_anchor {contract_anchored} else {contract};
             let mut record = bind(
                 &fs::read(candidate.join("kernel.elf")).unwrap(),
                 &layout,
@@ -288,17 +296,17 @@ fn prepare_fixture_with_view(
             }
             if entry_anchor {
                 record["schema"]="topal.boot-domain.entry-anchor-fixture.x86_64/1".into();
-                record["entry_anchor"]=if record_reentry.is_some() {super::record_reentry::entry_contract()} else if terminal_reentry {super::terminal_reentry::entry_contract()} else if returned_native.is_some() {super::returned_native::entry_contract()} else if phase_selection {super::phase_selection::entry_contract()} else if normalized_view {super::normalized_view::entry_contract()} else {super::entry_anchor::contract()};
+                record["entry_anchor"]=if retained_native.is_some() {super::retained_native::entry_contract()} else if record_reentry.is_some() {super::record_reentry::entry_contract()} else if terminal_reentry {super::terminal_reentry::entry_contract()} else if returned_native.is_some() {super::returned_native::entry_contract()} else if phase_selection {super::phase_selection::entry_contract()} else if normalized_view {super::normalized_view::entry_contract()} else {super::entry_anchor::contract()};
                 for key in ["provider_failure","returned_adoption","returned_content"] {
                     record[key]["constructor"]=super::entry_anchor::CONSTRUCTOR_ROLE.into();
                 }
                 let adapter:serde_json::Value=serde_json::from_slice(&fs::read(candidate.join(
-                    format!("{}-component.json",if record_reentry.is_some() {super::record_reentry::ADAPTER} else if terminal_reentry {super::terminal_reentry::ADAPTER} else if returned_native.is_some() {super::returned_native::ADAPTER} else if phase_selection {super::phase_selection::ADAPTER} else if normalized_view {super::normalized_view::ROLE} else {super::entry_anchor::ROLE}))).unwrap()).unwrap();
+                    format!("{}-component.json",if retained_native.is_some() {super::retained_native::ADAPTER} else if record_reentry.is_some() {super::record_reentry::ADAPTER} else if terminal_reentry {super::terminal_reentry::ADAPTER} else if returned_native.is_some() {super::returned_native::ADAPTER} else if phase_selection {super::phase_selection::ADAPTER} else if normalized_view {super::normalized_view::ROLE} else {super::entry_anchor::ROLE}))).unwrap()).unwrap();
                 let runtime:serde_json::Value=serde_json::from_slice(&fs::read(candidate.join(
-                    format!("{}-component.json",if record_reentry.is_some() {super::record_reentry::ROLE} else if terminal_reentry {super::terminal_reentry::ROLE} else if returned_native.is_some() {super::returned_native::ROLE} else if phase_selection {super::phase_selection::ROLE} else if normalized_view {super::returned_view::ROLE} else {super::returned_writers::ROLE}))).unwrap()).unwrap();
+                    format!("{}-component.json",if retained_native.is_some() {super::retained_native::ROLE} else if record_reentry.is_some() {super::record_reentry::ROLE} else if terminal_reentry {super::terminal_reentry::ROLE} else if returned_native.is_some() {super::returned_native::ROLE} else if phase_selection {super::phase_selection::ROLE} else if normalized_view {super::returned_view::ROLE} else {super::returned_writers::ROLE}))).unwrap()).unwrap();
                 let combined=adapter["adapter_stack_bytes"].as_u64().unwrap()
                     .checked_add(runtime["conservative_stack_bytes"].as_u64().unwrap()).unwrap();
-                assert!(combined<=4096,"entry adapter exceeds the existing complete runtime budget");
+                assert!(combined<=if retained_native.is_some() {3968} else {4096},"entry adapter exceeds its complete runtime budget");
                 record["entry_anchor"]["combined_runtime_stack_bytes"]=combined.into();
             }
             if normalized_view {
@@ -336,6 +344,14 @@ fn prepare_fixture_with_view(
                     record[key]["runtime"]=super::record_reentry::ROLE.into();
                 }
                 record["returned_native"]["adapter"]=super::record_reentry::ADAPTER.into();
+            }
+            if let Some(case)=retained_native {
+                record["schema"]="topal.boot-domain.retained-native-fixture.x86_64/1".into();
+                record["retained_native"]=super::retained_native::contract(case);
+                for key in ["returned_native","provider_failure","returned_writers"] {
+                    record[key]["runtime"]=super::retained_native::ROLE.into();
+                }
+                record["returned_native"]["adapter"]=super::retained_native::ADAPTER.into();
             }
             fs::write(
                 candidate.join("boot-domain-contract.json"),
@@ -378,6 +394,7 @@ fn prepare_fixture_with_view(
             if let Some(case)=returned_native {plan_binding["returned_native"]=(case as u64).into();}
             if terminal_reentry {plan_binding["terminal_reentry"]=true.into();}
             if let Some(case)=record_reentry {plan_binding["record_reentry"]=(case as u8).into();}
+            if let Some(case)=retained_native {plan_binding["retained_native"]=(case as u8).into();}
             fs::write(
                 candidate.join("image-tables-plan-binding.json"),
                 serde_json::to_vec_pretty(&plan_binding).unwrap(),
