@@ -1,5 +1,12 @@
 # Owned user-memory model
 
+The [interrupted-root entry stage](../../step-4-entry-anchor.md) uses its
+[reader](boot_domain_entry_anchor.py), [runner](run_boot_domain_entry_anchor.py)
+and [observer](../../labs/qemu/x86_64/boot_domain_entry_anchor_observer.py)
+to qualify explicit raw argument preservation through actual exception entry,
+selected BSP gate preservation and unchanged-handler rejection. The value grants
+no ownership or returned terminal admission; saved/static controls stay separate.
+
 The [experimental writer stage](../../step-4-returned-writers.md) uses its
 [reader](boot_domain_returned_writers.py), [runner](run_boot_domain_returned_writers.py)
 and [observer](../../labs/qemu/x86_64/boot_domain_returned_writers_observer.py)

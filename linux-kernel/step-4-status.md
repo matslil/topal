@@ -7,6 +7,15 @@ Linux kernel for distribution, Docker/Podman or VM-host qualification.
 The approved implementation target remains x86-64. Other architectures inform
 systems abstractions; ARM64 implementation is outside the current focus.
 
+The [interrupted-root entry stage](step-4-entry-anchor.md) preserves the
+raw source register before compiled entry and passes it explicitly. A selected
+BSP gate enables actual post-retirement vector-6/frame/argument observation and
+existing-handler rejection, with pending membership and separate hardware halt.
+All 31 selected compiler tests and 471 memory/observer tests pass; the preceding
+writer images retain their bytes. The raw argument grants no ownership or new
+terminal purpose. Complete normalized admission and the original returned-phase
+native gate remain unfinished.
+
 The [experimental returned-writer stage](step-4-returned-writers.md) binds
 actual provider return, caller result admission, argument retirement and
 expiration before subsequent effects. Healthy and failed-restoration native

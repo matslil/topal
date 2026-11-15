@@ -9628,6 +9628,44 @@ early-cleanup native cases and normalized-entry interpretation SHALL remain
 required before enabling the returned terminal purpose; ordinary recovery,
 existing purposes and public refusal SHALL remain preserved.
 
+### TOPAL-SYSTEMS-BOOT-DOMAIN-ENTRY-ANCHOR-001 — Interrupted root argument
+
+An explicit private entry selection MAY implement
+[TK-DEC-308](../linux-kernel/design/returned-entry-anchor.md). Its architecture
+stub SHALL preserve the interrupted continuation's root-anchor value before
+calling compiled code and pass it as an explicit ABI argument. It SHALL NOT
+infer the interrupted value from a helper's subsequently reused register.
+
+For selected x86-64 vectors, the stub SHALL copy interrupted R15 to RDX before
+its first CALL. It SHALL preserve the complete seven-word normalized frame,
+original IST selection, DF/IF establishment, 16-byte call alignment and
+nonreturning contract inside the existing 32-byte vector stride. It SHALL NOT
+read a return word from the retired one-past-end SP. Other architectures SHALL
+define their own register/frame/argument realization.
+
+The separate adapter SHALL observe the raw vector/frame/anchor arguments and
+forward the original vector/frame arguments to the unchanged handler. The raw
+anchor SHALL NOT authorize any pointed-to read, phase lookup, ownership,
+terminal selection or acknowledgment. Complete adapter and runtime stack costs
+SHALL remain inside the existing 4096-byte allowance; constructor allowance
+SHALL remain 8192 bytes. Existing purposes SHALL retain their admission rules.
+
+Qualification SHALL distinguish actual compiler-emitted post-retirement fault,
+exact fault/frame/anchor observation, existing-handler rejection and separate
+post-detach halt from saved/static controls. A distinct private constructor
+SHALL install BSP vector 6 on the existing ordinary-fault IST 2 through an
+explicit gate-policy provider. It SHALL preserve all other BSP gates, including
+the user-copy page-fault route, and the existing AP gate policy. Earlier
+constructor inspectors SHALL reject the added policy import.
+The unsupported returned context
+SHALL retain local rejection with pending membership and no shared failure
+publication. This experiment SHALL NOT satisfy the admitted-returned-failure
+acceptance case. Complete normalized interpretation/ownership/stack and all
+original returned-phase native cases SHALL remain required before activation.
+Earlier vector inspectors SHALL reject the additional ABI. Absent the explicit
+selection, earlier vector and predecessor image bytes SHALL remain unchanged.
+Public initialization SHALL remain refused.
+
 ### TOPAL-SYSTEMS-BOOT-PARTICIPANT-EXPERIMENT-001 — Terminal native entry evidence
 
 An explicitly selected private fixture MAY invoke a terminal native entry driver
