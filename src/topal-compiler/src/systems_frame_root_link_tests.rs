@@ -73,6 +73,7 @@ pub(super) fn prepare(
             crate::systems_boot_image::domain_failure::syscall_context::CONSTRUCTOR_ROLE,
             crate::systems_boot_image::domain_failure::returned_adoption::ROLE,
             crate::systems_boot_image::domain_failure::returned_rejection::ROLE,
+            crate::systems_boot_image::domain_failure::returned_content::ROLE,
         ]
         .contains(&constructor)
         {

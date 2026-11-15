@@ -9510,7 +9510,9 @@ view SHALL NOT qualify lookup from later roots or arbitrary contexts.
 The private 32-word record SHALL use the header declared in
 [TK-DEC-304](../linux-kernel/design/returned-phase-adoption.md): words 0 through
 19 bind format, extent, static issuer/generation/pin/lifetime and actual retained
-resource references; words 20 through 31 SHALL remain zero and phase-inactive.
+resource references; words 20 through 31 SHALL remain zero at adoption and in
+profiles without the explicit content initialization defined by
+`TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-CONTENT-001`.
 All initial words SHALL be zero before the constructor claims adoption from 0
 to 1. It SHALL write and read back the complete header and reserved suffix before
 release-publishing adoption 2. Adoption SHALL NOT open a returned-provider phase,
@@ -9540,6 +9542,48 @@ after detach while the VM remains running. Neither halt nor test observation
 SHALL acknowledge entry or release ownership. Earlier healthy image bytes and
 all existing initializer checks SHALL remain preserved; these selected cases
 SHALL NOT certify every invalid context or a returned terminal purpose.
+
+### TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-CONTENT-001 — Private invocation content
+
+An explicitly selected private constructor MAY initialize words 20 through 31
+using [TK-DEC-306](../linux-kernel/design/returned-phase-content.md). Words 0
+through 19 SHALL retain the complete adopted header. Previous selections SHALL
+retain zero suffix words and their qualified kernel/boot image bytes.
+
+Before any record lookup, initialization SHALL repeat the complete initial
+adoption interpretation/view/RAM/mutable-role/reservation/owned-stack checks and
+establish the complete producer-controller and retained adapter-stack views and
+RAM coverage. The controller SHALL bind the actual linked 65536-byte bootstrap
+storage allocation and its 416-byte region at offset 512. The provider SHALL be
+the actual linked selected process entry. These references SHALL NOT create
+ownership or qualify later-root access.
+
+Initialization SHALL require the exact whole adoption header, twelve zero suffix
+words and 52 zero controller words. It SHALL claim word 20 from 0 to maximum u64
+once, write/read back words 21 through 31, and release-publish version 1 only
+after complete initialization. Word 21 SHALL remain phase 0 inactive, word 22
+SHALL remain invocation 0, word 23 SHALL bind the provider entry, word 24 the
+controller, word 26 the selected 104-byte outgoing-argument extent, and words
+29/30 the actual retained stack resource bounds. Words 25, 27, 28 and 31 SHALL
+remain zero. Failure SHALL use the local nonrecursive park route without shared
+reason, acknowledgment, reset, reclamation or retry.
+
+Phase encodings SHALL be 0 inactive, 1 in-provider, 2 native-returned, 3
+result-admitted, 4 active, 5 expired and 6 selected. This initializer SHALL issue
+no invocation and implement no begin/return/admission/retirement/expiration/
+selection writer. Future invocation sequence numbers SHALL be positive,
+strictly increasing and nonwrapping within the retained instance. A callback
+SHALL bind the exact invocation and caller boundary; an expired or selected
+invocation SHALL NOT reopen.
+
+Qualification SHALL bind actual linked producer/controller/stack resources and
+the caller's actual success test and complete argument retirement. It SHALL
+distinguish initial view/lookup/publication observations and verify inactive
+content retention through ordinary execution and complete retained-bank
+retirement. Construction and altered saved records SHALL NOT supply native
+activation. Exact future writers, independently safe later-root interpretation
+and all returned-phase native cases SHALL remain prerequisites for returned
+admission. Existing stack allowances, recovery and public refusal SHALL remain.
 
 ### TOPAL-SYSTEMS-BOOT-PARTICIPANT-EXPERIMENT-001 — Terminal native entry evidence
 

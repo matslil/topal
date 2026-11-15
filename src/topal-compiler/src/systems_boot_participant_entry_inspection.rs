@@ -9,35 +9,42 @@ fn invalid(message: &str) -> CompileError {
 }
 
 pub(crate) fn inspect(bytes: &[u8], disassembly: &str) -> Result<serde_json::Value, CompileError> {
-    inspect_selected(bytes, disassembly, false, false, false, false)
+    inspect_selected(bytes, disassembly, false, false, false, false, false)
 }
 
 pub(crate) fn inspect_continuation(
     bytes: &[u8],
     disassembly: &str,
 ) -> Result<serde_json::Value, CompileError> {
-    inspect_selected(bytes, disassembly, true, false, false, false)
+    inspect_selected(bytes, disassembly, true, false, false, false, false)
 }
 
 pub(crate) fn inspect_domain(
     bytes: &[u8],
     disassembly: &str,
 ) -> Result<serde_json::Value, CompileError> {
-    inspect_selected(bytes, disassembly, true, true, false, false)
+    inspect_selected(bytes, disassembly, true, true, false, false, false)
 }
 
 pub(crate) fn inspect_user_domain(
     bytes: &[u8],
     disassembly: &str,
 ) -> Result<serde_json::Value, CompileError> {
-    inspect_selected(bytes, disassembly, true, true, true, false)
+    inspect_selected(bytes, disassembly, true, true, true, false, false)
 }
 
 pub(crate) fn inspect_returned_adoption(
     bytes: &[u8],
     disassembly: &str,
 ) -> Result<serde_json::Value, CompileError> {
-    inspect_selected(bytes, disassembly, true, true, false, true)
+    inspect_selected(bytes, disassembly, true, true, false, true, false)
+}
+
+pub(crate) fn inspect_returned_content(
+    bytes: &[u8],
+    disassembly: &str,
+) -> Result<serde_json::Value, CompileError> {
+    inspect_selected(bytes, disassembly, true, true, false, true, true)
 }
 
 pub(crate) fn inspect_returned_rejection(
@@ -58,6 +65,7 @@ fn inspect_selected(
     domain: bool,
     user_domain: bool,
     returned_adoption: bool,
+    returned_content: bool,
 ) -> Result<serde_json::Value, CompileError> {
     let file = object::File::parse(bytes).map_err(|_| invalid("invalid object"))?;
     let names = file
@@ -119,6 +127,13 @@ fn inspect_selected(
         .all(|name| names.contains(*name))
         {
             return Err(invalid("missing returned-adoption constructor functions"));
+        }
+    }
+    if returned_content {
+        use super::super::domain_failure::returned_content as content;
+        expected.extend([content::PROVIDER, content::CONTROLLER_STORAGE]);
+        if !names.contains(content::INITIALIZE) || !names.contains(content::OBSERVE) {
+            return Err(invalid("missing returned-content constructor functions"));
         }
     }
     let roots = [
@@ -195,6 +210,11 @@ fn inspect_selected(
     if returned_adoption {
         result["returned_record_adoption"] =
             super::super::domain_failure::returned_adoption::contract();
+    }
+    if returned_content {
+        use super::super::domain_failure::returned_content as content;
+        result["returned_record_adoption"]["constructor"] = content::ROLE.into();
+        result["returned_content"] = content::contract();
     }
     Ok(result)
 }

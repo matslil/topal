@@ -39,7 +39,21 @@ pub(crate) fn constructor(plan: &Plan) -> Result<String, CompileError> {
         plan.participant_mutable().len() - 1
     );
     let mut writes = String::new();
-    for (index, value) in [
+    for (index, value) in header_values().into_iter().skip(1).enumerate() {
+        writes += &format!("  call void @p.r.put(i64 {},i64 {value})\n", index + 1);
+    }
+    Ok(
+        original.replacen(at, &(at.to_string() + "  call void @p.r.adopt()\n"), 1)
+            + &include_str!("runtime/kernel_boot_domain_returned_adoption.ll")
+                .replace("{{MUTABLE_RANGES}}", &ranges)
+                .replace("{{HEADER_WRITES}}", &writes),
+    )
+}
+
+/// The exact adopted header, expressed in the constructor's validated locals.
+pub(super) fn header_values() -> Vec<String> {
+    vec![
+        "2".into(),
         MAGIC.to_string(),
         "1".into(),
         "256".into(),
@@ -60,17 +74,6 @@ pub(crate) fn constructor(plan: &Plan) -> Result<String, CompileError> {
         "%resource_end".into(),
         "ptrtoint (ptr @topal_x86_boot_domain_vectors_v1 to i64)".into(),
     ]
-    .into_iter()
-    .enumerate()
-    {
-        writes += &format!("  call void @p.r.put(i64 {},i64 {value})\n", index + 1);
-    }
-    Ok(
-        original.replacen(at, &(at.to_string() + "  call void @p.r.adopt()\n"), 1)
-            + &include_str!("runtime/kernel_boot_domain_returned_adoption.ll")
-                .replace("{{MUTABLE_RANGES}}", &ranges)
-                .replace("{{HEADER_WRITES}}", &writes),
-    )
 }
 
 pub(crate) fn contract() -> serde_json::Value {

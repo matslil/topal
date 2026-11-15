@@ -3244,6 +3244,14 @@ adopted inactive record. Unknown views and reused records shall fail locally
 without shared failure publication or entry acknowledgment. Existing validators,
 stack budgets, ordinary recovery and public refusal shall remain unchanged.
 
+An explicitly selected private content constructor shall implement
+`TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-CONTENT-001`, binding the actual provider,
+controller and retained stack resource. It shall establish complete initial
+views before lookup, verify the whole adopted header and zero suffix/controller,
+initialize/read back the declared inactive content once, and release-publish
+its version without activating invocation writers or returned admission. Earlier
+profiles, complete stack bounds and public refusal shall remain preserved.
+
 Terminal current-context checking shall realize
 `TOPAL-SYSTEMS-BOOT-DOMAIN-CONTEXT-001` before publishing acknowledgment, with
 bounded nonrecursive native code, actual producer/whole-owner bindings and

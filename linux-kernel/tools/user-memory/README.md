@@ -1,5 +1,14 @@
 # Owned user-memory model
 
+The [inactive invocation-content stage](../../step-4-returned-record-content.md)
+uses its [reader](boot_domain_returned_content.py),
+[runner](run_boot_domain_returned_content.py) and
+[read-only observer](../../labs/qemu/x86_64/boot_domain_returned_content_observer.py)
+to qualify initial inactive content and complete ordinary retirement. Its exact
+new schema preserves earlier guards. Invocation activation and later-root access
+remain separate. The preceding [native rejection stage](../../step-4-returned-record-rejection.md)
+qualifies selected adopter misuse with separate post-detach halt evidence.
+
 The [returned-record adoption stage](../../step-4-returned-record-adoption.md)
 uses its [reader](boot_domain_returned_adoption.py),
 [preflight/native runner](run_boot_domain_returned_adoption.py) and
