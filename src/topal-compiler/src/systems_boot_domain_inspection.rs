@@ -7,20 +7,25 @@ pub(crate) fn inspect_runtime(
     bytes: &[u8],
     disassembly: &str,
 ) -> Result<serde_json::Value, CompileError> {
-    inspect_runtime_selected(bytes, disassembly, false)
+    inspect_runtime_selected(bytes, disassembly, false, false)
 }
 
 pub(crate) fn inspect_syscall_runtime(
     bytes: &[u8],
     disassembly: &str,
 ) -> Result<serde_json::Value, CompileError> {
-    inspect_runtime_selected(bytes, disassembly, true)
+    inspect_runtime_selected(bytes, disassembly, true, false)
+}
+
+pub(crate) fn inspect_returned_writer_runtime(bytes: &[u8],disassembly: &str) -> Result<serde_json::Value,CompileError> {
+    inspect_runtime_selected(bytes,disassembly,true,true)
 }
 
 fn inspect_runtime_selected(
     bytes: &[u8],
     disassembly: &str,
     syscall: bool,
+    returned_writer: bool,
 ) -> Result<serde_json::Value, CompileError> {
     let invalid =
         || CompileError::Tool("E-SYSTEMS-BOOT-DOMAIN: incomplete closed failure component".into());
@@ -73,6 +78,9 @@ fn inspect_runtime_selected(
         }
         expected.insert("d.syscall_kernel_context".into());
     }
+    if returned_writer {
+        expected.extend(["v.observe","v.require","v.word","v.put","v.transition","v.site","v.tables","v.view","v.header","v.quiescent","v.prepared",super::returned_writers::HOOK].map(str::to_owned));
+    }
     let imports = file
         .symbols()
         .filter(|s| s.is_undefined())
@@ -98,6 +106,12 @@ fn inspect_runtime_selected(
     }
     if syscall {
         expected_imports.insert("topal_bootstrap_storage");
+    }
+    if returned_writer {
+        use super::returned_writers as w;
+        expected_imports.extend([super::returned_resource::SYMBOL,"topal_x86_kernel_reservation_end_v1",super::returned_content::PROVIDER,w::PROCESS_RETURN]);
+        expected_imports.extend(w::SITES[..5].iter().copied());
+        if imports.contains(w::SITES[5]) {expected_imports.insert(w::SITES[5]);}
     }
     let frames = crate::systems_library::stack_sizes(&file)?;
     if names != expected
@@ -143,6 +157,7 @@ fn inspect_runtime_selected(
         .and_then(|sum| sum.checked_add(super::ENTRY_STACK_BYTES))
         .and_then(|sum| sum.checked_add(super::context::TEMPORARY_STACK_BYTES))
         .and_then(|sum| sum.checked_add(if syscall { 8 } else { 0 }))
+        .and_then(|sum| sum.checked_add(if returned_writer {112} else {0}))
         .filter(|sum| *sum <= super::layout::STACK_BYTES)
         .ok_or_else(invalid)?;
     let mut function = "";
@@ -244,6 +259,12 @@ fn inspect_runtime_selected(
             "native_qualified":false,
             "remaining":"Actual producer/session/stack binding and complete fatal-route native qualification"
         });
+    }
+    if returned_writer {
+        result["returned_writer_runtime"]=true.into();
+        result["expired_rejection_site"]=imports.contains(super::returned_writers::SITES[5]).into();
+        result["source_argument_and_alignment_bytes"]=112.into();
+        result["returned_terminal_admission"]=false.into();
     }
     Ok(result)
 }

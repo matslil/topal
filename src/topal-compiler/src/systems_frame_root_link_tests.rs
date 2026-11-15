@@ -43,6 +43,7 @@ pub(super) fn prepare(
     entry_experiment: bool,
     continuation: bool,
     domain_constructor: Option<&'static str>,
+    selected_domain_runtime: Option<&'static str>,
 ) -> Prepared {
     let mut inputs = vec![
         ("root", "root"),
@@ -69,7 +70,9 @@ pub(super) fn prepare(
     if let Some(constructor) = domain_constructor {
         assert!(continuation && entry_experiment);
         assert_eq!(image_component, Some("image-tables-domain"));
-        let runtime = if [
+        let runtime = if let Some(selected) = selected_domain_runtime {
+            selected
+        } else if [
             crate::systems_boot_image::domain_failure::syscall_context::CONSTRUCTOR_ROLE,
             crate::systems_boot_image::domain_failure::returned_adoption::ROLE,
             crate::systems_boot_image::domain_failure::returned_rejection::ROLE,

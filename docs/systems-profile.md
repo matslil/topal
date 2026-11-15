@@ -2338,6 +2338,15 @@ lookup from a later address space. Earlier zero-suffix profiles remain intact.
 See `TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-CONTENT-001` and
 [TK-DEC-306](../linux-kernel/design/returned-phase-content.md).
 
+Private writer qualification must use the actual provider return, caller result
+check and complete argument retirement. Establish the current view independently
+of phase values, bind each native callback to its exact compiled call site and
+retained owners, and expire before lowering any subsequent operation's effects.
+A prepared producer may contain entropy state; its complete quiescent state is
+a distinct return contract. Experimental active-candidate state does not enable
+terminal acknowledgment. See `TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-WRITERS-001`
+and [TK-DEC-307](../linux-kernel/design/returned-phase-writers.md).
+
 Boot-domain failure must retain complete membership and ownership after possible
 entry. Poison closes ordinary success admission; notification delivery alone
 does not establish another CPU's terminal participation. A qualified provider

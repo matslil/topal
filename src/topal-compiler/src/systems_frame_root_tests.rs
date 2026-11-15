@@ -1272,7 +1272,10 @@ fn build_guest(
     let continuation = image_backing.is_some_and(|(plan, _)| plan.is_participant_continuation());
     let domain = image_backing.is_some_and(|(plan, _)| plan.has_domain_failure());
     let provider_failure = image_backing.and_then(|(plan, _)| plan.provider_failure());
-    let domain_runtime = if provider_failure.is_some() {
+    let domain_runtime = if image_backing.is_some_and(|(plan, _)| plan.returned_writers().is_some())
+    {
+        crate::systems_boot_image::domain_failure::returned_writers::ROLE
+    } else if provider_failure.is_some() {
         crate::systems_boot_image::domain_failure::syscall_context::ROLE
     } else {
         crate::systems_boot_image::domain_failure::RUNTIME_ROLE
@@ -1312,7 +1315,11 @@ fn build_guest(
                 d::inspect_vectors(&vectors).unwrap();
                 fs::write(work.join(format!("{}.o", d::ROLE)), vectors).unwrap();
                 let selected = image_backing.unwrap().0.domain_failure_mode().unwrap();
-                let runtime = if provider_failure.is_some() {
+                let runtime = if let Some(selection) =
+                    image_backing.and_then(|(plan, _)| plan.returned_writers())
+                {
+                    d::returned_writers::runtime(owner_bindings.unwrap(), selection)
+                } else if provider_failure.is_some() {
                     d::syscall_context::runtime(owner_bindings.unwrap())
                 } else {
                     d::runtime_for(if selected == d::Mode::UserspaceFault {
@@ -1375,6 +1382,7 @@ fn build_guest(
             entry_experiment,
             continuation,
             domain_constructor,
+            domain.then_some(domain_runtime),
         )
     });
     let objects = [

@@ -655,6 +655,10 @@ struct RootEncoder {
     participant_continuation_entered: bool,
     #[cfg(test)]
     participant_source_state: ParticipantSourceState,
+    #[cfg(test)]
+    returned_writer_phase: u8,
+    #[cfg(test)]
+    returned_writer_labels: Vec<(&'static str,u64)>,
     frame_policy: Option<RootFramePolicy>,
     frame_relocations: Vec<(u64, &'static str, u64, bool)>,
     bootstrap_capacity: u64,
@@ -1032,6 +1036,8 @@ include!("systems_root_encoder_memory.rs");
 include!("systems_root_encoder_frames.rs");
 include!("systems_root_encoder_image_backing.rs");
 include!("systems_root_encoder_boot_participants.rs");
+#[cfg(test)]
+include!("systems_root_encoder_returned_writers.rs");
 
 include!("systems_root_encoder_stack_metadata.rs");
 
