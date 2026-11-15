@@ -289,6 +289,8 @@ enum KernelFailureProbe {
     Fatal,
     #[cfg(test)]
     RejectedRoot,
+    #[cfg(test)]
+    EarlyReturned,
 }
 
 #[derive(Default)]

@@ -1,5 +1,17 @@
 # Traceability
 
+Private returned native qualification (`TK-DEC-313`) refines
+`TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001` and
+`TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001` through
+[four-case candidates](../linux-kernel/design/returned-native-qualification.md)
+and `TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-NATIVE-001`. The
+[runner](../linux-kernel/tools/user-memory/run_boot_domain_returned_native.py),
+[reader](../linux-kernel/tools/user-memory/boot_domain_returned_native.py) and
+[observer](../linux-kernel/labs/qemu/x86_64/boot_domain_returned_native_observer.py)
+bind exact source/provider fault timing, current interpretation, complete owners
+and actual publication/rejection evidence separately from production activation.
+All four fresh native cases and predecessor preservation remain required.
+
 Returned terminal component (`TK-DEC-312`) refines
 `TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001` and
 `TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001` through

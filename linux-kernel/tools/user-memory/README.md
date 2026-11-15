@@ -1,12 +1,21 @@
 # Owned user-memory model
 
+The [four-case native stage](../../step-4-returned-native.md) uses the
+[candidate runner](run_boot_domain_returned_native.py),
+[independent reader](boot_domain_returned_native.py) and
+[read-only observer](../../labs/qemu/x86_64/boot_domain_returned_native_observer.py)
+to distinguish healthy retirement, actual returned local admission, early
+provider-cleanup rejection and expired failed-effect rejection. Candidate
+execution and selected qualification grant no public initialization authority.
+
 The [returned terminal component](../../step-4-returned-terminal-component.md)
 uses its [bounded runner](run_returned_terminal_component.py) and ordinary
 [host harness](returned_terminal_component.c) to check actual compiled control
 flow under explicit view/owner/CPU/route assumptions. Nineteen host cases and
 three executed source-built controls verify rejection and record-before-ack
 ordering separately from privileged execution. No image or native purpose is
-activated; the complete four-case native matrix remains required.
+activated by that component-only stage; the later native stage above supplies
+the four-case evidence.
 
 The [one-shot phase-selection stage](../../step-4-phase-selection.md) uses its
 [runner](run_boot_domain_phase_selection.py), [reader](boot_domain_phase_selection.py)

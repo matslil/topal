@@ -3303,6 +3303,13 @@ bindings before purpose 5 initialization. Publish the complete existing record
 before ack; failed local admission shall park without fallback or publication.
 Retain old roles and bytes, stack limits and the four-case native activation gate.
 
+Private returned native candidates shall implement
+`TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-NATIVE-001`: distinct test-only case/schema/
+roles, actual post-retirement/provider-cleanup/expired-failure fault timing,
+complete native publication and rejection evidence, ordinary healthy retirement
+and predecessor preservation. Candidate execution shall not grant public or
+production authority; the entire four-case gate remains required.
+
 Terminal current-context checking shall realize
 `TOPAL-SYSTEMS-BOOT-DOMAIN-CONTEXT-001` before publishing acknowledgment, with
 bounded nonrecursive native code, actual producer/whole-owner bindings and

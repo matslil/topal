@@ -314,7 +314,7 @@ fn emit_static_process_start(
     // Linux x86-64 selects a syscall with the low native 32-bit number.
     code.bytes(&[0x89, 0xc0]);
     #[cfg(test)]
-    if code.kernel_failure_probe != KernelFailureProbe::None {
+    if matches!(code.kernel_failure_probe, KernelFailureProbe::Fatal | KernelFailureProbe::RejectedRoot) {
         // This selected first-party diagnostic is reached only after the full
         // USER register save, privileged-stack switch and live producer check.
         // Preserve all ordinary syscall behavior outside the selected getpid.
@@ -934,6 +934,12 @@ fn emit_static_process_start(
     ]);
     code.bytes(&[0x65, 0x48, 0x8b, 0x24, 0x25, 0x08, 0, 0, 0]);
     code.bytes(&[0x65, 0xc6, 0x04, 0x25, 0, 0, 0, 0, 2]);
+    #[cfg(test)]
+    if code.kernel_failure_probe == KernelFailureProbe::EarlyReturned {
+        // Qualification-only first-party fault: state 2 precedes register
+        // clearing, SWAPGS, RET and the caller's full frame retirement.
+        code.bytes(&[0x0f, 0x0b]);
+    }
     emit_static_process_clear_syscall_registers(code);
     code.bytes(&[0x0f, 0x01, 0xf8]);
     code.jump("returned");

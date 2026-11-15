@@ -11,6 +11,15 @@ kernel. Other architectures inform the abstraction of new Topal elements, but
 they do not receive code generation, a boot target, or conformance commitments
 in this phase.
 
+The [four-case returned native stage](step-4-returned-native.md) executes
+healthy cleanup, fully retired returned admission, earlier provider-cleanup
+rejection and expired failed-effect rejection in four owned two-CPU VMs. It
+binds the actual local purpose input and record-before-ack/peer completion,
+retains pending membership in both rejected cases and separately verifies halt.
+All 42 selected compiler tests and 480 memory/observer tests pass. Preceding
+phase-selection image bytes are preserved; public initialization and the full
+Linux replacement goal remain unfinished.
+
 The [returned terminal component](step-4-returned-terminal-component.md)
 connects winning selection to a separately revalidated local purpose, orders the
 complete terminal record before ack and parks failed local admission without
@@ -18,7 +27,8 @@ fallback. All 41 selected compiler tests and 477 memory/observer tests pass;
 19 assumed-predicate host cases remain distinct from native admission. Its
 3559 / 4096-byte adapter/runtime preserves 51 preceding functions and their
 references, call graphs and stack frames. New link roles remain refused. No VM
-is launched and all four native activation cases remain outstanding.
+is launched in that component-only stage; the later native stage above
+supplies the original four-case evidence.
 
 The [one-shot phase-selection stage](step-4-phase-selection.md) validates the
 complete current view and quiescent producer before lookup, binds the initial

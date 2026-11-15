@@ -264,11 +264,13 @@ def check_owners(row,owners,read):
 def inspect_writer_prefix(observed,contract,kernel,site,read,layout,boot,owners):
     return _inspect_writer_prefix(observed,contract,kernel,site,read,layout,boot,owners,SCHEMA)
 
-def _inspect_writer_prefix(observed,contract,kernel,site,read,layout,boot,owners,schema):
+def _inspect_writer_prefix(observed,contract,kernel,site,read,layout,boot,owners,schema,writer_kinds=None):
     assert contract['schema']==schema and contract['kernel_sha256']==digest(kernel)
     assert observed['passed'] is True and observed['target_state_injected'] is False
     selection=site['selection']
-    sequence=[(stage,kind) for kind in range(4) for stage in range(3)]
+    assert writer_kinds is None or type(writer_kinds) is int and writer_kinds in [1,4,5]
+    count=4 if writer_kinds is None else writer_kinds
+    sequence=[(stage,kind) for kind in range(count) for stage in range(3)]
     if selection:sequence += [(0,5),(1,5),(3,255)]
     rows=observed['returned_writers']
     assert [(r['stage'],r['kind']) for r in rows]==sequence
@@ -334,8 +336,8 @@ def _inspect_writer_prefix(observed,contract,kernel,site,read,layout,boot,owners
         assert failure['controller_words']==rows[14]['controller_words']
         check_owners(failure,owners,read)
         inspect_retained_state(failure['state'],observed,contract,support_addresses,read)
-    return dict(passed=True,writer_markers=len(rows),begin_return_admission_retirement=True,
-        invocation=1,final_phase=4,bootstrap_words_checked_per_marker=2560,complete_live_owners=5,
+    return dict(passed=True,writer_markers=len(rows),begin_return_admission_retirement=count>=4,
+        invocation=1,final_phase=4 if writer_kinds is None else {1:1,4:4,5:5}[count],bootstrap_words_checked_per_marker=2560,complete_live_owners=5,
         controller_bytes=624,actual_failed_restore=bool(selection),local_rejection=bool(selection),
         returned_terminal_admission=False,public_initialization=False)
 

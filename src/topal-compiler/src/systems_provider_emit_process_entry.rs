@@ -301,7 +301,7 @@ fn static_image_process_enter_selected(
         vec![]
     };
     #[cfg(test)]
-    if kernel_failure_probe != KernelFailureProbe::None {
+    if matches!(kernel_failure_probe, KernelFailureProbe::Fatal | KernelFailureProbe::RejectedRoot) {
         markers.push(("topal_x86_boot_provider_syscall_failure_v1",
             code.labels["boot-provider-syscall-failure"] as u64));
     }

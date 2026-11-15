@@ -42,6 +42,8 @@ pub(crate) struct Plan {
     #[cfg(test)]
     phase_selection: bool,
     #[cfg(test)]
+    returned_native: Option<crate::systems_boot_image::domain_failure::returned_native::Case>,
+    #[cfg(test)]
     returned_writers:
         Option<crate::systems_boot_image::domain_failure::returned_writers::Selection>,
     #[cfg(test)]
@@ -75,6 +77,7 @@ impl Plan {
             entry_anchor: false,
             normalized_view: false,
             phase_selection: false,
+            returned_native: None,
             returned_writers: None,
             returned_rejection: None,
             participant_mutable: Vec::new(),
@@ -103,6 +106,7 @@ impl Plan {
             entry_anchor: false,
             normalized_view: false,
             phase_selection: false,
+            returned_native: None,
             returned_writers: None,
             returned_rejection: None,
             participant_mutable: Vec::new(),
@@ -186,6 +190,21 @@ impl Plan {
     #[cfg(test)]
     pub(crate) fn has_phase_selection(&self) -> bool {
         self.phase_selection
+    }
+    #[cfg(test)]
+    pub(crate) fn returned_native(
+        &self,
+    ) -> Option<crate::systems_boot_image::domain_failure::returned_native::Case> {
+        self.returned_native
+    }
+    #[cfg(test)]
+    pub(crate) fn for_returned_native(
+        layout: &crate::SystemsKernelImageLayout,
+        case: crate::systems_boot_image::domain_failure::returned_native::Case,
+    ) -> Result<Self, CompileError> {
+        let mut plan = Self::for_normalized_view(layout)?;
+        plan.returned_native = Some(case);
+        Ok(plan)
     }
     #[cfg(test)]
     pub(crate) fn for_phase_selection(
