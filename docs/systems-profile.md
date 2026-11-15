@@ -2297,6 +2297,14 @@ reclamation or protected execution. See
 `TOPAL-SYSTEMS-BOOT-DOMAIN-FAILURE-001` and
 [TK-DEC-299](../linux-kernel/design/boot-domain-failure.md).
 
+Terminal participation also requires an actual current-context check. Historical
+route readiness and an external debugger observation cannot replace local
+validation of controls, exception/task state, owned root/stack and the same
+retained participant session. Legitimate process-entry transitions need their
+own producer binding; unknown contexts cannot acknowledge terminal entry. See
+`TOPAL-SYSTEMS-BOOT-DOMAIN-CONTEXT-001` and
+[TK-DEC-300](../linux-kernel/design/boot-domain-context.md).
+
 An explicitly selected private terminal driver may test actual participant
 entry after consuming qualified startup/support ownership. It retains all
 backing and stops at the native result, without executing or certifying the

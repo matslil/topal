@@ -147,6 +147,10 @@ define void @topal_x86_boot_domain_observe_v1(i64 %kind,i64 %slot) nounwind noin
   call void asm sideeffect "","~{memory},~{dirflag},~{fpsr},~{flags}"()
   ret void
 }
+define void @topal_x86_boot_domain_context_rejected_v1(i64 %slot,i64 %vector,i64 %frame) nounwind noinline noredzone noimplicitfloat {
+  call void asm sideeffect "","~{memory},~{dirflag},~{fpsr},~{flags}"()
+  ret void
+}
 
 ; Ordinary qualified failure enters the same owned hardware IST route. Sending
 ; a self notification is not terminal participation: only the handler can ack.
@@ -218,7 +222,7 @@ bad:
   ret i1 false
 }
 
-define internal void @d.record(i64 %slot,i64 %vector,i64 %frame,i64 %first) nounwind noinline noredzone noimplicitfloat {
+define internal void @d.record(i64 %slot,i64 %vector,i64 %frame,i64 %first,ptr %context) nounwind noinline noredzone noimplicitfloat {
   %nmi = icmp eq i64 %vector,2
   %nested = icmp eq i64 %vector,8
   %other = select i1 %nested,i64 2,i64 1
@@ -256,6 +260,7 @@ metadata:
   call void @d.store(i64 %slot_at,i64 %slot)
   %first_at = add i64 %base,16
   call void @d.store(i64 %first_at,i64 %first)
+  call void @d.record_context(i64 %base,ptr %context)
   store atomic i64 2,ptr %state release,align 8
   br label %finish
 finish:
@@ -339,6 +344,7 @@ done:
 }
 
 define void @topal_x86_boot_domain_fault_entry_v1(i64 %vector,i64 %frame) nounwind noinline noreturn noredzone noimplicitfloat {
+  %context = alloca [13 x i64],align 16
   %cache = call i1 @d.cache_ready()
   br i1 %cache,label %identity,label %stop
 identity:
@@ -347,21 +353,22 @@ identity:
   %ready = call i1 @d.route_ready(i64 %slot)
   br i1 %ready,label %qualified,label %stop
 qualified:
+  %valid = call i1 @d.frame(i64 %slot,i64 %vector,i64 %frame)
+  br i1 %valid,label %current,label %stop
+current:
+  %admitted = call i1 @d.context(i64 %slot,i64 %frame,ptr %context)
+  br i1 %admitted,label %record,label %rejected
+rejected:
+  call void @topal_x86_boot_domain_context_rejected_v1(i64 %slot,i64 %vector,i64 %frame)
+  br label %stop
+record:
   %reason = add i64 %vector,4096
   %first = call i64 @d.poison(i64 %slot,i64 %reason)
-  %valid = call i1 @d.frame(i64 %slot,i64 %vector,i64 %frame)
-  br i1 %valid,label %record,label %bad
-record:
-  call void @d.record(i64 %slot,i64 %vector,i64 %frame,i64 %first)
+  call void @d.record(i64 %slot,i64 %vector,i64 %frame,i64 %first,ptr %context)
   call void @topal_x86_boot_domain_observe_v1(i64 2,i64 %slot)
   %bit = shl i64 1,%slot
   %ack = call i64 @d.or(i64 7,i64 %bit)
   call void @topal_x86_boot_domain_observe_v1(i64 3,i64 %slot)
-  call void @d.notify_and_wait(i64 %slot)
-  br label %stop
-bad:
-  %unqualified = call i64 @d.or(i64 10,i64 1)
-  call void @topal_x86_boot_domain_observe_v1(i64 6,i64 %slot)
   call void @d.notify_and_wait(i64 %slot)
   br label %stop
 stop:

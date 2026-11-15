@@ -31,6 +31,7 @@ pub(crate) enum Mode {
     Healthy = 0,
     KernelFault = 1,
     UserspaceFault = 2,
+    UnqualifiedRoot = 3,
 }
 
 pub(crate) fn table_support(runtime: String) -> String {
@@ -57,8 +58,15 @@ pub(crate) use contract::contract;
 mod inspection;
 pub(crate) use inspection::inspect_runtime;
 
-pub(crate) fn runtime() -> &'static str {
-    include_str!("runtime/kernel_boot_domain_failure.ll")
+#[path = "systems_boot_domain_context.rs"]
+pub(crate) mod context;
+
+pub(crate) fn runtime() -> String {
+    runtime_for(None).unwrap()
+}
+
+pub(crate) fn runtime_for(owners: Option<&crate::systems_user_extent::Owners>) -> Result<String, CompileError> {
+    Ok(include_str!("runtime/kernel_boot_domain_failure.ll").to_owned() + &context::llvm(owners)?)
 }
 
 #[path = "systems_boot_domain_exception_layout.rs"]

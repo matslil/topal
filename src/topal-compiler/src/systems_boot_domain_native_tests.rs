@@ -157,3 +157,15 @@ fn boot_domain_failure_real_kernel_fault_interrupts_ordinary_userspace() {
         build.display()
     );
 }
+
+#[test]
+#[ignore = "requires bounded native QEMU; unqualified AP root remains pending"]
+fn boot_domain_failure_unqualified_current_root_cannot_acknowledge_terminal_entry() {
+    let build = prepare_fixture(Mode::UnqualifiedRoot);
+    let script = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../linux-kernel/labs/qemu/x86_64/boot_domain_fault_inspect.py");
+    let status = std::process::Command::new("python3")
+        .arg(script).arg(&build).args(["--verify-halt","--reject-context"])
+        .status().unwrap();
+    assert!(status.success(),"unqualified current context VM: {}",build.display());
+}

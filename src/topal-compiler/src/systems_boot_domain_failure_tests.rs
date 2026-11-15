@@ -167,7 +167,7 @@ fn boot_domain_failure_exception_layout_refuses_wrapping_geometry_and_user_segme
 fn boot_domain_failure_runtime_has_closed_bounded_storage_and_native_calling_convention_inputs() {
     let tools = crate::LlvmTools::discover(None).unwrap();
     let work = crate::systems_tail_publication::Scratch::new().unwrap();
-    crate::systems_frame_publication::compile(RUNTIME_ROLE, runtime(), &tools, &work.0).unwrap();
+    crate::systems_frame_publication::compile(RUNTIME_ROLE, &runtime(), &tools, &work.0).unwrap();
     let bytes = std::fs::read(work.0.join("boot-domain-runtime.o")).unwrap();
     let file = object::File::parse(bytes.as_slice()).unwrap();
     let imports = file
@@ -182,20 +182,24 @@ fn boot_domain_failure_runtime_has_closed_bounded_storage_and_native_calling_con
             JOURNAL,
             "topal_x86_entry_experiment_v1",
             "topal_x86_boot_processors_v1",
-            "topal_x86_participant_slots_v1"
+            "topal_x86_participant_slots_v1",
+            "topal_x86_participant_root_v1",
+            "topal_x86_image_boot_observation_v1",
+            "topal_x86_boot_domain_vectors_v1"
         ])
     );
     assert!(file.symbol_by_name(HANDLER).is_some());
     let frames = crate::systems_library::stack_sizes(&file).unwrap();
-    let bound = frames.values().map(|n| n + 8).sum::<u64>() + ENTRY_STACK_BYTES;
+    let bound = frames.values().map(|n| n + 8).sum::<u64>() + ENTRY_STACK_BYTES + context::TEMPORARY_STACK_BYTES;
     assert!(
         bound <= layout::STACK_BYTES,
         "fault route exceeds its own complete IST owner: {bound}"
     );
-    let handler = runtime()
+    let text = runtime();
+    let handler = text
         .split("define void @topal_x86_boot_domain_fault_entry_v1")
         .nth(1)
-        .unwrap();
+        .unwrap().split("\n}\n").next().unwrap();
     assert!(!handler.contains("ret void"));
     assert!(handler.contains("call void @d.park()"));
     let disassembly =
@@ -288,4 +292,12 @@ fn boot_domain_failure_user_probe_binds_actual_source_owners_and_preserves_globa
     let proof = super::super::participant_entry::inspect_user_domain(&bytes, &disassembly).unwrap();
     assert!(proof["conservative_stack_bytes"].as_u64().unwrap() <= 8192);
     assert_eq!(proof["production_qualified"], false);
+    let terminal = runtime_for(Some(&owners)).unwrap();
+    crate::systems_frame_publication::compile(RUNTIME_ROLE, &terminal, &tools, &work.0).unwrap();
+    let terminal_proof: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(work.0.join(format!("{RUNTIME_ROLE}-component.json"))).unwrap(),
+    ).unwrap();
+    assert_eq!(terminal_proof["source_owner_validation"],true);
+    assert_eq!(terminal_proof["context_words"],13);
+    assert!(terminal_proof["conservative_stack_bytes"].as_u64().unwrap()<=4096);
 }

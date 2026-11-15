@@ -2001,6 +2001,11 @@ exception/current-context/stack and bounded deadline routes shall preserve
 ordinary application-fault and user-copy recovery contracts. Failure or missing
 participation shall grant no reclamation, restart or protected execution.
 
+Terminal acknowledgment shall require native validation of the current local
+context against its retained participant/session and complete supporting owners.
+Historical readiness or external observation alone shall not satisfy this
+requirement. Unknown contexts shall leave membership pending and backing retained.
+
 Participant entry shall retain every separately owned backing referenced by its
 root, including noncontiguous tables, with exact role/sharing bindings. Static
 entry support shall derive ownership from a qualified complete image/handoff,

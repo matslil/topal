@@ -135,6 +135,8 @@ def inspect(observed, contract, kernel, read, *, source=None, owners=None, user_
     original_gdt = bytes.fromhex(observed['original_gdt'])
     original_idt = bytes.fromhex(observed['original_idt'])
     checked_frames = checked_owners = 0
+    checked_contexts = []
+    immutable_records = {}
     prior_terminal = 0
     for row in events:
         cpu = row['slot']
@@ -149,6 +151,9 @@ def inspect(observed, contract, kernel, read, *, source=None, owners=None, user_
         if row['kind'] == 3:
             prior_terminal |= 1 << cpu
         assert journal[7] == prior_terminal
+        for member, previous in immutable_records.items():
+            start_at = 64 if member == 0 else 192
+            assert journal[start_at:start_at+32] == previous
         caller = observed['domain_calls'][0]['before']['registers']['rsp']
         assert state['bridge'] == ([0,0,0,1,1]+[0]*11 if userspace else [caller-48,1,0,0,1]+[0]*11)
         expected_context = observed['user_entry']['context'] if userspace else observed['phases'][3]['context']
@@ -205,6 +210,10 @@ def inspect(observed, contract, kernel, read, *, source=None, owners=None, user_
                 candidates = names[3:4] if cpu == 1 else names[4:]
                 assert any(definitions[name]['address'] <= record[4] < definitions[name]['address']+definitions[name]['size'] for name in candidates)
             checked_frames += 1
+            from boot_domain_context import inspect as inspect_context
+            checked_contexts.append(inspect_context(record,current,monitor,
+                slot=cpu,slot_base=slot,userspace=userspace))
+            immutable_records[cpu] = list(record)
         for index,bank in enumerate(row['ordinary_banks']):
             previous = observed['phases'][3]['banks'][index]
             assert all(bank[key] == previous[key] for key in ['token','record','cells'])
@@ -217,6 +226,7 @@ def inspect(observed, contract, kernel, read, *, source=None, owners=None, user_
     return dict(passed=True,kernel_sha256=contract['kernel_sha256'],native_execution=True,
         actual_kernel_fault=True,actual_terminal_participants=2,checked_frames=checked_frames,
         checked_exception_metadata=checked_owners,source_continuation_executed=userspace,
+        current_contexts=checked_contexts,native_current_context_checked=True,
         hardware_halt_verified=False,userspace_interruption_verified=userspace,
         public_source_initialization=False,protected_context=False,production_qualified=False)
 

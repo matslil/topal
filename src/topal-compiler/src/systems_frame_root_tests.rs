@@ -1271,14 +1271,15 @@ fn build_guest(
                 let vectors = d::vector_object().unwrap();
                 d::inspect_vectors(&vectors).unwrap();
                 fs::write(work.join(format!("{}.o", d::ROLE)), vectors).unwrap();
-                crate::systems_frame_publication::compile(
-                    d::RUNTIME_ROLE,
-                    d::runtime(),
-                    tools,
-                    work,
-                )
-                .unwrap();
                 let selected = image_backing.unwrap().0.domain_failure_mode().unwrap();
+                let runtime = d::runtime_for(if selected == d::Mode::UserspaceFault {
+                    owner_bindings
+                } else {
+                    None
+                })
+                .unwrap();
+                crate::systems_frame_publication::compile(d::RUNTIME_ROLE, &runtime, tools, work)
+                    .unwrap();
                 if selected == d::Mode::UserspaceFault {
                     (
                         d::user_probe::ROLE,

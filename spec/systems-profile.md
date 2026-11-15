@@ -9482,6 +9482,31 @@ This rule refines failure realization for
 public initialization, replace unrun native evidence or discharge the remaining
 firmware/asynchronous, lifetime and all-root protection obligations by itself.
 
+### TOPAL-SYSTEMS-BOOT-DOMAIN-CONTEXT-001 — Current terminal context
+
+Before publishing terminal participation, the native provider SHALL check the
+actual current local context and normalized entry frame against the retained
+participant/image/session and complete supporting owners. Historical readiness
+and external observations SHALL NOT replace this check. Captured controls,
+descriptor/task/vector state and entry-stack interpretation SHALL match their
+qualified producer contracts. Legitimate process transitions SHALL have explicit
+bindings rather than blanket boot equality or arbitrary observed values.
+
+Resolving an owned process context SHALL validate its exact whole-owner
+issuer/identity/generation, role, pins, registry and complete extent. Numeric
+root/stack observations alone SHALL NOT grant ownership. Saved untrusted frame
+pointers SHALL NOT be followed before their complete retained entry view is
+validated. Scalar terminal code SHALL establish its own calling convention and
+SHALL NOT depend on application TLS or floating-point state.
+
+The qualified capture SHALL be retained with the matching first terminal record
+before acknowledgment. The native call graph and stack usage SHALL remain
+independently bounded and nonrecursive, including reused owner validation and
+its failure disposition. An unknown context SHALL NOT publish acknowledgment or
+remove pending membership. It SHALL grant no restoration, restart, reclamation,
+source-arrival or protected-execution authority. Unrun native paths and the
+remaining obligations of `TOPAL-SYSTEMS-BOOT-DOMAIN-FAILURE-001` remain required.
+
 ### TOPAL-SYSTEMS-BOOT-PARTICIPANT-BACKING-001 — Complete entry backing
 
 An entry's root binding MAY include an ordered tuple of supporting root owners

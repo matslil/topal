@@ -19,7 +19,7 @@ define internal void @p.domain.prepare() nounwind noinline noredzone noimplicitf
   call void @p.zero(i64 ptrtoint (ptr @topal_x86_boot_domain_failure_v1 to i64),i64 256)
 {{DOMAIN_BINDINGS}}
   %mode = call i64 @p.domain.mode()
-  %known_mode = icmp ule i64 %mode,2
+  %known_mode = icmp ule i64 %mode,3
   call void @p.require(i1 %known_mode,i64 302)
   call void @p.domain.put(i64 20,i64 %mode)
   %g_limit = call i64 @p.boot(i64 10)
