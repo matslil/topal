@@ -11,6 +11,14 @@ kernel. Other architectures inform the abstraction of new Topal elements, but
 they do not receive code generation, a boot target, or conformance commitments
 in this phase.
 
+The [returned-record adoption stage](step-4-returned-record-adoption.md)
+adds a separately selected constructor that verifies the initial view before
+lookup and publishes an inactive header once. One native VM and full ordinary
+retirement pass, with 50 header observations, 13 saved controls, 23 selected
+compiler tests and 470 models. Earlier inactive images retain their bytes.
+Native rejection, invocation/phase writers and returned-purpose activation
+remain pending; public initialization and full kernel replacement are unfinished.
+
 The [inactive returned-storage stage](step-4-returned-provider-inactive-storage.md)
 adds a separately selected 256-byte image object, complete construction binding
 and independent object/image/initial-byte readback. Preceding Healthy images

@@ -1,5 +1,19 @@
 # Traceability
 
+Returned-record adoption (`TK-DEC-304`) refines
+`TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001` and `TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001`
+through the [adoption design](../linux-kernel/design/returned-phase-adoption.md)
+and `TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-ADOPTION-001`. It requires independent
+constructor interpretation before lookup, actual retained instance/whole-region
+ownership, once-only header publication and an inactive reserved phase suffix.
+Native qualification and later returned-phase activation remain separate. The
+[stage report](../linux-kernel/step-4-returned-record-adoption.md),
+[receipt](../linux-kernel/tools/user-memory/results/stage-4-returned-record-adoption.json),
+[native runner](../linux-kernel/tools/user-memory/run_boot_domain_returned_adoption.py)
+and [independent reader](../linux-kernel/tools/user-memory/boot_domain_returned_adoption.py)
+record the selected healthy initial adoption, ordinary retention and remaining
+native rejection/returned-phase acceptance blockers.
+
 Returned-provider phase admission (`TK-DEC-303`) refines
 `TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001` and `TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001`
 through the [systems design](../linux-kernel/design/returned-provider-phase.md)

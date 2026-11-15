@@ -9490,6 +9490,46 @@ distinct from actual native rejection. Unrun general fatal, transition, reentry,
 firmware/asynchronous, continuous-lifetime and all-root/alias/future-writer paths
 SHALL remain acceptance blockers. Public initialization SHALL remain refused.
 
+### TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-ADOPTION-001 — Private record adoption
+
+A private returned-record constructor SHALL derive ownership from the actual
+retained image/loader/domain instance and declared whole allocation. It SHALL
+establish current interpretation and the complete record view before any record
+lookup. The record's adoption marker SHALL NOT establish those prerequisites.
+Whole-region RAM coverage, exact mutable image role, retained reservation
+exclusion and disjointness obligations SHALL remain required before writes.
+
+The selected x86 constructor SHALL execute only after the existing complete
+initial participant-input and domain-preparation checks through the unchanged
+owned stack bridge. It SHALL require the original bootstrap controls and exact
+identity table interpretation over every covered record/boot-observation page,
+and the complete boot-parameter page before reading bounded E820 claims. Only
+applicable nonleaf accessed and leaf accessed/dirty bits MAY vary. This initial
+view SHALL NOT qualify lookup from later roots or arbitrary contexts.
+
+The private 32-word record SHALL use the header declared in
+[TK-DEC-304](../linux-kernel/design/returned-phase-adoption.md): words 0 through
+19 bind format, extent, static issuer/generation/pin/lifetime and actual retained
+resource references; words 20 through 31 SHALL remain zero and phase-inactive.
+All initial words SHALL be zero before the constructor claims adoption from 0
+to 1. It SHALL write and read back the complete header and reserved suffix before
+release-publishing adoption 2. Adoption SHALL NOT open a returned-provider phase,
+renew an epoch, create a numeric capability or authorize another context.
+
+Unknown views, nonzero initial storage or repeated adoption SHALL terminate
+locally without consulting the domain abort route, publishing a shared reason,
+acknowledging entry, resetting the record or reclaiming its storage. The declared
+constructor SHALL be the sole writer in this stage; its allocation and published
+header SHALL remain retained until kernel halt. Consumers SHALL establish their
+own view before an acquire lookup. Existing mailbox/snapshot checks, complete
+stack budgets, ordinary errors/recovery and public refusal SHALL remain intact.
+
+Qualification SHALL distinguish source/object/image construction, actual native
+adoption and ordinary retained execution, saved-record controls and unrun native
+rejection. No such evidence SHALL activate invocation writers, caller admission,
+expiration or a returned terminal purpose without the complete returned-phase
+qualification required by `TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-PHASE-001`.
+
 ### TOPAL-SYSTEMS-BOOT-PARTICIPANT-EXPERIMENT-001 — Terminal native entry evidence
 
 An explicitly selected private fixture MAY invoke a terminal native entry driver

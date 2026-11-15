@@ -32,6 +32,8 @@ pub(crate) struct Plan {
     #[cfg(test)]
     returned_resource: bool,
     #[cfg(test)]
+    returned_adoption: bool,
+    #[cfg(test)]
     participant_mutable: Vec<(u64, u64)>,
     #[cfg(test)]
     table_plan: Option<crate::systems_kernel_image_layout::InactiveTablePlan>,
@@ -54,6 +56,7 @@ impl Plan {
             source_participants: false,
             provider_failure: None,
             returned_resource: false,
+            returned_adoption: false,
             participant_mutable: Vec::new(),
             table_plan: None,
         })
@@ -75,6 +78,7 @@ impl Plan {
             source_participants: false,
             provider_failure: None,
             returned_resource: false,
+            returned_adoption: false,
             participant_mutable: Vec::new(),
             table_plan: Some(table_plan),
         })
@@ -136,6 +140,18 @@ impl Plan {
     #[cfg(test)]
     pub(crate) fn has_returned_resource(&self) -> bool {
         self.returned_resource
+    }
+    #[cfg(test)]
+    pub(crate) fn has_returned_adoption(&self) -> bool {
+        self.returned_adoption
+    }
+    #[cfg(test)]
+    pub(crate) fn for_returned_adoption(
+        layout: &crate::SystemsKernelImageLayout,
+    ) -> Result<Self, CompileError> {
+        let mut plan = Self::for_returned_resource(layout)?;
+        plan.returned_adoption = true;
+        Ok(plan)
     }
     #[cfg(test)]
     pub(crate) fn for_returned_resource(

@@ -1280,7 +1280,9 @@ fn build_guest(
     let domain_constructor = image_backing
         .and_then(|(plan, _)| plan.domain_failure_mode())
         .map(|mode| {
-            if provider_failure.is_some() {
+            if image_backing.is_some_and(|(plan, _)| plan.has_returned_adoption()) {
+                crate::systems_boot_image::domain_failure::returned_adoption::ROLE
+            } else if provider_failure.is_some() {
                 crate::systems_boot_image::domain_failure::syscall_context::CONSTRUCTOR_ROLE
             } else if mode == crate::systems_boot_image::domain_failure::Mode::UserspaceFault {
                 crate::systems_boot_image::domain_failure::user_probe::ROLE
@@ -1318,7 +1320,12 @@ fn build_guest(
                 .unwrap();
                 crate::systems_frame_publication::compile(domain_runtime, &runtime, tools, work)
                     .unwrap();
-                if let Some(selection) = provider_failure {
+                if image_backing.is_some_and(|(plan, _)| plan.has_returned_adoption()) {
+                    (
+                        d::returned_adoption::ROLE,
+                        d::returned_adoption::constructor(image_backing.unwrap().0).unwrap(),
+                    )
+                } else if let Some(selection) = provider_failure {
                     (
                         d::syscall_context::CONSTRUCTOR_ROLE,
                         d::syscall_context::constructor_selected(selection).unwrap(),
