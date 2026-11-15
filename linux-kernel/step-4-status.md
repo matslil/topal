@@ -11,9 +11,10 @@ The [native current-context stage](step-4-boot-domain-context.md) moves selected
 controls/descriptor/session and source-owner checks into the terminal handler.
 Kernel and actual USER interruption cases retain matching captures before ack.
 An unqualified AP root is rejected on real fault and later NMI entry; it remains
-pending despite both CPUs reaching hardware HLT. All 46 leaf checks pass over
-1,075 unchanged inputs, including twelve VM protocols, 98 altered-record
-controls and 434 memory models. The eight preceding native profiles preserve
+pending despite both CPUs reaching hardware HLT. The frozen cohort passes
+46 checks over 1,075 unchanged inputs: twelve VM protocols, 98 altered-record
+controls and 434 memory models. Final formatting checks and four matching image
+reconstructions pass separately. The eight preceding native profiles preserve
 their bytes. Public initialization, general provider-fatal integration,
 firmware/asynchronous paths and all-root/future-writer protection remain blockers.
 

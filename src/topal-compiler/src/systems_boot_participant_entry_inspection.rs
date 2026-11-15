@@ -205,7 +205,11 @@ fn instructions(
                 ("p.cr4", ["movq", "%cr4,", "%rax"]) => "read-cr4",
                 ("p.wcr0", ["movq", reg, "%cr0"]) if reg.starts_with('%') => "write-cr0",
                 ("p.cache", ["movq", reg, "%cr3"]) if reg.starts_with('%') => "write-cr3",
-                ("p.domain.unqualified_root", ["movq", reg, "%cr3"]) if domain && reg.starts_with('%') => "write-cr3",
+                ("p.domain.unqualified_root", ["movq", reg, "%cr3"])
+                    if domain && reg.starts_with('%') =>
+                {
+                    "write-cr3"
+                }
                 ("p.snapshot", ["movw", "%cs,", reg]) if reg.starts_with('%') => "read-cs",
                 ("p.descriptor_snapshot", ["movw", "%ds,", reg]) if reg.starts_with('%') => {
                     "read-ds"

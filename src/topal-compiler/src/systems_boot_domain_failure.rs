@@ -65,7 +65,9 @@ pub(crate) fn runtime() -> String {
     runtime_for(None).unwrap()
 }
 
-pub(crate) fn runtime_for(owners: Option<&crate::systems_user_extent::Owners>) -> Result<String, CompileError> {
+pub(crate) fn runtime_for(
+    owners: Option<&crate::systems_user_extent::Owners>,
+) -> Result<String, CompileError> {
     Ok(include_str!("runtime/kernel_boot_domain_failure.ll").to_owned() + &context::llvm(owners)?)
 }
 

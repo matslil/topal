@@ -124,12 +124,36 @@ native positive and rejection paths and altered-record controls. Human PR review
 remains required. Existing recovery gates, host boundaries and source/public
 refusal remain intact.
 
-## Remaining acceptance boundaries
+## Included-module formatting and final image identity
 
-An additional direct formatting check found style differences in boot test
-modules reached through `include!`, outside Cargo's formatter module walk.
-Publication awaits the formatting-coverage fix and reconstruction of matching
-guest images; the frozen native cohort above remains separately identified.
+The frozen cohort's implementation is preserved in
+[commit `05268e8`](https://github.com/matslil/topal/commit/05268e8aae6aef9724c79091427f52fe522d9d0f).
+An additional direct formatter check exposed seven boot-test module files
+outside Cargo's `include!` module walk. The follow-up formats those files and
+adds the companion module to the explicit formatter gate. Six Rust files have
+layout-only changes; the seventh also expands the build-only reconstruction
+driver. The validation runner's formatter command is the eighth changed input.
+No native runtime template, original USER validator or source-language rule changes.
+
+On the final sources, **ten additional bounded commands pass**: explicit
+included-module formatting, seven compiler-component tests, four separate
+build-only reconstructions, default-ABI, workspace/all-target, Cargo formatting
+and Rust source-size checks. These commands run no VM. All **ten closed artifact
+identities per profile** match the frozen native runs exactly, including each
+complete kernel and boot image, Root, constructor/runtime/vector/bridge objects
+and final binding contracts. This transfers the native evidence to identical
+guest payloads without claiming another VM execution.
+Actual initramfs images, delivered test ELFs and root-owner bindings also match
+across all four profiles. The source-image facts agree; intermediate link-product
+hashes are retained separately as build metadata.
+
+The receipt separately binds the original frozen inputs, eight post-validation
+source changes, final reporting files, all four reconstruction records and both
+sets of commands. A final independent replay rechecks retained native frames,
+owners, serial output, QMP records and all 98 altered-record controls. The
+original 46-command cohort remains distinct from these final maintenance checks.
+
+## Remaining acceptance boundaries
 
 This qualifies selected native admission/rejection paths in the explicit pinned
 two-CPU private fixture. It does not create a source-publishable current-context

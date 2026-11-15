@@ -14,8 +14,9 @@ in this phase.
 The [native current-context stage](step-4-boot-domain-context.md) checks actual
 controls, owned exception routes and source process owners before terminal ack.
 A real unqualified-root fault remains pending through a delivered peer NMI and
-hardware HLT. All 46 leaf checks pass over 1,075 unchanged inputs, including
-twelve VM protocols and 98 altered-record controls. Public initialization,
+hardware HLT. The frozen cohort passes 46 checks over 1,075 unchanged inputs,
+including twelve VM protocols and 98 altered-record controls. Final formatting
+checks and four matching image reconstructions also pass. Public initialization,
 general provider-fatal integration and complete kernel replacement remain open.
 
 The [retained-domain failure stage](step-4-boot-domain-failure.md) preserves
