@@ -2355,6 +2355,14 @@ frame/stack and handler admission contracts and grants no returned purpose.
 See `TOPAL-SYSTEMS-BOOT-DOMAIN-ENTRY-ANCHOR-001` and
 [TK-DEC-308](../linux-kernel/design/returned-entry-anchor.md).
 
+A private normalized returned-entry component must establish its current view
+independently of phase state. Bind the closed entry and source provenance,
+actual controls and normalized frame, complete retained owners and translations
+before any record lookup. A validated view alone grants no phase consumption
+or terminal acknowledgment. Component/snapshot evidence does not replace actual
+native entry qualification. See `TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-VIEW-001`
+and [TK-DEC-309](../linux-kernel/design/normalized-returned-view.md).
+
 Boot-domain failure must retain complete membership and ownership after possible
 entry. Poison closes ordinary success admission; notification delivery alone
 does not establish another CPU's terminal participation. A qualified provider

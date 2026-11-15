@@ -3272,6 +3272,15 @@ Its distinct constructor shall install the selected BSP vector-6 gate on the
 existing ordinary-fault IST 2 through an explicit policy provider, preserve all
 other BSP gates and the AP policy, and retain old constructor-inspector refusal.
 
+The private normalized returned-view component shall implement
+`TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-VIEW-001`: guard actual controls and the
+exact retained frame before external metadata, retain independent closed-entry
+interpretation, then validate BSP/session and all complete source owners and
+bootstrap translations. Its reachable view path shall exclude phase-record
+access and terminal effects. Preserve old inspector refusal, complete stack
+limits and earlier selections. Keep component/snapshot and actual native
+evidence distinct; unqualified entry provenance shall block activation.
+
 Terminal current-context checking shall realize
 `TOPAL-SYSTEMS-BOOT-DOMAIN-CONTEXT-001` before publishing acknowledgment, with
 bounded nonrecursive native code, actual producer/whole-owner bindings and

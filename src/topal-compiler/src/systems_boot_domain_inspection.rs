@@ -7,18 +7,22 @@ pub(crate) fn inspect_runtime(
     bytes: &[u8],
     disassembly: &str,
 ) -> Result<serde_json::Value, CompileError> {
-    inspect_runtime_selected(bytes, disassembly, false, false)
+    inspect_runtime_selected(bytes, disassembly, false, false, false)
 }
 
 pub(crate) fn inspect_syscall_runtime(
     bytes: &[u8],
     disassembly: &str,
 ) -> Result<serde_json::Value, CompileError> {
-    inspect_runtime_selected(bytes, disassembly, true, false)
+    inspect_runtime_selected(bytes, disassembly, true, false, false)
 }
 
 pub(crate) fn inspect_returned_writer_runtime(bytes: &[u8],disassembly: &str) -> Result<serde_json::Value,CompileError> {
-    inspect_runtime_selected(bytes,disassembly,true,true)
+    inspect_runtime_selected(bytes,disassembly,true,true,false)
+}
+
+pub(super) fn inspect_returned_view_runtime(bytes: &[u8],disassembly: &str) -> Result<serde_json::Value,CompileError> {
+    inspect_runtime_selected(bytes,disassembly,true,true,true)
 }
 
 fn inspect_runtime_selected(
@@ -26,6 +30,7 @@ fn inspect_runtime_selected(
     disassembly: &str,
     syscall: bool,
     returned_writer: bool,
+    returned_view: bool,
 ) -> Result<serde_json::Value, CompileError> {
     let invalid =
         || CompileError::Tool("E-SYSTEMS-BOOT-DOMAIN: incomplete closed failure component".into());
@@ -81,6 +86,7 @@ fn inspect_runtime_selected(
     if returned_writer {
         expected.extend(["v.observe","v.require","v.word","v.put","v.transition","v.site","v.tables","v.view","v.header","v.quiescent","v.prepared",super::returned_writers::HOOK].map(str::to_owned));
     }
+    if returned_view {expected.extend(super::returned_view::FUNCTIONS.map(str::to_owned));}
     let imports = file
         .symbols()
         .filter(|s| s.is_undefined())
@@ -113,6 +119,7 @@ fn inspect_runtime_selected(
         expected_imports.extend(w::SITES[..5].iter().copied());
         if imports.contains(w::SITES[5]) {expected_imports.insert(w::SITES[5]);}
     }
+    if returned_view {expected_imports.insert(super::entry_anchor::FAULT);}
     let frames = crate::systems_library::stack_sizes(&file)?;
     if names != expected
         || imports != expected_imports

@@ -9666,6 +9666,43 @@ Earlier vector inspectors SHALL reject the additional ABI. Absent the explicit
 selection, earlier vector and predecessor image bytes SHALL remain unchanged.
 Public initialization SHALL remain refused.
 
+### TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-VIEW-001 — Normalized view before lookup
+
+An explicit private component MAY implement
+[TK-DEC-309](../linux-kernel/design/normalized-returned-view.md). It SHALL require
+independently retained closed source/producer, entry, image/session and resource
+contracts. Raw anchors, stack geometry and record readiness SHALL NOT establish
+those prerequisites. Other architectures SHALL supply their own realization.
+
+The x86 component SHALL capture current controls locally and check vector 6,
+the exact BSP ordinary-IST normalized frame, CR0 `0x80010011`, CR3 equal to the
+aligned interrupted anchor, CR4 `32`, EFER `0xd00`, retained GDT/IDT and limits,
+TR `48`, current CS/SS `16/0` and clear TF/IF/DF before external metadata reads.
+Under the independent retained-IST interpretation it SHALL fence and check all
+seven normalized frame words: vector/error `6/0`, exact compiler fault label,
+saved CS/SS `16/24`, clear saved TF/IF/DF and saved SP equal to the adapter end.
+It SHALL NOT read through that one-past-end SP. Unsupported scalar/frame
+contexts SHALL return false before allocator, journal or record reads.
+
+It SHALL then bind actual BSP membership and retained domain/session/epoch,
+validate allocator issuer, all five complete source owners, pairwise exclusion
+and actual-root/anchor identity, preserving every original owner check and
+barrier. Construction SHALL reject malformed owner descriptions before token
+offset or extent arithmetic. It SHALL fence and validate all 2560 bootstrap hierarchy words with
+the existing exact nonleaf/leaf accessed/dirty masks, including unused entries,
+the fifth page and both device leaves. Initial memory-attribute provenance and
+closed writer contracts SHALL remain prerequisites.
+
+The compiled view path SHALL NOT access the returned record, consume phase,
+select a terminal purpose, publish a failure or acknowledge membership. Its
+complete runtime stack SHALL stay within 4096 bytes; future adapters SHALL
+charge their costs against the same allowance. Old inspectors SHALL reject the
+new component. Construction and snapshot execution SHALL NOT be reported as
+native exception/ownership qualification. Actual linked-entry provenance and
+complete native qualification SHALL remain activation blockers, followed by
+phase consumption and all four original returned-phase cases. Earlier profiles,
+existing purposes and public refusal SHALL remain unchanged.
+
 ### TOPAL-SYSTEMS-BOOT-PARTICIPANT-EXPERIMENT-001 — Terminal native entry evidence
 
 An explicitly selected private fixture MAY invoke a terminal native entry driver
