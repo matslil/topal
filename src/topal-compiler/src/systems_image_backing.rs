@@ -38,6 +38,8 @@ pub(crate) struct Plan {
     #[cfg(test)]
     entry_anchor: bool,
     #[cfg(test)]
+    normalized_view: bool,
+    #[cfg(test)]
     returned_writers:
         Option<crate::systems_boot_image::domain_failure::returned_writers::Selection>,
     #[cfg(test)]
@@ -69,6 +71,7 @@ impl Plan {
             returned_adoption: false,
             returned_content: false,
             entry_anchor: false,
+            normalized_view: false,
             returned_writers: None,
             returned_rejection: None,
             participant_mutable: Vec::new(),
@@ -95,6 +98,7 @@ impl Plan {
             returned_adoption: false,
             returned_content: false,
             entry_anchor: false,
+            normalized_view: false,
             returned_writers: None,
             returned_rejection: None,
             participant_mutable: Vec::new(),
@@ -170,6 +174,18 @@ impl Plan {
     #[cfg(test)]
     pub(crate) fn has_entry_anchor(&self) -> bool {
         self.entry_anchor
+    }
+    #[cfg(test)]
+    pub(crate) fn has_normalized_view(&self) -> bool {
+        self.normalized_view
+    }
+    #[cfg(test)]
+    pub(crate) fn for_normalized_view(
+        layout: &crate::SystemsKernelImageLayout,
+    ) -> Result<Self, CompileError> {
+        let mut plan = Self::for_entry_anchor(layout)?;
+        plan.normalized_view = true;
+        Ok(plan)
     }
     #[cfg(test)]
     pub(crate) fn for_entry_anchor(

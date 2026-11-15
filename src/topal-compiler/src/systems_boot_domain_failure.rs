@@ -88,6 +88,9 @@ pub(crate) mod entry_anchor;
 #[path = "systems_boot_domain_returned_view.rs"]
 pub(crate) mod returned_view;
 
+#[path = "systems_boot_domain_normalized_view.rs"]
+pub(crate) mod normalized_view;
+
 pub(crate) fn runtime() -> String {
     runtime_for(None).unwrap()
 }

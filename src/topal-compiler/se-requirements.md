@@ -3281,6 +3281,14 @@ access and terminal effects. Preserve old inspector refusal, complete stack
 limits and earlier selections. Keep component/snapshot and actual native
 evidence distinct; unqualified entry provenance shall block activation.
 
+Private native view integration shall implement
+`TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-VIEW-NATIVE-001` through a distinct closed
+adapter and fixture/schema. Bind actual linked entry/source/producer and retained
+resources, charge complete adapter/runtime stacks and observe actual local view
+validation and result before unchanged-handler rejection. Preserve phase and
+pending membership, all earlier image/inspector gates and public refusal; a view
+result shall grant no returned terminal authority.
+
 Terminal current-context checking shall realize
 `TOPAL-SYSTEMS-BOOT-DOMAIN-CONTEXT-001` before publishing acknowledgment, with
 bounded nonrecursive native code, actual producer/whole-owner bindings and

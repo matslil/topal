@@ -32,13 +32,17 @@ def anchor_vectors(kernel,contract):
         anchor='interrupted-source-root-register',register='r15',argument='rdx',frame_words=7,
         frame_unchanged=True,old_handler='topal_x86_boot_domain_fault_entry_v1',raw_anchor_only=True,
         native_qualified=False,returned_terminal_admission=False,public_initialization=False)
+    return _anchor_vectors(kernel,contract,required)
+
+def _anchor_vectors(kernel,contract,required):
+    c=contract['entry_anchor']
     assert set(c)==set(required)|{'combined_runtime_stack_bytes'}
     assert all(c[k]==v and type(c[k]) is type(v) for k,v in required.items())
     assert type(c['combined_runtime_stack_bytes']) is int and 0<c['combined_runtime_stack_bytes']<=4096
     facts=symbols(kernel,['topal_x86_boot_domain_vectors_v1',ENTRY,OBSERVE,FAULT])
     table=facts['topal_x86_boot_domain_vectors_v1']
     assert table['type']==2 and table['size']==8192 and table['address']%32==0
-    marker=owned_functions(kernel,ADAPTER,[ENTRY,OBSERVE])
+    marker=owned_functions(kernel,required['adapter_role'],[ENTRY,OBSERVE])
     assert all(facts[n]==dict(marker[n],type=2) for n in [ENTRY,OBSERVE])
     # Decode every selected stub independently of the Rust object generator.
     for vector in range(256):
@@ -54,7 +58,7 @@ def anchor_vectors(kernel,contract):
         end=len(expected)+4
         assert actual[end:]==bytes.fromhex('0f0b')+b'\x90'*(32-end-2)
     return dict(passed=True,vectors=256,stride=32,entry=facts[ENTRY],observer=facts[OBSERVE],
-        vector6=table['address']+6*32,fault=facts[FAULT],raw_anchor_only=True)
+        vector6=table['address']+6*32,fault=facts[FAULT],raw_anchor_only=required['raw_anchor_only'])
 
 def inspect_adapter_stack_accesses(disassembly):
     count=0
@@ -73,16 +77,19 @@ def inspect_adapter_stack_accesses(disassembly):
 
 
 def source_sites(kernel,contract):
-    assert contract['schema']==SCHEMA and contract['mode']==2
+    return _source_sites(kernel,contract,SCHEMA,RUNTIME,True)
+
+def _source_sites(kernel,contract,schema,runtime_role,raw_only):
+    assert contract['schema']==schema and contract['mode']==2
     assert contract['provider_failure']['selection']==0
     assert contract['provider_failure']['constructor']==ROLE
-    assert contract['provider_failure']['runtime']==RUNTIME
+    assert contract['provider_failure']['runtime']==runtime_role
     w=contract['returned_writers']
     selection=w['selection']
-    assert selection==0 and contract['entry_anchor']['raw_anchor_only'] is True
+    assert selection==0 and contract['entry_anchor']['raw_anchor_only'] is raw_only
     assert type(selection) is int and selection in [0,1]
     assert w==dict(schema='topal.boot-domain.returned-writers.x86_64/1',rule='TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-WRITERS-001',
-        selection=selection,runtime=RUNTIME,hook=HOOK,sites=SITES[:5+selection],process_return=PROCESS_RETURN,
+        selection=selection,runtime=runtime_role,hook=HOOK,sites=SITES[:5+selection],process_return=PROCESS_RETURN,
         callback_kinds=['begin','returned','admitted','retired','expired','require-active'],
         controller_bytes=624,argument_bytes=104,native_qualified=False,
         returned_terminal_admission=False,public_initialization=False)
@@ -137,7 +144,7 @@ def source_sites(kernel,contract):
     assert loaded(kernel,fault['address'],2)==bytes.fromhex('0f0b')
     assert hooks[4]['start']==hooks[3]['end']+2
     assert calls[-1]['return_pc']+10<=hooks[0]['start']<producer['root_calls'][0]['argument']<returned
-    marker=owned_functions(kernel,RUNTIME,['v.observe',HOOK])
+    marker=owned_functions(kernel,runtime_role,['v.observe',HOOK])
     failure=None
     if selection:
         restore='topal_x86_systems_static_image_process_restore_entry'
@@ -153,10 +160,13 @@ def source_sites(kernel,contract):
         anchor_fault=fault['address'],process_return=returned,success_ret=success_ret,writer_observe=marker['v.observe']['address'],restore_failure=failure,
         native_execution=False,returned_terminal_admission=False)
 
-def inspect_storage(raw, metadata):
-    """New fixture guard; earlier fixture guards are intentionally unchanged."""
+def inspect_storage(raw,metadata):
+    assert metadata['contract']['schema']==SCHEMA
+    return _inspect_storage(raw,metadata,SCHEMA,source_sites)
+
+def _inspect_storage(raw,metadata,schema,source_reader):
     c, plan = metadata['contract'], metadata['plan']
-    assert c['schema'] == SCHEMA and plan['returned_adoption'] is True
+    assert c['schema'] == schema and plan['returned_adoption'] is True
     assert plan['returned_content'] is True
     assert plan['returned_writers'] == c['returned_writers']['selection']
     assert plan['entry_anchor'] is True
@@ -213,7 +223,7 @@ def inspect_storage(raw, metadata):
     assert raw['boot'][at:at+256] == bytes(256)
     assert raw['llvm'].decode().count('@'+SYMBOL)==3
     # Preserve the existing full input/source and producer binding separately.
-    site = source_sites(raw['kernel'],c)
+    site = source_reader(raw['kernel'],c)
     return dict(passed=True,region=r['region'],site=site,native_execution=False,
         returned_phase_runtime_qualified=False)
 
@@ -252,7 +262,10 @@ def check_owners(row,owners,read):
     return ranges
 
 def inspect_writer_prefix(observed,contract,kernel,site,read,layout,boot,owners):
-    assert contract['schema']==SCHEMA and contract['kernel_sha256']==digest(kernel)
+    return _inspect_writer_prefix(observed,contract,kernel,site,read,layout,boot,owners,SCHEMA)
+
+def _inspect_writer_prefix(observed,contract,kernel,site,read,layout,boot,owners,schema):
+    assert contract['schema']==schema and contract['kernel_sha256']==digest(kernel)
     assert observed['passed'] is True and observed['target_state_injected'] is False
     selection=site['selection']
     sequence=[(stage,kind) for kind in range(4) for stage in range(3)]
@@ -327,10 +340,13 @@ def inspect_writer_prefix(observed,contract,kernel,site,read,layout,boot,owners)
         returned_terminal_admission=False,public_initialization=False)
 
 def inspect_entry(observed,contract,kernel,site,read,owners):
+    return _inspect_entry(observed,contract,kernel,site,read,owners,anchor_vectors,[])
+
+def _inspect_entry(observed,contract,kernel,site,read,owners,vectors_reader,additional_points):
     source=observed['anchor_source_fault'];vector=observed['anchor_vector_entry']
     argument=observed['anchor_argument'];rejected=observed['anchor_rejected']
-    points=[source,vector,argument,rejected]
-    code=anchor_vectors(kernel,contract)
+    points=[source,vector,argument,rejected]+additional_points
+    code=vectors_reader(kernel,contract)
     slot=contract['continuation']['backing']['regions']['slots']['start']
     symbols_needed=['topal_x86_participant_slots_v1','topal_x86_boot_domain_vectors_v1']
     addresses={n:v['address'] for n,v in symbols(kernel,symbols_needed).items()}
@@ -381,13 +397,17 @@ def inspect_entry(observed,contract,kernel,site,read,owners):
     assert argument['frame_words']==[6,0]+hardware
     assert rejected['slot']==0 and rejected['vector']==6
     assert rejected['frame_address']==argument['frame_address'] and rejected['frame_words']==argument['frame_words']
-    return dict(passed=True,native_points=4,raw_anchor=original,hardware_frame_words=5,
+    return dict(passed=True,native_points=len(points),raw_anchor=original,hardware_frame_words=5,
         normalized_frame_words=7,actual_fault_vector=6,actual_ss_after_entry=0,
         legacy_rejection=True,phase_after_rejection=4,terminal_acknowledgment=False,
         returned_terminal_admission=False,scope='Actual raw entry ABI and existing-handler rejection only')
 
 def inspect_native(observed,contract,kernel,site,read,*,layout,boot_contract,owners):
-    assert contract['schema']==SCHEMA and contract['kernel_sha256']==digest(kernel)
+    return _inspect_native(observed,contract,kernel,site,read,layout=layout,boot_contract=boot_contract,owners=owners,
+        schema=SCHEMA,entry_reader=inspect_entry)
+
+def _inspect_native(observed,contract,kernel,site,read,*,layout,boot_contract,owners,schema,entry_reader):
+    assert contract['schema']==schema and contract['kernel_sha256']==digest(kernel)
     assert observed['passed'] is True and observed['target_state_injected'] is False
     assert [p['phase'] for p in observed['phases']]==[0,1,2,3]
     calls=observed['domain_calls']
@@ -402,8 +422,8 @@ def inspect_native(observed,contract,kernel,site,read,*,layout,boot_contract,own
         'early_ap','process_entry','application_syscall','kernel_failure_site'])
     initial=inspect_initial_boot(observed,boot_contract,contract,layout,kernel,read('bzImage'),read)
     initialization=inspect_initialization(observed,contract,kernel,site,read,layout,boot_contract)
-    writers=inspect_writer_prefix(observed,contract,kernel,site,read,layout,boot_contract,owners)
-    entry=inspect_entry(observed,contract,kernel,site,read,owners)
+    writers=_inspect_writer_prefix(observed,contract,kernel,site,read,layout,boot_contract,owners,schema)
+    entry=entry_reader(observed,contract,kernel,site,read,owners)
     assert len(observed['retention_events'])==33
     fixed=[i for i in range(32) if i not in [21,22,25,27,28,31]]
     initialized=initialization['initial_content'];adopted=published=False
