@@ -11,13 +11,22 @@ kernel. Other architectures inform the abstraction of new Topal elements, but
 they do not receive code generation, a boot target, or conformance commitments
 in this phase.
 
+The [native returned-record rejection stage](step-4-returned-record-rejection.md)
+qualifies repeated adoption and unsupported later-context adoption without
+changing initializer checks. Actual second attempts perform one and zero word
+lookups respectively, preserve the header and keep both member bits pending.
+Separate post-detach observation verifies both CPUs halted while QEMU runs.
+Final native cases, 24 selected compiler tests and 470 models pass; saved-record,
+rehashed-byte and QMP controls remain separate evidence. Invocation/phase writers,
+safe later-root lookup and returned-purpose activation remain unfinished.
+
 The [returned-record adoption stage](step-4-returned-record-adoption.md)
 adds a separately selected constructor that verifies the initial view before
 lookup and publishes an inactive header once. One native VM and full ordinary
 retirement pass, with 50 header observations, 13 saved controls, 23 selected
 compiler tests and 470 models. Earlier inactive images retain their bytes.
-Native rejection, invocation/phase writers and returned-purpose activation
-remain pending; public initialization and full kernel replacement are unfinished.
+That stage left native rejection pending; the selected cases are qualified above.
+Invocation/phase writers and returned-purpose activation remain pending; public initialization and full kernel replacement are unfinished.
 
 The [inactive returned-storage stage](step-4-returned-provider-inactive-storage.md)
 adds a separately selected 256-byte image object, complete construction binding

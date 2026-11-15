@@ -84,6 +84,27 @@ boot and domain bindings. Follow the ordinary healthy workload and retained-bank
 retirement, verifying the adopted record remains unchanged. Keep construction,
 saved-record controls and actual native rejection as separate evidence.
 
+### Native rejection fixtures
+
+`TK-DEC-305` qualifies two source-built private misuse paths without changing
+the healthy constructor or its validation. Repeated adoption calls the same
+initializer twice at the initial valid view. Its second attempt must reject the
+already-published header before another claim or write. A later-context fixture
+calls the initializer from ordinary retained verification after actual bootstrap
+root/control evolution; it must reject before any record-word lookup. Neither
+fixture changes application binaries, injects state through the debugger or
+weakens the initializer's prerequisites.
+
+Give these fixtures an explicit selection, constructor role and schema. Bind
+their exact source call sites, actual adoption/rejection entry, record lookup
+count, retained header and unresolved membership. Observe local park separately
+from actual hardware halt after debugger detachment while QEMU remains running.
+Halt does not acknowledge participation or authorize release. In the early
+repeated case, secondary startup has not occurred; in the later case, ordinary
+workload progress and actual owned-root evolution remain separately checked.
+Preserve the preceding healthy kernel/boot image bytes. These two cases do not
+qualify every invalid E820/table/context combination or a returned terminal phase.
+
 This high-risk prerequisite does not activate a new terminal purpose. Invocation
 contents/writers, caller admission/frame retirement, expiration before effects,
 later-current-root lookup and all four returned-phase native cases remain due.

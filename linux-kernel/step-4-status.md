@@ -7,14 +7,23 @@ Linux kernel for distribution, Docker/Podman or VM-host qualification.
 The approved implementation target remains x86-64. Other architectures inform
 systems abstractions; ARM64 implementation is outside the current focus.
 
+The [native returned-record rejection stage](step-4-returned-record-rejection.md)
+qualifies repeated adoption and unsupported later-context adoption without
+changing initializer checks. Actual second attempts perform one and zero word
+lookups respectively, preserve the header and keep both member bits pending.
+Separate post-detach observation verifies both CPUs halted while QEMU runs.
+Final native cases, 24 selected compiler tests and 470 models pass; saved-record,
+rehashed-byte and QMP controls remain separate evidence. Invocation/phase writers,
+safe later-root lookup and returned-purpose activation remain unfinished.
+
 The [returned-record adoption stage](step-4-returned-record-adoption.md)
 checks the initial constructor view/RAM/ownership before lookup, writes and
 reads back the declared header, and publishes it inactive. One native VM
 passes adoption and ordinary retirement with 50 header captures and 13 saved
 controls. All 23 selected compiler tests and 470 models pass over 924 unchanged
-inputs; the preceding inactive kernel/boot pair retains its bytes. Unknown-view/
-reused-record native rejection, invocation/phase writers and actual returned
-admission remain pending. Public initialization stays refused.
+inputs; the preceding inactive kernel/boot pair retains its bytes. The selected
+unknown-view/reused-record native cases are qualified above; invocation/phase
+writers and actual returned admission remain pending. Public initialization stays refused.
 
 The [inactive returned-storage stage](step-4-returned-provider-inactive-storage.md)
 constructs and binds a separate 256-byte, 64-byte-aligned image object without

@@ -1280,7 +1280,9 @@ fn build_guest(
     let domain_constructor = image_backing
         .and_then(|(plan, _)| plan.domain_failure_mode())
         .map(|mode| {
-            if image_backing.is_some_and(|(plan, _)| plan.has_returned_adoption()) {
+            if image_backing.is_some_and(|(plan, _)| plan.returned_rejection().is_some()) {
+                crate::systems_boot_image::domain_failure::returned_rejection::ROLE
+            } else if image_backing.is_some_and(|(plan, _)| plan.has_returned_adoption()) {
                 crate::systems_boot_image::domain_failure::returned_adoption::ROLE
             } else if provider_failure.is_some() {
                 crate::systems_boot_image::domain_failure::syscall_context::CONSTRUCTOR_ROLE
@@ -1320,7 +1322,12 @@ fn build_guest(
                 .unwrap();
                 crate::systems_frame_publication::compile(domain_runtime, &runtime, tools, work)
                     .unwrap();
-                if image_backing.is_some_and(|(plan, _)| plan.has_returned_adoption()) {
+                if image_backing.is_some_and(|(plan, _)| plan.returned_rejection().is_some()) {
+                    (
+                        d::returned_rejection::ROLE,
+                        d::returned_rejection::constructor(image_backing.unwrap().0).unwrap(),
+                    )
+                } else if image_backing.is_some_and(|(plan, _)| plan.has_returned_adoption()) {
                     (
                         d::returned_adoption::ROLE,
                         d::returned_adoption::constructor(image_backing.unwrap().0).unwrap(),
