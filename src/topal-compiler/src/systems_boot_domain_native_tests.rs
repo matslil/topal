@@ -10,11 +10,11 @@ fn prepare_fixture(mode: Mode) -> PathBuf {
 }
 
 pub(super) fn prepare_fixture_selected(mode: Mode, source: bool) -> PathBuf {
-    prepare_fixture_configured(mode, source, None, false)
+    prepare_fixture_configured(mode, source, None, false, false)
 }
 
 pub(super) fn prepare_provider_fixture(selection: syscall_context::Selection) -> PathBuf {
-    prepare_fixture_configured(Mode::UserspaceFault, true, Some(selection), false)
+    prepare_fixture_configured(Mode::UserspaceFault, true, Some(selection), false, false)
 }
 
 pub(super) fn prepare_returned_resource_fixture() -> PathBuf {
@@ -22,6 +22,17 @@ pub(super) fn prepare_returned_resource_fixture() -> PathBuf {
         Mode::UserspaceFault,
         true,
         Some(syscall_context::Selection::Healthy),
+        true,
+        false,
+    )
+}
+
+pub(super) fn prepare_returned_adoption_fixture() -> PathBuf {
+    prepare_fixture_configured(
+        Mode::UserspaceFault,
+        true,
+        Some(syscall_context::Selection::Healthy),
+        true,
         true,
     )
 }
@@ -31,6 +42,7 @@ fn prepare_fixture_configured(
     source: bool,
     provider_failure: Option<syscall_context::Selection>,
     returned_resource: bool,
+    returned_adoption: bool,
 ) -> PathBuf {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let nonce = std::time::SystemTime::now()
@@ -63,7 +75,9 @@ fn prepare_fixture_configured(
     let mut attempts =
         vec![serde_json::json!({"build":seed,"seed_only":true,"loaded_during_sizing":false})];
     for _ in 0..6 {
-        let plan = if returned_resource {
+        let plan = if returned_adoption {
+            crate::systems_image_backing::Plan::for_returned_adoption(&actual)
+        } else if returned_resource {
             crate::systems_image_backing::Plan::for_returned_resource(&actual)
         } else if let Some(selection) = provider_failure {
             crate::systems_image_backing::Plan::for_provider_failure(&actual, selection)
@@ -123,6 +137,11 @@ fn prepare_fixture_configured(
                 )
                 .unwrap();
             }
+            if returned_adoption {
+                record["schema"] = "topal.boot-domain.returned-adoption-fixture.x86_64/1".into();
+                record["returned_adoption"] = super::returned_adoption::contract();
+                record["provider_failure"]["constructor"] = super::returned_adoption::ROLE.into();
+            }
             fs::write(
                 candidate.join("boot-domain-contract.json"),
                 serde_json::to_vec_pretty(&record).unwrap(),
@@ -145,6 +164,9 @@ fn prepare_fixture_configured(
             }
             if returned_resource {
                 plan_binding["returned_resource"] = true.into();
+            }
+            if returned_adoption {
+                plan_binding["returned_adoption"] = true.into();
             }
             fs::write(
                 candidate.join("image-tables-plan-binding.json"),
@@ -207,14 +229,16 @@ record=dict(scope='Final source/code/producer/resource geometry binding only; no
     native_execution=False,current_context_certified=False,privileged_stack_owned=False)
 (build/'provider-fatal-static-binding.json').write_text(json.dumps(record,indent=2)+'\n')
 "#;
-    assert!(std::process::Command::new("python3")
-        .args(["-B", "-c", reader])
-        .arg(repo)
-        .arg(build)
-        .arg(source_work)
-        .status()
-        .unwrap()
-        .success());
+    assert!(
+        std::process::Command::new("python3")
+            .args(["-B", "-c", reader])
+            .arg(repo)
+            .arg(build)
+            .arg(source_work)
+            .status()
+            .unwrap()
+            .success()
+    );
 }
 
 #[test]
@@ -244,9 +268,11 @@ fn provider_failure_selected_images_link_without_qualifying_native_contexts() {
         for role in [syscall_context::ROLE, syscall_context::CONSTRUCTOR_ROLE] {
             assert_eq!(roles.iter().filter(|row| row["role"] == role).count(), 1);
         }
-        assert!(!roles
-            .iter()
-            .any(|row| row["role"] == user_probe::ROLE || row["role"] == RUNTIME_ROLE));
+        assert!(
+            !roles
+                .iter()
+                .any(|row| row["role"] == user_probe::ROLE || row["role"] == RUNTIME_ROLE)
+        );
         eprintln!(
             "provider-failure build-only case {selection:?}: {}",
             build.display()

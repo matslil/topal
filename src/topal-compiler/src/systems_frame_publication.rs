@@ -596,8 +596,12 @@ pub(crate) fn compile(
     if role == crate::systems_boot_image::domain_failure::CONSTRUCTOR_ROLE
         || role == crate::systems_boot_image::domain_failure::user_probe::ROLE
         || role == crate::systems_boot_image::domain_failure::syscall_context::CONSTRUCTOR_ROLE
+        || role == crate::systems_boot_image::domain_failure::returned_adoption::ROLE
     {
-        let inspect = if role == crate::systems_boot_image::domain_failure::user_probe::ROLE {
+        let inspect = if role == crate::systems_boot_image::domain_failure::returned_adoption::ROLE
+        {
+            crate::systems_boot_image::participant_entry::inspect_returned_adoption
+        } else if role == crate::systems_boot_image::domain_failure::user_probe::ROLE {
             crate::systems_boot_image::participant_entry::inspect_user_domain
         } else {
             crate::systems_boot_image::participant_entry::inspect_domain

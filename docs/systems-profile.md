@@ -2320,6 +2320,15 @@ current-context witness. See
 `TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-PHASE-001` and
 [TK-DEC-303](../linux-kernel/design/returned-provider-phase.md).
 
+Adopt a private returned-record header through the actual retained image and
+loader instance. Its constructor must establish the memory view before reading
+the record, retain whole-region RAM/mutable-role/reservation checks, and publish
+the complete header once. A published adoption marker leaves the returned phase
+inactive and cannot establish its own readability or admit a later context.
+Existing mailboxes and continuation snapshots retain their complete checks.
+See `TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-ADOPTION-001` and
+[TK-DEC-304](../linux-kernel/design/returned-phase-adoption.md).
+
 Boot-domain failure must retain complete membership and ownership after possible
 entry. Poison closes ordinary success admission; notification delivery alone
 does not establish another CPU's terminal participation. A qualified provider

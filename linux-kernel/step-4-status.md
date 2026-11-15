@@ -7,6 +7,15 @@ Linux kernel for distribution, Docker/Podman or VM-host qualification.
 The approved implementation target remains x86-64. Other architectures inform
 systems abstractions; ARM64 implementation is outside the current focus.
 
+The [returned-record adoption stage](step-4-returned-record-adoption.md)
+checks the initial constructor view/RAM/ownership before lookup, writes and
+reads back the declared header, and publishes it inactive. One native VM
+passes adoption and ordinary retirement with 50 header captures and 13 saved
+controls. All 23 selected compiler tests and 470 models pass over 924 unchanged
+inputs; the preceding inactive kernel/boot pair retains its bytes. Unknown-view/
+reused-record native rejection, invocation/phase writers and actual returned
+admission remain pending. Public initialization stays refused.
+
 The [inactive returned-storage stage](step-4-returned-provider-inactive-storage.md)
 constructs and binds a separate 256-byte, 64-byte-aligned image object without
 changing mailbox or immutable-snapshot checks. Independent readback and 20

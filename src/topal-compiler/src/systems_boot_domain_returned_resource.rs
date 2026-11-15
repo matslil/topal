@@ -225,4 +225,4 @@ pub(crate) fn contract(
 
 #[cfg(test)]
 #[path = "systems_boot_domain_returned_resource_tests.rs"]
-mod tests;
+pub(super) mod tests;

@@ -1,7 +1,7 @@
 use super::*;
 use crate::systems_image_backing as backing;
 
-fn layout() -> SystemsKernelImageLayout {
+pub(crate) fn test_layout() -> SystemsKernelImageLayout {
     SystemsKernelImageLayout {
         schema: "topal.kernel-image-layout.x86_64/1".into(),
         kernel_sha256: "compile-only".into(),
@@ -28,7 +28,7 @@ fn layout() -> SystemsKernelImageLayout {
 #[test]
 fn returned_resource_selection_keeps_old_immutable_backing_and_has_no_phase_writer() {
     // TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-PHASE-001. Object evidence only.
-    let layout = layout();
+    let layout = test_layout();
     let selected = backing::Plan::for_returned_resource(&layout).unwrap();
     assert!(selected.has_returned_resource());
     let old = backing::Plan::for_provider_failure(

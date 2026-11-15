@@ -3235,6 +3235,15 @@ reservation/disjointness constraints and initial zero state. Existing mailbox
 and continuation-snapshot validators shall remain unchanged. Its descriptive
 contract shall grant no native owner, phase initialization/writer or activation.
 
+Private returned-record adoption shall implement
+`TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-ADOPTION-001`: bind actual retained
+image/loader/domain resources, establish the complete constructor memory view
+before record lookup, retain whole-region RAM/mutable-role/reservation checks,
+initialize and read back the declared header once, and release-publish only an
+adopted inactive record. Unknown views and reused records shall fail locally
+without shared failure publication or entry acknowledgment. Existing validators,
+stack budgets, ordinary recovery and public refusal shall remain unchanged.
+
 Terminal current-context checking shall realize
 `TOPAL-SYSTEMS-BOOT-DOMAIN-CONTEXT-001` before publishing acknowledgment, with
 bounded nonrecursive native code, actual producer/whole-owner bindings and

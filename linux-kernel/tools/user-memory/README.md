@@ -1,5 +1,13 @@
 # Owned user-memory model
 
+The [returned-record adoption stage](../../step-4-returned-record-adoption.md)
+uses its [reader](boot_domain_returned_adoption.py),
+[preflight/native runner](run_boot_domain_returned_adoption.py) and
+[read-only observer](../../labs/qemu/x86_64/boot_domain_returned_adoption_observer.py)
+to bind one initial inactive-header adoption and ordinary retained execution.
+The exact new fixture schema leaves earlier guards intact. Thirteen saved-record
+controls do not substitute for unrun native rejection or returned-phase cases.
+
 The [inactive returned-storage stage](../../step-4-returned-provider-inactive-storage.md)
 uses an [independent reader](boot_domain_returned_resource.py) and
 [runner](run_boot_domain_returned_resource.py) to bind the original/marked source

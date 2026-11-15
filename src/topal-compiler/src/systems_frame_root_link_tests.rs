@@ -69,8 +69,11 @@ pub(super) fn prepare(
     if let Some(constructor) = domain_constructor {
         assert!(continuation && entry_experiment);
         assert_eq!(image_component, Some("image-tables-domain"));
-        let runtime = if constructor
-            == crate::systems_boot_image::domain_failure::syscall_context::CONSTRUCTOR_ROLE
+        let runtime = if [
+            crate::systems_boot_image::domain_failure::syscall_context::CONSTRUCTOR_ROLE,
+            crate::systems_boot_image::domain_failure::returned_adoption::ROLE,
+        ]
+        .contains(&constructor)
         {
             crate::systems_boot_image::domain_failure::syscall_context::ROLE
         } else {

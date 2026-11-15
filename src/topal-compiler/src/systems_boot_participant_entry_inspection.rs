@@ -9,28 +9,35 @@ fn invalid(message: &str) -> CompileError {
 }
 
 pub(crate) fn inspect(bytes: &[u8], disassembly: &str) -> Result<serde_json::Value, CompileError> {
-    inspect_selected(bytes, disassembly, false, false, false)
+    inspect_selected(bytes, disassembly, false, false, false, false)
 }
 
 pub(crate) fn inspect_continuation(
     bytes: &[u8],
     disassembly: &str,
 ) -> Result<serde_json::Value, CompileError> {
-    inspect_selected(bytes, disassembly, true, false, false)
+    inspect_selected(bytes, disassembly, true, false, false, false)
 }
 
 pub(crate) fn inspect_domain(
     bytes: &[u8],
     disassembly: &str,
 ) -> Result<serde_json::Value, CompileError> {
-    inspect_selected(bytes, disassembly, true, true, false)
+    inspect_selected(bytes, disassembly, true, true, false, false)
 }
 
 pub(crate) fn inspect_user_domain(
     bytes: &[u8],
     disassembly: &str,
 ) -> Result<serde_json::Value, CompileError> {
-    inspect_selected(bytes, disassembly, true, true, true)
+    inspect_selected(bytes, disassembly, true, true, true, false)
+}
+
+pub(crate) fn inspect_returned_adoption(
+    bytes: &[u8],
+    disassembly: &str,
+) -> Result<serde_json::Value, CompileError> {
+    inspect_selected(bytes, disassembly, true, true, false, true)
 }
 
 fn inspect_selected(
@@ -39,6 +46,7 @@ fn inspect_selected(
     continuation: bool,
     domain: bool,
     user_domain: bool,
+    returned_adoption: bool,
 ) -> Result<serde_json::Value, CompileError> {
     let file = object::File::parse(bytes).map_err(|_| invalid("invalid object"))?;
     let names = file
@@ -86,6 +94,21 @@ fn inspect_selected(
             "topal_x86_frame_table_v1",
             "topal_x86_frame_root_tokens_v1",
         ]);
+    }
+    if returned_adoption {
+        expected.insert(super::super::domain_failure::returned_resource::SYMBOL);
+        if ![
+            "p.r.adopt",
+            "p.r.word",
+            "p.r.view",
+            "p.r.ram",
+            "p.r.observe",
+        ]
+        .iter()
+        .all(|name| names.contains(*name))
+        {
+            return Err(invalid("missing returned-adoption constructor functions"));
+        }
     }
     let roots = [
         DRIVER,
@@ -150,14 +173,19 @@ fn inspect_selected(
     } else {
         "Private terminal participant entry; no source continuation or production qualification"
     };
-    Ok(serde_json::json!({
+    let mut result = serde_json::json!({
         "scope":scope,
         "object_sha256":crate::artifact::sha256(bytes),"imports":imports,"frames":frames,
         "calls":calls,"acyclic":true,"conservative_stack_bytes":stack,
         "stack_allowance_bytes":8192,"inline_flags_stack_bytes":8,"fault_alignment_bytes":15,
         "exception_hardware_frame_bytes":48,
         "initial_return_bytes":8,"architectural_sites":sites,"production_qualified":false,
-    }))
+    });
+    if returned_adoption {
+        result["returned_record_adoption"] =
+            super::super::domain_failure::returned_adoption::contract();
+    }
+    Ok(result)
 }
 
 fn instructions(

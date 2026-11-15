@@ -68,6 +68,9 @@ pub(crate) mod syscall_context;
 #[path = "systems_boot_domain_returned_resource.rs"]
 pub(crate) mod returned_resource;
 
+#[path = "systems_boot_domain_returned_adoption.rs"]
+pub(crate) mod returned_adoption;
+
 pub(crate) fn runtime() -> String {
     runtime_for(None).unwrap()
 }
