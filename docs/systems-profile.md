@@ -2370,6 +2370,13 @@ the VM. Forward to the existing handler without treating that result as phase
 or terminal authority. See `TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-VIEW-NATIVE-001`
 and [TK-DEC-310](../linux-kernel/design/normalized-returned-view-native.md).
 
+A private returned-phase consumer must establish that complete view before
+record lookup, then bind the full content header, actual quiescent producer,
+invocation, return site and retired frame. Select a candidate once through an
+atomic transition; repetition or expiration cannot reopen it. Selection alone
+grants no terminal admission. See `TOPAL-SYSTEMS-BOOT-DOMAIN-PHASE-SELECTION-001`
+and [TK-DEC-311](../linux-kernel/design/returned-phase-selection.md).
+
 Boot-domain failure must retain complete membership and ownership after possible
 entry. Poison closes ordinary success admission; notification delivery alone
 does not establish another CPU's terminal participation. A qualified provider

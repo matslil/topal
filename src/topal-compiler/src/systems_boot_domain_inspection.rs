@@ -7,22 +7,26 @@ pub(crate) fn inspect_runtime(
     bytes: &[u8],
     disassembly: &str,
 ) -> Result<serde_json::Value, CompileError> {
-    inspect_runtime_selected(bytes, disassembly, false, false, false)
+    inspect_runtime_selected(bytes, disassembly, false, false, false, false)
 }
 
 pub(crate) fn inspect_syscall_runtime(
     bytes: &[u8],
     disassembly: &str,
 ) -> Result<serde_json::Value, CompileError> {
-    inspect_runtime_selected(bytes, disassembly, true, false, false)
+    inspect_runtime_selected(bytes, disassembly, true, false, false, false)
 }
 
 pub(crate) fn inspect_returned_writer_runtime(bytes: &[u8],disassembly: &str) -> Result<serde_json::Value,CompileError> {
-    inspect_runtime_selected(bytes,disassembly,true,true,false)
+    inspect_runtime_selected(bytes,disassembly,true,true,false,false)
 }
 
 pub(super) fn inspect_returned_view_runtime(bytes: &[u8],disassembly: &str) -> Result<serde_json::Value,CompileError> {
-    inspect_runtime_selected(bytes,disassembly,true,true,true)
+    inspect_runtime_selected(bytes,disassembly,true,true,true,false)
+}
+
+pub(super) fn inspect_phase_runtime(bytes: &[u8],disassembly: &str) -> Result<serde_json::Value,CompileError> {
+    inspect_runtime_selected(bytes,disassembly,true,true,true,true)
 }
 
 fn inspect_runtime_selected(
@@ -31,6 +35,7 @@ fn inspect_runtime_selected(
     syscall: bool,
     returned_writer: bool,
     returned_view: bool,
+    phase: bool,
 ) -> Result<serde_json::Value, CompileError> {
     let invalid =
         || CompileError::Tool("E-SYSTEMS-BOOT-DOMAIN: incomplete closed failure component".into());
@@ -87,6 +92,7 @@ fn inspect_runtime_selected(
         expected.extend(["v.observe","v.require","v.word","v.put","v.transition","v.site","v.tables","v.view","v.header","v.quiescent","v.prepared",super::returned_writers::HOOK].map(str::to_owned));
     }
     if returned_view {expected.extend(super::returned_view::FUNCTIONS.map(str::to_owned));}
+    if phase {expected.extend(super::phase_selection::FUNCTIONS.map(str::to_owned));}
     let imports = file
         .symbols()
         .filter(|s| s.is_undefined())

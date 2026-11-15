@@ -46,7 +46,14 @@ pub(crate) fn runtime(owners: &Owners) -> Result<String,CompileError> {
 }
 
 pub(crate) fn inspect(bytes: &[u8],disassembly: &str) -> Result<serde_json::Value,CompileError> {
-    let mut proof=super::inspection::inspect_returned_view_runtime(bytes,disassembly)?;
+    inspect_selected(bytes,disassembly,false)
+}
+pub(super) fn inspect_with_phase(bytes: &[u8],disassembly: &str) -> Result<serde_json::Value,CompileError> {
+    inspect_selected(bytes,disassembly,true)
+}
+fn inspect_selected(bytes: &[u8],disassembly: &str,phase: bool) -> Result<serde_json::Value,CompileError> {
+    let inspect=if phase {super::inspection::inspect_phase_runtime} else {super::inspection::inspect_returned_view_runtime};
+    let mut proof=inspect(bytes,disassembly)?;
     let calls=proof["calls"].as_object().ok_or_else(||CompileError::Tool("E-SYSTEMS-RETURNED-VIEW: absent graph".into()))?;
     let mut pending=vec![ENTRY];
     let mut seen=std::collections::BTreeSet::new();

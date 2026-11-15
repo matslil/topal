@@ -1,5 +1,13 @@
 # Owned user-memory model
 
+The [one-shot phase-selection stage](../../step-4-phase-selection.md) uses its
+[runner](run_boot_domain_phase_selection.py), [reader](boot_domain_phase_selection.py)
+and [observer](../../labs/qemu/x86_64/boot_domain_phase_selection_observer.py)
+to bind two complete actual view/producer checks, one 4-to-6 selection and
+repeated-attempt rejection. Old readers retain phase-4 expectations by default;
+the distinct new guard validates the explicit selected-phase schedule. Selection
+grants no terminal admission or acknowledgment.
+
 The [native normalized-view stage](../../step-4-normalized-view-native.md)
 uses its [runner](run_boot_domain_normalized_view.py),
 [reader](boot_domain_normalized_view.py) and
@@ -14,7 +22,7 @@ uses its [bounded component runner](run_returned_view_component.py) to bind
 compiled call/reference closure, 32 ordinary host snapshot verdicts, complete
 stack accounting and fresh predecessor byte preservation. That component-only
 stage selects no image and launches no VM; the subsequent native stage supplies
-selected entry evidence. Phase consumption and terminal activation remain gated.
+selected entry and consumption evidence. Terminal activation remains gated.
 
 The [interrupted-root entry stage](../../step-4-entry-anchor.md) uses its
 [reader](boot_domain_entry_anchor.py), [runner](run_boot_domain_entry_anchor.py)

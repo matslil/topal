@@ -569,8 +569,12 @@ pub(crate) fn compile(
     #[cfg(test)]
     if role == crate::systems_boot_image::domain_failure::entry_anchor::ROLE
         || role == crate::systems_boot_image::domain_failure::normalized_view::ROLE
+        || role == crate::systems_boot_image::domain_failure::phase_selection::ADAPTER
     {
-        let inspect = if role == crate::systems_boot_image::domain_failure::normalized_view::ROLE {
+        let inspect = if role == crate::systems_boot_image::domain_failure::phase_selection::ADAPTER
+        {
+            crate::systems_boot_image::domain_failure::phase_selection::inspect_adapter
+        } else if role == crate::systems_boot_image::domain_failure::normalized_view::ROLE {
             crate::systems_boot_image::domain_failure::normalized_view::inspect
         } else {
             crate::systems_boot_image::domain_failure::entry_anchor::inspect
@@ -603,8 +607,12 @@ pub(crate) fn compile(
     if role == crate::systems_boot_image::domain_failure::syscall_context::ROLE
         || role == crate::systems_boot_image::domain_failure::returned_writers::ROLE
         || role == crate::systems_boot_image::domain_failure::returned_view::ROLE
+        || role == crate::systems_boot_image::domain_failure::phase_selection::ROLE
     {
-        let inspector = if role == crate::systems_boot_image::domain_failure::returned_view::ROLE {
+        let inspector = if role == crate::systems_boot_image::domain_failure::phase_selection::ROLE
+        {
+            crate::systems_boot_image::domain_failure::phase_selection::inspect
+        } else if role == crate::systems_boot_image::domain_failure::returned_view::ROLE {
             crate::systems_boot_image::domain_failure::returned_view::inspect
         } else if role == crate::systems_boot_image::domain_failure::returned_writers::ROLE {
             crate::systems_boot_image::domain_failure::inspect_returned_writer_runtime
