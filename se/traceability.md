@@ -1,5 +1,21 @@
 # Traceability
 
+One-shot returned-phase selection (`TK-DEC-311`) refines
+`TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001` and
+`TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001` through
+[phase selection](../linux-kernel/design/returned-phase-selection.md) and
+`TOPAL-SYSTEMS-BOOT-DOMAIN-PHASE-SELECTION-001`. Require complete independent
+views before immutable/producer/invocation lookup, select 4 to 6 once and reject
+a repeated actual attempt without reopening or terminal acknowledgment. Keep
+all four original native cases and public activation as separate obligations.
+The [selection report](../linux-kernel/step-4-phase-selection.md),
+[receipt](../linux-kernel/tools/user-memory/results/stage-4-phase-selection.json),
+[runner](../linux-kernel/tools/user-memory/run_boot_domain_phase_selection.py),
+[reader](../linux-kernel/tools/user-memory/boot_domain_phase_selection.py) and
+[observer](../linux-kernel/labs/qemu/x86_64/boot_domain_phase_selection_observer.py)
+bind two actual attempts, complete local/producer qualification and one-shot
+selection separately from the remaining terminal-admission acceptance cases.
+
 Native normalized-view integration (`TK-DEC-310`) refines
 `TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001` and
 `TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001` through

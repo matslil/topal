@@ -7,6 +7,15 @@ Linux kernel for distribution, Docker/Podman or VM-host qualification.
 The approved implementation target remains x86-64. Other architectures inform
 systems abstractions; ARM64 implementation is outside the current focus.
 
+The [one-shot phase-selection stage](step-4-phase-selection.md) validates the
+complete current view and quiescent producer before lookup, binds the initial
+invocation and retirement, then atomically selects phase 4 to 6 once. One VM
+observes results 1 then 0 for two real attempts, with independent views and no
+reopening. All 38 selected compiler tests and 477 memory/observer tests pass;
+preceding view images retain their bytes. Selection changes no shared failure
+or terminal acknowledgment. Actual admission and all four original returned-
+phase native cases remain required before returned-purpose activation.
+
 The [native normalized-view stage](step-4-normalized-view-native.md) binds a
 distinct adapter to the actual local scalar/frame/owner/table checks and captures
 its successful returned result in one owned two-CPU VM. All ten entry points,
@@ -14,8 +23,9 @@ five complete owners and 2560 hierarchy words are independently reconstructed.
 The complete adapter/runtime bound is 3063 / 4096 bytes. All 35 selected compiler
 tests and 474 memory/observer tests pass; preceding entry images retain their
 bytes. Phase remains candidate 4, both members stay pending and the existing
-handler rejects the still-unqualified returned purpose. Phase consumption and
-the original four-case returned-purpose gate remain unfinished.
+handler rejects the still-unqualified returned purpose. The subsequent stage
+above adds initial one-shot selection; the original four-case returned-purpose
+gate remains unfinished.
 
 The [normalized returned-view component](step-4-returned-view-component.md)
 checks the exception-entry controls/frame separately from ordinary-call writers,
@@ -26,7 +36,8 @@ All 34 selected compiler tests, one fresh preservation-construction test and 471
 memory-model tests pass. Thirty-two source-built local snapshot verdicts are
 distinct from real exception execution. That component-only stage selects no
 image; the subsequent native stage above supplies selected entry evidence.
-Phase consumption and the original returned gate remain unfinished.
+The later stages above add selected consumption evidence; the original
+returned gate remains unfinished.
 
 The [interrupted-root entry stage](step-4-entry-anchor.md) preserves the
 raw source register before compiled entry and passes it explicitly. A selected

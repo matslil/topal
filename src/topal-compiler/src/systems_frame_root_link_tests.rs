@@ -100,7 +100,11 @@ pub(super) fn prepare(
             inputs.push((role, role));
         }
         if entry_anchor {
-            let role = if normalized_view {
+            let role = if selected_domain_runtime
+                == Some(crate::systems_boot_image::domain_failure::phase_selection::ROLE)
+            {
+                crate::systems_boot_image::domain_failure::phase_selection::ADAPTER
+            } else if normalized_view {
                 crate::systems_boot_image::domain_failure::normalized_view::ROLE
             } else {
                 crate::systems_boot_image::domain_failure::entry_anchor::ROLE

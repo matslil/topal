@@ -40,6 +40,8 @@ pub(crate) struct Plan {
     #[cfg(test)]
     normalized_view: bool,
     #[cfg(test)]
+    phase_selection: bool,
+    #[cfg(test)]
     returned_writers:
         Option<crate::systems_boot_image::domain_failure::returned_writers::Selection>,
     #[cfg(test)]
@@ -72,6 +74,7 @@ impl Plan {
             returned_content: false,
             entry_anchor: false,
             normalized_view: false,
+            phase_selection: false,
             returned_writers: None,
             returned_rejection: None,
             participant_mutable: Vec::new(),
@@ -99,6 +102,7 @@ impl Plan {
             returned_content: false,
             entry_anchor: false,
             normalized_view: false,
+            phase_selection: false,
             returned_writers: None,
             returned_rejection: None,
             participant_mutable: Vec::new(),
@@ -178,6 +182,18 @@ impl Plan {
     #[cfg(test)]
     pub(crate) fn has_normalized_view(&self) -> bool {
         self.normalized_view
+    }
+    #[cfg(test)]
+    pub(crate) fn has_phase_selection(&self) -> bool {
+        self.phase_selection
+    }
+    #[cfg(test)]
+    pub(crate) fn for_phase_selection(
+        layout: &crate::SystemsKernelImageLayout,
+    ) -> Result<Self, CompileError> {
+        let mut plan = Self::for_normalized_view(layout)?;
+        plan.phase_selection = true;
+        Ok(plan)
     }
     #[cfg(test)]
     pub(crate) fn for_normalized_view(

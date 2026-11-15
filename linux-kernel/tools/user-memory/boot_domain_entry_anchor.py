@@ -342,10 +342,12 @@ def _inspect_writer_prefix(observed,contract,kernel,site,read,layout,boot,owners
 def inspect_entry(observed,contract,kernel,site,read,owners):
     return _inspect_entry(observed,contract,kernel,site,read,owners,anchor_vectors,[])
 
-def _inspect_entry(observed,contract,kernel,site,read,owners,vectors_reader,additional_points):
+def _inspect_entry(observed,contract,kernel,site,read,owners,vectors_reader,additional_points,point_phases=None):
     source=observed['anchor_source_fault'];vector=observed['anchor_vector_entry']
     argument=observed['anchor_argument'];rejected=observed['anchor_rejected']
     points=[source,vector,argument,rejected]+additional_points
+    if point_phases is None:point_phases=[4]*len(points)
+    assert len(point_phases)==len(points) and all(type(v) is int and v in [4,6] for v in point_phases)
     code=vectors_reader(kernel,contract)
     slot=contract['continuation']['backing']['regions']['slots']['start']
     symbols_needed=['topal_x86_participant_slots_v1','topal_x86_boot_domain_vectors_v1']
@@ -355,7 +357,8 @@ def _inspect_entry(observed,contract,kernel,site,read,owners,vectors_reader,addi
     assert record[21:23]==[4,1] and record[31]==1
     for ordinal,row in enumerate(points):
         assert row['ptid']==observed['domain_calls'][0]['ptid']
-        assert row['record_words']==record and row['controller_words']==last['controller_words']
+        expected=record[:];expected[21]=point_phases[ordinal]
+        assert row['record_words']==expected and row['controller_words']==last['controller_words']
         assert row['state']['journal']==last['state']['journal']
         assert row['state']['entry']==last['state']['entry']
         assert row['state']['bridge']==last['state']['bridge']
@@ -399,14 +402,15 @@ def _inspect_entry(observed,contract,kernel,site,read,owners,vectors_reader,addi
     assert rejected['frame_address']==argument['frame_address'] and rejected['frame_words']==argument['frame_words']
     return dict(passed=True,native_points=len(points),raw_anchor=original,hardware_frame_words=5,
         normalized_frame_words=7,actual_fault_vector=6,actual_ss_after_entry=0,
-        legacy_rejection=True,phase_after_rejection=4,terminal_acknowledgment=False,
+        legacy_rejection=True,phase_after_rejection=point_phases[3],terminal_acknowledgment=False,
         returned_terminal_admission=False,scope='Actual raw entry ABI and existing-handler rejection only')
 
 def inspect_native(observed,contract,kernel,site,read,*,layout,boot_contract,owners):
     return _inspect_native(observed,contract,kernel,site,read,layout=layout,boot_contract=boot_contract,owners=owners,
         schema=SCHEMA,entry_reader=inspect_entry)
 
-def _inspect_native(observed,contract,kernel,site,read,*,layout,boot_contract,owners,schema,entry_reader):
+def _inspect_native(observed,contract,kernel,site,read,*,layout,boot_contract,owners,schema,entry_reader,final_phase=4):
+    assert type(final_phase) is int and final_phase in [4,6]
     assert contract['schema']==schema and contract['kernel_sha256']==digest(kernel)
     assert observed['passed'] is True and observed['target_state_injected'] is False
     assert [p['phase'] for p in observed['phases']]==[0,1,2,3]
@@ -434,14 +438,14 @@ def _inspect_native(observed,contract,kernel,site,read,*,layout,boot_contract,ow
             assert not published;adopted=True
         else:
             assert adopted and all(words[i]==initialized[i] for i in fixed)
-            assert words[21] in range(5)
+            assert words[21] in range(5) or final_phase==6 and words[21]==6
             if words[21]==0:assert words==initialized
             else:
                 assert words[22]==1 and words[25]==site['process_return'] and words[27]==initialized[30]
                 assert words[28]==observed['returned_writers'][2]['record_words'][28]
                 assert words[31]==(0 if words[21]==1 else 1)
             published=True
-    assert adopted and published and observed['returned_header_samples'][-1]['words'][21]==4
+    assert adopted and published and observed['returned_header_samples'][-1]['words'][21]==final_phase
     return dict(passed=True,initial=initial,initialization=initialization,writers=writers,entry=entry,
         source_returns=2,exec_exit_observations=33,ordinary_retirement_completed=False,
         returned_terminal_admission=False,public_initialization=False,native_execution=False)

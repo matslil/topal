@@ -9738,6 +9738,43 @@ original native returned-phase cases SHALL remain required before terminal
 activation. Public initialization and all broader Linux replacement obligations
 SHALL remain unfinished until their own acceptance evidence exists.
 
+### TOPAL-SYSTEMS-BOOT-DOMAIN-PHASE-SELECTION-001 — One-shot phase selection
+
+An explicit private consumer MAY implement
+[TK-DEC-311](../linux-kernel/design/returned-phase-selection.md). It SHALL run
+the complete independently bound normalized view before record lookup. Unknown
+views SHALL return unselected without record access. All existing view/owner/
+mapping/entry/lifetime prerequisites SHALL remain required.
+
+After the view, it SHALL validate the complete immutable content/header and
+live retained domain/session/epoch, all complete source owners and the entire
+624-byte quiescent producer. For the initial one-call slice it SHALL bind
+invocation exactly 1, provider/controller identity, actual compiled return label,
+104-byte retirement, exact saved retired SP/adapter end, current owned root,
+successful result 1 and candidate phase 4. Later invocations SHALL NOT inherit
+this initial-slice contract.
+
+The consumer SHALL issue one acquire/release compare/exchange from phase 4 to
+selected phase 6 and return success only if it wins. Expired, repeated, stale or
+lost selections SHALL NOT retry, roll back or reopen state. Storage retention
+and expiration before subsequent ordinary effects SHALL remain unchanged.
+
+The private native test SHALL invoke the consumer twice for the same real frame.
+It SHALL observe result 1/phase 6 followed by result 0/phase 6, with independent
+complete views for both attempts and unchanged remaining record, controller,
+owners and domain state. Both attempts SHALL forward to the unchanged handler
+without terminal publication or acknowledgment; both members SHALL remain
+pending. Post-detach hardware halt SHALL remain separate evidence.
+
+Distinct runtime/adapter/schema/type guards SHALL preserve old inspector refusal
+and preceding image bytes. The view's own reachable path SHALL retain its
+no-record-access property. Shared readers SHALL retain old phase expectations
+by default and SHALL NOT relabel new contracts or observations. Complete adapter
+plus runtime SHALL remain within 4096 bytes and constructor within 8192.
+Actual purpose admission and all four original returned-phase native cases
+SHALL remain activation blockers. Public initialization and broader kernel
+replacement/protection obligations SHALL remain unchanged.
+
 ### TOPAL-SYSTEMS-BOOT-PARTICIPANT-EXPERIMENT-001 — Terminal native entry evidence
 
 An explicitly selected private fixture MAY invoke a terminal native entry driver

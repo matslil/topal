@@ -104,12 +104,20 @@ fn prepare_fixture_configured(
     entry_anchor: bool,
 ) -> PathBuf {
     prepare_fixture_with_view(mode,source,provider_failure,returned_resource,returned_adoption,
-        returned_rejection,returned_content,returned_writers,entry_anchor,false)
+        returned_rejection,returned_content,returned_writers,entry_anchor,ViewMode::None)
 }
 
 pub(super) fn prepare_normalized_view_fixture() -> PathBuf {
     prepare_fixture_with_view(Mode::UserspaceFault,true,Some(syscall_context::Selection::Healthy),
-        true,true,None,true,Some(returned_writers::Selection::Healthy),true,true)
+        true,true,None,true,Some(returned_writers::Selection::Healthy),true,ViewMode::View)
+}
+
+#[derive(Clone,Copy)]
+enum ViewMode {None,View,Phase}
+
+pub(super) fn prepare_phase_selection_fixture() -> PathBuf {
+    prepare_fixture_with_view(Mode::UserspaceFault,true,Some(syscall_context::Selection::Healthy),
+        true,true,None,true,Some(returned_writers::Selection::Healthy),true,ViewMode::Phase)
 }
 
 fn prepare_fixture_with_view(
@@ -122,8 +130,10 @@ fn prepare_fixture_with_view(
     returned_content: bool,
     returned_writers: Option<returned_writers::Selection>,
     entry_anchor: bool,
-    normalized_view: bool,
+    view: ViewMode,
 ) -> PathBuf {
+    let normalized_view=!matches!(view,ViewMode::None);
+    let phase_selection=matches!(view,ViewMode::Phase);
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -155,7 +165,9 @@ fn prepare_fixture_with_view(
     let mut attempts =
         vec![serde_json::json!({"build":seed,"seed_only":true,"loaded_during_sizing":false})];
     for _ in 0..6 {
-        let plan = if normalized_view {
+        let plan = if phase_selection {
+            crate::systems_image_backing::Plan::for_phase_selection(&actual)
+        } else if normalized_view {
             crate::systems_image_backing::Plan::for_normalized_view(&actual)
         } else if entry_anchor {
             crate::systems_image_backing::Plan::for_entry_anchor(&actual)
@@ -252,14 +264,14 @@ fn prepare_fixture_with_view(
             }
             if entry_anchor {
                 record["schema"]="topal.boot-domain.entry-anchor-fixture.x86_64/1".into();
-                record["entry_anchor"]=if normalized_view {super::normalized_view::entry_contract()} else {super::entry_anchor::contract()};
+                record["entry_anchor"]=if phase_selection {super::phase_selection::entry_contract()} else if normalized_view {super::normalized_view::entry_contract()} else {super::entry_anchor::contract()};
                 for key in ["provider_failure","returned_adoption","returned_content"] {
                     record[key]["constructor"]=super::entry_anchor::CONSTRUCTOR_ROLE.into();
                 }
                 let adapter:serde_json::Value=serde_json::from_slice(&fs::read(candidate.join(
-                    format!("{}-component.json",if normalized_view {super::normalized_view::ROLE} else {super::entry_anchor::ROLE}))).unwrap()).unwrap();
+                    format!("{}-component.json",if phase_selection {super::phase_selection::ADAPTER} else if normalized_view {super::normalized_view::ROLE} else {super::entry_anchor::ROLE}))).unwrap()).unwrap();
                 let runtime:serde_json::Value=serde_json::from_slice(&fs::read(candidate.join(
-                    format!("{}-component.json",if normalized_view {super::returned_view::ROLE} else {super::returned_writers::ROLE}))).unwrap()).unwrap();
+                    format!("{}-component.json",if phase_selection {super::phase_selection::ROLE} else if normalized_view {super::returned_view::ROLE} else {super::returned_writers::ROLE}))).unwrap()).unwrap();
                 let combined=adapter["adapter_stack_bytes"].as_u64().unwrap()
                     .checked_add(runtime["conservative_stack_bytes"].as_u64().unwrap()).unwrap();
                 assert!(combined<=4096,"entry adapter exceeds the existing complete runtime budget");
@@ -270,6 +282,13 @@ fn prepare_fixture_with_view(
                 record["normalized_view"]=super::normalized_view::contract();
                 record["provider_failure"]["runtime"]=super::returned_view::ROLE.into();
                 record["returned_writers"]["runtime"]=super::returned_view::ROLE.into();
+            }
+            if phase_selection {
+                record["schema"]="topal.boot-domain.phase-selection-fixture.x86_64/1".into();
+                record.as_object_mut().unwrap().remove("normalized_view");
+                record["phase_selection"]=super::phase_selection::contract();
+                record["provider_failure"]["runtime"]=super::phase_selection::ROLE.into();
+                record["returned_writers"]["runtime"]=super::phase_selection::ROLE.into();
             }
             fs::write(
                 candidate.join("boot-domain-contract.json"),
@@ -308,6 +327,7 @@ fn prepare_fixture_with_view(
             }
             if entry_anchor {plan_binding["entry_anchor"]=true.into();}
             if normalized_view {plan_binding["normalized_view"]=true.into();}
+            if phase_selection {plan_binding["phase_selection"]=true.into();}
             fs::write(
                 candidate.join("image-tables-plan-binding.json"),
                 serde_json::to_vec_pretty(&plan_binding).unwrap(),

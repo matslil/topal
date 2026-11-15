@@ -3289,6 +3289,13 @@ validation and result before unchanged-handler rejection. Preserve phase and
 pending membership, all earlier image/inspector gates and public refusal; a view
 result shall grant no returned terminal authority.
 
+Private phase selection shall implement
+`TOPAL-SYSTEMS-BOOT-DOMAIN-PHASE-SELECTION-001`: complete view before lookup,
+full immutable/producer/invocation/retirement binding, one atomic 4-to-6
+selection and rejection of repetition without reopening. Qualify two actual
+attempts with complete independent views and unchanged pending domain state,
+retaining old inspectors/images, stack limits and all terminal/public gates.
+
 Terminal current-context checking shall realize
 `TOPAL-SYSTEMS-BOOT-DOMAIN-CONTEXT-001` before publishing acknowledgment, with
 bounded nonrecursive native code, actual producer/whole-owner bindings and

@@ -137,6 +137,8 @@ pub(crate) fn prepare(
                 "boot-domain-returned-writer-runtime",
                 "boot-domain-returned-view-runtime",
                 "boot-domain-normalized-view-adapter",
+                "boot-domain-returned-phase-runtime",
+                "boot-domain-phase-selector-adapter",
                 "boot-domain-anchored-fault-entry",
                 "boot-domain-root-anchor-adapter",
                 "boot-domain-entry-anchor-constructor",

@@ -1274,7 +1274,10 @@ fn build_guest(
     let provider_failure = image_backing.and_then(|(plan, _)| plan.provider_failure());
     let entry_anchor = image_backing.is_some_and(|(plan, _)| plan.has_entry_anchor());
     let normalized_view = image_backing.is_some_and(|(plan, _)| plan.has_normalized_view());
-    let anchor_adapter_role = if normalized_view {
+    let phase_selection = image_backing.is_some_and(|(plan, _)| plan.has_phase_selection());
+    let anchor_adapter_role = if phase_selection {
+        crate::systems_boot_image::domain_failure::phase_selection::ADAPTER
+    } else if normalized_view {
         crate::systems_boot_image::domain_failure::normalized_view::ROLE
     } else {
         crate::systems_boot_image::domain_failure::entry_anchor::ROLE
@@ -1284,7 +1287,9 @@ fn build_guest(
     } else {
         "boot-domain-fault-entry"
     };
-    let domain_runtime = if normalized_view {
+    let domain_runtime = if phase_selection {
+        crate::systems_boot_image::domain_failure::phase_selection::ROLE
+    } else if normalized_view {
         crate::systems_boot_image::domain_failure::returned_view::ROLE
     } else if image_backing.is_some_and(|(plan, _)| plan.returned_writers().is_some()) {
         crate::systems_boot_image::domain_failure::returned_writers::ROLE
@@ -1347,7 +1352,9 @@ fn build_guest(
                     .unwrap();
                     crate::systems_frame_publication::compile(
                         anchor_adapter_role,
-                        &if normalized_view {
+                        &if phase_selection {
+                            d::phase_selection::adapter().unwrap()
+                        } else if normalized_view {
                             d::normalized_view::llvm().unwrap()
                         } else {
                             d::entry_anchor::llvm()
@@ -1358,7 +1365,9 @@ fn build_guest(
                     .unwrap();
                 }
                 let selected = image_backing.unwrap().0.domain_failure_mode().unwrap();
-                let runtime = if normalized_view {
+                let runtime = if phase_selection {
+                    d::phase_selection::runtime(owner_bindings.unwrap())
+                } else if normalized_view {
                     d::returned_view::runtime(owner_bindings.unwrap())
                 } else if let Some(selection) =
                     image_backing.and_then(|(plan, _)| plan.returned_writers())
