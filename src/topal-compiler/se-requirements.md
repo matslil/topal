@@ -3208,6 +3208,17 @@ repeated or interleaved consumption and missing source operations. Source/IR,
 object and native observations shall stay bound; public selection refusal and
 earlier fixture behavior shall remain unchanged.
 
+Provider-fatal integration under `TOPAL-SYSTEMS-BOOT-DOMAIN-PROVIDER-FATAL-001`
+shall establish phase, memory-interpretation and owned-entry prerequisites before
+shared terminal dispatch. A syscall's privileged process-root context shall bind
+its actual producer, complete source owners and retained privileged-stack view
+separately from USER-purpose evidence. Adapt its saved continuation to the native
+call ABI, preserving that value and including alignment storage in the existing
+stack allowance. Preserve ordinary errors/recovery, hosted
+test traps, existing stack bounds and nonrecursive failure. Qualify BSP fatal,
+actual syscall fatal and early unready-participant paths before activating their
+selection; public refusal and all remaining protocol obligations stay required.
+
 Terminal current-context checking shall realize
 `TOPAL-SYSTEMS-BOOT-DOMAIN-CONTEXT-001` before publishing acknowledgment, with
 bounded nonrecursive native code, actual producer/whole-owner bindings and

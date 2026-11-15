@@ -7,6 +7,21 @@ pub(crate) fn inspect_runtime(
     bytes: &[u8],
     disassembly: &str,
 ) -> Result<serde_json::Value, CompileError> {
+    inspect_runtime_selected(bytes, disassembly, false)
+}
+
+pub(crate) fn inspect_syscall_runtime(
+    bytes: &[u8],
+    disassembly: &str,
+) -> Result<serde_json::Value, CompileError> {
+    inspect_runtime_selected(bytes, disassembly, true)
+}
+
+fn inspect_runtime_selected(
+    bytes: &[u8],
+    disassembly: &str,
+    syscall: bool,
+) -> Result<serde_json::Value, CompileError> {
     let invalid =
         || CompileError::Tool("E-SYSTEMS-BOOT-DOMAIN: incomplete closed failure component".into());
     let file = object::File::parse(bytes).map_err(|_| invalid())?;
@@ -52,6 +67,12 @@ pub(crate) fn inspect_runtime(
     if user {
         expected.extend(["d.owner", "d.owner_require"].map(str::to_owned));
     }
+    if syscall {
+        if !user {
+            return Err(invalid());
+        }
+        expected.insert("d.syscall_kernel_context".into());
+    }
     let imports = file
         .symbols()
         .filter(|s| s.is_undefined())
@@ -74,6 +95,9 @@ pub(crate) fn inspect_runtime(
             "topal_x86_frame_table_v1",
             "topal_x86_frame_root_tokens_v1",
         ]);
+    }
+    if syscall {
+        expected_imports.insert("topal_bootstrap_storage");
     }
     let frames = crate::systems_library::stack_sizes(&file)?;
     if names != expected
@@ -118,6 +142,7 @@ pub(crate) fn inspect_runtime(
         .try_fold(0u64, |sum, size| sum.checked_add(*size)?.checked_add(8))
         .and_then(|sum| sum.checked_add(super::ENTRY_STACK_BYTES))
         .and_then(|sum| sum.checked_add(super::context::TEMPORARY_STACK_BYTES))
+        .and_then(|sum| sum.checked_add(if syscall { 8 } else { 0 }))
         .filter(|sum| *sum <= super::layout::STACK_BYTES)
         .ok_or_else(invalid)?;
     let mut function = "";
@@ -199,7 +224,7 @@ pub(crate) fn inspect_runtime(
         )));
     }
     crate::systems_library::inspect_instructions(&ordinary)?;
-    Ok(serde_json::json!({
+    let mut result = serde_json::json!({
         "scope":"Closed fault-handler object; native entry, context ownership and terminal disposition remain unqualified",
         "object_sha256":crate::artifact::sha256(bytes),"imports":imports,"frames":frames,"calls":calls,
         "acyclic":true,"conservative_stack_bytes":stack,"exception_entry_stack_bytes":super::ENTRY_STACK_BYTES,
@@ -207,5 +232,18 @@ pub(crate) fn inspect_runtime(
         "context_words":super::context::WORDS,"context_record_fields":super::context::RECORD_FIELDS,
         "temporary_asm_stack_bytes":super::context::TEMPORARY_STACK_BYTES,"source_owner_validation":user,
         "native_execution":false,"public_source_initialization":false,"production_qualified":false,
-    }))
+    });
+    if syscall {
+        result["syscall_kernel_context"] = true.into();
+        result["syscall_call_alignment_bytes"] = 8.into();
+        result["privileged_stack_producer"] = serde_json::json!({
+            "resource":"initial-adapter.bootstrap-stack",
+            "geometry":super::super::image_contract::bootstrap_stack_range(),
+            "continuation_stack_bytes":super::layout::STACK_BYTES,
+            "saved_continuation_modulo16":8,"callee_entry_below_continuation":16,
+            "native_qualified":false,
+            "remaining":"Actual producer/session/stack binding and complete fatal-route native qualification"
+        });
+    }
+    Ok(result)
 }

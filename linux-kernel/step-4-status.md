@@ -7,6 +7,18 @@ Linux kernel for distribution, Docker/Podman or VM-host qualification.
 The approved implementation target remains x86-64. Other architectures inform
 systems abstractions; ARM64 implementation is outside the current focus.
 
+The [provider-failure stage](step-4-boot-domain-provider-fatal.md) qualifies
+five private native profiles: healthy continuation, bootstrap fatal, syscall
+fatal, early unready AP and rejected syscall context. The frozen cohort passes
+78 leaf commands over 1,088 unchanged inputs: 21 explicitly selected
+VM protocols, 433 compiler-library tests, 661 frontend tests, 263 semantics
+tests and 455 memory/model/reader tests. Full compiler tests also execute legacy
+VM fixtures. Independent replay rejects 332 saved-record and 28 QMP controls.
+All sixteen preceding kernel/boot pairs and the legacy build-only kernel preserve
+their bytes. General fatal/transition/firmware/asynchronous paths, continuous
+lifetime and all-root/alias/future-writer protection, public initialization and
+distribution/container/VM-host replacement remain acceptance blockers.
+
 The [checked source-operation stage](step-4-boot-participant-source-lowering.md)
 emits actual initialization and immediate retained-domain validation from the
 checked boot source. Console observations no longer trigger entry in this

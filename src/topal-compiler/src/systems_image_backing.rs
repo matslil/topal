@@ -28,6 +28,8 @@ pub(crate) struct Plan {
     #[cfg(test)]
     source_participants: bool,
     #[cfg(test)]
+    provider_failure: Option<crate::systems_boot_image::domain_failure::syscall_context::Selection>,
+    #[cfg(test)]
     participant_mutable: Vec<(u64, u64)>,
     #[cfg(test)]
     table_plan: Option<crate::systems_kernel_image_layout::InactiveTablePlan>,
@@ -48,6 +50,7 @@ impl Plan {
             participant_continuation: false,
             domain_failure: None,
             source_participants: false,
+            provider_failure: None,
             participant_mutable: Vec::new(),
             table_plan: None,
         })
@@ -67,6 +70,7 @@ impl Plan {
             participant_continuation: false,
             domain_failure: None,
             source_participants: false,
+            provider_failure: None,
             participant_mutable: Vec::new(),
             table_plan: Some(table_plan),
         })
@@ -104,6 +108,26 @@ impl Plan {
     #[cfg(test)]
     pub(crate) fn has_source_participants(&self) -> bool {
         self.source_participants
+    }
+    #[cfg(test)]
+    pub(crate) fn provider_failure(
+        &self,
+    ) -> Option<crate::systems_boot_image::domain_failure::syscall_context::Selection> {
+        self.provider_failure
+    }
+    #[cfg(test)]
+    pub(crate) fn for_provider_failure(
+        layout: &crate::SystemsKernelImageLayout,
+        selection: crate::systems_boot_image::domain_failure::syscall_context::Selection,
+    ) -> Result<Self, CompileError> {
+        // Use the existing root/USER publisher, with a separately selected
+        // parked-peer constructor. The old USER-signal constructor is unchanged.
+        let mut plan = Self::for_source_participants(
+            layout,
+            crate::systems_boot_image::domain_failure::Mode::UserspaceFault,
+        )?;
+        plan.provider_failure = Some(selection);
+        Ok(plan)
     }
     #[cfg(test)]
     pub(crate) fn for_source_participants(

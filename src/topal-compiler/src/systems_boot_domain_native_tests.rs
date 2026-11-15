@@ -10,6 +10,18 @@ fn prepare_fixture(mode: Mode) -> PathBuf {
 }
 
 pub(super) fn prepare_fixture_selected(mode: Mode, source: bool) -> PathBuf {
+    prepare_fixture_configured(mode, source, None)
+}
+
+pub(super) fn prepare_provider_fixture(selection: syscall_context::Selection) -> PathBuf {
+    prepare_fixture_configured(Mode::UserspaceFault, true, Some(selection))
+}
+
+fn prepare_fixture_configured(
+    mode: Mode,
+    source: bool,
+    provider_failure: Option<syscall_context::Selection>,
+) -> PathBuf {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -21,7 +33,17 @@ pub(super) fn prepare_fixture_selected(mode: Mode, source: bool) -> PathBuf {
     ));
     fs::create_dir_all(&work).unwrap();
     let tools = crate::LlvmTools::discover(None).unwrap();
-    let image = if mode == Mode::UserspaceFault {
+    let image = if matches!(
+        provider_failure,
+        Some(
+            syscall_context::Selection::SyscallFatal
+                | syscall_context::Selection::RejectedSyscallContext
+        )
+    ) {
+        crate::systems_user_extent::source_fixture::build_boot_domain_syscall(&work, &tools)
+    } else if provider_failure.is_some() {
+        crate::systems_user_extent::source_fixture::build(&work, &tools)
+    } else if mode == Mode::UserspaceFault {
         crate::systems_user_extent::source_fixture::build_boot_domain(&work, &tools)
     } else {
         crate::systems_user_extent::source_fixture::build(&work, &tools)
@@ -31,7 +53,9 @@ pub(super) fn prepare_fixture_selected(mode: Mode, source: bool) -> PathBuf {
     let mut attempts =
         vec![serde_json::json!({"build":seed,"seed_only":true,"loaded_during_sizing":false})];
     for _ in 0..6 {
-        let plan = if source {
+        let plan = if let Some(selection) = provider_failure {
+            crate::systems_image_backing::Plan::for_provider_failure(&actual, selection)
+        } else if source {
             crate::systems_image_backing::Plan::for_source_participants(&actual, mode)
         } else {
             crate::systems_image_backing::Plan::for_domain_failure(&actual, mode)
@@ -60,6 +84,19 @@ pub(super) fn prepare_fixture_selected(mode: Mode, source: bool) -> PathBuf {
             if source {
                 record["source_lowering"] = super::source_lowering::binding(&candidate);
             }
+            if let Some(selection) = provider_failure {
+                record["schema"] = "topal.boot-domain.provider-fatal.x86_64/1".into();
+                record["provider_failure"] = serde_json::json!({
+                    "selection":selection as u64,
+                    "rule":"TOPAL-SYSTEMS-BOOT-DOMAIN-PROVIDER-FATAL-001",
+                    "bootstrap_reason":syscall_context::BOOTSTRAP_REASON,
+                    "syscall_reason":syscall_context::SYSCALL_REASON,
+                    "runtime":syscall_context::ROLE,
+                    "constructor":syscall_context::CONSTRUCTOR_ROLE,
+                    "native_qualified":false,
+                    "remaining":"Actual producer, stack/resource/session and full selected native entry evidence"
+                });
+            }
             fs::write(
                 candidate.join("boot-domain-contract.json"),
                 serde_json::to_vec_pretty(&record).unwrap(),
@@ -77,17 +114,117 @@ pub(super) fn prepare_fixture_selected(mode: Mode, source: bool) -> PathBuf {
             if source {
                 plan_binding["source_operations_lowered"] = true.into();
             }
+            if let Some(selection) = provider_failure {
+                plan_binding["provider_failure"] = (selection as u64).into();
+            }
             fs::write(
                 candidate.join("image-tables-plan-binding.json"),
                 serde_json::to_vec_pretty(&plan_binding).unwrap(),
             )
             .unwrap();
+            if provider_failure.is_some() {
+                if matches!(
+                    provider_failure,
+                    Some(
+                        syscall_context::Selection::SyscallFatal
+                            | syscall_context::Selection::RejectedSyscallContext
+                    )
+                ) {
+                    fs::copy(
+                        work.join("source-user.elf"),
+                        candidate.join("provider-fatal-user-linked.elf"),
+                    )
+                    .unwrap();
+                }
+                bind_provider_fixture(&candidate, &work, &repo);
+            }
             eprintln!("final retained domain candidate: {}", candidate.display());
             return candidate;
         }
         actual = layout;
     }
     panic!("retained domain layout did not converge; no candidate loaded");
+}
+
+fn bind_provider_fixture(build: &Path, source_work: &Path, repo: &Path) {
+    // Static binding is mandatory before a future native diagnostic can load
+    // this image. It grants no live producer, stack or current-context witness.
+    let reader = r#"
+import hashlib,json,sys
+from pathlib import Path
+repository,build,source_work=map(Path,sys.argv[1:])
+sys.path.insert(0,str(repository/'linux-kernel/tools/user-memory'))
+from boot_domain_process_producer import decode_failure_site,bind_boot_resource,bind_application
+from boot_participant_source_lowering import check_inputs
+kernel=(build/'kernel.elf').read_bytes()
+contract=json.loads((build/'boot-domain-contract.json').read_text())
+site=decode_failure_site(kernel,contract)
+boot_bytes=(build/'kernel-image-boot-binding.json').read_bytes()
+boot=bind_boot_resource(site['producer'],json.loads(boot_bytes))
+source_inputs=check_inputs(contract,(build/'root.t').read_bytes(),(build/'root.o').read_bytes())
+component_bytes=(build/'source-component.json').read_bytes()
+application=None
+if site['selection'] in [2,4]:
+    application=bind_application((build/'static-elf-abi-fixture.elf').read_bytes(),
+        (build/'provider-fatal-user-linked.elf').read_bytes(),json.loads(component_bytes),
+        (repository/'linux-kernel/labs/qemu/x86_64/user_extent_boot_domain_syscall_cases.c').read_bytes())
+record=dict(scope='Final source/code/producer/resource geometry binding only; no VM execution',
+    site=site,boot_resource=boot,source_inputs=source_inputs,application=application,
+    boot_binding_sha256=hashlib.sha256(boot_bytes).hexdigest(),
+    source_component_sha256=hashlib.sha256(component_bytes).hexdigest(),
+    linked_inputs_sha256=hashlib.sha256((build/'linked-inputs.json').read_bytes()).hexdigest(),
+    native_execution=False,current_context_certified=False,privileged_stack_owned=False)
+(build/'provider-fatal-static-binding.json').write_text(json.dumps(record,indent=2)+'\n')
+"#;
+    assert!(
+        std::process::Command::new("python3")
+            .args(["-B", "-c", reader])
+            .arg(repo)
+            .arg(build)
+            .arg(source_work)
+            .status()
+            .unwrap()
+            .success()
+    );
+}
+
+#[test]
+#[ignore = "requires bounded complete source/toolchain builds; no VM execution"]
+fn provider_failure_selected_images_link_without_qualifying_native_contexts() {
+    use syscall_context::Selection as S;
+    for selection in [
+        S::Healthy,
+        S::BootstrapFatal,
+        S::SyscallFatal,
+        S::UnreadySecondary,
+        S::RejectedSyscallContext,
+    ] {
+        let build = prepare_provider_fixture(selection);
+        let contract: serde_json::Value =
+            serde_json::from_slice(&fs::read(build.join("boot-domain-contract.json")).unwrap())
+                .unwrap();
+        assert_eq!(
+            contract["schema"],
+            "topal.boot-domain.provider-fatal.x86_64/1"
+        );
+        assert_eq!(contract["provider_failure"]["selection"], selection as u64);
+        assert_eq!(contract["provider_failure"]["native_qualified"], false);
+        let inputs: serde_json::Value =
+            serde_json::from_slice(&fs::read(build.join("linked-inputs.json")).unwrap()).unwrap();
+        let roles = inputs.as_array().unwrap();
+        for role in [syscall_context::ROLE, syscall_context::CONSTRUCTOR_ROLE] {
+            assert_eq!(roles.iter().filter(|row| row["role"] == role).count(), 1);
+        }
+        assert!(
+            !roles
+                .iter()
+                .any(|row| row["role"] == user_probe::ROLE || row["role"] == RUNTIME_ROLE)
+        );
+        eprintln!(
+            "provider-failure build-only case {selection:?}: {}",
+            build.display()
+        );
+    }
 }
 
 fn reconstruct_image(mode: Mode) {

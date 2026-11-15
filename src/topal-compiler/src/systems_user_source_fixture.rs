@@ -201,6 +201,10 @@ pub(crate) fn build_boot_domain(work: &Path, tools: &crate::LlvmTools) -> Vec<u8
     build_selected(work, tools, "boot-domain")
 }
 
+pub(crate) fn build_boot_domain_syscall(work: &Path, tools: &crate::LlvmTools) -> Vec<u8> {
+    build_selected(work, tools, "boot-domain-syscall")
+}
+
 pub(crate) fn build_exec(work: &Path, tools: &crate::LlvmTools) -> Vec<u8> {
     build_selected(work, tools, "exec")
 }
@@ -311,6 +315,7 @@ fn build_configured(
     let image_entry_selected = matches!(
         mode,
         "process-mm-exec"
+            | "boot-domain-syscall"
             | "process-mm-cancel"
             | "process-mm-allocation"
             | "process-mm-geometry-fork"
@@ -374,6 +379,10 @@ fn build_configured(
         "boot-domain" => (
             "topal_user_extent_boot_domain_cases",
             Some(("boot_domain", "boot-domain-cases")),
+        ),
+        "boot-domain-syscall" => (
+            "topal_user_extent_boot_domain_syscall_cases",
+            Some(("boot_domain_syscall", "boot-domain-syscall-cases")),
         ),
         "exec" => ("topal_user_extent_exec_cases", Some(("exec", "exec-cases"))),
         "signals" => (
@@ -598,7 +607,7 @@ fn build_configured(
             bytes,
         )
     };
-    let report = serde_json::json!({
+    let mut report = serde_json::json!({
         "source_sha256": format!("{:x}", Sha256::digest(fs::read(&source).unwrap())),
         "linked_sha256": format!("{:x}", Sha256::digest(&linked)),
         "image_sha256": format!("{:x}", Sha256::digest(&image)),
@@ -662,6 +671,18 @@ fn build_configured(
         "text_bytes": bytes.len(), "conservative_user_stack_bytes": user_stack,
         "scope": "source-built ordinary syscall component in a freshly generated first-party ABI witness; not an arbitrary-program loader or production qualification",
     });
+    if mode == "boot-domain-syscall" {
+        let application = elf.symbol_by_name(entry_name).unwrap();
+        report["boot_domain_syscall"] = serde_json::json!({
+            "entry":application.address(),"bytes":application.size(),
+            "direct_entry":elf.symbol_by_name("topal_process_exec_entry").unwrap().address(),
+            "source_sha256":format!("{:x}", Sha256::digest(
+                fs::read(lab.join("user_extent_boot_domain_syscall_cases.c")).unwrap())),
+            "syscall":39,"unexpected_return_statuses":[29902,29903],
+            "application_signal_write":false,
+            "scope":"Ordinary getpid caller for an explicitly selected nonreturning kernel-failure test; not getpid success qualification",
+        });
+    }
     fs::write(
         work.join("source-component.json"),
         serde_json::to_vec_pretty(&report).unwrap(),

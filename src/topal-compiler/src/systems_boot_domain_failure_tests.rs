@@ -306,4 +306,112 @@ fn boot_domain_failure_user_probe_binds_actual_source_owners_and_preserves_globa
     assert_eq!(terminal_proof["source_owner_validation"], true);
     assert_eq!(terminal_proof["context_words"], 13);
     assert!(terminal_proof["conservative_stack_bytes"].as_u64().unwrap() <= 4096);
+    // TOPAL-SYSTEMS-BOOT-DOMAIN-PROVIDER-FATAL-001: closed component evidence
+    // only. No constructor selects it; actual fatal/producer cases remain due.
+    let role = syscall_context::ROLE;
+    let selected = syscall_context::runtime(&owners).unwrap();
+    crate::systems_frame_publication::compile(role, &selected, &tools, &work.0).unwrap();
+    let selected_object = std::fs::read(work.0.join(format!("{role}.o"))).unwrap();
+    let selected_disassembly =
+        std::fs::read_to_string(work.0.join(format!("{role}-disassembly.stdout.log"))).unwrap();
+    assert!(inspect_runtime(&selected_object, &selected_disassembly).is_err());
+    let selected_proof = inspect_syscall_runtime(&selected_object, &selected_disassembly).unwrap();
+    assert_eq!(selected_proof["syscall_kernel_context"], true);
+    assert_eq!(selected_proof["syscall_call_alignment_bytes"], 8);
+    assert_eq!(
+        selected_proof["privileged_stack_producer"]["saved_continuation_modulo16"],
+        8
+    );
+    assert_eq!(selected_proof["stack_allowance_bytes"], 4096);
+    assert_eq!(selected_proof["source_owner_validation"], true);
+    assert_eq!(selected_proof["context_words"], 13);
+    assert_eq!(selected_proof["native_execution"], false);
+    assert_eq!(selected_proof["public_source_initialization"], false);
+    assert!(selected_proof["conservative_stack_bytes"].as_u64().unwrap() <= 4096);
+    let legacy_object = std::fs::read(work.0.join(format!("{RUNTIME_ROLE}.o"))).unwrap();
+    let legacy_disassembly = std::fs::read_to_string(
+        work.0
+            .join(format!("{RUNTIME_ROLE}-disassembly.stdout.log")),
+    )
+    .unwrap();
+    assert!(inspect_syscall_runtime(&legacy_object, &legacy_disassembly).is_err());
+    let constructor_role = syscall_context::CONSTRUCTOR_ROLE;
+    crate::systems_frame_publication::compile(
+        constructor_role,
+        &syscall_context::constructor().unwrap(),
+        &tools,
+        &work.0,
+    )
+    .unwrap();
+    let constructor_proof: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(work.0.join(format!("{constructor_role}-component.json"))).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(constructor_proof["production_qualified"], false);
+    assert!(
+        constructor_proof["conservative_stack_bytes"]
+            .as_u64()
+            .unwrap()
+            <= 8192
+    );
+    let unready_work = work.0.join("early-unready-component");
+    std::fs::create_dir(&unready_work).unwrap();
+    crate::systems_frame_publication::compile(
+        constructor_role,
+        &syscall_context::constructor_unready().unwrap(),
+        &tools,
+        &unready_work,
+    )
+    .unwrap();
+    let unready_proof: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(unready_work.join(format!("{constructor_role}-component.json"))).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(unready_proof["production_qualified"], false);
+    assert_eq!(
+        unready_proof["calls"][super::super::participant_entry::TARGET],
+        serde_json::json!(["p.park"])
+    );
+    let application_work = work.0.join("ordinary-syscall-application");
+    std::fs::create_dir(&application_work).unwrap();
+    let application = crate::systems_user_extent::source_fixture::build_boot_domain_syscall(
+        &application_work,
+        &tools,
+    );
+    let application_binding: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(application_work.join("source-component.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        application_binding["image_sha256"],
+        crate::artifact::sha256(&application)
+    );
+    assert_eq!(application_binding["mode"], "boot-domain-syscall");
+    assert!(application_binding["boot_domain"].is_null());
+    assert!(application_binding["image_entry"].as_u64().is_some());
+    std::fs::write(application_work.join("application.elf"), &application).unwrap();
+    let repository = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let reader = r#"
+import json,sys
+from pathlib import Path
+repository,work=map(Path,sys.argv[1:])
+sys.path.insert(0,str(repository/'linux-kernel/tools/user-memory'))
+from boot_domain_process_producer import bind_application
+component=json.loads((work/'source-component.json').read_text())
+record=bind_application((work/'application.elf').read_bytes(),
+    (work/'source-user.elf').read_bytes(),component,
+    (repository/'linux-kernel/labs/qemu/x86_64/user_extent_boot_domain_syscall_cases.c').read_bytes())
+assert record['native_execution'] is record['current_context_certified'] is False
+assert record['saved_user_return_pc']==component['syscall']+14
+(work/'application-binding.json').write_text(json.dumps(record,indent=2)+'\n')
+"#;
+    assert!(
+        std::process::Command::new("python3")
+            .args(["-B", "-c", reader])
+            .arg(repository)
+            .arg(&application_work)
+            .status()
+            .unwrap()
+            .success()
+    );
 }

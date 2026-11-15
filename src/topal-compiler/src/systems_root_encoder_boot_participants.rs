@@ -43,6 +43,13 @@ impl RootEncoder {
         {
             self.participant_bridge_call(1)?;
             self.participant_source_state = ParticipantSourceState::Retained;
+            if self.image_backing_plan.as_ref().and_then(|p| p.provider_failure())
+                == Some(crate::systems_boot_image::domain_failure::syscall_context::Selection::BootstrapFatal)
+            {
+                self.qualified_bootstrap_abort(
+                    crate::systems_boot_image::domain_failure::syscall_context::BOOTSTRAP_REASON,
+                )?;
+            }
             return Ok(());
         }
         Err(Self::participant_source_error())
@@ -57,6 +64,43 @@ impl RootEncoder {
         self.image_backing_plan.as_ref().is_some_and(|p| {
             p.has_source_participants() && p.has_domain_failure() && p.is_participant_continuation()
         })
+    }
+
+    #[cfg(test)]
+    fn qualified_bootstrap_failure_phase(&self) -> bool {
+        self.source_participant_selection()
+            && self
+                .image_backing_plan
+                .as_ref()
+                .and_then(|p| p.provider_failure())
+                .is_some()
+            && self.participant_source_state == ParticipantSourceState::Retained
+            && self.translation == RootTranslationState::BootstrapActive
+            && self.participant_continuation_entered
+            && self.image_tables_retained
+            && !self.image_backing_live
+    }
+
+    #[cfg(test)]
+    fn qualified_bootstrap_abort(&mut self, reason: u32) -> Result<(), CompileError> {
+        if reason == 0 || !self.qualified_bootstrap_failure_phase() {
+            return Err(Self::participant_source_error());
+        }
+        // The ordinary root's retained stack has normal call alignment here.
+        // A CALL, rather than jumping into a C ABI function, supplies its return
+        // word. The separately checked abort route never returns.
+        self.bytes.push(0xbf);
+        self.bytes.extend_from_slice(&reason.to_le_bytes());
+        self.bytes.push(0xe8);
+        self.frame_relocations.push((
+            self.bytes.len() as u64,
+            crate::systems_boot_image::domain_failure::ABORT,
+            0,
+            true,
+        ));
+        self.bytes.extend_from_slice(&[0; 4]);
+        self.bytes.extend_from_slice(&[0x0f, 0x0b]);
+        Ok(())
     }
 
     #[cfg(test)]
