@@ -9464,6 +9464,13 @@ lookup. A readiness value or matching numeric address SHALL NOT establish the
 safety of its own access. A record SHALL NOT grant a source-visible context
 witness, restart, retry, new domain epoch or reclamation authority.
 
+An inactive storage candidate MAY declare a separate retained-image object.
+Its descriptor SHALL bind the actual defining object, final allocation/symbol,
+complete mutable load extent, initialization and reservation/disjointness
+constraints. Existing mailbox and immutable snapshot checks SHALL remain intact.
+A descriptive storage contract SHALL NOT establish native ownership, current
+mapping, phase initialization, a permitted writer or runtime activation.
+
 Admission SHALL retain complete applicable owner, current-root/control,
 normalized-entry and privileged-stack proofs. Return storage and alignment SHALL
 fit the existing complete stack allowances. Retired arguments and cleared saved

@@ -15,7 +15,12 @@ public refusal remain unchanged. The
 [receipt](../linux-kernel/tools/user-memory/results/stage-4-returned-provider-phase-model.json),
 [historical producer decoder](../linux-kernel/tools/user-memory/boot_domain_returned_producer.py)
 and [runner](../linux-kernel/tools/user-memory/run_boot_domain_returned_phase.py)
-bind the qualified model/static scope separately from pending native activation.
+bind the qualified model/static scope separately from pending native activation. The
+[inactive-storage report](../linux-kernel/step-4-returned-provider-inactive-storage.md),
+[receipt](../linux-kernel/tools/user-memory/results/stage-4-returned-provider-inactive-storage.json),
+[independent reader](../linux-kernel/tools/user-memory/boot_domain_returned_resource.py)
+and [runner](../linux-kernel/tools/user-memory/run_boot_domain_returned_resource.py)
+bind separately selected storage and initial packaging without live phase authority.
 
 The provider-fatal integration (`TK-DEC-302`) refines
 `TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001` and `TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001`

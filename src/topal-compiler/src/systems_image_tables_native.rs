@@ -109,6 +109,16 @@ pub(super) fn llvm(plan: &Plan, bindings: &Bindings) -> Result<String, CompileEr
         if plan.has_domain_failure() {
             runtime = crate::systems_boot_image::domain_failure::table_support(runtime);
         }
+        if plan.has_returned_resource() {
+            if !plan.has_source_participants() || plan.provider_failure().is_none() {
+                return Err(CompileError::Tool(
+                    "returned phase storage requires the explicit retained source profile".into(),
+                ));
+            }
+            runtime = crate::systems_boot_image::domain_failure::returned_resource::table_support(
+                runtime,
+            )?;
+        }
     }
     let text = (common + &runtime)
         .replace(

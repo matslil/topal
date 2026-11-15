@@ -68,6 +68,27 @@ other architectures remains separate from these portable obligations.
 
 ## Model and activation obligations
 
+### Inactive storage realization
+
+The selected x86 storage candidate uses a separate 256-byte, 64-byte-aligned
+zero-initialized object named `topal_x86_returned_phase_storage_v1` in the
+retained image-table component. It does not repurpose mailbox words or change
+the existing immutable continuation snapshot. Its 32 words are capacity for a
+future private content ABI; declaring the object does not initialize a phase
+record or permit a writer.
+
+Bind the unique definition to its actual source object, allocation marker and
+final linked symbol, complete writable/non-executable load extent, mutable image
+role, kernel reservation exclusion and disjointness from all other defined data
+objects. Add complete-region RAM/range and initial-zero checks through the
+existing static boot-domain resource mechanism. Preserve previous profiles when
+this explicit private storage selection is absent.
+
+The inactive descriptor remains descriptive. Actual retained image/session
+adoption, current mapping, initialization, allowed writers, ordered publication
+and complete lifetime must be qualified before the object supplies phase state.
+The content ABI and runtime purpose remain separate implementation stages.
+
 The [ordering model](../tools/user-memory/boot_domain_returned_phase.py) starts
 from assumed binding/frame contracts and checks phase transitions only. Its
 identities and frame descriptions are model data; it creates no ownership,

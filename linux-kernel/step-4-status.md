@@ -7,6 +7,14 @@ Linux kernel for distribution, Docker/Podman or VM-host qualification.
 The approved implementation target remains x86-64. Other architectures inform
 systems abstractions; ARM64 implementation is outside the current focus.
 
+The [inactive returned-storage stage](step-4-returned-provider-inactive-storage.md)
+constructs and binds a separate 256-byte, 64-byte-aligned image object without
+changing mailbox or immutable-snapshot checks. Independent readback and 20
+controls pass; a fresh preceding Healthy kernel/boot pair retains its bytes.
+Selected compiler checks and 470 models pass. There are zero new VM runs.
+Live adoption, phase contents/writers, safe current lookup and native
+positive/rejection cases remain pending; public initialization stays refused.
+
 The [returned-phase model stage](step-4-returned-provider-phase-model.md)
 separates internal completion, actual return, source result admission and outgoing
 frame retirement. Its fifteen new model tests include 120/720 event permutations,
