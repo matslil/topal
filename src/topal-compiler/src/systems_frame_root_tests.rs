@@ -1278,7 +1278,10 @@ fn build_guest(
     let returned_native = image_backing.and_then(|(plan, _)| plan.returned_native());
     let terminal_reentry = image_backing.is_some_and(|(plan, _)| plan.terminal_reentry());
     let record_reentry = image_backing.and_then(|(plan, _)| plan.record_reentry());
-    let anchor_adapter_role = if record_reentry.is_some() {
+    let retained_native = image_backing.and_then(|(plan, _)| plan.retained_native());
+    let anchor_adapter_role = if retained_native.is_some() {
+        crate::systems_boot_image::domain_failure::retained_native::ADAPTER
+    } else if record_reentry.is_some() {
         crate::systems_boot_image::domain_failure::record_reentry::ADAPTER
     } else if terminal_reentry {
         crate::systems_boot_image::domain_failure::terminal_reentry::ADAPTER
@@ -1291,12 +1294,16 @@ fn build_guest(
     } else {
         crate::systems_boot_image::domain_failure::entry_anchor::ROLE
     };
-    let vector_role = if entry_anchor {
+    let vector_role = if retained_native.is_some() {
+        crate::systems_boot_image::domain_failure::retained_native::VECTOR_ROLE
+    } else if entry_anchor {
         crate::systems_boot_image::domain_failure::entry_anchor::VECTOR_ROLE
     } else {
         "boot-domain-fault-entry"
     };
-    let domain_runtime = if record_reentry.is_some() {
+    let domain_runtime = if retained_native.is_some() {
+        crate::systems_boot_image::domain_failure::retained_native::ROLE
+    } else if record_reentry.is_some() {
         crate::systems_boot_image::domain_failure::record_reentry::ROLE
     } else if terminal_reentry {
         crate::systems_boot_image::domain_failure::terminal_reentry::ROLE
@@ -1346,13 +1353,17 @@ fn build_guest(
             .unwrap();
             if domain {
                 use crate::systems_boot_image::domain_failure as d;
-                let vectors = if entry_anchor {
+                let vectors = if retained_native.is_some() {
+                    d::retained_entry::vectors()
+                } else if entry_anchor {
                     d::entry_anchor::vectors()
                 } else {
                     d::vector_object()
                 }
                 .unwrap();
-                let vector_info = if entry_anchor {
+                let vector_info = if retained_native.is_some() {
+                    d::retained_native::inspect_vectors(&vectors)
+                } else if entry_anchor {
                     d::entry_anchor::inspect_vectors(&vectors)
                 } else {
                     d::inspect_vectors(&vectors)
@@ -1367,7 +1378,9 @@ fn build_guest(
                     .unwrap();
                     crate::systems_frame_publication::compile(
                         anchor_adapter_role,
-                        &if record_reentry.is_some() {
+                        &if retained_native.is_some() {
+                            d::retained_native::adapter().unwrap()
+                        } else if record_reentry.is_some() {
                             d::record_reentry::adapter().unwrap()
                         } else if terminal_reentry {
                             d::terminal_reentry::adapter().unwrap()
@@ -1386,7 +1399,9 @@ fn build_guest(
                     .unwrap();
                 }
                 let selected = image_backing.unwrap().0.domain_failure_mode().unwrap();
-                let runtime = if let Some(case) = record_reentry {
+                let runtime = if let Some(case) = retained_native {
+                    d::retained_native::runtime(owner_bindings.unwrap(), case)
+                } else if let Some(case) = record_reentry {
                     d::record_reentry::runtime(owner_bindings.unwrap(), case)
                 } else if terminal_reentry {
                     d::terminal_reentry::runtime(owner_bindings.unwrap())

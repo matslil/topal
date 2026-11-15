@@ -8,17 +8,21 @@ pub(crate) fn contract(
     layout: &SystemsKernelImageLayout,
     mode: Mode,
 ) -> Result<serde_json::Value, CompileError> {
-    contract_selected(kernel,layout,mode,false)
+    contract_selected(kernel,layout,mode,false,false)
 }
 
 pub(crate) fn contract_anchored(
     kernel: &[u8],layout: &SystemsKernelImageLayout,mode: Mode,
 ) -> Result<serde_json::Value,CompileError> {
-    contract_selected(kernel,layout,mode,true)
+    contract_selected(kernel,layout,mode,true,false)
+}
+
+pub(crate) fn contract_retained(kernel: &[u8],layout: &SystemsKernelImageLayout,mode: Mode) -> Result<serde_json::Value,CompileError> {
+    contract_selected(kernel,layout,mode,true,true)
 }
 
 fn contract_selected(
-    kernel: &[u8],layout: &SystemsKernelImageLayout,mode: Mode,anchored: bool,
+    kernel: &[u8],layout: &SystemsKernelImageLayout,mode: Mode,anchored: bool,retained: bool,
 ) -> Result<serde_json::Value,CompileError> {
     let invalid = || CompileError::Tool("incomplete final retained-domain binding".into());
     let continuation = super::super::participant_continuation::contract(
@@ -79,8 +83,8 @@ fn contract_selected(
         );
     }
     // Compare the complete relocated vector table, not merely its symbol size.
-    let bytes = if anchored {entry_anchor::vectors()?} else {vector_object()?};
-    let handler_name=if anchored {entry_anchor::ENTRY} else {HANDLER};
+    let bytes = if retained {retained_entry::vectors()?} else if anchored {entry_anchor::vectors()?} else {vector_object()?};
+    let handler_name=if retained {retained_entry::DISPATCH} else if anchored {entry_anchor::ENTRY} else {HANDLER};
     let source = object::File::parse(bytes.as_slice()).map_err(|_| invalid())?;
     let symbol = source.symbol_by_name(TABLE).ok_or_else(invalid)?;
     let section = source
@@ -124,6 +128,36 @@ fn contract_selected(
         != Some(expected.as_slice())
     {
         return Err(invalid());
+    }
+    if retained {
+        for (name,size) in [(retained_entry::DISPATCH,35),(retained_entry::COPY,71),(retained_entry::STOP,4)] {
+            let definitions=file.symbols().filter(|s|s.is_definition() && s.name().ok()==Some(name)).collect::<Vec<_>>();
+            if definitions.len()!=1 {return Err(invalid());}
+            let symbol=&definitions[0];let start=symbol.address();let end=start.checked_add(size).ok_or_else(invalid)?;
+            if symbol.kind()!=SymbolKind::Text || symbol.size()!=size || !layout.spans.iter().any(|span|
+                span.role==Role::Code && span.start<=start && end<=span.end) {return Err(invalid());}
+            regions.insert(name.into(),serde_json::json!({"start":start,"bytes":size,"role":Role::Code}));
+        }
+        if file.symbol_by_name(retained_entry::STOP).ok_or_else(invalid)?.address()!=
+            file.symbol_by_name(retained_entry::DISPATCH).ok_or_else(invalid)?.address().checked_add(31).ok_or_else(invalid)? {return Err(invalid());}
+        for name in [retained_entry::DISPATCH,retained_entry::COPY] {
+            let symbol=source.symbol_by_name(name).ok_or_else(invalid)?;
+            let section=source.section_by_index(symbol.section_index().ok_or_else(invalid)?).map_err(|_|invalid())?;
+            let mut expected=section.data().map_err(|_|invalid())?.to_vec();
+            let actual=file.symbol_by_name(name).ok_or_else(invalid)?;
+            for (at,r) in section.relocations() {
+                let RelocationTarget::Symbol(index)=r.target() else {return Err(invalid());};
+                let target=source.symbol_by_index(index).map_err(|_|invalid())?;
+                let target_name=target.name().map_err(|_|invalid())?;
+                if ![retained_entry::COPY,entry_anchor::ENTRY].contains(&target_name) {return Err(invalid());}
+                let target=file.symbol_by_name(target_name).ok_or_else(invalid)?;
+                let relative=i32::try_from(target.address() as i128+r.addend() as i128-(actual.address()+at) as i128).map_err(|_|invalid())?;
+                expected.get_mut(at as usize..at as usize+4).ok_or_else(invalid)?.copy_from_slice(&relative.to_le_bytes());
+            }
+            let section=file.section_by_index(actual.section_index().ok_or_else(invalid)?).map_err(|_|invalid())?;
+            let offset=usize::try_from(actual.address().checked_sub(section.address()).ok_or_else(invalid)?).map_err(|_|invalid())?;
+            if section.data().map_err(|_|invalid())?.get(offset..offset+expected.len())!=Some(expected.as_slice()) {return Err(invalid());}
+        }
     }
     let selected = file
         .symbol_by_name("topal_x86_boot_domain_mode_v1")

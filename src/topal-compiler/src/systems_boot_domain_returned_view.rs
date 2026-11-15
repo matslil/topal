@@ -61,8 +61,12 @@ pub(super) fn inspect_with_reentry(bytes: &[u8],disassembly: &str) -> Result<ser
 pub(super) fn inspect_with_record_reentry(bytes: &[u8],disassembly: &str) -> Result<serde_json::Value,CompileError> {
     inspect_selected(bytes,disassembly,true,true,Reentry::Record)
 }
+pub(super) fn inspect_with_retained_native(bytes: &[u8],disassembly: &str) -> Result<serde_json::Value,CompileError> {
+    inspect_selected(bytes,disassembly,true,true,Reentry::Retained)
+}
 fn inspect_selected(bytes: &[u8],disassembly: &str,phase: bool,terminal: bool,reentry: Reentry) -> Result<serde_json::Value,CompileError> {
     let inspect=match reentry {
+        Reentry::Retained=>super::inspection::inspect_retained_native_runtime,
         Reentry::Record=>super::inspection::inspect_record_reentry_runtime,
         Reentry::PostAck=>super::inspection::inspect_reentry_runtime,
         Reentry::None=>if terminal {super::inspection::inspect_terminal_runtime} else if phase {super::inspection::inspect_phase_runtime} else {super::inspection::inspect_returned_view_runtime},

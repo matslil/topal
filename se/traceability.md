@@ -1,5 +1,17 @@
 # Traceability
 
+Private retained-frame native candidates (`TK-DEC-317`) refine
+`TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001` and
+`TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001` through
+[native retained entry](../linux-kernel/design/retained-entry-native-qualification.md)
+and `TOPAL-SYSTEMS-BOOT-DOMAIN-RETAINED-NATIVE-001`. Bind every frame consumer,
+the complete stack budget and all final entry-code sections before executing
+four private same-IST cases. Original local admission, exact interrupted records,
+unchanged lower stack/owners, absent coordinator versus completed protocol and
+independent halt remain distinct evidence. Candidate construction alone grants
+neither native qualification nor public initialization; the early asynchronous
+copy window and full fatal-domain/lifetime/protection acceptance remain open.
+
 Private retained exception entry (`TK-DEC-316`) refines
 `TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001` and
 `TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001` through

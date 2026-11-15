@@ -11,6 +11,15 @@ kernel. Other architectures inform the abstraction of new Topal elements, but
 they do not receive code generation, a boot target, or conformance commitments
 in this phase.
 
+The [retained-frame native stage](step-4-retained-native.md) executes four
+same-IST reentries before record reservation, during partial publication, before
+acknowledgment and after coordinator completion. Every case preserves all 3968
+retained-stack bytes and the original context/reason/owners. The first three keep
+ack 0/pending 3 without inventing coordinator activity; the last retains both
+records and ack 3. Separate hardware halt, 547 tests, three preserved image pairs
+and ten unchanged prior-capture readbacks pass. Early asynchronous entry, public
+initialization and the full Linux replacement goal remain unfinished.
+
 The [retained-entry component](step-4-retained-entry-component.md) separates
 hardware landing from a copied exception frame before compiled work. Its exact
 256-vector object and 5120 ordinary host copy/rejection cases pass; the new image

@@ -74,7 +74,7 @@ pub(crate) fn inspect(bytes: &[u8], disassembly: &str) -> Result<serde_json::Val
     proof["predicate_shared_memory_access"]=false.into();Ok(proof)
 }
 
-fn inspect_predicates(file: &object::File<'_>,disassembly: &str,helper: &str) -> Result<(),CompileError> {
+pub(super) fn inspect_predicates(file: &object::File<'_>,disassembly: &str,helper: &str) -> Result<(),CompileError> {
     let probe=file.symbol_by_name(PROBE).ok_or_else(||invalid("missing probe"))?;
     for name in [helper,OBSERVE] {
         let symbol=file.symbol_by_name(name).ok_or_else(||invalid("missing predicate"))?;

@@ -2418,6 +2418,14 @@ same-stack native reentry are qualified. Early asynchronous overwrite remains
 an independent blocker. See `TOPAL-SYSTEMS-BOOT-DOMAIN-RETAINED-ENTRY-001` and
 [TK-DEC-316](../linux-kernel/design/retained-exception-entry.md).
 
+Explicit private candidates may integrate that retained frame through all
+validators, adapters, records, stack bounds and final linked code before testing
+actual same-IST reentry. Preserve exact interrupted publication states and
+distinguish an unstarted coordinator from actual completion. Candidate execution
+alone cannot qualify the matrix or the earlier asynchronous copy window. See
+`TOPAL-SYSTEMS-BOOT-DOMAIN-RETAINED-NATIVE-001` and
+[TK-DEC-317](../linux-kernel/design/retained-entry-native-qualification.md).
+
 Boot-domain failure must retain complete membership and ownership after possible
 entry. Poison closes ordinary success admission; notification delivery alone
 does not establish another CPU's terminal participation. A qualified provider

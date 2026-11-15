@@ -86,7 +86,11 @@ pub(super) fn prepare(
         } else {
             crate::systems_boot_image::domain_failure::RUNTIME_ROLE
         };
-        let vectors = if entry_anchor {
+        let vectors = if selected_domain_runtime
+            == Some(crate::systems_boot_image::domain_failure::retained_native::ROLE)
+        {
+            crate::systems_boot_image::domain_failure::retained_native::VECTOR_ROLE
+        } else if entry_anchor {
             crate::systems_boot_image::domain_failure::entry_anchor::VECTOR_ROLE
         } else {
             "boot-domain-fault-entry"
@@ -101,6 +105,10 @@ pub(super) fn prepare(
         }
         if entry_anchor {
             let role = if selected_domain_runtime
+                == Some(crate::systems_boot_image::domain_failure::retained_native::ROLE)
+            {
+                crate::systems_boot_image::domain_failure::retained_native::ADAPTER
+            } else if selected_domain_runtime
                 == Some(crate::systems_boot_image::domain_failure::record_reentry::ROLE)
             {
                 crate::systems_boot_image::domain_failure::record_reentry::ADAPTER

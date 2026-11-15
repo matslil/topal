@@ -54,6 +54,7 @@ pub(crate) mod user_probe;
 mod contract;
 pub(crate) use contract::contract;
 pub(crate) use contract::contract_anchored;
+pub(crate) use contract::contract_retained;
 
 #[path = "systems_boot_domain_inspection.rs"]
 mod inspection;
@@ -105,6 +106,9 @@ pub(crate) mod record_reentry;
 
 #[path = "systems_boot_domain_retained_entry.rs"]
 pub(crate) mod retained_entry;
+
+#[path = "systems_boot_domain_retained_native.rs"]
+pub(crate) mod retained_native;
 
 #[cfg(test)]
 #[path = "systems_boot_domain_returned_native.rs"]
