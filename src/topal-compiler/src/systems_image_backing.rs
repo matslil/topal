@@ -30,6 +30,8 @@ pub(crate) struct Plan {
     #[cfg(test)]
     provider_failure: Option<crate::systems_boot_image::domain_failure::syscall_context::Selection>,
     #[cfg(test)]
+    returned_resource: bool,
+    #[cfg(test)]
     participant_mutable: Vec<(u64, u64)>,
     #[cfg(test)]
     table_plan: Option<crate::systems_kernel_image_layout::InactiveTablePlan>,
@@ -51,6 +53,7 @@ impl Plan {
             domain_failure: None,
             source_participants: false,
             provider_failure: None,
+            returned_resource: false,
             participant_mutable: Vec::new(),
             table_plan: None,
         })
@@ -71,6 +74,7 @@ impl Plan {
             domain_failure: None,
             source_participants: false,
             provider_failure: None,
+            returned_resource: false,
             participant_mutable: Vec::new(),
             table_plan: Some(table_plan),
         })
@@ -127,6 +131,21 @@ impl Plan {
             crate::systems_boot_image::domain_failure::Mode::UserspaceFault,
         )?;
         plan.provider_failure = Some(selection);
+        Ok(plan)
+    }
+    #[cfg(test)]
+    pub(crate) fn has_returned_resource(&self) -> bool {
+        self.returned_resource
+    }
+    #[cfg(test)]
+    pub(crate) fn for_returned_resource(
+        layout: &crate::SystemsKernelImageLayout,
+    ) -> Result<Self, CompileError> {
+        let mut plan = Self::for_provider_failure(
+            layout,
+            crate::systems_boot_image::domain_failure::syscall_context::Selection::Healthy,
+        )?;
+        plan.returned_resource = true;
         Ok(plan)
     }
     #[cfg(test)]

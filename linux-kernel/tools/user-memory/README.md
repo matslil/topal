@@ -1,5 +1,12 @@
 # Owned user-memory model
 
+The [inactive returned-storage stage](../../step-4-returned-provider-inactive-storage.md)
+uses an [independent reader](boot_domain_returned_resource.py) and
+[runner](run_boot_domain_returned_resource.py) to bind the original/marked source
+allocation, final ELF extent and initial boot bytes. Twenty in-memory controls
+separate structural/descriptor rejection from digest checks. This grants no
+live ownership, current mapping, writer or returned-phase admission.
+
 The [returned-phase model stage](../../step-4-returned-provider-phase-model.md)
 uses its [model](boot_domain_returned_phase.py),
 [transition tests](test_boot_domain_returned_phase.py),

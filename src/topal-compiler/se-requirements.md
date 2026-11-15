@@ -3229,6 +3229,12 @@ native ownership, current-context or entry authority. Complete phase-resource,
 owner/stack/ABI binding and native positive/rejection evidence shall precede
 activation; existing purposes, ordinary recovery and public refusal remain.
 
+An optional inactive returned-phase storage component shall bind its exact
+defining object and final symbol/allocation, complete mutable load extent,
+reservation/disjointness constraints and initial zero state. Existing mailbox
+and continuation-snapshot validators shall remain unchanged. Its descriptive
+contract shall grant no native owner, phase initialization/writer or activation.
+
 Terminal current-context checking shall realize
 `TOPAL-SYSTEMS-BOOT-DOMAIN-CONTEXT-001` before publishing acknowledgment, with
 bounded nonrecursive native code, actual producer/whole-owner bindings and

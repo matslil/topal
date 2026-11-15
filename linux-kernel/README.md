@@ -11,6 +11,13 @@ kernel. Other architectures inform the abstraction of new Topal elements, but
 they do not receive code generation, a boot target, or conformance commitments
 in this phase.
 
+The [inactive returned-storage stage](step-4-returned-provider-inactive-storage.md)
+adds a separately selected 256-byte image object, complete construction binding
+and independent object/image/initial-byte readback. Preceding Healthy images
+retain their bytes. Selected compiler checks, 470 models and 20 reader controls
+pass. It implements no phase writer or runtime admission; public initialization
+and full kernel replacement remain unfinished.
+
 The [returned-phase model stage](step-4-returned-provider-phase-model.md)
 defines caller admission and expiration before later provider effects. All 15 new
 ordering tests, 470 combined model/reader tests and ten static instruction controls
