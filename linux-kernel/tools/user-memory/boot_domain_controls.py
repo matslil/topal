@@ -17,6 +17,13 @@ def inspect_controls(observed, contract, kernel, read, halt, **inputs):
         return o['terminal_events'][-1]['state']['journal']
     def actor(o, cpu):
         return next(r for r in o['terminal_events'] if r['kind']==2 and r['slot']==cpu)
+    def foreign_ack(o):
+        for row in o['terminal_events']:
+            if row['kind']==3:
+                row['slot']^=1
+                return
+        row=deepcopy(o['terminal_events'][0]);row['kind']=3;row['slot']^=1
+        o['terminal_events'].insert(1,row)
     cases = [
         ('first-reason',lambda o:journal(o).__setitem__(1,1)),
         ('epoch',lambda o:journal(o).__setitem__(2,2)),
@@ -27,7 +34,13 @@ def inspect_controls(observed, contract, kernel, read, halt, **inputs):
         ('missing-terminal-member',lambda o:journal(o).__setitem__(7,1)),
         ('deadline-span',lambda o:journal(o).__setitem__(8,0)),
         ('qualified-error-flag',lambda o:journal(o).__setitem__(10,1)),
-        ('missing-native-entry',lambda o:o['terminal_events'].pop(2)),
+        ('missing-native-entry',lambda o:o['terminal_events'].remove(actor(o,0))),
+        ('ack-before-native-entry',lambda o:o['terminal_events'][0]['state']['journal'].__setitem__(7,3)),
+        ('acknowledgment-regression',lambda o:actor(o,0)['state']['journal'].__setitem__(7,0)),
+        ('foreign-acknowledgment-bit',lambda o:o['terminal_events'][0]['state']['journal'].__setitem__(7,4)),
+        ('duplicate-native-entry',lambda o:o['terminal_events'].insert(1,deepcopy(actor(o,1)))),
+        ('foreign-ack-event',foreign_ack),
+        ('missing-coordinator-completion',lambda o:o['terminal_events'].pop()),
         ('current-root',lambda o:actor(o,0)['registers'].__setitem__('cr3',0)),
         ('current-controls',lambda o:actor(o,0)['registers'].__setitem__('cr4',0)),
         ('foreign-thread',lambda o:actor(o,0).__setitem__('ptid',[9,9,9])),

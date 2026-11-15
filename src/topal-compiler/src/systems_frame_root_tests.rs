@@ -459,7 +459,11 @@ pub(crate) fn prepare_image_backing_fixture(
 ) -> (std::path::PathBuf, crate::SystemsKernelImageLayout) {
     let selected =
         plan.map(|plan| {
-            if plan.is_retained() {
+            if plan.has_source_participants() {
+                crate::systems_image_backing::with_boot_participants(
+                    &hierarchy_backing::selected_root(),
+                )
+            } else if plan.is_retained() {
                 crate::systems_image_backing::with_retained_image_tables(
                     &hierarchy_backing::selected_root(),
                 )
@@ -1108,7 +1112,17 @@ fn build_guest(
     .unwrap();
     let mut dependencies = checked.program.clone();
     dependencies.frame_allocator_library = None;
-    let provider = (if process_memory {
+    let source_selection = image_backing
+        .map(|(plan, _)| plan)
+        .filter(|p| p.has_source_participants());
+    let provider = (if let Some(selection) = source_selection {
+        assert!(process_memory && owned_callers && !native);
+        crate::systems_provider_object::generate_source_participant_provider(
+            checked,
+            selection,
+            crate::systems_provider_object::ParticipantSourceProvider::Process,
+        )
+    } else if process_memory {
         crate::systems_provider_object::generate_process_memory_provider(checked)
     } else if owned_callers {
         crate::systems_provider_object::generate_owned_user_extent_provider(checked)
@@ -1125,8 +1139,16 @@ fn build_guest(
         // Reconstruct the unchanged owned selection alongside the experiment.
         // 2160 is the archived preparation component's actual dispatch bound;
         // this artifact is compared at that same parameter, never selected.
-        let retained =
-            crate::systems_provider_object::generate_owned_user_extent_provider(checked).unwrap();
+        let retained = if let Some(selection) = source_selection {
+            crate::systems_provider_object::generate_source_participant_provider(
+                checked,
+                selection,
+                crate::systems_provider_object::ParticipantSourceProvider::Owned,
+            )
+        } else {
+            crate::systems_provider_object::generate_owned_user_extent_provider(checked)
+        }
+        .unwrap();
         fs::write(work.join("retained-owned-provider.o"), retained.bytes).unwrap();
         fs::write(
             work.join("retained-owned-gateway.o"),
@@ -1201,13 +1223,17 @@ fn build_guest(
     if owned_callers {
         // Retain actual predecessor factories for separate byte comparison;
         // the new component selection cannot qualify the old layout by itself.
-        fs::write(
-            work.join("predecessor-provider.o"),
+        let predecessor = if let Some(selection) = source_selection {
+            crate::systems_provider_object::generate_source_participant_provider(
+                checked,
+                selection,
+                crate::systems_provider_object::ParticipantSourceProvider::Probe,
+            )
+        } else {
             crate::systems_provider_object::generate_user_extent_probe_provider(checked)
-                .unwrap()
-                .bytes,
-        )
+        }
         .unwrap();
+        fs::write(work.join("predecessor-provider.o"), predecessor.bytes).unwrap();
         fs::write(work.join("predecessor-gateway.o"),
             crate::systems_provider_object::tail_boundary::frame_gateway::user_extent_component_object(
                 frame["roots"]["topal_frame_kernel_dispatch_v1"].as_u64().unwrap())

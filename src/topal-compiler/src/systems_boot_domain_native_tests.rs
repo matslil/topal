@@ -6,6 +6,10 @@ use std::{
 };
 
 fn prepare_fixture(mode: Mode) -> PathBuf {
+    prepare_fixture_selected(mode, false)
+}
+
+pub(super) fn prepare_fixture_selected(mode: Mode, source: bool) -> PathBuf {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -27,7 +31,12 @@ fn prepare_fixture(mode: Mode) -> PathBuf {
     let mut attempts =
         vec![serde_json::json!({"build":seed,"seed_only":true,"loaded_during_sizing":false})];
     for _ in 0..6 {
-        let plan = crate::systems_image_backing::Plan::for_domain_failure(&actual, mode).unwrap();
+        let plan = if source {
+            crate::systems_image_backing::Plan::for_source_participants(&actual, mode)
+        } else {
+            crate::systems_image_backing::Plan::for_domain_failure(&actual, mode)
+        }
+        .unwrap();
         let (candidate, layout) =
             crate::systems_frame_target::root_tests::prepare_image_backing_fixture(
                 &image,
@@ -42,12 +51,15 @@ fn prepare_fixture(mode: Mode) -> PathBuf {
         )
         .unwrap();
         if matched {
-            let record = contract(
+            let mut record = contract(
                 &fs::read(candidate.join("kernel.elf")).unwrap(),
                 &layout,
                 mode,
             )
             .unwrap();
+            if source {
+                record["source_lowering"] = super::source_lowering::binding(&candidate);
+            }
             fs::write(
                 candidate.join("boot-domain-contract.json"),
                 serde_json::to_vec_pretty(&record).unwrap(),
@@ -57,11 +69,19 @@ fn prepare_fixture(mode: Mode) -> PathBuf {
                 &fs::read(candidate.join("image-backing-bindings.json")).unwrap(),
             )
             .unwrap();
-            fs::write(candidate.join("image-tables-plan-binding.json"), serde_json::to_vec_pretty(&serde_json::json!({
+            let mut plan_binding = serde_json::json!({
                 "kernel_sha256":layout.kernel_sha256,"layout":layout,"bindings":binding,
                 "retained":true,"startup_storage":true,"participant_backing":true,"entry_experiment":true,
                 "participant_continuation":true,"domain_failure":true,"matched_final_partition_and_template":true,
-                "source_initialization_certified":false,"protected_context":false,"production_qualified":false})).unwrap()).unwrap();
+                "source_initialization_certified":false,"protected_context":false,"production_qualified":false});
+            if source {
+                plan_binding["source_operations_lowered"] = true.into();
+            }
+            fs::write(
+                candidate.join("image-tables-plan-binding.json"),
+                serde_json::to_vec_pretty(&plan_binding).unwrap(),
+            )
+            .unwrap();
             eprintln!("final retained domain candidate: {}", candidate.display());
             return candidate;
         }

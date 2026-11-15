@@ -3199,6 +3199,15 @@ membership, and preserve existing ordinary fault/recovery contracts. Any adopted
 exception/task route shall bind its actual current context and stack bounds.
 Unqualified native terminal paths shall preserve the public refusal gate.
 
+An explicitly selected source-operation qualification fixture shall lower checked
+initialization and exact immediate lifetime consumption to actual native entry
+and retained-domain validation under
+`TOPAL-SYSTEMS-BOOT-PARTICIPANT-SOURCE-LOWERING-001`. Its console observations
+shall have no entry effect. Native emission shall independently reject missing,
+repeated or interleaved consumption and missing source operations. Source/IR,
+object and native observations shall stay bound; public selection refusal and
+earlier fixture behavior shall remain unchanged.
+
 Terminal current-context checking shall realize
 `TOPAL-SYSTEMS-BOOT-DOMAIN-CONTEXT-001` before publishing acknowledgment, with
 bounded nonrecursive native code, actual producer/whole-owner bindings and

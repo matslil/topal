@@ -9372,6 +9372,38 @@ Initialization SHALL retain semantic identity
 retain `topal.systems.boot-participants.retain-kernel-lifetime/1`. The checked
 trace SHALL preserve the typed entry descriptor on the arrival requirement.
 
+### TOPAL-SYSTEMS-BOOT-PARTICIPANT-SOURCE-LOWERING-001 — Native operation connection
+
+An explicitly selected qualification fixture MAY lower checked participant
+initialization and its exact immediate lifetime consumer to the retained native
+domain. This experimental selection SHALL remain distinct from public native
+publication under `TOPAL-SYSTEMS-BOOT-PARTICIPANT-SOURCE-001`. It SHALL NOT
+alter preceding console-triggered fixtures or supply their missing evidence.
+
+Initialization SHALL require the unborrowed initial allocator, exact retained
+inactive banks, complete selected domain and no prior entry. It SHALL perform
+actual native entry through the bounded context bridge. Only a successful native
+return SHALL produce the pending arrival result. The immediate lifetime consumer
+SHALL consume it once and perform retained-domain validation before ordinary
+continuation. Neither operation SHALL release backing, retry or create a new
+epoch. Missing, repeated, reordered or interleaved consumption, and selection
+without the source operations, SHALL be rejected at native emission independently
+of source and semantic validation. Console observations SHALL NOT start entry.
+
+Artifacts SHALL bind the complete checked source and semantic operation identities
+to the emitted root and final image. Independent native observations SHALL
+distinguish initialization, immediate retention and late inactive-bank validation.
+Pre-return failure SHALL NOT produce an arrival observation. USER interruption
+after retention SHALL preserve completed native calls and whole-owner checking.
+Terminal replay SHALL require both actual matching pre-ack entries and complete
+immutable frame/context records, monotonic in-membership acknowledgment masks
+bounded by observed entries, and the qualified coordinator's complete final
+mask. Every observed post-ack stop SHALL include its actor's acknowledgment.
+A fixed global debugger-stop count SHALL NOT substitute for these obligations;
+a missing post-ack stop SHALL NOT excuse missing actual entry or acknowledgment.
+Public refusal and all unqualified failure/lifetime/protection obligations SHALL
+remain required; this rule SHALL NOT grant public initialization authority.
+
 ### TOPAL-SYSTEMS-BOOT-PARTICIPANT-EXPERIMENT-001 — Terminal native entry evidence
 
 An explicitly selected private fixture MAY invoke a terminal native entry driver

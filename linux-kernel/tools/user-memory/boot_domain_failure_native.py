@@ -97,21 +97,56 @@ def inspect_halt(record):
         guest_state_mutation=False,public_source_initialization=False)
 
 
+def check_terminal_progress(events):
+    """Ordering evidence only; full native frame/owner validation remains below.
+
+    A post-ack debugger stop can be absent while another CPU's later complete
+    snapshot contains the release-published bit. Actual pre-ack native entries
+    for both CPUs, matching immutable records and closed handler code remain
+    mandatory; a bit alone never supplies entry.
+    """
+    assert events and events[-1]['kind']==4 and events[-1]['slot']==1
+    entered=acknowledged=post_ack=0
+    for ordinal,row in enumerate(events):
+        kind,cpu=row['kind'],row['slot']
+        assert type(cpu) is int and cpu in [0,1]
+        bit=1<<cpu
+        mask=row['state']['journal'][7]
+        assert type(mask) is int and 0<=mask<=3 and mask&acknowledged==acknowledged
+        if kind==2:
+            assert entered&bit==0 and mask&bit==0
+            # In this AP-fault/BSP-NMI profile, the AP acknowledges itself
+            # before dispatching the BSP's notification. Its post-ack stop
+            # need not have been recorded, but that causal bit remains required.
+            if cpu==0: assert mask==2
+            entered|=bit
+        elif kind==3:
+            assert entered&bit and mask&bit and post_ack&bit==0
+            post_ack|=bit
+        else:
+            assert kind==4 and ordinal==len(events)-1 and entered==mask==3
+        assert mask&~entered==0
+        acknowledged=mask
+    assert entered==acknowledged==3
+
+
 def inspect(observed, contract, kernel, read, *, source=None, owners=None, user_image=None):
     assert contract['schema'] == 'topal.boot-domain.x86_64/1' and contract['mode'] in [1,2]
     userspace = contract['mode'] == 2
+    source_lowering=bool(contract.get('source_lowering'))
     assert contract['kernel_sha256'] == hashlib.sha256(kernel).hexdigest()
     assert contract['public_source_initialization'] is contract['production_qualified'] is False
     assert observed['passed'] is True and len(observed['phases']) == 4
-    assert len(observed['domain_calls']) == 1
+    assert len(observed['domain_calls']) == (2 if source_lowering and userspace else 1)
     assert ('after' in observed['domain_calls'][0]) is userspace
+    if source_lowering and userspace:
+        assert observed['domain_calls'][1]['operation']==1 and 'after' in observed['domain_calls'][1]
     if userspace:
         assert source['mode'] == 'boot-domain' and owners and user_image
         assert source['image_sha256'] == hashlib.sha256(user_image).hexdigest()
         assert observed['user_entry']['registers']['cs'] == 43
     events = observed['terminal_events']
-    assert len(events) == 5 and events[-1]['kind'] == 4
-    assert sorted((r['kind'],r['slot']) for r in events) == [(2,0),(2,1),(3,0),(3,1),(4,1)]
+    check_terminal_progress(events)
     names = ['topal_x86_participant_root_v1','topal_x86_participant_slots_v1',
         'topal_x86_boot_domain_vectors_v1','topal_x86_boot_domain_kernel_probe_v1',
         'p.domain.probe','p.counter','p.read','p.require','p.domain.put']
@@ -137,7 +172,6 @@ def inspect(observed, contract, kernel, read, *, source=None, owners=None, user_
     checked_frames = checked_owners = 0
     checked_contexts = []
     immutable_records = {}
-    prior_terminal = 0
     for row in events:
         cpu = row['slot']
         state = row['state']
@@ -148,14 +182,12 @@ def inspect(observed, contract, kernel, read, *, source=None, owners=None, user_
         assert len(state['cpus']) == 2 and {tuple(c['ptid']) for c in state['cpus']} == membership
         assert journal[13:20] == [bound[bound_names[0]],bound[bound_names[1]],start,
             bound[bound_names[2]],state['entry'][6],4275044352,addresses[names[2]]]
-        if row['kind'] == 3:
-            prior_terminal |= 1 << cpu
-        assert journal[7] == prior_terminal
         for member, previous in immutable_records.items():
             start_at = 64 if member == 0 else 192
             assert journal[start_at:start_at+32] == previous
         caller = observed['domain_calls'][0]['before']['registers']['rsp']
-        assert state['bridge'] == ([0,0,0,1,1]+[0]*11 if userspace else [caller-48,1,0,0,1]+[0]*11)
+        returned=[0,0,1,2,1] if source_lowering else [0,0,0,1,1]
+        assert state['bridge'] == (returned+[0]*11 if userspace else [caller-48,1,0,0,1]+[0]*11)
         expected_context = observed['user_entry']['context'] if userspace else observed['phases'][3]['context']
         assert state['frame_context'] == expected_context
         assert state['backing']['journal'] == observed['domain_calls'][0]['state_before']['backing']['journal']

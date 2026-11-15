@@ -52,6 +52,35 @@ pub(crate) fn generate_process_memory_provider(
     generate_provider_selected(&checked.program, plan, true, false, true, true)
 }
 
+#[cfg(test)]
+#[derive(Clone, Copy)]
+pub(crate) enum ParticipantSourceProvider {
+    Frame,
+    Probe,
+    Owned,
+    Process,
+}
+
+#[cfg(test)]
+pub(crate) fn generate_source_participant_provider(
+    checked: &crate::systems_frame_policy_binding::Checked,
+    selection: &crate::systems_image_backing::Plan,
+    profile: ParticipantSourceProvider,
+) -> Result<GeneratedSystemsProviderObject, CompileError> {
+    let plan = crate::systems_provider::plan_source_participant_provider(checked, selection)?;
+    generate_provider_selected(
+        &checked.program,
+        plan,
+        true,
+        matches!(profile, ParticipantSourceProvider::Probe),
+        matches!(
+            profile,
+            ParticipantSourceProvider::Owned | ParticipantSourceProvider::Process
+        ),
+        matches!(profile, ParticipantSourceProvider::Process),
+    )
+}
+
 fn generate_provider_selected(
     program: &CompilerSystemsProgram,
     plan: crate::X86SystemsProviderPlan,

@@ -17,6 +17,12 @@ impl RootEncoder {
     #[cfg(test)]
     fn maybe_enter_participant_continuation(&mut self,text:&str)->Result<(),CompileError>{
         if text!="TOPAL_KERNEL_IMAGE_TABLES_RETAINED" || self.image_backing_plan.as_ref().is_none_or(|p|!p.is_participant_continuation()) { return Ok(()); }
+        if self.source_participant_selection() { return Ok(()); }
+        self.enter_participant_continuation()
+    }
+
+    #[cfg(test)]
+    fn enter_participant_continuation(&mut self)->Result<(),CompileError>{
         if !self.image_tables_retained || self.image_backing_live || self.participant_continuation_entered
             || self.translation!=RootTranslationState::BootstrapActive {
             return Err(CompileError::Tool("private participant continuation requires its initial retained observation".into()));
@@ -28,12 +34,17 @@ impl RootEncoder {
         self.frame_address(&[0x48,0x8d,0x0d],"topal_x86_entry_experiment_v1",0);
         self.bytes.extend_from_slice(&[0x48,0x83,0x39,0]);self.jump_to_fatal_if(0x85)?;
         self.bytes.extend_from_slice(&[0x48,0xc7,0x00,5,0,0,0,0x48,0xc7,0x02,3,0,0,0,0x48,0xc7,0x01,1,0,0,0]);
-        self.bytes.extend_from_slice(&[0xbf,0,0,0,0,0xe8]);
-        self.frame_relocations.push((self.bytes.len() as u64,"topal_x86_participant_continuation_call_v1",0,true));
-        self.bytes.extend_from_slice(&[0;4]);
-        self.bytes.extend_from_slice(&[0x48,0x83,0xf8,1]);self.jump_to_fatal_if(0x85)?;
+        self.participant_bridge_call(0)?;
         self.participant_continuation_entered=true;
         Ok(())
+    }
+
+    #[cfg(test)]
+    fn participant_bridge_call(&mut self, operation:u8)->Result<(),CompileError>{
+        self.bytes.extend_from_slice(&[0xbf,operation,0,0,0,0xe8]);
+        self.frame_relocations.push((self.bytes.len() as u64,"topal_x86_participant_continuation_call_v1",0,true));
+        self.bytes.extend_from_slice(&[0;4]);
+        self.bytes.extend_from_slice(&[0x48,0x83,0xf8,1]);self.jump_to_fatal_if(0x85)
     }
 
     #[cfg(test)]
@@ -57,6 +68,8 @@ impl RootEncoder {
     }
 
     fn discard_retained_kernel_image_tables(&mut self)->Result<(),CompileError>{
+        #[cfg(test)]
+        self.finish_participant_source()?;
         if !self.image_tables_retained || self.image_backing_live
             || self.image_backing_plan.as_ref().is_none_or(|p|!p.is_retained())
             || self.physical_frame_count.is_some() || self.kernel_mapping_live

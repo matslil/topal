@@ -131,6 +131,10 @@ pub const X86_SYSTEMS_DATA_LAYOUT: &str =
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum X86SystemsLowering {
+    #[cfg(test)]
+    QualifyBootParticipantInitialization,
+    #[cfg(test)]
+    QualifyBootParticipantRetention,
     LinuxBootParamsE820,
     RetainedE820FrameAuthority,
     E820StaticFrameExtentSelect,
@@ -302,6 +306,14 @@ impl X86SystemsLowering {
     #[must_use]
     pub const fn provider_identity(self) -> &'static str {
         match self {
+            #[cfg(test)]
+            Self::QualifyBootParticipantInitialization => {
+                "topal.provider.x86_64.qualification.boot-participants.initialize/1"
+            }
+            #[cfg(test)]
+            Self::QualifyBootParticipantRetention => {
+                "topal.provider.x86_64.qualification.boot-participants.retain/1"
+            }
             Self::LinuxBootParamsE820 => "topal.provider.x86_64.boot.linux-e820/1",
             Self::RetainedE820FrameAuthority => {
                 "topal.provider.x86_64.frames.retained-e820-authority/1"
@@ -712,6 +724,13 @@ impl X86SystemsLowering {
 
     #[must_use]
     pub const fn requires_privileged_machine_state(self) -> bool {
+        #[cfg(test)]
+        if matches!(
+            self,
+            Self::QualifyBootParticipantInitialization | Self::QualifyBootParticipantRetention
+        ) {
+            return true;
+        }
         matches!(
             self,
             Self::PciConfigurationMechanismOneReadDword
@@ -831,9 +850,39 @@ fn plan_provider_selected(
     program: &CompilerSystemsProgram,
     frame_source_checked: bool,
 ) -> Result<X86SystemsProviderPlan, CompileError> {
+    plan_provider_with_source_participants(program, frame_source_checked, false)
+}
+
+#[cfg(test)]
+pub(crate) fn plan_source_participant_provider(
+    checked: &crate::systems_frame_policy_binding::Checked,
+    selection: &crate::systems_image_backing::Plan,
+) -> Result<X86SystemsProviderPlan, CompileError> {
+    if !selection.has_source_participants()
+        || !selection.has_domain_failure()
+        || !selection.is_participant_continuation()
+        || !selection.has_participant_backing()
+        || !selection.has_startup_storage()
+        || !selection.is_retained()
+    {
+        return Err(CompileError::Tool(
+            "E-SYSTEMS-BOOT-PARTICIPANTS: incomplete qualification selection".into(),
+        ));
+    }
+    plan_provider_with_source_participants(&checked.program, true, true)
+}
+
+fn plan_provider_with_source_participants(
+    program: &CompilerSystemsProgram,
+    frame_source_checked: bool,
+    source_participants: bool,
+) -> Result<X86SystemsProviderPlan, CompileError> {
+    // Only the cfg(test) constructor above can select this qualification path.
+    #[cfg(not(test))]
+    debug_assert!(!source_participants);
     validate_systems_program(program)
         .map_err(|error| CompileError::Tool(format!("invalid systems program: {error}")))?;
-    if program.bootstrap.handler.operations.iter().any(|operation| matches!(operation,
+    if !source_participants && program.bootstrap.handler.operations.iter().any(|operation| matches!(operation,
         topal_language::compiler::CompilerSystemsOperation::InitializeBootParticipants { .. }
         | topal_language::compiler::CompilerSystemsOperation::RetainBootParticipantsForKernelLifetime))
     {
@@ -904,7 +953,27 @@ fn plan_provider_selected(
 
     let operations = semantic_identities
         .into_iter()
-        .map(provider_operation)
+        .map(|identity| {
+            #[cfg(test)]
+            if source_participants {
+                use topal_language::compiler::{
+                    SYSTEMS_BOOT_PARTICIPANTS_INITIALIZE as I,
+                    SYSTEMS_BOOT_PARTICIPANTS_RETAIN as R,
+                };
+                let selected = match identity {
+                    I => Some((I, X86SystemsLowering::QualifyBootParticipantInitialization)),
+                    R => Some((R, X86SystemsLowering::QualifyBootParticipantRetention)),
+                    _ => None,
+                };
+                if let Some((semantic_identity, lowering)) = selected {
+                    return Ok(SystemsProviderOperationPlan {
+                        semantic_identity,
+                        lowering,
+                    });
+                }
+            }
+            provider_operation(identity)
+        })
         .collect::<Result<Vec<_>, _>>()?;
 
     Ok(X86SystemsProviderPlan {
@@ -1300,6 +1369,14 @@ fn provider_operation(identity: &str) -> Result<SystemsProviderOperationPlan, Co
     };
     Ok(SystemsProviderOperationPlan {
         semantic_identity: match lowering {
+            #[cfg(test)]
+            X86SystemsLowering::QualifyBootParticipantInitialization => {
+                topal_language::compiler::SYSTEMS_BOOT_PARTICIPANTS_INITIALIZE
+            }
+            #[cfg(test)]
+            X86SystemsLowering::QualifyBootParticipantRetention => {
+                topal_language::compiler::SYSTEMS_BOOT_PARTICIPANTS_RETAIN
+            }
             X86SystemsLowering::LinuxBootParamsE820 => SYSTEMS_BOOT_MEMORY_DESCRIBE,
             X86SystemsLowering::RetainedE820FrameAuthority => SYSTEMS_FRAME_ALLOCATOR_CREATE,
             X86SystemsLowering::E820StaticFrameExtentSelect => SYSTEMS_FRAMES_ALLOCATE,

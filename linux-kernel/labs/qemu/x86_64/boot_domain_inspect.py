@@ -49,8 +49,12 @@ class DomainEntry(gdb.Breakpoint):
         try:
             rows=observed.setdefault('domain_calls',[])
             operation=reg('rdi')
-            assert operation==len(rows)<2 and reg('eflags')&0x700==0
-            row=dict(operation=operation,before=domain_context(),state_before=capture_domain('before-'+str(operation)))
+            expected=[0,1,1] if profile.get('source_lowering') else [0,1]
+            assert len(rows)<len(expected) and operation==expected[len(rows)] and reg('eflags')&0x700==0
+            row=dict(operation=operation,before=domain_context(),state_before=capture_domain('before-'+str(len(rows))))
+            if profile.get('source_lowering'):
+                row['return_pc']=words(reg('rsp'),1)[0]
+                row['ordinal']=len(rows)
             if operation==0:
                 boot=words(address('topal_x86_image_boot_observation_v1'),128)
                 observed['original_gdt']=memory(boot[9],48).hex()
@@ -74,14 +78,17 @@ class DomainReturn(gdb.Breakpoint):
             assert row['before']['registers']==row['after']['registers']
             assert reg('rax')==1 and reg('eflags')&0x700==0
             operation=row['operation']
-            row['state_after']=capture_domain('after-'+str(operation))
+            ordinal=row.get('ordinal',operation)
+            row['state_after']=capture_domain('after-'+str(ordinal))
             state=row['state_after']
             assert state['entry'][0]==8590131204 and state['entry'][1]==0
-            assert state['bridge']==[0,0,operation,operation+1,1]+[0]*11
+            assert state['bridge']==[0,0,operation,ordinal+1,1]+[0]*11
             assert state['journal'][0:9]==[1,0,1,2,3,0,0,0,100000000]
             assert state['journal'][12]==1
             self.enabled=False
-            if operation==0:
+            if profile.get('source_lowering') and ordinal==0:
+                self.entry.enabled=True
+            elif ordinal==(1 if profile.get('source_lowering') else 0):
                 if profile.get('userspace_fault'):
                     DomainUserEntry()
                 else:
@@ -130,6 +137,11 @@ def main(*, fault=False, work_name=None, verify_halt=False, userspace=False, rej
         process_entry=symbols((build/'kernel.elf').read_bytes(),[process])[process])
     profile['userspace_fault'] = userspace
     profile['context_rejection'] = reject_context
+    profile['source_lowering'] = bool(contract.get('source_lowering'))
+    if profile['source_lowering']:
+        assert plan['source_operations_lowered'] is True
+        from boot_participant_source_lowering import check_inputs
+        check_inputs(contract,(build/'root.t').read_bytes(),(build/'root.o').read_bytes())
     if userspace:
         source = load('source-component.json')
         assert source['mode'] == 'boot-domain'
@@ -173,7 +185,8 @@ def finish(build):
     kernel = topal_gate.digest(build/'kernel.elf')
     assert contract['kernel_sha256'] == kernel
     observed = json.loads((build/'boot-domain-native/observations.json').read_text())
-    assert observed['passed'] and [r['operation'] for r in observed['domain_calls']] == [0,1]
+    source = bool(contract.get('source_lowering'))
+    assert observed['passed'] and [r['operation'] for r in observed['domain_calls']] == ([0,1,1] if source else [0,1])
     assert 'domain_failure' not in observed
     serial = (build/'boot-domain-native/serial.log').read_bytes()
     assert serial.count(b'TOPAL_KERNEL_PROCESS_EXEC_COMMITTED') == 3
@@ -181,6 +194,10 @@ def finish(build):
             b'TOPAL_KERNEL_IMAGE_RETAINED_TABLES_DISCARDED']:
         assert serial.count(marker) == 1
         serial = serial.replace(marker,b'')
+    if source:
+        marker=b'TOPAL_BOOT_PARTICIPANTS_ARRIVED'
+        assert serial.count(marker)==1
+        serial=serial.replace(marker,b'')
     assert serial.count(b'TOPAL_USER_EXTENT_WRITE\n') == 8
     serial = serial.replace(b'TOPAL_USER_EXTENT_WRITE\n',b'')
     topal_gate.verify_process_serial(serial,external=False,process_workload='true')
@@ -188,7 +205,10 @@ def finish(build):
     from boot_domain_healthy import inspect
     replay = inspect(observed,contract,(build/'kernel.elf').read_bytes(),
         lambda path:(build/'boot-domain-native'/path).read_bytes())
-    result = dict(passed=True,kernel_sha256=kernel,bridge_returns=2,successful_execs=3,
+    if source:
+        from boot_participant_source_lowering import inspect
+        replay['source_lowering']=inspect(observed,contract,(build/'kernel.elf').read_bytes())
+    result = dict(passed=True,kernel_sha256=kernel,bridge_returns=3 if source else 2,successful_execs=3,
         native_execution=True,failure_qualified=False,public_source_initialization=False,
         production_qualified=False,independent_replay=replay,observations='boot-domain-native/observations.json')
     (build/'boot-domain-observations.json').write_text(json.dumps(result,indent=2)+'\n')

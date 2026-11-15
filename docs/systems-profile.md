@@ -2287,6 +2287,15 @@ within the existing caller reserve. Earlier profiles keep their exact layout.
 
 ### Kernel-image protection refinement
 
+An explicitly selected qualification fixture may connect checked participant
+initialization and its affine lifetime consumer to the retained native driver.
+Initialization must perform actual entry; consumption must validate the retained
+domain before ordinary continuation. Console observations cannot perform either
+operation. This fixture does not open public native publication or certify
+remaining failure/lifetime paths. See
+`TOPAL-SYSTEMS-BOOT-PARTICIPANT-SOURCE-LOWERING-001` and
+[TK-DEC-301](../linux-kernel/design/boot-participant-source-lowering.md).
+
 Boot-domain failure must retain complete membership and ownership after possible
 entry. Poison closes ordinary success admission; notification delivery alone
 does not establish another CPU's terminal participation. A qualified provider
