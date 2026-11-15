@@ -53,7 +53,8 @@ def main():
             'src/topal-language/src/systems_source_tests_boot_participants.rs',
             'src/topal-semantics/src/systems_boot_participants_model.rs',
             'src/topal-semantics/src/systems_model_tests_boot_participants.rs',
-            'src/topal-compiler/src/systems_artifact_tests_boot_participants.rs'],
+            'src/topal-compiler/src/systems_artifact_tests_boot_participants.rs',
+            'src/topal-compiler/src/systems_boot_test_components.rs'],
         'legacy-private-build': test + [
             'systems_frame_target::root_tests::process_mm_closed_link_reconstructs_complete_private_image',
             '--', '--exact', '--test-threads=1', '--nocapture'],

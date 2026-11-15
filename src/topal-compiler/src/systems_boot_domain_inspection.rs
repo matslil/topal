@@ -139,8 +139,13 @@ pub(crate) fn inspect_runtime(
         let Some(op) = fields.first().copied() else {
             continue;
         };
-        if ["cpuid", "cli", "hlt", "rdmsr", "strw", "sgdtq", "sidtq", "pushfq"].contains(&op)
-            || body.contains("%cr") || op == "movw" && (body.contains("%cs") || body.contains("%ss")) {
+        if [
+            "cpuid", "cli", "hlt", "rdmsr", "strw", "sgdtq", "sidtq", "pushfq",
+        ]
+        .contains(&op)
+            || body.contains("%cr")
+            || op == "movw" && (body.contains("%cs") || body.contains("%ss"))
+        {
             let site = match (function, fields.as_slice()) {
                 ("d.apic", ["cpuid"]) => "cpuid",
                 ("d.park", ["cli"]) => "cli",
@@ -156,7 +161,11 @@ pub(crate) fn inspect_runtime(
                 ("d.capture", ["movw", "%cs,", "%ax"]) => "read-cs",
                 ("d.capture", ["movw", "%ss,", "%ax"]) => "read-ss",
                 ("d.capture", ["pushfq"]) => "read-flags",
-                _ => return Err(CompileError::Tool(format!("E-SYSTEMS-BOOT-DOMAIN: unqualified architecture instruction in {function}: {body}"))),
+                _ => {
+                    return Err(CompileError::Tool(format!(
+                        "E-SYSTEMS-BOOT-DOMAIN: unqualified architecture instruction in {function}: {body}"
+                    )));
+                }
             };
             *sites.entry(format!("{function}:{site}")).or_default() += 1;
         } else {
@@ -185,7 +194,9 @@ pub(crate) fn inspect_runtime(
             ("d.capture:read-flags".into(), 1),
         ])
     {
-        return Err(CompileError::Tool(format!("E-SYSTEMS-BOOT-DOMAIN: incomplete architecture sites: {sites:?}")));
+        return Err(CompileError::Tool(format!(
+            "E-SYSTEMS-BOOT-DOMAIN: incomplete architecture sites: {sites:?}"
+        )));
     }
     crate::systems_library::inspect_instructions(&ordinary)?;
     Ok(serde_json::json!({

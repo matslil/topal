@@ -70,11 +70,10 @@ fn prepare_fixture(mode: Mode) -> PathBuf {
     panic!("retained domain layout did not converge; no candidate loaded");
 }
 
-#[test]
-#[ignore = "requires bounded complete native toolchain build; does not execute a VM"]
-fn boot_domain_failure_final_image_links_all_routes_and_retained_state() {
+fn reconstruct_image(mode: Mode) {
+    // TOPAL-SYSTEMS-BOOT-DOMAIN-CONTEXT-001. Build evidence only; no VM runs.
     use object::{Object as _, ObjectSymbol as _};
-    let build = prepare_fixture(Mode::Healthy);
+    let build = prepare_fixture(mode);
     let bytes = fs::read(build.join("kernel.elf")).unwrap();
     let file = object::File::parse(bytes.as_slice()).unwrap();
     for (symbol, size) in [(JOURNAL, 2048), (TABLE, 8192)] {
@@ -89,7 +88,12 @@ fn boot_domain_failure_final_image_links_all_routes_and_retained_state() {
     }
     let inputs: serde_json::Value =
         serde_json::from_slice(&fs::read(build.join("linked-inputs.json")).unwrap()).unwrap();
-    for role in [ROLE, RUNTIME_ROLE, CONSTRUCTOR_ROLE, TABLE_ROLE] {
+    let constructor = if mode == Mode::UserspaceFault {
+        user_probe::ROLE
+    } else {
+        CONSTRUCTOR_ROLE
+    };
+    for role in [ROLE, RUNTIME_ROLE, constructor, TABLE_ROLE] {
         assert_eq!(
             inputs
                 .as_array()
@@ -100,6 +104,57 @@ fn boot_domain_failure_final_image_links_all_routes_and_retained_state() {
             1
         );
     }
+    let names = vec![
+        "kernel.elf".to_string(),
+        "bzImage".into(),
+        "root.o".into(),
+        "image-tables-domain.o".into(),
+        format!("{constructor}.o"),
+        "boot-domain-runtime.o".into(),
+        "boot-domain-fault-entry.o".into(),
+        "participant-continuation-bridge.o".into(),
+        "boot-domain-contract.json".into(),
+        "image-tables-plan-binding.json".into(),
+    ];
+    let artifacts = names
+        .into_iter()
+        .map(|name| {
+            let data = fs::read(build.join(&name)).unwrap();
+            (
+                name,
+                serde_json::json!({"bytes":data.len(),"sha256":crate::artifact::sha256(&data)}),
+            )
+        })
+        .collect::<serde_json::Map<_, _>>();
+    let record = serde_json::json!({"build":build,"mode":mode as u64,"artifacts":artifacts,
+        "native_execution":false,"scope":"Complete image reconstruction and link inspection only"});
+    let path = build.join("boot-domain-reconstruction.json");
+    fs::write(&path, serde_json::to_vec_pretty(&record).unwrap()).unwrap();
+    eprintln!("linked boot-domain reconstruction: {}", path.display());
+}
+
+#[test]
+#[ignore = "requires bounded complete native toolchain build; does not execute a VM"]
+fn boot_domain_failure_final_image_links_all_routes_and_retained_state() {
+    reconstruct_image(Mode::Healthy);
+}
+
+#[test]
+#[ignore = "requires bounded complete image reconstruction; does not execute a VM"]
+fn boot_domain_context_reconstruct_kernel_image() {
+    reconstruct_image(Mode::KernelFault);
+}
+
+#[test]
+#[ignore = "requires bounded complete image reconstruction; does not execute a VM"]
+fn boot_domain_context_reconstruct_user_image() {
+    reconstruct_image(Mode::UserspaceFault);
+}
+
+#[test]
+#[ignore = "requires bounded complete image reconstruction; does not execute a VM"]
+fn boot_domain_context_reconstruct_unqualified_root_image() {
+    reconstruct_image(Mode::UnqualifiedRoot);
 }
 
 #[test]
@@ -165,7 +220,14 @@ fn boot_domain_failure_unqualified_current_root_cannot_acknowledge_terminal_entr
     let script = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../linux-kernel/labs/qemu/x86_64/boot_domain_fault_inspect.py");
     let status = std::process::Command::new("python3")
-        .arg(script).arg(&build).args(["--verify-halt","--reject-context"])
-        .status().unwrap();
-    assert!(status.success(),"unqualified current context VM: {}",build.display());
+        .arg(script)
+        .arg(&build)
+        .args(["--verify-halt", "--reject-context"])
+        .status()
+        .unwrap();
+    assert!(
+        status.success(),
+        "unqualified current context VM: {}",
+        build.display()
+    );
 }

@@ -190,7 +190,9 @@ fn boot_domain_failure_runtime_has_closed_bounded_storage_and_native_calling_con
     );
     assert!(file.symbol_by_name(HANDLER).is_some());
     let frames = crate::systems_library::stack_sizes(&file).unwrap();
-    let bound = frames.values().map(|n| n + 8).sum::<u64>() + ENTRY_STACK_BYTES + context::TEMPORARY_STACK_BYTES;
+    let bound = frames.values().map(|n| n + 8).sum::<u64>()
+        + ENTRY_STACK_BYTES
+        + context::TEMPORARY_STACK_BYTES;
     assert!(
         bound <= layout::STACK_BYTES,
         "fault route exceeds its own complete IST owner: {bound}"
@@ -199,7 +201,10 @@ fn boot_domain_failure_runtime_has_closed_bounded_storage_and_native_calling_con
     let handler = text
         .split("define void @topal_x86_boot_domain_fault_entry_v1")
         .nth(1)
-        .unwrap().split("\n}\n").next().unwrap();
+        .unwrap()
+        .split("\n}\n")
+        .next()
+        .unwrap();
     assert!(!handler.contains("ret void"));
     assert!(handler.contains("call void @d.park()"));
     let disassembly =
@@ -296,8 +301,9 @@ fn boot_domain_failure_user_probe_binds_actual_source_owners_and_preserves_globa
     crate::systems_frame_publication::compile(RUNTIME_ROLE, &terminal, &tools, &work.0).unwrap();
     let terminal_proof: serde_json::Value = serde_json::from_slice(
         &std::fs::read(work.0.join(format!("{RUNTIME_ROLE}-component.json"))).unwrap(),
-    ).unwrap();
-    assert_eq!(terminal_proof["source_owner_validation"],true);
-    assert_eq!(terminal_proof["context_words"],13);
-    assert!(terminal_proof["conservative_stack_bytes"].as_u64().unwrap()<=4096);
+    )
+    .unwrap();
+    assert_eq!(terminal_proof["source_owner_validation"], true);
+    assert_eq!(terminal_proof["context_words"], 13);
+    assert!(terminal_proof["conservative_stack_bytes"].as_u64().unwrap() <= 4096);
 }

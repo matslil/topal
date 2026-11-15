@@ -7,6 +7,8 @@ The [rejection reader](boot_domain_context_rejection.py) separately checks a rea
 AP fault and later NMI under an unqualified root. Pending membership stays explicit
 even after hardware HLT. Source-owner validation preserves every original check;
 the stage grants no public initialization, restoration or reclamation authority.
+Explicit included-module formatting and four build-only reconstructions bind
+the final sources to the same guest binaries used by the frozen VM tests.
 
 The [retained-domain failure stage](../../step-4-boot-domain-failure.md)
 checks healthy continuation and real kernel faults during kernel and USER
