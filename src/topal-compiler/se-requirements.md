@@ -3219,6 +3219,16 @@ test traps, existing stack bounds and nonrecursive failure. Qualify BSP fatal,
 actual syscall fatal and early unready-participant paths before activating their
 selection; public refusal and all remaining protocol obligations stay required.
 
+Returned-provider admission under `TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-PHASE-001`
+shall distinguish internal completion, successful provider return, caller result
+admission and complete outgoing-frame retirement. A private returned phase shall
+bind its producer, invocation, image/session and retained resources, and expire
+before another provider/context-changing effect, including failed-call paths
+whose old compiler enum remains unchanged. An ordering model shall grant no
+native ownership, current-context or entry authority. Complete phase-resource,
+owner/stack/ABI binding and native positive/rejection evidence shall precede
+activation; existing purposes, ordinary recovery and public refusal remain.
+
 Terminal current-context checking shall realize
 `TOPAL-SYSTEMS-BOOT-DOMAIN-CONTEXT-001` before publishing acknowledgment, with
 bounded nonrecursive native code, actual producer/whole-owner bindings and

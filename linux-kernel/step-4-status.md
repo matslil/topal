@@ -7,6 +7,16 @@ Linux kernel for distribution, Docker/Podman or VM-host qualification.
 The approved implementation target remains x86-64. Other architectures inform
 systems abstractions; ARM64 implementation is outside the current focus.
 
+The [returned-phase model stage](step-4-returned-provider-phase-model.md)
+separates internal completion, actual return, source result admission and outgoing
+frame retirement. Its fifteen new model tests include 120/720 event permutations,
+stale callbacks and expiration before failed effects. All 387 USER-memory and 83
+process-memory tests and ten static producer controls pass over 913 unchanged
+inputs. Compiler/runtime sources and inspected historical images retain their
+identities. There are zero new VM runs or new native admission. The private
+phase resource, emitted writers and complete native positive/rejection cases
+remain required; public initialization stays refused.
+
 The [provider-failure stage](step-4-boot-domain-provider-fatal.md) qualifies
 five private native profiles: healthy continuation, bootstrap fatal, syscall
 fatal, early unready AP and rejected syscall context. The frozen cohort passes

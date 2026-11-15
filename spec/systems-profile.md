@@ -9441,6 +9441,48 @@ This rule SHALL NOT certify unrun fatal, transition, firmware/asynchronous,
 continuous-lifetime or all-root/alias/future-writer paths, nor grant restoration,
 restart, reclamation or public participant initialization authority.
 
+### TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-PHASE-001 — Returned-provider phase lifetime
+
+A returned-provider terminal purpose SHALL require actual successful provider
+return, caller result admission and complete outgoing-frame retirement, in that
+order. An internal completed marker, restored control values, a compiler enum
+or a historical observation SHALL NOT substitute for those steps or for current
+producer/owner/entry prerequisites. Earlier result-check failures SHALL retain
+their unqualified local disposition.
+
+The phase SHALL bind the exact retained image, session, domain epoch, provider
+and invocation. It SHALL expire before another provider call or context-changing
+effect begins, including entry/translation changes, owner release and unknown
+effects. A failed effect SHALL NOT preserve admission merely because the caller's
+old compiler state remains unchanged. An expired or terminally selected phase
+instance SHALL NOT reopen or authorize a stale callback or reused invocation.
+
+Any private phase record SHALL have declared owned storage, initialization,
+writers, ordering, memory view and complete lifetime. Current interpretation
+and retained entry/resource contracts SHALL establish its readable view before
+lookup. A readiness value or matching numeric address SHALL NOT establish the
+safety of its own access. A record SHALL NOT grant a source-visible context
+witness, restart, retry, new domain epoch or reclamation authority.
+
+Admission SHALL retain complete applicable owner, current-root/control,
+normalized-entry and privileged-stack proofs. Return storage and alignment SHALL
+fit the existing complete stack allowances. Retired arguments and cleared saved
+resume/self fields SHALL NOT create a later continuation or stack owner. Existing
+bootstrap/secondary/USER/syscall admission, ordinary errors/recovery and pending
+membership obligations SHALL remain unchanged. Selecting a route SHALL NOT
+acknowledge actual local entry.
+
+An ordering model MAY assume qualified binding/frame contracts solely to check
+phase entry and expiration. Its values and passing transitions SHALL NOT certify
+native ownership, current interpretation, local entry or runtime activation.
+Before activating a returned selection, native qualification SHALL cover healthy
+entry/expiration, admitted failure, actual rejection during the earlier internal-
+completion interval, and rejection after expiration while the old compiler enum
+remains unchanged. Static controls and saved-record mutations SHALL remain
+distinct from actual native rejection. Unrun general fatal, transition, reentry,
+firmware/asynchronous, continuous-lifetime and all-root/alias/future-writer paths
+SHALL remain acceptance blockers. Public initialization SHALL remain refused.
+
 ### TOPAL-SYSTEMS-BOOT-PARTICIPANT-EXPERIMENT-001 — Terminal native entry evidence
 
 An explicitly selected private fixture MAY invoke a terminal native entry driver
