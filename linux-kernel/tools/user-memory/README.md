@@ -1,5 +1,13 @@
 # Owned user-memory model
 
+The [native current-context stage](../../step-4-boot-domain-context.md) binds
+the handler's captured state to independent hardware observations with its
+[capture reader](boot_domain_context.py) and [reader tests](test_boot_domain_context.py).
+The [rejection reader](boot_domain_context_rejection.py) separately checks a real
+AP fault and later NMI under an unqualified root. Pending membership stays explicit
+even after hardware HLT. Source-owner validation preserves every original check;
+the stage grants no public initialization, restoration or reclamation authority.
+
 The [retained-domain failure stage](../../step-4-boot-domain-failure.md)
 checks healthy continuation and real kernel faults during kernel and USER
 execution. Its [runner](run_boot_domain_failure.py), [portable protocol](boot_domain_failure.py)

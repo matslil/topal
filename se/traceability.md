@@ -1,5 +1,19 @@
 # Traceability
 
+The terminal current-context refinement (`TK-DEC-300`) connects
+`TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001` and `TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001`
+through the [systems design](../linux-kernel/design/boot-domain-context.md) and
+`TOPAL-SYSTEMS-BOOT-DOMAIN-CONTEXT-001` to the
+[native capture/owner binding](../src/topal-compiler/src/systems_boot_domain_context.rs),
+[terminal runtime](../src/topal-compiler/src/runtime/kernel_boot_domain_failure.ll),
+[hardware/capture reader](../linux-kernel/tools/user-memory/boot_domain_context.py),
+[rejected-context reader](../linux-kernel/tools/user-memory/boot_domain_context_rejection.py)
+and [native tests](../src/topal-compiler/src/systems_boot_domain_native_tests.rs).
+The [stage report](../linux-kernel/step-4-boot-domain-context.md) distinguishes
+native admission/rejection, pending membership and hardware HLT from altered
+saved-record controls. Public initialization and remaining firmware/asynchronous,
+provider-fatal and all-root/future-writer qualification remain separate obligations.
+
 The retained-domain failure refinement (`TK-DEC-299`) connects
 `TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001` and `TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001`
 through the [systems design](../linux-kernel/design/boot-domain-failure.md) and

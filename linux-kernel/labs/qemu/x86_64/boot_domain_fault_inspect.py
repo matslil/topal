@@ -69,27 +69,68 @@ class DomainAbort(gdb.Breakpoint):
                 row['active_owners']=capture_active_owners('terminal-'+str(len(rows)))
             rows.append(row)
             terminal=kind in [4,5,6]
-            if terminal:observed['passed']=kind==4
+            if terminal:observed['passed']=kind==(5 if profile.get('context_rejection') else 4)
             with open(observation_path,'w') as f:json.dump(observed,f,indent=2)
             return terminal
         except Exception:fail()
 '''
 
+REJECTION_HELPER = r'''
+class UnqualifiedProbe(gdb.Breakpoint):
+    def __init__(self):
+        super().__init__('*topal_x86_boot_domain_kernel_probe_v1',type=gdb.BP_HARDWARE_BREAKPOINT,internal=True)
+    def stop(self):
+        try:
+            assert 'unqualified_probe' not in observed
+            observed['unqualified_probe']=dict(ptid=list(gdb.selected_thread().ptid),
+                registers={n:reg(n) for n in ['rip','rsp','cs','cr0','cr3','cr4']},
+                state=capture_domain('unqualified-probe'))
+            self.enabled=False
+            ContextRejected()
+            return False
+        except Exception:fail()
 
-def helpers(healthy):
+class ContextRejected(gdb.Breakpoint):
+    def __init__(self):
+        super().__init__('*topal_x86_boot_domain_context_rejected_v1',type=gdb.BP_HARDWARE_BREAKPOINT,internal=True)
+    def stop(self):
+        try:
+            rows=observed.setdefault('context_rejections',[])
+            assert len(rows)<3
+            frame=reg('rdx')
+            rows.append(dict(slot=reg('rdi'),vector=reg('rsi'),frame=frame,
+                frame_words=words(frame,7),ptid=list(gdb.selected_thread().ptid),
+                registers={n:reg(n) for n in ['rip','rsp','cs','cr0','cr3','cr4']},
+                state=capture_domain('context-rejection-'+str(len(rows)))))
+            with open(observation_path,'w') as f:json.dump(observed,f,indent=2)
+            return False
+        except Exception:fail()
+'''
+
+
+def helpers(healthy,*,context_rejection=False):
     start = healthy.index('class DomainAbort(gdb.Breakpoint):')
     end = healthy.index('class DomainEntry(gdb.Breakpoint):',start)
-    return healthy[:start]+TERMINAL_HELPER+'\n'+healthy[end:]
+    result=healthy[:start]+TERMINAL_HELPER+'\n'+healthy[end:]
+    if context_rejection:
+        marker='self.failure=DomainAbort()'
+        assert result.count(marker)==1
+        result=result.replace(marker,marker+'\n                UnqualifiedProbe()')
+        result += '\n'+REJECTION_HELPER
+    return result
 
 
 def finish(build, *, work_name='boot-domain-fault-native', require_halt=False):
     import sys
     import topal_gate
     sys.path.insert(0,str(topal_gate.LINUX_KERNEL/'tools/user-memory'))
-    from boot_domain_failure_native import inspect
     work = build/work_name
     observed = json.loads((work/'observations.json').read_text())
     contract = json.loads((build/'boot-domain-contract.json').read_text())
+    if contract['mode']==3:
+        from boot_domain_context_rejection import inspect
+    else:
+        from boot_domain_failure_native import inspect
     user = contract['mode'] == 2
     result = inspect(observed,contract,(build/'kernel.elf').read_bytes(),lambda name:(work/name).read_bytes(),
         source=json.loads((build/'source-component.json').read_text()) if user else None,
@@ -118,7 +159,9 @@ if __name__ == '__main__':
     parser.add_argument('--work-name',default='boot-domain-fault-native')
     parser.add_argument('--verify-halt',action='store_true')
     parser.add_argument('--userspace',action='store_true')
+    parser.add_argument('--reject-context',action='store_true')
     args = parser.parse_args()
     assert re.fullmatch(r'boot-domain-fault-native(?:-retry-[1-9][0-9]*)?',args.work_name)
     sys.argv = [sys.argv[0],args.build]
-    boot_domain_inspect.main(fault=True,work_name=args.work_name,verify_halt=args.verify_halt,userspace=args.userspace)
+    boot_domain_inspect.main(fault=True,work_name=args.work_name,verify_halt=args.verify_halt,userspace=args.userspace,
+        reject_context=args.reject_context)

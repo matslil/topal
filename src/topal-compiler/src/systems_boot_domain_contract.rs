@@ -140,5 +140,7 @@ pub(crate) fn contract(
         "hardware_error_vectors":ERROR_VECTORS,"bsp_task_selector":48,"ap_task_selector":32,
         "exception_stack_bytes":layout::STACK_BYTES,"retained_hpet":true,
         "mode":mode as u64,"native_execution":false,"public_source_initialization":false,"production_qualified":false,
+        "context_words":context::WORDS,"context_record_fields":context::RECORD_FIELDS,
+        "context_required_before_ack":true,"unqualified_root_probe":mode==Mode::UnqualifiedRoot,
     }))
 }

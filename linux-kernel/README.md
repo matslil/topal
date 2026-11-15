@@ -11,6 +11,13 @@ kernel. Other architectures inform the abstraction of new Topal elements, but
 they do not receive code generation, a boot target, or conformance commitments
 in this phase.
 
+The [native current-context stage](step-4-boot-domain-context.md) checks actual
+controls, owned exception routes and source process owners before terminal ack.
+A real unqualified-root fault remains pending through a delivered peer NMI and
+hardware HLT. All 46 leaf checks pass over 1,075 unchanged inputs, including
+twelve VM protocols and 98 altered-record controls. Public initialization,
+general provider-fatal integration and complete kernel replacement remain open.
+
 The [retained-domain failure stage](step-4-boot-domain-failure.md) preserves
 owned exception routes and the first failure reason across ordinary execution.
 Actual kernel and USER-context fault cases distinguish notification delivery,

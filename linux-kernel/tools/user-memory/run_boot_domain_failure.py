@@ -28,13 +28,15 @@ def main():
     paths.update(['docs/systems-profile.md','se/requirements.md','se/traceability.md','spec/systems-profile.md',
         'src/topal-compiler/se-requirements.md','linux-kernel/design/decision-register.md',
         'linux-kernel/design/boot-domain-failure.md','linux-kernel/design/boot-participant-continuation.md',
+        'linux-kernel/design/boot-domain-context.md',
         'linux-kernel/design/boot-participant-entry-experiment.md','linux-kernel/design/boot-participant-backing.md',
         'linux-kernel/tools/user-memory/boot_participant_source.rs'])
     before=hashes(sorted(paths));started=time.monotonic()
     environment={k:v for k,v in os.environ.items() if not k.startswith('TOPAL_TEST_') and k!='TOPAL_PINNED_STATIC_USER_IMAGE'}
     environment.update(RUST_MIN_STACK='16777216',RUST_TEST_THREADS='1',PYTHONDONTWRITEBYTECODE='1',TMPDIR=str(temporary))
-    record=dict(schema='topal.kernel.boot-domain-failure/1',passed=False,
-        scope='Private retained-domain healthy execution and actual kernel faults in kernel/USER contexts; public initialization refused',
+    record=dict(schema='topal.kernel.boot-domain-failure/2',passed=False,
+        context_rule='TOPAL-SYSTEMS-BOOT-DOMAIN-CONTEXT-001',
+        scope='Private native terminal current-context admission, kernel/USER interruption and unqualified-root rejection; public initialization refused',
         watched_inputs=before,commands={},cases={},source_initialization_certified=False,production_qualified=False)
     def save():
         record['resources']={name:(resources/name).read_text().strip() for name in ['memory.max','memory.peak','memory.swap.max','memory.events']}
@@ -59,7 +61,8 @@ def main():
         run('domain-model',['python3','-B','-m','unittest','discover','-s','linux-kernel/tools/user-memory','-p','test_boot_domain_failure.py'])
         cases=[('healthy','boot_domain_failure_healthy_domain_retains_routes_through_ordinary_execution'),
             ('kernel-fault','boot_domain_failure_real_kernel_fault_enters_both_terminal_routes'),
-            ('userspace-fault','boot_domain_failure_real_kernel_fault_interrupts_ordinary_userspace')]
+            ('userspace-fault','boot_domain_failure_real_kernel_fault_interrupts_ordinary_userspace'),
+            ('unqualified-root','boot_domain_failure_unqualified_current_root_cannot_acknowledge_terminal_entry')]
         for mode,(label,name) in enumerate(cases):
             text=run(label+'-guest',test+['systems_boot_image::domain_failure::native_tests::'+name,
                 '--','--ignored','--exact','--test-threads=1','--nocapture'])
@@ -73,9 +76,12 @@ def main():
             contract=json.loads((build/'boot-domain-contract.json').read_text())
             assert native['passed'] and replay['passed'] and contract['mode']==mode
             if mode:
-                assert native['actual_terminal_participants']==2 and native['hardware_halt_verified']
+                assert native['actual_terminal_participants']==(1 if mode==3 else 2) and native['hardware_halt_verified']
                 assert native['userspace_interruption_verified']==(mode==2)
-                assert replay['counterexamples']['rejected']==(31 if mode==2 else 26)
+                assert native['native_current_context_checked'] and len(native['current_contexts'])==(1 if mode==3 else 2)
+                assert replay['counterexamples']['rejected']==(13 if mode==3 else 45 if mode==2 else 40)
+                if mode==3:
+                    assert native['native_context_rejection_verified'] and native['pending_participants']==1
             constructor='boot-domain-user-constructor' if mode==2 else 'boot-domain-constructor'
             files=['kernel.elf','bzImage','root.o','image-tables-domain.o',constructor+'.o','boot-domain-runtime.o',
                 'boot-domain-fault-entry.o','participant-continuation-bridge.o','boot-domain-contract.json','image-tables-plan-binding.json']

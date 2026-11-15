@@ -8,7 +8,9 @@ define internal i64 @p.domain.mode() nounwind noinline noredzone noimplicitfloat
 define internal void @p.domain.probe() nounwind noinline noredzone noimplicitfloat {
   %mode = call i64 @p.domain.mode()
   %kernel_fault = icmp eq i64 %mode,1
-  br i1 %kernel_fault,label %start,label %done
+  %unknown_context = icmp eq i64 %mode,3
+  %probe = or i1 %kernel_fault,%unknown_context
+  br i1 %probe,label %start,label %done
 start:
   call void @p.domain.put(i64 21,i64 1)
   %initial = call i64 @p.counter()
@@ -60,11 +62,23 @@ again:
   call void asm sideeffect "pause","~{memory},~{dirflag},~{fpsr},~{flags}"()
   br label %wait
 fault:
+  %unqualified = icmp eq i64 %mode,3
+  br i1 %unqualified,label %wrong_root,label %kernel_fault
+wrong_root:
+  call void @p.domain.unqualified_root()
+  br label %kernel_fault
+kernel_fault:
   call void @topal_x86_boot_domain_kernel_probe_v1()
   unreachable
 park:
   call void @p.park()
   unreachable
+}
+; Compiler-owned negative test only: this valid retained bootstrap root is not
+; the secondary participant's admitted root. It must not grant terminal entry.
+define internal void @p.domain.unqualified_root() nounwind noinline noredzone noimplicitfloat {
+  call void asm sideeffect "movq $0,%cr3","r,~{memory},~{dirflag},~{fpsr},~{flags}"(i64 1052672)
+  ret void
 }
 define void @topal_x86_boot_domain_kernel_probe_v1() nounwind noinline noreturn noredzone noimplicitfloat {
   call void asm sideeffect "ud2","~{memory},~{dirflag},~{fpsr},~{flags}"()

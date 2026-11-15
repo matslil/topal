@@ -7,6 +7,16 @@ Linux kernel for distribution, Docker/Podman or VM-host qualification.
 The approved implementation target remains x86-64. Other architectures inform
 systems abstractions; ARM64 implementation is outside the current focus.
 
+The [native current-context stage](step-4-boot-domain-context.md) moves selected
+controls/descriptor/session and source-owner checks into the terminal handler.
+Kernel and actual USER interruption cases retain matching captures before ack.
+An unqualified AP root is rejected on real fault and later NMI entry; it remains
+pending despite both CPUs reaching hardware HLT. All 46 leaf checks pass over
+1,075 unchanged inputs, including twelve VM protocols, 98 altered-record
+controls and 434 memory models. The eight preceding native profiles preserve
+their bytes. Public initialization, general provider-fatal integration,
+firmware/asynchronous paths and all-root/future-writer protection remain blockers.
+
 The [retained-domain failure stage](step-4-boot-domain-failure.md) adds owned
 BSP exception routes, a retained deadline clock and monotonic failure records.
 Fresh healthy, kernel-fault and USER-interruption cases pass, including actual

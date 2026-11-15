@@ -48,6 +48,14 @@ def inspect_controls(observed, contract, kernel, read, halt, **inputs):
             ('changed-user-handoff',lambda o:actor(o,0)['state']['journal'].__setitem__(22,0)),
             ('foreign-user-instruction',lambda o:actor(o,0)['state']['journal'].__setitem__(68,0)),
         ]
+    from boot_domain_context import FIELDS
+    for index in FIELDS:
+        def change_capture(o,index=index):
+            journal=actor(o,0)['state']['journal']
+            # Flags need a protected bit; all other captures differ by one.
+            journal[64+index] ^= 512 if index == 22 else 1
+        cases.append(('captured-context-'+str(index),change_capture))
+    cases.append(('late-context-overwrite',lambda o:journal(o).__setitem__(201,0)))
     rejected = [reject(name,change) for name,change in cases]
     def stopped(o):
         o['samples'][-1]['before'] = dict(running=False,status='debug')

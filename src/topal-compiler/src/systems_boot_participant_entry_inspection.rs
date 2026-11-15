@@ -205,6 +205,7 @@ fn instructions(
                 ("p.cr4", ["movq", "%cr4,", "%rax"]) => "read-cr4",
                 ("p.wcr0", ["movq", reg, "%cr0"]) if reg.starts_with('%') => "write-cr0",
                 ("p.cache", ["movq", reg, "%cr3"]) if reg.starts_with('%') => "write-cr3",
+                ("p.domain.unqualified_root", ["movq", reg, "%cr3"]) if domain && reg.starts_with('%') => "write-cr3",
                 ("p.snapshot", ["movw", "%cs,", reg]) if reg.starts_with('%') => "read-cs",
                 ("p.descriptor_snapshot", ["movw", "%ds,", reg]) if reg.starts_with('%') => {
                     "read-ds"
@@ -293,6 +294,11 @@ fn instructions(
     )
     .chain(if domain {
         Some("topal_x86_boot_domain_kernel_probe_v1:kernel-probe".to_owned())
+    } else {
+        None
+    })
+    .chain(if domain {
+        Some("p.domain.unqualified_root:write-cr3".to_owned())
     } else {
         None
     })

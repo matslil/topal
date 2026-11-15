@@ -24,15 +24,20 @@ if __name__ == '__main__':
         work_name=args.work_name or 'boot-domain-fault-native'
         assert '/' not in work_name and work_name.startswith('boot-domain-fault-native')
         result=fault(build,work_name=work_name,require_halt=True)
-        from boot_domain_controls import inspect_controls
         work=build/work_name
         user=contract['mode']==2
+        if contract['mode']==3:
+            from boot_domain_context_rejection import controls as inspect_controls
+            inputs={}
+        else:
+            from boot_domain_controls import inspect_controls
+            inputs=dict(source=json.loads((build/'source-component.json').read_text()) if user else None,
+                owners=json.loads((build/'root-backing-owners.json').read_text()) if user else None,
+                user_image=(build/'static-elf-abi-fixture.elf').read_bytes() if user else None)
         controls=inspect_controls(json.loads((work/'observations.json').read_text()),contract,
             (build/'kernel.elf').read_bytes(),lambda name:(work/name).read_bytes(),
             json.loads((work/'post-detach-halt.json').read_text()),
-            source=json.loads((build/'source-component.json').read_text()) if user else None,
-            owners=json.loads((build/'root-backing-owners.json').read_text()) if user else None,
-            user_image=(build/'static-elf-abi-fixture.elf').read_bytes() if user else None)
+            **inputs)
         result['counterexamples']=controls
     (build/'boot-domain-readback.json').write_text(json.dumps(result,indent=2)+'\n')
     print(json.dumps(result,indent=2))

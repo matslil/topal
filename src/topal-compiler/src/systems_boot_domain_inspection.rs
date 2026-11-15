@@ -15,7 +15,7 @@ pub(crate) fn inspect_runtime(
         .filter(|s| s.is_definition() && s.kind() == SymbolKind::Text)
         .map(|s| s.name().map(str::to_owned).map_err(|_| invalid()))
         .collect::<Result<BTreeSet<_>, _>>()?;
-    let expected = [
+    let mut expected = [
         "d.cache_ready",
         "d.route_ready",
         "d.load",
@@ -32,31 +32,57 @@ pub(crate) fn inspect_runtime(
         "d.frame",
         "d.record",
         "d.notify_and_wait",
+        "d.local",
+        "d.local_put",
+        "d.efer",
+        "d.capture",
+        "d.context_bindings",
+        "d.context",
+        "d.record_context",
+        "d.user_context",
         super::HANDLER,
         super::ABORT,
         "topal_x86_boot_domain_observe_v1",
+        "topal_x86_boot_domain_context_rejected_v1",
     ]
     .into_iter()
     .map(str::to_owned)
     .collect::<BTreeSet<_>>();
+    let user = names.contains("d.owner");
+    if user {
+        expected.extend(["d.owner", "d.owner_require"].map(str::to_owned));
+    }
     let imports = file
         .symbols()
         .filter(|s| s.is_undefined())
         .filter_map(|s| s.name().ok())
         .filter(|s| !s.is_empty())
         .collect::<BTreeSet<_>>();
-    let expected_imports = BTreeSet::from([
+    let mut expected_imports = BTreeSet::from([
         super::JOURNAL,
         "topal_x86_entry_experiment_v1",
         "topal_x86_boot_processors_v1",
         "topal_x86_participant_slots_v1",
+        "topal_x86_participant_root_v1",
+        "topal_x86_image_boot_observation_v1",
+        "topal_x86_boot_domain_vectors_v1",
     ]);
+    if user {
+        expected_imports.extend([
+            "topal_x86_frame_context_v1",
+            "topal_x86_frame_registry_v1",
+            "topal_x86_frame_table_v1",
+            "topal_x86_frame_root_tokens_v1",
+        ]);
+    }
     let frames = crate::systems_library::stack_sizes(&file)?;
     if names != expected
         || imports != expected_imports
         || frames.keys().cloned().collect::<BTreeSet<_>>() != names
     {
-        return Err(invalid());
+        return Err(CompileError::Tool(format!(
+            "E-SYSTEMS-BOOT-DOMAIN: closed functions/imports/frames differ: functions={names:?}; expected={expected:?}; imports={imports:?}; expected_imports={expected_imports:?}; frames={frames:?}"
+        )));
     }
     let calls = crate::systems_numeric_library::library_object_calls(&file, &names, &[])?;
     fn visit(
@@ -91,6 +117,7 @@ pub(crate) fn inspect_runtime(
         .values()
         .try_fold(0u64, |sum, size| sum.checked_add(*size)?.checked_add(8))
         .and_then(|sum| sum.checked_add(super::ENTRY_STACK_BYTES))
+        .and_then(|sum| sum.checked_add(super::context::TEMPORARY_STACK_BYTES))
         .filter(|sum| *sum <= super::layout::STACK_BYTES)
         .ok_or_else(invalid)?;
     let mut function = "";
@@ -112,13 +139,24 @@ pub(crate) fn inspect_runtime(
         let Some(op) = fields.first().copied() else {
             continue;
         };
-        if ["cpuid", "cli", "hlt"].contains(&op) || body.contains("%cr") {
+        if ["cpuid", "cli", "hlt", "rdmsr", "strw", "sgdtq", "sidtq", "pushfq"].contains(&op)
+            || body.contains("%cr") || op == "movw" && (body.contains("%cs") || body.contains("%ss")) {
             let site = match (function, fields.as_slice()) {
                 ("d.apic", ["cpuid"]) => "cpuid",
                 ("d.park", ["cli"]) => "cli",
                 ("d.park", ["hlt"]) => "hlt",
                 ("d.cache_ready", ["movq", "%cr0,", "%rax"]) => "read-cr0",
-                _ => return Err(invalid()),
+                ("d.capture", ["movq", "%cr0,", "%rax"]) => "read-cr0",
+                ("d.capture", ["movq", "%cr3,", "%rax"]) => "read-cr3",
+                ("d.capture", ["movq", "%cr4,", "%rax"]) => "read-cr4",
+                ("d.efer", ["rdmsr"]) => "read-efer",
+                ("d.capture", ["strw", "%ax"]) => "read-tr",
+                ("d.capture", ["sgdtq", operand]) if operand.contains('(') => "read-gdt",
+                ("d.capture", ["sidtq", operand]) if operand.contains('(') => "read-idt",
+                ("d.capture", ["movw", "%cs,", "%ax"]) => "read-cs",
+                ("d.capture", ["movw", "%ss,", "%ax"]) => "read-ss",
+                ("d.capture", ["pushfq"]) => "read-flags",
+                _ => return Err(CompileError::Tool(format!("E-SYSTEMS-BOOT-DOMAIN: unqualified architecture instruction in {function}: {body}"))),
             };
             *sites.entry(format!("{function}:{site}")).or_default() += 1;
         } else {
@@ -135,9 +173,19 @@ pub(crate) fn inspect_runtime(
             ("d.park:cli".into(), 1),
             ("d.park:hlt".into(), 1),
             ("d.cache_ready:read-cr0".into(), 1),
+            ("d.capture:read-cr0".into(), 1),
+            ("d.capture:read-cr3".into(), 1),
+            ("d.capture:read-cr4".into(), 1),
+            ("d.efer:read-efer".into(), 1),
+            ("d.capture:read-tr".into(), 1),
+            ("d.capture:read-gdt".into(), 1),
+            ("d.capture:read-idt".into(), 1),
+            ("d.capture:read-cs".into(), 1),
+            ("d.capture:read-ss".into(), 1),
+            ("d.capture:read-flags".into(), 1),
         ])
     {
-        return Err(invalid());
+        return Err(CompileError::Tool(format!("E-SYSTEMS-BOOT-DOMAIN: incomplete architecture sites: {sites:?}")));
     }
     crate::systems_library::inspect_instructions(&ordinary)?;
     Ok(serde_json::json!({
@@ -145,6 +193,8 @@ pub(crate) fn inspect_runtime(
         "object_sha256":crate::artifact::sha256(bytes),"imports":imports,"frames":frames,"calls":calls,
         "acyclic":true,"conservative_stack_bytes":stack,"exception_entry_stack_bytes":super::ENTRY_STACK_BYTES,
         "stack_allowance_bytes":super::layout::STACK_BYTES,"architectural_sites":sites,
+        "context_words":super::context::WORDS,"context_record_fields":super::context::RECORD_FIELDS,
+        "temporary_asm_stack_bytes":super::context::TEMPORARY_STACK_BYTES,"source_owner_validation":user,
         "native_execution":false,"public_source_initialization":false,"production_qualified":false,
     }))
 }

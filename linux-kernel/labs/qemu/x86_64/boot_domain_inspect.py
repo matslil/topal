@@ -94,7 +94,7 @@ class DomainReturn(gdb.Breakpoint):
 '''
 
 
-def main(*, fault=False, work_name=None, verify_halt=False, userspace=False):
+def main(*, fault=False, work_name=None, verify_halt=False, userspace=False, reject_context=False):
     build = Path(sys.argv[1]).resolve()
     assert build.is_relative_to((topal_gate.LINUX_KERNEL/'.cache/x86_64').resolve())
     def load(name):
@@ -107,7 +107,8 @@ def main(*, fault=False, work_name=None, verify_halt=False, userspace=False):
     assert contract['kernel_sha256'] == plan['kernel_sha256'] == binding['layout']['kernel_sha256'] == kernel
     assert plan['layout'] == binding['layout'] and plan['domain_failure'] is True
     assert contract['public_source_initialization'] is contract['production_qualified'] is False
-    assert contract.get('mode',0) == (2 if userspace else 1 if fault else 0)
+    assert contract.get('mode',0) == (3 if reject_context else 2 if userspace else 1 if fault else 0)
+    assert not reject_context or fault and not userspace
     assert not userspace or fault
     assert not verify_halt or fault
     constructor = 'boot-domain-user-constructor' if userspace else 'boot-domain-constructor'
@@ -128,6 +129,7 @@ def main(*, fault=False, work_name=None, verify_halt=False, userspace=False):
         participant_contract=contract['continuation']['backing'],boot_contract=boot,
         process_entry=symbols((build/'kernel.elf').read_bytes(),[process])[process])
     profile['userspace_fault'] = userspace
+    profile['context_rejection'] = reject_context
     if userspace:
         source = load('source-component.json')
         assert source['mode'] == 'boot-domain'
@@ -141,7 +143,7 @@ def main(*, fault=False, work_name=None, verify_halt=False, userspace=False):
     selected_helpers = GDB_HELPERS
     if fault:
         from boot_domain_fault_inspect import helpers
-        selected_helpers = helpers(selected_helpers)
+        selected_helpers = helpers(selected_helpers,context_rejection=reject_context)
     prefix = (f'profile={profile!r}\nimport sys\nsys.path.insert(0,{str(topal_gate.LINUX_KERNEL/"tools/user-memory")!r})\n'
         'from inactive_image_tables import encode as table_encode\n'+PROCESSORS+BACKING+RETAINED+MONITOR+
         STARTUP.replace('RetainedEvent()','DomainEntry()')+selected_helpers)
@@ -154,7 +156,8 @@ def main(*, fault=False, work_name=None, verify_halt=False, userspace=False):
     harness.main(work_name=work_name,
         program_prefix=prefix,expect_backing=not fault,
         guest_timeout_seconds=600,input_scope='ordinary source-built transfer workload',
-        completion_scope=('actual AP kernel fault and peer terminal entry' if fault else
+        completion_scope=('actual unqualified AP context remains pending' if reject_context else
+            'actual AP kernel fault and peer terminal entry' if fault else
             'retained-domain healthy continuation pilot; fault handling unqualified'),
         post_detach_cpu_count=contract['required_members'] if verify_halt else None)
     if fault:
