@@ -9997,6 +9997,37 @@ candidate execution. Early asynchronous copy-window, firmware, continuous-lifeti
 all-root/alias/future-writer and initial Linux acceptance obligations remain.
 No public initialization, reset, retry, restart, release or reclamation is enabled.
 
+### TOPAL-SYSTEMS-BOOT-DOMAIN-DOUBLE-FAULT-PROBE-001 — Unselected double-fault diagnostic
+
+The private component in
+[TK-DEC-318](../linux-kernel/design/double-fault-probe-component.md) MAY construct
+a separate AP IDT through the existing exception-layout builder. Its complete
+4096-byte result SHALL differ only in vector 13's cleared present bit; all
+targets, selectors, IST indices and other bytes SHALL remain unchanged. The
+original live table and validators SHALL NOT change. Constructed bytes SHALL
+NOT grant ownership, mapping, installation or retained-lifetime authority.
+
+The closed compiler-owned probe SHALL accept an IDTR-operand pointer in RDI,
+perform LIDT from that operand, load EAX with 0xfff8, attempt MOV SS,AX and
+contain an unreachable UD2 fallback. It SHALL have no stack access, call,
+return, relocation or shared-memory store. Inspection SHALL bind the complete
+closed object. Its distinct role SHALL remain refused by image selection and
+linking, including test builds. Host checks SHALL construct or decode bytes
+without executing this privileged probe. Component evidence SHALL NOT qualify
+hardware delivery or a terminal route.
+
+A future native integration SHALL first establish separate owned table/operand
+storage, complete exact contents, actual IDTR base/limit and current-context
+identity without weakening original checks. It SHALL retain every supporting
+owner through actual vector-8/error-zero/IST3 entry, complete local admission,
+record publication before acknowledgment, peer/coordinator disposition and
+separate hardware halt. A double-fault saved instruction pointer SHALL NOT
+grant portable restart authority. Guest observation SHALL remain read-only;
+host protections, VM boundaries and resource limits SHALL remain in force.
+Preceding selections SHALL retain their contracts. This rule SHALL NOT enable
+public initialization, reset, retry, restart, release, reclamation or broader
+Linux acceptance, nor discharge early asynchronous/lifetime/protection blockers.
+
 ### TOPAL-SYSTEMS-BOOT-PARTICIPANT-EXPERIMENT-001 — Terminal native entry evidence
 
 An explicitly selected private fixture MAY invoke a terminal native entry driver

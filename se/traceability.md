@@ -1,5 +1,18 @@
 # Traceability
 
+The private unselected double-fault probe (`TK-DEC-318`) refines
+`TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001` and
+`TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001` through
+[double-fault component design](../linux-kernel/design/double-fault-probe-component.md)
+and `TOPAL-SYSTEMS-BOOT-DOMAIN-DOUBLE-FAULT-PROBE-001`. Its
+[compiler component](../src/topal-compiler/src/systems_boot_domain_double_fault.rs)
+and [tests](../src/topal-compiler/src/systems_boot_domain_double_fault_tests.rs)
+bind the exact closed object and a separately derived AP IDT with only vector
+13's present bit cleared. Link-role refusal and no privileged host execution
+remain required. Construction grants no ownership, installation or native
+delivery evidence; full current-context/terminal integration must precede
+any new VM candidate. Public initialization and broader acceptance remain open.
+
 Private retained-frame native candidates (`TK-DEC-317`) refine
 `TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001` and
 `TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001` through

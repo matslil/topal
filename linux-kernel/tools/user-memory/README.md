@@ -8,6 +8,14 @@ region. The snapshot host check binds exact selected function bytes/references.
 Unstarted coordinator, actual completion and separate halt remain distinct;
 public initialization and the early asynchronous copy window remain unqualified.
 
+The [double-fault component](../../step-4-double-fault-component.md) has a
+[bounded check/replay runner](run_double_fault_component.py). `check` builds and
+decodes an unselected guest diagnostic, checks all derived AP IDT bytes and
+requires link refusal; it never executes the privileged probe. `replay` checks
+14 preceding actual VM captures with their current readers and exact saved
+controls. Neither mode builds a new image or launches a new VM; complete owned
+table/current-context/terminal integration must precede native execution.
+
 The [retained-entry component](../../step-4-retained-entry-component.md) uses
 [a bounded runner](run_retained_entry_component.py) for exact entry-object checks,
 ordinary host copy/rejection and preceding-image preservation. It launches no VM,
