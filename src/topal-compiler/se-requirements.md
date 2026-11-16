@@ -3303,6 +3303,15 @@ bindings before purpose 5 initialization. Publish the complete existing record
 before ack; failed local admission shall park without fallback or publication.
 Retain old roles and bytes, stack limits and the four-case native activation gate.
 
+The unselected double-fault component shall implement
+`TOPAL-SYSTEMS-BOOT-DOMAIN-DOUBLE-FAULT-PROBE-001`: derive the separate AP IDT
+through the existing layout builder, bind every byte and the closed diagnostic
+object, and retain link-role refusal including test builds. Byte construction
+shall grant no owner or native execution evidence. Privileged probe execution
+shall be confined to a future separately qualified owned-VM candidate after
+complete table/operand/current-context/terminal integration. Original live
+tables, validators, recovery gates and selected image paths shall remain.
+
 Private returned native candidates shall implement
 `TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-NATIVE-001`: distinct test-only case/schema/
 roles, actual post-retirement/provider-cleanup/expired-failure fault timing,

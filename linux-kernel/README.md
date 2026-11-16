@@ -11,6 +11,13 @@ kernel. Other architectures inform the abstraction of new Topal elements, but
 they do not receive code generation, a boot target, or conformance commitments
 in this phase.
 
+The [double-fault component](step-4-double-fault-component.md) prepares an
+unselected first-party diagnostic and a separate AP interrupt table. Exact object
+checks, 512 table layouts, altered-byte rejection and linker refusal pass, along
+with 548 selected tests and unchanged replay of 14 prior VM captures. No new
+image or VM is constructed; hardware double-fault delivery and complete owned
+table/current-context/terminal integration remain unqualified.
+
 The [retained-frame native stage](step-4-retained-native.md) executes four
 same-IST reentries before record reservation, during partial publication, before
 acknowledgment and after coordinator completion. Every case preserves all 3968

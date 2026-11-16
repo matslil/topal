@@ -2426,6 +2426,15 @@ alone cannot qualify the matrix or the earlier asynchronous copy window. See
 `TOPAL-SYSTEMS-BOOT-DOMAIN-RETAINED-NATIVE-001` and
 [TK-DEC-317](../linux-kernel/design/retained-entry-native-qualification.md).
 
+A private compiler-owned double-fault diagnostic may derive a separate AP IDT
+whose sole change is a not-present general-protection gate. A closed probe may
+load that table and attempt an out-of-limit stack selector in an owned VM only
+after complete storage, current-context and terminal-route integration. Keep
+the component unselected and its role refused until then; byte construction
+and decoding do not establish hardware double-fault delivery. See
+`TOPAL-SYSTEMS-BOOT-DOMAIN-DOUBLE-FAULT-PROBE-001` and
+[TK-DEC-318](../linux-kernel/design/double-fault-probe-component.md).
+
 Boot-domain failure must retain complete membership and ownership after possible
 entry. Poison closes ordinary success admission; notification delivery alone
 does not establish another CPU's terminal participation. A qualified provider
