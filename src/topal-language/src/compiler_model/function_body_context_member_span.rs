@@ -836,12 +836,18 @@ impl CompilerType {
         fields.len() >= 2
             && fields.iter().all(|field| match field {
                 Self::Int | Self::Boolean | Self::String => true,
+                // Nested products use the same complete private aggregate
+                // as a boxed report. Their fields stay together in the row.
+                Self::Tuple(_) => field.is_boxed_optional_product(),
                 // The row holds an Optional pointer. Its payload still needs
                 // a supported representation for construction and extraction.
                 Self::Optional(inner) => {
                     matches!(inner.as_ref(), Self::Int | Self::Boolean | Self::String)
+                        || matches!(inner.as_ref(), Self::Tuple(fields)
+                            if fields.as_slice() == [Self::Int, Self::String])
                         || matches!(inner.as_ref(), Self::List(element)
                             if element.as_ref() == &Self::Int
+                                || compiler_integer_pair(element)
                                 || compiler_int_triple(element)
                                 || compiler_int_list_pair(element)
                                 || element.is_inline_list_product())

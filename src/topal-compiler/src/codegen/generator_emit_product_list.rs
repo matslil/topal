@@ -130,6 +130,67 @@ impl Generator<'_> {
         }
     }
 
+    // Sharing a triple's storage layout does not imply integer equality
+    // for all three fields. Compare each complete typed row before moving
+    // to the next pair of links.
+    fn emit_product_list_equal(
+        &mut self,
+        left: &str,
+        right: &str,
+        element: &CompilerType,
+        body: &mut FunctionBody,
+        span: Span,
+    ) -> String {
+        let start = body.current_block.clone();
+        let check = body.label("product.equal.check");
+        let compare = body.label("product.equal.compare");
+        let advance = body.label("product.equal.advance");
+        let finish = body.label("product.equal.finish");
+        let location = self.debug.location(span, body.subprogram);
+        let next = [body.reserve_value(), body.reserve_value()];
+        body.terminator(&format!("br label %{check}"), location);
+        body.start_block(&check);
+        let [a, b] = [(left, &next[0]), (right, &next[1])].map(|(value, link)| {
+            body.instruction(
+                &format!("phi ptr [{value}, %{start}], [{link}, %{advance}]"),
+                span,
+                &mut self.debug,
+            )
+        });
+        let [left_empty, right_empty] = [&a, &b].map(|cursor| {
+            body.instruction(&format!("icmp eq ptr {cursor}, null"), span, &mut self.debug)
+        });
+        let end = body.instruction(
+            &format!("or i1 {left_empty}, {right_empty}"), span, &mut self.debug,
+        );
+        let both = body.instruction(
+            &format!("and i1 {left_empty}, {right_empty}"), span, &mut self.debug,
+        );
+        body.terminator(&format!("br i1 {end}, label %{finish}, label %{compare}"), location);
+        body.start_block(&compare);
+        let lhs = self.emit_product_load(&a, element, body, span);
+        let rhs = self.emit_product_load(&b, element, body, span);
+        let same = self.emit_equal(&lhs, &rhs, body, span);
+        let compared = body.current_block.clone();
+        body.terminator(&format!("br i1 {same}, label %{advance}, label %{finish}"), location);
+        body.start_block(&advance);
+        for (cursor, link) in [a, b].iter().zip(&next) {
+            let address = body.instruction(
+                &format!("getelementptr i8, ptr {cursor}, i64 {}", list_link_offset(element)),
+                span,
+                &mut self.debug,
+            );
+            body.define_reserved(link, &format!("load ptr, ptr {address}, align 8"), span, &mut self.debug);
+        }
+        body.terminator(&format!("br label %{check}"), location);
+        body.start_block(&finish);
+        body.instruction(
+            &format!("phi i1 [{both}, %{check}], [false, %{compared}]"),
+            span,
+            &mut self.debug,
+        )
+    }
+
     // Both an inline product and a List Int pointer precede their node's
     // link. Compare the typed values so distinct equal lists match too.
     // With a needle, stop at the first matching node. Otherwise count links.
