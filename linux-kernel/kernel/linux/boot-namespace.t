@@ -15,6 +15,31 @@ pub boot-objects is fn (member-size : Int, temporary : Boolean) -> List (Int, In
     true then archive append (6, 3, tmp, true, true, 0, 1023)
     false then archive
 
+# TK-VFS-FIRMWARE-NAMESPACE-001. Convert only this module's ASCII labels.
+system-label is fn (text : String) -> List Int
+  empty : List Int is Empty
+  (unicode-scalar-characters text) fold empty { result, c } result append (unicode-scalar-value c)
+
+pub system-tree-view is fn (directory-mode : Int, file-mode : Int) -> (List Int, Int, Int)
+  (system-label "base", directory-mode, file-mode)
+
+# These are synthetic read-only ancestors. The firmware index supplies
+# the last parent's identity. The VFS must validate the entire result.
+join-system-tree is fn ((boot : List (Int, Int, List Int, Boolean, Boolean, Int, Int), sys : Int, firmware : Int), (parent : Int, rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int))) -> Optional List (Int, Int, List Int, Boolean, Boolean, Int, Int)
+  absent : Optional List (Int, Int, List Int, Boolean, Boolean, Int, Int) is None
+  system is boot append (sys, 3, system-label "sys", true, false, 0, 365)
+  devices is system append (firmware, sys, system-label "firmware", true, false, 0, 365)
+  prefix is devices append (parent, firmware, system-label "devicetree", true, false, 0, 365)
+  empty? rows
+    true then absent
+    false then Some (rows fold prefix { result, row } result append row)
+
+pub boot-with-firmware is fn (prefix : (List (Int, Int, List Int, Boolean, Boolean, Int, Int), Int, Int), subtree : Optional (Int, List (Int, Int, List Int, Boolean, Boolean, Int, Int))) -> Optional List (Int, Int, List Int, Boolean, Boolean, Int, Int)
+  absent : Optional List (Int, Int, List Int, Boolean, Boolean, Int, Int) is None
+  subtree
+    None then absent
+    Some data then join-system-tree (prefix, data)
+
 # Local objects in this boot view belong to root on device 1.
 mode-bits is fn (directory : Boolean, permissions : Int) -> Int
   directory

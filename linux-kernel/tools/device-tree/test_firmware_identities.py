@@ -35,7 +35,7 @@ blank is Some (0, ranges, nodes, files)
 standalone is firmware-identities (tree, ({last}, {last + 1}, {last}))
 moved is firmware-identities (tree, (19, 21, 21))
 no-dirs : List (Int, Int, List Int, Int) is Empty
-no-files : List (Int, List Int, Int) is Empty
+no-files : List (Int, List Int, Int, List Int) is Empty
 unattached is Indexed (21, no-dirs append (40, 4, empty append 97, 19), no-files)
 (
   directory-identities (standalone, 4),
