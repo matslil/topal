@@ -566,6 +566,8 @@ impl Analyzer {
                         && compiler_list_node_element_supported(element.as_ref()))
                         || ((element.is_inline_list_product() || compiler_int_list_pair(element))
                             && payload.as_ref() == &int_list_type())
+                        || (element.is_inline_list_product()
+                            && matches!(payload.as_ref(), CompilerType::List(entry) if compiler_integer_pair(entry)))
                         || (compiler_int_triple(element) && payload.as_ref() == &CompilerType::Int)
                         || (element.as_ref() == &CompilerType::Int
                             && matches!(payload.as_ref(), CompilerType::List(entry) if compiler_int_triple(entry))) =>

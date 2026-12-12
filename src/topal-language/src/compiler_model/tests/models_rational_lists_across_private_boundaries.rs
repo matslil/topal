@@ -1087,6 +1087,36 @@ rows contains-entry blank
 }
 
 #[test]
+fn nested_report_rows_retain_their_optional_integer_pair_index() {
+    // TOPAL-TYPE-PRODUCT-001, TOPAL-TYPE-OPTIONAL-BOUNDARY-001,
+    // TOPAL-COLLECTION-FOLD-001, TOPAL-COMPILER-SUBSET-001
+    let source = include_str!("../../../../../examples/language/nested-row-reports.t");
+    let program = analyze_for_compiler(source).unwrap();
+    let CompilerType::Tuple(fields) = &program.main.result.value_type else {
+        panic!("expected reports and a first entry")
+    };
+    assert_eq!(fields[0], fields[1]);
+    let CompilerType::Optional(report) = &fields[0] else {
+        panic!("expected a boxed report")
+    };
+    assert!(report.is_boxed_optional_product());
+    let CompilerType::Tuple(parts) = report.as_ref() else { unreachable!() };
+    let CompilerType::List(row) = &parts[1] else { unreachable!() };
+    assert!(row.is_inline_list_product());
+    assert_eq!(fields[2], CompilerType::Optional(row.clone()));
+    assert!(compiler_equality_supported(row));
+    assert_eq!(fields[3], CompilerType::Tuple(vec![CompilerType::Boolean; 5]));
+    let bad = source.replace("index-row (previous, id, entry-count rows)", "Some rows");
+    assert_eq!(analyze_for_compiler(&bad).unwrap_err().code, "E-TYPE-MISMATCH");
+    let unsupported = source.replace("first items", "items contains-sequence items");
+    assert_eq!(analyze_for_compiler(&unsupported).unwrap_err().code, "E-COMPILER-UNSUPPORTED");
+    let callable = CompilerType::Tuple(vec![CompilerType::Int, CompilerType::Function]);
+    let nested = CompilerType::Tuple(vec![CompilerType::Int, callable]);
+    assert!(!nested.is_inline_list_product());
+    assert!(!nested.is_boxed_optional_product());
+}
+
+#[test]
 fn optional_table_folds_preserve_distinct_element_and_state_types() {
     // TOPAL-COLLECTION-FOLD-001, TOPAL-TYPE-OPTIONAL-BOUNDARY-001
     let source = include_str!("../../../../../examples/language/optional-row-tables.t");

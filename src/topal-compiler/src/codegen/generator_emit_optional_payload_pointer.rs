@@ -770,6 +770,9 @@ impl Generator<'_> {
         span: Span,
     ) -> String {
         debug_assert_eq!(element, right_element);
+        if compiler_int_int_list_triple(element) {
+            return self.emit_product_list_equal(left, right, element, body, span);
+        }
         let runtime = if element == &CompilerType::Unit {
             self.scalar_list_runtime_fragments
                 .insert(ScalarListRuntimeFragment::Unit);
