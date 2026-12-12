@@ -2,9 +2,11 @@
 
 import hashlib
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from test_device_tree import (
     CLOSE, END, SOURCE, FixedClockCases, ReferenceCases, RegisterCases, Some, WireCases,
@@ -26,6 +28,15 @@ RESOLVED = (
     "ObserveProvider", "DisabledProvider", "Defer", "AcquisitionCandidate",
     "ProviderFailed", "ProviderRetiring", "DependencyCycle", "WaitExpired",
 )
+SHARED_CLOCK_SHA256 = "6287994027869b634b9c88f4aeb55376c7d139eddebb4fb475d3b6ede758334f"
+
+
+def example_call(text):
+    # Only for the reviewed synthetic records below. External data belongs
+    # in an input file for the interpreter, even if it matches this alphabet.
+    if re.fullmatch(r"[a-z0-9 \n-]*", text) is None:
+        raise ValueError("unexpected character in fixed example")
+    return f'solve "{text}"'
 
 
 class HostedComparison(unittest.TestCase):
@@ -54,8 +65,7 @@ class HostedComparison(unittest.TestCase):
                     self.assertEqual(self.output([output]), expected)
 
     def check_row(self, inputs, decisions):
-        # Append calls using only this file's fixed examples.
-        calls = ",\n  ".join(f'solve "{text}"' for text in inputs)
+        calls = ",\n  ".join(example_call(text) for text in inputs)
         self.compare(self.module, f"(\n  {calls}\n)", "(" + ", ".join(decisions) + ")")
 
 
@@ -172,7 +182,7 @@ class CompiledReport(ReferenceCases, HostedComparison):
         # source literals. Keep dtc output and other external inputs as data.
         digits = decimal(data)
         self.assertTrue(digits.isascii() and digits.isdecimal())
-        self.compare(SOURCE, f'solve "{digits}"', expected_report(**fields))
+        self.compare(SOURCE, example_call(digits), expected_report(**fields))
 
     def test_empty_root(self):
         self.check_tree(blob())
@@ -198,7 +208,7 @@ class CompiledReport(ReferenceCases, HostedComparison):
         block += CLOSE * (len(parents) - 1) + END
         reservations = b"".join(reserve(*r) for r in fields.get("ranges", []))
         data = blob(block, names, reservations + bytes(16))
-        self.assertEqual(hashlib.sha256(data).hexdigest(), digest)
+        self.assertEqual(hashlib.sha256(data).hexdigest(), digest, "board digest mismatch")
         self.check_tree(data, **fields)
 
     def test_board_report(self):
@@ -214,14 +224,43 @@ class CompiledReport(ReferenceCases, HostedComparison):
                          "3e1ada09ad4d39fd9db471e08875c5fb190dca219cd7baeff3bbb808d95debf6")
 
     def test_shared_clock_report(self):
-        self.check_board(shared_clock_fields(),
-                         "6287994027869b634b9c88f4aeb55376c7d139eddebb4fb475d3b6ede758334f")
+        self.check_board(shared_clock_fields(), SHARED_CLOCK_SHA256)
 
     def test_transport(self):
         valid = decimal(blob(cpu=255))
         invalid = [valid + "0", valid + "00", valid.replace("255", "256"),
                    valid.replace("255", "25x"), decimal(blob(node() + END))]
         self.check_row(invalid, ["None"] * len(invalid))
+
+
+class FixtureChecks(unittest.TestCase):
+    """Check the test inputs without calling the interpreter or compiler."""
+
+    def test_fixed_records(self):
+        case = CompiledGraph()
+        with patch.object(case, "compare") as compare:
+            case.check_row(["", "  2 -1\n3 4\n"], ["Some Empty", "None"])
+            compare.assert_called_once_with(
+                GRAPH, '(\n  solve "",\n  solve "  2 -1\n3 4\n"\n)', "(Some Empty, None)",
+            )
+
+    def test_invalid_record_stops_batch(self):
+        case = CompiledPolicy()
+        for value in ('"', "\\", "\r", "\0", "é"):
+            with self.subTest(value=value), patch.object(case, "compare") as compare:
+                with self.assertRaisesRegex(ValueError, "fixed example"):
+                    case.check_row(["required resolved ready", value],
+                                   ["AcquisitionCandidate", "InvalidInput"])
+                compare.assert_not_called()
+
+    def test_changed_board_stops_before_comparison(self):
+        case = CompiledReport()
+        fields = shared_clock_fields()
+        fields["properties"][0] = (8, b"clocks", cells(21, 22))
+        with patch.object(case, "check_tree") as check_tree:
+            with self.assertRaisesRegex(AssertionError, "board digest mismatch"):
+                case.check_board(fields, SHARED_CLOCK_SHA256)
+            check_tree.assert_not_called()
 
 
 class CompiledNodeValues(BytesComparison):

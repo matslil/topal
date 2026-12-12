@@ -79,6 +79,8 @@ the evidence gap if the registry supplied no observation.
 
 For a difference between the interpreter and compiler, use the
 [hosted policy comparison](../../../tools/device-tree/README.md#compare-the-hosted-compiler-and-interpreter).
+If the question concerns input preparation, select `FixtureChecks`.
+It checks the fixed examples and digest guard without running Topal.
 Start with `CompiledPolicy.test_typed_and_text` to isolate the text adapter.
 For a graph, compare the reachability table before the public cycle flags.
 For a ledger, compare `CompiledLedger.test_planning_and_cleanup` with
