@@ -6,8 +6,8 @@ import tempfile
 import unittest
 
 from test_device_tree import (
-    CLOSE, END, SOURCE, FixedClockCases, Some, WireCases, blob, cells, clock_fields, display,
-    invalid_headers, node, prop, reserve,
+    CLOSE, END, SOURCE, FixedClockCases, Some, WireCases, blob, cells, clock_fields,
+    compatible_cases, display, invalid_headers, node, prop, reserve, status_cases,
 )
 from test_provider_graph import GRAPH, expected as graph_rows
 
@@ -157,6 +157,24 @@ class CompiledWire(BytesComparison):
             ("truncated", reserve(0, 3) + bytes(15), ([(0, 3)], False, True)),
         ]
         self.check_bytes(cases, lambda name, length: f"reservations ({name}, 0, {length})")
+
+
+class CompiledNodeValues(BytesComparison):
+    """LK-DT-002. Missing and malformed values have different meanings."""
+
+    def test_absent(self):
+        self.compare(SOURCE, """
+missing : Optional List Int is None
+(availability missing, compatibility missing)
+""", display((Some(True), Some([]))))
+
+    def test_status(self):
+        cases = [(data, data, expected) for data, expected in status_cases().items()]
+        self.check_bytes(cases, lambda name, _: f"availability (Some {name})")
+
+    def test_compatible(self):
+        cases = [(data, data, expected) for data, expected in compatible_cases().items()]
+        self.check_bytes(cases, lambda name, _: f"compatibility (Some {name})")
 
 
 class CompiledProperties(HostedComparison):

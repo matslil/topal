@@ -162,7 +162,19 @@ The Boolean fold over node triples detects duplicate siblings.
 The larger `solve` result adds node views, resolved references and clock
 reports. Appending `solve "001"` to a temporary copy at `-O0` still reaches
 `E-COMPILER-UNSUPPORTED` at that nested result classifier before input
-processing. This leaves compilation of the combined report open.
+processing. With empty, explicitly typed tables, independent calls to
+`describe`, `references` and `clock-report` each reach the same diagnostic
+at their respective result classifiers. Compiling one binding does not
+establish support for the enclosing report.
+
+The [node value checks](../step-4-device-tree.md#node-availability-and-compatibility-order)
+isolate `availability` and `compatibility`. The first previously stopped
+at `Some true`. The [classifier check](../../src/topal-language/src/compiler_model/known_constraint_predicate.rs)
+now admits construction and equality of `Optional Boolean`. The existing
+private header keeps absence separate from a present false value. The
+[comparison](../../src/topal-compiler/src/codegen/generator_emit_optional_payload_pointer.rs)
+checks both tags before loading either Boolean. The [example](../../examples/language/optional-boolean-values.t)
+checks construction, function passage, decisions and [equality](../../spec/type-system.md#topal-type-optional-equality-001--derived-optional-equality).
 
 The [fixed clock checks](../tools/device-tree/test_compiled_policy.py)
 start with a typed table of properties. The compiler now handles the
