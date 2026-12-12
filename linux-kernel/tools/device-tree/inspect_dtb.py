@@ -20,6 +20,11 @@ REFERENCE_ERRORS = (
     "invalid-index", "invalid-handle", "missing-provider", "missing-count",
     "invalid-count", "truncated-arguments", "partial-cell", "empty-list",
 )
+CLOCK_ERRORS = (
+    "mixed-identifiers", "missing-clock-cells", "invalid-clock-cells",
+    "missing-frequency", "invalid-frequency", "invalid-accuracy",
+    "invalid-output-name", "unsupported-property",
+)
 
 
 class ResultReader:
@@ -115,14 +120,14 @@ class ResultReader:
             lambda: self.optional(self.identifiers), lambda: self.optional(self.registers),
         )
 
-    def reference_issue(self):
-        def reason():
-            for name in REFERENCE_ERRORS:
-                if self.take(f'"{name}"'):
-                    return name
-            raise ValueError("unexpected reference diagnostic")
+    def diagnostic(self, choices):
+        for name in choices:
+            if self.take(f'"{name}"'):
+                return name
+        raise ValueError("unexpected Topal diagnostic")
 
-        return self.product(self.number, reason)
+    def reference_issue(self):
+        return self.product(self.number, lambda: self.diagnostic(REFERENCE_ERRORS))
 
     def references(self):
         def link():
@@ -139,9 +144,23 @@ class ResultReader:
             lambda: self.series(consumer),
         )
 
+    def fixed_clock(self):
+        def rate():
+            return self.product(
+                self.number, lambda: self.optional(self.number), lambda: self.optional(self.name),
+            )
+
+        return self.product(
+            self.number, lambda: self.optional(lambda: self.diagnostic(CLOCK_ERRORS)),
+            lambda: self.optional(rate),
+        )
+
     def read(self):
         value = self.optional(
-            lambda: self.product(self.raw, lambda: self.series(self.view), self.references)
+            lambda: self.product(
+                self.raw, lambda: self.series(self.view), self.references,
+                lambda: self.series(self.fixed_clock),
+            )
         )
         if self.pos != len(self.text):
             raise ValueError("trailing Topal output")
@@ -187,8 +206,29 @@ def describe_references(by_id, index, bindings):
             })
 
 
+def describe_clocks(by_id, clocks):
+    """Keep the binding outcome on its node, independent of status and consumers."""
+    owners = (node for node in by_id.values() if "fixed-clock" in (node["compatible"] or []))
+    for node, (owner, error, rate) in zip(owners, clocks, strict=True):
+        if owner != node["id"] or (error is None) == (rate is None):
+            raise ValueError("inconsistent fixed clock result")
+        if (len(node["compatible"]) != 1) != (error == "mixed-identifiers"):
+            raise ValueError("inconsistent fixed clock match")
+        if error is not None:
+            node["fixed_clock_error"] = error
+            continue
+        frequency, accuracy, name = rate
+        if not 0 <= frequency < 2**64 or (accuracy is not None and not 0 <= accuracy < 2**32):
+            raise ValueError("fixed clock value out of range")
+        if name is not None and (not name or not name.isascii() or not name.isprintable()):
+            raise ValueError("invalid fixed clock output name")
+        node["fixed_clock"] = {
+            "frequency_hz": str(frequency), "accuracy_ppb": accuracy, "output_name": name,
+        }
+
+
 def describe(value):
-    (cpu, reservations, nodes, properties), views, (index, bindings) = value
+    (cpu, reservations, nodes, properties), views, (index, bindings), clocks = value
     by_id = {}
     for (owner, parent, name), (node, available, compatible, registers) in zip(
         nodes, views, strict=True
@@ -213,6 +253,7 @@ def describe(value):
             raise ValueError("inconsistent property owner or key")
         by_id[owner]["properties_hex"][name] = data.hex()
     describe_references(by_id, index, bindings)
+    describe_clocks(by_id, clocks)
     return {
         "boot_cpu_id": cpu,
         "phandle_index_valid": index is not None,

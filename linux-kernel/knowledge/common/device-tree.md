@@ -116,6 +116,24 @@ sets, reference and notifier ordering, device removal, rollback, and explicit
 rules for outstanding capabilities. Merely accepting an overlay blob is not
 conformance.
 
+### Fixed clock requests
+
+The [fixed clock binding](https://www.kernel.org/doc/Documentation/devicetree/bindings/clock/fixed-clock.yaml)
+describes one output. Its 1,135 bytes match the [Linux 7.2.9 inventory](../../inventory/7.2.9/x86_64/devicetree-bindings.json)
+entry for `Documentation/devicetree/bindings/clock/fixed-clock.yaml`
+with SHA-256 `1e9598c3709cedeea47464139f641bee3cbb8b3411e3a8a8912ac2d004d1efcb`.
+The [common clock schema](https://github.com/devicetree-org/dt-schema/blob/7f5e7dc518de66b6ca1ad04fbefb60af09b84fdf/dtschema/schemas/clock/clock.yaml)
+allows an unsigned 32-bit or 64-bit frequency. Keep both widths through
+description decoding. The Linux binding requires the single identifier
+`fixed-clock`, a zero specifier width and the frequency. An accuracy in
+parts per billion occupies one cell. There can be at most one output name.
+
+The [Topal binding](../../design/fixed-clock.md) interprets those fields
+after structural validation. This is a mapping of the description to a
+resource candidate for [LK-DRIVER-RESOURCE-001](driver-frameworks.md#lk-driver-resource-001--shared-driver-services).
+It leaves clock registration, rate queries through the live service and
+consumer lifetime checks to the driver framework.
+
 ## LK-DT-004 — Architecture relationship
 
 Device Tree, ACPI, discoverable buses, and the Topal architecture model have

@@ -13,7 +13,9 @@ Topal retains the disabled console, reports its local availability, preserves
 compatibility identifiers in preference order and follows register spans
 through nested simple buses. A [second fixture](labs/qemu/x86_64/device-tree/providers.dts)
 resolves five references to clocks, resets and power domains, including a
-disabled controller. The [dependency policy](design/firmware-dependencies.md)
+disabled controller. The [fixed clock decoder](step-4-device-tree.md#fixed-clock-descriptions)
+reads the oscillator's 24 MHz rate and distinguishes invalid fields from
+an unrelated binding. The [dependency policy](design/firmware-dependencies.md)
 separates structural errors from supplier observations. The [graph check](step-4-device-tree.md#cycles-in-resolved-references)
 distinguishes links on a cycle from other requests that lead to it.
 Live provider readiness and waits, boot integration, additional bindings,
