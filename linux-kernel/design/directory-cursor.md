@@ -37,8 +37,9 @@ with the third record.
 
 `directory-step` models the outcome given a complete transfer or rejection.
 Return the plan and the next index. Only a complete transfer of a nonempty
-span advances to `j`. Retain `i` on refusal, EOF or rejection. The model
-accepts no handles and writes no state. The live owner must establish the
+span yields `Advanced` with `j`. A refusal, EOF or rejection yields
+`Retained` with `i`. The model accepts no handles and writes no state.
+The live owner must establish the
 actual transfer result and retain its lifetime and access checks.
 
 This covers the [complete-transfer contract](../step-4-reusable-readonly-namespace.md).
