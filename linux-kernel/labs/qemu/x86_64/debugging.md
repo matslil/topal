@@ -45,6 +45,12 @@ addresses, leave the console disabled and reject a partial entry. This answers
 the parsing question without a VM, hardware access or a driver. A matching
 description leaves actual device discovery and binding unverified.
 
+For an unresolved [provider reference](../../../tools/device-tree/README.md#check-a-provider-reference),
+check the tree-wide handle index, the consumer's cell list and the provider's
+argument count. Confirm local availability separately. The [provider fixture](device-tree/providers.dts)
+contains a disabled controller with valid references. Resolving those
+references cannot establish a working clock, reset or power service.
+
 For a compiler or linker rejection, begin with the failing assertion and
 the compiler's recorded contract. For example, a symbol visibility check
 can fail after linking. Compare its expected role, visibility and binding

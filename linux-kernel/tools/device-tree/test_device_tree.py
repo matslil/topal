@@ -108,31 +108,37 @@ class DeviceTree(unittest.TestCase):
         self.assertEqual(result.stderr, "")
         return result.stdout.strip()
 
-    def check_tree(self, data, *, cpu=0, ranges=(), nodes=None, properties=(), views=None):
+    def check_tree(self, data, *, cpu=0, ranges=(), nodes=None, properties=(), views=None,
+                   references=None):
         if nodes is None:
             nodes = [(0, -1, b"")]
         if views is None:
             views = [(owner, Some(True), Some([]), Some([])) for owner, _, _ in nodes]
+        if references is None:
+            references = (Some([]), [])
         expected = (cpu, list(ranges), nodes, list(properties))
-        self.assertEqual(self.interpret(decimal(data)), display(Some((expected, views))))
+        self.assertEqual(self.interpret(decimal(data)), display(Some((expected, views, references))))
 
     def reject_all(self, cases):
         for label, data in cases.items():
             with self.subTest(case=label):
                 self.assertEqual(self.interpret(decimal(data)), "None")
 
-    def test_dtc_board(self):
+    def compile_board(self, source):
         dtc = shutil.which(os.environ.get("DTC", "dtc"))
         self.assertIsNotNone(dtc, "install dtc or set DTC to its path")
         output = self.work / "board.dtb"
         subprocess.run(
-            [dtc, "-I", "dts", "-O", "dtb", "-V", "17", "-o", output, BOARD],
+            [dtc, "-I", "dts", "-O", "dtb", "-V", "17", "-H", "epapr", "-o", output, source],
             check=True, timeout=10,
         )
+        return output.read_bytes()
+
+    def test_dtc_board(self):
         # Independent expected values from the fixture, including the alias
         # resolved by dtc and offsets relative to the structure block.
         self.check_tree(
-            output.read_bytes(), ranges=[(1 << 32, 8192)],
+            self.compile_board(BOARD), ranges=[(1 << 32, 8192)],
             nodes=[
                 (0, -1, b""), (80, 0, b"aliases"), (128, 0, b"bus@1000"),
                 (252, 128, b"serial@8"),
@@ -158,6 +164,108 @@ class DeviceTree(unittest.TestCase):
                  Some([(8, Some(8), Some(0x1008))])),
             ],
         )
+
+    def test_dtc_providers(self):
+        self.check_tree(
+            self.compile_board(BOARD.with_name("providers.dts")),
+            nodes=[(0, -1, b""), (8, 0, b"client"), (96, 0, b"oscillator"),
+                   (188, 0, b"controller")],
+            properties=[
+                (8, b"clocks", cells(17, 42, 7, 17)), (8, b"resets", cells(42, 3, 5)),
+                (8, b"power-domains", cells(42, 0)), (96, b"compatible", b"fixed-clock\0"),
+                (96, b"phandle", cells(17)), (96, b"#clock-cells", cells(0)),
+                (96, b"clock-frequency", cells(24000000)),
+                (188, b"compatible", b"topal,test-hub\0"), (188, b"phandle", cells(42)),
+                (188, b"#clock-cells", cells(1)), (188, b"#reset-cells", cells(2)),
+                (188, b"#power-domain-cells", cells(1)), (188, b"status", b"disabled\0"),
+            ],
+            views=[
+                (0, Some(True), Some([]), Some([])), (8, Some(True), Some([]), Some([])),
+                (96, Some(True), Some([(0, b"fixed-clock")]), Some([])),
+                (188, Some(False), Some([(0, b"topal,test-hub")]), Some([])),
+            ],
+            references=(Some([(17, 96), (42, 188)]), [
+                (8, b"clocks", Some([(17, 96, []), (42, 188, [7]), (17, 96, [])])),
+                (8, b"resets", Some([(42, 188, [3, 5])])),
+                (8, b"power-domains", Some([(42, 188, [0])])),
+            ]),
+        )
+
+    def check_providers(self, consumer, providers, index, bindings):
+        # A client at the root references its children. The expected
+        # references use node names, independent of property byte lengths.
+        block = bytearray()
+        names = bytearray()
+        nodes = []
+        properties = []
+        ids = {}
+        for name, entries in [(b"", consumer), *providers]:
+            owner = len(block)
+            ids[name] = owner
+            nodes.append((owner, 0 if name else -1, name))
+            block.extend(node(name))
+            for key, data in entries:
+                properties.append((owner, key, data))
+                block.extend(prop(data, len(names)))
+                names.extend(key + b"\0")
+            if name:
+                block.extend(CLOSE)
+        block.extend(CLOSE + END)
+        expected = None if index is None else Some([(h, ids[name]) for h, name in index])
+        links = []
+        for key, rows in bindings:
+            resolved = None if rows is None else Some([(h, ids[n], args) for h, n, args in rows])
+            links.append((0, key, resolved))
+        self.check_tree(blob(bytes(block), bytes(names)), nodes=nodes, properties=properties,
+                        references=(expected, links))
+
+    def test_handle_index(self):
+        standard = (b"phandle", cells(1))
+        legacy = (b"linux,phandle", cells(1))
+        for label, definitions, valid in [
+            ("legacy", [legacy], True), ("both", [legacy, standard], True),
+            ("conflicting aliases", [standard, (b"linux,phandle", cells(2))], False),
+            ("zero", [(b"phandle", cells(0))], False),
+            ("placeholder", [(b"phandle", cells(0xFFFFFFFF))], False),
+            ("wrong size", [(b"phandle", cells(1, 0))], False),
+        ]:
+            with self.subTest(case=label):
+                self.check_providers(
+                    [(b"clocks", cells(1))],
+                    [(b"a", definitions + [(b"#clock-cells", cells(0))])],
+                    [(1, b"a")] if valid else None,
+                    [(b"clocks", [(1, b"a", [])] if valid else None)],
+                )
+        self.check_providers(
+            [(b"clocks", cells(1))],
+            [(b"a", [standard, (b"#clock-cells", cells(0))]), (b"b", [legacy])],
+            None, [(b"clocks", None)],
+        )
+
+    def test_provider_argument_counts(self):
+        self.check_providers(
+            [(b"clocks", cells(9)), (b"resets", cells(9, 0)),
+             (b"power-domains", cells(9)), (b"opaque", cells(9))],
+            [(b"a", [(b"phandle", cells(9)), (b"#clock-cells", b"\0"),
+                     (b"#reset-cells", cells(0xFFFFFFFF))])],
+            [(9, b"a")], [(b"clocks", None), (b"resets", None), (b"power-domains", None)],
+        )
+
+    def test_partial_reference_list(self):
+        # An unresolved handle or incomplete final argument invalidates
+        # the list. A valid property on the same consumer is independent.
+        for label, data in {
+            "unknown handle": cells(7, 42, 99), "missing argument": cells(7, 42, 7),
+            "partial cell": cells(7, 42) + b"\x01", "empty": b"",
+        }.items():
+            with self.subTest(case=label):
+                self.check_providers(
+                    [(b"clocks", data), (b"resets", cells(7, 7, 0xFFFFFFFF))],
+                    [(b"a", [(b"phandle", cells(7)), (b"#clock-cells", cells(1)),
+                             (b"#reset-cells", cells(2))])],
+                    [(7, b"a")],
+                    [(b"clocks", None), (b"resets", [(7, b"a", [7, 0xFFFFFFFF])])],
+                )
 
     def test_status(self):
         for value, expected in {

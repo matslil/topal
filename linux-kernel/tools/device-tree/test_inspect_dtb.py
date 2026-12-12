@@ -17,7 +17,7 @@ TOOL = Path(__file__).with_name("inspect_dtb.py")
 BOARD = KERNEL / "labs/qemu/x86_64/device-tree/board.dts"
 EMPTY_TREE = (
     "Some ((0, Empty, Entry ( (0, -1, Empty), Empty ), Empty), "
-    "Entry ( (0, Some true, Some Empty, Some Empty), Empty ))"
+    "Entry ( (0, Some true, Some Empty, Some Empty), Empty ), (Some Empty, Empty))"
 )
 
 
@@ -26,7 +26,7 @@ class ReportTests(unittest.TestCase):
         report = describe(ResultReader(EMPTY_TREE).read())
         self.assertEqual(report["nodes"], [{
             "id": 0, "path": "/", "available": True, "compatible": [],
-            "registers": [], "properties_hex": {},
+            "registers": [], "properties_hex": {}, "phandle": None, "references": {},
         }])
         self.assertIsNone(ResultReader("None").read())
         malformed = EMPTY_TREE.replace("Some true, Some Empty, Some Empty", "None, None, None")
@@ -53,6 +53,23 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(reader.octets(), b"\xff" * MAX_FIXTURE)
         self.assertEqual(reader.pos, len(text))
 
+    def test_reference_consistency(self):
+        (cpu, ranges, nodes, _), views, _ = ResultReader(EMPTY_TREE).read()
+        tree = (cpu, ranges, nodes, [(0, "clocks", bytes(4))])
+        report = describe((tree, views, (None, [(0, "clocks", None)])))
+        self.assertIs(report["phandle_index_valid"], False)
+        self.assertEqual(report["nodes"][0]["references"], {"clocks": None})
+        for result in (
+            ([(1, 0), (1, 0)], []), ([(1, 9)], []),
+            ([], [(1, "clocks", None)]), ([], [(0, "other", None)]),
+            ([], [(0, "clocks", None), (0, "clocks", None)]),
+            (None, [(0, "clocks", [(2, 0, [])])]),
+            ([(1, 0)], [(0, "clocks", [(1, 8, [])])]),
+        ):
+            with self.subTest(result=result):
+                with self.assertRaises(ValueError):
+                    describe((tree, views, result))
+
 
 class CommandTests(unittest.TestCase):
     def setUp(self):
@@ -72,14 +89,17 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(result.stderr, "")
         return json.loads(result.stdout)
 
-    def test_compiled_board(self):
+    def compile_board(self, source):
         dtc = shutil.which(os.environ.get("DTC", "dtc"))
         self.assertIsNotNone(dtc, "install dtc or set DTC to its path")
         subprocess.run(
-            [dtc, "-I", "dts", "-O", "dtb", "-V", "17", "-o", self.board, BOARD],
+            [dtc, "-I", "dts", "-O", "dtb", "-V", "17", "-o", self.board, source],
             check=True, timeout=10,
         )
-        report = self.run_reader(0)
+        return self.run_reader(0)
+
+    def test_compiled_board(self):
+        report = self.compile_board(BOARD)
         self.assertEqual(report["dtb_sha256"], hashlib.sha256(self.board.read_bytes()).hexdigest())
         self.assertEqual(report["boot_cpu_id"], 0)
         self.assertEqual(report["reservations"], [{"start": "0x100000000", "length": "0x2000"}])
@@ -94,6 +114,20 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(console["registers"], [
             {"local": "0x8", "length": "0x8", "root": "0x1008"},
         ])
+
+    def test_compiled_providers(self):
+        report = self.compile_board(BOARD.with_name("providers.dts"))
+        self.assertIs(report["phandle_index_valid"], True)
+        _, client, oscillator, hub = report["nodes"]
+        self.assertEqual(oscillator["phandle"], 17)
+        self.assertEqual(hub["phandle"], 42)
+        self.assertIs(hub["available"], False)
+        fixed = {"phandle": 17, "provider": "/oscillator", "arguments": []}
+        self.assertEqual(client["references"], {
+            "clocks": [fixed, {"phandle": 42, "provider": "/controller", "arguments": [7]}, fixed],
+            "resets": [{"phandle": 42, "provider": "/controller", "arguments": [3, 5]}],
+            "power-domains": [{"phandle": 42, "provider": "/controller", "arguments": [0]}],
+        })
 
     def test_input_errors_are_distinct_from_decoder_rejection(self):
         self.assertIn("expected a local DTB", self.run_reader(2))

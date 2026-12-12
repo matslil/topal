@@ -110,8 +110,24 @@ class ResultReader:
             lambda: self.optional(self.identifiers), lambda: self.optional(self.registers),
         )
 
+    def references(self):
+        def link():
+            return self.product(self.number, self.number, lambda: self.series(self.number))
+
+        def consumer():
+            return self.product(
+                self.number, self.name, lambda: self.optional(lambda: self.series(link))
+            )
+
+        return self.product(
+            lambda: self.optional(lambda: self.series(lambda: self.product(self.number, self.number))),
+            lambda: self.series(consumer),
+        )
+
     def read(self):
-        value = self.optional(lambda: self.product(self.raw, lambda: self.series(self.view)))
+        value = self.optional(
+            lambda: self.product(self.raw, lambda: self.series(self.view), self.references)
+        )
         if self.pos != len(self.text):
             raise ValueError("trailing Topal output")
         return value
@@ -121,8 +137,36 @@ def hexadecimal(value):
     return None if value is None else hex(value)
 
 
+def describe_references(by_id, index, bindings):
+    """Keep offsets, phandles and provider paths distinct in the report."""
+    providers = {}
+    for handle, owner in index or []:
+        if owner not in by_id or handle in providers or by_id[owner]["phandle"] is not None:
+            raise ValueError("inconsistent provider index")
+        providers[handle] = owner
+        by_id[owner]["phandle"] = handle
+    for owner, name, rows in bindings:
+        if owner not in by_id or name not in by_id[owner]["properties_hex"]:
+            raise ValueError("unknown reference property")
+        links = by_id[owner]["references"]
+        if name in links:
+            raise ValueError("duplicate reference property")
+        if rows is None:
+            links[name] = None
+            continue
+        if not rows:
+            raise ValueError("empty resolved list")
+        links[name] = []
+        for handle, provider, arguments in rows:
+            if providers.get(handle) != provider:
+                raise ValueError("reference does not match the provider index")
+            links[name].append({
+                "phandle": handle, "provider": by_id[provider]["path"], "arguments": arguments,
+            })
+
+
 def describe(value):
-    (cpu, reservations, nodes, properties), views = value
+    (cpu, reservations, nodes, properties), views, (index, bindings) = value
     by_id = {}
     for (owner, parent, name), (node, available, compatible, registers) in zip(
         nodes, views, strict=True
@@ -137,7 +181,7 @@ def describe(value):
             raise ValueError("unknown parent")
         by_id[owner] = {
             "id": owner, "path": path, "available": available, "compatible": compatible,
-            "registers": registers, "properties_hex": {},
+            "registers": registers, "properties_hex": {}, "phandle": None, "references": {},
         }
     if not by_id:
         raise ValueError("missing root")
@@ -145,8 +189,10 @@ def describe(value):
         if owner not in by_id or name in by_id[owner]["properties_hex"]:
             raise ValueError("inconsistent property owner or key")
         by_id[owner]["properties_hex"][name] = data.hex()
+    describe_references(by_id, index, bindings)
     return {
         "boot_cpu_id": cpu,
+        "phandle_index_valid": index is not None,
         "reservations": [{"start": hex(start), "length": hex(n)} for start, n in reservations],
         "nodes": list(by_id.values()),
     }

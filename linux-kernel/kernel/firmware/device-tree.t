@@ -450,6 +450,119 @@ pub describe is fn ((cpu : Int, ranges : List (Int, Int), nodes : List (Int, Int
   spaces is nodes fold initial { result, (id, parent, name) } result prepend (space (id, parent, properties))
   nodes fold empty { results, (id, parent, name) } results append (node-info (id, parent, properties, spaces))
 
+# LK-DT-002. Index the whole tree first so consumers may precede their
+# providers. An equal legacy linux,phandle on the same node is an alias.
+add-handle is fn ((rows : List (Int, Int), handle : Int, owner : Int)) -> Optional List (Int, Int)
+  valid is (0 < handle) and (handle < 4294967295)
+  unique is rows fold valid { ok, (value, node) } ok and ((handle = value) = (node = owner))
+  known is rows fold false { found, (value, node) } found or (handle = value)
+  absent : Optional List (Int, Int) is None
+  unique
+    true then Some (insert-handle (rows, handle, owner, known))
+    false then absent
+
+insert-handle is fn ((rows : List (Int, Int), handle : Int, owner : Int, known : Boolean)) -> List (Int, Int)
+  known
+    true then rows
+    false then rows append (handle, owner)
+
+index-handle is fn ((previous : Optional List (Int, Int), owner : Int, bytes : List Int)) -> Optional List (Int, Int)
+  previous
+    None then previous
+    Some rows then add-handle (rows, width-cell bytes, owner)
+
+handle-step is fn ((previous : Optional List (Int, Int), owner : Int, bytes : List Int, selected : Boolean)) -> Optional List (Int, Int)
+  selected
+    true then index-handle (previous, owner, bytes)
+    false then previous
+
+handle-index is fn (properties : List (Int, List Int, List Int)) -> Optional List (Int, Int)
+  key is literal "phandle"
+  legacy is literal "linux,phandle"
+  empty : List (Int, Int) is Empty
+  properties fold (Some empty) { previous, (owner, name, bytes) } handle-step (previous, owner, bytes, (name = key) or (name = legacy))
+
+choose-id is fn ((previous : Int, node : Int, matches : Boolean)) -> Int
+  matches
+    true then node
+    false then previous
+
+# Only read argument cells after the provider's count has been checked
+# against the remaining bytes. The counter never controls an unchecked loop.
+arguments is fn ((bytes : List Int, start : Int, end : Int)) -> List Int
+  offsets is collect (start iterate ({ i } i + 4) take-while ({ i } i < end))
+  empty : List Int is Empty
+  offsets fold empty { result, i } result append (cell (bytes, i))
+
+read-reference is fn ((rows : List (Int, Int, List Int), bytes : List Int, at : Int, handles : List (Int, Int), properties : List (Int, List Int, List Int), key : List Int)) -> Optional (Int, List (Int, Int, List Int))
+  handle is cell (bytes, at)
+  provider is handles fold -1 { previous, (value, node) } choose-id (previous, node, value = handle)
+  count is width (lookup (properties, provider, key), -1)
+  start is at + 4
+  end is start + (count * 4)
+  absent : Optional (Int, List (Int, Int, List Int)) is None
+  ((provider >= 0) and (count >= 0)) and (end <= (entry-count bytes))
+    true then Some (end, rows append (handle, provider, arguments (bytes, start, end)))
+    false then absent
+
+reference-step is fn ((state : Optional (Int, List (Int, Int, List Int)), bytes : List Int, at : Int, handles : List (Int, Int), properties : List (Int, List Int, List Int), key : List Int)) -> Optional (Int, List (Int, Int, List Int))
+  state
+    None then state
+    Some cursor then visit-reference (cursor, (bytes, at, handles, properties, key))
+
+visit-reference is fn ((next : Int, rows : List (Int, Int, List Int)), (bytes : List Int, at : Int, handles : List (Int, Int), properties : List (Int, List Int, List Int), key : List Int)) -> Optional (Int, List (Int, Int, List Int))
+  next = at
+    true then read-reference (rows, bytes, at, handles, properties, key)
+    false then Some (next, rows)
+
+reference-list is fn ((bytes : List Int, handles : List (Int, Int), properties : List (Int, List Int, List Int), key : List Int)) -> Optional List (Int, Int, List Int)
+  size is entry-count bytes
+  offsets is collect (0 iterate ({ i } i + 4) take-while ({ i } (i + 4) <= size))
+  empty : List (Int, Int, List Int) is Empty
+  state is offsets fold (Some (0, empty)) { s, at } reference-step (s, bytes, at, handles, properties, key)
+  absent : Optional List (Int, Int, List Int) is None
+  state
+    None then absent
+    Some cursor then complete-references (cursor, size)
+
+complete-references is fn ((end : Int, rows : List (Int, Int, List Int)), size : Int) -> Optional List (Int, Int, List Int)
+  absent : Optional List (Int, Int, List Int) is None
+  (size > 0) and (end = size)
+    true then Some rows
+    false then absent
+
+# Only named bindings select a cell-count property. Unknown properties
+# remain opaque even when their first cell happens to equal a phandle.
+argument-key is fn ((name : List Int, bindings : List (List Int, List Int))) -> List Int
+  empty : List Int is Empty
+  bindings fold empty { previous, (consumer, key) } choose-key (previous, key, consumer = name)
+
+choose-key is fn ((previous : List Int, key : List Int, matches : Boolean)) -> List Int
+  matches
+    true then key
+    false then previous
+
+connect is fn ((result : List (Int, List Int, Optional List (Int, Int, List Int)), owner : Int, name : List Int, bytes : List Int, key : List Int, index : Optional List (Int, Int), properties : List (Int, List Int, List Int))) -> List (Int, List Int, Optional List (Int, Int, List Int))
+  empty? key
+    true then result
+    false then result append (owner, name, resolve (index, properties, bytes, key))
+
+resolve is fn ((index : Optional List (Int, Int), properties : List (Int, List Int, List Int), bytes : List Int, key : List Int)) -> Optional List (Int, Int, List Int)
+  absent : Optional List (Int, Int, List Int) is None
+  index
+    None then absent
+    Some handles then reference-list (bytes, handles, properties, key)
+
+pub references is fn ((cpu : Int, ranges : List (Int, Int), nodes : List (Int, Int, List Int), properties : List (Int, List Int, List Int))) -> (Optional List (Int, Int), List (Int, List Int, Optional List (Int, Int, List Int)))
+  index is handle-index properties
+  initial : List (List Int, List Int) is Empty
+  clocks is initial append (literal "clocks", literal "#clock-cells")
+  resets is clocks append (literal "resets", literal "#reset-cells")
+  bindings is resets append (literal "power-domains", literal "#power-domain-cells")
+  empty : List (Int, List Int, Optional List (Int, Int, List Int)) is Empty
+  links is properties fold empty { result, (owner, name, bytes) } connect (result, owner, name, bytes, argument-key (name, bindings), index, properties)
+  (index, links)
+
 # The hosted interpreter takes text. Use exactly three decimal digits per
 # octet. The same range check applies to programmatic callers of decode.
 decimal-step is fn ((values : List Int, n : Int, count : Int, digit : Int)) -> (List Int, Int, Int)
@@ -468,10 +581,10 @@ from-input is fn ((values : List Int, n : Int, count : Int)) -> Optional (Int, L
     true then decode values
     false then absent
 
-solve is fn (text : String) -> Optional ((Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int)), List (Int, Optional Boolean, Optional List (Int, List Int), Optional List (Int, Optional Int, Optional Int)))
+solve is fn (text : String) -> Optional ((Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int)), List (Int, Optional Boolean, Optional List (Int, List Int), Optional List (Int, Optional Int, Optional Int)), (Optional List (Int, Int), List (Int, List Int, Optional List (Int, Int, List Int))))
   octets : List Int is Empty
   data is (collect (characters text)) fold (octets, 0, 0) { (values, n, count), c } input-step (values, n, count, c)
-  absent : Optional ((Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int)), List (Int, Optional Boolean, Optional List (Int, List Int), Optional List (Int, Optional Int, Optional Int))) is None
+  absent : Optional ((Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int)), List (Int, Optional Boolean, Optional List (Int, List Int), Optional List (Int, Optional Int, Optional Int)), (Optional List (Int, Int), List (Int, List Int, Optional List (Int, Int, List Int)))) is None
   from-input data
     None then absent
-    Some tree then Some (tree, describe tree)
+    Some tree then Some (tree, describe tree, references tree)

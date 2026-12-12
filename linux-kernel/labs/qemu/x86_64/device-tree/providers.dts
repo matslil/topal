@@ -1,0 +1,26 @@
+/dts-v1/;
+
+// Reference resolution only. Providers stay descriptions, including the disabled hub.
+/ {
+    client {
+        clocks = <&osc>, <&hub 7>, <&osc>;
+        resets = <&hub 3 5>;
+        power-domains = <&hub 0>;
+    };
+
+    osc: oscillator {
+        compatible = "fixed-clock";
+        phandle = <17>;
+        #clock-cells = <0>;
+        clock-frequency = <24000000>;
+    };
+
+    hub: controller {
+        compatible = "topal,test-hub";
+        phandle = <42>;
+        #clock-cells = <1>;
+        #reset-cells = <2>;
+        #power-domain-cells = <1>;
+        status = "disabled";
+    };
+};
