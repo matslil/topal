@@ -140,23 +140,29 @@ The [hosted checks](../tools/device-tree/README.md#compare-the-hosted-compiler-a
 exercise the dependency policy, graph and [acquisition ledger](../kernel/drivers/acquisitions.t)
 as x86-64 Linux applications. The [clock comparison](../tools/drivers/README.md#compare-fixed-clock-implementations)
 uses the same hosted target. The [Device Tree reader](../kernel/firmware/device-tree.t)
-compiles when the application calls only `valid-header?` or `reservations`.
-Both hosted profiles match the interpreter on 20 header inputs and eight
-reservation tables. The complete reader still fails compilation.
-Appending `solve "001"` to a temporary copy
-at `-O0` now passes the `Cursor` declaration and reaches
-`E-COMPILER-UNSUPPORTED` at the nested result classifier of `solve`.
-This diagnostic precedes input processing. A call to `decode` with an
-empty `List Int` independently reaches an unsupported non-scalar result.
-Neither diagnostic establishes whether the decoder would accept or
-reject the supplied data.
+now compiles through `decode`. Both hosted profiles match the interpreter on
+20 header inputs, eight reservation tables and the [structural cases](../step-4-device-tree.md#compiled-structural-decoding).
 
 The [function result check](../../src/topal-language/src/compiler_model/external_record_fields.rs)
 delegates `Optional` to the [private representation check](../../src/topal-language/src/compiler_model/function_body_context_member_span.rs).
-The payload of `decode` combines a CPU number with three tables of
-products. Those tables differ from the `List Int` fields admitted in
-flat products. Check both `None` and a populated tree through construction,
-function return, pattern matching and display when extending this boundary.
+The [optional result](../../spec/type-system.md#topal-type-optional-boundary-001--optional-function-boundaries)
+of `decode` holds a CPU number and three immutable tables. Boxing the
+product preserves the table pointers and their distinct entry types. The
+[shared example](../../examples/language/optional-tables.t) checks absent,
+empty and populated reports through return, pattern matching and display.
+The result type alone grants no additional list operations.
+
+The call to `blocks` combines a byte list with a computed reservation result.
+The [call checker](../../src/topal-language/src/compiler_model/analyzer_analyze_resolved_call_from.rs)
+evaluates each [packaged operand](../../spec/compiler.md#topal-compiler-compound-packaged-operand-001--two-and-mixed-scalar-packages)
+once in source order before projecting its fields. During traversal the
+ordered fold over integer offsets preserves the nominal `Walk` state.
+The Boolean fold over node triples detects duplicate siblings.
+
+The larger `solve` result adds node views, resolved references and clock
+reports. Appending `solve "001"` to a temporary copy at `-O0` still reaches
+`E-COMPILER-UNSUPPORTED` at that nested result classifier before input
+processing. This leaves compilation of the combined report open.
 
 The [fixed clock checks](../tools/device-tree/test_compiled_policy.py)
 start with a typed table of properties. The compiler now handles the

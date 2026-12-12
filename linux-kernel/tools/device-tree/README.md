@@ -189,10 +189,23 @@ Append `CompiledWire` to the Python command to check the header and
 reservation readers independently. These cases use only byte literals
 from the [synthetic fixtures](test_device_tree.py). They compare each
 header decision and each reservation result, including the ranges and
-the separate termination and validity flags. Use the interpreter's
-`DeviceTree.test_wire_controls`, `DeviceTree.test_header` and
-`DeviceTree.test_reservations` to check the complete reader. Keep
-external blobs as input data to the reader.
+the separate termination and validity flags.
+
+Append `CompiledTree` to check the complete `decode` result. Start with
+`CompiledTree.test_nested_tree` for one valid example with both node and
+property tables. Check the first differing offset, parent or property
+against the fixture. The shared wire cases require the complete expected
+tree or `None`. Use `CompiledTree.test_clock_from_tree` for the additional
+handoff to the fixed clock reader. A malformed tree must stop before
+binding. A valid tree with a zero-length frequency must reach the binding
+and return `InvalidFrequency`.
+
+Run the shared fixtures through the interpreted report with the command
+below. Keep external blobs as data for the reader.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_device_tree.py -v DeviceTree.test_nested_tree DeviceTree.test_wire_controls DeviceTree.test_header DeviceTree.test_reservations DeviceTree.test_nesting DeviceTree.test_properties
+```
 
 Append `CompiledProperties` to check lookup and allowed names. Check
 that lookup distinguishes a missing property (`None`), zero bytes

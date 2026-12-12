@@ -6,7 +6,8 @@ import tempfile
 import unittest
 
 from test_device_tree import (
-    SOURCE, FixedClockCases, Some, blob, clock_fields, display, invalid_headers, reserve,
+    CLOSE, END, SOURCE, FixedClockCases, Some, WireCases, blob, cells, clock_fields, display,
+    invalid_headers, node, prop, reserve,
 )
 from test_provider_graph import GRAPH, expected as graph_rows
 
@@ -55,30 +56,83 @@ class HostedComparison(unittest.TestCase):
         self.compare(self.module, f"(\n  {calls}\n)", "(" + ", ".join(decisions) + ")")
 
 
-class CompiledWire(HostedComparison):
-    """LK-DT-001. Check the header and reservation map before tree traversal."""
-
-    def check_bytes(self, cases, expression):
+class BytesComparison(HostedComparison):
+    def bind_bytes(self, index, data, bindings):
         # Only the constant wire fixtures defined in these tests become
         # source literals. Use short typed chunks to limit constructor depth.
+        self.assertIs(type(data), bytes)
+        parts = []
+        for offset in range(0, max(1, len(data)), 12):
+            name = f"chunk{index}x{offset}"
+            chunk = display(data[offset:offset + 12])
+            bindings.append(f"{name} : List Int is {chunk}")
+            parts.append(name)
+        name = f"sample{index}"
+        bindings.append(f"{name} : List Int is " + " concat ".join(parts))
+        return name
+
+    def check_bytes(self, cases, expression):
         for start in range(0, len(cases), 4):
             batch = cases[start:start + 4]
             bindings, calls, expected = [], [], []
             for index, (_, data, answer) in enumerate(batch):
-                self.assertIs(type(data), bytes)
-                parts = []
-                for offset in range(0, max(1, len(data)), 12):
-                    name = f"chunk{index}x{offset}"
-                    chunk = display(data[offset:offset + 12])
-                    bindings.append(f"{name} : List Int is {chunk}")
-                    parts.append(name)
-                name = f"sample{index}"
-                bindings.append(f"{name} : List Int is " + " concat ".join(parts))
+                name = self.bind_bytes(index, data, bindings)
                 calls.append(expression(name, len(data)))
                 expected.append(answer)
             with self.subTest(fixtures=[label for label, _, _ in batch]):
-                self.compare(SOURCE, "\n".join(bindings + ["(" + ", ".join(calls) + ")"]),
-                             display(tuple(expected)))
+                if len(calls) == 1:
+                    self.compare(SOURCE, "\n".join(bindings + calls), display(expected[0]))
+                else:
+                    self.compare(SOURCE, "\n".join(bindings + ["(" + ", ".join(calls) + ")"]),
+                                 display(tuple(expected)))
+
+
+class CompiledTree(WireCases, BytesComparison):
+    """Compare every field of a complete tree, or None on rejection."""
+
+    def check_tree(self, data, *, cpu=0, ranges=(), nodes=None, properties=()):
+        if nodes is None:
+            nodes = [(0, -1, b"")]
+        tree = Some((cpu, list(ranges), nodes, list(properties)))
+        self.check_bytes([("valid tree", data, tree)], lambda name, _: f"decode {name}")
+
+    def reject_all(self, cases):
+        rejected = [(label, data, None) for label, data in cases.items()]
+        self.check_bytes(rejected, lambda name, _: f"decode {name}")
+
+    def test_clock_from_tree(self):
+        # The root occupies bytes 0..8 in these synthetic structure blocks.
+        reader = """
+ClockCheck is Union
+  MalformedTree
+  CheckedClock : FixedClock
+
+clock-at-child is fn ((cpu : Int, ranges : List (Int, Int), nodes : List (Int, Int, List Int), properties : List (Int, List Int, List Int))) -> FixedClock
+  fixed-clock (properties, 8)
+
+check-clock is fn (bytes : List Int) -> ClockCheck
+  decode bytes
+    None then MalformedTree
+    Some tree then CheckedClock (clock-at-child tree)
+"""
+        for frequency, ending, expected in (
+            (cells(1, 7), END, "CheckedClock FixedRate (4294967303, Some 0, None)"),
+            (b"", END, "CheckedClock InvalidFrequency"),
+            (cells(1, 7), CLOSE, "MalformedTree"),
+        ):
+            with self.subTest(expected=expected):
+                block, names = node() + node(b"osc"), b""
+                for key, value in clock_fields(frequency=frequency, accuracy=cells(0)):
+                    if value is not None:
+                        block += prop(value, len(names))
+                        names += key + b"\0"
+                bindings = [reader]
+                sample = self.bind_bytes(0, blob(block + CLOSE * 2 + ending, names), bindings)
+                self.compare(SOURCE, "\n".join(bindings + [f"check-clock {sample}"]), expected)
+
+
+class CompiledWire(BytesComparison):
+    """LK-DT-001. Check the header and reservation map before tree traversal."""
 
     def test_headers(self):
         controls = [

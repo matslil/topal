@@ -49,6 +49,32 @@ leaves `done` false. An invalid range remains in the internal result with
 tree. The checks include adjacent ranges ending exactly at 2⁶⁴, overflow,
 overlap and unused space after the terminator.
 
+### Compiled structural decoding
+
+The [shared wire cases](tools/device-tree/test_device_tree.py) exercise
+`decode` from the first octet through the last token. On five valid trees,
+the [compiled comparison](tools/device-tree/test_compiled_policy.py) checked
+the complete CPU number, ordered reservations, node offsets and parents,
+and property ownership, names and contents. In one fixture the root owns an
+empty flag. Its child at structure offset 20 owns the two bytes 0 and 255.
+The same tree has boot CPU 4,294,967,295 and a one-byte reservation starting
+at 2⁶⁴ − 1. This distinguishes a large unsigned value from a negative parent
+offset and an empty property from an absent entry.
+
+The interpreter and hosted x86-64 builds at `-O0` and `-O2` returned `None`
+for 18 invalid headers, four invalid reservation tables, 15 malformed node
+structures and 12 property errors. Even a late failure discards the entire
+tree. These are synthetic inputs. The `dtc` boards still use the full
+interpreter report through its data input.
+
+An [end-to-end binding check](tools/device-tree/test_compiled_policy.py)
+passes the decoded property table to `fixed-clock` for the oscillator
+at offset 8. Two cells containing 1 and 7 give 4,294,967,303 Hz with
+explicit zero accuracy and no output name. An empty frequency produces
+`InvalidFrequency`. Replacing the final end token with a close token
+produces `MalformedTree` in the test application before it calls the
+binding. This last result remains distinct from every clock diagnostic.
+
 ## Node availability and compatibility order
 
 `describe` accepts a decoded tree. It returns an entry for every node,
@@ -200,7 +226,8 @@ x86-64 Linux applications at `-O0` and `-O2` matched the expected results.
 Six direct lookups distinguish owners, names and the presence of empty
 values. Seven checks of allowed property names include an unrelated
 owner, a prefix, a longer name and an empty name. These calls start after
-structural decoding and do not establish a compiled tree walk.
+structural decoding. The [binding check from bytes](#compiled-structural-decoding)
+also exercises the handoff from the walker.
 
 The [reader tests](tools/device-tree/test_inspect_dtb.py) also join two
 references in one synthetic tree. A disabled clock retains its maximum
@@ -284,7 +311,7 @@ Two compiler fixes enabled this comparison. The [fold check](../src/topal-langua
 preserves signed entries unless it has evidence of nonnegativity. The
 [output generator](../src/topal-compiler/src/codegen/generator_emit_decision_phi.rs)
 prints both the nested reachability rows and the four fields of each
-classified link. The full decoder still has
+classified link. The combined report returned by `solve` still has
 [hosted compiler gaps](design/topal-gap-analysis.md#hosted-compiler-results).
 
 The [reader option](tools/device-tree/README.md#find-cycles-in-resolved-references)

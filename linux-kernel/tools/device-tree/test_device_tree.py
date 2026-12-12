@@ -159,7 +159,84 @@ class FixedClockCases:
                 self.check_clock(reason, **changes)
 
 
-class DeviceTree(FixedClockCases, unittest.TestCase):
+class WireCases:
+    """LK-DT-001. Shared wire fixtures for decode and the full hosted report."""
+
+    def test_wire_controls(self):
+        self.check_tree(blob())
+        self.check_tree(blob(version=18, oldest=17))
+        # Nonzero free space, an extra reservation slot, and adjacent ranges.
+        ranges = [(2**64 - 2, 1), (2**64 - 1, 1)]
+        entries = b"".join(reserve(*r) for r in ranges)
+        self.check_tree(
+            blob(reservations=b"gap-data" + entries + bytes(32), reserve=48,
+                 cpu=45, total=131) + b"end",
+            cpu=45, ranges=ranges,
+        )
+        # A name may share the suffix of an earlier string. The value
+        # contains what would be a premature END if visited as a token.
+        block = NOP + node() + NOP + prop(END, 2) + CLOSE + NOP + END
+        self.check_tree(blob(block, b"ab#?\0"), nodes=[(4, -1, b"")],
+                        properties=[(4, b"#?", END)])
+
+    def test_nested_tree(self):
+        names = b"flag\0data\0"
+        child = node(b"a@8") + prop(b"\x00\xff", 5) + CLOSE
+        block = node() + prop(b"") + child + CLOSE + END
+        ranges = [(2**64 - 1, 1)]
+        self.check_tree(
+            blob(block, names, reserve(*ranges[0]) + bytes(16), cpu=0xffffffff),
+            cpu=0xffffffff, ranges=ranges, nodes=[(0, -1, b""), (20, 0, b"a@8")],
+            properties=[(0, b"flag", b""), (20, b"data", b"\x00\xff")],
+        )
+
+    def test_header(self):
+        self.reject_all(invalid_headers())
+
+    def test_reservations(self):
+        self.reject_all({
+            "no terminator": blob(reservations=reserve(10, 4)),
+            "zero size": blob(reservations=reserve(1, 0) + bytes(16)),
+            "overflow": blob(reservations=reserve(2**64 - 1, 2) + bytes(16)),
+            "overlap": blob(reservations=reserve(10, 5) + reserve(9, 2) + bytes(16)),
+        })
+
+    def test_nesting(self):
+        child = node(b"a") + CLOSE
+        self.reject_all({
+            "no root": blob(NOP * 3 + END), "named root": blob(node(b"x") + CLOSE + END),
+            "extra root": blob(node() + CLOSE + MINIMAL),
+            "underflow": blob(CLOSE + MINIMAL), "unclosed": blob(node() + NOP + END),
+            "unexpected tag": blob(cells(5) + MINIMAL), "early end": blob(END + MINIMAL),
+            "missing end": blob(node() + CLOSE + NOP),
+            "name padding": blob(cells(1, 1, 2, 9)),
+            "empty child": blob(node() + node() + CLOSE * 2 + END),
+            "sibling collision": blob(node() + child * 2 + CLOSE + END),
+            "bad address": blob(node() + node(b"a@@8") + CLOSE * 2 + END),
+            "bad name": blob(node() + node(b"0") + CLOSE * 2 + END),
+            "long name": blob(node() + node(b"a" * 32) + CLOSE * 2 + END),
+            "unterminated name": blob(node() + cells(1) + b"abcd" + END),
+        })
+
+    def test_properties(self):
+        def tree(value, names=b"a\0"):
+            return blob(node() + value + CLOSE + END, names)
+
+        flag = prop(b"")
+        self.reject_all({
+            "outside root": blob(flag + MINIMAL, b"a\0"),
+            "after child": tree(node(b"b") + CLOSE + NOP + flag),
+            "short header": tree(cells(3)),
+            "large value": tree(cells(3, 0xFFFFFFFF, 0)),
+            "past strings": tree(prop(b"", 2)), "large key": tree(prop(b"", 0xFFFFFFFF)),
+            "unterminated key": tree(flag, b"a"), "empty key": tree(flag, b"\0"),
+            "bad key": tree(flag, b"a/b\0"), "long key": tree(flag, b"a" * 32 + b"\0"),
+            "duplicate key": tree(flag + prop(b"", 2), b"a\0a\0"),
+            "padding": tree(cells(3, 1, 0, 1)),
+        })
+
+
+class DeviceTree(WireCases, FixedClockCases, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         CACHE.mkdir(parents=True, exist_ok=True)
@@ -517,68 +594,6 @@ class DeviceTree(FixedClockCases, unittest.TestCase):
         }.items():
             with self.subTest(case=label):
                 self.check_translation([Bus(first + suffix)], [(8, 1, None)])
-
-    def test_wire_controls(self):
-        self.check_tree(blob())
-        self.check_tree(blob(version=18, oldest=17))
-        # Nonzero free space, an extra reservation slot, and adjacent ranges.
-        ranges = [(2**64 - 2, 1), (2**64 - 1, 1)]
-        entries = b"".join(reserve(*r) for r in ranges)
-        self.check_tree(
-            blob(reservations=b"gap-data" + entries + bytes(32), reserve=48,
-                 cpu=45, total=131) + b"end",
-            cpu=45, ranges=ranges,
-        )
-        # A name may share the suffix of an earlier string. The value
-        # contains what would be a premature END if visited as a token.
-        block = NOP + node() + NOP + prop(END, 2) + CLOSE + NOP + END
-        self.check_tree(blob(block, b"ab#?\0"), nodes=[(4, -1, b"")],
-                        properties=[(4, b"#?", END)])
-
-    def test_header(self):
-        self.reject_all(invalid_headers())
-
-    def test_reservations(self):
-        self.reject_all({
-            "no terminator": blob(reservations=reserve(10, 4)),
-            "zero size": blob(reservations=reserve(1, 0) + bytes(16)),
-            "overflow": blob(reservations=reserve(2**64 - 1, 2) + bytes(16)),
-            "overlap": blob(reservations=reserve(10, 5) + reserve(9, 2) + bytes(16)),
-        })
-
-    def test_nesting(self):
-        child = node(b"a") + CLOSE
-        self.reject_all({
-            "no root": blob(NOP * 3 + END), "named root": blob(node(b"x") + CLOSE + END),
-            "extra root": blob(node() + CLOSE + MINIMAL),
-            "underflow": blob(CLOSE + MINIMAL), "unclosed": blob(node() + NOP + END),
-            "unexpected tag": blob(cells(5) + MINIMAL), "early end": blob(END + MINIMAL),
-            "missing end": blob(node() + CLOSE + NOP),
-            "name padding": blob(cells(1, 1, 2, 9)),
-            "empty child": blob(node() + node() + CLOSE * 2 + END),
-            "sibling collision": blob(node() + child * 2 + CLOSE + END),
-            "bad address": blob(node() + node(b"a@@8") + CLOSE * 2 + END),
-            "bad name": blob(node() + node(b"0") + CLOSE * 2 + END),
-            "long name": blob(node() + node(b"a" * 32) + CLOSE * 2 + END),
-            "unterminated name": blob(node() + cells(1) + b"abcd" + END),
-        })
-
-    def test_properties(self):
-        def tree(value, names=b"a\0"):
-            return blob(node() + value + CLOSE + END, names)
-
-        flag = prop(b"")
-        self.reject_all({
-            "outside root": blob(flag + MINIMAL, b"a\0"),
-            "after child": tree(node(b"b") + CLOSE + NOP + flag),
-            "short header": tree(cells(3)),
-            "large value": tree(cells(3, 0xFFFFFFFF, 0)),
-            "past strings": tree(prop(b"", 2)), "large key": tree(prop(b"", 0xFFFFFFFF)),
-            "unterminated key": tree(flag, b"a"), "empty key": tree(flag, b"\0"),
-            "bad key": tree(flag, b"a/b\0"), "long key": tree(flag, b"a" * 32 + b"\0"),
-            "duplicate key": tree(flag + prop(b"", 2), b"a\0a\0"),
-            "padding": tree(cells(3, 1, 0, 1)),
-        })
 
     def test_host_transport(self):
         text = decimal(blob(cpu=255))
