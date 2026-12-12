@@ -3,7 +3,7 @@
 import unittest
 
 from published_directory import FIRMWARE_LIBRARY, LINUX_LIBRARY, VFS_LIBRARY, PublishedComparison
-from test_device_tree import SOURCE as FIRMWARE, Some
+from test_device_tree import SOURCE as FIRMWARE, Some, display
 from test_dirent64 import CURSOR, SOURCE as ENCODER, record
 from test_firmware_directory import SOURCE as BINDING
 from test_firmware_identities import SOURCE as IDENTITIES
@@ -29,6 +29,54 @@ shared is duplicate (state opened, (11, 1))
 
 
 class DirectoryTransfer(PublishedComparison):
+    def test_window(self):
+        # TK-VFS-DIRECTORY-WINDOW-001. A later 24-byte entry cannot fill
+        # the gap left when 40 bytes fail to fit. Check every result field.
+        self.compare_application("""
+select-page is vfs directory directory-window
+empty : List Int is Empty
+rows : List Int is Entry (24, Entry (40, Entry (24, Empty)))
+bad-tail is rows append 0
+bad-head : List Int is Entry (-1, Entry (24, Empty))
+(
+  select-page (rows, 0, 48, 96), select-page (rows, 0, 96, 48),
+  select-page (rows, 1, 39, 39), select-page (rows, 1, 40, 39),
+  select-page (rows, 1, 64, 64), select-page (rows, 3, 0, 0),
+  select-page (rows, 4, 0, 0), select-page (empty, 0, 0, 0),
+  select-page (bad-tail, 0, 48, 96), select-page (bad-tail, 4, 0, 0),
+  select-page (bad-head, 1, 96, 96), select-page (rows, 0, -1, 96),
+  select-page (rows, 0, 96, -1), select-page (rows, -1, 96, 96)
+)
+""", VFS_LIBRARY, [CURSOR], (
+            (1, 24, True, False, False), (1, 24, True, False, False),
+            (1, 0, True, False, True), (1, 0, True, False, False),
+            (3, 64, True, False, False), (3, 0, True, True, False),
+            (4, 0, False, False, False), (0, 0, True, True, False),
+            (0, 0, False, False, False), (4, 0, False, False, False),
+            (1, 0, False, False, False), (0, 0, False, False, False),
+            (0, 0, False, False, False), (-1, 0, False, False, False),
+        ))
+
+    def test_window_extent(self):
+        # The adapter's input capacity must never truncate the VFS source.
+        self.compare_application(f"""
+rows64 : List Int is {display([65535] * 64)}
+rows65 is rows64 append 65535
+select-page is vfs directory directory-window
+limit : Int is 18446744073709551615
+(
+  select-page (rows64, 0, limit, limit),
+  select-page (rows64, 0, 4194239, limit),
+  select-page (rows64, limit, limit, limit),
+  select-page (rows65, 64, limit, limit)
+)
+""", VFS_LIBRARY, [CURSOR], (
+            (64, 64 * 65535, True, False, False),
+            (63, 63 * 65535, True, False, False),
+            (2**64 - 1, 0, False, False, False),
+            (65, 65535, True, False, False),
+        ))
+
     def test_numeric_decisions(self):
         # TK-VFS-DIRECTORY-PREDICATES-001. The exact sum can need 65 bits.
         self.compare_application("""
