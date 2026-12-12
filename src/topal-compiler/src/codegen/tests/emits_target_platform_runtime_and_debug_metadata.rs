@@ -268,6 +268,22 @@ fn emits_int_pair_list_product_map_without_a_generic_runtime() {
 }
 
 #[test]
+fn emits_list_display_for_integer_rows_with_nested_lists_and_flags() {
+    // TOPAL-TYPE-LIST-CONSTRUCT-001, TOPAL-COMPILER-PLATFORM-001
+    let source = r#"use language (version is v0.1)
+numbers : List Int is Entry (-1, Empty)
+rows : List (Int, List Int) is Entry ((4, numbers), Empty)
+flags : List (Int, Int, Boolean, Boolean) is Entry ((3, 5, true, false), Empty)
+(rows, flags append (5, 6, false, true))
+"#;
+    let program = analyze_for_compiler(source).unwrap();
+    let llvm = Generator::new(&program, "list-row-display.t").emit();
+    assert!(llvm.contains("print.list.advance"));
+    assert!(llvm.contains("load i1, ptr"));
+    assert!(llvm.contains("call void @topal.runtime.int.print"));
+}
+
+#[test]
 fn emits_exact_recursive_int_string_list_nodes_and_core_loops() {
     // TOPAL-TYPE-LIST-CONSTRUCT-001, TOPAL-TYPE-LIST-EQUALITY-001,
     // TOPAL-TYPE-LIST-RECURSIVE-001, TOPAL-LIST-FIRST-001,

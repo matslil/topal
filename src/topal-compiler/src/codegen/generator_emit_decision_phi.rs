@@ -1335,13 +1335,36 @@ impl Generator<'_> {
                 },
                 8,
             ),
+            // These nodes start with the same two fields as their boxed payload.
+            element if compiler_int_list_pair(element) || compiler_integer_pair(element) => (
+                self.emit_optional_payload_value(current.clone(), element, body, span),
+                16,
+            ),
+            element if compiler_int_int_boolean_pair(element) => {
+                let LlValue::Tuple(mut fields) = self.emit_boxed_int_tuple(&current, 2, body, span)
+                else {
+                    unreachable!("integer pair is a tuple")
+                };
+                // Entry and append store the flags in consecutive bytes before the link.
+                for offset in [16, 17] {
+                    let address = body.instruction(
+                        &format!("getelementptr i8, ptr {current}, i64 {offset}"),
+                        span,
+                        &mut self.debug,
+                    );
+                    fields.push(LlValue::Boolean(body.instruction(
+                        &format!("load i1, ptr {address}, align 1"),
+                        span,
+                        &mut self.debug,
+                    )));
+                }
+                (LlValue::Tuple(fields), 24)
+            }
             CompilerType::Tuple(fields)
                 if matches!(
                     fields.as_slice(),
-                    [
-                        CompilerType::Int | CompilerType::String,
-                        CompilerType::Int | CompilerType::String
-                    ]
+                    [CompilerType::Int, CompilerType::String]
+                        | [CompilerType::String, CompilerType::Int | CompilerType::String]
                 ) =>
             {
                 let left = body.instruction(
