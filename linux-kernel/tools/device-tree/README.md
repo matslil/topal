@@ -93,6 +93,22 @@ A malformed compatibility list leaves `compatible` null and selects
 no binding. Check `available` separately. A rate is a firmware value
 and provides no evidence of a working service.
 
+### Check a consumer's complete clock list
+
+Find the consumer's `fixed_clock_requests` field. It is absent when there
+is no `clocks` property. A null value means the whole selection failed.
+Check the original `references` and `reference_errors` first. For resolved
+links, check the consumer and provider ancestors, the argument list and
+the binding on each target. Local availability remains visible separately.
+
+On the [shared clock board](../../labs/qemu/x86_64/device-tree/fixed-clock.dts),
+expect `[44, 44]` for `/client`. These are node offsets within this blob.
+Handle 21 names that node. The [ancestry board](../../labs/qemu/x86_64/device-tree/clock-ancestry.dts)
+has a disabled bus above a locally available consumer and a supplier.
+Both `/bus/client` and `/client` have null selections. The latter has a
+valid first and last request but its middle supplier is below that bus.
+The independent `/sibling` has `[8]` and the selected rate is zero.
+
 To exercise registration, repeated acquisition and rollback with the
 hosted registry, use the [shared clock session](../drivers/README.md#exercise-a-compiled-board).
 
@@ -204,13 +220,18 @@ references, or `CompiledReport.test_board_report` for the disabled console.
 Use `CompiledReport.test_cycle_report` to check the links before classifying
 cycles. Use `CompiledReport.test_shared_clock_report` to check both requests
 and the 64-bit rate before testing a registry session.
-The tests reconstruct each input from reviewed constants and check its
-SHA-256 before embedding decimal digits in a test expression. A digest
+Use `CompiledReport.test_clock_ancestry` for the disabled bus.
+The five board tests reconstruct each blob from reviewed constants and
+check its SHA-256 before embedding decimal digits in a test expression. A digest
 mismatch stops the comparison. Check layout, property order and string
 offsets against the [reference artifacts](../../step-4-device-tree.md#hosted-verification).
 Keep external blobs on the data path of the [offline reader](#check-a-fixed-clock).
 The remaining report tests cover handle identities, count errors,
 incomplete references and malformed input.
+
+The two `CompiledClockSelection` tests use small typed tables directly.
+They isolate inherited status and the all-or-nothing selection of an
+ordered list.
 
 Append `CompiledWire` to the Python command to check the header and
 reservation readers independently. These cases use only byte literals

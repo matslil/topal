@@ -168,6 +168,16 @@ checks each field of the nested product. The handle index folds property
 rows into an optional table of integer pairs. Neither operation requires
 a public ABI change.
 
+The [clock selection](fixed-clock-selection.md) folds rows of type
+`(Int, Int, List Int)` into `Optional List Int`. The two hosted builds
+originally rejected this combination even though both types already
+had private representations. The [fold checker](../../src/topal-language/src/compiler_model/analyzer_analyze_collection_application.rs)
+now admits the optional state with a final list of integers or naturals
+in the row. The [shared example](../../examples/language/optional-list-row-fold.t)
+preserves the empty initial selection, repeated targets and rejection in
+the middle. A step producing a plain list or an optional integer still
+fails the required state type. No language rule or backend layout changed.
+
 The [nested report example](../../examples/language/nested-row-reports.t)
 also checks membership using distinct but equal argument lists and
 different inner and outer lengths. In an `(Int, Int, List Int)` entry

@@ -155,11 +155,14 @@ class ResultReader:
             lambda: self.optional(rate),
         )
 
+    def clock_plan(self):
+        return self.product(self.number, lambda: self.optional(lambda: self.series(self.number)))
+
     def read(self):
         value = self.optional(
             lambda: self.product(
                 self.raw, lambda: self.series(self.view), self.references,
-                lambda: self.series(self.fixed_clock),
+                lambda: self.series(self.fixed_clock), lambda: self.series(self.clock_plan),
             )
         )
         if self.pos != len(self.text):
@@ -227,20 +230,58 @@ def describe_clocks(by_id, clocks):
         }
 
 
+def describe_clock_plans(by_id, plans):
+    """Audit Topal's node offsets against the paths in this same report."""
+    nodes = {node["path"]: node for node in by_id.values()}
+    if len(nodes) != len(by_id):
+        raise ValueError("duplicate node path")
+
+    def active(node):
+        while node["available"] is True:
+            if node["path"] == "/":
+                return True
+            node = nodes[node["path"].rpartition("/")[0] or "/"]
+        return False
+
+    def expected(consumer):
+        links = consumer["references"]["clocks"]
+        if not links or not active(consumer):
+            return None
+        providers = []
+        for link in links:
+            target = nodes[link["provider"]]
+            if link["arguments"] or "fixed_clock" not in target or not active(target):
+                return None
+            providers.append(target["id"])
+        return providers
+
+    owners = [node for node in by_id.values() if "clocks" in node["properties_hex"]]
+    if len(owners) != len(plans):
+        raise ValueError("clock plan count does not match the clocks properties")
+    for node, (owner, selected) in zip(owners, plans, strict=True):
+        if owner != node["id"]:
+            raise ValueError(f"clock plan owner {owner} does not match {node['path']}")
+        if "clocks" not in node["references"]:
+            raise ValueError(f"missing clock references for {node['path']}")
+        if selected != expected(node):
+            raise ValueError(f"inconsistent fixed clock selection for {node['path']}")
+        node["fixed_clock_requests"] = selected
+
+
 def describe(value):
-    (cpu, reservations, nodes, properties), views, (index, bindings), clocks = value
+    (cpu, reservations, nodes, properties), views, (index, bindings), clocks, plans = value
     by_id = {}
     for (owner, parent, name), (node, available, compatible, registers) in zip(
         nodes, views, strict=True
     ):
         if node != owner or owner in by_id:
             raise ValueError("node and property views disagree")
-        if parent == -1 and not by_id:
+        if parent == -1 and not by_id and not name:
             path = "/"
-        elif parent in by_id:
+        elif parent in by_id and name and "/" not in name:
             path = by_id[parent]["path"].rstrip("/") + "/" + name
         else:
-            raise ValueError("unknown parent")
+            raise ValueError("invalid node name or parent")
         by_id[owner] = {
             "id": owner, "path": path, "available": available, "compatible": compatible,
             "registers": registers, "properties_hex": {}, "phandle": None, "references": {},
@@ -254,6 +295,7 @@ def describe(value):
         by_id[owner]["properties_hex"][name] = data.hex()
     describe_references(by_id, index, bindings)
     describe_clocks(by_id, clocks)
+    describe_clock_plans(by_id, plans)
     return {
         "boot_cpu_id": cpu,
         "phandle_index_valid": index is not None,

@@ -130,8 +130,10 @@ command leaves the affected histories unverified.
 The [clock session](../device-tree/clock_session.py) connects the Topal
 decoder, dependency policy, registry and ledger on a small saved DTB.
 This scenario treats every clock input of the named consumer as required.
-It accepts only fixed clock providers and checks availability through the
-root. Inspect the [source](../../labs/qemu/x86_64/device-tree/fixed-clock.dts)
+It checks [Topal's complete selection](../device-tree/README.md#check-a-consumers-complete-clock-list)
+against the provider paths, ancestry and order before any registration.
+Missing or inconsistent selections stop setup. Inspect the
+[source](../../labs/qemu/x86_64/device-tree/fixed-clock.dts)
 first. Run from the repository root with `DTC` set to the installed path
 if needed.
 
@@ -164,6 +166,9 @@ The [ledger checks](test_acquisitions.py) compare complete ledger states
 at each acquisition and rollback position. The [binding checks](../device-tree/test_provider_policy.py)
 also exercise two requests for the same provider from a
 [compiled board](../../labs/qemu/x86_64/device-tree/fixed-clock.dts).
+Select `ProviderPolicy.test_clock_ancestry_session` to check that neither
+rejected consumer reaches the registry and that the sibling can acquire,
+read and release a clock at zero Hz.
 Read the source before invoking `dtc` and use the installed compiler path
 in `DTC` if needed.
 

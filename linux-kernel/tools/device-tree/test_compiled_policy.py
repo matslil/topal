@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from test_device_tree import (
     CLOSE, END, SOURCE, FixedClockCases, ReferenceCases, RegisterCases, Some, WireCases,
-    blob, board_fields, cells, clock_fields, clock_rows, compatible_cases, cycle_fields,
+    ancestry_fields, blob, board_fields, cells, clock_fields, clock_rows, compatible_cases, cycle_fields,
     decimal, display, expected_report, invalid_headers, node, prop, provider_fields, reserve,
     shared_clock_fields, status_cases,
 )
@@ -173,7 +173,7 @@ class CompiledWire(BytesComparison):
 
 
 class CompiledReport(ReferenceCases, HostedComparison):
-    """Compare all four parts of solve on the fixed synthetic fixtures."""
+    """Compare the complete solve report on the fixed synthetic fixtures."""
 
     module = SOURCE
 
@@ -226,6 +226,10 @@ class CompiledReport(ReferenceCases, HostedComparison):
     def test_shared_clock_report(self):
         self.check_board(shared_clock_fields(), SHARED_CLOCK_SHA256)
 
+    def test_clock_ancestry(self):
+        self.check_board(ancestry_fields(),
+                         "7cb1e641d1a12262fbae45b839fea82504ecdac01cb4938f640d4f6739ff44f0")
+
     def test_transport(self):
         valid = decimal(blob(cpu=255))
         invalid = [valid + "0", valid + "00", valid.replace("255", "256"),
@@ -261,6 +265,54 @@ class FixtureChecks(unittest.TestCase):
             with self.assertRaisesRegex(AssertionError, "board digest mismatch"):
                 case.check_board(fields, SHARED_CLOCK_SHA256)
             check_tree.assert_not_called()
+
+
+class CompiledClockSelection(HostedComparison):
+    """TK-DRIVER-CLOCK-SELECTION-001. Isolate ancestry and request order."""
+
+    def test_ancestor_status(self):
+        self.compare(SOURCE, """
+eligible is fn ((owner : Int, status : List Int)) -> List Int
+  none : List (Int, Int) is Empty
+  empty : List (Int, Int, List Int) is Empty
+  name : List Int is Empty
+  base-nodes is empty append (0, -1, name)
+  branch is (base-nodes append (8, 0, literal "bus")) append (20, 8, literal "child")
+  nodes is (branch append (36, 20, literal "leaf")) append (52, 0, literal "sibling")
+  fields : List (Int, List Int, List Int) is Empty
+  tree is (0, none, nodes, fields append (owner, literal "status", status))
+  active-nodes (tree, describe tree)
+
+disabled is (literal "disabled") append 0
+okay is (literal "okay") append 0
+(
+  eligible (8, okay),
+  eligible (8, literal "okay"),
+  eligible (8, disabled),
+  eligible (20, disabled),
+  eligible (0, disabled)
+)
+""", display(([0, 8, 20, 36, 52], [0, 52], [0, 52], [0, 8, 52], [])))
+
+    def test_complete_ordered_requests(self):
+        self.compare(SOURCE, """
+blank : List Int is Empty
+ready is (blank append 44) append 96
+ok : Optional (Int, String) is None
+empty : List (Int, Int, List Int) is Empty
+start is empty append (7, 96, blank)
+all is (start append (11, 44, blank)) append (7, 96, blank)
+arg is (start append (11, 44, blank append 0)) append (7, 96, blank)
+(
+  select-clocks ((true, ready), (ok, all)),
+  select-clocks ((true, ready), (ok, arg)),
+  select-clocks ((true, blank append 96), (ok, all)),
+  select-clocks ((true, blank append 44), (ok, all)),
+  select-clocks ((false, ready), (ok, all)),
+  select-clocks ((true, ready), (ok, empty)),
+  select-clocks ((true, ready), (Some (4, "missing-provider"), empty))
+)
+""", display((Some([96, 44, 96]), None, None, None, None, None, None)))
 
 
 class CompiledNodeValues(BytesComparison):

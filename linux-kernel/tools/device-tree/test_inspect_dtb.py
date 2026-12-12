@@ -13,14 +13,16 @@ import unittest
 from inspect_dtb import (
     CACHE, KERNEL, MAX_FIXTURE, ResultReader, annotate_dependencies, describe, graph_flags,
 )
-from test_device_tree import CLOSE, END, Some, blob, cells, display, node, prop
+from test_device_tree import (
+    CLOSE, END, Some, blob, cells, display, expected_report, node, prop, shared_clock_fields,
+)
 
 
 TOOL = Path(__file__).with_name("inspect_dtb.py")
 BOARD = KERNEL / "labs/qemu/x86_64/device-tree/board.dts"
 EMPTY_TREE = (
     "Some ((0, Empty, Entry ( (0, -1, Empty), Empty ), Empty), "
-    "Entry ( (0, Some true, Some Empty, Some Empty), Empty ), (Some Empty, Empty), Empty)"
+    "Entry ( (0, Some true, Some Empty, Some Empty), Empty ), (Some Empty, Empty), Empty, Empty)"
 )
 
 
@@ -58,10 +60,11 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(reader.pos, len(text))
 
     def test_reference_consistency(self):
-        (cpu, ranges, nodes, _), views, _, _ = ResultReader(EMPTY_TREE).read()
+        (cpu, ranges, nodes, _), views, _, _, _ = ResultReader(EMPTY_TREE).read()
         tree = (cpu, ranges, nodes, [(0, "clocks", bytes(4))])
         invalid = ((0, "invalid-index"), [])
-        report = describe((tree, views, (None, [(0, "clocks", invalid)]), []))
+        report = describe((tree, views, (None, [(0, "clocks", invalid)]), [], [(0, None)]))
+        self.assertIsNone(report["nodes"][0]["fixed_clock_requests"])
         self.assertIs(report["phandle_index_valid"], False)
         self.assertEqual(report["nodes"][0]["references"], {"clocks": None})
         self.assertEqual(report["nodes"][0]["reference_errors"], {
@@ -80,10 +83,10 @@ class ReportTests(unittest.TestCase):
         ):
             with self.subTest(result=result):
                 with self.assertRaises(ValueError):
-                    describe((tree, views, result, []))
+                    describe((tree, views, result, [], [(0, None)]))
 
     def test_fixed_clock_consistency(self):
-        tree, _, references, _ = ResultReader(EMPTY_TREE).read()
+        tree, _, references, _, _ = ResultReader(EMPTY_TREE).read()
         views = [(0, True, ["fixed-clock"], [])]
         rate = (1, 0, "out")
         for rows in (
@@ -94,9 +97,45 @@ class ReportTests(unittest.TestCase):
             [(0, None, (0, None, ""))], [(0, None, (0, None, "a\0"))],
         ):
             with self.subTest(rows=rows), self.assertRaises(ValueError):
-                describe((tree, views, references, rows))
+                describe((tree, views, references, rows, []))
         with self.assertRaises(ValueError):
             ResultReader('(0, Some "unknown", None)').fixed_clock()
+
+    def test_clock_plan_consistency(self):
+        data = expected_report(**shared_clock_fields())
+        tree, views, links, clocks, plans = ResultReader(data).read()
+        self.assertEqual(plans, [(8, [44, 44])])
+        report = describe((tree, views, links, clocks, plans))
+        self.assertEqual(report["nodes"][1]["fixed_clock_requests"], [44, 44])
+        for invalid in ([], plans * 2):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "clock plan count"):
+                describe((tree, views, links, clocks, invalid))
+        with self.assertRaisesRegex(ValueError, "clock plan owner 0 does not match /client"):
+            describe((tree, views, links, clocks, [(0, [44, 44])]))
+        with self.assertRaisesRegex(ValueError, "missing clock references for /client"):
+            describe((tree, views, (links[0], []), clocks, plans))
+        for selected in (None, [], [44], [21, 21], [44, 8]):
+            with self.subTest(selected=selected):
+                with self.assertRaisesRegex(ValueError, "fixed clock selection for /client"):
+                    describe((tree, views, links, clocks, [(8, selected)]))
+        for owner in (0, 8, 44):
+            for status in (False, None):
+                other = [(node_id, status if node_id == owner else enabled, ids, spans)
+                         for node_id, enabled, ids, spans in views]
+                with self.subTest(owner=owner, status=status):
+                    with self.assertRaisesRegex(ValueError, "fixed clock selection"):
+                        describe((tree, other, links, clocks, plans))
+                    rejected = describe((tree, other, links, clocks, [(8, None)]))
+                    self.assertIsNone(rejected["nodes"][1]["fixed_clock_requests"])
+
+    def test_clock_paths_are_unambiguous(self):
+        data = expected_report(**shared_clock_fields())
+        tree, views, links, clocks, plans = ResultReader(data).read()
+        cpu, ranges, nodes, properties = tree
+        for name in ("", "bus/leaf", "client"):
+            altered = (cpu, ranges, [*nodes[:-1], (44, 0, name)], properties)
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "node"):
+                describe((altered, views, links, clocks, plans))
 
     def test_reference_error_format(self):
         error = ResultReader('(8, "missing-provider")').reference_issue()
@@ -184,6 +223,7 @@ class CommandTests(unittest.TestCase):
         self.assertNotIn("fixed_clock", hub)
         self.assertEqual(hub["phandle"], 42)
         self.assertEqual(client["reference_errors"], {})
+        self.assertIsNone(client["fixed_clock_requests"])
         self.assertIs(hub["available"], False)
         fixed = {"phandle": 17, "provider": "/oscillator", "arguments": []}
         self.assertEqual(client["references"], {
@@ -213,6 +253,7 @@ class CommandTests(unittest.TestCase):
         self.assertEqual([(r["provider"], r["arguments"]) for r in root["references"]["clocks"]],
                          [("/wide", []), ("/bad", [3])])
         self.assertIs(wide["available"], False)
+        self.assertIsNone(root["fixed_clock_requests"])
         self.assertEqual(wide["fixed_clock"], {
             "frequency_hz": "18446744073709551615", "accuracy_ppb": 0, "output_name": "clk0",
         })

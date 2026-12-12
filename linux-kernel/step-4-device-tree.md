@@ -65,7 +65,7 @@ The interpreter and hosted x86-64 builds at `-O0` and `-O2` returned `None`
 for 18 invalid headers, four invalid reservation tables, 15 malformed node
 structures and 12 property errors. Even a late failure discards the entire
 tree. These are synthetic inputs. The [complete report](#compiled-device-tree-report)
-also covers all four board layouts.
+also covers all five board layouts.
 
 An [end-to-end binding check](tools/device-tree/test_compiled_policy.py)
 passes the decoded property table to `fixed-clock` for the oscillator
@@ -79,7 +79,7 @@ binding. This last result remains distinct from every clock diagnostic.
 
 The [hosted comparison](tools/device-tree/test_compiled_policy.py) calls
 `solve` on a complete decimal input. It checks the raw tree, node views,
-provider references and fixed clocks together. The interpreter and
+provider references, fixed clocks and consumer selections together. The interpreter and
 ordinary x86-64 Linux applications built at `-O0` and `-O2` must produce
 the same complete value as the [fixture expectations](tools/device-tree/test_device_tree.py).
 
@@ -90,6 +90,7 @@ the same complete value as the [fixture expectations](tools/device-tree/test_dev
 | 504-byte provider board | Two handle definitions, five ordered references including a repeated clock, the disabled controller and a 24 MHz oscillator |
 | 351-byte [cycle](labs/qemu/x86_64/device-tree/cycle.dts) | Both client requests, the two reciprocal references and the disabled node's separate oscillator reference |
 | 341-byte [shared clock](labs/qemu/x86_64/device-tree/fixed-clock.dts) | Two requests for handle 21 and one clock at 4,294,967,303 Hz with accuracy 25 ppb and output name `reference` |
+| 450-byte [clock ancestry](labs/qemu/x86_64/device-tree/clock-ancestry.dts) | Five resolved references, two blocked consumers and an independent request for a zero-rate source |
 
 For each board, the test assembles bytes from fixed node, property
 and reservation constants. Before calling `solve`, it compares the digest
@@ -429,6 +430,52 @@ and recomputing the graph, all three remaining waits produced `Defer`.
 The test supplies the mapping to supplier observations. A live registry
 still has to maintain that snapshot and act on changes.
 
+## Selecting fixed clocks for a consumer
+
+The [Topal reader](kernel/firmware/device-tree.t) now exposes `board-report`
+for a tree returned by `decode`. It builds the views, references and clock
+descriptions once. Its fifth table implements [TK-DRIVER-CLOCK-SELECTION-001](design/fixed-clock-selection.md#tk-driver-clock-selection-001).
+It pairs each consumer that has a `clocks` property with an optional list
+of provider offsets. Offsets belong to this board. A phandle, registry
+service number or acquisition ticket cannot substitute for them.
+
+The first fold collects locally available nodes. A parent-first traversal
+admits only those with an available path to the root. An eligible supplier
+also needs a valid fixed clock description. For each eligible consumer,
+the request fold starts with an empty selection and appends the target of
+each resolved, argument-free request. A failed list, missing supplier,
+unexpected argument or blocked participant rejects the entire selection.
+The [compiler notes](design/topal-gap-analysis.md#hosted-compiler-results)
+cover the optional state that preserves this rejection.
+
+Two [typed comparisons](tools/device-tree/test_compiled_policy.py) passed
+in the interpreter and both hosted builds. Five ancestry cases include
+an unterminated status, a disabled root and two different depths of
+disabled ancestor. Seven request cases preserve the successful order
+96, 44, 96 and reject all six invalid inputs without retaining a prefix.
+
+The [ancestry board](labs/qemu/x86_64/device-tree/clock-ancestry.dts)
+has a disabled bus at offset 96. Its consumer and its fixed clock both
+retain their local availability. The reader keeps all five references.
+
+| Consumer | Resolved node offsets | Selected offsets | Reason |
+| --- | --- | --- | --- |
+| `/bus/client` | 8 | None | The consumer is below the disabled bus. |
+| `/client` | 8, 160, 8 | None | The middle supplier is below that bus. |
+| `/sibling` | 8 | 8 | The source is available and has a valid rate of zero. |
+
+The [offline reader](tools/device-tree/README.md#check-a-consumers-complete-clock-list)
+checks each selection independently by walking paths back to the root.
+The [session](tools/device-tree/clock_session.py) requires a matching
+selection before publication. A successful selection describes requests.
+Registration, service identity, readiness and acquisition remain separate.
+
+The [ancestry session](tools/device-tree/test_provider_policy.py) verified
+that neither rejected consumer sent a registry command. The sibling
+acquired one ticket, read zero Hz, released the ticket and drained its
+supplier. The two-source rollback check also rejected shortened, reordered
+and substituted plans before any publication.
+
 ## Acquiring two clock references
 
 The [shared clock board](labs/qemu/x86_64/device-tree/fixed-clock.dts)
@@ -437,8 +484,8 @@ eight-byte frequency of 4,294,967,303 Hz, accuracy of 25 parts per billion
 and the output name `reference`. The two entries survive resolution and
 match the same provider. Its phandle is 21.
 
-The [clock session](tools/device-tree/clock_session.py) selects one
-consumer and checks the availability of each participant and its ancestors.
+The [clock session](tools/device-tree/clock_session.py) checks Topal's
+selection of offsets 44 and 44 for the same consumer.
 It treats every listed clock as required. Explicit registration supplies
 the decoded origin, rate and accuracy. The [Topal registry](kernel/drivers/fixed-clock-registry.t)
 assigns service 1, generation 1 and two distinct tickets. The harness
@@ -520,10 +567,11 @@ atomic handoff to publication. No device or guest takes part in the replay.
 
 Use the [offline reader](tools/device-tree/README.md) for a JSON report on
 one saved blob. The [reader tests](tools/device-tree/test_inspect_dtb.py)
-passed all 16 cases, including inspection of three compiled fixtures,
-partial graphs, rejected data, unavailable inputs and inconsistent output.
-The reader checks the display format and node identities. Topal owns all
-decoding and translation.
+cover inspection of three compiled fixtures, partial graphs, rejected
+data, unavailable inputs, inconsistent selections and ambiguous paths.
+All nine reader unit tests and nine command checks passed. The reader
+checks the display format and node identities. Topal owns all decoding
+and translation.
 
 Build the interpreter from this checkout, then run the
 [interoperability and rejection tests](tools/device-tree/test_device_tree.py)
@@ -585,6 +633,8 @@ transport errors.
 | Cycle DTB, 351 bytes | `3e1ada09ad4d39fd9db471e08875c5fb190dca219cd7baeff3bbb808d95debf6` |
 | Shared clock fixture source | `db870e229e013a7796d7ff17777c086798f84fc24ff31ffa98b9c0ebe362c246` |
 | Shared clock DTB, 341 bytes | `6287994027869b634b9c88f4aeb55376c7d139eddebb4fb475d3b6ede758334f` |
+| Clock ancestry fixture source | `f47dcd9acc4aad23fa92e15608e7ff50cb717aae28f8d9d7f99bb445d4abe93f` |
+| Clock ancestry DTB, 450 bytes | `7cb1e641d1a12262fbae45b839fea82504ecdac01cb4938f640d4f6739ff44f0` |
 
 ## Acceptance limits
 

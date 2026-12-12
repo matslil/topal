@@ -72,10 +72,12 @@ checks rate queries and drains existing holders on retirement.
 All [29 registry histories](tools/drivers/README.md#compare-fixed-clock-implementations)
 matched the expected replies in the interpreter and both hosted profiles.
 The [combined Device Tree report](step-4-device-tree.md#compiled-device-tree-report)
-matches the expected values for all four board layouts in the interpreter
-and both x86-64 Linux builds. This includes the reciprocal clock links
-and both requests for one 64-bit clock. External board data still enters
-through the interpreter's data input.
+matches the expected values for all five board layouts in the interpreter
+and both x86-64 Linux builds. The [clock selection](step-4-device-tree.md#selecting-fixed-clocks-for-a-consumer)
+retains repeated requests for a 64-bit clock. It rejects a whole list
+if a consumer or supplier has an unavailable ancestor. A separate sibling
+can still request a zero-rate clock. External board data enters through
+the interpreter's data input.
 The [hosted session](tools/drivers/README.md#exercise-a-compiled-board)
 connects those transitions to the board, policy and ledger. Native service
 ownership, synchronization, waits, boot integration, additional bindings,

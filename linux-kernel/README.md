@@ -11,14 +11,15 @@ kernel. Other architectures inform the abstraction of new Topal elements, but
 they do not receive code generation, a boot target, or conformance commitments
 in this phase.
 
-The [Device Tree input stage](step-4-device-tree.md) checks a source-built
-x86-64 board description against a Topal decoder in the hosted interpreter.
+The [Device Tree input stage](step-4-device-tree.md) checks five board
+descriptions in the interpreter and hosted x86-64 builds.
 The [offline reader](tools/device-tree/README.md) shows raw properties,
 hierarchy, availability, translated register addresses and references to
-clock, reset and power domain providers as JSON. It also reports
-[fixed clock descriptions](design/fixed-clock.md) and can distinguish
-links on a [dependency cycle](design/firmware-dependency-graph.md) from
-links that lead into it.
+clock, reset and power domain providers as JSON. It reports
+[fixed clock descriptions](design/fixed-clock.md) and checks
+[which consumers can request them](design/fixed-clock-selection.md).
+It also distinguishes links on a [dependency cycle](design/firmware-dependency-graph.md)
+from links that lead into it.
 
 The [double-fault component](step-4-double-fault-component.md) prepares an
 unselected first-party diagnostic and a separate AP interrupt table. Exact object

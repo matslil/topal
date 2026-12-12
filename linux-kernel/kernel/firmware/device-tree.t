@@ -726,6 +726,76 @@ clock-report is fn ((cpu : Int, ranges : List (Int, Int), nodes : List (Int, Int
   empty : List (Int, Optional String, Optional (Int, Optional Int, Optional List Int)) is Empty
   nodes fold empty { rows, (owner, parent, name) } clock-row (rows, owner, fixed-clock (properties, owner))
 
+# TK-DRIVER-CLOCK-SELECTION-001. Validate the complete ancestry before
+# selecting providers. The local view remains unchanged for diagnostics.
+include-node is fn ((ids : List Int, owner : Int, accepted : Boolean)) -> List Int
+  accepted
+    true then ids append owner
+    false then ids
+
+available-node is fn ((ids : List Int, owner : Int, status : Optional Boolean)) -> List Int
+  status
+    None then ids
+    Some enabled then include-node (ids, owner, enabled)
+
+active-nodes is fn ((cpu : Int, ranges : List (Int, Int), nodes : List (Int, Int, List Int), properties : List (Int, List Int, List Int)), views : List (Int, Optional Boolean, Optional List (Int, List Int), Optional List (Int, Optional Int, Optional Int))) -> List Int
+  empty : List Int is Empty
+  local is views fold empty { ids, (owner, status, names, spans) } available-node (ids, owner, status)
+  nodes fold empty { ids, (owner, parent, name) } include-node (ids, owner, (local contains-entry owner) and ((parent = -1) or (ids contains-entry parent)))
+
+clock-source is fn ((ids : List Int, owner : Int, rate : Optional (Int, Optional Int, Optional List Int), active : List Int)) -> List Int
+  rate
+    None then ids
+    Some description then include-node (ids, owner, active contains-entry owner)
+
+# A later valid request cannot restore a rejected selection.
+select-clock is fn ((previous : Optional List Int, provider : Int, arguments : List Int, sources : List Int)) -> Optional List Int
+  absent : Optional List Int is None
+  previous
+    None then absent
+    Some ids then append-clock (ids, provider, (empty? arguments) and (sources contains-entry provider))
+
+append-clock is fn ((ids : List Int, provider : Int, valid : Boolean)) -> Optional List Int
+  absent : Optional List Int is None
+  valid
+    true then Some (ids append provider)
+    false then absent
+
+select-clocks is fn ((enabled : Boolean, sources : List Int), (issue : Optional (Int, String), links : List (Int, Int, List Int))) -> Optional List Int
+  absent : Optional List Int is None
+  issue
+    Some error then absent
+    None then select-links (links, sources, enabled and (not (empty? links)))
+
+select-links is fn ((links : List (Int, Int, List Int), sources : List Int, valid : Boolean)) -> Optional List Int
+  absent : Optional List Int is None
+  empty : List Int is Empty
+  valid
+    false then absent
+    true then links fold (Some empty) { previous, (handle, provider, args) } select-clock (previous, provider, args, sources)
+
+add-clock-plan is fn ((plans : List (Int, Optional List Int), owner : Int, selected : Boolean, result : (Optional (Int, String), List (Int, Int, List Int)), active : List Int, sources : List Int)) -> List (Int, Optional List Int)
+  selected
+    true then plans append (owner, select-clocks ((active contains-entry owner, sources), result))
+    false then plans
+
+# resolve marks every binding failed when the tree-wide index is invalid.
+fixed-clock-plans is fn ((index : Optional List (Int, Int), bindings : List (Int, List Int, (Optional (Int, String), List (Int, Int, List Int)))), (active : List Int, clocks : List (Int, Optional String, Optional (Int, Optional Int, Optional List Int)))) -> List (Int, Optional List Int)
+  empty : List Int is Empty
+  sources is clocks fold empty { ids, (owner, error, rate) } clock-source (ids, owner, rate, active)
+  key is literal "clocks"
+  none : List (Int, Optional List Int) is Empty
+  bindings fold none { plans, (owner, name, result) } add-clock-plan (plans, owner, name = key, result, active, sources)
+
+# Keep all input tables tied to the same validated tree.
+pub board-report is fn (tree : (Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int))) -> ((Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int)), List (Int, Optional Boolean, Optional List (Int, List Int), Optional List (Int, Optional Int, Optional Int)), (Optional List (Int, Int), List (Int, List Int, (Optional (Int, String), List (Int, Int, List Int)))), List (Int, Optional String, Optional (Int, Optional Int, Optional List Int)), List (Int, Optional List Int))
+  views is describe tree
+  links is references tree
+  clocks is clock-report tree
+  active is active-nodes (tree, views)
+  plans is fixed-clock-plans (links, (active, clocks))
+  (tree, views, links, clocks, plans)
+
 # The hosted interpreter takes text. Use exactly three decimal digits per
 # octet. The same range check applies to programmatic callers of decode.
 decimal-step is fn ((values : List Int, n : Int, count : Int, digit : Int)) -> (List Int, Int, Int)
@@ -744,10 +814,10 @@ from-input is fn ((values : List Int, n : Int, count : Int)) -> Optional (Int, L
     true then decode values
     false then absent
 
-solve is fn (text : String) -> Optional ((Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int)), List (Int, Optional Boolean, Optional List (Int, List Int), Optional List (Int, Optional Int, Optional Int)), (Optional List (Int, Int), List (Int, List Int, (Optional (Int, String), List (Int, Int, List Int)))), List (Int, Optional String, Optional (Int, Optional Int, Optional List Int)))
+solve is fn (text : String) -> Optional ((Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int)), List (Int, Optional Boolean, Optional List (Int, List Int), Optional List (Int, Optional Int, Optional Int)), (Optional List (Int, Int), List (Int, List Int, (Optional (Int, String), List (Int, Int, List Int)))), List (Int, Optional String, Optional (Int, Optional Int, Optional List Int)), List (Int, Optional List Int))
   octets : List Int is Empty
   data is (collect (characters text)) fold (octets, 0, 0) { (values, n, count), c } input-step (values, n, count, c)
-  absent : Optional ((Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int)), List (Int, Optional Boolean, Optional List (Int, List Int), Optional List (Int, Optional Int, Optional Int)), (Optional List (Int, Int), List (Int, List Int, (Optional (Int, String), List (Int, Int, List Int)))), List (Int, Optional String, Optional (Int, Optional Int, Optional List Int))) is None
+  absent : Optional ((Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int)), List (Int, Optional Boolean, Optional List (Int, List Int), Optional List (Int, Optional Int, Optional Int)), (Optional List (Int, Int), List (Int, List Int, (Optional (Int, String), List (Int, Int, List Int)))), List (Int, Optional String, Optional (Int, Optional Int, Optional List Int)), List (Int, Optional List Int)) is None
   from-input data
     None then absent
-    Some tree then Some (tree, describe tree, references tree, clock-report tree)
+    Some tree then Some (board-report tree)

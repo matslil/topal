@@ -82,6 +82,10 @@ def selected_providers(report, path):
                 or "fixed_clock" not in provider):
             raise ValueError(f"expected a fixed clock at {provider['path']}")
         providers.append(provider)
+    # Check every position before the first publication. Two requests for
+    # one source remain distinct even though the registry publishes it once.
+    if consumer.get("fixed_clock_requests") != [node["id"] for node in providers]:
+        raise ValueError("missing or inconsistent fixed clock selection")
     return consumer["id"], providers
 
 
