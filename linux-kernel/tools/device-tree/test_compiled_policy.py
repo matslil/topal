@@ -8,8 +8,9 @@ import unittest
 
 from test_device_tree import (
     CLOSE, END, SOURCE, FixedClockCases, ReferenceCases, RegisterCases, Some, WireCases,
-    blob, board_fields, cells, clock_fields, clock_rows, compatible_cases, decimal, display,
-    expected_report, invalid_headers, node, prop, provider_fields, reserve, status_cases,
+    blob, board_fields, cells, clock_fields, clock_rows, compatible_cases, cycle_fields,
+    decimal, display, expected_report, invalid_headers, node, prop, provider_fields, reserve,
+    shared_clock_fields, status_cases,
 )
 from test_provider_graph import GRAPH, expected as graph_rows
 
@@ -177,7 +178,7 @@ class CompiledReport(ReferenceCases, HostedComparison):
         self.check_tree(blob())
 
     def check_board(self, fields, digest):
-        # Reconstruct the two known layouts from the reviewed fixture constants.
+        # Reconstruct known layouts from the reviewed fixture constants.
         # The independent digests in step-4-device-tree.md bind every byte.
         block, names = b"", b""
         parents = [-1]
@@ -207,6 +208,14 @@ class CompiledReport(ReferenceCases, HostedComparison):
     def test_provider_report(self):
         self.check_board(provider_fields(),
                          "968117172bf4b37018b4ff69391ad7555271fbe2debbfd96af691aaff1eaf9f4")
+
+    def test_cycle_report(self):
+        self.check_board(cycle_fields(),
+                         "3e1ada09ad4d39fd9db471e08875c5fb190dca219cd7baeff3bbb808d95debf6")
+
+    def test_shared_clock_report(self):
+        self.check_board(shared_clock_fields(),
+                         "6287994027869b634b9c88f4aeb55376c7d139eddebb4fb475d3b6ede758334f")
 
     def test_transport(self):
         valid = decimal(blob(cpu=255))

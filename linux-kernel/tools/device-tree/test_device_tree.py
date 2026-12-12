@@ -449,6 +449,53 @@ def provider_fields():
     )
 
 
+def cycle_fields():
+    # The disabled supplier retains both links. These are resolved firmware
+    # references, independent of the later graph and driver policy checks.
+    return dict(
+        nodes=[(0, -1, b""), (8, 0, b"client"), (44, 0, b"first"),
+               (108, 0, b"second"), (200, 0, b"oscillator")],
+        properties=[
+            (8, b"clocks", cells(11, 11)),
+            (44, b"phandle", cells(11)), (44, b"#clock-cells", cells(0)),
+            (44, b"clocks", cells(12)),
+            (108, b"phandle", cells(12)), (108, b"#clock-cells", cells(0)),
+            (108, b"clocks", cells(11, 13)), (108, b"status", b"disabled\0"),
+            (200, b"phandle", cells(13)), (200, b"#clock-cells", cells(0)),
+        ],
+        views=[
+            (0, Some(True), Some([]), Some([])), (8, Some(True), Some([]), Some([])),
+            (44, Some(True), Some([]), Some([])), (108, Some(False), Some([]), Some([])),
+            (200, Some(True), Some([]), Some([])),
+        ],
+        references=(Some([(11, 44), (12, 108), (13, 200)]), [
+            (8, b"clocks", (None, [(11, 44, []), (11, 44, [])])),
+            (44, b"clocks", (None, [(12, 108, [])])),
+            (108, b"clocks", (None, [(11, 44, []), (13, 200, [])])),
+        ]),
+    )
+
+
+def shared_clock_fields():
+    return dict(
+        nodes=[(0, -1, b""), (8, 0, b"client"), (44, 0, b"clock-4294967303")],
+        properties=[
+            (8, b"clocks", cells(21, 21)), (44, b"compatible", b"fixed-clock\0"),
+            (44, b"phandle", cells(21)), (44, b"#clock-cells", cells(0)),
+            (44, b"clock-frequency", cells(1, 7)), (44, b"clock-accuracy", cells(25)),
+            (44, b"clock-output-names", b"reference\0"),
+        ],
+        views=[
+            (0, Some(True), Some([]), Some([])), (8, Some(True), Some([]), Some([])),
+            (44, Some(True), Some([(0, b"fixed-clock")]), Some([])),
+        ],
+        references=(Some([(21, 44)]), [
+            (8, b"clocks", (None, [(21, 44, []), (21, 44, [])])),
+        ]),
+        fixed_clocks=[(44, None, Some((4294967303, Some(25), Some(b"reference"))))],
+    )
+
+
 def expected_report(*, cpu=0, ranges=(), nodes=None, properties=(), views=None,
                     references=None, fixed_clocks=()):
     if nodes is None:
@@ -593,6 +640,13 @@ class DeviceTree(WireCases, FixedClockCases, RegisterCases, ReferenceCases, unit
 
     def test_dtc_providers(self):
         self.check_tree(self.compile_board(BOARD.with_name("providers.dts")), **provider_fields())
+
+    def test_dtc_cycle(self):
+        self.check_tree(self.compile_board(BOARD.with_name("cycle.dts")), **cycle_fields())
+
+    def test_dtc_shared_clock(self):
+        data = self.compile_board(BOARD.with_name("fixed-clock.dts"))
+        self.check_tree(data, **shared_clock_fields())
 
     def check_clock(self, outcome, **changes):
         fields = clock_fields(**changes)

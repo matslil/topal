@@ -65,7 +65,7 @@ The interpreter and hosted x86-64 builds at `-O0` and `-O2` returned `None`
 for 18 invalid headers, four invalid reservation tables, 15 malformed node
 structures and 12 property errors. Even a late failure discards the entire
 tree. These are synthetic inputs. The [complete report](#compiled-device-tree-report)
-also covers the two board layouts.
+also covers all four board layouts.
 
 An [end-to-end binding check](tools/device-tree/test_compiled_policy.py)
 passes the decoded property table to `fixed-clock` for the oscillator
@@ -88,13 +88,17 @@ the same complete value as the [fixture expectations](tools/device-tree/test_dev
 | Empty root | A valid tree, an available root and empty provider and clock tables |
 | 546-byte board | The reservation above 4 GiB, four nodes, 14 properties and a disabled console translated to 0x1008 |
 | 504-byte provider board | Two handle definitions, five ordered references including a repeated clock, the disabled controller and a 24 MHz oscillator |
+| 351-byte [cycle](labs/qemu/x86_64/device-tree/cycle.dts) | Both client requests, the two reciprocal references and the disabled node's separate oscillator reference |
+| 341-byte [shared clock](labs/qemu/x86_64/device-tree/fixed-clock.dts) | Two requests for handle 21 and one clock at 4,294,967,303 Hz with accuracy 25 ppb and output name `reference` |
 
-For the two boards, the test assembles bytes from fixed node, property
+For each board, the test assembles bytes from fixed node, property
 and reservation constants. Before calling `solve`, it compares the digest
 with the [recorded output of dtc](#hosted-verification). A separate
 interpreter check reads newly compiled board data. The hosted compiler
 checks fixed inputs only. They leave arbitrary external input, boot-time
-delivery and service registration open.
+delivery and service registration open. The cycle case checks the
+resolved references. The [cycle classification](#cycles-in-resolved-references)
+and [clock acquisition](#acquiring-two-clock-references) checks are separate.
 
 The provider cases include seven identity checks, one case with three
 different argument-count errors and six failed reference lists. A valid
