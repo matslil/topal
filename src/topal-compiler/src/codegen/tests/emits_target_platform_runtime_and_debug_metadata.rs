@@ -282,6 +282,18 @@ rows fold absent { previous, (id, include, value) } choose (previous, include, v
 }
 
 #[test]
+fn inline_product_folds_use_a_complete_row_and_an_independent_sum_state() {
+    // TOPAL-COLLECTION-FOLD-001, TOPAL-TYPE-PRODUCT-001, TOPAL-COMPILER-SUM-001
+    let source = include_str!("../../../../../examples/language/list-product-sum-fold.t");
+    let program = analyze_for_compiler(source).unwrap();
+    let llvm = Generator::new(&program, "list-product-sum-fold.t").emit();
+    assert!(llvm.contains("list.fold.loop"));
+    assert!(llvm.contains("load { ptr, ptr, ptr }"));
+    assert!(llvm.contains("phi { i32, { ptr, ptr, ptr } }"));
+    assert!(llvm.contains("name: \"Choice\""));
+}
+
+#[test]
 fn nested_list_folds_keep_the_inner_list_and_sum_state() {
     // TOPAL-COLLECTION-FOLD-001, TOPAL-COMPILER-LIST-NESTED-INT-001, TOPAL-COMPILER-SUM-001
     let source = include_str!("../../../../../examples/language/nested-list-sum-fold.t");
