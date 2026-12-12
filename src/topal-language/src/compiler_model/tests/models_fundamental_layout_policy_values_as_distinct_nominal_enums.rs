@@ -187,6 +187,66 @@ fn models_nominal_union_and_variant_payload_decisions() {
 }
 
 #[test]
+fn sum_payload_products_resolve_only_visible_nominal_types() {
+    // TOPAL-TYPE-PRODUCT-001, TOPAL-TYPE-UNION-001, TOPAL-COMPILER-SUM-001
+    let source = r#"use language (version is v0.1)
+Progress is Union
+  Idle
+  Pending : Int
+
+Problem is Enum (Missing, Expired)
+Change is Union
+  Advanced : Progress
+  Refused : (Progress, Problem)
+
+(Advanced Idle, Refused (Pending 42, Expired))
+"#;
+    let program = analyze_for_compiler(source).unwrap();
+    let CompilerType::Tuple(fields) = program.main.result.value_type else {
+        panic!("expected both Change values")
+    };
+    let CompilerType::Sum(change) = &fields[1] else {
+        panic!("expected nominal Change")
+    };
+    let Some(CompilerType::Tuple(pair)) = &change.alternatives[1].payload else {
+        panic!("expected the Refused pair")
+    };
+    assert_eq!(change.alternatives[0].payload.as_ref(), Some(&pair[0]));
+    assert_eq!(pair[0].name(), "Progress");
+    assert_eq!(pair[1].name(), "Problem");
+
+    let foreign = source
+        .replace("Change is Union", "Other is Enum (Gone, Lost)\nChange is Union")
+        .replace("Pending 42, Expired", "Pending 42, Lost");
+    assert_eq!(
+        analyze_for_compiler(&foreign).unwrap_err().code,
+        "E-UNION-PAYLOAD-CLASSIFIER"
+    );
+    for unavailable in ["Later", "Change"] {
+        let invalid = source
+            .replace("Progress, Problem", &format!("Progress, {unavailable}"))
+            .replace("(Advanced Idle", "Later is Enum (One, Two)\n(Advanced Idle");
+        let error = analyze_for_compiler(&invalid).unwrap_err();
+        assert_eq!(error.code, "E-COMPILER-UNSUPPORTED");
+        assert!(error.message.contains("sum payload classifier"));
+        assert_eq!(error.line, 9);
+    }
+}
+
+#[test]
+fn positional_sum_checks_each_contextual_tuple_field() {
+    // TOPAL-TYPE-PRODUCT-001, TOPAL-TYPE-VARIANT-001
+    let source = "use language (version is v0.1)\n\
+                  Choice is Variant ((Int, (Boolean, Int)), String)\n\
+                  Choice at 0 (3, (true, 4))\n";
+    analyze_for_compiler(source).unwrap();
+    let invalid = source.replace("true, 4", "true, false");
+    let error = analyze_for_compiler(&invalid).unwrap_err();
+    assert_eq!(error.code, "E-VARIANT-PAYLOAD-CLASSIFIER");
+    assert!(error.message.contains("(Int, (Boolean, Boolean))"));
+}
+
+#[test]
 fn models_derived_nominal_sum_equality() {
     // TOPAL-COMPILER-SUM-EQUALITY-001, TOPAL-TYPE-SUM-EQUALITY-001,
     // TOPAL-TYPE-EQUALITY-001

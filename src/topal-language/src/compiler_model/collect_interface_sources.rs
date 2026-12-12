@@ -182,16 +182,19 @@ fn collect_sums(
             let payload = classifier
                 .map(|classifier| {
                     let classifier_text = compact_classifier(source.slice(classifier));
-                    enums
-                        .get(&classifier_text)
-                        .filter(|(_, declaration)| declaration.end <= classifier.start)
-                        .map(|(enumeration, _)| CompilerType::Enum(enumeration.clone()))
-                        .or_else(|| {
-                            sums.get(&classifier_text)
-                                .filter(|(_, declaration)| declaration.end <= classifier.start)
-                                .map(|(sum, _)| CompilerType::Sum(sum.clone()))
-                        })
-                        .or_else(|| parse_compact_classifier(&classifier_text))
+                    let resolve = |name: &str| {
+                        enums
+                            .get(name)
+                            .filter(|(_, declaration)| declaration.end <= classifier.start)
+                            .map(|(enumeration, _)| CompilerType::Enum(enumeration.clone()))
+                            .or_else(|| {
+                                sums.get(name)
+                                    .filter(|(_, declaration)| declaration.end <= classifier.start)
+                                    .map(|(sum, _)| CompilerType::Sum(sum.clone()))
+                            })
+                    };
+                    resolve(&classifier_text)
+                        .or_else(|| parse_compact_classifier_with(&classifier_text, &resolve))
                         .ok_or_else(|| unsupported(source, classifier, "sum payload classifier"))
                 })
                 .transpose()?;
