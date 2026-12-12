@@ -40,3 +40,42 @@ a Linux descriptor, authorize access or erase physical storage. The
 live table and transfer service must meet the existing
 [descriptor](../../spec/systems-profile.md#topal-systems-static-process-fd-table-001--owned-descriptor-and-description-state)
 and [directory requirements](../../spec/systems-profile.md#topal-systems-static-process-directory-read-001--shared-directory-cookies).
+
+## TK-VFS-DIRECTORY-TRANSFER-001
+
+TK-DEC-335 separates record selection from the observation that the
+selected bytes reached the caller. A service using the one-call
+`directory-read` model has to supply an outcome before it sees the
+records. A service that needs the bytes first uses these steps.
+
+1. Retain the immutable listing, identity and access decision through
+   completion. Serialize changes on the shared description. Call
+   `directory-prepare` with that description, a resolved reference and
+   the request and staging limits. Check the reference before computing
+   the [plan](directory-cursor.md#tk-vfs-directory-001). Keep the original
+   position unchanged.
+2. `directory-span` yields `Some (start, end, size)` only for complete
+   records. The target uses that span and the same listing. On x86-64,
+   `stage-dirents64` applies the [existing encoding checks](x86_64-directory-records.md)
+   and returns no bytes when there is no span or encoding fails.
+3. Give `directory-finish` the current state, the preparation and
+   `Some count` for a confirmed complete transfer or `None` on rejection.
+   The owner supplies this observation. Constructing bytes alone cannot
+   confirm delivery. If no reference was resolved, report
+   `NoDirectoryReference`. Recheck a resolved reference and its position
+   against the current description and repeat the plan with the saved limits.
+   A closed or foreign reference returns `NoDirectoryReference`. A changed
+   position or plan returns `StaleDirectoryPlan`. Preserve the current
+   description on either refusal. For an unchanged plan, advance only on
+   an exact count for a nonempty span. Retain the position on any other
+   observation, including a short or excessive count. Preserve the plan's
+   reason for EOF or insufficient capacity.
+
+For example, one alias can prepare 72 bytes at index zero. If another
+has already advanced to index three, repeating the earlier completion
+must preserve index three. This check is a consistency guard. It cannot
+replace serialization, owner identity, single use of a preparation,
+validation of the destination or handling a partially visible transfer.
+The [complete-transfer profile](reusable-readonly-namespace.md#resolution-and-operations)
+assumes a rejected transfer has published nothing. A live implementation
+needs separate evidence for Linux partial copies and staging erasure.
