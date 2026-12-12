@@ -1087,6 +1087,30 @@ rows contains-entry blank
 }
 
 #[test]
+fn optional_table_folds_preserve_distinct_element_and_state_types() {
+    // TOPAL-COLLECTION-FOLD-001, TOPAL-TYPE-OPTIONAL-BOUNDARY-001
+    let source = include_str!("../../../../../examples/language/optional-row-tables.t");
+    let program = analyze_for_compiler(source).unwrap();
+    let CompilerType::Tuple(fields) = &program.main.result.value_type else {
+        panic!("expected grouped readings, first row and final observations")
+    };
+    let CompilerType::List(row) = &fields[0] else {
+        panic!("expected grouped readings")
+    };
+    assert!(row.is_inline_list_product());
+    assert_eq!(fields[1], CompilerType::Optional(row.clone()));
+    assert_eq!(fields[2], CompilerType::Optional(Box::new(CompilerType::Int)));
+    assert_eq!(fields[3], fields[2]);
+    for (from, to) in [
+        ("record (previous, id)", "Some id"),
+        ("} Some c", "} Some true"),
+    ] {
+        let invalid = source.replace(from, to);
+        assert_eq!(analyze_for_compiler(&invalid).unwrap_err().code, "E-TYPE-MISMATCH");
+    }
+}
+
+#[test]
 fn optional_fields_keep_row_storage_distinct_from_entry_equality() {
     // TOPAL-LIST-CONTAINS-ENTRY-001, TOPAL-COMPILER-SUBSET-001,
     // TOPAL-TYPE-OPTIONAL-BOUNDARY-001
