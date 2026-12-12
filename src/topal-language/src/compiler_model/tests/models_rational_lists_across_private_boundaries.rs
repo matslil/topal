@@ -1087,6 +1087,32 @@ rows contains-entry blank
 }
 
 #[test]
+fn optional_fields_keep_row_storage_distinct_from_entry_equality() {
+    // TOPAL-LIST-CONTAINS-ENTRY-001, TOPAL-COMPILER-SUBSET-001,
+    // TOPAL-TYPE-OPTIONAL-BOUNDARY-001
+    let source = include_str!("../../../../../examples/language/optional-row-fields.t");
+    let program = analyze_for_compiler(source).unwrap();
+    let CompilerType::Tuple(fields) = &program.main.result.value_type else {
+        panic!("expected membership, selected rows and original rows")
+    };
+    assert_eq!(fields[0], CompilerType::Boolean);
+    assert_eq!(fields[1], fields[2]);
+    let CompilerType::List(row) = &fields[2] else {
+        panic!("expected a List of observations")
+    };
+    assert!(row.is_inline_list_product());
+    assert!(!compiler_equality_supported(row));
+    for unsupported in ["rows contains-entry reading", "rows contains-sequence kept", "rows = kept"] {
+        let invalid = source.replace("(flags append flag) contains-entry flag", unsupported);
+        assert_eq!(analyze_for_compiler(&invalid).unwrap_err().code, "E-COMPILER-UNSUPPORTED");
+    }
+    let bad = source.replace("Some (0, scale, annotation)", "Some (0, annotation, scale)");
+    assert_eq!(analyze_for_compiler(&bad).unwrap_err().code, "E-TYPE-MISMATCH");
+    let callable = CompilerType::Optional(Box::new(CompilerType::Function));
+    assert!(!CompilerType::Tuple(vec![CompilerType::Int, callable]).is_inline_list_product());
+}
+
+#[test]
 fn optional_table_products_preserve_private_payload_classifiers() {
     // TOPAL-TYPE-OPTIONAL-BOUNDARY-001, TOPAL-DECISION-OPTIONAL-001
     let source = include_str!("../../../../../examples/language/optional-tables.t");

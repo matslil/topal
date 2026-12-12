@@ -836,7 +836,13 @@ impl CompilerType {
         fields.len() >= 2
             && fields.iter().all(|field| match field {
                 Self::Int | Self::Boolean | Self::String => true,
-                Self::Optional(inner) => inner.as_ref() == &Self::Int,
+                // The row holds an Optional pointer. Its payload still needs
+                // a supported representation for construction and extraction.
+                Self::Optional(inner) => {
+                    matches!(inner.as_ref(), Self::Int | Self::Boolean | Self::String)
+                        || matches!(inner.as_ref(), Self::List(element) if element.as_ref() == &Self::Int)
+                        || inner.is_boxed_optional_product()
+                }
                 Self::List(inner) => supports_element(inner),
                 _ => false,
             })
