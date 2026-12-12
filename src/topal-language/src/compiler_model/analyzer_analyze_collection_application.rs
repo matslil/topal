@@ -590,10 +590,10 @@ impl Analyzer {
                     (CompilerType::Rational, CompilerType::Rational)
                 }
                 (CompilerType::List(element), state @ CompilerType::Sum(_))
-                    if element.as_ref() == &CompilerType::String
+                    if matches!(element.as_ref(), CompilerType::String | CompilerType::Int | CompilerType::Nat)
                         && compiler_environment_capture_supported(state) =>
                 {
-                    (state.clone(), CompilerType::String)
+                    (state.clone(), element.as_ref().clone())
                 }
                 (CompilerType::List(element), CompilerType::Boolean)
                     if element.as_ref() == &CompilerType::Nat
@@ -603,6 +603,7 @@ impl Analyzer {
                         || compiler_nested_integer_pair_list_element(element.as_ref())
                         || compiler_integer_pair(element.as_ref())
                         || compiler_int_triple(element.as_ref())
+                        || compiler_int_int_list_triple(element.as_ref())
                         || element.is_inline_list_product()
                         || compiler_int_string_pair(element.as_ref())
                         || compiler_int_list_pair(element.as_ref()) =>

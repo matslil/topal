@@ -440,7 +440,7 @@ impl Generator<'_> {
                     },
                 ])
             }
-            row if row.is_inline_list_product() => self.emit_product_load(&value, row, body, span),
+            row if row.is_boxed_optional_product() => self.emit_product_load(&value, row, body, span),
             _ => optional_payload_value(value, value_type),
         }
     }

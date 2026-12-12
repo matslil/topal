@@ -309,7 +309,7 @@ fn require_optional_payload(
             | CompilerType::SourceLocation
             | CompilerType::Function
             | CompilerType::List(_)
-    ) || value_type.is_inline_list_product()
+    ) || value_type.is_boxed_optional_product()
         || compiler_integer_pair(value_type)
         || compiler_int_triple(value_type)
         || compiler_string_string_list_int_triple(value_type)

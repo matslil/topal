@@ -1087,6 +1087,53 @@ rows contains-entry blank
 }
 
 #[test]
+fn optional_table_products_preserve_private_payload_classifiers() {
+    // TOPAL-TYPE-OPTIONAL-BOUNDARY-001, TOPAL-DECISION-OPTIONAL-001
+    let source = include_str!("../../../../../examples/language/optional-tables.t");
+    let program = analyze_for_compiler(source).unwrap();
+    let CompilerType::Tuple(fields) = &program.main.result.value_type else {
+        panic!("expected the report observations")
+    };
+    assert_eq!(fields[0], fields[1]);
+    assert_eq!(fields[1], fields[2]);
+    let CompilerType::Optional(payload) = &fields[0] else {
+        panic!("expected an Optional report")
+    };
+    assert!(payload.is_boxed_optional_product());
+    assert!(!payload.is_inline_list_product());
+    let swapped = source.replace("Some (id, edges, rows, labels)", "Some (id, edges, labels, rows)");
+    assert!(analyze_for_compiler(&swapped).is_err());
+    let callable = CompilerType::Tuple(vec![
+        CompilerType::Int,
+        CompilerType::List(Box::new(CompilerType::Function)),
+    ]);
+    assert!(!callable.is_boxed_optional_product());
+}
+
+#[test]
+fn integer_folds_retain_the_nominal_state_and_signed_entries() {
+    // TOPAL-COLLECTION-FOLD-001, TOPAL-COMPILER-SUM-001
+    let source = r#"use language (version is v0.1)
+Progress is Union
+  Idle
+  Pending : Int
+
+values : List Int is Entry (-1, Empty)
+values fold Idle { state, item } Pending item
+"#;
+    let program = analyze_for_compiler(source).unwrap();
+    let CompilerExpressionKind::ListFold { parameters, initial, .. } = &program.main.result.kind else {
+        panic!("expected a fold")
+    };
+    assert_eq!(parameters[0].value_type, initial.value_type);
+    assert_eq!(parameters[1].value_type, CompilerType::Int);
+    let wrong = source.replace("Pending item", "item");
+    assert_eq!(analyze_for_compiler(&wrong).unwrap_err().code, "E-TYPE-MISMATCH");
+    let callable = source.replace("Pending : Int", "Pending : Int\n  Apply : Function");
+    assert_eq!(analyze_for_compiler(&callable).unwrap_err().code, "E-COMPILER-UNSUPPORTED");
+}
+
+#[test]
 fn string_folds_preserve_the_exact_sum_and_reject_callable_state() {
     // TOPAL-COLLECTION-FOLD-001, TOPAL-COMPILER-SUM-001
     let source = r#"use language (version is v0.1)

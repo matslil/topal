@@ -7,7 +7,7 @@ impl Generator<'_> {
         body: &mut FunctionBody,
         span: Span,
     ) -> String {
-        if value_type.is_inline_list_product() {
+        if value_type.is_boxed_optional_product() {
             let size = list_link_offset(value_type);
             let storage = body.instruction(
                 &format!("call ptr @topal.platform.allocate(i64 {size})"),

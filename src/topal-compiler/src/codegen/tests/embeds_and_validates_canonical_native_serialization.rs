@@ -1160,6 +1160,26 @@ fn emits_nested_functions_with_exact_private_capture_parameters() {
 }
 
 #[test]
+fn computed_table_packages_are_evaluated_once_and_return_as_optional_values() {
+    // TOPAL-COMPILER-COMPOUND-PACKAGED-OPERAND-001,
+    // TOPAL-TYPE-OPTIONAL-BOUNDARY-001, TOPAL-DECISION-OPTIONAL-001
+    let program = analyze_for_compiler(include_str!(
+        "../../../../../examples/language/optional-tables.t"
+    ))
+    .unwrap();
+    let llvm = Generator::new(&program, "optional-tables.t").emit();
+    // Three reports, each built from one call returning all three tables.
+    let calls = llvm.lines().filter(|line| line.contains("call fastcc")
+        && line.contains("@topal.fn.tables.")).count();
+    assert_eq!(calls, 3);
+    assert!(llvm.contains("store { ptr, ptr, ptr, ptr }"));
+    assert!(llvm.contains("load { ptr, ptr, ptr, ptr }"));
+    assert!(llvm.contains("call ptr @topal.runtime.optional.payload"));
+    assert!(!llvm.contains("!DILocalVariable(name: \"topal.package."));
+    assert!(!llvm.contains("topal.runtime.package"));
+}
+
+#[test]
 fn emits_packaged_fields_as_an_exact_flat_private_signature() {
     // TOPAL-COMPILER-PACKAGED-OPERAND-001,
     // TOPAL-FUNCTION-PACKAGED-OPERAND-001, TOPAL-COMPILER-DEBUG-001
