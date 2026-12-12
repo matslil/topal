@@ -260,6 +260,44 @@ fn emits_inline_product_lists_with_aligned_links_and_exact_fold_patterns() {
 }
 
 #[test]
+fn emits_optional_list_state_across_product_rows() {
+    // TOPAL-COLLECTION-FOLD-001, TOPAL-TYPE-PRODUCT-001
+    let source = r#"use language (version is v0.1)
+choose is fn ((previous : Optional List Int, include : Boolean, value : List Int)) -> Optional List Int
+  include
+    true then Some value
+    false then previous
+
+absent : Optional List Int is None
+empty : List Int is Empty
+rows : List (Int, Boolean, List Int) is Entry ((4, true, empty), Empty)
+rows fold absent { previous, (id, include, value) } choose (previous, include, value)
+"#;
+    let program = analyze_for_compiler(source).unwrap();
+    let llvm = Generator::new(&program, "optional-list-fold.t").emit();
+    assert!(llvm.contains("load { ptr, i1, ptr }"));
+    assert!(llvm.contains("phi ptr"));
+    assert!(llvm.contains("call ptr @topal.runtime.optional.some"));
+    assert!(llvm.contains("call ptr @topal.runtime.optional.none"));
+}
+
+#[test]
+fn nested_int_entry_search_compares_complete_inner_lists() {
+    // TOPAL-LIST-CONTAINS-ENTRY-001, TOPAL-COMPILER-LIST-NESTED-INT-001
+    let source = r#"use language (version is v0.1)
+blank : List Int is Empty
+name : List Int is Entry (7, Empty)
+rows : List List Int is Entry (blank, Entry (name, Empty))
+rows contains-entry (blank append 7)
+"#;
+    let program = analyze_for_compiler(source).unwrap();
+    let llvm = Generator::new(&program, "nested-entry.t").emit();
+    assert!(llvm.contains("product.query.check"));
+    assert!(llvm.contains("call i1 @topal.runtime.list.int.equal("));
+    assert!(!llvm.contains("call i1 @topal.runtime.list.int.contains.entry("));
+}
+
+#[test]
 fn inline_product_node_sizes_include_padding_and_the_final_link() {
     // TOPAL-TYPE-PRODUCT-001, TOPAL-TYPE-LIST-CONSTRUCT-001
     use CompilerType::{Boolean, Int, List, Optional, String as Text, Tuple};

@@ -1458,11 +1458,13 @@ impl Generator<'_> {
             }
             CompilerExpressionKind::ListContainsEntry { list, value } => {
                 if let CompilerType::List(element) = &list.value_type
-                    && element.is_inline_list_product()
+                    && (element.is_inline_list_product()
+                        || matches!(element.as_ref(), CompilerType::List(inner)
+                            if inner.as_ref() == &CompilerType::Int))
                 {
                     let source = self.emit_expression(list, body, environment);
                     let needle = self.emit_expression(value, body, environment);
-                    return self.emit_product_list_query(
+                    return self.emit_inline_list_query(
                         source.list_pointer(), element, Some(&needle), body, expression.span,
                     );
                 }

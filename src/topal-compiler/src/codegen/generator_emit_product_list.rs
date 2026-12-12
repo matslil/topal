@@ -130,8 +130,10 @@ impl Generator<'_> {
         }
     }
 
+    // Both an inline product and a List Int pointer precede their node's
+    // link. Compare the typed values so distinct equal lists match too.
     // With a needle, stop at the first matching node. Otherwise count links.
-    fn emit_product_list_query(
+    fn emit_inline_list_query(
         &mut self,
         list: &str,
         element: &CompilerType,

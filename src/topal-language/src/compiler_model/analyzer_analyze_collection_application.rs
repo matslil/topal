@@ -562,8 +562,10 @@ impl Analyzer {
                     )
                 }
                 (CompilerType::List(element), CompilerType::Optional(payload))
-                    if element.as_ref() == payload.as_ref()
-                        && compiler_list_node_element_supported(element.as_ref()) =>
+                    if (element.as_ref() == payload.as_ref()
+                        && compiler_list_node_element_supported(element.as_ref()))
+                        || ((element.is_inline_list_product() || compiler_int_list_pair(element))
+                            && payload.as_ref() == &int_list_type()) =>
                 {
                     (
                         CompilerType::Optional(payload.clone()),
@@ -1041,7 +1043,8 @@ impl Analyzer {
                 element,
                 CompilerType::Int | CompilerType::Nat | CompilerType::Rational
             ) || matches!(element, CompilerType::Character | CompilerType::String)
-                || element.is_inline_list_product() && operation == "contains-entry"
+                || (element.is_inline_list_product() || element == int_list_type())
+                    && operation == "contains-entry"
                 || compiler_integer_pair(&element)
                     && matches!(operation.as_str(), "contains-entry" | "contains-sequence"))
             {

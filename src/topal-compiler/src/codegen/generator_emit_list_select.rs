@@ -262,32 +262,9 @@ impl Generator<'_> {
         // The private String-pair node layout is two pointer fields followed by
         // the next-node pointer. Keep this specialization explicit until the
         // general aggregate-list layout machinery is available.
-        let string_pair_optional_fold = matches!(
-            (&list.value_type, &initial.value_type),
-            (
-                CompilerType::List(element),
-                CompilerType::Optional(payload)
-            ) if element.as_ref()
-                == &CompilerType::Tuple(vec![CompilerType::String, CompilerType::String])
-                && payload.as_ref() == &CompilerType::String
-        );
-        let integer_pair_optional_nat_fold = matches!(
-            (&list.value_type, &initial.value_type),
-            (CompilerType::List(element), CompilerType::Optional(payload))
-                if compiler_integer_pair(element.as_ref())
-                    && payload.as_ref() == &CompilerType::Nat
-        );
-        let nested_int_optional_nat_fold = matches!(
-            (&list.value_type, &initial.value_type),
-            (CompilerType::List(element), CompilerType::Optional(payload))
-                if compiler_nested_int_list_element(element.as_ref())
-                    && payload.as_ref() == &CompilerType::Nat
-        );
-        let generic_optional_state_fold = matches!(
-            (&list.value_type, &initial.value_type),
-            (CompilerType::List(element), CompilerType::Optional(payload))
-                if element.as_ref() == payload.as_ref()
-        );
+        // The checker has established a single invariant state type. Read
+        // the Optional payload from that state, independently of the entry.
+        let optional_state_fold = matches!(initial.value_type, CompilerType::Optional(_));
         let string_list_fold = matches!(
             (&list.value_type, &initial.value_type),
             (CompilerType::List(element), CompilerType::List(state_element))
@@ -399,11 +376,7 @@ impl Generator<'_> {
             self.emit_fold_aggregate(&initial_value, &initial_type, body, span)
         } else if boolean_state_fold {
             initial_value.boolean().to_owned()
-        } else if string_pair_optional_fold
-            || integer_pair_optional_nat_fold
-            || nested_int_optional_nat_fold
-            || generic_optional_state_fold
-        {
+        } else if optional_state_fold {
             initial_value.optional_pointer().to_owned()
         } else if character_string_fold {
             initial_value.string().to_owned()
@@ -538,23 +511,10 @@ impl Generator<'_> {
             self.emit_extracted_machine_value(&state, &initial_type, body, span)
         } else if boolean_state_fold {
             LlValue::Boolean(state.clone())
-        } else if string_pair_optional_fold
-            || integer_pair_optional_nat_fold
-            || nested_int_optional_nat_fold
-            || generic_optional_state_fold
-        {
+        } else if let CompilerType::Optional(payload) = &initial_type {
             LlValue::Optional {
                 value: state.clone(),
-                payload: if generic_optional_state_fold {
-                    let CompilerType::Optional(payload) = &initial_type else {
-                        unreachable!("checked Optional fold state retains its classifier")
-                    };
-                    payload.as_ref().clone()
-                } else if string_pair_optional_fold {
-                    CompilerType::String
-                } else {
-                    CompilerType::Nat
-                },
+                payload: payload.as_ref().clone(),
                 function_captures: Vec::new(),
             }
         } else if generic_list_state_fold {
@@ -706,7 +666,7 @@ impl Generator<'_> {
         {
             LlValue::String(value)
         } else if (nested_int_list_state_fold
-            || nested_int_optional_nat_fold
+            || optional_state_fold
             || nested_int_source_int_list_state_fold
             || nested_int_source_boolean_fold)
             && matches!(&list.value_type, CompilerType::List(element)
@@ -788,11 +748,7 @@ impl Generator<'_> {
                 )
             } else if boolean_state_fold {
                 (value.boolean().to_owned(), "i1".to_owned())
-            } else if string_pair_optional_fold
-                || integer_pair_optional_nat_fold
-                || nested_int_optional_nat_fold
-                || generic_optional_state_fold
-            {
+            } else if optional_state_fold {
                 (value.optional_pointer().to_owned(), "ptr".to_owned())
             } else if character_string_fold {
                 (value.string().to_owned(), "ptr".to_owned())
@@ -835,23 +791,10 @@ impl Generator<'_> {
             self.emit_extracted_machine_value(&state, &initial_type, body, span)
         } else if boolean_state_fold {
             LlValue::Boolean(state)
-        } else if string_pair_optional_fold
-            || integer_pair_optional_nat_fold
-            || nested_int_optional_nat_fold
-            || generic_optional_state_fold
-        {
+        } else if let CompilerType::Optional(payload) = &initial_type {
             LlValue::Optional {
                 value: state,
-                payload: if generic_optional_state_fold {
-                    let CompilerType::Optional(payload) = &initial_type else {
-                        unreachable!("checked Optional fold state retains its classifier")
-                    };
-                    payload.as_ref().clone()
-                } else if string_pair_optional_fold {
-                    CompilerType::String
-                } else {
-                    CompilerType::Nat
-                },
+                payload: payload.as_ref().clone(),
                 function_captures: Vec::new(),
             }
         } else if generic_list_state_fold {
