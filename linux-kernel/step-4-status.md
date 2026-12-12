@@ -18,6 +18,13 @@ single-bit changes and a stale source gate. The snapshot check was assumed.
 Compiler integration, native delivery and post-detach halt for this candidate
 remain open.
 
+The [offline replay](tools/user-memory/run_double_fault_component.py) releases
+each boot image after checking its binding and retains the ELF for observation
+checks. All 14 saved cases matched the [previous receipt](tools/user-memory/results/stage-4-double-fault-component.json),
+including the negative controls and artifact records. This run took 148.77 s
+under a 399 MiB cap. It reached the cap with 109,122 memory-limit events,
+zero out-of-memory events and swap disabled. No new image or VM was created.
+
 The [double-fault component](step-4-double-fault-component.md) prepares an
 unselected first-party diagnostic and a separate AP interrupt table. Exact object
 checks, 512 table layouts, altered-byte rejection and linker refusal pass, along
