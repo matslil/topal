@@ -1,0 +1,68 @@
+# Inspect a board file with Topal
+
+Use this offline check when a node, property or address in a small board
+fixture differs from the expected description. The [Topal decoder](../../kernel/firmware/device-tree.t)
+owns DTB validation, property interpretation and translation. The
+[report reader](inspect_dtb.py) feeds it data and presents its result as
+JSON. The reader never runs the board, accesses a device or launches a VM.
+
+## Try the x86-64 fixture
+
+Run from the repository root with the [hosted interpreter built for this checkout](../../step-4-device-tree.md#hosted-verification).
+Set `DTC` to the installed compiler path if `dtc` is absent from PATH.
+Use the checked-in source or another trusted local fixture. Source
+compilation can resolve includes, so inspect the inputs before invoking
+`dtc`. The reader itself accepts only a saved blob.
+
+```sh
+rtk proxy mkdir -p linux-kernel/.cache/x86_64
+board_dir=$(rtk proxy mktemp -d linux-kernel/.cache/x86_64/board-XXXXXXXX)
+rtk proxy "${DTC:-dtc}" -I dts -O dtb -V 17 -o "$board_dir/board.dtb" linux-kernel/labs/qemu/x86_64/device-tree/board.dts
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/inspect_dtb.py "$board_dir/board.dtb"
+```
+
+Check the SHA-256 digest against the input you meant to inspect. On the
+[fixture](../../labs/qemu/x86_64/device-tree/board.dts), find
+`/bus@1000/serial@8`. Its `available` value should be false and its
+register entry should show the following values.
+
+```json
+{"local": "0x8", "length": "0x8", "root": "0x1008"}
+```
+
+Compare `properties_hex.reg` before comparing translated addresses. The
+raw bytes of the console's register should be `0000000800000008`.
+The parent bus has one address cell and one size cell. Its `ranges` entry
+maps child offset 0 to root address 0x1000. An absent mapping leaves
+`root` null. Neither a translated address nor local availability proves a
+working driver.
+
+## Interpret the result
+
+- Exit 0 means the decoder returned a tree. The report retains property
+  bytes as hexadecimal strings. An empty string represents a present
+  property with zero bytes. An absent property has no key. Addresses and
+  lengths use hexadecimal strings to keep 64-bit values exact.
+- A null derived field means that interpretation is unavailable. For
+  example, malformed `compatible` yields null while a missing property
+  gives an empty list. An omitted register length is null. A length
+  encoded as zero is `"0x0"`.
+- Exit 1 means the interpreter completed and the decoder rejected the blob.
+- Exit 2 means the check could not establish a result. Examples include a
+  missing input or interpreter, a file larger than 4096 bytes, the 60-second
+  interpreter timeout and a change to the expected Topal display format.
+  Keep these separate from decoder rejections.
+
+The reader accepts only the expected product, list, integer, Boolean and
+optional forms from `solve`. It checks correspondence between the node
+table and derived results. It does not evaluate returned text. If the
+display contract changes, check both the [decoder tests](test_device_tree.py)
+and [reader tests](test_inspect_dtb.py).
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- env DTC="${DTC:-dtc}" python3 -B linux-kernel/tools/device-tree/test_inspect_dtb.py -v
+```
+
+These checks cover LK-DT-001 and LK-DT-002 on the host. See the
+[Step 4 report](../../step-4-device-tree.md) for supported bindings,
+limitations and remaining boot and driver evidence.

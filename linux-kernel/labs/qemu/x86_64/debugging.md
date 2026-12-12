@@ -33,8 +33,11 @@ between the source and the actual run.
 
 ## Narrow the question before choosing a run
 
-For a board-description discrepancy, use the [hosted Device Tree checks](../../../step-4-device-tree.md#hosted-verification).
-Compare the [fixture](device-tree/board.dts), the decoded bytes and the
+For a board-description discrepancy, use the [offline JSON reader](../../../tools/device-tree/README.md)
+on the saved board fixture. Check the digest before interpreting the result.
+Exit 1 is a decoder rejection. Exit 2 leaves the question open. See the
+[hosted Device Tree tests](../../../step-4-device-tree.md#hosted-verification)
+for controlled examples. Compare the [source](device-tree/board.dts), decoded bytes and
 derived values in that order. For example, the console is disabled and
 its register offset is 8 on its parent bus. Check the local offset before
 following the bus mapping to 0x1008. The interpreter should preserve both
