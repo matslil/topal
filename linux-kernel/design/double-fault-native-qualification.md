@@ -81,6 +81,22 @@ Both original records and ack mask 3 must precede completion. Separately observe
 both CPUs halted after debugger detachment while the same VM remains running.
 No event, owner or acknowledgment may be inferred from controller delivery.
 
+The [publication reader](../tools/user-memory/boot_domain_double_terminal.py)
+compares the two ordered record inputs with the original pool, prepared view
+and subsequent journal snapshots. It expects independently established layout,
+processor identities, pre-fault journal and USER controls. The AP double-fault
+record occupies words 224–255. The earlier ordinary AP fault used words
+192–223, which must stay unused here. The BSP notification occupies words
+64–95. A complete record must be visible at each member's pre-ack observation
+and remain unchanged. The post-ack stop can be absent when later evidence
+retains the bit. The AP starts coordination after its own acknowledgment.
+
+The [synthetic cases](../tools/user-memory/test_boot_domain_double_terminal.py)
+cover the saved frame, local input, publication order and deadline. Hardware
+entry and adapter arguments, the complete USER owner validation, actual
+current-register comparisons, capture timing and post-detach halt still need
+separate evidence.
+
 Use at most four concurrent hardware observation sites. Never inject guest
 register/memory state, modify pinned applications, execute privileged diagnostic
 instructions on the host or relax host/network/filesystem/resource protections.

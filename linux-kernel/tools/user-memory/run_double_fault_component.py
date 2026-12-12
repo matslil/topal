@@ -1,4 +1,4 @@
-"""TK-DEC-318 component and TK-DEC-319 pool checks via run_bounded.py.
+"""TK-DEC-318 component and TK-DEC-319 pool and publication checks via run_bounded.py.
 
 No new VM or image construction and no execution of the privileged guest probe.
 The replay mode reads preceding VM captures with their current public readers.
@@ -26,13 +26,15 @@ def sources():
                  'linux-kernel/design/double-fault-native-qualification.md',
                  'linux-kernel/tools/user-memory/boot_domain_double_view.py',
                  'linux-kernel/tools/user-memory/test_boot_domain_double_view.py',
+                 'linux-kernel/tools/user-memory/boot_domain_double_terminal.py',
+                 'linux-kernel/tools/user-memory/test_boot_domain_double_terminal.py',
                  'linux-kernel/tools/user-memory/run_double_fault_component.py'):
         result[name] = lab.binding(ROOT / name)['sha256']
     return result
 
 
 def model_cases(label, previous, current):
-    """Keep the original cases and require all six new USER pool checks."""
+    """Keep the original cases and require each new pool and publication check."""
     pattern = r'^test_\w+ \(([\w.]+)\) \.\.\. ok$'
     original = set(re.findall(pattern, previous, re.M))
     expected = 412 if label == 'user-models' else 83
@@ -47,6 +49,15 @@ def model_cases(label, previous, current):
             'equal_but_stale_mailboxes_do_not_match_the_inventory',
             'gate_operand_and_padding_are_all_checked',
         )}
+        added.update('test_boot_domain_double_terminal.DoubleTerminal.test_' + name for name in (
+            'two_inputs_before_ack_and_undefined_ip_preserved_without_authority',
+            'delivery_or_ack_cannot_replace_input_record_or_completion',
+            'all_record_fields_and_unused_banks_are_immutable',
+            'rehashed_frames_contexts_and_original_storage_cannot_drift',
+            'consistent_wrong_context_cannot_supply_a_new_base_or_purpose',
+            'reject_ordinary_frame_locations_and_malformed_inputs',
+            'coordinator_must_finish_within_the_original_deadline',
+        ))
     names = re.findall(pattern, current, re.M)
     assert len(names) == expected + len(added) and set(names) == original | added
     assert re.findall(r'^Ran (\d+) tests? in ', current, re.M) == [str(len(names))]
@@ -133,7 +144,7 @@ def check(output, result, save):
         if label == 'compiler-domain':
             result['component_evidence'] = component_evidence(text)
         save()
-    assert sum(r.get('tests_passed', 0) for r in result['commands'].values()) == 554
+    assert sum(r.get('tests_passed', 0) for r in result['commands'].values()) == 561
 
 
 def replay(output, result, save):
