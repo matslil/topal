@@ -63,6 +63,13 @@ links in the first form a cycle and two others lead to it. The disabled
 node still has links. Preserve the distinction between those references
 and a coherent record of drivers actually waiting for each other.
 
+For incomplete driver setup, compare the [acquisition records](../../../tools/drivers/README.md)
+with the plan. Check service identity and generation before checking the
+receipt. Two requests for the [same oscillator](device-tree/fixed-clock.dts)
+need distinct receipts. A failure after the first acquisition leaves one
+release outstanding. Compare the synthetic example with the appropriate
+source assertion. The replay cannot prove a device was released.
+
 For a compiler or linker rejection, begin with the failing assertion and
 the compiler's recorded contract. For example, a symbol visibility check
 can fail after linking. Compare its expected role, visibility and binding

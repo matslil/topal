@@ -1,0 +1,17 @@
+/dts-v1/;
+
+// Two inputs share one fixed source. Each acquisition still has its own lifetime.
+/ {
+    client {
+        clocks = <&source>, <&source>;
+    };
+
+    source: clock-4294967303 {
+        compatible = "fixed-clock";
+        phandle = <21>;
+        #clock-cells = <0>;
+        clock-frequency = /bits/ 64 <4294967303>;
+        clock-accuracy = <25>;
+        clock-output-names = "reference";
+    };
+};

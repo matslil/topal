@@ -54,7 +54,7 @@ reference cannot turn an error into a successful omission. Only a
 resolved reference and a ready supplier produce an acquisition candidate.
 The registry must still verify ownership, generation, argument constraints
 and lifetime at acquisition. A changed observation requires a new
-decision. The caller must track every successful acquisition for rollback
+decision. The caller must [track every successful acquisition](driver-acquisitions.md) for rollback
 and cannot publish an endpoint until all required dependencies and probe
 actions succeed.
 
