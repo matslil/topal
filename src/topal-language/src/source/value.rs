@@ -803,6 +803,16 @@ struct UserFunctionContracts {
 struct UserFunctionMetadata {
     effect_bound: Option<String>,
     contracts: Option<UserFunctionContracts>,
+    module: Option<Rc<ModuleDeclarations>>,
+}
+
+// Keep the declaration scope separate from the published namespace.
+// Ordinary values remain in the individual function's lexical captures.
+#[derive(Debug, Eq, PartialEq)]
+struct ModuleDeclarations {
+    functions: BTreeMap<String, Vec<UserFunction>>,
+    enum_types: BTreeMap<String, BTreeSet<String>>,
+    union_types: BTreeMap<String, BTreeMap<String, Option<String>>>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

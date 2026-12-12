@@ -907,6 +907,7 @@ impl Execution {
             generic_names,
             metadata: Box::new(UserFunctionMetadata {
                 effect_bound: effect_bound_text.clone(),
+                module: None,
                 contracts: (clauses.requires.is_some()
                     || clauses.guarantees.is_some()
                     || clauses.result_binding.is_some()
