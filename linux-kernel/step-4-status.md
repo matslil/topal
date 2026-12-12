@@ -31,8 +31,11 @@ check the pinned layout with fixed metadata. The [combined check](tools/device-t
 now connects the decoded listing to the cursor and encoder. The
 [index checks](tools/device-tree/README.md#check-identities-across-directories)
 compare each child with its parent and check direct property lookup.
-The next independent check is to call the hosted services through their
-published module boundaries. Guest publication and access remain unverified.
+The [published module checks](tools/device-tree/README.md#check-the-published-directory-modules)
+now reproduce the same 128 bytes through five separate modules and reject
+direct access to a private helper. The next independent question is how
+to resume on a retained directory using a returned cookie. Guest publication,
+access and delivery remain unverified.
 
 ## Implementation and evidence
 
