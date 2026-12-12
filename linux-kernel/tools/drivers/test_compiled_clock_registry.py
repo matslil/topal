@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from test_fixed_clock_registry import CACHE, ClockCases, KERNEL, SOURCE, reply, series
 
@@ -57,6 +58,49 @@ class CompiledClockRegistry(ClockCases, unittest.TestCase):
             "ResultState (State (Entry ( (20, 1, 1, 1000, Some 0, true), Empty ), "
             "Empty, 1), Ready (1, 1))",
         )
+
+    def test_typed_shutdown(self):
+        closed = (
+            "Quiescing (Entry ( (20, 1, 2, 1000, Some 0, false), Empty ), "
+            "Entry ( (1, 2, 7, 0), Empty ), 8)"
+        )
+        self.compare(
+            """slots is no-slots append (20, 1, 2, 1000, Some 0, true)
+holders is no-holders append (1, 2, 7, 0)
+closing is apply (State (slots, holders, 8), Shutdown)
+stopping is Quiescing (no-slots append (20, 1, 2, 1000, Some 0, false), holders, 8)
+(closing, apply (stopping, Release (1, 2, 7, 9)), apply (stopping, Release (1, 2, 7, 0)))""",
+            f"(ResultState ({closed}, Draining 1), ResultState ({closed}, NotHeld), "
+            "ResultState (Detached, Released (1, 2, 7)))",
+        )
+
+
+class ClockFixtureChecks(unittest.TestCase):
+    """Check record boundaries and independent histories without compiling."""
+
+    def test_separate_histories(self):
+        case = CompiledClockRegistry()
+        with patch.object(case, "compare") as compare:
+            case.check_many([
+                ("closed", [("shutdown", "drained"), ("observe 1", "board-stopped")]),
+                ("fresh", [("observe 1", "waiting")]),
+            ])
+            compare.assert_called_once_with(
+                '(solve "shutdown\nobserve 1",\nsolve "observe 1")',
+                '(Entry ( ("drained", Empty), Entry ( ("board-stopped", Empty), Empty ) ), '
+                'Entry ( ("waiting", Empty), Empty ))',
+            )
+
+    def test_invalid_last_record_stops_batch(self):
+        case = CompiledClockRegistry()
+        for value in ('"', "\\", "\n", "\r", "\0", "é"):
+            with self.subTest(value=value), patch.object(case, "compare") as compare:
+                with self.assertRaises(AssertionError):
+                    case.check_many([
+                        ("first", [("observe 1", "waiting")]),
+                        ("second", [("shutdown" + value, "invalid-input")]),
+                    ])
+                compare.assert_not_called()
 
 
 if __name__ == "__main__":

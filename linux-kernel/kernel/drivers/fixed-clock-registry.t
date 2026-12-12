@@ -5,6 +5,8 @@ use library std (version is v0.1)
 # Holding = (service, generation, ticket, consumer).
 pub Registry is Union
   State : (List (Int, Int, Int, Int, Optional Int, Boolean), List (Int, Int, Int, Int), Int)
+  Quiescing : (List (Int, Int, Int, Int, Optional Int, Boolean), List (Int, Int, Int, Int), Int)
+  Detached
 
 pub Request is Union
   Publish : (Int, Int, Optional Int)
@@ -13,6 +15,7 @@ pub Request is Union
   ReadRate : (Int, Int, Int, Int)
   Release : (Int, Int, Int, Int)
   Retire : (Int, Int)
+  Shutdown
 
 pub Reply is Union
   Ready : (Int, Int)
@@ -28,6 +31,9 @@ pub Reply is Union
   NotHeld
   InvalidValue
   InvalidInput
+  Draining : Int
+  Drained
+  BoardStopped
 
 pub Transition is Union
   ResultState : (Registry, Reply)
@@ -151,6 +157,45 @@ lookup is fn ((slots : List (Int, Int, Int, Int, Optional Int, Boolean), holders
     true then ResultState (registry, observe (slots, holders, origin))
     false then ResultState (registry, InvalidValue)
 
+# TK-DRIVER-CLOCK-SHUTDOWN-001. Close all origins in one transition.
+# Keep each holding until the registry accepts its exact release.
+shutdown is fn ((slots : List (Int, Int, Int, Int, Optional Int, Boolean), holders : List (Int, Int, Int, Int), next : Int)) -> Transition
+  closed is slots fold (@ no-slots) { rows, (origin, service, generation, hz, accuracy, open) } rows append (origin, service, generation, hz, accuracy, false)
+  empty? holders
+    true then ResultState (Detached, Drained)
+    false then ResultState (Quiescing (closed, holders, next), Draining (entry-count holders))
+
+after-holder is fn ((slots : List (Int, Int, Int, Int, Optional Int, Boolean), holders : List (Int, Int, Int, Int), next : Int)) -> Registry
+  empty? holders
+    true then Detached
+    false then Quiescing (slots, holders, next)
+
+retain-shutdown is fn (registry : Registry) -> Registry
+  registry
+    State data then after-holder data
+    otherwise registry
+
+retain-reply is fn ((registry : Registry, reply : Reply)) -> Transition
+  ResultState (retain-shutdown registry, reply)
+
+drain-result is fn (transition : Transition) -> Transition
+  transition
+    ResultState step then retain-reply step
+
+drain is fn ((slots : List (Int, Int, Int, Int, Optional Int, Boolean), holders : List (Int, Int, Int, Int), next : Int), request : Request) -> Transition
+  registry is Quiescing (slots, holders, next)
+  data is (slots, holders, next, request)
+  request
+    Shutdown then ResultState (registry, Draining (entry-count holders))
+    ReadRate holding then drain-result (for-holder (data, holding))
+    Release holding then drain-result (for-holder (data, holding))
+    otherwise ResultState (registry, BoardStopped)
+
+finished is fn (request : Request) -> Transition
+  request
+    Shutdown then ResultState (Detached, Drained)
+    otherwise ResultState (Detached, BoardStopped)
+
 execute is fn ((slots : List (Int, Int, Int, Int, Optional Int, Boolean), holders : List (Int, Int, Int, Int), next : Int), request : Request) -> Transition
   data is (slots, holders, next, request)
   request
@@ -160,10 +205,13 @@ execute is fn ((slots : List (Int, Int, Int, Int, Optional Int, Boolean), holder
     ReadRate holding then for-holder (data, holding)
     Release holding then for-holder (data, holding)
     Retire pair then dispatch (data, pair)
+    Shutdown then shutdown (slots, holders, next)
 
 pub apply is fn (registry : Registry, request : Request) -> Transition
   registry
     State data then execute (data, request)
+    Quiescing data then drain (data, request)
+    Detached then finished request
 
 # Hosted replay. Keep a separate reply for every nonblank record. Bad
 # records change no state and cannot silently turn into valid requests.
@@ -218,9 +266,14 @@ read-second is fn ((registry : Registry, action : String, a : Int, rest : List I
     Empty then observe-input (registry, action, a)
     Entry (b, tail) then read-third (registry, action, a, b, tail)
 
+without-arguments is fn (registry : Registry, action : String) -> Transition
+  action = "shutdown"
+    true then apply (registry, Shutdown)
+    false then ResultState (registry, InvalidInput)
+
 from-values is fn ((registry : Registry, action : String, values : List Int)) -> Transition
   values
-    Empty then ResultState (registry, InvalidInput)
+    Empty then without-arguments (registry, action)
     Entry (a, rest) then read-second (registry, action, a, rest)
 
 from-record is fn ((registry : Registry, action : String, arguments : List String)) -> Transition
@@ -257,6 +310,9 @@ report is fn (reply : Reply) -> (String, List Int)
     NotHeld then ("not-held", no-fields)
     InvalidValue then ("invalid-value", no-fields)
     InvalidInput then ("invalid-input", no-fields)
+    Draining count then ("draining", no-fields append count)
+    Drained then ("drained", no-fields)
+    BoardStopped then ("board-stopped", no-fields)
 
 History is Union
   Replay : (Registry, List (String, List Int))
