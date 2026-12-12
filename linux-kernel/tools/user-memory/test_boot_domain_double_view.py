@@ -23,9 +23,9 @@ def sample(pool=0x300000):
     for index in (0, 1):
         start = index * 36864
         base = pool + start
-        struct.pack_into('<16Q', data, start + 8192, 4, 1, index + 10, index, 0, 1,
+        struct.pack_into('<20Q', data, start + 8192, 4, 1, index + 10, index, 0, 1,
                          index, facts['root'], base, 8192, base + 8192, 4096,
-                         base + 12288, 24576, 1, 1)
+                         base + 12288, 24576, 1, 1, index, index, 1, 0)
         data[start + 12288:start + 36864] = exception_bytes(
             pool + start, facts['low'], facts['vectors'], facts['gdt'], facts['idt'], index == 0)
     original = bytes(data)
@@ -79,11 +79,21 @@ class DoubleView(unittest.TestCase):
         with self.assertRaises(ValueError):
             inspect_transition(changed(before, 57344), changed(changed(after, 57344), 73728),
                                **facts)
+        # The earlier entry-anchor fixture also routed BSP vector 6 through
+        # the domain table. This candidate keeps the original application gate.
+        gate = 6 * 16
+        bsp, ap = 20480 + gate, 57344 + gate
+
+        def anchored(snapshot):
+            return snapshot[:bsp] + snapshot[ap:ap + 16] + snapshot[bsp + 16:]
+
+        with self.assertRaisesRegex(ValueError, 'original exception storage'):
+            inspect_transition(anchored(before), anchored(after), **facts)
 
     def test_equal_but_stale_mailboxes_do_not_match_the_inventory(self):
         before, after, facts = sample()
         for start in (8192, 45056):
-            for field in range(16):
+            for field in (*range(20), 47, *range(59, 64), 96, 511):
                 offset = start + field * 8
                 with self.subTest(start=start, field=field), self.assertRaises(ValueError):
                     inspect_transition(changed(before, offset), changed(after, offset), **facts)

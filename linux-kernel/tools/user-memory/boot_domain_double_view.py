@@ -53,8 +53,14 @@ def inspect_transition(before, prepared, *, madt, bsp, pool, root, low, vectors,
         base = pool + start
         identity = (4, 1, uid, apic, kind, flags, member, root, base, 8192,
                     base + 8192, 4096, base + 12288, 24576, 1, 1)
-        require(struct.unpack_from('<16Q', before, mailbox.start) == identity,
-                'unexpected mailbox identity or epoch')
+        packet = struct.unpack_from('<512Q', before, mailbox.start)
+        require(packet[:16] == identity, 'unexpected mailbox identity or epoch')
+        # Both members have already arrived. Only the secondary was requested
+        # and dispatched, and each member acknowledged the original epoch.
+        require(packet[16:20] == (member, member, 1, 0),
+                'unexpected request, dispatch or acknowledgment')
+        require(packet[47] == 0 and not any(packet[59:64]) and not any(packet[96:]),
+                'nonzero mailbox padding')
         expected = exception_bytes(pool + start, low, vectors, gdt, idt, member == 0)
         owned = slice(start + 12288, start + STRIDE)
         require(before[owned] == expected == prepared[owned],

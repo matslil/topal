@@ -42,8 +42,11 @@ owners. A single positive case cannot qualify every such fatal interval.
 The [snapshot reader](../tools/user-memory/boot_domain_double_view.py) checks
 the transition from the ordinary pool to the prepared pool before exception
 delivery. It reconstructs both members' exception storage, checks their
-mailbox identities against the original processor inventory, and compares
-the diagnostic view and spare capacity byte for byte. It allows the two
+mailbox identities against the original processor inventory, checks completed
+dispatch, acknowledgment and padding, and compares the diagnostic view and
+spare capacity byte for byte. The earlier entry-anchor fixture routes BSP
+vector 6 through the domain table. This reader rejects that configuration
+even if both captures agree on it. It allows the two
 ordinary stacks to change. Its [synthetic cases](../tools/user-memory/test_boot_domain_double_view.py)
 cannot establish when the captures were taken, that the AP reached this
 transition or that the hardware used the observed bytes. The full snapshot
