@@ -16,7 +16,9 @@ resolves five references to clocks, resets and power domains, including a
 disabled controller. The [fixed clock decoder](step-4-device-tree.md#fixed-clock-descriptions)
 reads the oscillator's 24 MHz rate and distinguishes invalid fields from
 an unrelated binding. The [dependency policy](design/firmware-dependencies.md)
-separates structural errors from supplier observations. The [graph check](step-4-device-tree.md#cycles-in-resolved-references)
+separates structural errors from supplier observations. Its [72 hosted cases](step-4-device-tree.md#single-dependency-decisions)
+agree with the decision table under interpretation and compiled x86-64
+Linux execution at `-O0` and `-O2`. The [graph check](step-4-device-tree.md#cycles-in-resolved-references)
 distinguishes links on a cycle from other requests that lead to it.
 The [driver ledger](design/driver-acquisitions.md) tracks the cleanup
 owed after each successful acquisition. On synthetic records it transfers

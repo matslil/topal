@@ -36,11 +36,6 @@ pub dependency-decision is fn ((required : Boolean, reference : ReferenceState, 
 
 # Hosted data adapter. Only the finite decision above belongs in the
 # binder. Unknown observations must not default to a usable resource.
-word is fn (fields : List String, index : Int) -> String
-  first (fields drop index)
-    Some value then value
-    None then ""
-
 from-observation is fn ((required : Boolean, reference : ReferenceState, state : String)) -> DependencyDecision
   state
     = "unchecked" then dependency-decision (required, reference, Unchecked)
@@ -61,19 +56,31 @@ from-reference is fn ((required : Boolean, reference : String, state : String)) 
     = "resolved" then from-observation (required, Resolved, state)
     otherwise InvalidInput
 
-from-fields is fn (fields : List String) -> DependencyDecision
-  kind is word (fields, 0)
-  reference is word (fields, 1)
-  state is word (fields, 2)
+from-kind is fn ((kind : String, reference : String, state : String)) -> DependencyDecision
   kind
     = "required" then from-reference (true, reference, state)
     = "optional" then from-reference (false, reference, state)
     otherwise InvalidInput
 
+finish-fields is fn ((kind : String, reference : String, state : String, rest : List String)) -> DependencyDecision
+  empty? rest
+    true then from-kind (kind, reference, state)
+    false then InvalidInput
+
+read-state is fn ((kind : String, reference : String, fields : List String)) -> DependencyDecision
+  fields
+    Entry (state, rest) then finish-fields (kind, reference, state, rest)
+    Empty then InvalidInput
+
+read-reference is fn (kind : String, fields : List String) -> DependencyDecision
+  fields
+    Entry (reference, rest) then read-state (kind, reference, rest)
+    Empty then InvalidInput
+
 words is std text words
 
 solve is fn (input : String) -> DependencyDecision
   fields is words input
-  (entry-count fields) = 3
-    true then from-fields fields
-    false then InvalidInput
+  fields
+    Entry (kind, rest) then read-reference (kind, rest)
+    Empty then InvalidInput
