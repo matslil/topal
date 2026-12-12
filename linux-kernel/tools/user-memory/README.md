@@ -1,5 +1,16 @@
 # Owned user-memory model
 
+The [double-fault snapshot reader](boot_domain_double_view.py) checks the
+[TK-DEC-319](../../design/double-fault-native-qualification.md) pool transition
+using immutable inputs. Run its six synthetic cases from the repository root.
+
+```sh
+rtk proxy python3 -B linux-kernel/tools/user-memory/test_boot_domain_double_view.py -v
+```
+
+They cover spare capacity, inventory, mailbox identity, the original descriptors
+and the complete diagnostic view. They provide no native execution evidence.
+
 The [retained-frame native matrix](../../step-4-retained-native.md) uses the
 [runner](run_boot_domain_retained_native.py), [reader](boot_domain_retained_native.py)
 and [observer](../../labs/qemu/x86_64/boot_domain_retained_native_observer.py)

@@ -2435,6 +2435,16 @@ and decoding do not establish hardware double-fault delivery. See
 `TOPAL-SYSTEMS-BOOT-DOMAIN-DOUBLE-FAULT-PROBE-001` and
 [TK-DEC-318](../linux-kernel/design/double-fault-probe-component.md).
 
+An explicit private two-CPU candidate may reserve a disjoint diagnostic view
+inside the complete retained static pool after revalidating the original
+snapshot and zero capacity. Bind its complete alternate table/operand, actual
+current IDTR and retained frame before native double-fault admission. Keep
+membership unchanged, retain all owners and independently observe original
+record/ack/peer/coordinator participation and hardware halt. Other selections
+retain their zero-capacity and descriptor contracts. See
+`TOPAL-SYSTEMS-BOOT-DOMAIN-DOUBLE-FAULT-NATIVE-001` and
+[TK-DEC-319](../linux-kernel/design/double-fault-native-qualification.md).
+
 Boot-domain failure must retain complete membership and ownership after possible
 entry. Poison closes ordinary success admission; notification delivery alone
 does not establish another CPU's terminal participation. A qualified provider

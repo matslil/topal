@@ -3312,6 +3312,15 @@ shall be confined to a future separately qualified owned-VM candidate after
 complete table/operand/current-context/terminal integration. Original live
 tables, validators, recovery gates and selected image paths shall remain.
 
+The explicit native double-fault candidate shall implement
+`TOPAL-SYSTEMS-BOOT-DOMAIN-DOUBLE-FAULT-NATIVE-001` with separate guarded roles,
+complete retained-owner snapshot revalidation before reserving its diagnostic
+view, exact table/operand/current-IDTR binding and complete retained-frame/stack
+integration. Preserve the original two-member inventory, all prior selection
+rules and the refused unselected role. Native hardware entry, local input,
+record-before-ack/peer/coordinator and post-detach halt evidence shall remain
+independent qualification requirements. No construction result grants them.
+
 Private returned native candidates shall implement
 `TOPAL-SYSTEMS-BOOT-DOMAIN-RETURNED-NATIVE-001`: distinct test-only case/schema/
 roles, actual post-retirement/provider-cleanup/expired-failure fault timing,
