@@ -1,0 +1,231 @@
+{
+  "changed_inputs": {
+    "linux-kernel/step-4-status.md": "2e83520a9625a84b56d7b80cdd1bf8b3db222233d6c89f79b4a2f834d2ee40eb",
+    "linux-kernel/tools/user-memory/run_double_fault_component.py": "0bf4eb7a8fb6f9ff380aa4ab0b8fbe5c9b4978bcb855d4d7f82c85b5891672a4",
+    "se/traceability.md": "b2b6bd42440e9450767ded45ad07c657592ec6be71fc48701271755e36fde247",
+    "src/topal-compiler/src/systems_boot_domain_double_native.rs": "7aecabf837c4e934a5c50722a77a47dbeff256f5ee0b4a950569cddc322200d3",
+    "src/topal-compiler/src/systems_boot_domain_double_native_tests.rs": "ddaeecb22a7cf03ec69e61adca15b7b815ff341d3e55e446ffea1bc05415c2dc",
+    "src/topal-compiler/src/systems_boot_domain_failure.rs": "ea806198a47503474f923c5ddeb783c264356b87c41d0ad9f6e0afd16212ae8a",
+    "src/topal-compiler/src/systems_boot_domain_inspection.rs": "eb66f880cfc5d762e88b29af6ff451441548b51c8e71bc9b0081e815ee4d33ad",
+    "src/topal-compiler/src/systems_boot_participant_entry.rs": "1c4b1fddff8d42ab14b172953c7b28eb181fd753259bb80db8dd392cc227d2fd",
+    "src/topal-compiler/src/systems_boot_participant_entry_inspection.rs": "22634265c72ec6b7b160ea3302998dc133859a2ed7110747a6edd57e37a5d866"
+  },
+  "checks": {
+    "compiler-backing": {
+      "exit_code": 0,
+      "ignored": 3,
+      "log_sha256": "23d390cfde5f9dbf62a397c88171b1394b48d3fe78f46823788d6b6a658c56fa",
+      "passed": 6
+    },
+    "compiler-check": {
+      "exit_code": 0,
+      "ignored": null,
+      "log_sha256": "6eba90d10ddd23f46de8fbf7523de3c17ac44ea86908ed3754b8a0e738b6c97a",
+      "passed": null
+    },
+    "compiler-domain": {
+      "exit_code": 0,
+      "ignored": 26,
+      "log_sha256": "722867af43efec89b10df89fb0269ab433dcd886cdd263d9af1e52eadff0ee4c",
+      "passed": 41
+    },
+    "compiler-entry": {
+      "exit_code": 0,
+      "ignored": 4,
+      "log_sha256": "3e3d9bc21c988ff3b61f121a4e38a2369b51344aa47fe376dd345cf5252b2a33",
+      "passed": 2
+    },
+    "format": {
+      "exit_code": 0,
+      "ignored": null,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "passed": null
+    },
+    "process-models": {
+      "exit_code": 0,
+      "ignored": null,
+      "log_sha256": "b932ef9afe00391f7774d76569aa6ede06f8e2da2be833b5124c163178b99d65",
+      "passed": 83
+    },
+    "provider-refusal": {
+      "exit_code": 0,
+      "ignored": 1,
+      "log_sha256": "eb4ec8085ac6a1326fc8b8cc718dc392aee8c13c271fe8e6ef0441040883a8c7",
+      "passed": 2
+    },
+    "returned-encoder": {
+      "exit_code": 0,
+      "ignored": 0,
+      "log_sha256": "6aeb9affb9b3823cc627d0ec9979fb809643d056ba0c016a015f4e425fd275c3",
+      "passed": 1
+    },
+    "rust-size": {
+      "exit_code": 0,
+      "ignored": null,
+      "log_sha256": "8db4cdb6759817728df4a07d9be35f2f839b2e2af6c976fc8913b0a10073e66f",
+      "passed": null
+    },
+    "source-order": {
+      "exit_code": 0,
+      "ignored": 0,
+      "log_sha256": "f00551bfff3787afc2ebacb76d7db9a0bd0df59b8766444dd63c4f699a4843b4",
+      "passed": 3
+    },
+    "user-models": {
+      "exit_code": 0,
+      "ignored": null,
+      "log_sha256": "e7b734d87ac377c49514a4a993e06fd3c8a32af92ae8fb39014369395e40488b",
+      "passed": 425
+    },
+    "whitespace": {
+      "exit_code": 0,
+      "ignored": null,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "passed": null
+    }
+  },
+  "decision": "TK-DEC-319",
+  "entry": {
+    "adapter": "boot-domain-double-fault-adapter",
+    "bsp_original_recovery_gates": true,
+    "copy": "topal_x86_boot_domain_retain_frame_v1",
+    "dispatch": "topal_x86_boot_domain_retained_dispatch_v1",
+    "entry": "topal_x86_boot_domain_anchored_entry_v1",
+    "landing_bytes": 128,
+    "native_qualified": false,
+    "public_initialization": false,
+    "raw_anchor_only": true,
+    "retained_bytes": 3968,
+    "retained_frame_below_top": 184,
+    "rule": "TOPAL-SYSTEMS-BOOT-DOMAIN-DOUBLE-FAULT-NATIVE-001",
+    "runtime": "boot-domain-double-fault-runtime",
+    "schema": "topal.boot-domain.double-fault-entry.x86_64/1",
+    "stop": "topal_x86_boot_domain_retained_stop_v1",
+    "vectors": "boot-domain-double-fault-vectors"
+  },
+  "input_count": 1024,
+  "input_map_sha256": "b57a6d43d8145d0f9851bb8f1953096c6225245ddfae6303eca5dc937b38362e",
+  "native_qualified": false,
+  "new_image_constructed": false,
+  "new_vm_runs": 0,
+  "objects": {
+    "adapter": {
+      "role": "boot-domain-double-fault-adapter",
+      "sha256": "2f8d895831679ce1d0af048a85286c6fd6b0946bdcb3a769d84fa0a51dd7be99"
+    },
+    "constructor": {
+      "role": "boot-domain-double-fault-constructor",
+      "sha256": "5892dcfc6e962bd09400f09452ade34c2576b1d97df503a45666c12b975c0b71"
+    },
+    "probe": {
+      "role": "boot-domain-double-fault-native-probe",
+      "sha256": "5b14d85bc6000dc04fb4a818ed38f216efc109728c5a35b509d0f879237e3937"
+    },
+    "runtime": {
+      "role": "boot-domain-double-fault-runtime",
+      "sha256": "3948b73efda60c55d2845c90774d012c6c98325cfb33cb64c60e629c0394cac6"
+    },
+    "vectors": {
+      "role": "boot-domain-double-fault-vectors",
+      "sha256": "9553689c946302eb0b0d3adc4226811d4dce44495951c238003ed19fe0c99183"
+    }
+  },
+  "public_initialization": false,
+  "receipts": {
+    "check": {
+      "file": {
+        "bytes": 326122,
+        "path": "linux-kernel/.cache/x86_64/double-view-check-2/qualification.json",
+        "sha256": "a4ff8af5a06e1d00b479f4d16cc11cad23c3c8940bda5e7e983894c0baaabb19"
+      },
+      "resources": {
+        "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\nsock_throttled 0",
+        "memory.max": "1525678080",
+        "memory.peak": "1482719232",
+        "memory.swap.max": "0"
+      },
+      "seconds": 70.9466642793268
+    },
+    "replay": {
+      "file": {
+        "bytes": 3537592,
+        "path": "linux-kernel/.cache/x86_64/double-view-replay-2/qualification.json",
+        "sha256": "dd8350606b4c1d17fdf8917bce65a22aec55321da3bf68bb00144d230d3aa84e"
+      },
+      "resources": {
+        "memory.events": "low 0\nhigh 0\nmax 14332\noom 0\noom_kill 0\noom_group_kill 0\nsock_throttled 0",
+        "memory.max": "1093664768",
+        "memory.peak": "1093664768",
+        "memory.swap.max": "0"
+      },
+      "seconds": 112.31663165986538
+    }
+  },
+  "replay": {
+    "artifact_entries": 372,
+    "cases": [
+      "post-ack",
+      "raw",
+      "record/before-ack",
+      "record/before-record",
+      "record/partial-record",
+      "retained/after-complete",
+      "retained/before-ack",
+      "retained/before-record",
+      "retained/partial-record",
+      "returned/early",
+      "returned/expired",
+      "returned/healthy",
+      "returned/returned",
+      "view"
+    ],
+    "cases_sha256": "a120c080864740c84a852e3f4b2f3c8e0f2906103bb328f75175d3ec6f0d5852",
+    "evidence_entries": 8825,
+    "exact_match": true,
+    "prior": {
+      "bytes": 3534764,
+      "path": "linux-kernel/.cache/x86_64/double-fault-component-replay-1/qualification.json",
+      "sha256": "63638ae9ffa5978fe73d574e9f2e1fb538f2fb00c78ad9340806ecb18a5519d2"
+    }
+  },
+  "rule": "TOPAL-SYSTEMS-BOOT-DOMAIN-DOUBLE-FAULT-NATIVE-001",
+  "schema": "topal.kernel.double-view-components/1",
+  "stack_bytes": {
+    "adapter": 64,
+    "combined": 1663,
+    "constructor": 6839,
+    "runtime": 1599
+  },
+  "tests_ignored": 34,
+  "tests_passed": 563,
+  "view": {
+    "adapter": "boot-domain-double-fault-adapter",
+    "constructor": "boot-domain-double-fault-constructor",
+    "fault_error": 0,
+    "fault_ist": 3,
+    "fault_member": 1,
+    "fault_vector": 8,
+    "first_reason": 4104,
+    "idt_bytes": 4096,
+    "landing_bytes": 128,
+    "membership": 2,
+    "native_qualified": false,
+    "new_owner": false,
+    "operand_bytes": 10,
+    "operand_offset": 4096,
+    "probe": "topal_x86_boot_domain_double_fault_probe_v1",
+    "probe_role": "boot-domain-double-fault-native-probe",
+    "production_qualified": false,
+    "public_initialization": false,
+    "retained_bytes": 3968,
+    "retained_frame_below_top": 184,
+    "rule": "TOPAL-SYSTEMS-BOOT-DOMAIN-DOUBLE-FAULT-NATIVE-001",
+    "runtime": "boot-domain-double-fault-runtime",
+    "schema": "topal.boot-domain.double-fault-native.x86_64/1",
+    "test_only": true,
+    "vectors": "boot-domain-double-fault-vectors",
+    "view_bytes": 8192,
+    "view_offset": 73728,
+    "view_slot": 2
+  }
+}

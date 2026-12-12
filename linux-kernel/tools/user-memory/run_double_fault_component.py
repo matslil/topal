@@ -18,6 +18,7 @@ from run_returned_view_component import COMMANDS
 ROOT, CACHE = lab.ROOT, lab.CACHE
 RULE = 'TOPAL-SYSTEMS-BOOT-DOMAIN-DOUBLE-FAULT-PROBE-001'
 ROLE = 'boot-domain-double-fault-probe'
+VIEW_RULE = 'TOPAL-SYSTEMS-BOOT-DOMAIN-DOUBLE-FAULT-NATIVE-001'
 
 
 def sources():
@@ -28,7 +29,11 @@ def sources():
                  'linux-kernel/tools/user-memory/test_boot_domain_double_view.py',
                  'linux-kernel/tools/user-memory/boot_domain_double_terminal.py',
                  'linux-kernel/tools/user-memory/test_boot_domain_double_terminal.py',
-                 'linux-kernel/tools/user-memory/run_double_fault_component.py'):
+                 'linux-kernel/tools/user-memory/run_double_fault_component.py',
+                 'src/topal-compiler/src/runtime/kernel_boot_domain_double_check.ll',
+                 'src/topal-compiler/src/runtime/kernel_boot_domain_double_prepare.ll',
+                 'src/topal-compiler/src/systems_boot_domain_double_native.rs',
+                 'src/topal-compiler/src/systems_boot_domain_double_native_tests.rs'):
         result[name] = lab.binding(ROOT / name)['sha256']
     return result
 
@@ -101,6 +106,66 @@ def component_evidence(text):
     return result
 
 
+def check_view_report(report, probe, vectors):
+    """Compare compiler claims with the two separately inspected objects."""
+    def exact(actual, expected):
+        # JSON true/false must never count as integer sizes or offsets.
+        assert json.dumps(actual, sort_keys=True) == json.dumps(expected, sort_keys=True)
+
+    assert report['native_qualified'] is False
+    exact(report['new_vm_runs'], 0)
+    entry = report['entry']
+    runtime = report['runtime']
+    contract = runtime['double_fault']
+    exact(report['constructor']['double_fault'], contract)
+    assert contract['rule'] == entry['rule'] == VIEW_RULE
+    assert contract['native_qualified'] is contract['public_initialization'] is False
+    assert contract['production_qualified'] is contract['new_owner'] is False
+    assert contract['test_only'] is True
+    assert entry['native_qualified'] is entry['public_initialization'] is False
+    assert entry['raw_anchor_only'] is entry['bsp_original_recovery_gates'] is True
+    assert runtime['source_owner_validation'] is True
+    exact(runtime['context_words'], 13)
+    exact(runtime['context_record_fields'], [9, 10, 11, 12, 13, 14, 17, 18, 19, 20, 21, 22, 23])
+    for key, value in dict(view_slot=2, view_offset=73728, view_bytes=8192, membership=2,
+                           idt_bytes=4096, operand_offset=4096, operand_bytes=10, first_reason=4104,
+                           fault_member=1, fault_vector=8, fault_ist=3, fault_error=0).items():
+        exact(contract[key], value)
+    for key, value in dict(retained_frame_below_top=184, landing_bytes=128, retained_bytes=3968).items():
+        exact(contract[key], value)
+        exact(entry[key], value)
+    for key in ('entry', 'copy', 'dispatch', 'stop'):
+        assert entry[key] == vectors['retained_entry'][key]
+    for key in ('adapter', 'runtime', 'vectors'):
+        assert entry[key] == contract[key] == 'boot-domain-double-fault-' + key
+    assert contract['probe'] == probe['double_fault_probe']['probe']
+    assert contract['probe_role'] == 'boot-domain-double-fault-native-probe'
+    exact(report['vectors'], dict(vectors, qualification_role=contract['vectors']))
+    exact(report['probe'], dict(probe, qualification_role=contract['probe_role']))
+    constructor = report['constructor']['conservative_stack_bytes']
+    adapter = report['adapter']['adapter_stack_bytes']
+    retained = runtime['conservative_stack_bytes']
+    assert all(type(v) is int and v > 0 for v in (constructor, adapter, retained))
+    assert constructor <= 8192 and retained + adapter <= 3968
+    exact(report['combined_stack_bytes'], retained + adapter)
+
+
+def view_evidence(text, probe, vectors):
+    paths = re.findall(r'double fault components: ([^\n]+)', text)
+    assert len(paths) == 1
+    directory = Path(paths[0]).resolve()
+    assert directory.is_relative_to(CACHE.resolve())
+    report = lab.load(directory / 'components.json')
+    check_view_report(report, probe, vectors)
+    contract = report['runtime']['double_fault']
+    for key in ('constructor', 'adapter', 'runtime'):
+        role = 'boot-domain-double-fault-' + key
+        assert report[key]['qualification_role'] == contract[key] == role
+        assert report[key]['object_sha256'] == lab.binding(directory / (role + '.o'))['sha256']
+    return dict(proof=report, files={path.name: lab.binding(path)
+                for path in sorted(directory.iterdir()) if path.is_file()})
+
+
 def check(output, result, save):
     old = lab.load(ROOT / 'linux-kernel/tools/user-memory/results/stage-4-retained-native.json')
     env = {k: v for k, v in os.environ.items()
@@ -137,14 +202,26 @@ def check(output, result, save):
             previous_names = set(re.findall(r'^test (\S+) \.\.\.', previous, re.M))
             names = set(re.findall(r'^test (\S+) \.\.\.', text, re.M))
             assert previous_names <= names
+            ignored = r'^test (\S+) \.\.\. ignored\b'
+            skipped = re.findall(ignored, text, re.M)
+            assert len(skipped) == row['ignored'] and len(names) == row['tests_passed'] + len(skipped)
+            assert set(skipped) == set(re.findall(ignored, previous, re.M))
             added = names - previous_names
-            assert ((len(added) == 2 and all('::double_fault::tests::' in n for n in added))
-                    if label == 'compiler-domain' else not added)
+            expected = {
+                'double_fault::tests::double_fault_alternate_idt_changes_only_gp_present_and_preserves_df_and_nmi',
+                'double_fault::tests::double_fault_closed_probe_has_only_exact_guest_instructions_and_is_refused',
+                'double_native::tests::double_native_rejects_missing_ambiguous_or_excessive_evidence',
+                'double_native::tests::double_native_components_are_closed_and_distinct_from_the_original_user_path',
+            } if label == 'compiler-domain' else set()
+            assert added == {'systems_boot_image::domain_failure::' + name for name in expected}
             row['preceding_test_names_preserved'] = True
         if label == 'compiler-domain':
             result['component_evidence'] = component_evidence(text)
+            result['diagnostic_view'] = view_evidence(
+                text, result['component_evidence']['component']['proof']['object'],
+                old['component_evidence']['component']['proof']['vectors'])
         save()
-    assert sum(r.get('tests_passed', 0) for r in result['commands'].values()) == 561
+    assert sum(r.get('tests_passed', 0) for r in result['commands'].values()) == 563
 
 
 def replay(output, result, save):
@@ -207,6 +284,8 @@ def replay(output, result, save):
 
 
 def run(mode, output):
+    if not __debug__:
+        raise RuntimeError('validation requires Python assertions')
     output = output.resolve()
     assert output.is_relative_to(CACHE.resolve())
     output.mkdir(exist_ok=False)
@@ -214,7 +293,7 @@ def run(mode, output):
     before = sources()
     started = time.monotonic()
     result = dict(schema='topal.kernel.double-fault-component-stage/1', rule=RULE,
-        mode=mode, passed=False, source_hashes_before=before, new_vm_runs=0,
+        mode=mode, view_rule=VIEW_RULE, passed=False, source_hashes_before=before, new_vm_runs=0,
         new_image_constructed=False, privileged_host_execution=False,
         native_double_fault_qualified=False, public_initialization=False)
 

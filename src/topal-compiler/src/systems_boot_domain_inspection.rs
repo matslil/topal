@@ -45,19 +45,28 @@ pub(super) fn inspect_retained_native_runtime(bytes: &[u8],disassembly: &str) ->
     inspect_runtime_selected(bytes,disassembly,Extension::RetainedNative)
 }
 
+pub(super) fn inspect_double_fault_runtime(
+    bytes: &[u8],
+    disassembly: &str,
+) -> Result<serde_json::Value, CompileError> {
+    inspect_runtime_selected(bytes, disassembly, Extension::DoubleFault)
+}
+
 #[derive(Clone,Copy)]
 pub(super) enum Reentry {None,PostAck,Record,Retained}
 
 #[derive(Clone,Copy)]
-enum Extension {Base,Syscall,Writer,View,Phase,Terminal,Reentry,RecordReentry,RetainedNative}
+enum Extension {Base,Syscall,Writer,View,Phase,Terminal,Reentry,RecordReentry,RetainedNative,DoubleFault}
 
 fn inspect_runtime_selected(
     bytes: &[u8],
     disassembly: &str,
     extension: Extension,
 ) -> Result<serde_json::Value, CompileError> {
-    let syscall=!matches!(extension,Extension::Base);
-    let returned_writer=!matches!(extension,Extension::Base | Extension::Syscall);
+    // The diagnostic extends only the original USER context. It has no
+    // syscall stack, returned writer or reentry helper.
+    let syscall=!matches!(extension,Extension::Base | Extension::DoubleFault);
+    let returned_writer=syscall && !matches!(extension,Extension::Syscall);
     let returned_view=matches!(extension,Extension::View | Extension::Phase | Extension::Terminal | Extension::Reentry | Extension::RecordReentry | Extension::RetainedNative);
     let phase=matches!(extension,Extension::Phase | Extension::Terminal | Extension::Reentry | Extension::RecordReentry | Extension::RetainedNative);
     let terminal=matches!(extension,Extension::Terminal | Extension::Reentry | Extension::RecordReentry | Extension::RetainedNative);
@@ -106,6 +115,12 @@ fn inspect_runtime_selected(
     let user = names.contains("d.owner");
     if user {
         expected.extend(["d.owner", "d.owner_require"].map(str::to_owned));
+    }
+    if matches!(extension, Extension::DoubleFault) {
+        if !user {
+            return Err(invalid());
+        }
+        expected.insert("d.df.check".into());
     }
     if syscall {
         if !user {

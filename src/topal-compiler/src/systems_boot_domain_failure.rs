@@ -115,6 +115,10 @@ pub(crate) mod retained_native;
 pub(crate) mod double_fault;
 
 #[cfg(test)]
+#[path = "systems_boot_domain_double_native.rs"]
+pub(crate) mod double_native;
+
+#[cfg(test)]
 #[path = "systems_boot_domain_returned_native.rs"]
 pub(crate) mod returned_native;
 

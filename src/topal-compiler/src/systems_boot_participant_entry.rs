@@ -17,6 +17,7 @@ mod inspection;
 pub(crate) use inspection::inspect;
 pub(crate) use inspection::inspect_continuation;
 pub(crate) use inspection::inspect_domain;
+pub(crate) use inspection::inspect_double_fault;
 pub(crate) use inspection::inspect_returned_adoption;
 pub(crate) use inspection::inspect_returned_content;
 pub(crate) use inspection::inspect_entry_anchor;
