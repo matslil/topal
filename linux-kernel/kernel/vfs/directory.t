@@ -9,11 +9,15 @@ pub DirectoryPlan is Union
   ShortStaging
   InvalidDirectoryInput
 
+# TK-VFS-DIRECTORY-PREDICATES-001. Count complete records using exact sums.
+pub directory-fits? is fn ((used : Int, width : Int, requested : Int, staging : Int)) -> Boolean
+  total is used + width
+  ((used >= 0) and (width > 0)) and ((total <= requested) and (total <= staging))
+
 # A later, smaller record cannot fill a gap left by an earlier record.
 extend-span is fn ((next : Int, used : Int, scanning : Boolean, width : Int, requested : Int, staging : Int)) -> (Int, Int, Boolean)
-  total is used + width
-  scanning and ((total <= requested) and (total <= staging))
-    true then (next + 1, total, true)
+  scanning and (directory-fits? (used, width, requested, staging))
+    true then (next + 1, used + width, true)
     false then (next, used, false)
 
 finish-span is fn (start : Int, (next : Int, used : Int, scanning : Boolean)) -> DirectoryPlan
@@ -25,9 +29,9 @@ plan-prefix is fn ((rest : List Int, start : Int, first : Int, requested : Int, 
   finish-span (start, span)
 
 check-staging is fn ((rest : List Int, start : Int, first : Int, requested : Int, staging : Int)) -> DirectoryPlan
-  first > staging
-    true then ShortStaging
-    false then plan-prefix (rest, start, first, requested, staging)
+  directory-fits? (0, first, requested, staging)
+    true then plan-prefix (rest, start, first, requested, staging)
+    false then ShortStaging
 
 check-request is fn ((rest : List Int, start : Int, first : Int, requested : Int, staging : Int)) -> DirectoryPlan
   first > requested
@@ -207,9 +211,12 @@ pub directory-span is fn (prepared : DirectoryPreparation) -> Optional (Int, Int
     MissingDirectoryReference then absent
     PreparedDirectory data then plan-span data
 
+pub directory-complete? is fn ((size : Int, count : Int)) -> Boolean
+  (size > 0) and (count = size)
+
 matches-count? is fn ((start : Int, end : Int, size : Int), confirmation : Optional Int) -> Boolean
   confirmation
-    Some count then count = size
+    Some count then directory-complete? (size, count)
     None then false
 
 confirmed? is fn (plan : DirectoryPlan, confirmation : Optional Int) -> Boolean
