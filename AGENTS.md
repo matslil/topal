@@ -94,6 +94,8 @@ flag alone cannot establish that the whole experiment is appropriate.
 Respect safety denials across tools and sessions. Stop the affected operation
 and any queued retries. Continue independent work that removes the risky
 behavior. Preserve the original acceptance criteria and report missing evidence.
+On resumption, [check the handoff](.agents/skills/topal-debug/SKILL.md#resume-from-evidence)
+before running a pending command or restoring a diagnostic from saved work.
 
 ## Host resource safety
 
