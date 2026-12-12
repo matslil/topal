@@ -427,6 +427,14 @@ prove stack and allocation bounds, including runtime iteration/allocation costs;
 measurements alone are insufficient. Missing proof or unsupported source fails
 before publication. Existing finite libraries retain their contracts.
 
+The compiler can check an individual decision before its caller and storage
+are ready. For example, a directory reader asks whether one more complete
+record fits both byte limits. The caller supplies unsigned counts. The
+source adds them as ordinary integers, so crossing a machine word cannot
+turn a refusal into success. The compiler can report the storage bound and
+emit freestanding LLVM for review. The result grants no kernel entry point,
+address access or publication rights. See [TK-DEC-336](../linux-kernel/design/directory-cursor.md#tk-vfs-directory-predicates-001).
+
 A further numeric systems qualification may group those values in recursively
 closed immutable Records. Ordinary construction, static field selection,
 reconstruction, decisions and helper parameter/result transport retain their

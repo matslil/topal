@@ -42,6 +42,29 @@ span yields `Advanced` with `j`. A refusal, EOF or rejection yields
 The live owner must establish the
 actual transfer result and retain its lifetime and access checks.
 
+## TK-VFS-DIRECTORY-PREDICATES-001
+
+TK-DEC-336 separates two pure decisions from the listing, descriptor and
+delivery services. Use the same functions in the ordinary directory code
+and in the compiler's [numeric check](../../spec/systems-profile.md#topal-systems-numeric-runtime-001--owned-temporary-numeric-runtime).
+
+- `directory-fits? (used, width, requested, staging)` requires nonnegative
+  progress and a positive width. The exact sum of progress and width must
+  fit both limits. At a limit of 2⁶⁴ − 1, adding one byte to that much
+  progress fails. The planner still distinguishes a short first request
+  from insufficient staging and stops at the first gap.
+- `directory-complete? (size, count)` requires a positive size and exactly
+  that count. Only the owner can supply a [confirmed count](directory-description.md#tk-vfs-directory-transfer-001).
+  A missing confirmation stays absent. A match alone cannot authorize a
+  transfer or advance a stale position.
+
+The x86-64 check converts unsigned 64-bit counts in source order. Another
+target such as AArch64 can reuse both functions after establishing its
+own conversion, calling convention and resource bounds. Keep the two
+compiler outputs separate. Each describes one decision in isolation.
+Neither establishes a callable kernel library, allocation lifetime,
+record encoding, destination access or execution.
+
 This covers the [complete-transfer contract](../step-4-reusable-readonly-namespace.md).
 Linux can return a prefix if copying a later record fails. See
 [`LK-X64-DIRENT-EOF-001`](../knowledge/x86_64/file-transfer-research.json).

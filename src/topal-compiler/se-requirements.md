@@ -3469,6 +3469,13 @@ ordinary process termination, and inspect the linked artifact before atomic
 publication. It shall publish kernel, debug, map, and canonical provenance
 outputs and pass the kernel digest to a separately qualified boot-image adapter.
 
+For `TK-DEC-336` the compiler shall check a public numeric predicate from
+one in-memory source using `TOPAL-SYSTEMS-NUMERIC-RUNTIME-001`. It shall
+report the exact input and output identities, conservative allocation bound
+and unqualified x86-64 LLVM component. Verify input order, a sum requiring
+65 bits, result conversion and rejected declarations. The component shall
+have no path to artifact selection or publication.
+
 The first linked-artifact increment shall lower checked handler operation order
 and dispositions into a generated root object whose only undefined references
 are sealed provider facilities. It shall link a static executable payload,
