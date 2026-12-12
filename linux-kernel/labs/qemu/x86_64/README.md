@@ -14,6 +14,9 @@ PCI topology, ACPI tables, serial console, and network configuration. The
 [recorded evidence](results/verification.json) contains the observed board,
 kernel, userspace, Docker, and Podman results.
 
+For a failed check, [diagnose the affected stage](debugging.md) using the
+recorded evidence, a focused test or the corresponding guest workload.
+
 ## Host prerequisites
 
 The recorded run used QEMU 10.2.2, SeaBIOS 1.17.0, GCC 16.2.1, binutils
