@@ -170,6 +170,13 @@ after a valid prefix when it encounters a child and property named `bus`,
 a property named `..` or a 256-byte child name. A separate child still
 lists successfully in the conflict case.
 
+The original full-board listing comparison exceeded the interpreter's
+60-second deadline with decimal input. Supplying the fixed bytes directly
+to `decode` passed twice with the same limits. A [small control](tools/device-tree/README.md#check-directory-listings)
+uses both input forms for the same tree. Each produced the expected
+decoded tree and listed a two-byte property and a child at offset 24
+across all three executions. This leaves the cause of the timeout open.
+
 The listing scans the node and property tables for each direct name.
 Large-tree resource bounds, Linux visibility and order, native directory
 records, shared cookies and guest syscalls need independent qualification.

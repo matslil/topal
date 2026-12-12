@@ -100,8 +100,14 @@ from the fixed fixture. The board test uses the same bytes checked by
 `FileFixture.test_board_identity`. Output from `dtc` stays in the data
 comparison.
 
+For a timeout, first identify the stage and check the
+[hosted timeout guidance](../../../.agents/skills/topal-debug/references/toolchain.md#hosted-test-timeouts).
+Use `FirmwareDirectories.test_typed_and_decimal_input` for a small control.
+It checks the complete decoded trees before the two listings. It cannot
+establish why a larger test timed out.
+
 ```sh
-rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_firmware_files.py -v FirmwareDirectories.test_entries_and_failures FirmwareDirectories.test_listing_rejects_a_late_conflict_or_invalid_name FirmwareDirectories.test_board_listing_and_each_lookup
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_firmware_files.py -v FirmwareDirectories.test_typed_and_decimal_input FirmwareDirectories.test_entries_and_failures FirmwareDirectories.test_listing_rejects_a_late_conflict_or_invalid_name FirmwareDirectories.test_board_listing_and_each_lookup
 ```
 
 Compare the first differing row with its separate lookup and the

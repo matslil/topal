@@ -146,6 +146,23 @@ def directory(owner, rows):
 
 
 class FirmwareDirectories(BytesComparison):
+    def test_typed_and_decimal_input(self):
+        # Establish the whole decoded value before comparing the listings.
+        # Both inputs come from this one fixed, first-party fixture.
+        tree = blob(node() + prop(b"\0\xff") + node(b"port") + CLOSE + CLOSE + END, b"data\0")
+        expected = display(Some((0, [], [(0, -1, b""), (24, 0, b"port")], [(0, b"data", b"\0\xff")])))
+        entries = directory(0, [(0, b"data", Some(2)), (24, b"port", None)])
+        bindings = []
+        sample = self.bind_bytes(0, tree, bindings)
+        source = "\n".join(bindings)
+        self.compare(SOURCE, f"""
+{source}
+typed is decode {sample}
+textual is decode-input "{decimal(tree)}"
+parts : List List Int is Empty
+(typed, textual, firmware-list (typed, parts), firmware-list (textual, parts))
+""", f"({expected}, {expected}, {entries}, {entries})")
+
     def test_board_listing_and_each_lookup(self):
         # The paths and complete expectations come from the fixed board,
         # independently of the listings. Compare raw bytes on every lookup.
