@@ -35,6 +35,8 @@ property lookups on one immutable tree. A [hosted application](step-4-device-tre
 uses five separate source modules to read that directory in two parts.
 The [continuation check](step-4-device-tree.md#resuming-a-directory-by-cookie)
 resumes at the next name using the cookie in the last complete record.
+The [description model](step-4-device-tree.md#sharing-a-directory-position)
+keeps that position shared across aliases until final close.
 The [hosted clock session](tools/drivers/README.md#exercise-a-compiled-board)
 uses those descriptions to acquire and release clocks and to check
 [registry shutdown](design/fixed-clock-shutdown.md) during cleanup.

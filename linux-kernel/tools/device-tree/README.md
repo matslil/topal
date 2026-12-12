@@ -156,11 +156,11 @@ include signed cookies, raw name bytes and all padding lengths.
 
 ## Check a listing through to the target bytes
 
-Review [the object tests](test_firmware_directory.py), the fixed
-`page_source` caller in [test_dirent64.py](test_dirent64.py) and the
+Review the [object tests](test_firmware_directory.py),
+[published module runner](published_directory.py) and
 [Linux binding](../../kernel/linux/firmware-directory.t). The combined
-comparison joins the reviewed firmware, VFS, binding and x86-64 encoder
-sources in one hosted application. It has no guest or live directory
+comparison calls the separate firmware, VFS, binding and x86-64 encoder
+modules in one hosted application. It uses no guest or live directory
 input. Use the same bounded runner as the [record checks](#check-x86-64-directory-records).
 
 ```sh
@@ -172,8 +172,8 @@ identities first. The root offset is 4 and `port@2` is at 40. Changing
 that target to 44 in the metadata must reject even a request that
 would return only the two dot entries. If identities agree, compare the
 [expected record boundaries](../../step-4-device-tree.md#binding-a-decoded-directory-to-records)
-and each record's final cookie. A passing combined test leaves access,
-module linkage and guest delivery unverified.
+and each record's final cookie. A passing combined test leaves access
+and guest delivery unverified.
 
 ## Check identities across directories
 
@@ -195,18 +195,21 @@ comparison says nothing about authorization or a live mount.
 
 ## Check the published directory modules
 
-Review the [selected methods and their setup](test_published_directory.py) and
+Review the [selected methods](test_published_directory.py),
+[module setup and input checks](published_directory.py) and
 the [hosted runner](test_compiled_policy.py). Use the
 [hosted tools](#compare-the-hosted-compiler-and-interpreter) built for this
 revision. The fixture copies unchanged Topal source modules into temporary
 directories. It uses fixed application data and needs no guest or DTB file.
 
 ```sh
-rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_published_directory.py -v PublishedDirectory.test_metadata_before_execution PublishedDirectory.test_record_module PublishedDirectory.test_private_helper PublishedDirectory.test_snapshot_modules PublishedDirectory.test_published_page
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_published_directory.py -v PublishedDirectory.test_module_declaration PublishedDirectory.test_metadata_before_execution PublishedDirectory.test_record_module PublishedDirectory.test_private_helper PublishedDirectory.test_snapshot_modules PublishedDirectory.test_published_page
 ```
 
-The first method uses a mock to check that a missing or inconsistent
-compiler record stops the run. For a real comparison, follow
+The first two methods use mocks. A changed language declaration must
+stop staging before copying the file. A missing or inconsistent compiler
+record must stop execution. These checks cover input selection only.
+For a real comparison, follow
 [published functions and build inputs](../../../.agents/skills/topal-debug/references/toolchain.md#published-functions-and-build-inputs).
 Check the target, optimization level, caller digest and ordered dependency
 names and digests before interpreting a byte difference. If the private
@@ -228,6 +231,24 @@ first. In this example, 301 selects index 3 after 72 bytes. If that lookup
 passes, compare the emitted cookie with the final record of the first page
 and check the exact names returned on the second. A duplicate in the last
 row must prevent a result even when the first request ends before that row.
+
+## Check a shared directory position
+
+Review the [three methods](test_published_directory.py) and the
+[hosted setup](#check-the-published-directory-modules). These cases
+use fixed widths, reference numbers and transfer outcomes. They exercise
+only the public [directory functions](../../kernel/vfs/directory.t).
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_published_directory.py -v PublishedDirectory.test_directory_open PublishedDirectory.test_shared_position PublishedDirectory.test_reference_lifetime
+```
+
+Compare each reply with the [position sequence](../../step-4-device-tree.md#sharing-a-directory-position).
+If a new reference starts at zero, compare the description identity first.
+If a refused read appears to have advanced the position, check the next
+successful span through the surviving reference. Its first index must be
+3. Check that the last close returns an inactive state and every later
+attempt leaves it inactive.
 
 ## Check a fixed clock
 
