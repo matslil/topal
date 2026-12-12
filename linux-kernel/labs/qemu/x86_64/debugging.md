@@ -56,6 +56,12 @@ to compare a policy decision with the documented inputs. A synthetic
 waiting, ready or expired observation tests only the decision. Retain
 the evidence gap if the registry supplied no observation.
 
+For a difference between the interpreter and compiler, use the
+[hosted policy comparison](../../../tools/device-tree/README.md#compare-the-hosted-compiler-and-interpreter).
+Start with `CompiledPolicy.test_typed_and_text` to isolate the text adapter.
+For a graph, compare the reachability table before the public cycle flags.
+This tests pure calculations without starting a guest.
+
 For suspected supplier cycles, first check the [saved board graph](../../../tools/device-tree/README.md#find-cycles-in-resolved-references).
 Check for unresolved lists before relying on the flags. Compare the
 [cycle fixture](device-tree/cycle.dts) with the provider fixture. Two

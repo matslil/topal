@@ -20,6 +20,9 @@ separates structural errors from supplier observations. Its [72 hosted cases](st
 agree with the decision table under interpretation and compiled x86-64
 Linux execution at `-O0` and `-O2`. The [graph check](step-4-device-tree.md#cycles-in-resolved-references)
 distinguishes links on a cycle from other requests that lead to it.
+Six hosted graphs and two rejected inputs agreed across the same three
+executions. The [compiler gap analysis](design/topal-gap-analysis.md#hosted-compiler-results)
+identifies where the other hosted modules stop during checking.
 The [driver ledger](design/driver-acquisitions.md) tracks the cleanup
 owed after each successful acquisition. On synthetic records it transfers
 the entire list after success or requires reverse release after failure.
