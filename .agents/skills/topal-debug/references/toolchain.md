@@ -102,6 +102,22 @@ status and errors. If only O2 differs, inspect the optimization plan with
 If both differ, check shared lowering, runtime and target assumptions first.
 Agreement still needs a rule-derived expectation.
 
+For a driver decision that is already an ordinary pure Topal function, use
+its hosted tests before considering a guest run. Keep guest executables and
+device operations out of the host application. For example, the three-field
+dependency policy should return `Defer` for `required resolved waiting`
+and `InvalidInput` for `required resolved waiting extra`.
+
+- Compare the typed decision with the text adapter on fixed synthetic data.
+  If only the adapter fails, check tokenization and field count first.
+- Check the result against the rule in the interpreter and at each supported
+  hosted optimization level. Ensure the final expression actually calls the
+  function. A successful build of declarations alone leaves behavior open.
+- If checking succeeds but output generation fails, isolate display with a
+  small value of the same type. Compare the complete result, including empty
+  lists, field order and repeated entries. Keep live provider state, device
+  access and boot behavior explicitly unverified.
+
 For a cost regression, separate compile and execution measurements. Consult
 the [resource baseline procedure](../../../../se/test-strategy.md) and use
 `scripts/test_resource_usage.py compare` through the bounded runner with the
