@@ -82,6 +82,21 @@ Respect a denial across tools, wrappers, agents and later sessions. Do not
 retry the same operation indirectly or experiment with ways to avoid a check.
 Choose an independent question whose method removes the concerning behavior.
 For example, test a record reader on synthetic events while leaving live
-delivery unverified. In the handoff, record the affected operation, what
-was actually checked and the remaining evidence gap without sensitive data.
+delivery unverified. No tool or invocation can guarantee how a service
+will classify an operation.
 Use ordinary sandbox permission handling only for a genuine sandbox issue.
+
+## Resume from evidence
+
+Before resuming, read the current task's status and prior handoff. Check
+the proposed work against any paused operation, including setup hidden
+inside a helper. A request to continue the project leaves safety denials
+in force. For a reported safety interruption without a notice, keep the
+affected diagnostic paused and continue independent work.
+
+When the gap spans sessions, leave a short, sanitized note in the existing
+task status or review. Identify the paused operation, evidence and revision
+actually checked, unresolved claim and next independent check. Omit commands
+for the paused operation and private traces. For example, a saved boot may
+match an earlier source revision. A pure reader test can still verify how it
+handles an incomplete record. A fresh boot remains unverified.
