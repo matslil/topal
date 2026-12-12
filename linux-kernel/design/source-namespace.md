@@ -1,0 +1,75 @@
+# One source of boot directory names
+
+TK-DEC-340 moves the object selection rules of the
+[read-only namespace](reusable-readonly-namespace.md) into ordinary Topal.
+It connects the [retained listing](directory-description.md#tk-vfs-directory-listing-001)
+to the objects used for lookup and metadata. The caller retains the
+same tree throughout an operation.
+
+## TK-VFS-NAMESPACE-001
+
+The VFS takes a positive component limit and an ordered table. Each
+row contains a positive object number, parent number, component bytes,
+directory and delegation flags, logical size and permission bits.
+Check the entire table before exposing a result.
+
+- The first row is an unnamed, local directory whose parent is itself.
+- Other names are nonempty, contain no zero or slash, fit the component
+  limit and differ from `.` and `..`. Names are bytes, including values
+  outside UTF-8. Require unique object numbers and unique names per parent.
+- A parent must already exist and be a local directory. This makes every
+  row reachable from the root and excludes cycles and children of regular
+  files. The profile has no hard links or symbolic links.
+- Sizes are nonnegative. Directories have size zero in this profile.
+  Only directories can delegate their contents to another service.
+  Permissions use the low twelve bits. The caller binds the regular file
+  to the corresponding immutable backing and retains its exact size.
+
+Walk the already copied pathname bytes. The caller has removed
+the terminator and checked the native whole-path bound. An embedded zero
+or nonbyte is an invalid representation. An empty path has no component
+to resolve. Explicit descriptor observation is a separate operation.
+An absolute name starts at root even when the supplied base is absent.
+A relative name requires the caller's resolved cwd or descriptor object.
+An unknown base and a regular-file base have distinct errors.
+
+Process each component in order. A slash requires the preceding result
+to be a directory, including a final slash. Repeated slashes and `.`
+keep the current directory. `..` takes its recorded parent. Stop at
+the first lookup error. An ordinary name in a delegated directory
+returns the directory identity and the unconsumed suffix to its owner.
+Do not resolve `..` past such a name before the owner processes it.
+
+Use the same object for descriptor and path observations. Count two
+links plus the number of immediate directory children for a local
+directory, and one for a regular file. Enumerate direct children in
+declaration order. A delegated directory has its own live metadata and
+enumeration service. Returning no local observation must never synthesize
+an empty directory, missing name or success.
+
+## TK-LINUX-BOOT-NAMESPACE-001
+
+The Linux binding supplies the prepared objects, attaches directory
+and regular mode bits and root ownership, adds dot entries and assigns
+the next cookies starting at one. Linux type codes and cookie policy
+stay out of the walker. The [x86-64 encoder](x86_64-directory-records.md)
+owns widths and layout. Another target can supply its own component
+limit and record layout.
+
+| Selection | Root entries | Root links | Other objects |
+| --- | --- | ---: | --- |
+| Initial read-only profile | `.`, `..`, `bin` | 3 | Root 3, `bin` 4, `busybox` 5 |
+| With [RAM filesystem](owned-volatile-files.md#namespace-and-creation) | `.`, `..`, `bin`, `tmp` | 4 | Same objects plus delegated directory 6 |
+
+The executable size is an input. An application name, command or host
+path never selects a lookup result. The RAM filesystem retains its
+[entry associations](shared-namespace-transactions.md) and slot cookies.
+Walking to `/tmp/..` selects root. Walking to `/tmp/a/..` must consult
+the owner of `a` first.
+
+This source requires an admitted snapshot and prechecked access.
+Object numbers carry no rights. Native name copying, flag and allocation
+order, descriptor lifetime, access checks, resource bounds, publication
+and cleanup remain obligations of the live services. See the
+[lookup rule](../../spec/systems-profile.md#topal-systems-static-process-path-lookup-001--immutable-component-resolution)
+and [temporary-file profile](../../spec/systems-profile.md#topal-systems-volatile-file-personality-001--temporary-files-and-native-evidence).
