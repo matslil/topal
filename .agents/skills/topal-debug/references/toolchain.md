@@ -118,6 +118,24 @@ and `InvalidInput` for `required resolved waiting extra`.
   lists, field order and repeated entries. Keep live provider state, device
   access and boot behavior explicitly unverified.
 
+For a stateful decision, compare one typed transition with a short synthetic
+event sequence that reaches it. For example, after a failed setup with
+tickets 7 and 8 acquired in that order, confirming 8 leaves 7 outstanding.
+Confirming 7 first must refuse the release and retain both tickets. Check
+the state as well as the reason. If only the sequence fails, compare each
+prefix to find the first difference in parsing or state propagation.
+This tests bookkeeping without issuing any device operation.
+
+Keep recorded input separate from executable code. Check the
+[interpreter mode](../../../../src/topal-interpreter/src/main.rs).
+`topal APPLICATION INPUT` passes the input file's text to `solve`.
+With no application argument, `topal` reads **source** on standard input.
+When a test appends an expression to a temporary source copy for that
+mode, use only fixed, reviewed examples.
+Never interpolate a log, board property or other external value into source
+or a shell command. If the harness accepts only source, reduce the question
+to a synthetic case and report the original input as untested.
+
 For a cost regression, separate compile and execution measurements. Consult
 the [resource baseline procedure](../../../../se/test-strategy.md) and use
 `scripts/test_resource_usage.py compare` through the bounded runner with the
