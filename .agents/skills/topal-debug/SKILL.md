@@ -51,6 +51,7 @@ and the original acceptance criteria.
    | Wrong value, failure or message order | [Interpreter trace and reversible debugger](references/toolchain.md#source-behavior) |
    | Editor disagreement, unexpected warning or rebuild | [LSP, lint and build selection](references/toolchain.md#editor-lint-and-build-selection) |
    | A library call fails or loads the wrong code | [Published functions and build inputs](references/toolchain.md#published-functions-and-build-inputs) |
+   | A systems profile rejects ordinary Topal code | [Isolate the compiler decision](references/toolchain.md#isolate-a-systems-compiler-decision) |
    | Native-only difference, optimization or resource regression | [Compiler and resource comparisons](references/toolchain.md#compiled-behavior-and-cost) |
    | Timeout in an ordinary hosted test | [Identify which stage timed out](references/toolchain.md#hosted-test-timeouts) |
    | Linux reference, Topal boot, syscall or container failure | [x86-64 QEMU lab](../../../linux-kernel/labs/qemu/x86_64/debugging.md) |
