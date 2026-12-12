@@ -19,6 +19,58 @@ impl Generator<'_> {
             .emit_expression(list, body, environment)
             .list_pointer()
             .to_owned();
+        self.emit_list_copy(&source, &element, "null", body, span, |generator, value, index, body| {
+            let entry = if indexes {
+                LlValue::Int(body.instruction(
+                    &format!("call ptr @topal.runtime.int.from.u64(i64 {index})"),
+                    span,
+                    &mut generator.debug,
+                ))
+            } else if element.is_inline_list_product() {
+                generator.emit_extracted_machine_value(value, &element, body, span)
+            } else if compiler_nested_int_list_element(&element) {
+                LlValue::List {
+                    value: value.to_owned(),
+                    element: CompilerType::Int,
+                    function_captures: Vec::new(),
+                }
+            } else {
+                LlValue::Int(value.to_owned())
+            };
+            let mut entries = Vec::with_capacity(parameters.len());
+            append_collection_argument(entry, &element, parameters, &mut entries);
+            let mut locals =
+                generator.emit_collection_environment(parameters, &entries, body, environment);
+            let keep = generator.emit_block(predicate, body, &mut locals);
+            if reject {
+                body.instruction(
+                    &format!("xor i1 {}, true", keep.boolean()),
+                    span,
+                    &mut generator.debug,
+                )
+            } else {
+                keep.boolean().to_owned()
+            }
+        })
+    }
+
+    // Publish only fresh links. Selection uses an empty suffix, while append
+    // copies every entry and finishes with a freshly constructed singleton.
+    #[allow(clippy::too_many_lines)]
+    fn emit_list_copy(
+        &mut self,
+        source: &str,
+        element: &CompilerType,
+        suffix: &str,
+        body: &mut FunctionBody,
+        span: Span,
+        predicate: impl FnOnce(&mut Self, &str, &str, &mut FunctionBody) -> String,
+    ) -> LlValue {
+        let (payload, offset) = if element.is_inline_list_product() {
+            (llvm_value_type(element), list_link_offset(element))
+        } else {
+            ("ptr".to_owned(), 8)
+        };
         let preheader = body.current_block.clone();
         let loop_label = body.label("list.select.loop");
         let visit = body.label("list.select.visit");
@@ -45,7 +97,7 @@ impl Generator<'_> {
             &mut self.debug,
         );
         let head = body.instruction(
-            &format!("phi ptr [null, %{preheader}], [{next_head}, %{advance}]"),
+            &format!("phi ptr [{suffix}, %{preheader}], [{next_head}, %{advance}]"),
             span,
             &mut self.debug,
         );
@@ -71,12 +123,12 @@ impl Generator<'_> {
 
         body.start_block(&visit);
         let value = body.instruction(
-            &format!("load ptr, ptr {current}, align 8"),
+            &format!("load {payload}, ptr {current}, align 8"),
             span,
             &mut self.debug,
         );
         let next_address = body.instruction(
-            &format!("getelementptr i8, ptr {current}, i64 8"),
+            &format!("getelementptr i8, ptr {current}, i64 {offset}"),
             span,
             &mut self.debug,
         );
@@ -86,33 +138,7 @@ impl Generator<'_> {
             span,
             &mut self.debug,
         );
-        let predicate_value = if indexes {
-            LlValue::Int(body.instruction(
-                &format!("call ptr @topal.runtime.int.from.u64(i64 {index})"),
-                span,
-                &mut self.debug,
-            ))
-        } else if compiler_nested_int_list_element(&element) {
-            LlValue::List {
-                value: value.clone(),
-                element: CompilerType::Int,
-                function_captures: Vec::new(),
-            }
-        } else {
-            LlValue::Int(value.clone())
-        };
-        let mut predicate_environment =
-            self.emit_collection_environment(parameters, &[predicate_value], body, environment);
-        let keep = self.emit_block(predicate, body, &mut predicate_environment);
-        let keep = if reject {
-            body.instruction(
-                &format!("xor i1 {}, true", keep.boolean()),
-                span,
-                &mut self.debug,
-            )
-        } else {
-            keep.boolean().to_owned()
-        };
+        let keep = predicate(self, &value, &index, body);
         body.terminator(
             &format!("br i1 {keep}, label %{selected}, label %{skipped}"),
             location,
@@ -123,22 +149,22 @@ impl Generator<'_> {
         body.start_block(&selected);
         body.define_reserved(
             &node,
-            "call ptr @topal.platform.allocate(i64 16)",
+            &format!("call ptr @topal.platform.allocate(i64 {})", offset + 8),
             span,
             &mut self.debug,
         );
         body.effect(
-            &format!("store ptr {value}, ptr {node}, align 8"),
+            &format!("store {payload} {value}, ptr {node}, align 8"),
             span,
             &mut self.debug,
         );
         let node_next = body.instruction(
-            &format!("getelementptr i8, ptr {node}, i64 8"),
+            &format!("getelementptr i8, ptr {node}, i64 {offset}"),
             span,
             &mut self.debug,
         );
         body.effect(
-            &format!("store ptr null, ptr {node_next}, align 8"),
+            &format!("store ptr {suffix}, ptr {node_next}, align 8"),
             span,
             &mut self.debug,
         );
@@ -156,7 +182,7 @@ impl Generator<'_> {
         body.terminator(&format!("br label %{selected_merge}"), location);
         body.start_block(&link);
         let previous_next = body.instruction(
-            &format!("getelementptr i8, ptr {previous}, i64 8"),
+            &format!("getelementptr i8, ptr {previous}, i64 {offset}"),
             span,
             &mut self.debug,
         );
@@ -199,7 +225,7 @@ impl Generator<'_> {
         body.start_block(&done);
         LlValue::List {
             value: head,
-            element,
+            element: element.clone(),
             function_captures: Vec::new(),
         }
     }
@@ -357,6 +383,12 @@ impl Generator<'_> {
             if compiler_three_pointer_tuple(element.as_ref()));
         let four_pointer_fold = matches!(&list.value_type, CompilerType::List(element)
             if compiler_int_int_string_int_tuple(element.as_ref()));
+        let product = match &list.value_type {
+            CompilerType::List(element) if element.is_inline_list_product() => {
+                Some(element.as_ref())
+            }
+            _ => None,
+        };
         let source = self
             .emit_expression(list, body, environment)
             .list_pointer()
@@ -428,12 +460,13 @@ impl Generator<'_> {
         );
 
         body.start_block(&visit);
+        let payload = product.map_or_else(
+            || if boolean_int_pair_fold { "i1" } else { "ptr" }.to_owned(),
+            llvm_value_type,
+        );
+        let alignment = if boolean_int_pair_fold { 1 } else { 8 };
         let value = body.instruction(
-            &format!(
-                "load {}, ptr {current}, align {}",
-                if boolean_int_pair_fold { "i1" } else { "ptr" },
-                if boolean_int_pair_fold { 1 } else { 8 }
-            ),
+            &format!("load {payload}, ptr {current}, align {alignment}"),
             span,
             &mut self.debug,
         );
@@ -480,7 +513,9 @@ impl Generator<'_> {
         let next_address = body.instruction(
             &format!(
                 "getelementptr i8, ptr {current}, i64 {}",
-                if four_pointer_fold {
+                if let Some(row) = product {
+                    list_link_offset(row)
+                } else if four_pointer_fold {
                     32
                 } else if three_pointer_fold {
                     24
@@ -506,6 +541,7 @@ impl Generator<'_> {
         } else if string_pair_optional_fold
             || integer_pair_optional_nat_fold
             || nested_int_optional_nat_fold
+            || generic_optional_state_fold
         {
             LlValue::Optional {
                 value: state.clone(),
@@ -583,7 +619,9 @@ impl Generator<'_> {
         } else {
             LlValue::Int(state.clone())
         };
-        let entry_value = if let Some([second, third, fourth]) = four_tail {
+        let entry_value = if let Some(row) = product {
+            self.emit_extracted_machine_value(&value, row, body, span)
+        } else if let Some([second, third, fourth]) = four_tail {
             let CompilerType::List(element) = &list.value_type else {
                 unreachable!("checked four-pointer fold subject retains its List classifier")
             };
@@ -692,13 +730,12 @@ impl Generator<'_> {
         } else {
             LlValue::Int(value)
         };
-        let mut parameter_values = vec![state_value];
-        match entry_value {
-            LlValue::Tuple(fields) if parameters.len() == fields.len() + 1 => {
-                parameter_values.extend(fields);
-            }
-            value => parameter_values.push(value),
-        }
+        let CompilerType::List(element) = &list.value_type else {
+            unreachable!("checked List fold retains the element classifier")
+        };
+        let mut parameter_values = Vec::with_capacity(parameters.len());
+        append_collection_argument(state_value, &initial_type, parameters, &mut parameter_values);
+        append_collection_argument(entry_value, element, parameters, &mut parameter_values);
         let mut action_environment =
             self.emit_collection_environment(parameters, &parameter_values, body, environment);
         let value = self.emit_block(action, body, &mut action_environment);

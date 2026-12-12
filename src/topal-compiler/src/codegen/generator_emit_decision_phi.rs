@@ -1450,6 +1450,10 @@ impl Generator<'_> {
                     24,
                 )
             }
+            row if row.is_inline_list_product() => (
+                self.emit_product_load(&current, row, body, span),
+                list_link_offset(row),
+            ),
             _ => unreachable!("checked List element has an admitted printer"),
         };
         self.emit_print(&payload, body, span);

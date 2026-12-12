@@ -973,6 +973,15 @@ impl Generator<'_> {
                 else {
                     unreachable!("checked Entry tail retains its List classifier")
                 };
+                if element.is_inline_list_product() {
+                    return LlValue::List {
+                        value: self.emit_product_node(
+                            &element, &value, &remaining, body, expression.span,
+                        ),
+                        element,
+                        function_captures: Vec::new(),
+                    };
+                }
                 let (allocation_size, next_offset) = match &element {
                     CompilerType::Unit
                     | CompilerType::Completed
@@ -1448,6 +1457,15 @@ impl Generator<'_> {
                 }
             }
             CompilerExpressionKind::ListContainsEntry { list, value } => {
+                if let CompilerType::List(element) = &list.value_type
+                    && element.is_inline_list_product()
+                {
+                    let source = self.emit_expression(list, body, environment);
+                    let needle = self.emit_expression(value, body, environment);
+                    return self.emit_product_list_query(
+                        source.list_pointer(), element, Some(&needle), body, expression.span,
+                    );
+                }
                 let string = matches!(&list.value_type, CompilerType::List(element)
                     if matches!(element.as_ref(), CompilerType::Character | CompilerType::String));
                 let rational = matches!(&list.value_type, CompilerType::List(element)
@@ -1587,6 +1605,20 @@ impl Generator<'_> {
                 let CompilerType::List(element) = &expression.value_type else {
                     unreachable!("checked List append retains its List result")
                 };
+                if element.is_inline_list_product() {
+                    let source = self.emit_expression(list, body, environment);
+                    let value = self.emit_expression(value, body, environment);
+                    let suffix =
+                        self.emit_product_node(element, &value, "null", body, expression.span);
+                    return self.emit_list_copy(
+                        source.list_pointer(),
+                        element,
+                        &suffix,
+                        body,
+                        expression.span,
+                        |_, _, _, _| "true".to_owned(),
+                    );
+                }
                 let string = matches!(&list.value_type, CompilerType::List(element)
                     if element.as_ref() == &CompilerType::String);
                 let boolean = element.as_ref() == &CompilerType::Boolean;

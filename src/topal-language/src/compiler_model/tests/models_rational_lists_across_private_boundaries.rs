@@ -996,6 +996,59 @@ fn boolean_folds_keep_the_list_entry_classifier() {
 }
 
 #[test]
+fn inline_list_products_preserve_fields_and_filter_types() {
+    // TOPAL-COLLECTION-SELECT-001, TOPAL-LIST-FIRST-001, TOPAL-LIST-APPEND-001
+    let source = r#"use language (version is v0.1)
+pick is fn (rows : List (Int, Int, Int, Int, Optional Int, Boolean)) -> Optional (Int, Int, Int, Int, Optional Int, Boolean)
+  matches is rows select { (a, b, c, d, e, f) } f
+  first matches
+
+none : Optional Int is None
+empty : List (Int, Int, Int, Int, Optional Int, Boolean) is Empty
+one-row is empty append (0, 1, 2, 3, none, false)
+rows is one-row append (4, 5, 6, 7, Some 0, true)
+(pick empty, pick rows, entry-count rows, rows)
+"#;
+    let program = analyze_for_compiler(source).unwrap();
+    let CompilerType::Tuple(fields) = &program.main.result.value_type else {
+        panic!("expected a product of observations")
+    };
+    let CompilerType::List(row) = &fields[3] else {
+        panic!("expected a list of products")
+    };
+    assert!(row.is_inline_list_product());
+    assert_eq!(fields[0], CompilerType::Optional(row.clone()));
+    assert_eq!(fields[1], fields[0]);
+    assert_eq!(fields[2], CompilerType::Nat);
+    for wrong in [source.replace("} f", "} e"), source.replace("Some 0, true", "Some 0, 1")] {
+        assert_eq!(analyze_for_compiler(&wrong).unwrap_err().code, "E-TYPE-MISMATCH");
+    }
+}
+
+#[test]
+fn inline_list_products_check_whole_entries() {
+    // TOPAL-LIST-CONTAINS-ENTRY-001, TOPAL-LIST-PREPEND-001, TOPAL-COLLECTION-FOLD-001
+    let source = r#"use language (version is v0.1)
+held : List (Int, Int, Int, Int) is Entry ((4, 5, 6, 7), Empty)
+both is held prepend (1, 2, 3, 4)
+kept is both select { row } not (row = (1, 2, 3, 4))
+found is kept fold false { used, (s, g, t, c) } used or (c = 7)
+(both contains-entry (4, 5, 6, 7), kept, found, both)
+"#;
+    let program = analyze_for_compiler(source).unwrap();
+    let CompilerType::Tuple(fields) = &program.main.result.value_type else {
+        panic!("expected a product of observations")
+    };
+    assert_eq!(fields[0], CompilerType::Boolean);
+    assert_eq!(fields[2], CompilerType::Boolean);
+    assert_eq!(fields[1], fields[3]);
+    let wrong = source.replace("contains-entry (4, 5, 6, 7)", "contains-entry (4, 5, 6, false)");
+    assert_eq!(analyze_for_compiler(&wrong).unwrap_err().code, "E-TYPE-MISMATCH");
+    let unsupported = source.replace("contains-entry", "contains-sequence");
+    assert_eq!(analyze_for_compiler(&unsupported).unwrap_err().code, "E-COMPILER-UNSUPPORTED");
+}
+
+#[test]
 fn string_folds_preserve_the_exact_sum_and_reject_callable_state() {
     // TOPAL-COLLECTION-FOLD-001, TOPAL-COMPILER-SUM-001
     let source = r#"use language (version is v0.1)
