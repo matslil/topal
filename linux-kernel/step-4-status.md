@@ -69,8 +69,12 @@ The interpreter and both compiled profiles preserve the ledger at the
 first refusal and agree on transfer and rollback.
 The [fixed clock registry](design/fixed-clock-registry.md) issues tickets,
 checks rate queries and drains existing holders on retirement.
-All [29 registry histories](tools/drivers/README.md#compare-fixed-clock-implementations)
-matched the expected replies in the interpreter and both hosted profiles.
+[Board shutdown](step-4-device-tree.md#shutting-down-the-clock-registry)
+closes every service while retaining existing tickets until release.
+The interpreter and both hosted profiles matched 708 replies across
+[56 histories](tools/drivers/README.md#compare-fixed-clock-implementations).
+The shared clock session confirmed two releases after successful setup
+and one or zero during rollback. Native device shutdown remains open.
 The [combined Device Tree report](step-4-device-tree.md#compiled-device-tree-report)
 matches the expected values for all five board layouts in the interpreter
 and both x86-64 Linux builds. The [clock selection](step-4-device-tree.md#selecting-fixed-clocks-for-a-consumer)

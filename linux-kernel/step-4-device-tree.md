@@ -499,7 +499,7 @@ verifies acknowledgments during rollback.
 | Retire before request 2 | `ProviderRetiring`, then `RolledBack` | The first ticket keeps the supplier draining. The registry acknowledges release of ticket 1. |
 | Retire before request 1 | `Defer`, then `RolledBack` | No tickets are held. The provider has already drained. |
 
-The [registry cases](tools/drivers/test_fixed_clock_registry.py) passed
+The original [registry cases](tools/drivers/test_fixed_clock_registry.py) passed
 under interpretation and in [hosted x86-64 programs](tools/drivers/test_compiled_clock_registry.py)
 at `-O0` and `-O2`. Each execution matched 390 expected replies across
 29 histories, covering all 13 reply kinds. All 24 serialized orderings
@@ -509,7 +509,7 @@ acquisition, rate and accuracy limits, exact holder checks, replacement,
 stale generations and malformed records. A separate typed call checked
 the entire state after publication with explicit zero accuracy.
 
-The six interpreter groups took 71 seconds. The first compiled run
+Those six interpreter groups took 71 seconds. The first compiled run
 exhausted the 512 MiB command limit during the permutations with six
 histories in one application. With at most two per application, all
 seven groups passed in 403 seconds with a 304 MiB peak and swap disabled.
@@ -562,6 +562,49 @@ new registry observation is needed. It checks every previous reply for
 consistency. A live driver still needs a serialized owner for the current
 state, bounded storage, provider capabilities, wait notifications and an
 atomic handoff to publication. No device or guest takes part in the replay.
+
+## Shutting down the clock registry
+
+[TK-DEC-326](design/fixed-clock-shutdown.md) extends the same serialized
+registry to shut down all origins on a board. The 27 additional histories
+cover shutdown with and without holders, a service already retiring and
+all 24 orderings of shutdown and three distinct ticket releases
+on two services. The registry reports the number of tickets still held.
+The last release acknowledges the ticket and drops the board state.
+Subsequent publication fails even after every holding has drained.
+
+The interpreter and the hosted x86-64 programs at `-O0` and `-O2`
+matched all 708 expected replies in 56 histories, covering 16 reply
+kinds. The shutdown cases contributed 318 of those replies. All nine
+interpreter groups passed in 166 seconds. All eleven compiled groups,
+including the two typed checks, passed in 1,255 seconds. Both runs
+used the 512 MiB command limit with swap disabled.
+
+Two [fixture checks](tools/drivers/README.md#compare-fixed-clock-implementations)
+tested input preparation with a mock. Two histories produced separate
+calls. Each of six unsupported characters in the last record stopped
+the entire batch before comparison. These checks ran no Topal tool.
+
+The [typed comparison](tools/drivers/test_compiled_clock_registry.py)
+checks more than the reply. At both optimization levels, shutdown preserved
+the rate, explicit zero accuracy, generation, ticket 7 and next ticket 8.
+Admission was closed. A different consumer could not release the holding.
+The matching release returned `Detached` and `Released (1, 2, 7)` together.
+
+The [board session](tools/drivers/README.md#exercise-a-compiled-board)
+checks the outstanding count against the acquisition ledger after setup
+and each release. The shared clock board reported `[2, 1, 0]` after
+successful setup. The command-line run with `--shutdown-before-release`
+matched the [recorded digest](#hosted-verification), read 4,294,967,303 Hz
+twice and released ticket 2 before ticket 1.
+Retiring before request 2 gave `[1, 0]` during rollback,
+and retiring before request 1 gave `[0]`. The board remained closed.
+The default session checks for `waiting` from every retired provider
+before shutting down the registry. A [synthetic reply](tools/device-tree/test_provider_policy.py)
+of `drained` with one ticket outstanding stops the session at shutdown.
+The same reply after the final release allows the session to finish.
+A detached registry provides no evidence about device shutdown or
+physical resource reclamation.
 
 ## Hosted verification
 
