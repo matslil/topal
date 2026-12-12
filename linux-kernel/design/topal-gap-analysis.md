@@ -163,9 +163,9 @@ The larger `solve` result adds node views, resolved references and clock
 reports. Appending `solve "001"` to a temporary copy at `-O0` still reaches
 `E-COMPILER-UNSUPPORTED` at that nested result classifier before input
 processing. With empty, explicitly typed tables, independent calls to
-`describe`, `references` and `clock-report` each reach the same diagnostic
-at their respective result classifiers. Compiling one binding does not
-establish support for the enclosing report.
+`describe` and `references` reach the same diagnostic at their result
+classifiers. The separate `clock-report` call now compiles and returns
+`Empty` on these tables.
 
 The [node value checks](../step-4-device-tree.md#node-availability-and-compatibility-order)
 isolate `availability` and `compatibility`. The first previously stopped
@@ -186,6 +186,19 @@ and a present empty list remain distinct. The allowed-name check uses
 on `List List Int`. It compares the complete inner list using the existing
 [nested list representation](../../spec/compiler.md#topal-compiler-list-nested-int-001--nested-int-lists).
 This adds no sequence or subsequence operations for nested lists.
+
+The [clock report](../step-4-device-tree.md#compiled-clock-report) folds
+over the nodes and appends rows with two optional fields. One holds an
+error string. The other holds a rate, optional accuracy and optional
+output name. The [row classifier](../../src/topal-language/src/compiler_model/function_body_context_member_span.rs)
+checks each optional payload before admitting the row to private storage.
+The [example](../../examples/language/optional-row-fields.t) selects a
+zero reading with an empty annotation and retains a separate failure in
+the original list. A row can support storage without supporting equality.
+The [containment check](../../src/topal-language/src/compiler_model/analyzer_analyze_collection_application.rs)
+requires equality for the complete row. It admits the example's Boolean
+and string flags and rejects a row containing an optional product for
+which compiled equality is unavailable.
 
 The [sum checker](../../src/topal-language/src/compiler_model/collect_interface_sources.rs)
 resolved `Ledger` alone in `Advanced` but missed both names in the
