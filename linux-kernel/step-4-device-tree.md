@@ -88,6 +88,15 @@ properties stay intact for diagnostics.
 | Well-formed property | `Some true` for `okay` or `ok`, otherwise `Some false` | `Some` ordered pairs of zero-based rank and identifier bytes, preserving repeats |
 | Malformed property | `None` | `None` for the whole list, even after a valid prefix |
 
+The [hosted comparisons](tools/device-tree/test_compiled_policy.py) call
+`availability` and `compatibility` independently. Both x86-64 builds and
+the interpreter agree on missing properties, 11 status values and seven
+compatibility lists. The ordered result for `x`, `y`, `x` retains both
+occurrences of `x` at ranks 0 and 2. A missing status gives `Some true`,
+a reserved status gives `Some false`, and an unterminated status gives
+`None`. These cases exercise individual properties. The complete compiled
+node report remains open.
+
 The [Linux 7.2 DeviceTree API](https://docs.kernel.org/7.2/devicetree/kernel-api.html#c.of_device_is_available)
 defines node-local availability. The [Device Tree property rules](https://devicetree-specification.readthedocs.io/en/stable/devicetree-basics.html#compatible)
 give the most specific identifier first. For this stage, each interpreted

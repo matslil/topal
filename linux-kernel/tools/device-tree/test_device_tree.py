@@ -117,6 +117,22 @@ def clock_fields(*, identifiers=b"fixed-clock\0", count=cells(0), frequency=cell
     ]
 
 
+def status_cases():
+    return {
+        b"okay\0": Some(True), b"ok\0": Some(True), b"reserved\0": Some(False),
+        b"fail-1\0": Some(False), b"OK\0": Some(False), b"unknown\0": Some(False),
+        b"": None, b"\0": None, b"okay": None, b"ok\0x\0": None, b"\x80\0": None,
+    }
+
+
+def compatible_cases():
+    return {
+        b"x\0y\0x\0": Some([(0, b"x"), (1, b"y"), (2, b"x")]),
+        b"": None, b"\0": None, b"a\0\0b\0": None, b"valid\0unfinished": None,
+        b"a\0b\x7f\0": None, b"\xff\0": None,
+    }
+
+
 class FixedClockCases:
     """Apply the same cases to a complete tree or a typed property table."""
 
@@ -448,22 +464,14 @@ class DeviceTree(WireCases, FixedClockCases, unittest.TestCase):
                 )
 
     def test_status(self):
-        for value, expected in {
-            b"okay\0": Some(True), b"ok\0": Some(True), b"reserved\0": Some(False),
-            b"fail-1\0": Some(False), b"OK\0": Some(False), b"unknown\0": Some(False),
-            b"": None, b"\0": None, b"okay": None, b"ok\0x\0": None, b"\x80\0": None,
-        }.items():
+        for value, expected in status_cases().items():
             with self.subTest(value=value):
                 block = node() + prop(value) + CLOSE + END
                 self.check_tree(blob(block, b"status\0"), properties=[(0, b"status", value)],
                                 views=[(0, expected, Some([]), Some([]))])
 
     def test_compatible(self):
-        for value, expected in {
-            b"x\0y\0x\0": Some([(0, b"x"), (1, b"y"), (2, b"x")]),
-            b"": None, b"\0": None, b"a\0\0b\0": None, b"valid\0unfinished": None,
-            b"a\0b\x7f\0": None, b"\xff\0": None,
-        }.items():
+        for value, expected in compatible_cases().items():
             with self.subTest(value=value):
                 block = node() + prop(value) + CLOSE + END
                 self.check_tree(blob(block, b"compatible\0"),

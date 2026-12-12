@@ -207,6 +207,13 @@ below. Keep external blobs as data for the reader.
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_device_tree.py -v DeviceTree.test_nested_tree DeviceTree.test_wire_controls DeviceTree.test_header DeviceTree.test_reservations DeviceTree.test_nesting DeviceTree.test_properties
 ```
 
+Append `CompiledNodeValues` for the
+[availability and compatibility cases](../../step-4-device-tree.md#node-availability-and-compatibility-order).
+The direct calls take optional byte lists. Run `DeviceTree.test_status`
+and `DeviceTree.test_compatible` in the interpreter suite to check the
+same values inside a tree. A missing property, an empty property and a
+valid string with a trailing NUL exercise three different inputs.
+
 Append `CompiledProperties` to check lookup and allowed names. Check
 that lookup distinguishes a missing property (`None`), zero bytes
 (`Some Empty`) and one zero byte (`Some Entry ( 0, Empty )`).

@@ -15,7 +15,10 @@ expected results in the interpreter and both hosted x86-64 builds.
 The [compiled structural decoder](step-4-device-tree.md#compiled-structural-decoding)
 also returns all four result fields on five synthetic trees and rejects
 49 malformed inputs without returning a partial tree.
-Topal retains the disabled console, reports its local availability, preserves
+The [individual node checks](step-4-device-tree.md#node-availability-and-compatibility-order)
+also compare status values and ordered compatibility strings across all three
+executions. In the full interpreted report, Topal retains the disabled
+console, reports its local availability, preserves
 compatibility identifiers in preference order and follows register spans
 through nested simple buses. A [second fixture](labs/qemu/x86_64/device-tree/providers.dts)
 resolves five references to clocks, resets and power domains, including a
