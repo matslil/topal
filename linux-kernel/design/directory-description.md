@@ -65,8 +65,8 @@ records. A service that needs the bytes first uses these steps.
    `NoDirectoryReference`. Recheck a resolved reference and its position
    against the current description and repeat the plan with the saved limits.
    A closed or foreign reference returns `NoDirectoryReference`. A changed
-   position or plan returns `StaleDirectoryPlan`. Preserve the current
-   description on either refusal. For an unchanged plan, advance only on
+   position, ordered widths or plan returns `StaleDirectoryPlan`. Preserve
+   the current description on either refusal. For an unchanged plan, advance only on
    an exact count for a nonempty span. Retain the position on any other
    observation, including a short or excessive count. Preserve the plan's
    reason for EOF or insufficient capacity.
@@ -79,3 +79,41 @@ validation of the destination or handling a partially visible transfer.
 The [complete-transfer profile](reusable-readonly-namespace.md#resolution-and-operations)
 assumes a rejected transfer has published nothing. A live implementation
 needs separate evidence for Linux partial copies and staging erasure.
+
+## TK-VFS-DIRECTORY-WINDOW-OWNER-001
+
+TK-DEC-338 lets the owner check a result from the
+[bounded scan](directory-cursor.md#tk-vfs-directory-window-001) before
+offering a span to the encoder. The owner retains its reference, index,
+complete ordered widths and both limits for the duration of the request.
+
+1. `directory-request` resolves the reference. `directory-window-input`
+   exposes just the widths, start and two capacities for the checked
+   transport. Require at most 64 widths in 1 through 65535, a start
+   between zero and the listing length, and unsigned 64-bit capacities.
+   Return `None` if any condition fails. Never truncate the listing.
+   The ordinary `directory-prepare` path keeps its exact arithmetic and
+   accepts larger lists. Other targets can qualify a different transport.
+2. `directory-accept-window` rechecks the reference and compares the
+   current index and full width sequence with the retained values. A
+   missing reference or stale request produces no span and preserves the
+   [existing reply](#tk-vfs-directory-transfer-001) at completion.
+3. Check all five returned fields. Check the index bounds before taking
+   the slice. Its sum must fit both limits. If another record remains,
+   adding its width must exceed at least one limit. Positive widths make
+   these conditions sufficient for maximality. Require the exact sum,
+   a valid result, EOF precisely when the **starting** index was at the
+   end, and a short-request flag precisely when no record fit and the
+   first exceeded the request. Missing, unsupported or inconsistent
+   results yield no span and report `InvalidDirectoryWindow` on completion.
+   There is no implicit retry or conversion to EOF.
+4. An accepted result follows the same encoding and completion checks
+   as an ordinary preparation. Compare all saved widths again, even if a
+   changed listing would yield the same end and byte count. For example,
+   `[24, 40]` and `[40, 24]` both fill a 64-byte request.
+   They describe different record boundaries.
+
+Equality of widths cannot establish the identity of names, cookies or
+contents. The owner still pins the listing and serializes access. These
+pure checks neither call freestanding code nor establish user access,
+transfer success or resource bounds for a live caller.
