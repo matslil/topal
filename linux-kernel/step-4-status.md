@@ -21,7 +21,11 @@ distinguishes links on a cycle from other requests that lead to it.
 The [driver ledger](design/driver-acquisitions.md) tracks the cleanup
 owed after each successful acquisition. On synthetic records it transfers
 the entire list after success or requires reverse release after failure.
-Live provider readiness and waits, boot integration, additional bindings,
+The [fixed clock registry](design/fixed-clock-registry.md) issues tickets,
+checks rate queries and drains existing holders on retirement. The
+[hosted session](tools/drivers/README.md#exercise-a-compiled-board)
+connects those transitions to the board, policy and ledger. Native service
+ownership, synchronization, waits, boot integration, additional bindings,
 DMA and interrupt translation and device construction remain open.
 
 The [double-fault qualification work](design/double-fault-native-qualification.md)
