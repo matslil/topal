@@ -69,7 +69,8 @@ suppliers differ.
 
 The decision is architecture independent. The x86-64 lab supplies first-party
 Device Tree fixtures. AArch64 and RISC-V may describe different suppliers
-without changing the rule. Matching, registry integration, graph construction,
-cycle detection, timed wakeups, probe execution, teardown, publication and
-freestanding resource bounds require separate evidence. A reported cycle or
-deadline in a hosted test cannot qualify a live detector or timer.
+without changing the rule. The [graph rule](firmware-dependency-graph.md)
+identifies links on a cycle for a given snapshot. Matching, live registry
+and wait tracking, timed wakeups, probe execution, teardown, publication
+and freestanding resource bounds require separate evidence. A reported
+cycle or deadline in a hosted test cannot qualify a live detector or timer.
