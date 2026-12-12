@@ -49,8 +49,10 @@ The [fixed clock registry](design/fixed-clock-registry.md) issues tickets,
 checks rate queries and drains existing holders on retirement.
 All [29 registry histories](tools/drivers/README.md#compare-fixed-clock-implementations)
 matched the expected replies in the interpreter and both hosted profiles.
-The combined node, reference and clock report still has
-[compiler gaps](design/topal-gap-analysis.md#hosted-compiler-results).
+The [combined Device Tree report](step-4-device-tree.md#compiled-device-tree-report)
+matches the expected values for both fixed board layouts in the interpreter
+and both x86-64 Linux builds. External board data still enters through the
+interpreter's data input.
 The [hosted session](tools/drivers/README.md#exercise-a-compiled-board)
 connects those transitions to the board, policy and ledger. Native service
 ownership, synchronization, waits, boot integration, additional bindings,

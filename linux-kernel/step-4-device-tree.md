@@ -64,8 +64,8 @@ offset and an empty property from an absent entry.
 The interpreter and hosted x86-64 builds at `-O0` and `-O2` returned `None`
 for 18 invalid headers, four invalid reservation tables, 15 malformed node
 structures and 12 property errors. Even a late failure discards the entire
-tree. These are synthetic inputs. The `dtc` boards still use the full
-interpreter report through its data input.
+tree. These are synthetic inputs. The [complete report](#compiled-device-tree-report)
+also covers the two board layouts.
 
 An [end-to-end binding check](tools/device-tree/test_compiled_policy.py)
 passes the decoded property table to `fixed-clock` for the oscillator
@@ -74,6 +74,34 @@ explicit zero accuracy and no output name. An empty frequency produces
 `InvalidFrequency`. Replacing the final end token with a close token
 produces `MalformedTree` in the test application before it calls the
 binding. This last result remains distinct from every clock diagnostic.
+
+### Compiled Device Tree report
+
+The [hosted comparison](tools/device-tree/test_compiled_policy.py) calls
+`solve` on a complete decimal input. It checks the raw tree, node views,
+provider references and fixed clocks together. The interpreter and
+ordinary x86-64 Linux applications built at `-O0` and `-O2` must produce
+the same complete value as the [fixture expectations](tools/device-tree/test_device_tree.py).
+
+| Fixture | Report observations |
+|---|---|
+| Empty root | A valid tree, an available root and empty provider and clock tables |
+| 546-byte board | The reservation above 4 GiB, four nodes, 14 properties and a disabled console translated to 0x1008 |
+| 504-byte provider board | Two handle definitions, five ordered references including a repeated clock, the disabled controller and a 24 MHz oscillator |
+
+For the two boards, the test assembles bytes from fixed node, property
+and reservation constants. Before calling `solve`, it compares the digest
+with the [recorded output of dtc](#hosted-verification). A separate
+interpreter check reads newly compiled board data. The hosted compiler
+checks fixed inputs only. They leave arbitrary external input, boot-time
+delivery and service registration open.
+
+The provider cases include seven identity checks, one case with three
+different argument-count errors and six failed reference lists. A valid
+reset list remains intact beside a failed clock list. These comparisons
+check the [diagnostic offset and reason](#failed-provider-lookups) and
+the absence of partial results. Two short final octets, an out-of-range
+value, a nondigit and an unclosed root each yield `None` for the whole report.
 
 ## Node availability and compatibility order
 
@@ -303,7 +331,8 @@ Each row retains its own node offset. A disabled oscillator still has a
 description. The [binding rules](design/fixed-clock.md) keep availability
 and registration separate. A valid tree without clocks yields `Some Empty`
 and an unclosed root yields `None`. This checks the fourth table in
-isolation. Compiling the complete `solve` result remains open.
+isolation. The [complete report](#compiled-device-tree-report) ties
+the provider board's clock row to its node offset and references.
 
 ## Single dependency decisions
 
@@ -372,8 +401,8 @@ Two compiler fixes enabled this comparison. The [fold check](../src/topal-langua
 preserves signed entries unless it has evidence of nonnegativity. The
 [output generator](../src/topal-compiler/src/codegen/generator_emit_decision_phi.rs)
 prints both the nested reachability rows and the four fields of each
-classified link. The combined report returned by `solve` still has
-[hosted compiler gaps](design/topal-gap-analysis.md#hosted-compiler-results).
+classified link. The [compiler notes](design/topal-gap-analysis.md#hosted-compiler-results)
+explain how the separate Device Tree reader retains the nested reports.
 
 The [reader option](tools/device-tree/README.md#find-cycles-in-resolved-references)
 uses blob-local node offsets for the graph. It retains the firmware data
