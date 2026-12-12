@@ -19,6 +19,9 @@ mod header_tests;
 mod identity_tests;
 #[path = "systems_numeric_interface.rs"]
 mod interface;
+#[path = "systems_word_predicate.rs"]
+mod predicate;
+pub use predicate::{SystemsWordPredicateComponent, emit_systems_word_predicate_component};
 #[cfg(test)]
 #[path = "systems_retained_identity_tests.rs"]
 mod retained_identity_tests;
@@ -538,6 +541,11 @@ impl Bounds<'_> {
                         bytes: cost_add(a.bytes, b.bytes)?,
                     });
                 }
+                if matches!((&a.value, &b.value), (Value::Boolean, Value::Boolean)) {
+                    return Err(invalid(format!(
+                        "unqualified Boolean operation {operation:?} in numeric policy"
+                    )));
+                }
                 let left = a.value.number()?;
                 let right = b.value.number()?;
                 let bits = left.bits().max(right.bits());
@@ -645,14 +653,22 @@ pub(crate) fn check_numeric_library(
 ) -> Result<CheckedNumericLibrary, CompileError> {
     requirement.validate().map_err(|e| invalid(e.to_string()))?;
     let policy = NumericPolicy::from_interface(requirement.interface)?;
-    if requirement.source != input.source
-        || !topal_language::published_function_names(&input.text)
-            .iter()
-            .any(|n| canonically_equal(n, &requirement.export))
+    if requirement.source != input.source {
+        return Err(invalid("mismatched numeric policy source"));
+    }
+    check_numeric_source(policy, &requirement.export, input)
+}
+
+fn check_numeric_source(
+    policy: NumericPolicy,
+    export: &str,
+    input: &SystemsSourceLibraryInput,
+) -> Result<CheckedNumericLibrary, CompileError> {
+    if !topal_language::published_function_names(&input.text)
+        .iter()
+        .any(|n| canonically_equal(n, export))
     {
-        return Err(invalid(
-            "missing/mismatched/private export or unqualified imports",
-        ));
+        return Err(invalid("missing or private export"));
     }
     let runtime = include_str!("runtime/value_core.ll");
     let runtime_sha256 = format!("{:x}", Sha256::digest(runtime.as_bytes()));
@@ -662,12 +678,12 @@ pub(crate) fn check_numeric_library(
         ));
     }
     let (collection_runtime_sha256, collection_layout_sha256) = collections::runtime_digests()?;
-    let client = format!("{}{}", input.text, policy.client(&requirement.export));
+    let client = format!("{}{}", input.text, policy.client(export));
     let modules = crate::systems_library::modules::validate(input)?;
     let program = topal_language::analyze_for_compiler_with_modules_and_declared_exports(
         &client,
         &modules,
-        &[requirement.export.clone()],
+        &[export.to_owned()],
     )
     .map_err(|e| CompileError::Tool(e.render(&input.source_name)))?;
     for statement in &program.main.statements {
@@ -696,6 +712,9 @@ pub(crate) fn check_numeric_library(
         || entry.parameters.iter().any(|p| p.int_range.is_some())
     {
         return Err(invalid(match policy {
+            NumericPolicy::WordPredicate(_) => {
+                "word predicate requires the requested number of unrestricted Int parameters"
+            }
             NumericPolicy::StructuredIdentity => {
                 "structured identity interface requires its exact ordinary nested state signature"
             }

@@ -60,6 +60,9 @@ pub(crate) fn emit_numeric_kernel_library(
     }
     if unit.policy != crate::systems_numeric_library::NumericPolicy::Deadline {
         module.push_str(&match unit.policy {
+            crate::systems_numeric_library::NumericPolicy::WordPredicate(arity) => {
+                emit_word_predicate_bridge(unit, arity)
+            }
             crate::systems_numeric_library::NumericPolicy::Elf64Header => {
                 emit_owned_header_bridge(unit)
             }
@@ -103,4 +106,35 @@ pub(crate) fn emit_numeric_kernel_library(
     module.push_str("  %sign.pointer = getelementptr %topal.IntStorage, ptr %result, i32 0, i32 0\n  %length.pointer = getelementptr %topal.IntStorage, ptr %result, i32 0, i32 1\n  %sign = load i64, ptr %sign.pointer, align 8\n  %length = load i64, ptr %length.pointer, align 8\n  %nonnegative = icmp eq i64 %sign, 0\n  %bounded.length = icmp ule i64 %length, 2\n  %valid.result = and i1 %nonnegative, %bounded.length\n  br i1 %valid.result, label %extract, label %invalid\nextract:\n  %zero = icmp eq i64 %length, 0\n  br i1 %zero, label %return.zero, label %low\nreturn.zero:\n  ret i64 0\nlow:\n  %low.pointer = getelementptr %topal.IntStorage, ptr %result, i32 0, i32 2, i64 0\n  %low.word = load i32, ptr %low.pointer, align 4\n  %low.value = zext i32 %low.word to i64\n  %single = icmp eq i64 %length, 1\n  br i1 %single, label %check, label %high\nhigh:\n  %high.pointer = getelementptr %topal.IntStorage, ptr %result, i32 0, i32 2, i64 1\n  %high.word = load i32, ptr %high.pointer, align 4\n  %high.value = zext i32 %high.word to i64\n  %shifted = shl i64 %high.value, 32\n  %combined = or i64 %low.value, %shifted\n  br label %check\ncheck:\n  %value = phi i64 [%low.value, %low], [%combined, %high]\n  %in.range = icmp ule i64 %value, 922337203685477581\n  br i1 %in.range, label %return, label %invalid\nreturn:\n  ret i64 %value\ninvalid:\n  call void @topal_kernel_numeric_abort_v1()\n  unreachable\n}\n\n");
     module.push_str(&generator.debug.finish());
     Ok(module)
+}
+
+fn emit_word_predicate_bridge(
+    unit: &crate::systems_numeric_library::CheckedNumericLibrary,
+    arity: usize,
+) -> String {
+    let parameters = (0..arity)
+        .map(|index| format!("i64 %word{index}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut bridge = format!(
+        "define i64 @{}({parameters}) nounwind noinline noredzone noimplicitfloat \"disable-tail-calls\"=\"true\" {{\nentry:\n",
+        unit.policy.native_export()
+    );
+    let mut arguments = Vec::new();
+    for index in 0..arity {
+        let _ = writeln!(
+            bridge,
+            "  %value{index} = call ptr @topal.runtime.int.from.u64(i64 %word{index})"
+        );
+        arguments.push(format!("ptr %value{index}"));
+    }
+    let _ = writeln!(
+        bridge,
+        "  %result = call fastcc i1 @{}{}({})",
+        unit.policy.function_prefix(),
+        unit.entry_symbol,
+        arguments.join(", ")
+    );
+    bridge.push_str("  %answer = zext i1 %result to i64\n  ret i64 %answer\n}\n\n");
+    bridge
 }

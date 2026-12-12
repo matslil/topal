@@ -3,6 +3,8 @@ use super::*;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum NumericPolicy {
+    // Component checks only. No source-library interface selects this case.
+    WordPredicate(usize),
     Deadline,
     Elf64Header,
     LinuxDispatch,
@@ -74,6 +76,7 @@ impl NumericPolicy {
     }
     pub(crate) fn native_export(self) -> &'static str {
         match self {
+            Self::WordPredicate(_) => "topal_word_predicate_component_v1",
             Self::Deadline => EXPORT_SYMBOL,
             Self::Elf64Header => "topal_kernel_static_elf64_header_policy_v1",
             Self::LinuxDispatch => "topal_kernel_static_linux_dispatch_policy_v1",
@@ -89,6 +92,7 @@ impl NumericPolicy {
     }
     pub(crate) fn function_prefix(self) -> &'static str {
         match self {
+            Self::WordPredicate(_) => "topal.predicate.",
             Self::Deadline => FUNCTION_PREFIX,
             Self::Elf64Header => "topal.header.",
             Self::LinuxDispatch
@@ -104,6 +108,7 @@ impl NumericPolicy {
     }
     pub(crate) fn stem(self) -> &'static str {
         match self {
+            Self::WordPredicate(_) => unreachable!("a component has no publishable object"),
             Self::Deadline => "time-library",
             Self::Elf64Header => "image-library",
             Self::LinuxDispatch
@@ -119,6 +124,7 @@ impl NumericPolicy {
     }
     pub(crate) fn parameters(self) -> Vec<CompilerType> {
         match self {
+            Self::WordPredicate(arity) => vec![CompilerType::Int; arity],
             Self::StructuredIdentity => {
                 vec![crate::systems_retained_layout::structured_state_type()]
             }
@@ -156,7 +162,7 @@ impl NumericPolicy {
                 result == &crate::systems_retained_layout::structured_result_type()
             }
             Self::Deadline => result == &CompilerType::Int,
-            Self::Elf64Header => result == &CompilerType::Boolean,
+            Self::WordPredicate(_) | Self::Elf64Header => result == &CompilerType::Boolean,
             Self::LinuxDispatch
             | Self::LinuxDispatchV2
             | Self::LinuxDispatchV3
@@ -205,6 +211,7 @@ impl NumericPolicy {
             }
         }
         Err(invalid(match self {
+            Self::WordPredicate(_) => "word predicate requires a Boolean result",
             Self::StructuredIdentity => {
                 "structured identity interface requires the exact nested State -> Record(allocated:Nat,state:State)"
             }
@@ -238,6 +245,7 @@ impl NumericPolicy {
     }
     fn private_namespace(self) -> &'static str {
         match self {
+            Self::WordPredicate(_) => "topal.word.",
             Self::Elf64Header => "topal.elf.",
             Self::LinuxDispatch
             | Self::LinuxDispatchV2
@@ -255,6 +263,7 @@ impl NumericPolicy {
         let range =
             |low: u64, high: u64| Value::Number(Range(BigInt::from(low), BigInt::from(high)));
         match self {
+            Self::WordPredicate(arity) => vec![range(0, u64::MAX); arity],
             Self::StructuredIdentity => vec![Value::Record(BTreeMap::from([
                 ("next".into(), range(0, i32::MAX as u64)),
                 (
@@ -291,6 +300,8 @@ impl NumericPolicy {
     }
     pub(crate) fn bridge_bytes(self) -> u64 {
         match self {
+            // Each unsigned conversion owns a 16-byte header and up to two limbs.
+            Self::WordPredicate(arity) => 24 * arity as u64,
             Self::StructuredIdentity => 48,
             Self::Deadline => 3 * 24,
             Self::Elf64Header => 64 * (24 + 16) + 16 + 2 * 24,
@@ -308,6 +319,7 @@ impl NumericPolicy {
     }
     pub(crate) fn invocation_saves(self) -> u64 {
         match self {
+            Self::WordPredicate(_) => unreachable!("a component has no invocation contract"),
             Self::Deadline => 0,
             Self::Elf64Header => 64,
             Self::LinuxDispatch
@@ -321,6 +333,17 @@ impl NumericPolicy {
     }
     pub(super) fn client(self, export: &str) -> String {
         match self {
+            Self::WordPredicate(arity) => {
+                let mut client = String::from("\n");
+                let mut arguments = Vec::new();
+                for index in 0..arity {
+                    let name = format!("predicate-argument{index}");
+                    client.push_str(&format!("{name} : Int is {index}\n"));
+                    arguments.push(name);
+                }
+                client.push_str(&format!("{export} ({})\n", arguments.join(", ")));
+                client
+            }
             Self::StructuredIdentity => format!(
                 "\nidentity-probe-zero : Nat is 0\nidentity-probe : Record (next : Nat, history : Record (creations : Nat, wrapped : Boolean)) is (next is identity-probe-zero, history is (creations is identity-probe-zero, wrapped is false))\n{export} identity-probe\n"
             ),
