@@ -877,6 +877,53 @@ pub firmware-read is fn ((entry : FirmwareEntry, position : Int, count : Int)) -
     TreeProperty fields then read-bytes (fields, (position, count))
     otherwise NotProperty
 
+# TK-FIRMWARE-DIRECTORY-001. A row is (node, name, optional byte count).
+# Directories have no byte count. A flag property has a count of zero.
+pub FirmwareDirectory is Union
+  DirectoryEntries : (Int, List (Int, List Int, Optional Int))
+  DirectoryFailure : FirmwareEntry
+
+include-component is fn ((names : List List Int, key : List Int, selected : Boolean)) -> List List Int
+  selected
+    true then names append key
+    false then names
+
+append-property is fn ((owner : Int, rows : List (Int, List Int, Optional Int)), (id : Int, name : List Int, bytes : List Int)) -> FirmwareDirectory
+  length : Int is entry-count bytes
+  DirectoryEntries (owner, rows append (id, name, Some length))
+
+append-entry is fn ((owner : Int, rows : List (Int, List Int, Optional Int)), (key : List Int, entry : FirmwareEntry)) -> FirmwareDirectory
+  absent : Optional Int is None
+  entry
+    TreeDirectory id then DirectoryEntries (owner, rows append (id, key, absent))
+    TreeProperty fields then append-property ((owner, rows), fields)
+    otherwise DirectoryFailure entry
+
+# Resolve each candidate with the lookup rules. A failed lookup discards
+# the whole prefix and determines the result for all remaining names.
+add-name is fn ((state : FirmwareDirectory, nodes : List (Int, Int, List Int), properties : List (Int, List Int, List Int), owner : Int, key : List Int)) -> FirmwareDirectory
+  state
+    DirectoryFailure reason then state
+    DirectoryEntries data then append-entry (data, (key, child-of (nodes, properties, owner, key)))
+
+list-contents is fn ((nodes : List (Int, Int, List Int), properties : List (Int, List Int, List Int), owner : Int)) -> FirmwareDirectory
+  none : List List Int is Empty
+  files is properties fold none { names, (id, name, bytes) } include-component (names, name, id = owner)
+  keys is nodes fold files { names, (id, parent, name) } include-component (names, name, parent = owner)
+  empty : List (Int, List Int, Optional Int) is Empty
+  keys fold (DirectoryEntries (owner, empty)) { state, key } add-name (state, nodes, properties, owner, key)
+
+directory-of is fn ((cpu : Int, ranges : List (Int, Int), nodes : List (Int, Int, List Int), properties : List (Int, List Int, List Int)), entry : FirmwareEntry) -> FirmwareDirectory
+  entry
+    TreeDirectory owner then list-contents (nodes, properties, owner)
+    TreeProperty fields then DirectoryFailure TreeNotDirectory
+    otherwise DirectoryFailure entry
+
+pub firmware-list is fn (tree : Optional (Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int)), components : List List Int) -> FirmwareDirectory
+  tree
+    None then DirectoryFailure TreeUnavailable
+    Some data then directory-of (data, walk-files (data, components))
+
 # The hosted interpreter takes text. Use exactly three decimal digits per
 # octet. The same range check applies to programmatic callers of decode.
 decimal-step is fn ((values : List Int, n : Int, count : Int, digit : Int)) -> (List Int, Int, Int)

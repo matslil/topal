@@ -1,4 +1,4 @@
-"""TK-FIRMWARE-FILE-001. Check file contents on fixed, first-party trees."""
+"""TK-FIRMWARE-FILE-001 and TK-FIRMWARE-DIRECTORY-001 on fixed, first-party trees."""
 
 import os
 from pathlib import Path
@@ -7,9 +7,9 @@ import subprocess
 import tempfile
 import unittest
 
-from test_compiled_policy import BOARD_SHA256, HostedComparison, fixed_board_bytes
+from test_compiled_policy import BOARD_SHA256, BytesComparison, HostedComparison, fixed_board_bytes
 from test_device_tree import (
-    BOARD, CACHE, CLOSE, END, NOP, SOURCE, blob, board_fields, cells, decimal, display, node, prop,
+    BOARD, CACHE, CLOSE, END, NOP, SOURCE, Some, blob, board_fields, cells, decimal, display, node, prop,
 )
 
 
@@ -139,6 +139,86 @@ missing is firmware-lookup (decoded, components append (literal "unset"))
 """, "(TreeDirectory 4, TreeProperty " + display((4, b"flag", b"")) +
              ", TreeMissing, " + file_bytes(0, b"") + ", " + file_bytes(1, b"\0") +
              ", NotProperty, NotProperty)")
+
+
+def directory(owner, rows):
+    return "DirectoryEntries " + display((owner, rows))
+
+
+class FirmwareDirectories(BytesComparison):
+    def test_board_listing_and_each_lookup(self):
+        # The paths and complete expectations come from the fixed board,
+        # independently of the listings. Compare raw bytes on every lookup.
+        fields = board_fields()
+        tree = fixed_board_bytes(fields, BOARD_SHA256)
+        bindings, calls, expected = [], [], []
+        sample = self.bind_bytes(0, tree, bindings)
+        for owner, path in [(0, "parts"), (80, "aliases"), (128, "bus"), (252, "uart")]:
+            properties = [p for p in fields["properties"] if p[0] == owner]
+            children = [(n, k) for n, parent, k in fields["nodes"] if parent == owner]
+            rows = [(n, k, Some(len(v))) for n, k, v in properties]
+            rows.extend((n, k, None) for n, k in children)
+            calls.append(f"firmware-list (decoded, {path})")
+            expected.append(directory(owner, rows))
+            for _, key, _ in rows:
+                self.assertRegex(key, rb"\A[a-z0-9,@#-]+\Z")
+                calls.append(f'firmware-lookup (decoded, {path} append (literal "{key.decode("ascii")}"))')
+            expected.extend("TreeProperty " + display(item) for item in properties)
+            expected.extend(f"TreeDirectory {n}" for n, _ in children)
+        self.assertEqual(len(calls), 4 + 14 + 3)
+        source = "\n".join(bindings)
+        self.compare(SOURCE, f"""
+{source}
+decoded is decode {sample}
+parts : List List Int is Empty
+aliases is parts append (literal "aliases")
+bus is parts append (literal "bus@1000")
+uart is bus append (literal "serial@8")
+({", ".join(calls)})
+""", "(" + ", ".join(expected) + ")")
+
+    def test_listing_rejects_a_late_conflict_or_invalid_name(self):
+        # The valid prefix must disappear on failure. An unrelated child
+        # can still be resolved without enumerating the ambiguous parent.
+        block = node() + prop(b"x") + prop(b"data", 5) + node(b"bus") + CLOSE
+        conflict = blob(block + node(b"port@2") + CLOSE + CLOSE + END, b"good\0bus\0")
+        dot = blob(node() + prop(b"") + prop(b"", 5) + CLOSE + END, b"good\0..\0")
+        long_name = blob(node() + prop(b"") + node(b"d@" + b"1" * 254) + CLOSE + CLOSE + END, b"good\0")
+        self.compare(SOURCE, f"""
+decoded is decode-input "{decimal(conflict)}"
+parts : List List Int is Empty
+(
+  firmware-list (decoded, parts),
+  firmware-list (decoded, parts append (literal "bus")),
+  firmware-list (decoded, parts append (literal "port@2")),
+  firmware-list (decode-input "{decimal(dot)}", parts),
+  firmware-list (decode-input "{decimal(long_name)}", parts)
+)
+""", "(DirectoryFailure TreeConflict, DirectoryFailure TreeConflict, " + directory(52, []) +
+             ", DirectoryFailure TreeInvalidName, DirectoryFailure TreeInvalidName)")
+
+    def test_entries_and_failures(self):
+        block = NOP + node() + prop(b"") + prop(b"\0", 5)
+        tree = blob(block + node(b"port@2") + CLOSE + CLOSE + END, b"flag\0zero\0")
+        self.compare(SOURCE, f"""
+decoded is decode-input "{decimal(tree)}"
+parts : List List Int is Empty
+file-path is parts append (literal "zero")
+(
+  firmware-list (decoded, parts),
+  firmware-list (decoded, parts append (literal "port@2")),
+  firmware-list (decoded, parts append (literal "port")),
+  firmware-list (decoded, file-path),
+  firmware-list (decoded, file-path append (literal "port")),
+  firmware-list (decoded, parts append (literal ".")),
+  firmware-list (decode-input "123", parts)
+)
+""", "(" + ", ".join([
+            directory(4, [(4, b"flag", Some(0)), (4, b"zero", Some(1)), (40, b"port@2", None)]),
+            directory(40, []), "DirectoryFailure TreeMissing",
+            "DirectoryFailure TreeNotDirectory", "DirectoryFailure TreeNotDirectory",
+            "DirectoryFailure TreeInvalidName", "DirectoryFailure TreeUnavailable",
+        ]) + ")")
 
 
 if __name__ == "__main__":
