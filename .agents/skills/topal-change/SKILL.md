@@ -12,6 +12,9 @@ description: Plan and implement a Topal language, library, toolchain or systems 
 2. Read the applicable [design goals](../../../docs/goals.md) and
    [system goals](../../../se/goals.md). Use the questions below to identify
    risk and select [roles](../../../agents/README.md). Record the planned review.
+   For systems work or a proposed diagnostic, [choose the evidence](../topal-debug/SKILL.md#choose-the-evidence-first)
+   before implementing a fixture or scheduling a run. Recheck this choice when
+   resuming a plan, even if an earlier stage approved the feature design.
 3. Find the affected stable IDs in [traceability](../../../se/traceability.md).
    Follow them through the relevant design, system requirements, tool-local
    `se-requirements.md`, formal rules, tests and source. Resolve uncertain

@@ -11,6 +11,13 @@ to check each link and the [validation strategy](../../../se/validation-strategy
 to exercise the intended use. Select relevant cases from the
 [test strategy](../../../se/test-strategy.md).
 
+Before selecting a command or retry, [check the diagnostic method](../topal-debug/SKILL.md#choose-the-evidence-first).
+Review the selected tests and their helpers for builds, guest launches,
+external effects and writes. A suite can exercise more than its name suggests.
+For a sensitive failure, run the narrow source or model case and record
+which integration checks remain open. Never count an omitted or blocked run
+as a pass.
+
 | Claim | Useful evidence |
 | --- | --- |
 | Design or formal rule | Trace the requirement to the rule and back. Work through a valid example, rejection, boundary and interaction. Check for ambiguity and an observable diagnostic. |
