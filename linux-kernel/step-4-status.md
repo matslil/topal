@@ -7,10 +7,11 @@ Linux kernel for distribution, Docker/Podman or VM-host qualification.
 The approved implementation target remains x86-64. Other architectures inform
 systems abstractions; ARM64 implementation is outside the current focus.
 
-The [Device Tree input stage](step-4-device-tree.md) passes seven hosted
-test groups. Topal reads all four nodes, 14 properties and one reservation
-from the DTB compiled by standard `dtc`. Boot integration and binding-driven
-device construction remain open.
+The [Device Tree input stage](step-4-device-tree.md) reads all four nodes,
+14 properties and one reservation from the DTB compiled by standard `dtc`.
+Topal retains the disabled console, reports its local availability and
+preserves compatibility identifiers in preference order. Boot integration
+and binding-driven device construction remain open.
 
 The [double-fault qualification work](design/double-fault-native-qualification.md)
 now checks the prepared pool and the ordering of both terminal records on

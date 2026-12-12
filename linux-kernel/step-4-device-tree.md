@@ -36,6 +36,27 @@ tree. Version 17 requires compatibility field 16. A later version declaring
 compatibility with 16 or 17 must still satisfy all checked layout rules.
 The later-version control uses the same layout with a synthetic header.
 
+## Node availability and compatibility order
+
+`describe` accepts a decoded tree. It returns an entry for every node,
+including disabled nodes and nodes with a malformed property. The entry
+contains the node offset and two independent optional results. The source
+properties stay intact for diagnostics.
+
+| Input | Availability | Compatibility list |
+| --- | --- | --- |
+| Property absent | `Some true` | `Some Empty` |
+| Well-formed property | `Some true` for `okay` or `ok`, otherwise `Some false` | `Some` ordered pairs of zero-based rank and identifier bytes, preserving repeats |
+| Malformed property | `None` | `None` for the whole list, even after a valid prefix |
+
+The [Linux 7.2 DeviceTree API](https://docs.kernel.org/7.2/devicetree/kernel-api.html#c.of_device_is_available)
+defines node-local availability. The [Device Tree property rules](https://devicetree-specification.readthedocs.io/en/stable/devicetree-basics.html#compatible)
+give the most specific identifier first. For this stage, each interpreted
+string must be nonempty printable ASCII with a terminating NUL. The status
+property must contain exactly one string. These stricter malformed-data
+diagnostics are local to the reader. A positive local availability result
+does not check ancestors, providers or the existence of a matching driver.
+
 ## Hosted verification
 
 Build the interpreter from this checkout, then run the
@@ -56,7 +77,10 @@ values written independently from the fixture. A missing tool, timeout,
 unexpected diagnostic or unsuccessful process fails the test. A rejection
 requires the interpreter to finish successfully and return `None`.
 
-All seven groups passed with a 512 MiB command limit and swap disabled.
+The seven wire and transport groups and two property groups passed with a
+512 MiB command limit and swap disabled. The property groups include 18
+cases for availability and compatibility order. The board test checks both
+the raw data and the derived entries for every node.
 The installed `DTC 1.7.2-g53373d13` produced a 546-byte tree with four
 nodes, 14 properties and one reservation above 32-bit address space.
 The comparison covers ordered compatibility strings, an absolute alias,
