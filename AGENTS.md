@@ -2,9 +2,9 @@
 
 # Topal repository instructions
 
-These instructions apply to every agent working in this repository. Role
-descriptions in [`agents/`](agents/) add task-specific responsibilities but do
-not replace these rules.
+These instructions apply to every agent working in this repository. The
+[role and skill index](agents/README.md) links task-specific responsibilities
+and workflows. These rules govern both.
 
 ## Authority and conformance
 
