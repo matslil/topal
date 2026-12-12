@@ -117,3 +117,33 @@ Equality of widths cannot establish the identity of names, cookies or
 contents. The owner still pins the listing and serializes access. These
 pure checks neither call freestanding code nor establish user access,
 transfer success or resource bounds for a live caller.
+
+## TK-VFS-DIRECTORY-LISTING-001
+
+TK-DEC-339 binds the complete immutable listing to the open description.
+Names such as `bin` and `lib` have equal encoded sizes. A width-only
+description can model progress, but cannot supply records for this path.
+
+1. After access and visibility checks, the target pairs each ordered
+   listing with its exact widths. Each row carries an object number,
+   continuation cookie, kind and component bytes. The VFS treats those
+   fields as opaque values. The [Linux binding](firmware-directory-objects.md)
+   supplies their meaning for firmware. The [x86-64 adapter](x86_64-directory-records.md)
+   validates representation and calculates widths. Another architecture
+   may supply a different layout for the same rows.
+2. `directory-open-listing` requires a present listing, one positive width
+   per row and a positive description identity. An empty listing is valid.
+   Keep both sequences in the description, request and preparation.
+   Duplicate, advance and nonfinal close preserve them. Final close drops
+   them from the new state. Only widths and counts reach the numeric scan.
+3. `directory-staging` rechecks the preparation against the current
+   description. Require the same live reference, index, complete listing
+   and plan, including rows beyond the selected page. Only a nonempty
+   span from a retained listing gives the target both sequences and the
+   span together. The target rechecks every width before encoding.
+4. `directory-finish` compares the same retained values again. A stale
+   preparation cannot consume the position even with an exact confirmation.
+   The owner still must hold the snapshot, serialize the transfer and
+   confirm only the bytes actually delivered. Equal rows cannot prove
+   fresh identity or authority. Dropping a value establishes no physical
+   erasure.
