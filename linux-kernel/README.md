@@ -41,7 +41,9 @@ The [transfer checks](step-4-device-tree.md#encoding-pages-across-aliases)
 compare complete records across reads through two aliases, including
 a refused transfer and a retry. The [compiler checks](step-4-device-tree.md#checking-two-decisions-before-kernel-integration)
 verify freestanding LLVM and allocation bounds for record fit and exact
-completion. The kernel does not yet call these functions.
+completion. The [whole scan](step-4-device-tree.md#checking-a-complete-directory-scan)
+also has a temporary allocation bound for every listing length up to 64.
+The kernel does not yet call these functions.
 The [hosted clock session](tools/drivers/README.md#exercise-a-compiled-board)
 uses those descriptions to acquire and release clocks and to check
 [registry shutdown](design/fixed-clock-shutdown.md) during cleanup.

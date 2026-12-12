@@ -193,6 +193,10 @@ more, varying the request and staging limits separately. At each of the
 The interpreter and the two compiled x86-64 profiles agreed with the
 independent prefix sums in all 208 cases.
 
+The [complete scan](#checking-a-complete-directory-scan) passed the same
+208 comparisons using lengths from independently packed x86-64 records
+for those names, including the header, terminator and alignment padding.
+
 A separate example uses widths 24, 40 and 24. With 48 bytes available
 the first record fits. Skipping ahead to the last record would also
 use 48 bytes and break the order. The service returns only the first.
@@ -460,6 +464,41 @@ The [numeric rule](../spec/systems-profile.md#topal-systems-numeric-runtime-001-
 still requires the owner, stack proof, lifetime, erasure, target and
 publication checks. No executable was produced from the freestanding
 modules. The traversal, staging and transfer remain outside this check.
+
+## Checking a complete directory scan
+
+[TK-DEC-337](design/directory-cursor.md#tk-vfs-directory-window-001)
+puts selection and validation in the same [Topal fold](kernel/vfs/directory.t).
+For widths 24, 40 and 24, a limit of 48 accepts just the first record.
+Appending a zero width makes the whole input invalid. This holds even
+when the cursor already points to the end. The [hosted examples](tools/device-tree/test_directory_transfer.py)
+compare all five fields of 18 decisions, including an out-of-range start
+of 2⁶⁴ − 1 and a read of the 65th record in a longer source list.
+
+The [isolated compiler](../src/topal-compiler/src/systems_directory_window.rs)
+checks that same traversal with unsigned 16-bit widths and unsigned 64-bit
+start and capacity arguments. It checks every input length from zero to
+64. The [adapter](../src/topal-compiler/src/codegen/freestanding_directory_window.rs)
+constructs the List from the last selected width back to the first.
+A count above 64 returns the unchanged start, zero bytes and three false
+flags before allocating. A caller must treat this as invalid input.
+
+The [bounds check](../src/topal-compiler/src/systems_directory_window_tests.rs)
+charges 32 bytes for the header and 72 for the three counts. Each width
+costs at most 24 bytes for its integer and 16 for its List node. The
+three additions per step cost at most 256 bytes each under the shared
+numeric certificate. At length `n` the bound is `104 + 808 × n` bytes.
+At 64 entries this is 51,816 bytes of the 65,536-byte arena. The compiler
+has a separate budget of 262,144 expression visits across all lengths.
+Neither figure measures execution.
+
+The tests verify LLVM before and after dead global elimination and
+check each input path, integer conversion and result position. They
+reject a missing fold, an unsupported state shape, an oversized result
+and an extra addition that exceeds the allocation limit. The earlier
+numeric profiles still reject the fold. The [reviewed checks](tools/device-tree/README.md#check-a-complete-directory-scan)
+build no guest image. Kernel selection, live storage, stack usage,
+delivery, cleanup and longer native listings remain open.
 
 ## Node availability and compatibility order
 

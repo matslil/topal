@@ -5,6 +5,7 @@ import unittest
 
 from test_compiled_policy import HostedComparison, KERNEL
 from test_device_tree import board_fields, display
+from test_dirent64 import record
 
 
 SOURCE = KERNEL / "kernel/vfs/directory.t"
@@ -43,13 +44,21 @@ class DirectoryCursor(HostedComparison):
     def test_board_boundaries(self):
         # Synthetic widths count the name and a terminator. The adapter,
         # not this test, supplies native record widths and dot entries.
+        self.board_boundaries(lambda name: len(name) + 1)
+
+    def test_aligned_boundaries(self):
+        # TK-VFS-DIRECTORY-WINDOW-001. Derive sizes independently from the
+        # x86-64 record layout, including its header, terminator and padding.
+        self.board_boundaries(lambda name: len(record(1, 1, 4, name)))
+
+    def board_boundaries(self, width):
         fields = board_fields()
         tested = 0
         for owner, _, _ in fields["nodes"]:
             names = [b".", b".."]
             names.extend(key for node, key, _ in fields["properties"] if node == owner)
             names.extend(key for _, parent, key in fields["nodes"] if parent == owner)
-            widths = [len(name) + 1 for name in names]
+            widths = [width(name) for name in names]
             full = sum(widths)
             cases = []
             for limit in accumulate(widths):
