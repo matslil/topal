@@ -1602,6 +1602,11 @@ failures shall fail closed. Qualification shall cover boundary arithmetic,
 source/runtime execution, bounds, ABI preservation, retained ownership and full
 reclamation; measured resource use alone shall not establish the bound.
 
+An intermediate check of a numeric predicate may expose its freestanding
+compiler output and temporary allocation bound. It shall cover the full
+declared input domain and identify the source and selected function. This
+check shall remain separate from library admission and artifact publication.
+
 Under `TK-DEC-258`, numeric source modules may use closed immutable Records
 composed recursively from qualified Boolean/numeric/pair values. Admission shall
 preserve ordinary labels, order, evaluation, reconstruction and private function

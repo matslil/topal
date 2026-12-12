@@ -3723,6 +3723,19 @@ complete normal runtime reclamation. Another target SHALL supply its own ABI,
 frame, storage, mapping and owner evidence. This rule SHALL NOT establish a
 general allocator, container/module or concurrent-invocation profile.
 
+For a separate compilation check the x86-64 compiler MAY emit an isolated
+predicate component from one source without imports. It SHALL select a
+public ordinary function with one to four unrestricted `Int` parameters
+and a `Boolean` result. The same declared-type, closure, initializer and
+allocation checks SHALL apply. The adapter SHALL convert each unsigned
+64-bit argument to an exact integer in source order and return zero for
+false or one for true. Bounds SHALL include every conversion and the full
+unsigned domain regardless of the examples used to select the function.
+The result SHALL identify the export, arity, source, checked client,
+runtime, target and emitted LLVM. It SHALL report the allocation bound
+and mark execution and publication unqualified. It SHALL NOT constitute
+a source-library interface, stack proof or input to the artifact publisher.
+
 ### TOPAL-SYSTEMS-SLEEP-DEADLINE-LIBRARY-001 — Source-defined relative deadline
 
 The initial numeric interface SHALL select a public ordinary function with
