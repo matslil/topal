@@ -77,3 +77,13 @@ pub encode-dirents64 is fn ((rows : List (Int, Int, Int, List Int), start : Int,
   dirent64-widths rows
     None then absent
     Some widths then check-span (rows, widths, start, end, count)
+
+# TK-VFS-DIRECTORY-TRANSFER-001. No staged bytes for an absent span.
+stage-span is fn (rows : List (Int, Int, Int, List Int), (start : Int, end : Int, count : Int)) -> Optional List Int
+  encode-dirents64 (rows, start, end, count)
+
+pub stage-dirents64 is fn (rows : List (Int, Int, Int, List Int), selection : Optional (Int, Int, Int)) -> Optional List Int
+  absent : Optional List Int is None
+  selection
+    None then absent
+    Some span then stage-span (rows, span)

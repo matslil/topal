@@ -58,13 +58,16 @@ transfer-span is fn ((start : Int, next : Int, used : Int), complete : Boolean) 
     true then Advanced (plan, next)
     false then Retained (plan, start)
 
+complete-plan is fn (plan : DirectoryPlan, (start : Int, complete : Boolean)) -> DirectoryAttempt
+  plan
+    RecordSpan span then transfer-span (span, complete)
+    otherwise Retained (plan, start)
+
 # Model a single serialized attempt. The caller retains the snapshot
 # and supplies the transfer observation. This computes no native effects.
 pub directory-step is fn ((widths : List Int, start : Int, requested : Int, staging : Int, complete : Boolean)) -> DirectoryAttempt
   plan is plan-directory (widths, start, requested, staging)
-  plan
-    RecordSpan span then transfer-span (span, complete)
-    otherwise Retained (plan, start)
+  complete-plan (plan, (start, complete))
 
 # TK-VFS-DIRECTORY-RESUME-001. Count every match in the retained
 # listing, including any duplicate after the last returned record.
@@ -97,6 +100,7 @@ pub DirectoryReply is Union
   ReferenceClosed
   DirectoryReleased
   NoDirectoryReference
+  StaleDirectoryPlan
   InvalidSnapshot
 
 pub DirectoryTransition is Union
@@ -137,11 +141,14 @@ release-position is fn ((identity : Int, widths : List Int, index : Int, next : 
 position-after is fn ((plan : DirectoryPlan, index : Int)) -> Int
   index
 
-read-position is fn ((identity : Int, widths : List Int, index : Int, next : Int, active : List Int), (requested : Int, staging : Int, complete : Boolean)) -> DirectoryTransition
-  attempt is directory-step (widths, index, requested, staging, complete)
+apply-attempt is fn ((identity : Int, widths : List Int, index : Int, next : Int, active : List Int), attempt : DirectoryAttempt) -> DirectoryTransition
   attempt
     Advanced data then DirectoryResult (LiveDirectory (identity, widths, position-after data, next, active), DirectoryRead attempt)
     Retained data then DirectoryResult (LiveDirectory (identity, widths, index, next, active), DirectoryRead attempt)
+
+read-position is fn ((identity : Int, widths : List Int, index : Int, next : Int, active : List Int), (requested : Int, staging : Int, complete : Boolean)) -> DirectoryTransition
+  attempt is directory-step (widths, index, requested, staging, complete)
+  apply-attempt ((identity, widths, index, next, active), attempt)
 
 change-position is fn ((identity : Int, widths : List Int, index : Int, next : Int, active : List Int), (serial : Int, action : DirectoryAction)) -> DirectoryTransition
   action
@@ -149,9 +156,12 @@ change-position is fn ((identity : Int, widths : List Int, index : Int, next : I
     ReleasePosition then release-position ((identity, widths, index, next, active), serial)
     ReadPosition request then read-position ((identity, widths, index, next, active), request)
 
+live-reference? is fn ((identity : Int, active : List Int, owner : Int, serial : Int)) -> Boolean
+  (owner = identity) and (active contains-entry serial)
+
 check-reference is fn ((identity : Int, widths : List Int, index : Int, next : Int, active : List Int), (owner : Int, serial : Int, action : DirectoryAction)) -> DirectoryTransition
   row is (identity, widths, index, next, active)
-  (owner = identity) and (active contains-entry serial)
+  live-reference? (identity, active, owner, serial)
     true then change-position (row, (serial, action))
     false then DirectoryResult (LiveDirectory row, NoDirectoryReference)
 
@@ -168,3 +178,64 @@ pub directory-close is fn (state : DirectoryDescription, reference : (Int, Int))
 
 pub directory-read is fn (state : DirectoryDescription, (reference : (Int, Int), request : (Int, Int, Boolean))) -> DirectoryTransition
   apply-reference ((state, ReadPosition request), reference)
+
+# TK-VFS-DIRECTORY-TRANSFER-001. A preparation records the open identity,
+# reference, shared index and both capacities. It holds no live authority.
+pub DirectoryPreparation is Union
+  PreparedDirectory : (Int, Int, Int, Int, Int, DirectoryPlan)
+  MissingDirectoryReference
+
+prepare-live is fn ((identity : Int, widths : List Int, index : Int, next : Int, active : List Int), (owner : Int, serial : Int, requested : Int, staging : Int)) -> DirectoryPreparation
+  live-reference? (identity, active, owner, serial)
+    true then PreparedDirectory (identity, serial, index, requested, staging, plan-directory (widths, index, requested, staging))
+    false then MissingDirectoryReference
+
+pub directory-prepare is fn (state : DirectoryDescription, (owner : Int, serial : Int, requested : Int, staging : Int)) -> DirectoryPreparation
+  state
+    InactiveDirectory then MissingDirectoryReference
+    LiveDirectory row then prepare-live (row, (owner, serial, requested, staging))
+
+plan-span is fn ((owner : Int, serial : Int, start : Int, requested : Int, staging : Int, plan : DirectoryPlan)) -> Optional (Int, Int, Int)
+  absent : Optional (Int, Int, Int) is None
+  plan
+    RecordSpan span then Some span
+    otherwise absent
+
+pub directory-span is fn (prepared : DirectoryPreparation) -> Optional (Int, Int, Int)
+  absent : Optional (Int, Int, Int) is None
+  prepared
+    MissingDirectoryReference then absent
+    PreparedDirectory data then plan-span data
+
+matches-count? is fn ((start : Int, end : Int, size : Int), confirmation : Optional Int) -> Boolean
+  confirmation
+    Some count then count = size
+    None then false
+
+confirmed? is fn (plan : DirectoryPlan, confirmation : Optional Int) -> Boolean
+  plan
+    RecordSpan span then matches-count? (span, confirmation)
+    otherwise false
+
+finish-current is fn ((identity : Int, widths : List Int, index : Int, next : Int, active : List Int), (start : Int, requested : Int, staging : Int, expected : DirectoryPlan, confirmation : Optional Int)) -> DirectoryTransition
+  row is (identity, widths, index, next, active)
+  current is plan-directory (widths, index, requested, staging)
+  (start = index) and (current = expected)
+    true then apply-attempt (row, complete-plan (current, (index, confirmed? (current, confirmation))))
+    false then DirectoryResult (LiveDirectory row, StaleDirectoryPlan)
+
+finish-live is fn ((identity : Int, widths : List Int, index : Int, next : Int, active : List Int), (owner : Int, serial : Int, start : Int, requested : Int, staging : Int, plan : DirectoryPlan, confirmation : Optional Int)) -> DirectoryTransition
+  row is (identity, widths, index, next, active)
+  live-reference? (identity, active, owner, serial)
+    true then finish-current (row, (start, requested, staging, plan, confirmation))
+    false then DirectoryResult (LiveDirectory row, NoDirectoryReference)
+
+finish-prepared is fn ((state : DirectoryDescription, confirmation : Optional Int), (owner : Int, serial : Int, start : Int, requested : Int, staging : Int, plan : DirectoryPlan)) -> DirectoryTransition
+  state
+    InactiveDirectory then DirectoryResult (state, NoDirectoryReference)
+    LiveDirectory row then finish-live (row, (owner, serial, start, requested, staging, plan, confirmation))
+
+pub directory-finish is fn (state : DirectoryDescription, (prepared : DirectoryPreparation, confirmation : Optional Int)) -> DirectoryTransition
+  prepared
+    MissingDirectoryReference then DirectoryResult (state, NoDirectoryReference)
+    PreparedDirectory data then finish-prepared ((state, confirmation), data)
