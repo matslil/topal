@@ -20,6 +20,15 @@ TARGET = "x86_64-unknown-linux-gnu"
 VFS_LIBRARY = "use library vfs (version is v0.1)\n"
 FIRMWARE_LIBRARY = "use library firmware (version is v0.1)\n"
 LINUX_LIBRARY = "use library linux (version is v0.1)\n"
+DESCRIPTIONS = """
+begin is vfs directory directory-open
+duplicate is vfs directory directory-duplicate
+read is vfs directory directory-read
+close is vfs directory directory-close
+state is vfs directory directory-state
+reply is vfs directory directory-reply
+sizes : List Int is Entry (24, Entry (24, Entry (24, Entry (24, Entry (32, Empty)))))
+"""
 # Both application forms call the published interface on the same fixed rows.
 RECORDS = """
 widths is vfs dirent64 dirent64-widths
@@ -54,9 +63,12 @@ class PublishedDirectory(BytesComparison):
         ]
 
     def compare_application(self, body, libraries, modules, answer):
+        self.compare_text(body, libraries, modules, display(answer))
+
+    def compare_text(self, body, libraries, modules, answer):
         # TOPAL-INTP-SUBSET-244 uses a directory application. The compiler
         # selects an explicit library under TOPAL-COMPILER-LIBRARY-SOURCE-001.
-        expected = (display(answer) + "\n").encode()
+        expected = (answer + "\n").encode()
         dependencies = []
         for module in modules:
             relative = Path(module.parent.name) / module.name
@@ -144,6 +156,91 @@ short is assign (tree, (101, 104, 20))
             Some([(4, b".", 101, 1), (4, b"..", 20, 2), (4, b"flag", 103, 3),
                   (4, b"zero", 104, 4), (40, b"port@2", 102, 5)]),
             None,
+        ))
+
+    def test_shared_position(self):
+        # TK-VFS-DIRECTORY-DESCRIPTION-001. Independent open 12 sees the
+        # same widths. References 1 and 2 on open 11 share one position.
+        self.compare_text(DESCRIPTIONS + """
+opened is begin (11, sizes)
+other is begin (12, sizes)
+shared is duplicate (state opened, (11, 1))
+first is read (state shared, ((11, 1), (95, 128, true)))
+failed is read (state first, ((11, 2), (56, 128, false)))
+short is read (state failed, ((11, 1), (23, 128, true)))
+closed is close (state short, (11, 1))
+stale is read (state closed, ((11, 1), (56, 128, true)))
+last is read (state stale, ((11, 2), (56, 128, true)))
+eof is read (state last, ((11, 2), (128, 128, true)))
+fresh is read (state other, ((12, 1), (128, 128, true)))
+done is close (state eof, (11, 2))
+(
+  reply opened, reply shared, reply first, reply failed, reply short,
+  reply closed, reply stale, reply last, reply eof, reply fresh, done
+)
+""", VFS_LIBRARY, [CURSOR], (
+            "(DirectoryReference (11, 1), DirectoryReference (11, 2), "
+            "DirectoryRead Advanced (RecordSpan (0, 3, 72), 3), "
+            "DirectoryRead Retained (RecordSpan (3, 5, 56), 3), "
+            "DirectoryRead Retained (ShortRequest, 3), ReferenceClosed, NoDirectoryReference, "
+            "DirectoryRead Advanced (RecordSpan (3, 5, 56), 5), "
+            "DirectoryRead Retained (DirectoryEnd, 5), "
+            "DirectoryRead Advanced (RecordSpan (0, 5, 128), 5), "
+            "DirectoryResult (InactiveDirectory, DirectoryReleased))"
+        ))
+
+    def test_reference_lifetime(self):
+        # A foreign serial, an old serial and a final release must never
+        # change which reference owns the remaining records.
+        self.compare_text(DESCRIPTIONS + """
+opened is begin (11, sizes)
+wrong is duplicate (state opened, (12, 1))
+unknown is close (state wrong, (11, 2))
+copy is duplicate (state unknown, (11, 1))
+progress is read (state copy, ((11, 2), (24, 128, true)))
+closed is close (state progress, (11, 2))
+twice is close (state closed, (11, 2))
+again is duplicate (state twice, (11, 1))
+old is duplicate (state again, (11, 2))
+other is read (state old, ((12, 1), (-1, -1, false)))
+kept is read (state other, ((11, 3), (128, 24, true)))
+less is close (state kept, (11, 3))
+last is close (state less, (11, 1))
+extra is close (state last, (11, 1))
+late is duplicate (state extra, (11, 1))
+ended is read (state late, ((11, 3), (128, 128, true)))
+(
+  reply wrong, reply unknown, reply copy, reply progress, reply closed,
+  reply twice, reply again, reply old, reply other, reply kept, reply less,
+  reply last, reply extra, reply late, ended
+)
+""", VFS_LIBRARY, [CURSOR], (
+            "(NoDirectoryReference, NoDirectoryReference, DirectoryReference (11, 2), "
+            "DirectoryRead Advanced (RecordSpan (0, 1, 24), 1), ReferenceClosed, "
+            "NoDirectoryReference, DirectoryReference (11, 3), NoDirectoryReference, "
+            "NoDirectoryReference, DirectoryRead Advanced (RecordSpan (1, 2, 24), 2), "
+            "ReferenceClosed, DirectoryReleased, NoDirectoryReference, NoDirectoryReference, "
+            "DirectoryResult (InactiveDirectory, NoDirectoryReference))"
+        ))
+
+    def test_directory_open(self):
+        self.compare_text(DESCRIPTIONS + """
+none : List Int is Empty
+empty is begin (9, none)
+eof is read (state empty, ((9, 1), (0, 0, true)))
+bad is begin (9, sizes append 0)
+refused is read (state bad, ((9, 1), (24, 24, true)))
+(
+  reply empty, reply eof, bad, refused, begin (0, sizes),
+  begin (-1, sizes), begin (9, sizes append -1)
+)
+""", VFS_LIBRARY, [CURSOR], (
+            "(DirectoryReference (9, 1), DirectoryRead Retained (DirectoryEnd, 0), "
+            "DirectoryResult (InactiveDirectory, InvalidSnapshot), "
+            "DirectoryResult (InactiveDirectory, NoDirectoryReference), "
+            "DirectoryResult (InactiveDirectory, InvalidSnapshot), "
+            "DirectoryResult (InactiveDirectory, InvalidSnapshot), "
+            "DirectoryResult (InactiveDirectory, InvalidSnapshot))"
         ))
 
     def test_cookie_positions(self):
