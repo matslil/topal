@@ -341,11 +341,6 @@ impl Generator<'_> {
         );
         let boolean_state_fold = initial.value_type == CompilerType::Boolean;
         let generic_list_state_fold = matches!(initial.value_type, CompilerType::List(_));
-        let nested_int_source_boolean_fold = boolean_state_fold
-            && matches!(&list.value_type, CompilerType::List(element)
-                if compiler_nested_int_list_element(element.as_ref())
-                    || matches!(element.as_ref(), CompilerType::List(inner)
-                        if compiler_integer_pair(inner.as_ref())));
         let boolean_int_pair_fold = matches!(&list.value_type, CompilerType::List(element)
             if compiler_boolean_int_pair(element.as_ref()));
         let pair_fold = matches!(&list.value_type, CompilerType::List(element)
@@ -665,15 +660,12 @@ impl Generator<'_> {
                 if matches!(element.as_ref(), CompilerType::Character | CompilerType::String))
         {
             LlValue::String(value)
-        } else if (nested_int_list_state_fold
-            || optional_state_fold
-            || nested_int_source_int_list_state_fold
-            || nested_int_source_boolean_fold)
-            && matches!(&list.value_type, CompilerType::List(element)
-                if compiler_nested_int_list_element(element.as_ref())
-                    || matches!(element.as_ref(), CompilerType::List(inner)
-                        if compiler_integer_pair(inner.as_ref())))
+        } else if matches!(&list.value_type, CompilerType::List(element)
+            if compiler_nested_int_list_element(element)
+                || matches!(element.as_ref(), CompilerType::List(inner)
+                    if compiler_integer_pair(inner)))
         {
+            // The current entry is an inner list regardless of the fold state.
             let CompilerType::List(source_element) = &list.value_type else {
                 unreachable!("checked nested-list fold source retains its List classifier")
             };

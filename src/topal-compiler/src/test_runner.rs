@@ -241,6 +241,7 @@ const SHARED_REGRESSIONS: &[&str] = &[
     "examples/language/native-serialization.t",
     "examples/language/nested-anonymous-patterns.t",
     "examples/language/nested-functions.t",
+    "examples/language/nested-list-sum-fold.t",
     "examples/language/nested-lists.t",
     "examples/language/nested-row-reports.t",
     "examples/language/ordinary-functions.t",
