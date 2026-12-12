@@ -60,6 +60,9 @@ For a difference between the interpreter and compiler, use the
 [hosted policy comparison](../../../tools/device-tree/README.md#compare-the-hosted-compiler-and-interpreter).
 Start with `CompiledPolicy.test_typed_and_text` to isolate the text adapter.
 For a graph, compare the reachability table before the public cycle flags.
+For a ledger, compare `CompiledLedger.test_planning_and_cleanup` with
+`CompiledLedger.test_complete_replays`. The first starts at known states.
+The second also reads the text records and carries state between events.
 This tests pure calculations without starting a guest.
 
 For suspected supplier cycles, first check the [saved board graph](../../../tools/device-tree/README.md#find-cycles-in-resolved-references).

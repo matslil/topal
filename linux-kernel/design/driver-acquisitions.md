@@ -61,4 +61,8 @@ external inconsistency, concurrent removal and session teardown open.
 
 The [hosted tests](../tools/drivers/test_acquisitions.py) exercise records
 and compare every failure position with the expected outstanding list.
+The [hosted compiler comparison](../tools/device-tree/test_compiled_policy.py)
+checks fixed transitions separately from complete event sequences.
+It compares each result with the expected ledger and refusal reason,
+including records that follow a refusal.
 A real driver cannot substitute a receipt number for a capability.

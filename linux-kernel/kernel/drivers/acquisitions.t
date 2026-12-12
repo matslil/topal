@@ -46,21 +46,22 @@ prepare is fn (plan : List (Int, Int), event : Event) -> Change
 
 # Match before consuming a request. Service identities may repeat but
 # each successful acquisition has a distinct ticket within the attempt.
-accept-ticket is fn ((pending : List (Int, Int), held : List (Int, Int, Int), receipt : (Int, Int, Int), used : Boolean)) -> Change
+accept-ticket is fn ((current : Ledger, remaining : List (Int, Int), held : List (Int, Int, Int), receipt : (Int, Int, Int), used : Boolean)) -> Change
   used
-    true then Refused (Collecting (pending, held), ReusedTicket)
-    false then Advanced (Collecting (pending drop 1, held prepend receipt))
+    true then Refused (current, ReusedTicket)
+    false then Advanced (Collecting (remaining, held prepend receipt))
 
-check-service is fn ((pending : List (Int, Int), held : List (Int, Int, Int), expected : (Int, Int)), (service : Int, generation : Int, ticket : Int)) -> Change
+check-service is fn ((current : Ledger, expected : (Int, Int), remaining : List (Int, Int), held : List (Int, Int, Int)), (service : Int, generation : Int, ticket : Int)) -> Change
   used is held fold false { found, (s, g, t) } found or (t = ticket)
   expected = (service, generation)
-    true then accept-ticket (pending, held, (service, generation, ticket), used)
-    false then Refused (Collecting (pending, held), WrongSupplier)
+    true then accept-ticket (current, remaining, held, (service, generation, ticket), used)
+    false then Refused (current, WrongSupplier)
 
 match-request is fn ((pending : List (Int, Int), held : List (Int, Int, Int), receipt : (Int, Int, Int))) -> Change
-  first pending
-    None then Refused (Collecting (pending, held), NoRequest)
-    Some expected then check-service ((pending, held, expected), receipt)
+  current is Collecting (pending, held)
+  pending
+    Empty then Refused (current, NoRequest)
+    Entry (expected, remaining) then check-service ((current, expected, remaining, held), receipt)
 
 acquire is fn ((pending : List (Int, Int), held : List (Int, Int, Int)), (service : Int, generation : Int, ticket : Int)) -> Change
   ((service >= 0) and (generation >= 0)) and (ticket >= 0)
@@ -84,10 +85,15 @@ collect-event is fn ((pending : List (Int, Int), held : List (Int, Int, Int)), e
     Failed then rollback held
     otherwise Refused (Collecting (pending, held), UnexpectedEvent)
 
-release is fn (held : List (Int, Int, Int), receipt : (Int, Int, Int)) -> Change
-  (first held) = (Some receipt)
-    true then rollback (held drop 1)
+confirm-release is fn ((held : List (Int, Int, Int), remaining : List (Int, Int, Int), matches : Boolean)) -> Change
+  matches
+    true then rollback remaining
     false then Refused (Releasing held, WrongRelease)
+
+release is fn (held : List (Int, Int, Int), receipt : (Int, Int, Int)) -> Change
+  held
+    Empty then Refused (Releasing held, WrongRelease)
+    Entry (expected, remaining) then confirm-release (held, remaining, expected = receipt)
 
 release-event is fn (held : List (Int, Int, Int), event : Event) -> Change
   event
@@ -112,11 +118,6 @@ append-number is fn (values : List Int, item : Optional Int) -> List Int
     None then values
     Some n then values append n
 
-field is fn (values : List Int, index : Int) -> Int
-  first (values drop index)
-    None then -1
-    Some value then value
-
 from-receipt is fn ((ledger : Ledger, action : String, receipt : (Int, Int, Int))) -> Change
   action
     = "acquired" then advance (ledger, Acquired receipt)
@@ -135,24 +136,33 @@ from-action is fn (ledger : Ledger, action : String) -> Change
     = "failed" then advance (ledger, Failed)
     otherwise Refused (ledger, MalformedInput)
 
+# An action takes zero fields, a service and generation, or a full receipt.
+read-ticket is fn ((ledger : Ledger, action : String, service : Int, generation : Int, values : List Int)) -> Change
+  values
+    Empty then from-pair (ledger, action, (service, generation))
+    Entry (ticket, rest) then from-receipt (ledger, action, (service, generation, ticket))
+
+read-generation is fn ((ledger : Ledger, action : String, service : Int, values : List Int)) -> Change
+  values
+    Empty then Refused (ledger, MalformedInput)
+    Entry (generation, rest) then read-ticket (ledger, action, service, generation, rest)
+
 from-values is fn ((ledger : Ledger, action : String, values : List Int)) -> Change
-  entry-count values
-    = 0 then from-action (ledger, action)
-    = 2 then from-pair (ledger, action, (field (values, 0), field (values, 1)))
-    = 3 then from-receipt (ledger, action, (field (values, 0), field (values, 1), field (values, 2)))
-    otherwise Refused (ledger, MalformedInput)
+  values
+    Empty then from-action (ledger, action)
+    Entry (service, rest) then read-generation (ledger, action, service, rest)
 
 read-arguments is fn ((ledger : Ledger, action : String, arguments : List String)) -> Change
   empty : List Int is Empty
   values is arguments fold empty { ids, word } append-number (ids, parse-int word)
-  (entry-count values) = (entry-count arguments)
+  ((entry-count values) = (entry-count arguments)) and ((entry-count values) <= 3)
     true then from-values (ledger, action, values)
     false then Refused (ledger, MalformedInput)
 
 read-record is fn (ledger : Ledger, fields : List String) -> Change
-  first fields
-    None then Advanced ledger
-    Some action then read-arguments (ledger, action, fields drop 1)
+  fields
+    Empty then Advanced ledger
+    Entry (action, arguments) then read-arguments (ledger, action, arguments)
 
 replay is fn (previous : Change, line : String) -> Change
   previous
@@ -160,4 +170,4 @@ replay is fn (previous : Change, line : String) -> Change
     Refused reason then previous
 
 solve is fn (input : String) -> Change
-  (lines input) fold (Advanced initial) { previous, line } replay (previous, line)
+  (lines input) fold (Advanced (@ initial)) { previous, line } replay (previous, line)

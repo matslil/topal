@@ -49,6 +49,13 @@ ledger and reason in `Refused`. A successful interpreter process may still
 report rejection. An interpreter diagnostic, absent binary or timeout leaves
 the ledger result unknown.
 
+Use the [hosted comparison](../device-tree/README.md#compare-the-hosted-compiler-and-interpreter)
+with `CompiledLedger.test_complete_replays` to check the same two tickets
+in the interpreter and both compiled profiles. Select
+`CompiledLedger.test_refusal_stops_replay` to isolate the first refusal
+and `CompiledLedger.test_release_order_and_terminal_states` to check
+out-of-order releases and closed attempts.
+
 ## Query a fixed clock
 
 The [Topal registry](../../kernel/drivers/fixed-clock-registry.t) accepts

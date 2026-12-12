@@ -25,9 +25,12 @@ executions.
 The [driver ledger](design/driver-acquisitions.md) tracks the cleanup
 owed after each successful acquisition. On synthetic records it transfers
 the entire list after success or requires reverse release after failure.
-Seven [compiled ledger cases](step-4-device-tree.md#acquiring-two-clock-references)
-check planning, transfer and rollback. Full replay, DTB decoding and
-registry compilation have [remaining gaps](design/topal-gap-analysis.md#hosted-compiler-results).
+The [ledger comparison](step-4-device-tree.md#acquiring-two-clock-references)
+covers seven snapshots, four ticket checks and 24 event streams.
+The interpreter and both compiled profiles preserve the ledger at the
+first refusal and agree on transfer and rollback. DTB decoding and
+registry compilation still have
+[gaps](design/topal-gap-analysis.md#hosted-compiler-results).
 The [fixed clock registry](design/fixed-clock-registry.md) issues tickets,
 checks rate queries and drains existing holders on retirement. The
 [hosted session](tools/drivers/README.md#exercise-a-compiled-board)

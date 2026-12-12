@@ -198,8 +198,16 @@ and inspect a small reachability table separately. This isolates errors in
 the flags from errors in the underlying paths. Use
 `CompiledLedger.test_planning_and_cleanup` to check a refused generation
 change and the order of outstanding receipts. It calls `prepare`,
-`transfer` and `rollback` on independent snapshots. See the [limits on
-compiled replay](../../design/topal-gap-analysis.md#hosted-compiler-results).
+`transfer` and `rollback` on independent snapshots.
+
+Append `CompiledLedger` to include four ticket checks across suppliers and
+24 fixed event streams as well.
+The [replay guide](../drivers/README.md#inspect-the-rollback-order) gives
+an example of the expected release order. If a snapshot passes and replay
+fails, check the first differing event, the field count and the list
+of receipts before and after that event. A compiler diagnostic or failed
+process leaves the comparison incomplete. See the [remaining compiler
+gaps](../../design/topal-gap-analysis.md#hosted-compiler-results).
 These applications take no board input and have no device or VM dependency.
 
 ## Find cycles in resolved references

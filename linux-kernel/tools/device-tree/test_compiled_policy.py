@@ -110,7 +110,9 @@ class CompiledGraph(HostedComparison):
 
 
 class CompiledLedger(HostedComparison):
-    """TK-DRIVER-ACQUISITION-001 on independent ledger snapshots."""
+    """TK-DRIVER-ACQUISITION-001 on snapshots and complete event streams."""
+
+    module = KERNEL / "kernel/drivers/acquisitions.t"
 
     def test_planning_and_cleanup(self):
         source = """plan : List (Int, Int) is Entry ((13, 1), Empty)
@@ -138,8 +140,96 @@ none-held : List (Int, Int, Int) is Empty
             f"Advanced Releasing {held}",
             "Advanced RolledBack",
         )
-        ledger = KERNEL / "kernel/drivers/acquisitions.t"
-        self.compare(ledger, source, "(" + ", ".join(expected) + ")")
+        self.compare(self.module, source, "(" + ", ".join(expected) + ")")
+
+    def test_ticket_identity_across_suppliers(self):
+        source = """pending : List (Int, Int) is Entry ((9, 4), Empty)
+held : List (Int, Int, Int) is Entry ((5, 6, 8), Entry ((2, 3, 7), Empty))
+current is Collecting (pending, held)
+(
+  advance (current, Acquired (9, 4, 7)),
+  advance (current, Acquired (9, 4, 8)),
+  advance (current, Acquired (9, 4, 5)),
+  advance (current, Acquired (9, 4, 3))
+)"""
+        held = [(5, 6, 8), (2, 3, 7)]
+        state = f"Collecting ({display([(9, 4)])}, {display(held)})"
+        # A ticket may equal another receipt's service or generation.
+        reused = f"Refused ({state}, ReusedTicket)"
+        expected = [reused, reused] + [
+            f"Advanced Collecting (Empty, {display([(9, 4, ticket), *held])})"
+            for ticket in (5, 3)
+        ]
+        self.compare(self.module, source, "(" + ", ".join(expected) + ")")
+
+    def test_complete_replays(self):
+        begin = "request 13 1\nrequest 13 1\nbegin"
+        partial = begin + "\nacquired 13 1 7"
+        full = partial + "\nacquired 13 1 8"
+        failed = full + "\nfailed"
+        release = failed + "\nreleased 13 1 8"
+        plan = display([(13, 1), (13, 1)])
+        last = display([(13, 1)])
+        first = display([(13, 1, 7)])
+        both = display([(13, 1, 8), (13, 1, 7)])
+        self.check_row([
+            "", begin, partial, full + "\nsucceeded", failed, release,
+            release + "\nreleased 13 1 7", "begin\nfailed",
+        ], [
+            "Advanced Planning Empty",
+            f"Advanced Collecting ({plan}, Empty)",
+            f"Advanced Collecting ({last}, {first})",
+            f"Advanced Transferred {both}",
+            f"Advanced Releasing {both}",
+            f"Advanced Releasing {first}",
+            "Advanced RolledBack", "Advanced RolledBack",
+        ])
+
+    def test_refusal_stops_replay(self):
+        # A later valid event must never conceal a refusal or consume work.
+        partial = "request 2 3\nrequest 9 4\nbegin\nacquired 2 3 6\n"
+        state = f"Collecting ({display([(9, 4)])}, {display([(2, 3, 6)])})"
+        records = [
+            ("acquired 9 4 6", "ReusedTicket"),
+            ("acquired 9 3 7", "WrongSupplier"),
+            ("acquired 9 4 -1", "InvalidIdentity"),
+            ("succeeded", "IncompletePlan"),
+            ("begin", "UnexpectedEvent"),
+            ("acquired 9 4 7 0", "MalformedInput"),
+            ("acquired 9 bad 7", "MalformedInput"),
+            ("acquired 9", "MalformedInput"),
+        ]
+        self.check_row(
+            [partial + event + "\nacquired 9 4 7\nsucceeded" for event, _ in records],
+            [f"Refused ({state}, {reason})" for _, reason in records],
+        )
+
+    def test_release_order_and_terminal_states(self):
+        full = "request 4 2\nrequest 4 2\nbegin\nacquired 4 2 3\nacquired 4 2 7\n"
+        held = display([(4, 2, 7), (4, 2, 3)])
+        first = display([(4, 2, 3)])
+        failed = full + "failed\n"
+        newest = "released 4 2 7\n"
+        oldest = "released 4 2 3\n"
+        self.check_row([
+            failed + oldest + newest,
+            failed + "released 4 1 7",
+            failed + newest + newest,
+            failed + newest + oldest + "begin",
+            full + "succeeded\nfailed",
+            "request 4 2\nrequest 4 1\nbegin",
+            "begin\nacquired 4 2 7",
+            "  request  4  2\n\nbegin\nacquired 4 2 4294967303\nsucceeded\n",
+        ], [
+            f"Refused (Releasing {held}, WrongRelease)",
+            f"Refused (Releasing {held}, WrongRelease)",
+            f"Refused (Releasing {first}, WrongRelease)",
+            "Refused (RolledBack, UnexpectedEvent)",
+            f"Refused (Transferred {held}, UnexpectedEvent)",
+            f"Refused (Planning {display([(4, 2)])}, MixedGenerations)",
+            "Refused (Collecting (Empty, Empty), NoRequest)",
+            f"Advanced Transferred {display([(4, 2, 4294967303)])}",
+        ])
 
 
 if __name__ == "__main__":
