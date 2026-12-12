@@ -751,6 +751,12 @@ pub enum CompilerExpressionKind {
         characters: Vec<String>,
     },
     StringDynamicScalarCharactersCollect(Box<CompilerExpression>),
+    // A known ordered sequence, including repeats. Building a ListEntry
+    // expression per character makes the compiler stack grow with the text.
+    KnownCharacterList {
+        text: Box<CompilerExpression>,
+        characters: Vec<String>,
+    },
     StringCharactersCollect {
         text: Box<CompilerExpression>,
         characters: Vec<String>,

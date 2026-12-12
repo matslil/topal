@@ -200,33 +200,17 @@ impl Analyzer {
             )?;
             let list_type = CompilerType::List(Box::new(CompilerType::Character));
             if let Some(value) = Self::known_string_value(&text, environment) {
-                let mut list = CompilerExpression {
-                    kind: CompilerExpressionKind::ListEmpty,
-                    value_type: list_type.clone(),
+                return (Ok(CompilerExpression {
+                    kind: CompilerExpressionKind::KnownCharacterList {
+                        text: Box::new(text),
+                        characters: scalar_characters(&value),
+                    },
+                    value_type: list_type,
                     int_range: None,
                     rational_value: None,
                     span,
-                };
-                for character in scalar_characters(&value).into_iter().rev() {
-                    let value = CompilerExpression {
-                        kind: CompilerExpressionKind::String(character),
-                        value_type: CompilerType::Character,
-                        int_range: None,
-                        rational_value: None,
-                        span,
-                    };
-                    list = CompilerExpression {
-                        kind: CompilerExpressionKind::ListEntry {
-                            value: Box::new(value),
-                            remaining: Box::new(list),
-                        },
-                        value_type: list_type.clone(),
-                        int_range: None,
-                        rational_value: None,
-                        span,
-                    };
-                }
-                return (Ok(list)).map(Some);
+                }))
+                .map(Some);
             }
             let Some(candidates) = self
                 .known_structural_value_facts(&text, environment)?

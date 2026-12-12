@@ -155,6 +155,7 @@ fn expression_uses_extended_debug(expression: &CompilerExpression) -> bool {
         }
         CompilerExpressionKind::StringCharactersGenerator { text, .. }
         | CompilerExpressionKind::StringCharactersCollect { text, .. }
+        | CompilerExpressionKind::KnownCharacterList { text, .. }
         | CompilerExpressionKind::StringDynamicScalarCharactersCollect(text)
         | CompilerExpressionKind::StringProvenanceCharactersGenerator { text, .. }
         | CompilerExpressionKind::StringProvenanceCharactersCollect { text, .. } => {

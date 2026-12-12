@@ -254,37 +254,17 @@ impl Analyzer {
                 }))
                 .map(Some);
             }
-            if let CompilerExpressionKind::StringCharactersGenerator { characters, .. } =
-                &generator.kind
+            if let CompilerExpressionKind::StringCharactersGenerator { text, characters } =
+                generator.kind
             {
-                let list_type = CompilerType::List(Box::new(CompilerType::Character));
-                let mut list = CompilerExpression {
-                    kind: CompilerExpressionKind::ListEmpty,
-                    value_type: list_type.clone(),
+                return (Ok(CompilerExpression {
+                    kind: CompilerExpressionKind::KnownCharacterList { text, characters },
+                    value_type: CompilerType::List(Box::new(CompilerType::Character)),
                     int_range: None,
                     rational_value: None,
                     span,
-                };
-                for character in characters.iter().rev() {
-                    let value = CompilerExpression {
-                        kind: CompilerExpressionKind::String(character.clone()),
-                        value_type: CompilerType::Character,
-                        int_range: None,
-                        rational_value: None,
-                        span: generator.span,
-                    };
-                    list = CompilerExpression {
-                        kind: CompilerExpressionKind::ListEntry {
-                            value: Box::new(value),
-                            remaining: Box::new(list),
-                        },
-                        value_type: list_type.clone(),
-                        int_range: None,
-                        rational_value: None,
-                        span,
-                    };
-                }
-                return (Ok(list)).map(Some);
+                }))
+                .map(Some);
             }
             require_type(
                 &self.source,
