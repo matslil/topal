@@ -105,7 +105,7 @@ class DeviceTree(unittest.TestCase):
         if nodes is None:
             nodes = [(0, -1, b"")]
         if views is None:
-            views = [(owner, Some(True), Some([])) for owner, _, _ in nodes]
+            views = [(owner, Some(True), Some([]), Some([])) for owner, _, _ in nodes]
         expected = (cpu, list(ranges), nodes, list(properties))
         self.assertEqual(self.interpret(decimal(data)), display(Some((expected, views))))
 
@@ -143,10 +143,10 @@ class DeviceTree(unittest.TestCase):
                 (252, b"topal,flag", b""), (252, b"topal,data", b"\0\xff\x80"),
             ],
             views=[
-                (0, Some(True), Some([(0, b"topal,x86-test"), (1, b"topal,lab")])),
-                (80, Some(True), Some([])),
-                (128, Some(True), Some([(0, b"simple-bus")])),
-                (252, Some(False), Some([(0, b"topal,test-console")])),
+                (0, Some(True), Some([(0, b"topal,x86-test"), (1, b"topal,lab")]), Some([])),
+                (80, Some(True), Some([]), Some([])),
+                (128, Some(True), Some([(0, b"simple-bus")]), Some([(0x1000, Some(256))])),
+                (252, Some(False), Some([(0, b"topal,test-console")]), Some([(8, Some(8))])),
             ],
         )
 
@@ -159,7 +159,7 @@ class DeviceTree(unittest.TestCase):
             with self.subTest(value=value):
                 block = node() + prop(value) + CLOSE + END
                 self.check_tree(blob(block, b"status\0"), properties=[(0, b"status", value)],
-                                views=[(0, expected, Some([]))])
+                                views=[(0, expected, Some([]), Some([]))])
 
     def test_compatible(self):
         for value, expected in {
@@ -171,7 +171,49 @@ class DeviceTree(unittest.TestCase):
                 block = node() + prop(value) + CLOSE + END
                 self.check_tree(blob(block, b"compatible\0"),
                                 properties=[(0, b"compatible", value)],
-                                views=[(0, Some(True), expected)])
+                                views=[(0, Some(True), expected, Some([]))])
+
+    def test_registers(self):
+        names = b"#address-cells\0#size-cells\0reg\0"
+        for label, address, size, data, expected in [
+            ("two entries", cells(1), cells(1), cells(4, 8, 24, 0),
+             Some([(4, Some(8)), (24, Some(0))])),
+            ("high cells", cells(2), cells(2), cells(1, 2, 3, 4),
+             Some([((1 << 32) + 2, Some((3 << 32) + 4))])),
+            ("omitted size", cells(1), cells(0), cells(3, 9), Some([(3, None), (9, None)])),
+            ("short address width", b"\x01", cells(1), cells(0, 8), None),
+            ("empty size width", cells(1), b"", cells(0, 8), None),
+            ("unsupported address width", cells(3), cells(1), cells(0, 0, 0, 8), None),
+            ("unsupported size width", cells(1), cells(3), cells(0, 0, 0, 8), None),
+            ("zero stride", cells(0), cells(0), cells(0), None),
+            ("partial tuple", cells(1), cells(1), cells(4, 8, 9), None),
+            ("partial cell", cells(1), cells(0), b"\x00\x01", None),
+            ("empty value", cells(1), cells(1), b"", None),
+        ]:
+            with self.subTest(case=label):
+                header = node() + prop(address) + prop(size, names.index(b"#size"))
+                child = len(header)
+                block = header + node(b"d") + prop(data, names.index(b"reg")) + CLOSE * 2 + END
+                self.check_tree(
+                    blob(block, names), nodes=[(0, -1, b""), (child, 0, b"d")],
+                    properties=[(0, b"#address-cells", address), (0, b"#size-cells", size),
+                                (child, b"reg", data)],
+                    views=[(0, Some(True), Some([]), Some([])),
+                           (child, Some(True), Some([]), expected)],
+                )
+
+    def test_bus_defaults(self):
+        # A grandparent's one-cell address must not override bus-local defaults.
+        names = b"#address-cells\0reg\0"
+        prefix = node() + prop(cells(1)) + node(b"bus") + node(b"d")
+        data = cells(1, 0, 8)
+        block = prefix + prop(data, names.index(b"reg")) + CLOSE * 3 + END
+        self.check_tree(
+            blob(block, names), nodes=[(0, -1, b""), (24, 0, b"bus"), (32, 24, b"d")],
+            properties=[(0, b"#address-cells", cells(1)), (32, b"reg", data)],
+            views=[(0, Some(True), Some([]), Some([])), (24, Some(True), Some([]), Some([])),
+                   (32, Some(True), Some([]), Some([(1 << 32, Some(8))]))],
+        )
 
     def test_wire_controls(self):
         self.check_tree(blob())

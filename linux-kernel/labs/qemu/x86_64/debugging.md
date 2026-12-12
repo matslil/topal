@@ -33,6 +33,14 @@ between the source and the actual run.
 
 ## Narrow the question before choosing a run
 
+For a board-description discrepancy, use the [hosted Device Tree checks](../../../step-4-device-tree.md#hosted-verification).
+Compare the [fixture](device-tree/board.dts), the decoded bytes and the
+derived values in that order. For example, the console is disabled and
+its register offset is 8 on its parent bus. Check that the interpreter
+preserves both facts and rejects a partial register entry. This answers
+the parsing question without a VM, hardware access or a driver. A matching
+description leaves actual device discovery and binding unverified.
+
 For a compiler or linker rejection, begin with the failing assertion and
 the compiler's recorded contract. For example, a symbol visibility check
 can fail after linking. Compare its expected role, visibility and binding
