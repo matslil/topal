@@ -165,6 +165,31 @@ same interpreter and compiler as for the reader.
 rtk scripts/run_bounded.py --memory-limit 512M -- env DTC="${DTC:-dtc}" python3 -B linux-kernel/tools/device-tree/test_provider_policy.py -v
 ```
 
+## Compare the hosted compiler and interpreter
+
+Build the [interpreter](../../step-4-device-tree.md#hosted-verification)
+and `topalc` from the same checkout. The compiler needs its LLVM 22 tools.
+Run from the repository root on x86-64 Linux.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 1455M -- env RUST_MIN_STACK=16777216 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_DEV_CODEGEN_UNITS=1024 CARGO_INCREMENTAL=0 cargo build --locked -p topal-compiler --bin topalc -j1
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_compiled_policy.py -v
+```
+
+The [comparison](test_compiled_policy.py) appends a row of eight fixed
+`solve` calls to a temporary copy of the complete policy. Each application
+prints its tuple of decisions. The interpreter reads the source on standard
+input. The compiler builds ordinary Linux applications at `-O0` and `-O2`.
+All three outputs must match the [decision table](../../design/firmware-dependencies.md#tk-driver-dependency-001)
+byte for byte. Each command must finish within 60 seconds with exit status
+zero and empty standard error. The test removes its own temporary directory
+under `linux-kernel/.cache/x86_64`.
+
+The first eight rows cover every named combination. The last row exercises
+seven invalid records and a valid observation with extra whitespace.
+A failed build leaves that output unverified. These applications take no
+board input and have no device or VM dependency.
+
 ## Find cycles in resolved references
 
 Use `--dependencies` with the [cycle fixture](../../labs/qemu/x86_64/device-tree/cycle.dts).

@@ -213,6 +213,22 @@ The adapter rejected seven malformed input cases. The three clock entries
 from the compiled fixture produced `ObserveProvider`, `DisabledProvider`
 and `ObserveProvider` in order. The test supplied no registry readiness.
 
+The [hosted compiler comparison](tools/device-tree/README.md#compare-the-hosted-compiler-and-interpreter)
+ran nine applications built from the full policy. All 72 decisions matched
+the expected output in the interpreter and at both `-O0` and `-O2` on
+`x86_64-unknown-linux-gnu`. In addition to the 64 combinations and seven
+invalid inputs, an observation with extra whitespace produced
+`AcquisitionCandidate`. The two test groups took 73 seconds under the
+512 MiB command limit with swap disabled.
+
+The original adapter used `drop` to index a `List String`. The compiler
+accepted a direct typed decision and rejected the indexed operation in
+`solve` with `E-COMPILER-UNSUPPORTED`. The adapter now consumes one
+`Entry` per field and checks that the remainder is empty, as supported
+by [TOPAL-COMPILER-LIST-STRING-CORE-001](../spec/compiler.md#topal-compiler-list-string-core-001--ordinary-immutable-string-lists).
+Each application fixes its inputs in source. Runtime input handling in a
+compiled kernel and freestanding compilation require separate evidence.
+
 This checks the decision for given evidence. An actual registry must
 validate supplier identity and lifetime, detect cycles and timeouts,
 wake waiting consumers and acquire or release a service. None of those
