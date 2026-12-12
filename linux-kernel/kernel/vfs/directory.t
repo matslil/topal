@@ -25,43 +25,53 @@ pub directory-fits? is fn ((used : Int, width : Int, requested : Int, staging : 
     false then false
     true then positive-record-fits? (used, width, requested, staging)
 
-# A later, smaller record cannot fill a gap left by an earlier record.
-extend-span is fn ((next : Int, used : Int, scanning : Boolean, width : Int, requested : Int, staging : Int)) -> (Int, Int, Boolean)
-  scanning and (directory-fits? (used, width, requested, staging))
-    true then (next + 1, used + width, true)
-    false then (next, used, false)
+# TK-VFS-DIRECTORY-WINDOW-001. The step has already checked this width.
+try-record is fn ((seen : Int, next : Int, used : Int, width : Int, requested : Int, staging : Int)) -> (Int, Int, Int, Boolean, Boolean, Boolean)
+  directory-fits? (used, width, requested, staging)
+    true then (seen, seen, used + width, true, true, false)
+    false then (seen, next, used, false, true, (used = 0) and (width > requested))
 
-finish-span is fn (start : Int, (next : Int, used : Int, scanning : Boolean)) -> DirectoryPlan
-  RecordSpan (start, next, used)
+# Stop extending at the first gap. Even skipped entries must be valid.
+visit-width is fn ((index : Int, next : Int, used : Int, scanning : Boolean, valid : Boolean, short : Boolean, width : Int, start : Int, requested : Int, staging : Int)) -> (Int, Int, Int, Boolean, Boolean, Boolean)
+  seen is index + 1
+  positive is valid and (width > 0)
+  (positive and scanning) and (index >= start)
+    true then try-record (seen, next, used, width, requested, staging)
+    false then (seen, next, used, scanning, positive, short)
 
-plan-prefix is fn ((rest : List Int, start : Int, first : Int, requested : Int, staging : Int)) -> DirectoryPlan
-  initial is (start + 1, first, true)
-  span is rest fold initial { (next, used, scanning), width } extend-span (next, used, scanning, width, requested, staging)
-  finish-span (start, span)
+finish-window is fn (start : Int, (seen : Int, next : Int, used : Int, scanning : Boolean, valid : Boolean, short : Boolean)) -> (Int, Int, Boolean, Boolean, Boolean)
+  valid and (start <= seen)
+    true then (next, used, true, start = seen, short)
+    false then (start, 0, false, false, false)
 
-check-staging is fn ((rest : List Int, start : Int, first : Int, requested : Int, staging : Int)) -> DirectoryPlan
-  directory-fits? (0, first, requested, staging)
-    true then plan-prefix (rest, start, first, requested, staging)
+pub directory-window is fn ((widths : List Int, start : Int, requested : Int, staging : Int)) -> (Int, Int, Boolean, Boolean, Boolean)
+  allowed is (start >= 0) and ((requested >= 0) and (staging >= 0))
+  initial is (0, start, 0, true, allowed, false)
+  scan is widths fold initial { (index, next, used, scanning, valid, short), width } visit-width (index, next, used, scanning, valid, short, width, start, requested, staging)
+  finish-window (start, scan)
+
+short-window is fn (short : Boolean) -> DirectoryPlan
+  short
+    true then ShortRequest
     false then ShortStaging
 
-check-request is fn ((rest : List Int, start : Int, first : Int, requested : Int, staging : Int)) -> DirectoryPlan
-  first > requested
-    true then ShortRequest
-    false then check-staging (rest, start, first, requested, staging)
+empty-window is fn (eof : Boolean, short : Boolean) -> DirectoryPlan
+  eof
+    true then DirectoryEnd
+    false then short-window short
 
-plan-suffix is fn ((remaining : List Int, start : Int, requested : Int, staging : Int)) -> DirectoryPlan
-  remaining
-    Empty then DirectoryEnd
-    Entry (first, rest) then check-request (rest, start, first, requested, staging)
+valid-window is fn ((start : Int, next : Int, used : Int, eof : Boolean, short : Boolean)) -> DirectoryPlan
+  used > 0
+    true then RecordSpan (start, next, used)
+    false then empty-window (eof, short)
+
+window-plan is fn (start : Int, (next : Int, used : Int, valid : Boolean, eof : Boolean, short : Boolean)) -> DirectoryPlan
+  valid
+    true then valid-window (start, next, used, eof, short)
+    false then InvalidDirectoryInput
 
 pub plan-directory is fn ((widths : List Int, start : Int, requested : Int, staging : Int)) -> DirectoryPlan
-  count : Int is entry-count widths
-  position-ok is (start >= 0) and (start <= count)
-  space-ok is (requested >= 0) and (staging >= 0)
-  widths-ok is widths fold true { ok, width } ok and (width > 0)
-  (position-ok and space-ok) and widths-ok
-    true then plan-suffix (widths select-index (start .. count), start, requested, staging)
-    false then InvalidDirectoryInput
+  window-plan (start, directory-window (widths, start, requested, staging))
 
 pub DirectoryAttempt is Union
   Advanced : (DirectoryPlan, Int)
