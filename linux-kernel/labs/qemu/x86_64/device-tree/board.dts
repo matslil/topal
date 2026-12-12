@@ -1,0 +1,30 @@
+/dts-v1/;
+
+// Description for the parser tests only. Q35 discovery still uses ACPI and PCI.
+/memreserve/ 0x100000000 0x2000;
+
+/ {
+    compatible = "topal,x86-test", "topal,lab";
+    #address-cells = <2>;
+    #size-cells = <1>;
+
+    aliases {
+        serial0 = &console;
+    };
+
+    bus@1000 {
+        compatible = "simple-bus";
+        reg = <0x0 0x1000 0x100>;
+        #address-cells = <1>;
+        #size-cells = <1>;
+        ranges = <0 0 0x1000 0x100>;
+
+        console: serial@8 {
+            compatible = "topal,test-console";
+            reg = <8 8>;
+            status = "disabled";
+            topal,flag;
+            topal,data = [00 ff 80];
+        };
+    };
+};

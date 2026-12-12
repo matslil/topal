@@ -7,6 +7,11 @@ Linux kernel for distribution, Docker/Podman or VM-host qualification.
 The approved implementation target remains x86-64. Other architectures inform
 systems abstractions; ARM64 implementation is outside the current focus.
 
+The [Device Tree input stage](step-4-device-tree.md) passes seven hosted
+test groups. Topal reads all four nodes, 14 properties and one reservation
+from the DTB compiled by standard `dtc`. Boot integration and binding-driven
+device construction remain open.
+
 The [double-fault qualification work](design/double-fault-native-qualification.md)
 now checks the prepared pool and the ordering of both terminal records on
 synthetic snapshots. The [model suites](tools/user-memory/README.md) passed
@@ -928,7 +933,7 @@ persistent lifetime evidence.
 | Processes and execution | Process/thread creation, wait, general executable/mapping selection, dynamic ELF and libraries | Initial parent and one additional resumable child; one pinned static executable/mapping profile |
 | Signals and scheduling | Delivery, interruption/restart, multiple runnable users, lifecycle and synchronization | Registration/masks, private thread registrations, kernel-context foundations, cooperative pair handoff and child/FIFO waits; no general user preemption, fairness or signal delivery |
 | Filesystems/devices | Writable storage, root mount, general VFS and actual distribution device interfaces | Immutable boot files, `/tmp` and four named/anonymous sparse RAM files over eight shared pages; linked-file create/reopen/unlink, positional transfers and dynamic directory records; hard links and rename/replacement/exchange over independent entry slots; no persistent storage or new directories; four shared FIFOs and qualified serial/entropy/time hardware; broader pipe controls and nonignored SIGPIPE remain |
-| Board descriptions and Device Tree | Interoperate with the DTS-to-DTB toolchain, validate DTB inputs and selected board bindings with provenance (`LK-DT-001`–`004`) | [Research and binding inventory](knowledge/common/device-tree.md); pinned Q35 platform and architecture-provider qualification only; DTB consumption and binding-driven device construction remain |
+| Board descriptions and Device Tree | Interoperate with the DTS-to-DTB toolchain, validate DTB inputs and selected board bindings with provenance (`LK-DT-001`–`004`) | [Hosted DTB decoding](step-4-device-tree.md) and [binding inventory](knowledge/common/device-tree.md). Native consumption, resource translation and binding-driven device construction remain open. |
 | Networking and isolation | Network stack, namespaces, credentials/capabilities, cgroups and other retained UAPI contracts | Research/design plus bounded initial-process views |
 | Reference distribution | Replace the Step 3 kernel and run declared command-line corpus from its ordinary prompt | Toolchain-gate VM and static BusyBox corpus |
 | Containers | Docker and Podman acceptance in the replacement-kernel VM | Reference Linux controls only |

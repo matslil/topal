@@ -1,0 +1,234 @@
+use language (version is v0.1)
+# LK-DT-001, LK-DT-002. Interpret one immutable version 17 compatible blob.
+# Offsets and sizes use exact integers. Data carries no device authority.
+
+number is fn ((bytes : List Int, start : Int, count : Int)) -> Int
+  (bytes select-index (start .. (start + count))) fold 0 { n, byte } (n * 256) + byte
+
+cell is fn (bytes : List Int, start : Int) -> Int
+  number (bytes, start, 4)
+
+valid-header? is fn (bytes : List Int) -> Boolean
+  (entry-count bytes) >= 72
+    true then header-fields? bytes
+    false then false
+
+header-fields? is fn (bytes : List Int) -> Boolean
+  total is entry-count bytes
+  structure is cell (bytes, 8)
+  strings is cell (bytes, 12)
+  reserve is cell (bytes, 16)
+  names is cell (bytes, 32)
+  size is cell (bytes, 36)
+  identity is ((cell (bytes, 0)) = 3490578157) and ((cell (bytes, 4)) = total)
+  version is cell (bytes, 20)
+  oldest is cell (bytes, 24)
+  revision is ((version = 17) and (oldest = 16)) or ((version > 17) and ((oldest = 16) or (oldest = 17)))
+  aligned is ((reserve % 8) = 0) and (((structure % 4) = 0) and ((size % 4) = 0))
+  ordered is ((40 <= reserve) and ((reserve + 16) <= structure)) and ((size >= 16) and ((structure + size) <= strings))
+  geometry is (aligned and ordered) and ((strings + names) <= total)
+  (identity and revision) and geometry
+
+# A terminator ends the reservation list. A free gap before the structure
+# may still contain bytes, including extra slots reserved by the producer.
+reservation is fn ((ranges : List (Int, Int), address : Int, size : Int)) -> (List (Int, Int), Boolean, Boolean)
+  limit is address + size
+  distinct is ranges fold true { ok, (base, count) } ok and ((limit <= base) or ((base + count) <= address))
+  (address = 0) and (size = 0)
+    true then (ranges, true, true)
+    false then (ranges append (address, size), false, (distinct and (size > 0)) and (limit <= 18446744073709551616))
+
+reserve-step is fn ((bytes : List Int, at : Int, ranges : List (Int, Int), done : Boolean, valid : Boolean)) -> (List (Int, Int), Boolean, Boolean)
+  done or (not valid)
+    true then (ranges, done, valid)
+    false then reservation (ranges, number (bytes, at, 8), number (bytes, at + 8, 8))
+
+reservations is fn ((bytes : List Int, start : Int, limit : Int)) -> (List (Int, Int), Boolean, Boolean)
+  offsets is collect (start iterate ({ i } i + 16) take-while ({ i } (i + 16) <= limit))
+  empty-ranges : List (Int, Int) is Empty
+  offsets fold (empty-ranges, false, true) { (ranges, done, valid), at } reserve-step (bytes, at, ranges, done, valid)
+
+prefix-step is fn ((count : Int, found : Boolean, byte : Int, separator : Int)) -> (Int, Boolean)
+  found or (byte = separator)
+    true then (count, true)
+    false then (count + 1, false)
+
+prefix-size is fn ((count : Int, found : Boolean)) -> Int
+  count
+
+before is fn (bytes : List Int, separator : Int) -> Int
+  end is bytes fold (0, false) { (count, found), byte } prefix-step (count, found, byte, separator)
+  prefix-size end
+
+letter? is fn (byte : Int) -> Boolean
+  ((65 <= byte) and (byte <= 90)) or ((97 <= byte) and (byte <= 122))
+
+ordinary? is fn (byte : Int) -> Boolean
+  digit is (48 <= byte) and (byte <= 57)
+  alphanumeric is (letter? byte) or digit
+  punctuation is ((43 <= byte) and (byte <= 46)) or (byte = 95)
+  alphanumeric or punctuation
+
+drop-separator is fn (unit : List Int) -> List Int
+  unit
+    Empty then unit
+    Entry (at, tail) then tail
+
+valid-node? is fn (name : List Int) -> Boolean
+  size is entry-count name
+  split is before (name, 64)
+  unit is name select-index (split .. size)
+  tail is drop-separator unit
+  base is name select-index (0 .. split)
+  good-base is base fold true { ok, byte } ok and (ordinary? byte)
+  good-unit is tail fold true { ok, byte } ok and (ordinary? byte)
+  prefix is (letter? (first-or-negative name)) and (split <= 31)
+  address is (split = size) or ((split + 1) < size)
+  (prefix and good-base) and (address and good-unit)
+
+valid-key? is fn (name : List Int) -> Boolean
+  valid is name fold true { ok, byte } ok and ((ordinary? byte) or ((byte = 35) or (byte = 63)))
+  (valid and ((entry-count name) > 0)) and ((entry-count name) <= 31)
+
+aligned-end is fn (limit : Int) -> Int
+  limit + ((4 - (limit % 4)) % 4)
+
+padded? is fn ((block : List Int, limit : Int, next : Int)) -> Boolean
+  next <= ((entry-count block) - 4)
+    true then (block select-index (limit .. next)) fold true { ok, byte } ok and (byte = 0)
+    false then false
+
+# Each node is (structure offset, parent offset, full name). A root has
+# parent -1. Each property is (node offset, name bytes, value bytes).
+# Closing a child ends its parent's property phase, even across NOPs.
+Walk is Union
+  Invalid
+  Cursor : Record (next : Int, stack : List Int, closed : Boolean, nodes : List (Int, Int, List Int), properties : List (Int, List Int, List Int))
+
+first-or-negative is fn (stack : List Int) -> Int
+  first stack
+    Some id then id
+    None then -1
+
+open-node is fn (s : Record (next : Int, stack : List Int, closed : Boolean, nodes : List (Int, Int, List Int), properties : List (Int, List Int, List Int)), block : List Int) -> Walk
+  start is (s next) + 4
+  suffix is block select-index (start .. (entry-count block))
+  length is before (suffix, 0)
+  name is suffix select-index (0 .. length)
+  end is start + length + 1
+  next is aligned-end end
+  parent is first-or-negative (s stack)
+  duplicate is (s nodes) fold false { found, (id, p, n) } found or ((p = parent) and (n = name))
+  is-root is ((parent = -1) and (empty? (s nodes))) and (length = 0)
+  child is (parent >= 0) and (valid-node? name)
+  ((is-root or child) and (not duplicate)) and (padded? (block, end, next))
+    true then Cursor (s with (next is next, stack is (s stack) prepend (s next), closed is false, nodes is (s nodes) append (s next, parent, name)))
+    false then Invalid
+
+close-node is fn (s : Record (next : Int, stack : List Int, closed : Boolean, nodes : List (Int, Int, List Int), properties : List (Int, List Int, List Int))) -> Walk
+  s stack
+    Empty then Invalid
+    Entry (id, tail) then Cursor (s with (next is (s next) + 4, stack is tail, closed is true))
+
+property is fn ((s : Record (next : Int, stack : List Int, closed : Boolean, nodes : List (Int, Int, List Int), properties : List (Int, List Int, List Int)), block : List Int, strings : List Int)) -> Walk
+  key is cell (block, (s next) + 8)
+  start is (s next) + 12
+  end is start + (cell (block, (s next) + 4))
+  next is aligned-end end
+  (key < (entry-count strings)) and (padded? (block, end, next))
+    true then named-property (s, strings select-index (key .. (entry-count strings)), block select-index (start .. end), next)
+    false then Invalid
+
+named-property is fn ((s : Record (next : Int, stack : List Int, closed : Boolean, nodes : List (Int, Int, List Int), properties : List (Int, List Int, List Int)), suffix : List Int, data : List Int, next : Int)) -> Walk
+  length is before (suffix, 0)
+  name is suffix select-index (0 .. length)
+  owner is first-or-negative (s stack)
+  duplicate is (s properties) fold false { found, (id, n, previous) } found or ((id = owner) and (name = n))
+  valid is ((length < (entry-count suffix)) and (valid-key? name)) and (not duplicate)
+  valid
+    true then Cursor (s with (next is next, properties is (s properties) append (owner, name, data)))
+    false then Invalid
+
+token is fn ((s : Record (next : Int, stack : List Int, closed : Boolean, nodes : List (Int, Int, List Int), properties : List (Int, List Int, List Int)), block : List Int, strings : List Int, at : Int)) -> Walk
+  at = (s next)
+    true then dispatch (s, block, strings)
+    false then Cursor s
+
+dispatch is fn ((s : Record (next : Int, stack : List Int, closed : Boolean, nodes : List (Int, Int, List Int), properties : List (Int, List Int, List Int)), block : List Int, strings : List Int)) -> Walk
+  cell (block, s next)
+    = 1 then open-node (s, block)
+    = 2 then close-node s
+    = 3 then admit-property (s, block, strings)
+    = 4 then Cursor (s with (next is (s next) + 4))
+    otherwise Invalid
+
+admit-property is fn ((s : Record (next : Int, stack : List Int, closed : Boolean, nodes : List (Int, Int, List Int), properties : List (Int, List Int, List Int)), block : List Int, strings : List Int)) -> Walk
+  owner is (not (empty? (s stack))) and (not (s closed))
+  owner and (((s next) + 12) <= ((entry-count block) - 4))
+    true then property (s, block, strings)
+    false then Invalid
+
+step is fn ((walk : Walk, block : List Int, strings : List Int, at : Int)) -> Walk
+  walk
+    Invalid then Invalid
+    Cursor s then token (s, block, strings, at)
+
+finish is fn ((s : Record (next : Int, stack : List Int, closed : Boolean, nodes : List (Int, Int, List Int), properties : List (Int, List Int, List Int)), end : Int, cpu : Int, ranges : List (Int, Int))) -> Optional (Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int))
+  absent : Optional (Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int)) is None
+  ((s next) = end) and ((empty? (s stack)) and (not (empty? (s nodes))))
+    true then Some (cpu, ranges, s nodes, s properties)
+    false then absent
+
+walk-tree is fn ((block : List Int, strings : List Int, cpu : Int, ranges : List (Int, Int))) -> Optional (Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int))
+  stack : List Int is Empty
+  nodes : List (Int, Int, List Int) is Empty
+  properties : List (Int, List Int, List Int) is Empty
+  start is Cursor (next is 0, stack is stack, closed is false, nodes is nodes, properties is properties)
+  end is (entry-count block) - 4
+  offsets is collect (0 iterate ({ i } i + 4) take-while ({ i } i < end))
+  state is offsets fold start { s, at } step (s, block, strings, at)
+  absent : Optional (Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int)) is None
+  state
+    Invalid then absent
+    Cursor s then finish (s, end, cpu, ranges)
+
+blocks is fn (bytes : List Int, (ranges : List (Int, Int), done : Boolean, valid : Boolean)) -> Optional (Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int))
+  structure is cell (bytes, 8)
+  strings is cell (bytes, 12)
+  end is structure + (cell (bytes, 36))
+  limit is strings + (cell (bytes, 32))
+  names is (limit = strings) or ((number (bytes, limit - 1, 1)) = 0)
+  absent : Optional (Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int)) is None
+  ((valid and done) and names) and ((cell (bytes, end - 4)) = 9)
+    true then walk-tree (bytes select-index (structure .. end), bytes select-index (strings .. limit), cell (bytes, 28), ranges)
+    false then absent
+
+pub decode is fn (bytes : List Int) -> Optional (Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int))
+  octets is bytes fold true { ok, byte } ok and ((byte >= 0) and (byte <= 255))
+  absent : Optional (Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int)) is None
+  octets and (valid-header? bytes)
+    true then blocks (bytes, reservations (bytes, cell (bytes, 16), cell (bytes, 8)))
+    false then absent
+
+# The hosted interpreter takes text. Use exactly three decimal digits per
+# octet. The same range check applies to programmatic callers of decode.
+decimal-step is fn ((values : List Int, n : Int, count : Int, digit : Int)) -> (List Int, Int, Int)
+  count = 2
+    true then (values append (n * 10 + digit), 0, 0)
+    false then (values, n * 10 + digit, count + 1)
+
+input-step is fn ((values : List Int, n : Int, count : Int, c : Character)) -> (List Int, Int, Int)
+  ascii-decimal-digit c
+    Some digit then decimal-step (values, n, count, digit)
+    None then (values append 256, 0, 0)
+
+from-input is fn ((values : List Int, n : Int, count : Int)) -> Optional (Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int))
+  absent : Optional (Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int)) is None
+  count = 0
+    true then decode values
+    false then absent
+
+solve is fn (text : String) -> Optional (Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int))
+  octets : List Int is Empty
+  data is (collect (characters text)) fold (octets, 0, 0) { (values, n, count), c } input-step (values, n, count, c)
+  from-input data
