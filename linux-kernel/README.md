@@ -20,6 +20,9 @@ clock, reset and power domain providers as JSON. It reports
 [which consumers can request them](design/fixed-clock-selection.md).
 It also distinguishes links on a [dependency cycle](design/firmware-dependency-graph.md)
 from links that lead into it.
+The [hosted clock session](tools/drivers/README.md#exercise-a-compiled-board)
+uses those descriptions to acquire and release clocks and to check
+[registry shutdown](design/fixed-clock-shutdown.md) during cleanup.
 
 The [double-fault component](step-4-double-fault-component.md) prepares an
 unselected first-party diagnostic and a separate AP interrupt table. Exact object
