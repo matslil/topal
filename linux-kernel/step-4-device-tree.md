@@ -271,9 +271,17 @@ The first combined run exhausted the bounded runner's 512 MiB allowance.
 The cursor, encoder and binding declared the standard library without
 using any of its modules. Removing those declarations kept the same
 source operations, data and limits. The focused run peaked at 471.8 MiB
-and the combined case passed again in the suite. This observation applies
-only to the hosted harness. Live inode and cookie allocation, credentials,
-the retained mount, concurrent readers and native transfers remain open.
+and the combined case passed again in the suite.
+
+After adding shared directory positions, the joined source comparison
+again reached 512 MiB and the bounded runner recorded an out-of-memory
+kill. The [shared runner](tools/device-tree/published_directory.py)
+now keeps the four modules separate. The three firmware comparisons
+passed together at a peak of 253.6 MiB with the same limit. The combined
+check still compares all six results above. This does not resolve the
+memory cost of the old joined source. Live inode and cookie allocation,
+credentials, the retained mount, concurrent readers and native transfers
+remain open.
 
 ## Stable identities across directories
 
@@ -361,6 +369,37 @@ cover the end index, an empty table, a zero cookie and both signed 64-bit
 limits. The negative and zero values are synthetic. These results establish
 lookup and packing on fixed data. They leave live file positions, seeking,
 visibility and delivery to an application in the guest open.
+
+## Sharing a directory position
+
+[TK-DEC-334](design/directory-description.md) uses a single cursor per
+open description. The [hosted application](tools/device-tree/test_published_directory.py)
+supplied the five widths 24, 24, 24, 24 and 32. It kept the state returned
+by each call and used the public functions in `vfs.directory`.
+
+| Action on description 11 | Result | Shared index |
+| --- | --- | ---: |
+| Open and duplicate | References 1 and 2 | 0 |
+| Request 95 bytes on 1 | Three records, 72 bytes | 3 |
+| Reject transfer of 56 bytes on 2 | Two records planned, none delivered | 3 |
+| Request 23 bytes on 1 | First remaining record too large | 3 |
+| Close 1 and try to read through it | Reference closed, then lookup refused | 3 |
+| Complete 56 bytes on 2 | Last two records | 5 |
+| Read again on 2 | End of directory | 5 |
+| Close 2 | Inactive state and final release | No position |
+
+Description 12 opened the same widths independently. Its first read
+planned all 128 bytes. A separate [lifetime check](tools/device-tree/README.md#check-a-shared-directory-position)
+closed reference 2, rejected a second close and assigned 3 to the next
+alias. Supplying the other description's identity failed before request
+validation. No reference could read, duplicate or close after final
+release. Empty directories opened at EOF. Nonpositive identities and
+nonpositive widths failed to open.
+
+All three checks agreed in the interpreter and both hosted x86-64
+profiles. The calls use synthetic transfer outcomes. Slot allocation,
+generation ownership, concurrency, storage reclamation and publication
+to an application in the guest require separate evidence.
 
 ## Node availability and compatibility order
 
