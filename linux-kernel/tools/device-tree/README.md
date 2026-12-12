@@ -270,6 +270,24 @@ confirmation of the entire 48 moves the cursor to two. For a different
 result, check the reference, starting position and retained widths before
 checking the target layout.
 
+## Check the numeric decisions
+
+Review the [hosted case](test_directory_transfer.py), the [module runner](published_directory.py)
+and the [compiler tests](../../../src/topal-compiler/src/systems_word_predicate.rs).
+Use the [hosted setup](#check-the-published-directory-modules) first.
+The first check exercises 15 fixed expressions. The second uses the same
+source in memory, checks acceptance and rejection, and passes generated
+LLVM to the verifier with output disabled. It leaves guest execution open.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_directory_transfer.py -v DirectoryTransfer.test_numeric_decisions
+rtk scripts/run_bounded.py --memory-limit 1455M -- env RUST_MIN_STACK=16777216 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_DEV_CODEGEN_UNITS=1024 CARGO_INCREMENTAL=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_PROFILE_TEST_CODEGEN_UNITS=1024 cargo test --locked -j1 -p topal-compiler --lib -- --exact systems_numeric_library::predicate::tests::directory_predicates_use_the_full_domain_and_ordered_arguments systems_numeric_library::predicate::tests::uses_declared_types_and_the_whole_reachable_closure systems_numeric_library::predicate::tests::refuses_unsupported_inputs_before_emission
+```
+
+Expect one Python test and three Rust tests. Compare the [bounds](../../step-4-device-tree.md#checking-two-decisions-before-kernel-integration)
+to the declared input domain, including the carry bit in a sum. For a
+rejection, [isolate the failed compiler decision](../../../.agents/skills/topal-debug/references/toolchain.md#isolate-a-systems-compiler-decision).
+
 ## Check a fixed clock
 
 On the provider board, follow either reference to `/oscillator` and

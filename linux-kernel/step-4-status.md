@@ -38,8 +38,11 @@ resume after 72 bytes using cookie 301. The [shared position checks](tools/devic
 use synthetic outcomes across duplicate, read and close. The
 [transfer checks](tools/device-tree/README.md#check-the-encoded-pages-across-aliases)
 now compare staged bytes and completion through both aliases on the root,
-`/bin` and a synthetic Device Tree. A remaining integration question is
-how to select these operations in the freestanding kernel. Guest publication,
+`/bin` and a synthetic Device Tree. The [compiler checks](step-4-device-tree.md#checking-two-decisions-before-kernel-integration)
+verify two of the reader's decisions in isolation. The next independent
+question is how to feed exact widths from a retained listing into a bounded
+freestanding traversal, preserving the first refusal. The compiler checks
+do not establish a callable library or a stack bound. Guest publication,
 access and delivery remain unverified.
 
 ## Implementation and evidence

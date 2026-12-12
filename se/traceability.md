@@ -1,5 +1,15 @@
 # Traceability
 
+[Directory decisions](../linux-kernel/design/directory-cursor.md#tk-vfs-directory-predicates-001)
+(`TK-DEC-336`) exercise `TOPAL-REQ-SYSTEMS-ARTIFACT-001` and
+`TOPAL-COMP-SYSTEMS-ARTIFACT-001` through
+[TOPAL-SYSTEMS-NUMERIC-RUNTIME-001](../spec/systems-profile.md#topal-systems-numeric-runtime-001--owned-temporary-numeric-runtime).
+The [compiler checks](../src/topal-compiler/src/systems_word_predicate.rs)
+verify freestanding LLVM and bounds for two functions in the
+[reader](../linux-kernel/kernel/vfs/directory.t).
+The [comparison](../linux-kernel/step-4-device-tree.md#checking-two-decisions-before-kernel-integration)
+separates hosted behavior from compilation. Neither qualifies a kernel caller.
+
 The private hardware double-fault candidate (`TK-DEC-319`) refines
 `TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001` and
 `TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001` through
