@@ -96,6 +96,13 @@ pub dirent64-listing is fn (rows : List (Int, Int, Int, List Int)) -> Optional (
     None then absent
     Some widths then Some (rows, widths)
 
+# An unavailable listing must not become an openable empty directory.
+pub measure-listing64 is fn (listing : Optional List (Int, Int, Int, List Int)) -> Optional (List (Int, Int, Int, List Int), List Int)
+  absent : Optional (List (Int, Int, Int, List Int), List Int) is None
+  listing
+    None then absent
+    Some rows then dirent64-listing rows
+
 stage-measured is fn ((rows : List (Int, Int, Int, List Int), widths : List Int, start : Int, end : Int, count : Int)) -> Optional List Int
   absent : Optional List Int is None
   (dirent64-widths rows) = (Some widths)
