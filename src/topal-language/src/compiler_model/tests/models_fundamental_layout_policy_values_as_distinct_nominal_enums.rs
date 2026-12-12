@@ -504,7 +504,7 @@ fn source_module_unions_resolve_only_in_their_defining_scope() {
         identity: vec!["tools".into(), name.into()],
         source_name: format!("tools/{name}.t"),
         source: "use language (version is v0.1)
-Choice is Union
+pub Choice is Union
   Absent
   Kept : Int
 
@@ -557,7 +557,7 @@ fn source_module_unions_retain_module_enum_and_variant_payloads() {
         identity: vec!["tools".into(), "data".into()],
         source_name: "tools/data.t".into(),
         source: "use language (version is v0.1)
-State is Enum (Pending, Ready)
+pub State is Enum (Pending, Ready)
 Choice is Variant (State, Int)
 
 unpack is fn (value : Choice) -> State
@@ -582,7 +582,7 @@ fn source_module_unions_keep_helpers_private_and_defer_unused_payloads() {
         identity: vec!["tools".into(), "data".into()],
         source_name: "tools/data.t".into(),
         source: "use language (version is v0.1)
-Unused is Union
+pub Unused is Union
   More : Unused
 
 Choice is Union
