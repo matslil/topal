@@ -1,0 +1,225 @@
+"""LK-DT-001/002. Hosted interpreter checks on first-party Device Tree data."""
+
+import os
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+import tempfile
+import unittest
+
+
+KERNEL = Path(__file__).resolve().parents[2]
+TOPAL = KERNEL.parent / "target/debug/topal"
+SOURCE = KERNEL / "kernel/firmware/device-tree.t"
+BOARD = KERNEL / "labs/qemu/x86_64/device-tree/board.dts"
+CACHE = KERNEL / ".cache/x86_64"
+MAX_FIXTURE = 4096
+
+
+def cells(*values):
+    return struct.pack(f">{len(values)}I", *values)
+
+
+def reserve(address, size):
+    return struct.pack(">QQ", address, size)
+
+
+def padded(value):
+    return value + bytes(-len(value) % 4)
+
+
+def node(name=b""):
+    return cells(1) + padded(name + b"\0")
+
+
+def prop(value, key=0):
+    return cells(3, len(value), key) + padded(value)
+
+
+CLOSE = cells(2)
+NOP = cells(4)
+END = cells(9)
+MINIMAL = node() + CLOSE + END
+
+
+def blob(block=MINIMAL, names=b"", reservations=bytes(16), **changes):
+    """Build wire cases from independent fields, including inconsistent headers."""
+    start = 40 + len(reservations)
+    strings = start + len(block)
+    fields = dict(
+        magic=0xD00DFEED, total=strings + len(names), structure=start,
+        strings=strings, reserve=40, version=17, oldest=16, cpu=0,
+        name_size=len(names), size=len(block),
+    )
+    if changes.keys() - fields.keys():
+        raise ValueError(changes)
+    fields.update(changes)
+    return cells(*fields.values()) + reservations + block + names
+
+
+def display(value):
+    """Render a hand-specified value for comparison with the interpreter."""
+    if isinstance(value, tuple):
+        return "(" + ", ".join(map(display, value)) + ")"
+    if isinstance(value, (bytes, list)):
+        return "".join(f"Entry ( {display(v)}, " for v in value) + "Empty" + " )" * len(value)
+    return str(value)
+
+
+def decimal(data):
+    if len(data) > MAX_FIXTURE:
+        raise ValueError("fixture exceeds the hosted test limit")
+    return "".join(f"{n:03d}" for n in data)
+
+
+class DeviceTree(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        CACHE.mkdir(parents=True, exist_ok=True)
+        work = tempfile.TemporaryDirectory(dir=CACHE, prefix="device-tree-")
+        cls.addClassCleanup(work.cleanup)
+        cls.work = Path(work.name)
+        cls.maxDiff = None
+
+    def interpret(self, text):
+        path = self.work / "input.txt"
+        path.write_text(text, encoding="ascii")
+        result = subprocess.run(
+            [TOPAL, SOURCE, path], capture_output=True, text=True, timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, "")
+        return result.stdout.strip()
+
+    def check_tree(self, data, *, cpu=0, ranges=(), nodes=None, properties=()):
+        if nodes is None:
+            nodes = [(0, -1, b"")]
+        expected = (cpu, list(ranges), nodes, list(properties))
+        self.assertEqual(self.interpret(decimal(data)), "Some " + display(expected))
+
+    def reject_all(self, cases):
+        for label, data in cases.items():
+            with self.subTest(case=label):
+                self.assertEqual(self.interpret(decimal(data)), "None")
+
+    def test_dtc_board(self):
+        dtc = shutil.which(os.environ.get("DTC", "dtc"))
+        self.assertIsNotNone(dtc, "install dtc or set DTC to its path")
+        output = self.work / "board.dtb"
+        subprocess.run(
+            [dtc, "-I", "dts", "-O", "dtb", "-V", "17", "-o", output, BOARD],
+            check=True, timeout=10,
+        )
+        # Independent expected values from the fixture, including the alias
+        # resolved by dtc and offsets relative to the structure block.
+        self.check_tree(
+            output.read_bytes(), ranges=[(1 << 32, 8192)],
+            nodes=[
+                (0, -1, b""), (80, 0, b"aliases"), (128, 0, b"bus@1000"),
+                (252, 128, b"serial@8"),
+            ],
+            properties=[
+                (0, b"compatible", b"topal,x86-test\0topal,lab\0"),
+                (0, b"#address-cells", cells(2)), (0, b"#size-cells", cells(1)),
+                (80, b"serial0", b"/bus@1000/serial@8\0"),
+                (128, b"compatible", b"simple-bus\0"),
+                (128, b"reg", cells(0, 0x1000, 0x100)),
+                (128, b"#address-cells", cells(1)), (128, b"#size-cells", cells(1)),
+                (128, b"ranges", cells(0, 0, 0x1000, 0x100)),
+                (252, b"compatible", b"topal,test-console\0"),
+                (252, b"reg", cells(8, 8)), (252, b"status", b"disabled\0"),
+                (252, b"topal,flag", b""), (252, b"topal,data", b"\0\xff\x80"),
+            ],
+        )
+
+    def test_wire_controls(self):
+        self.check_tree(blob())
+        self.check_tree(blob(version=18, oldest=17))
+        # Nonzero free space, an extra reservation slot, and adjacent ranges.
+        ranges = [(2**64 - 2, 1), (2**64 - 1, 1)]
+        entries = b"".join(reserve(*r) for r in ranges)
+        self.check_tree(
+            blob(reservations=b"gap-data" + entries + bytes(32), reserve=48,
+                 cpu=45, total=131) + b"end",
+            cpu=45, ranges=ranges,
+        )
+        # A name may share the suffix of an earlier string. The value
+        # contains what would be a premature END if visited as a token.
+        block = NOP + node() + NOP + prop(END, 2) + CLOSE + NOP + END
+        self.check_tree(blob(block, b"ab#?\0"), nodes=[(4, -1, b"")],
+                        properties=[(4, b"#?", END)])
+
+    def test_header(self):
+        self.reject_all({
+            "empty": b"", "short": bytes(39), "incomplete": blob()[:-1],
+            "magic": blob(magic=0), "total": blob(total=73),
+            "trailer": blob() + b"x", "old format": blob(version=16),
+            "bad compatibility": blob(oldest=17),
+            "future incompatible": blob(version=18, oldest=18),
+            "inside header": blob(reserve=32),
+            "unaligned map": blob(reservations=bytes(24), reserve=44),
+            "map overlap": blob(structure=52),
+            "unaligned structure": blob(reservations=bytes(17)),
+            "unaligned size": blob(size=17, strings=73, total=73) + b"x",
+            "strings overlap": blob(strings=71), "strings past end": blob(name_size=1),
+            "large size": blob(size=0xFFFFFFFC), "large offset": blob(strings=0xFFFFFFFF),
+        })
+
+    def test_reservations(self):
+        self.reject_all({
+            "no terminator": blob(reservations=reserve(10, 4)),
+            "zero size": blob(reservations=reserve(1, 0) + bytes(16)),
+            "overflow": blob(reservations=reserve(2**64 - 1, 2) + bytes(16)),
+            "overlap": blob(reservations=reserve(10, 5) + reserve(9, 2) + bytes(16)),
+        })
+
+    def test_nesting(self):
+        child = node(b"a") + CLOSE
+        self.reject_all({
+            "no root": blob(NOP * 3 + END), "named root": blob(node(b"x") + CLOSE + END),
+            "extra root": blob(node() + CLOSE + MINIMAL),
+            "underflow": blob(CLOSE + MINIMAL), "unclosed": blob(node() + NOP + END),
+            "unexpected tag": blob(cells(5) + MINIMAL), "early end": blob(END + MINIMAL),
+            "missing end": blob(node() + CLOSE + NOP),
+            "name padding": blob(cells(1, 1, 2, 9)),
+            "empty child": blob(node() + node() + CLOSE * 2 + END),
+            "sibling collision": blob(node() + child * 2 + CLOSE + END),
+            "bad address": blob(node() + node(b"a@@8") + CLOSE * 2 + END),
+            "bad name": blob(node() + node(b"0") + CLOSE * 2 + END),
+            "long name": blob(node() + node(b"a" * 32) + CLOSE * 2 + END),
+            "unterminated name": blob(node() + cells(1) + b"abcd" + END),
+        })
+
+    def test_properties(self):
+        def tree(value, names=b"a\0"):
+            return blob(node() + value + CLOSE + END, names)
+
+        flag = prop(b"")
+        self.reject_all({
+            "outside root": blob(flag + MINIMAL, b"a\0"),
+            "after child": tree(node(b"b") + CLOSE + NOP + flag),
+            "short header": tree(cells(3)),
+            "large value": tree(cells(3, 0xFFFFFFFF, 0)),
+            "past strings": tree(prop(b"", 2)), "large key": tree(prop(b"", 0xFFFFFFFF)),
+            "unterminated key": tree(flag, b"a"), "empty key": tree(flag, b"\0"),
+            "bad key": tree(flag, b"a/b\0"), "long key": tree(flag, b"a" * 32 + b"\0"),
+            "duplicate key": tree(flag + prop(b"", 2), b"a\0a\0"),
+            "padding": tree(cells(3, 1, 0, 1)),
+        })
+
+    def test_host_transport(self):
+        text = decimal(blob(cpu=255))
+        for label, bad in {
+            "partial octet": text + "0", "two digits": text + "00",
+            "out of range": text.replace("255", "256"),
+            "non-digit": text.replace("255", "25x"),
+        }.items():
+            with self.subTest(case=label):
+                self.assertEqual(self.interpret(bad), "None")
+        with self.assertRaises(ValueError):
+            decimal(bytes(MAX_FIXTURE + 1))
+
+
+if __name__ == "__main__":
+    unittest.main()
