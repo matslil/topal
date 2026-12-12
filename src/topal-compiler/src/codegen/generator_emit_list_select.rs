@@ -204,6 +204,24 @@ impl Generator<'_> {
         }
     }
 
+    fn emit_fold_aggregate(
+        &mut self,
+        value: &LlValue,
+        classifier: &CompilerType,
+        body: &mut FunctionBody,
+        span: Span,
+    ) -> String {
+        match (value, classifier) {
+            (LlValue::Tuple(fields), CompilerType::Tuple(field_types)) => {
+                self.emit_tuple_aggregate(fields, field_types, body, span)
+            }
+            (LlValue::Sum { .. }, CompilerType::Sum(_)) => {
+                self.emit_sum_aggregate(value, body, span)
+            }
+            _ => unreachable!("checked aggregate fold retains its state classifier"),
+        }
+    }
+
     #[allow(clippy::too_many_arguments, clippy::too_many_lines)] // Fold control flow and enclosing LLVM state remain explicit.
     fn emit_list_fold(
         &mut self,
@@ -314,7 +332,10 @@ impl Generator<'_> {
         let rational_state_fold = initial.value_type == CompilerType::Rational;
         let rational_source_fold = matches!(&list.value_type, CompilerType::List(element)
             if element.as_ref() == &CompilerType::Rational);
-        let tuple_state_fold = matches!(initial.value_type, CompilerType::Tuple(_));
+        let aggregate_state_fold = matches!(
+            initial.value_type,
+            CompilerType::Tuple(_) | CompilerType::Sum(_)
+        );
         let boolean_state_fold = initial.value_type == CompilerType::Boolean;
         let generic_list_state_fold = matches!(initial.value_type, CompilerType::List(_));
         let nested_int_source_boolean_fold = boolean_state_fold
@@ -342,14 +363,8 @@ impl Generator<'_> {
             .to_owned();
         let initial_type = initial.value_type.clone();
         let initial_value = self.emit_expression(initial, body, environment);
-        let initial = if tuple_state_fold {
-            let LlValue::Tuple(fields) = &initial_value else {
-                unreachable!("checked tuple fold state retains its aggregate value")
-            };
-            let CompilerType::Tuple(field_types) = &initial.value_type else {
-                unreachable!("checked tuple fold state retains its classifier")
-            };
-            self.emit_tuple_aggregate(fields, field_types, body, span)
+        let initial = if aggregate_state_fold {
+            self.emit_fold_aggregate(&initial_value, &initial_type, body, span)
         } else if boolean_state_fold {
             initial_value.boolean().to_owned()
         } else if string_pair_optional_fold
@@ -393,7 +408,7 @@ impl Generator<'_> {
             &mut self.debug,
         );
         let state_llvm_type =
-            (tuple_state_fold || boolean_state_fold).then(|| llvm_value_type(&initial_type));
+            (aggregate_state_fold || boolean_state_fold).then(|| llvm_value_type(&initial_type));
         let state = body.instruction(
             &format!(
                 "phi {} [{initial}, %{preheader}], [{next_state}, %{advance}]",
@@ -484,11 +499,8 @@ impl Generator<'_> {
             span,
             &mut self.debug,
         );
-        let state_value = if tuple_state_fold {
-            let CompilerType::Tuple(fields) = &initial_type else {
-                unreachable!("checked tuple fold state retains its classifier")
-            };
-            self.emit_tuple_extract(&state, fields, body, span)
+        let state_value = if aggregate_state_fold {
+            self.emit_extracted_machine_value(&state, &initial_type, body, span)
         } else if boolean_state_fold {
             LlValue::Boolean(state.clone())
         } else if string_pair_optional_fold
@@ -732,15 +744,9 @@ impl Generator<'_> {
             body.terminator(&format!("br label %{done}"), location);
             Some((payload, finish_label))
         } else {
-            let (value, llvm_type) = if tuple_state_fold {
-                let LlValue::Tuple(fields) = &value else {
-                    unreachable!("checked tuple fold action retains its aggregate result")
-                };
-                let CompilerType::Tuple(field_types) = &initial_type else {
-                    unreachable!("checked tuple fold state retains its classifier")
-                };
+            let (value, llvm_type) = if aggregate_state_fold {
                 (
-                    self.emit_tuple_aggregate(fields, field_types, body, span),
+                    self.emit_fold_aggregate(&value, &initial_type, body, span),
                     llvm_value_type(&initial_type),
                 )
             } else if boolean_state_fold {
@@ -788,11 +794,8 @@ impl Generator<'_> {
                 span,
                 &mut self.debug,
             ))
-        } else if tuple_state_fold {
-            let CompilerType::Tuple(fields) = &initial_type else {
-                unreachable!("checked tuple fold state retains its classifier")
-            };
-            self.emit_tuple_extract(&state, fields, body, span)
+        } else if aggregate_state_fold {
+            self.emit_extracted_machine_value(&state, &initial_type, body, span)
         } else if boolean_state_fold {
             LlValue::Boolean(state)
         } else if string_pair_optional_fold

@@ -956,9 +956,15 @@ impl Generator<'_> {
                     function_captures: Vec::new(),
                 }
             }
-            CompilerExpressionKind::ListEntry { value, remaining } => {
-                let value = self.emit_expression(value, body, environment);
-                let remaining = self.emit_expression(remaining, body, environment);
+            CompilerExpressionKind::ListEntry { value: first, remaining: second }
+            | CompilerExpressionKind::ListPrepend { list: first, value: second } => {
+                // Both forms construct the same node. Evaluate operands in source order.
+                let first = self.emit_expression(first, body, environment);
+                let second = self.emit_expression(second, body, environment);
+                let (value, remaining) = match expression.kind {
+                    CompilerExpressionKind::ListPrepend { .. } => (second, first),
+                    _ => (first, second),
+                };
                 let LlValue::List {
                     value: remaining,
                     element,
@@ -1574,38 +1580,6 @@ impl Generator<'_> {
                         &mut self.debug,
                     ),
                     element,
-                    function_captures: Vec::new(),
-                }
-            }
-            CompilerExpressionKind::ListPrepend { list, value } => {
-                let CompilerType::List(element) = &expression.value_type else {
-                    unreachable!("checked List prepend retains its List result")
-                };
-                let list = self.emit_expression(list, body, environment);
-                let value = self.emit_expression(value, body, environment);
-                let node = body.instruction(
-                    "call ptr @topal.platform.allocate(i64 16)",
-                    expression.span,
-                    &mut self.debug,
-                );
-                body.effect(
-                    &format!("store ptr {}, ptr {node}, align 8", value.integer()),
-                    expression.span,
-                    &mut self.debug,
-                );
-                let next = body.instruction(
-                    &format!("getelementptr i8, ptr {node}, i64 8"),
-                    expression.span,
-                    &mut self.debug,
-                );
-                body.effect(
-                    &format!("store ptr {}, ptr {next}, align 8", list.list_pointer()),
-                    expression.span,
-                    &mut self.debug,
-                );
-                LlValue::List {
-                    value: node,
-                    element: element.as_ref().clone(),
                     function_captures: Vec::new(),
                 }
             }
