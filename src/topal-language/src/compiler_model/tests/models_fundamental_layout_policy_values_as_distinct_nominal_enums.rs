@@ -495,6 +495,127 @@ fn compiles_published_source_module_functions_and_private_helpers() {
 }
 
 #[test]
+fn source_module_unions_resolve_only_in_their_defining_scope() {
+    // TOPAL-COMPILER-LIBRARY-SOURCE-001, TOPAL-COMPILER-SUM-001.
+    let make = |name: &str| CompilerSourceModule {
+        identity: vec!["tools".into(), name.into()],
+        source_name: format!("tools/{name}.t"),
+        source: "use language (version is v0.1)
+Choice is Union
+  Absent
+  Kept : Int
+
+pub store is fn (value : Int) -> Choice
+  value > 0
+    true then Kept value
+    false then Absent
+
+pub read is fn (value : Choice) -> Int
+  value
+    Absent then 0
+    Kept n then n
+"
+        .into(),
+    };
+    let modules = [make("one"), make("two")];
+    let prefix = "use language (version is v0.1)
+use library tools (version is v0.1)
+Choice is Union
+  Absent
+  Kept : Int
+
+store is tools one store
+read is tools one read
+other is tools two store
+";
+    let program = analyze_for_compiler_with_modules(
+        &format!("{prefix}(Kept 1, store 2, other 3, read (store 4))"),
+        &modules,
+    )
+    .unwrap();
+    let CompilerType::Tuple(fields) = program.main.result.value_type else {
+        panic!("expected three distinct Choices and a projected Int");
+    };
+    assert_eq!(fields[0].name(), "Choice");
+    assert_eq!(fields[1].name(), "tools.one.Choice");
+    assert_eq!(fields[2].name(), "tools.two.Choice");
+    assert_eq!(fields[3], CompilerType::Int);
+    for bad in ["read (Kept 1)", "read (other 1)", "(store 1) = (other 1)"] {
+        assert!(
+            analyze_for_compiler_with_modules(&format!("{prefix}{bad}"), &modules).is_err(),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn source_module_unions_retain_module_enum_and_variant_payloads() {
+    let module = CompilerSourceModule {
+        identity: vec!["tools".into(), "data".into()],
+        source_name: "tools/data.t".into(),
+        source: "use language (version is v0.1)
+State is Enum (Pending, Ready)
+Choice is Variant (State, Int)
+
+unpack is fn (value : Choice) -> State
+  value
+    Choice at 0 state then state
+    Choice at 1 number then Pending
+
+pub score is fn (value : Int) -> State
+  unpack (Choice at 0 Ready)
+"
+        .into(),
+    };
+    let caller = "use language (version is v0.1)\nuse library tools (version is v0.1)\nState is Enum (Pending, Ready)\nChoice is Variant (State, Int)\ntools data score 42\n";
+    let program = analyze_for_compiler_with_modules(caller, &[module]).unwrap();
+    assert_eq!(program.main.result.value_type.name(), "tools.data.State");
+}
+
+#[test]
+fn source_module_unions_keep_helpers_private_and_defer_unused_payloads() {
+    // TOPAL-COMPILER-LIBRARY-MODULE-SELECTION-001.
+    let module = CompilerSourceModule {
+        identity: vec!["tools".into(), "data".into()],
+        source_name: "tools/data.t".into(),
+        source: "use language (version is v0.1)
+Unused is Union
+  More : Unused
+
+Choice is Union
+  Absent
+  Kept : Int
+
+unpack is fn (value : Choice) -> Int
+  value
+    Absent then 0
+    Kept n then n
+
+pub score is fn (value : Int) -> Int
+  unpack (Kept value)
+
+pub deferred is fn (value : Int) -> Unused
+  More value
+"
+        .into(),
+    };
+    let prefix = "use language (version is v0.1)\nuse library tools (version is v0.1)\n";
+    let analyze = |expr: &str| {
+        analyze_for_compiler_with_modules(&format!("{prefix}{expr}"), std::slice::from_ref(&module))
+    };
+    let program = analyze("tools data score 42").unwrap();
+    assert_eq!(program.main.result.value_type, CompilerType::Int);
+    for bad in [
+        "tools data deferred 1",
+        "tools data unpack 1",
+        "Kept 1",
+        "Absent",
+    ] {
+        assert!(analyze(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
 fn compiles_proven_nat_recursion_in_source_modules() {
     // TOPAL-LIB-SOURCE-001, TOPAL-FUNCTION-RECURSION-NAT-001,
     // TOPAL-COMPILER-LIBRARY-SOURCE-001

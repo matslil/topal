@@ -1164,16 +1164,16 @@ impl Analyzer {
             constructor_name,
             "Some" | "String" | "Character" | "Int" | "Nat" | "Rational"
         );
-        let declared_union =
-            self.sum_alternatives
-                .get(constructor_name)
-                .is_some_and(|(sum, value, declaration)| {
-                    declaration.end <= constructor.start
-                        && sum.alternatives
-                            [usize::try_from(*value).expect("u32 sum tag fits usize")]
+        let declared_union = self
+            .nominals_at(*constructor)
+            .sum_alternatives
+            .get(constructor_name)
+            .is_some_and(|(sum, value, declaration)| {
+                declaration.end <= constructor.start
+                    && sum.alternatives[usize::try_from(*value).expect("u32 sum tag fits usize")]
                         .payload
                         .is_some()
-                });
+            });
         let declared_constraint =
             self.constraint_bindings
                 .get(constructor_name)
@@ -1225,6 +1225,7 @@ impl Analyzer {
         };
         let admitted = self.source.slice(*at) == "at"
             && self
+                .nominals_at(*type_name)
                 .sums
                 .get(self.source.slice(*type_name))
                 .is_some_and(|(sum, declaration)| {

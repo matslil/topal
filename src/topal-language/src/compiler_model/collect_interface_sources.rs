@@ -132,10 +132,11 @@ fn collect_sums(
     statements: &[Statement],
     enums: &EnumTypes,
     enum_alternatives: &EnumAlternativeBindings,
+    module: Option<&str>,
 ) -> Result<(SumTypes, SumAlternativeBindings), Diagnostic> {
     let mut sums: SumTypes = BTreeMap::new();
     let mut alternatives: SumAlternativeBindings = BTreeMap::new();
-    for statement in statements {
+    'declarations: for statement in statements {
         let Some(declaration) = sum_declaration(source, statement) else {
             continue;
         };
@@ -197,10 +198,21 @@ fn collect_sums(
                         .or_else(|| parse_compact_classifier_with(&classifier_text, &resolve))
                         .ok_or_else(|| unsupported(source, classifier, "sum payload classifier"))
                 })
-                .transpose()?;
+                .transpose();
+            // Unreferenced module declarations may use a deferred payload.
+            // Do not install a partial type or any of its constructors.
+            let payload = match payload {
+                Err(error) if module.is_some() && error.code == "E-COMPILER-UNSUPPORTED" => {
+                    continue 'declarations;
+                }
+                result => result?,
+            };
             if payload.as_ref().is_some_and(|payload| {
                 payload != &CompilerType::Function && !compiler_function_result_supported(payload)
             }) {
+                if module.is_some() {
+                    continue 'declarations;
+                }
                 return Err(unsupported(
                     source,
                     classifier.expect("unsupported payload has a classifier"),
@@ -213,7 +225,7 @@ fn collect_sums(
             });
         }
         let sum = CompilerSumType {
-            name: name.clone(),
+            name: NominalScope::identity(module, &name),
             positional: declaration.positional,
             alternatives: lowered,
         };

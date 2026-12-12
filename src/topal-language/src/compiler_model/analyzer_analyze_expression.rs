@@ -321,11 +321,13 @@ impl Analyzer {
             Expression::Identifier(name)
                 if !environment.contains_key(self.source.slice(*name))
                     && self
+                        .nominals_at(*name)
                         .enum_alternatives
                         .get(self.source.slice(*name))
                         .is_some_and(|(_, _, declaration)| declaration.end <= name.start) =>
             {
                 let (enumeration, value, _) = self
+                    .nominals_at(*name)
                     .enum_alternatives
                     .get(self.source.slice(*name))
                     .expect("checked enum alternative exists")
@@ -341,6 +343,7 @@ impl Analyzer {
             Expression::Identifier(name)
                 if !environment.contains_key(self.source.slice(*name))
                     && self
+                        .nominals_at(*name)
                         .sum_alternatives
                         .get(self.source.slice(*name))
                         .is_some_and(|(sum, value, declaration)| {
@@ -352,6 +355,7 @@ impl Analyzer {
                         }) =>
             {
                 let (sum, value, _) = self
+                    .nominals_at(*name)
                     .sum_alternatives
                     .get(self.source.slice(*name))
                     .expect("checked payload-free Union alternative exists")
@@ -1031,6 +1035,7 @@ impl Analyzer {
     ) -> Result<Option<CompilerExpression>, Diagnostic> {
         let selected = if let [Expression::Identifier(constructor), payload] = items {
             let Some((sum, value, declaration)) = self
+                .nominals_at(*constructor)
                 .sum_alternatives
                 .get(self.source.slice(*constructor))
                 .cloned()
@@ -1055,7 +1060,11 @@ impl Analyzer {
             payload,
         ] = items
             && self.source.slice(*at) == "at"
-            && let Some((sum, declaration)) = self.sums.get(self.source.slice(*type_name)).cloned()
+            && let Some((sum, declaration)) = self
+                .nominals_at(*type_name)
+                .sums
+                .get(self.source.slice(*type_name))
+                .cloned()
             && sum.positional
             && declaration.end <= type_name.start
         {
