@@ -139,8 +139,11 @@ before changing the transport representation.
 The [hosted checks](../tools/device-tree/README.md#compare-the-hosted-compiler-and-interpreter)
 exercise the dependency policy, graph and [acquisition ledger](../kernel/drivers/acquisitions.t)
 as x86-64 Linux applications. The [clock comparison](../tools/drivers/README.md#compare-fixed-clock-implementations)
-uses the same hosted target. The full [Device Tree reader](../kernel/firmware/device-tree.t)
-still fails compilation. Appending `solve "001"` to a temporary copy
+uses the same hosted target. The [Device Tree reader](../kernel/firmware/device-tree.t)
+compiles when the application calls only `valid-header?` or `reservations`.
+Both hosted profiles match the interpreter on 20 header inputs and eight
+reservation tables. The complete reader still fails compilation.
+Appending `solve "001"` to a temporary copy
 at `-O0` now passes the `Cursor` declaration and reaches
 `E-COMPILER-UNSUPPORTED` at the nested result classifier of `solve`.
 This diagnostic precedes input processing. A call to `decode` with an

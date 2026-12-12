@@ -1,11 +1,11 @@
-"""Compare Topal dependency, graph and acquisition decisions on hosted x86-64."""
+"""Compare Topal wire checks and driver decisions on hosted x86-64."""
 
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
 
-from test_device_tree import Some, display
+from test_device_tree import SOURCE, Some, blob, display, invalid_headers, reserve
 from test_provider_graph import GRAPH, expected as graph_rows
 
 
@@ -51,6 +51,56 @@ class HostedComparison(unittest.TestCase):
         # Append calls using only this file's fixed examples.
         calls = ",\n  ".join(f'solve "{text}"' for text in inputs)
         self.compare(self.module, f"(\n  {calls}\n)", "(" + ", ".join(decisions) + ")")
+
+
+class CompiledWire(HostedComparison):
+    """LK-DT-001. Check the header and reservation map before tree traversal."""
+
+    def check_bytes(self, cases, expression):
+        # Only the constant wire fixtures defined in these tests become
+        # source literals. Use short typed chunks to limit constructor depth.
+        for start in range(0, len(cases), 4):
+            batch = cases[start:start + 4]
+            bindings, calls, expected = [], [], []
+            for index, (_, data, answer) in enumerate(batch):
+                self.assertIs(type(data), bytes)
+                parts = []
+                for offset in range(0, max(1, len(data)), 12):
+                    name = f"chunk{index}x{offset}"
+                    chunk = display(data[offset:offset + 12])
+                    bindings.append(f"{name} : List Int is {chunk}")
+                    parts.append(name)
+                name = f"sample{index}"
+                bindings.append(f"{name} : List Int is " + " concat ".join(parts))
+                calls.append(expression(name, len(data)))
+                expected.append(answer)
+            with self.subTest(fixtures=[label for label, _, _ in batch]):
+                self.compare(SOURCE, "\n".join(bindings + ["(" + ", ".join(calls) + ")"]),
+                             display(tuple(expected)))
+
+    def test_headers(self):
+        controls = [
+            ("version 17", blob(), True),
+            ("compatible version", blob(version=18, oldest=17), True),
+        ]
+        rejected = [(label, data, False) for label, data in invalid_headers().items()]
+        self.check_bytes(controls + rejected, lambda name, _: f"valid-header? {name}")
+
+    def test_reservation_tables(self):
+        end = bytes(16)
+        last = 2**64 - 1
+        high = reserve(last - 1, 1) + reserve(last, 1)
+        cases = [
+            ("empty", end, ([], True, True)),
+            ("no terminator", reserve(10, 4), ([(10, 4)], False, True)),
+            ("zero size", reserve(1, 0) + end, ([(1, 0)], False, False)),
+            ("overflow", reserve(last, 2) + end, ([(last, 2)], False, False)),
+            ("overlap", reserve(10, 5) + reserve(9, 2) + end, ([(10, 5), (9, 2)], False, False)),
+            ("adjacent", high + end, ([(last - 1, 1), (last, 1)], True, True)),
+            ("gap after terminator", end + reserve(3, 0), ([], True, True)),
+            ("truncated", reserve(0, 3) + bytes(15), ([(0, 3)], False, True)),
+        ]
+        self.check_bytes(cases, lambda name, length: f"reservations ({name}, 0, {length})")
 
 
 class CompiledPolicy(HostedComparison):
