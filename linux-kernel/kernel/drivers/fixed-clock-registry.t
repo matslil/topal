@@ -177,11 +177,6 @@ number is fn (values : List Int, parsed : Optional Int) -> List Int
     None then values
     Some n then values append n
 
-field is fn (values : List Int, index : Int) -> Int
-  first (values drop index)
-    None then -1
-    Some n then n
-
 pair-input is fn ((registry : Registry, action : String, a : Int, b : Int)) -> Transition
   absent : Optional Int is None
   action
@@ -201,51 +196,67 @@ holding-input is fn ((registry : Registry, action : String, holding : (Int, Int,
     = "release" then apply (registry, Release holding)
     otherwise ResultState (registry, InvalidInput)
 
-from-values is fn ((registry : Registry, action : String, values : List Int)) -> Transition
-  entry-count values
-    = 1 then observe-input (registry, action, field (values, 0))
-    = 2 then pair-input (registry, action, field (values, 0), field (values, 1))
-    = 3 then triple-input (registry, action, field (values, 0), field (values, 1), field (values, 2))
-    = 4 then holding-input (registry, action, (field (values, 0), field (values, 1), field (values, 2), field (values, 3)))
-    otherwise ResultState (registry, InvalidInput)
-
 observe-input is fn ((registry : Registry, action : String, origin : Int)) -> Transition
   action = "observe"
     true then apply (registry, Observe origin)
     false then ResultState (registry, InvalidInput)
 
+# Read at most four numeric arguments. The caller verifies the exact
+# count before dispatch so an invalid or extra field cannot disappear.
+read-fourth is fn ((registry : Registry, action : String, a : Int, b : Int, c : Int, rest : List Int)) -> Transition
+  rest
+    Empty then triple-input (registry, action, a, b, c)
+    Entry (d, tail) then holding-input (registry, action, (a, b, c, d))
+
+read-third is fn ((registry : Registry, action : String, a : Int, b : Int, rest : List Int)) -> Transition
+  rest
+    Empty then pair-input (registry, action, a, b)
+    Entry (c, tail) then read-fourth (registry, action, a, b, c, tail)
+
+read-second is fn ((registry : Registry, action : String, a : Int, rest : List Int)) -> Transition
+  rest
+    Empty then observe-input (registry, action, a)
+    Entry (b, tail) then read-third (registry, action, a, b, tail)
+
+from-values is fn ((registry : Registry, action : String, values : List Int)) -> Transition
+  values
+    Empty then ResultState (registry, InvalidInput)
+    Entry (a, rest) then read-second (registry, action, a, rest)
+
 from-record is fn ((registry : Registry, action : String, arguments : List String)) -> Transition
-  values is arguments fold empty-ids { ids, word } number (ids, parse-int word)
-  (entry-count values) = (entry-count arguments)
+  values is arguments fold (@ empty-ids) { ids, word } number (ids, parse-int word)
+  count is entry-count arguments
+  (count <= 4) and ((entry-count values) = count)
     true then from-values (registry, action, values)
     false then ResultState (registry, InvalidInput)
 
 pair is fn ((a : Int, b : Int)) -> List Int
-  (empty-ids append a) append b
+  ((@ empty-ids) append a) append b
 
 receipt is fn ((service : Int, generation : Int, ticket : Int)) -> List Int
   (pair (service, generation)) append ticket
 
 rate-fields is fn ((frequency : Int, accuracy : Optional Int)) -> List Int
   accuracy
-    None then empty-ids append frequency
+    None then (@ empty-ids) append frequency
     Some ppb then pair (frequency, ppb)
 
 report is fn (reply : Reply) -> (String, List Int)
+  no-fields is (@ empty-ids)
   reply
     Ready identity then ("ready", pair identity)
-    Waiting then ("waiting", empty-ids)
-    Retiring then ("retiring", empty-ids)
+    Waiting then ("waiting", no-fields)
+    Retiring then ("retiring", no-fields)
     Acquired grant then ("acquired", receipt grant)
     Released grant then ("released", receipt grant)
     Rate description then ("rate", rate-fields description)
-    Closed then ("closed", empty-ids)
-    AlreadyPublished then ("already-published", empty-ids)
-    UnknownService then ("unknown-service", empty-ids)
-    StaleGeneration then ("stale-generation", empty-ids)
-    NotHeld then ("not-held", empty-ids)
-    InvalidValue then ("invalid-value", empty-ids)
-    InvalidInput then ("invalid-input", empty-ids)
+    Closed then ("closed", no-fields)
+    AlreadyPublished then ("already-published", no-fields)
+    UnknownService then ("unknown-service", no-fields)
+    StaleGeneration then ("stale-generation", no-fields)
+    NotHeld then ("not-held", no-fields)
+    InvalidValue then ("invalid-value", no-fields)
+    InvalidInput then ("invalid-input", no-fields)
 
 History is Union
   Replay : (Registry, List (String, List Int))
@@ -258,9 +269,9 @@ record is fn (transition : Transition, rows : List (String, List Int)) -> Histor
     ResultState step then save (step, rows)
 
 read-fields is fn ((registry : Registry, rows : List (String, List Int)), fields : List String) -> History
-  first fields
-    None then Replay (registry, rows)
-    Some action then record (from-record (registry, action, fields drop 1), rows)
+  fields
+    Empty then Replay (registry, rows)
+    Entry (action, arguments) then record (from-record (registry, action, arguments), rows)
 
 read-line is fn (history : History, line : String) -> History
   history
@@ -271,6 +282,6 @@ output is fn ((registry : Registry, rows : List (String, List Int))) -> List (St
 
 solve is fn (input : String) -> List (String, List Int)
   empty : List (String, List Int) is Empty
-  history is (lines input) fold (Replay (initial, empty)) { previous, line } read-line (previous, line)
+  history is (lines input) fold (Replay ((@ initial), empty)) { previous, line } read-line (previous, line)
   history
     Replay state then output state

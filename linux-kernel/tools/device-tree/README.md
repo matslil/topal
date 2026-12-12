@@ -209,6 +209,8 @@ of receipts before and after that event. A compiler diagnostic or failed
 process leaves the comparison incomplete. See the [remaining compiler
 gaps](../../design/topal-gap-analysis.md#hosted-compiler-results).
 These applications take no board input and have no device or VM dependency.
+Use the [fixed clock comparison](../drivers/README.md#compare-fixed-clock-implementations)
+for registration, exact holdings and retirement.
 
 ## Find cycles in resolved references
 

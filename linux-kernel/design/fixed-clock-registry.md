@@ -52,8 +52,10 @@ replaced while any ticket for that service exists. Tickets increase on
 acquisition alone and the only removal operation matches a complete holding.
 Consequently a read through a retained ticket returns the same description
 across retirement. A released ticket cannot subsequently identify a new
-holding. The [hosted checks](../tools/drivers/test_fixed_clock_registry.py)
-exercise those properties using ordinary data.
+holding. The [hosted checks](../tools/drivers/README.md#compare-fixed-clock-implementations)
+exercise those properties with the same records and expected replies
+under interpretation and compiled execution. The [typed publication check](../tools/drivers/test_compiled_clock_registry.py)
+also exposes the complete new state before any consumer arrives.
 
 The [registry](../kernel/drivers/fixed-clock-registry.t) implements sequential
 bookkeeping and rate queries. Numeric identities are local records, not

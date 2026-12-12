@@ -99,6 +99,32 @@ owner's obligations. A refusal leaves the state unchanged. Further lines
 can check what remains held. A new invocation starts an empty registry.
 Supply only synthetic records or selected data from an authorized fixture.
 
+## Compare fixed clock implementations
+
+Build the [hosted tools](../device-tree/README.md#compare-the-hosted-compiler-and-interpreter)
+from the same revision. Run both suites from the repository root.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/drivers/test_fixed_clock_registry.py -v
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/drivers/test_compiled_clock_registry.py -v
+```
+
+The [shared cases](test_fixed_clock_registry.py) specify each record and
+the expected reply. The interpreter reads the records from a data file.
+The [compiled suite](test_compiled_clock_registry.py) builds ordinary
+x86-64 Linux applications at `-O0` and `-O2`. Only fixed records from
+the suite enter the temporary source. Use the data file interface above
+for any other input. Each `solve` starts with an empty registry.
+
+To isolate publication, append `CompiledClockRegistry.test_typed_publication`
+to the compiled command. Check for service 1, generation 1, no holders,
+next ticket 1 and accuracy `Some 0`. Then use
+`CompiledClockRegistry.test_draining_and_replacement` for text replay.
+If the results differ, compare the earliest incorrect reply with its
+request and the previous confirmed state. Check the service, generation,
+ticket and consumer separately. A failed build, timeout or interrupted
+command leaves the affected histories unverified.
+
 ## Exercise a compiled board
 
 The [clock session](../device-tree/clock_session.py) connects the Topal

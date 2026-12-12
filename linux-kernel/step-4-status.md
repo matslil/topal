@@ -28,12 +28,13 @@ the entire list after success or requires reverse release after failure.
 The [ledger comparison](step-4-device-tree.md#acquiring-two-clock-references)
 covers seven snapshots, four ticket checks and 24 event streams.
 The interpreter and both compiled profiles preserve the ledger at the
-first refusal and agree on transfer and rollback. DTB decoding and
-registry compilation still have
-[gaps](design/topal-gap-analysis.md#hosted-compiler-results).
+first refusal and agree on transfer and rollback.
 The [fixed clock registry](design/fixed-clock-registry.md) issues tickets,
-checks rate queries and drains existing holders on retirement. The
-[hosted session](tools/drivers/README.md#exercise-a-compiled-board)
+checks rate queries and drains existing holders on retirement.
+All [29 registry histories](tools/drivers/README.md#compare-fixed-clock-implementations)
+matched the expected replies in the interpreter and both hosted profiles.
+Full DTB decoding still has [compiler gaps](design/topal-gap-analysis.md#hosted-compiler-results).
+The [hosted session](tools/drivers/README.md#exercise-a-compiled-board)
 connects those transitions to the board, policy and ledger. Native service
 ownership, synchronization, waits, boot integration, additional bindings,
 DMA and interrupt translation and device construction remain open.

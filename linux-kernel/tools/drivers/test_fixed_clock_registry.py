@@ -22,24 +22,11 @@ def reply(text):
     return f'("{tag}", {series(fields)})'
 
 
-class FixedClockRegistry(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        CACHE.mkdir(parents=True, exist_ok=True)
-        work = tempfile.TemporaryDirectory(dir=CACHE, prefix="clock-registry-")
-        cls.addClassCleanup(work.cleanup)
-        cls.events = Path(work.name) / "records.txt"
-        cls.maxDiff = None
+class ClockCases:
+    """Fixed request and expected reply pairs shared by both execution modes."""
 
     def check(self, steps):
-        self.events.write_text("\n".join(event for event, _ in steps), encoding="ascii")
-        result = subprocess.run(
-            [TOPAL, SOURCE, self.events], capture_output=True, text=True, timeout=30,
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stderr, "")
-        expected = [reply(row) for _, row in steps if row is not None]
-        self.assertEqual(result.stdout.strip(), series(expected))
+        self.check_many([(None, steps)])
 
     def test_registration_and_rate_widths(self):
         self.check([
@@ -106,25 +93,26 @@ class FixedClockRegistry(unittest.TestCase):
     def test_retirement_at_every_release_position(self):
         # Serial interleavings only. Two tickets belong to the same consumer.
         consumers = {1: 5, 2: 8, 3: 5}
+        cases = []
         for order in permutations([0, *consumers]):
-            with self.subTest(order=order):
-                steps = [("publish 42 37", "ready 1 1")]
-                for ticket, owner in consumers.items():
-                    steps.append((f"acquire 1 1 {owner}", f"acquired 1 1 {ticket}"))
-                outstanding = set(consumers)
-                open_slot = True
-                for action in order:
-                    if action == 0:
-                        steps.append(("retire 1 1", "closed"))
-                        open_slot = False
-                    else:
-                        outstanding.remove(action)
-                        owner = consumers[action]
-                        steps.append((f"release 1 1 {action} {owner}", f"released 1 1 {action}"))
-                    expected = "ready 1 1" if open_slot else "retiring" if outstanding else "waiting"
-                    steps.append(("observe 42", expected))
-                steps.append(("publish 42 74", "ready 1 2"))
-                self.check(steps)
+            steps = [("publish 42 37", "ready 1 1")]
+            for ticket, owner in consumers.items():
+                steps.append((f"acquire 1 1 {owner}", f"acquired 1 1 {ticket}"))
+            outstanding = set(consumers)
+            open_slot = True
+            for action in order:
+                if action == 0:
+                    steps.append(("retire 1 1", "closed"))
+                    open_slot = False
+                else:
+                    outstanding.remove(action)
+                    owner = consumers[action]
+                    steps.append((f"release 1 1 {action} {owner}", f"released 1 1 {action}"))
+                expected = "ready 1 1" if open_slot else "retiring" if outstanding else "waiting"
+                steps.append(("observe 42", expected))
+            steps.append(("publish 42 74", "ready 1 2"))
+            cases.append((order, steps))
+        self.check_many(cases)
 
     def test_invalid_values_and_unknown_slots(self):
         self.check([
@@ -155,6 +143,31 @@ class FixedClockRegistry(unittest.TestCase):
             ("observe 12", "waiting"), ("acquire 1 1 3", "acquired 1 1 1"),
             ("rate 1 1 1 3", "rate 123"), ("", None),
         ])
+
+
+class FixedClockRegistry(ClockCases, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        CACHE.mkdir(parents=True, exist_ok=True)
+        work = tempfile.TemporaryDirectory(dir=CACHE, prefix="clock-registry-")
+        cls.addClassCleanup(work.cleanup)
+        cls.events = Path(work.name) / "records.txt"
+        cls.maxDiff = None
+
+    def check_many(self, cases):
+        for order, steps in cases:
+            with self.subTest(order=order):
+                self.check_input(steps)
+
+    def check_input(self, steps):
+        self.events.write_text("\n".join(event for event, _ in steps), encoding="ascii")
+        result = subprocess.run(
+            [TOPAL, SOURCE, self.events], capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, "")
+        expected = [reply(row) for _, row in steps if row is not None]
+        self.assertEqual(result.stdout.strip(), series(expected))
 
 
 if __name__ == "__main__":
