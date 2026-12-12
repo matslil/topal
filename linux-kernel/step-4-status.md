@@ -7,6 +7,28 @@ Linux kernel for distribution, Docker/Podman or VM-host qualification.
 The approved implementation target remains x86-64. Other architectures inform
 systems abstractions; ARM64 implementation is outside the current focus.
 
+## Diagnostic handoff
+
+The private candidate build for double-fault qualification remains paused
+after a reported safety interruption. The exact notice is unavailable.
+The build also failed a final symbol check. That failure does not identify
+the cause of the interruption. Leave the saved diagnostic work aside and
+follow the [resumption guidance](../.agents/skills/topal-debug/SKILL.md#resume-from-evidence).
+
+The [offline checks](labs/qemu/x86_64/debugging.md#check-the-records-first)
+passed the four reference checks and the Topal board check. The Topal
+evidence check failed. The [saved boot record](labs/qemu/x86_64/results/topal-toolchain-gate.json)
+matches the source at `18bcaf1a1c39`. The [current source](kernel/arch/x86_64/toolchain-gate.t)
+changed at `b1a2273d0fa9`. Preserve the record and the comparison.
+Booting this revision remains unverified.
+
+Work can continue independently on the [hosted Device Tree comparisons](tools/device-tree/README.md#compare-the-hosted-compiler-and-interpreter).
+For example, compare the two resolved references for the shared clock
+before checking the separate registry decisions. These checks cover
+firmware data and driver policy only.
+
+## Implementation and evidence
+
 The [Device Tree input stage](step-4-device-tree.md) reads all four nodes,
 14 properties and one reservation from the DTB compiled by standard `dtc`.
 For two valid headers, 18 invalid headers and eight reservation tables,

@@ -1,6 +1,7 @@
 # Diagnose an x86-64 lab failure
 
 Start with the [diagnostic method](../../../../.agents/skills/topal-debug/SKILL.md#choose-the-evidence-first),
+[Step 4 handoff](../../../step-4-status.md#diagnostic-handoff),
 [lab prerequisites](README.md), [machine manifest](manifest.json)
 and [kernel traceability](../../../traceability.md). Identify the exact claim,
 guest, boot profile, workload and first failed assertion. Keep all guest work
