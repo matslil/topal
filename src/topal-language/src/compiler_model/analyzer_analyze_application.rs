@@ -1743,6 +1743,7 @@ impl Analyzer {
                     CompilerType::Int | CompilerType::Nat | CompilerType::Rational
                 ) || element.as_ref() == &CompilerType::String
                     && matches!(operation.as_str(), "append" | "concat")
+                    || operation == "prepend" && compiler_int_triple(element.as_ref())
                     || operation == "append" && element.as_ref() == &CompilerType::Boolean
                     || operation == "append"
                         && (compiler_integer_pair(element.as_ref())

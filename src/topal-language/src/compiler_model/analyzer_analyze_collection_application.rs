@@ -583,6 +583,12 @@ impl Analyzer {
                 {
                     (CompilerType::Rational, CompilerType::Rational)
                 }
+                (CompilerType::List(element), state @ CompilerType::Sum(_))
+                    if element.as_ref() == &CompilerType::String
+                        && compiler_environment_capture_supported(state) =>
+                {
+                    (state.clone(), CompilerType::String)
+                }
                 (CompilerType::List(element), CompilerType::Boolean)
                     if element.as_ref() == &CompilerType::Nat
                         || element.as_ref() == &CompilerType::String
@@ -590,6 +596,7 @@ impl Analyzer {
                         || compiler_nested_int_list_element(element.as_ref())
                         || compiler_nested_integer_pair_list_element(element.as_ref())
                         || compiler_integer_pair(element.as_ref())
+                        || compiler_int_triple(element.as_ref())
                         || compiler_int_string_pair(element.as_ref())
                         || compiler_int_list_pair(element.as_ref()) =>
                 {

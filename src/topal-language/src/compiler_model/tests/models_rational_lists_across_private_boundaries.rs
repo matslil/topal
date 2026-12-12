@@ -996,6 +996,82 @@ fn boolean_folds_keep_the_list_entry_classifier() {
 }
 
 #[test]
+fn string_folds_preserve_the_exact_sum_and_reject_callable_state() {
+    // TOPAL-COLLECTION-FOLD-001, TOPAL-COMPILER-SUM-001
+    let source = r#"use language (version is v0.1)
+Progress is Union
+  Idle
+  Pending : String
+
+values : List String is Entry ("one", Empty)
+values fold Idle { state, item } Pending item
+"#;
+    let program = analyze_for_compiler(source).unwrap();
+    let CompilerExpressionKind::ListFold { parameters, body, initial, .. } =
+        &program.main.result.kind
+    else {
+        panic!("expected an ordered fold")
+    };
+    assert_eq!(parameters[0].value_type.name(), "Progress");
+    assert_eq!(parameters[1].value_type, CompilerType::String);
+    assert_eq!(body.result.value_type, initial.value_type);
+    assert_eq!(program.main.result.value_type, initial.value_type);
+
+    let wrong = source.replace("Pending item", "item");
+    assert_eq!(
+        analyze_for_compiler(&wrong).unwrap_err().code,
+        "E-TYPE-MISMATCH"
+    );
+    let callable = source.replace("Pending : String", "Pending : String\n  Apply : Function");
+    let error = analyze_for_compiler(&callable).unwrap_err();
+    assert_eq!(error.code, "E-COMPILER-UNSUPPORTED");
+    assert!(error.message.contains("fold subject and state"));
+}
+
+#[test]
+fn triple_prepend_preserves_the_list_and_checks_every_field() {
+    // TOPAL-LIST-PREPEND-001, TOPAL-TYPE-PRODUCT-001
+    let source = r#"use language (version is v0.1)
+rows : List (Int, Int, Int) is Empty
+rows prepend (1, 2, 3)
+"#;
+    let program = analyze_for_compiler(source).unwrap();
+    let CompilerExpressionKind::ListPrepend { list, value } = &program.main.result.kind else {
+        panic!("expected front insertion")
+    };
+    assert_eq!(list.value_type, program.main.result.value_type);
+    assert_eq!(value.value_type, CompilerType::Tuple(vec![CompilerType::Int; 3]));
+    for bad in ["(false, 2, 3)", "(1, false, 3)", "(1, 2, false)"] {
+        let mismatch = source.replace("(1, 2, 3)", bad);
+        assert_eq!(
+            analyze_for_compiler(&mismatch).unwrap_err().code,
+            "E-TYPE-MISMATCH"
+        );
+    }
+}
+
+#[test]
+fn boolean_folds_keep_three_distinct_integer_fields() {
+    // TOPAL-COLLECTION-FOLD-001, TOPAL-TYPE-PRODUCT-001
+    let source = r#"use language (version is v0.1)
+rows : List (Int, Int, Int) is Entry ((4, 2, -7), Empty)
+rows fold false { found, (a, b, c) } found or (c = -7)
+"#;
+    let program = analyze_for_compiler(source).unwrap();
+    let CompilerExpressionKind::ListFold { parameters, .. } = &program.main.result.kind else {
+        panic!("expected a triple-entry fold")
+    };
+    assert_eq!(parameters.len(), 4);
+    assert_eq!(parameters[0].value_type, CompilerType::Boolean);
+    assert!(parameters[1..].iter().all(|p| p.value_type == CompilerType::Int));
+    let mismatch = source.replace("c = -7", "c = false");
+    assert_eq!(
+        analyze_for_compiler(&mismatch).unwrap_err().code,
+        "E-TYPE-MISMATCH"
+    );
+}
+
+#[test]
 fn models_int_pair_list_product_map_pattern() {
     // TOPAL-TYPE-LIST-CONSTRUCT-001, TOPAL-COLLECTION-MAP-001,
     // TOPAL-FUNCTION-ANONYMOUS-001,

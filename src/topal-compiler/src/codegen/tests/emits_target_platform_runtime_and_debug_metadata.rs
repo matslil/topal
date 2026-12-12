@@ -239,6 +239,48 @@ fn emits_contextual_int_list_functions_as_finite_loops() {
 }
 
 #[test]
+fn emits_string_fold_with_an_exact_tagged_state() {
+    // TOPAL-COLLECTION-FOLD-001, TOPAL-COMPILER-SUM-001
+    let source = r#"use language (version is v0.1)
+Progress is Union
+  Idle
+  Pending : String
+
+values : List String is Entry ("one", Entry ("two", Empty))
+values fold Idle { state, item } Pending item
+"#;
+    let program = analyze_for_compiler(source).unwrap();
+    let state = llvm_value_type(&program.main.result.value_type);
+    let llvm = Generator::new(&program, "tagged-fold.t").emit();
+    assert!(llvm.contains("list.fold.loop"));
+    assert!(llvm.contains(&format!("phi {state} [")));
+    assert!(llvm.contains(&format!("extractvalue {state} ")));
+}
+
+#[test]
+fn emits_triple_list_decision_and_boolean_fold_over_the_tail() {
+    // TOPAL-LIST-PREPEND-001, TOPAL-DECISION-LIST-001, TOPAL-COLLECTION-FOLD-001
+    let source = r#"use language (version is v0.1)
+check is fn (rows : List (Int, Int, Int)) -> Boolean
+  rows
+    Empty then false
+    Entry (head, rest) then rest fold false { found, (a, b, c) } found or (c = 7)
+
+values : List (Int, Int, Int) is Entry ((4, 2, 7), Empty)
+check (values prepend (4, 2, 8))
+"#;
+    let program = analyze_for_compiler(source).unwrap();
+    let llvm = Generator::new(&program, "triple-tail.t").emit();
+    assert!(llvm.contains("list.decision.entry"));
+    assert!(llvm.contains("list.fold.loop"));
+    assert!(llvm.contains("phi i1 [false,"));
+    let tails = llvm
+        .lines()
+        .filter(|line| line.contains("getelementptr i8, ptr") && line.contains(", i64 24"));
+    assert!(tails.count() >= 2);
+}
+
+#[test]
 fn emits_int_pair_list_product_map_without_a_generic_runtime() {
     // TOPAL-TYPE-LIST-CONSTRUCT-001, TOPAL-COLLECTION-MAP-001,
     // TOPAL-FUNCTION-ANONYMOUS-001,

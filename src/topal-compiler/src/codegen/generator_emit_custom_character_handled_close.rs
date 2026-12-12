@@ -669,6 +669,10 @@ impl Generator<'_> {
                         remaining_captures,
                     )
                 }
+                entry if compiler_int_triple(entry) => (
+                    self.emit_boxed_int_tuple(&list, 3, body, *first_span),
+                    Vec::new(),
+                ),
                 CompilerType::Tuple(fields)
                     if fields.as_slice() == [CompilerType::Int, CompilerType::Int] =>
                 {
@@ -763,7 +767,9 @@ impl Generator<'_> {
                 }
                 _ => unreachable!("checked List decision has an admitted element type"),
             };
-            let rest_offset = if matches!(
+            let rest_offset = if compiler_int_triple(&element) {
+                24
+            } else if matches!(
                 &element,
                 CompilerType::Tuple(fields)
                     if matches!(fields.as_slice(),
