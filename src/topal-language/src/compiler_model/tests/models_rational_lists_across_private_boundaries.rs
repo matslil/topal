@@ -973,6 +973,29 @@ fn models_contextual_int_list_map_select_and_fold() {
 }
 
 #[test]
+fn boolean_folds_keep_the_list_entry_classifier() {
+    // TOPAL-COLLECTION-FOLD-001, TOPAL-COMPILER-STANDARD-LIBRARY-PARITY-001,
+    // TOPAL-COMPILER-LIST-INT-CONTAINMENT-001
+    for (name, literal, expected) in [
+        ("Int", "-1", CompilerType::Int),
+        ("Nat", "1", CompilerType::Nat),
+    ] {
+        let source = format!(
+            "use language (version is v0.1)\n\
+             values : List {name} is Entry ({literal}, Empty)\n\
+             values fold false {{ found, item }} found or (values contains-entry item)\n"
+        );
+        let program = analyze_for_compiler(&source).unwrap();
+        let CompilerExpressionKind::ListFold { parameters, .. } = &program.main.result.kind else {
+            panic!("expected Boolean fold")
+        };
+        assert_eq!(parameters[0].value_type, CompilerType::Boolean);
+        assert_eq!(parameters[1].value_type, expected);
+        assert_eq!(program.main.result.value_type, CompilerType::Boolean);
+    }
+}
+
+#[test]
 fn models_int_pair_list_product_map_pattern() {
     // TOPAL-TYPE-LIST-CONSTRUCT-001, TOPAL-COLLECTION-MAP-001,
     // TOPAL-FUNCTION-ANONYMOUS-001,

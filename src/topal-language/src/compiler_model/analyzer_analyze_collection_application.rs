@@ -593,22 +593,7 @@ impl Analyzer {
                         || compiler_int_string_pair(element.as_ref())
                         || compiler_int_list_pair(element.as_ref()) =>
                 {
-                    let entry_type = if element.as_ref() == &CompilerType::Int
-                        && self.compiler_proven_nonnegative_list(&list)
-                    {
-                        CompilerType::Nat
-                    } else if compiler_nested_int_list_element(element.as_ref())
-                        || compiler_nested_integer_pair_list_element(element.as_ref())
-                        || compiler_integer_pair(element.as_ref())
-                        || compiler_int_string_pair(element.as_ref())
-                        || compiler_int_list_pair(element.as_ref())
-                        || element.as_ref() == &CompilerType::String
-                    {
-                        element.as_ref().clone()
-                    } else {
-                        CompilerType::Nat
-                    };
-                    (CompilerType::Boolean, entry_type)
+                    (CompilerType::Boolean, element.as_ref().clone())
                 }
                 (CompilerType::List(element), CompilerType::Int)
                     if element.as_ref() == &CompilerType::String =>
