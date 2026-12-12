@@ -33,6 +33,14 @@ outside the finite profile or runtime-enableable members are refused. No member
 is dropped because its entry is unavailable. Geometry is provider-private and
 does not constrain the portable entry contract.
 
+The distinct private two-member
+[double-fault candidate](double-fault-native-qualification.md) refines only its
+post-snapshot diagnostic transition. A disjoint view in inactive slot 2 may
+hold the alternate IDT and operand. The complete static owner remains
+retained, membership remains two, all other unused capacity stays zero and no
+successful ordinary continuation follows that transition. Every preceding
+selection retains the complete inactive-zero rule above.
+
 The constructor verifies original complete bootstrap table bytes and builds
 an independent rebased legacy root in its own linked region. It initializes
 per-slot identity/backing records and independently revalidates all bytes and

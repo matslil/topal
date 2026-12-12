@@ -1,5 +1,17 @@
 # Traceability
 
+The private hardware double-fault candidate (`TK-DEC-319`) refines
+`TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001` and
+`TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001` through
+[native double-fault design](../linux-kernel/design/double-fault-native-qualification.md)
+and `TOPAL-SYSTEMS-BOOT-DOMAIN-DOUBLE-FAULT-NATIVE-001`. Require explicit closed
+roles, complete original snapshot before diagnostic preparation, exact disjoint
+static-owner view, unchanged two-member membership, actual current IDTR/frame/
+local admission, record-before-ack ordering, independent peer participation and
+coordinator/halt evidence. The [snapshot tests](../linux-kernel/tools/user-memory/test_boot_domain_double_view.py)
+check synthetic pool transitions only. Predecessor capacity and descriptor
+rules and all public, lifetime and protection gates remain intact.
+
 The private unselected double-fault probe (`TK-DEC-318`) refines
 `TOPAL-REQ-SYSTEMS-KERNEL-IMAGE-001` and
 `TOPAL-COMP-SYSTEMS-KERNEL-IMAGE-001` through

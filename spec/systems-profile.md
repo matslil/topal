@@ -10028,6 +10028,57 @@ Preceding selections SHALL retain their contracts. This rule SHALL NOT enable
 public initialization, reset, retry, restart, release, reclamation or broader
 Linux acceptance, nor discharge early asynchronous/lifetime/protection blockers.
 
+### TOPAL-SYSTEMS-BOOT-DOMAIN-DOUBLE-FAULT-NATIVE-001 — Owned hardware double-fault candidate
+
+The explicit private candidate in
+[TK-DEC-319](../linux-kernel/design/double-fault-native-qualification.md) MAY
+reserve the first 8192 bytes of inactive slot 2 of the complete static pool as
+a diagnostic view. It SHALL NOT create another owner or participant. Actual
+complete membership SHALL remain exactly the original slots 0 and 1. Additional
+or runtime-enableable members SHALL remain refused. The view SHALL be disjoint
+from every active source, mailbox, descriptor and exception stack. Every other
+unused-capacity byte SHALL remain zero. Predecessor selections SHALL retain
+their full inactive-zero contracts.
+
+The original complete snapshot and zero state SHALL remain through returning
+source operations and actual source-built USER entry. After the real USER
+signal, the AP SHALL repeat the unchanged complete retained snapshot check
+before writing the view. It SHALL check its zero initial contents, copy the
+original AP table with only vector 13's present bit cleared and initialize an
+exact ten-byte IDTR operand at offset 4096. All 8192 table/operand/padding bytes
+SHALL be independently checked before LIDT and again before terminal admission.
+Subsequent paths SHALL be nonreturning. No ordinary successful continuation
+SHALL reuse the changed capacity or claim the old snapshot matches it.
+
+Distinct plan/constructor/runtime/adapter/vector/probe identities SHALL guard
+the candidate. The original unselected probe role SHALL remain refused. The
+selected probe SHALL be exactly the reviewed closed object. All final entry
+sections/references and complete lower-3968-byte stack bounds SHALL be checked
+before execution. All frame consumers SHALL use retained `top - 184` geometry.
+AP current-context admission SHALL bind only the exact diagnostic IDTR, with
+original GDT/TSS/control/purpose requirements. BSP original gates/IDTR and whole
+USER-owner checks SHALL remain unchanged. Invalid admission SHALL NOT publish
+terminal records or acknowledgment.
+
+Fresh native evidence SHALL bind actual pre-fault probe state, hardware vector
+8/error zero/IST3, complete normalized frame, raw adapter input and thirteen
+local context words. Actual #DF saved IP SHALL be preserved but SHALL NOT supply
+portable fault-site, restart or resumption authority. AP purpose 2 and immutable
+first reason 4104 SHALL precede actual BSP NMI/USER-purpose-3 participation.
+Both complete immutable records SHALL precede their acknowledgments and actual
+bounded coordinator completion. All original members and supporting owners,
+original descriptor metadata and exact diagnostic view SHALL remain retained.
+Separate post-detach evidence SHALL establish both original CPUs halted while
+the same VM runs. Observation SHALL remain read-only with at most four hardware
+sites. Host execution SHALL NOT invoke the privileged probe. Host/model evidence
+SHALL NOT supply native execution. Full invariant review SHALL precede execution.
+Failed checks SHALL block it. Predecessor images/capture results SHALL remain.
+
+This rule SHALL NOT qualify general recovery, early asynchronous/firmware/debug/
+machine-check paths, full fatal-domain coverage, continuous lifetime, all-root/
+alias/future-writer protection or Linux acceptance. Public initialization,
+reset, retry, restart, release and reclamation SHALL remain disabled.
+
 ### TOPAL-SYSTEMS-BOOT-PARTICIPANT-EXPERIMENT-001 — Terminal native entry evidence
 
 An explicitly selected private fixture MAY invoke a terminal native entry driver
