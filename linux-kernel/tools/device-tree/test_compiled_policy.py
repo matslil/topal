@@ -1,13 +1,15 @@
 """Compare Topal wire checks and driver decisions on hosted x86-64."""
 
+import hashlib
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
 
 from test_device_tree import (
-    CLOSE, END, SOURCE, FixedClockCases, RegisterCases, Some, WireCases, blob, cells, clock_fields,
-    clock_rows, compatible_cases, display, invalid_headers, node, prop, reserve, status_cases,
+    CLOSE, END, SOURCE, FixedClockCases, ReferenceCases, RegisterCases, Some, WireCases,
+    blob, board_fields, cells, clock_fields, clock_rows, compatible_cases, decimal, display,
+    expected_report, invalid_headers, node, prop, provider_fields, reserve, status_cases,
 )
 from test_provider_graph import GRAPH, expected as graph_rows
 
@@ -157,6 +159,60 @@ class CompiledWire(BytesComparison):
             ("truncated", reserve(0, 3) + bytes(15), ([(0, 3)], False, True)),
         ]
         self.check_bytes(cases, lambda name, length: f"reservations ({name}, 0, {length})")
+
+
+class CompiledReport(ReferenceCases, HostedComparison):
+    """Compare all four parts of solve on the fixed synthetic fixtures."""
+
+    module = SOURCE
+
+    def check_tree(self, data, **fields):
+        # Only the synthetic fixtures in this class and ReferenceCases are
+        # source literals. Keep dtc output and other external inputs as data.
+        digits = decimal(data)
+        self.assertTrue(digits.isascii() and digits.isdecimal())
+        self.compare(SOURCE, f'solve "{digits}"', expected_report(**fields))
+
+    def test_empty_root(self):
+        self.check_tree(blob())
+
+    def check_board(self, fields, digest):
+        # Reconstruct the two known layouts from the reviewed fixture constants.
+        # The independent digests in step-4-device-tree.md bind every byte.
+        block, names = b"", b""
+        parents = [-1]
+        for owner, parent, label in fields["nodes"]:
+            while parents[-1] != parent:
+                block += CLOSE
+                parents.pop()
+            self.assertEqual(len(block), owner)
+            parents.append(owner)
+            block += node(label)
+            for offset, key, value in fields["properties"]:
+                if offset == owner:
+                    name = key + b"\0"
+                    if name not in names:
+                        names += name
+                    block += prop(value, names.index(name))
+        block += CLOSE * (len(parents) - 1) + END
+        reservations = b"".join(reserve(*r) for r in fields.get("ranges", []))
+        data = blob(block, names, reservations + bytes(16))
+        self.assertEqual(hashlib.sha256(data).hexdigest(), digest)
+        self.check_tree(data, **fields)
+
+    def test_board_report(self):
+        self.check_board(board_fields(),
+                         "163f911bc80eb05f2ef9bf1dc2989e2bb9f43a9ca447643456f3e01cf7072324")
+
+    def test_provider_report(self):
+        self.check_board(provider_fields(),
+                         "968117172bf4b37018b4ff69391ad7555271fbe2debbfd96af691aaff1eaf9f4")
+
+    def test_transport(self):
+        valid = decimal(blob(cpu=255))
+        invalid = [valid + "0", valid + "00", valid.replace("255", "256"),
+                   valid.replace("255", "25x"), decimal(blob(node() + END))]
+        self.check_row(invalid, ["None"] * len(invalid))
 
 
 class CompiledNodeValues(BytesComparison):

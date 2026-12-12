@@ -159,12 +159,31 @@ once in source order before projecting its fields. During traversal the
 ordered fold over integer offsets preserves the nominal `Walk` state.
 The Boolean fold over node triples detects duplicate siblings.
 
-The larger `solve` result adds node views, resolved references and clock
-reports. Appending `solve "001"` to a temporary copy at `-O0` still reaches
-`E-COMPILER-UNSUPPORTED` at that nested result classifier before input
-processing. With empty, explicitly typed tables, `references` also stops
-at its result classifier. The separate `describe` and `clock-report`
-calls now compile. Each has tests with populated tables.
+The [complete report](../step-4-device-tree.md#compiled-device-tree-report)
+returned by `solve` now compiles for the fixed inputs. The earlier
+`E-COMPILER-UNSUPPORTED` on `references` came from the result type.
+Each reference row contains a nested pair holding an optional diagnostic
+and a list of resolved targets. The [private layout check](../../src/topal-language/src/compiler_model/function_body_context_member_span.rs)
+checks each field of the nested product. The handle index folds property
+rows into an optional table of integer pairs. Neither operation requires
+a public ABI change.
+
+The [nested report example](../../examples/language/nested-row-reports.t)
+also checks membership using distinct but equal argument lists and
+different inner and outer lengths. In an `(Int, Int, List Int)` entry
+the third pointer refers to a list. The [comparator](../../src/topal-compiler/src/codegen/generator_emit_product_list.rs)
+walks both lists in order and uses the declared field types for
+[structural equality](../../spec/containers.md#topal-type-list-equality-001--structural-list-equality).
+
+The empty root compiled before the provider case did. With the larger
+input, the compiler exhausted its worker stack at both optimization
+levels. It used to build one nested expression per known character.
+The [checked model](../../src/topal-language/src/compiler_model/model.rs)
+now keeps the ordered sequence together. The [generator](../../src/topal-compiler/src/codegen/generator_emit_string_range_characters_collect.rs)
+emits the existing immutable nodes iteratively. The [Unicode example](../../examples/language/string-character-lists.t)
+contains three grapheme clusters and seven scalars. Both decompositions
+preserve the repeated accent and the original scalar order. The compiler
+stack size and bounded validation limits are unchanged.
 
 The [node descriptions](../step-4-device-tree.md#compiled-node-descriptions)
 require optional tables inside list entries. The [example](../../examples/language/optional-row-tables.t)

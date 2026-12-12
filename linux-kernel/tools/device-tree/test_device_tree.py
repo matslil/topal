@@ -390,127 +390,80 @@ class RegisterCases:
                 self.check_translation([Bus(first + suffix)], [(8, 1, None)])
 
 
-class DeviceTree(WireCases, FixedClockCases, RegisterCases, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        CACHE.mkdir(parents=True, exist_ok=True)
-        work = tempfile.TemporaryDirectory(dir=CACHE, prefix="device-tree-")
-        cls.addClassCleanup(work.cleanup)
-        cls.work = Path(work.name)
-        cls.maxDiff = None
+def board_fields():
+    # Independent expected values from the fixture, including the alias
+    # resolved by dtc and offsets relative to the structure block.
+    return dict(
+        ranges=[(1 << 32, 8192)],
+        nodes=[
+            (0, -1, b""), (80, 0, b"aliases"), (128, 0, b"bus@1000"),
+            (252, 128, b"serial@8"),
+        ],
+        properties=[
+            (0, b"compatible", b"topal,x86-test\0topal,lab\0"),
+            (0, b"#address-cells", cells(2)), (0, b"#size-cells", cells(1)),
+            (80, b"serial0", b"/bus@1000/serial@8\0"),
+            (128, b"compatible", b"simple-bus\0"),
+            (128, b"reg", cells(0, 0x1000, 0x100)),
+            (128, b"#address-cells", cells(1)), (128, b"#size-cells", cells(1)),
+            (128, b"ranges", cells(0, 0, 0x1000, 0x100)),
+            (252, b"compatible", b"topal,test-console\0"),
+            (252, b"reg", cells(8, 8)), (252, b"status", b"disabled\0"),
+            (252, b"topal,flag", b""), (252, b"topal,data", b"\0\xff\x80"),
+        ],
+        views=[
+            (0, Some(True), Some([(0, b"topal,x86-test"), (1, b"topal,lab")]), Some([])),
+            (80, Some(True), Some([]), Some([])),
+            (128, Some(True), Some([(0, b"simple-bus")]),
+             Some([(0x1000, Some(256), Some(0x1000))])),
+            (252, Some(False), Some([(0, b"topal,test-console")]),
+             Some([(8, Some(8), Some(0x1008))])),
+        ],
+    )
 
-    def interpret(self, text):
-        path = self.work / "input.txt"
-        path.write_text(text, encoding="ascii")
-        result = subprocess.run(
-            [TOPAL, SOURCE, path], capture_output=True, text=True, timeout=60,
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stderr, "")
-        return result.stdout.strip()
 
-    def check_tree(self, data, *, cpu=0, ranges=(), nodes=None, properties=(), views=None,
-                   references=None, fixed_clocks=()):
-        if nodes is None:
-            nodes = [(0, -1, b"")]
-        if views is None:
-            views = [(owner, Some(True), Some([]), Some([])) for owner, _, _ in nodes]
-        if references is None:
-            references = (Some([]), [])
-        expected = (cpu, list(ranges), nodes, list(properties))
-        result = (expected, views, references, list(fixed_clocks))
-        self.assertEqual(self.interpret(decimal(data)), display(Some(result)))
+def provider_fields():
+    return dict(
+        nodes=[(0, -1, b""), (8, 0, b"client"), (96, 0, b"oscillator"),
+               (188, 0, b"controller")],
+        properties=[
+            (8, b"clocks", cells(17, 42, 7, 17)), (8, b"resets", cells(42, 3, 5)),
+            (8, b"power-domains", cells(42, 0)), (96, b"compatible", b"fixed-clock\0"),
+            (96, b"phandle", cells(17)), (96, b"#clock-cells", cells(0)),
+            (96, b"clock-frequency", cells(24000000)),
+            (188, b"compatible", b"topal,test-hub\0"), (188, b"phandle", cells(42)),
+            (188, b"#clock-cells", cells(1)), (188, b"#reset-cells", cells(2)),
+            (188, b"#power-domain-cells", cells(1)), (188, b"status", b"disabled\0"),
+        ],
+        views=[
+            (0, Some(True), Some([]), Some([])), (8, Some(True), Some([]), Some([])),
+            (96, Some(True), Some([(0, b"fixed-clock")]), Some([])),
+            (188, Some(False), Some([(0, b"topal,test-hub")]), Some([])),
+        ],
+        references=(Some([(17, 96), (42, 188)]), [
+            (8, b"clocks", (None, [(17, 96, []), (42, 188, [7]), (17, 96, [])])),
+            (8, b"resets", (None, [(42, 188, [3, 5])])),
+            (8, b"power-domains", (None, [(42, 188, [0])])),
+        ]),
+        fixed_clocks=[(96, None, Some((24000000, None, None)))],
+    )
 
-    def reject_all(self, cases):
-        for label, data in cases.items():
-            with self.subTest(case=label):
-                self.assertEqual(self.interpret(decimal(data)), "None")
 
-    def compile_board(self, source):
-        dtc = shutil.which(os.environ.get("DTC", "dtc"))
-        self.assertIsNotNone(dtc, "install dtc or set DTC to its path")
-        output = self.work / "board.dtb"
-        subprocess.run(
-            [dtc, "-I", "dts", "-O", "dtb", "-V", "17", "-H", "epapr", "-o", output, source],
-            check=True, timeout=10,
-        )
-        return output.read_bytes()
+def expected_report(*, cpu=0, ranges=(), nodes=None, properties=(), views=None,
+                    references=None, fixed_clocks=()):
+    if nodes is None:
+        nodes = [(0, -1, b"")]
+    if views is None:
+        views = [(owner, Some(True), Some([]), Some([])) for owner, _, _ in nodes]
+    if references is None:
+        references = (Some([]), [])
+    expected = (cpu, list(ranges), nodes, list(properties))
+    result = (expected, views, references, list(fixed_clocks))
+    return display(Some(result))
 
-    def test_dtc_board(self):
-        # Independent expected values from the fixture, including the alias
-        # resolved by dtc and offsets relative to the structure block.
-        self.check_tree(
-            self.compile_board(BOARD), ranges=[(1 << 32, 8192)],
-            nodes=[
-                (0, -1, b""), (80, 0, b"aliases"), (128, 0, b"bus@1000"),
-                (252, 128, b"serial@8"),
-            ],
-            properties=[
-                (0, b"compatible", b"topal,x86-test\0topal,lab\0"),
-                (0, b"#address-cells", cells(2)), (0, b"#size-cells", cells(1)),
-                (80, b"serial0", b"/bus@1000/serial@8\0"),
-                (128, b"compatible", b"simple-bus\0"),
-                (128, b"reg", cells(0, 0x1000, 0x100)),
-                (128, b"#address-cells", cells(1)), (128, b"#size-cells", cells(1)),
-                (128, b"ranges", cells(0, 0, 0x1000, 0x100)),
-                (252, b"compatible", b"topal,test-console\0"),
-                (252, b"reg", cells(8, 8)), (252, b"status", b"disabled\0"),
-                (252, b"topal,flag", b""), (252, b"topal,data", b"\0\xff\x80"),
-            ],
-            views=[
-                (0, Some(True), Some([(0, b"topal,x86-test"), (1, b"topal,lab")]), Some([])),
-                (80, Some(True), Some([]), Some([])),
-                (128, Some(True), Some([(0, b"simple-bus")]),
-                 Some([(0x1000, Some(256), Some(0x1000))])),
-                (252, Some(False), Some([(0, b"topal,test-console")]),
-                 Some([(8, Some(8), Some(0x1008))])),
-            ],
-        )
 
-    def test_dtc_providers(self):
-        self.check_tree(
-            self.compile_board(BOARD.with_name("providers.dts")),
-            nodes=[(0, -1, b""), (8, 0, b"client"), (96, 0, b"oscillator"),
-                   (188, 0, b"controller")],
-            properties=[
-                (8, b"clocks", cells(17, 42, 7, 17)), (8, b"resets", cells(42, 3, 5)),
-                (8, b"power-domains", cells(42, 0)), (96, b"compatible", b"fixed-clock\0"),
-                (96, b"phandle", cells(17)), (96, b"#clock-cells", cells(0)),
-                (96, b"clock-frequency", cells(24000000)),
-                (188, b"compatible", b"topal,test-hub\0"), (188, b"phandle", cells(42)),
-                (188, b"#clock-cells", cells(1)), (188, b"#reset-cells", cells(2)),
-                (188, b"#power-domain-cells", cells(1)), (188, b"status", b"disabled\0"),
-            ],
-            views=[
-                (0, Some(True), Some([]), Some([])), (8, Some(True), Some([]), Some([])),
-                (96, Some(True), Some([(0, b"fixed-clock")]), Some([])),
-                (188, Some(False), Some([(0, b"topal,test-hub")]), Some([])),
-            ],
-            references=(Some([(17, 96), (42, 188)]), [
-                (8, b"clocks", (None, [(17, 96, []), (42, 188, [7]), (17, 96, [])])),
-                (8, b"resets", (None, [(42, 188, [3, 5])])),
-                (8, b"power-domains", (None, [(42, 188, [0])])),
-            ]),
-            fixed_clocks=[(96, None, Some((24000000, None, None)))],
-        )
-
-    def check_clock(self, outcome, **changes):
-        fields = clock_fields(**changes)
-        identifiers = dict(fields)[b"compatible"]
-        block = node()
-        names = b""
-        properties = []
-        for key, value in fields:
-            if value is not None:
-                block += prop(value, len(names))
-                names += key + b"\0"
-                properties.append((0, key, value))
-        compatible = None
-        if identifiers.endswith(b"\0"):
-            compatible = Some(list(enumerate(identifiers[:-1].split(b"\0"))))
-        self.check_tree(blob(block + CLOSE + END, names), properties=properties,
-                        views=[(0, Some(True), compatible, Some([]))],
-                        fixed_clocks=clock_rows(outcome))
+class ReferenceCases:
+    """LK-DT-003. Shared provider, argument and unresolved reference cases."""
 
     def check_providers(self, consumer, providers, index, bindings):
         # A client at the root references its children. The expected
@@ -596,6 +549,68 @@ class DeviceTree(WireCases, FixedClockCases, RegisterCases, unittest.TestCase):
                     [(7, b"a")],
                     [(b"clocks", error), (b"resets", [(7, b"a", [7, 0xFFFFFFFF])])],
                 )
+
+
+class DeviceTree(WireCases, FixedClockCases, RegisterCases, ReferenceCases, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        CACHE.mkdir(parents=True, exist_ok=True)
+        work = tempfile.TemporaryDirectory(dir=CACHE, prefix="device-tree-")
+        cls.addClassCleanup(work.cleanup)
+        cls.work = Path(work.name)
+        cls.maxDiff = None
+
+    def interpret(self, text):
+        path = self.work / "input.txt"
+        path.write_text(text, encoding="ascii")
+        result = subprocess.run(
+            [TOPAL, SOURCE, path], capture_output=True, text=True, timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, "")
+        return result.stdout.strip()
+
+    def check_tree(self, data, **fields):
+        self.assertEqual(self.interpret(decimal(data)), expected_report(**fields))
+
+    def reject_all(self, cases):
+        for label, data in cases.items():
+            with self.subTest(case=label):
+                self.assertEqual(self.interpret(decimal(data)), "None")
+
+    def compile_board(self, source):
+        dtc = shutil.which(os.environ.get("DTC", "dtc"))
+        self.assertIsNotNone(dtc, "install dtc or set DTC to its path")
+        output = self.work / "board.dtb"
+        subprocess.run(
+            [dtc, "-I", "dts", "-O", "dtb", "-V", "17", "-H", "epapr", "-o", output, source],
+            check=True, timeout=10,
+        )
+        return output.read_bytes()
+
+    def test_dtc_board(self):
+        self.check_tree(self.compile_board(BOARD), **board_fields())
+
+    def test_dtc_providers(self):
+        self.check_tree(self.compile_board(BOARD.with_name("providers.dts")), **provider_fields())
+
+    def check_clock(self, outcome, **changes):
+        fields = clock_fields(**changes)
+        identifiers = dict(fields)[b"compatible"]
+        block = node()
+        names = b""
+        properties = []
+        for key, value in fields:
+            if value is not None:
+                block += prop(value, len(names))
+                names += key + b"\0"
+                properties.append((0, key, value))
+        compatible = None
+        if identifiers.endswith(b"\0"):
+            compatible = Some(list(enumerate(identifiers[:-1].split(b"\0"))))
+        self.check_tree(blob(block + CLOSE + END, names), properties=properties,
+                        views=[(0, Some(True), compatible, Some([]))],
+                        fixed_clocks=clock_rows(outcome))
 
     def test_status(self):
         for value, expected in status_cases().items():

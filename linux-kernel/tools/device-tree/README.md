@@ -185,6 +185,18 @@ Each command must finish within 60 seconds with exit status
 zero and empty standard error. The test removes its own temporary directory
 under `linux-kernel/.cache/x86_64`.
 
+Append `CompiledReport` to check the [complete report](../../step-4-device-tree.md#compiled-device-tree-report).
+For a quick control start with `CompiledReport.test_empty_root`. Then run
+`CompiledReport.test_provider_report` for the 24 MHz oscillator and five
+references, or `CompiledReport.test_board_report` for the disabled console.
+The tests reconstruct each input from reviewed constants and check its
+SHA-256 before embedding decimal digits in a test expression. A digest
+mismatch stops the comparison. Check layout, property order and string
+offsets against the [reference artifacts](../../step-4-device-tree.md#hosted-verification).
+Keep external blobs on the data path of the [offline reader](#check-a-fixed-clock).
+The remaining report tests cover handle identities, count errors,
+incomplete references and malformed input.
+
 Append `CompiledWire` to the Python command to check the header and
 reservation readers independently. These cases use only byte literals
 from the [synthetic fixtures](test_device_tree.py). They compare each
@@ -265,9 +277,9 @@ The [replay guide](../drivers/README.md#inspect-the-rollback-order) gives
 an example of the expected release order. If a snapshot passes and replay
 fails, check the first differing event, the field count and the list
 of receipts before and after that event. A compiler diagnostic or failed
-process leaves the comparison incomplete. See the [remaining compiler
-gaps](../../design/topal-gap-analysis.md#hosted-compiler-results).
-These applications take no board input and have no device or VM dependency.
+process leaves the comparison incomplete. See the [hosted compiler
+results](../../design/topal-gap-analysis.md#hosted-compiler-results).
+The comparison uses fixed inputs and has no device or VM dependency.
 Use the [fixed clock comparison](../drivers/README.md#compare-fixed-clock-implementations)
 for registration, exact holdings and retirement.
 
