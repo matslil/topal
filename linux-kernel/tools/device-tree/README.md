@@ -175,6 +175,24 @@ would return only the two dot entries. If identities agree, compare the
 and each record's final cookie. A passing combined test leaves access,
 module linkage and guest delivery unverified.
 
+## Check identities across directories
+
+Review the [three comparisons](test_firmware_identities.py), their
+[hosted runner](test_compiled_policy.py) and the [VFS index](../../kernel/vfs/firmware-identities.t).
+The inputs are the hand-written board constants and one synthetic tree.
+The checks need only the [hosted tools](#compare-the-hosted-compiler-and-interpreter).
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_firmware_identities.py -v FirmwareIdentities.test_reservation FirmwareIdentities.test_board FirmwareIdentities.test_decoded_listing
+```
+
+Compare the [expected rows](../../step-4-device-tree.md#stable-identities-across-directories)
+by name and owner. If `port@2` and its own `.` disagree, check the single
+reservation and decoded node order before the Linux binding. If only a
+property differs, compare its owner and exact key. Repeated names in
+different directories can have different inode numbers. A successful
+comparison says nothing about authorization or a live mount.
+
 ## Check a fixed clock
 
 On the provider board, follow either reference to `/oscillator` and

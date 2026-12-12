@@ -275,6 +275,43 @@ and the combined case passed again in the suite. This observation applies
 only to the hosted harness. Live inode and cookie allocation, credentials,
 the retained mount, concurrent readers and native transfers remain open.
 
+## Stable identities across directories
+
+[TK-DEC-332](design/firmware-snapshot-identities.md) assigns inode numbers
+from one reservation before opening any directories. The
+[hosted comparisons](tools/device-tree/test_firmware_identities.py)
+passed in the interpreter and at both x86-64 optimization levels.
+
+On the fixed board, `[101, 119)` fits all four nodes and 14 properties.
+Reading the disabled console before and after the other directories
+returned the same rows. Each child agreed with its parent's listing in
+both directions. The three properties named `compatible` had inodes 105,
+109 and 114 on the root, bus and console respectively. Looking up that
+key under `aliases` returned no inode. Direct property lookup agreed
+with each listing for the empty flag and binary data.
+
+A second comparison decoded the small synthetic tree from the
+[previous check](#binding-a-decoded-directory-to-records). This time the
+VFS assigned numbers from `[101, 105)` with namespace parent 20. The Linux
+binding returned the following rows, with cookies starting at one in each
+directory. The preceding test used independently supplied numbers.
+
+| Directory | Names in order | Inodes in the same order |
+| --- | --- | --- |
+| Root at offset 4 | `.`, `..`, `flag`, `zero`, `port@2` | 101, 20, 103, 104, 102 |
+| Child at offset 40 | `.`, `..` | 102, 101 |
+
+A missing path and a reservation one inode short both produced no rows.
+The boundary cases include an absent tree, an empty table, a nonpositive
+base or parent, empty and reversed ranges, a parent inside the unused part
+of a reservation, and an orphan row supplied to the reader. A tree with
+just a root could use inode `2^64 - 1` for both dot entries.
+
+These tests use one hosted source unit per comparison. They exercise the
+mapping inside a supplied reservation. They leave live reservation ownership,
+generation changes, separate module loading, authorization and guest
+publication open.
+
 ## Node availability and compatibility order
 
 `describe` accepts a decoded tree. It returns an entry for every node,
