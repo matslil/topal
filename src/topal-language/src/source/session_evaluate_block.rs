@@ -850,9 +850,10 @@ impl Session {
                 detail: &signature,
             });
         }
+        let module = function.metadata.module.as_deref();
         let mut function_scope = Box::new(Self {
             bindings: function.bindings.clone(),
-            functions: self.functions.clone(),
+            functions: Box::new(module.map_or(&*self.functions, |m| &m.functions).clone()),
             generators: self.generators.clone(),
             root_namespace: Some(self.effective_root_namespace()),
             defining_context: function_defining_context(&function),
@@ -864,8 +865,8 @@ impl Session {
             declared_libraries: self.declared_libraries.clone(),
             consumed_names: BTreeSet::new(),
             local_function_names: BTreeSet::new(),
-            enum_types: self.enum_types.clone(),
-            union_types: self.union_types.clone(),
+            enum_types: module.map_or(&self.enum_types, |m| &m.enum_types).clone(),
+            union_types: Box::new(module.map_or(&*self.union_types, |m| &m.union_types).clone()),
             generic_types: BTreeMap::new(),
             call_stack: self.call_stack.clone(),
             static_context: function.is_static,

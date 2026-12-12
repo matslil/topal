@@ -1394,15 +1394,39 @@ impl Session {
     }
 
     fn into_published_namespace(self, name: &str) -> Value {
-        let bindings = self
+        // TOPAL-FUNCTION-FORWARD-DECLARATION-001. Only the exported copies
+        // point back to the completed declarations, so there is no Rc cycle.
+        let module = Rc::new(ModuleDeclarations {
+            functions: *self.functions,
+            enum_types: self.enum_types,
+            union_types: *self.union_types,
+        });
+        let mut bindings = self
             .bindings
             .into_iter()
             .filter(|(member, _)| self.published_names.contains(member))
-            .collect();
-        let functions = self
+            .collect::<BTreeMap<_, _>>();
+        for value in bindings.values_mut() {
+            if let Value::NamedFunction(alias) = value {
+                for function in &mut Rc::make_mut(alias).candidates {
+                    function
+                        .metadata
+                        .module
+                        .get_or_insert_with(|| Rc::clone(&module));
+                }
+            }
+        }
+        let functions = module
             .functions
-            .into_iter()
-            .filter(|(member, _)| self.published_names.contains(member))
+            .iter()
+            .filter(|(member, _)| self.published_names.contains(*member))
+            .map(|(member, overloads)| {
+                let mut exported = overloads.clone();
+                for function in &mut exported {
+                    function.metadata.module = Some(Rc::clone(&module));
+                }
+                (member.clone(), exported)
+            })
             .collect();
         let generators = self
             .generators
