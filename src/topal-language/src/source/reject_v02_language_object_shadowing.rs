@@ -1331,7 +1331,10 @@ fn declare_union(
         declared.insert(alternative_name.to_owned(), classifier.clone());
         session.declared_names.insert(alternative_name.to_owned());
     }
-    session.union_types.insert(type_name.to_owned(), declared);
+    let declaration = Rc::new(declared);
+    session
+        .union_types
+        .insert(type_name.to_owned(), Rc::clone(&declaration));
     session.declared_names.insert(type_name.to_owned());
     let supports_equality = session.classifier_supports_equality(type_name);
     for alternative in alternatives
@@ -1343,6 +1346,7 @@ fn declare_union(
             alternative_name.to_owned(),
             Value::Union(Box::new(UnionValue {
                 type_name: type_name.to_owned(),
+                declaration: Rc::clone(&declaration),
                 alternative: alternative_name.to_owned(),
                 payload_classifier: None,
                 payload: None,
@@ -1372,7 +1376,9 @@ fn declare_variant(
         .enumerate()
         .map(|(index, classifier)| (format!("at {index}"), Some(classifier)))
         .collect();
-    session.union_types.insert(type_name.to_owned(), declared);
+    session
+        .union_types
+        .insert(type_name.to_owned(), Rc::new(declared));
     session.declared_names.insert(type_name.to_owned());
     trace.record(TraceEvent {
         event: "variant.declared",

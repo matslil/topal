@@ -279,7 +279,7 @@ pub struct GeneratorScopeState {
     declared_names: BTreeSet<String>,
     local_function_names: BTreeSet<String>,
     enum_types: BTreeMap<String, BTreeSet<String>>,
-    union_types: Box<BTreeMap<String, BTreeMap<String, Option<String>>>>,
+    union_types: Box<UnionTypes>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -311,9 +311,15 @@ pub struct NamespaceValue {
     generators: BTreeMap<String, Vec<UserGenerator>>,
 }
 
+// One immutable table per declaration. Scope snapshots retain the table,
+// even when another module declares the same labels and payloads.
+type UnionDeclaration = Rc<BTreeMap<String, Option<String>>>;
+type UnionTypes = BTreeMap<String, UnionDeclaration>;
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct UnionValue {
     type_name: String,
+    declaration: UnionDeclaration,
     alternative: String,
     payload_classifier: Option<String>,
     payload: Option<Box<Value>>,
@@ -761,7 +767,7 @@ pub struct Session {
     consumed_names: BTreeSet<String>,
     local_function_names: BTreeSet<String>,
     enum_types: BTreeMap<String, BTreeSet<String>>,
-    union_types: Box<BTreeMap<String, BTreeMap<String, Option<String>>>>,
+    union_types: Box<UnionTypes>,
     generic_types: BTreeMap<String, String>,
     call_stack: Vec<ActiveCall>,
     static_context: bool,
@@ -812,7 +818,7 @@ struct UserFunctionMetadata {
 struct ModuleDeclarations {
     functions: BTreeMap<String, Vec<UserFunction>>,
     enum_types: BTreeMap<String, BTreeSet<String>>,
-    union_types: BTreeMap<String, BTreeMap<String, Option<String>>>,
+    union_types: UnionTypes,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

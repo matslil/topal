@@ -1788,7 +1788,9 @@ impl Execution {
                 });
                 return Ok(BindingOutcome::Returned(evaluated, initializer.span()));
             }
-            if !value_has_classifier(&evaluated, &classifier_text) {
+            if !value_has_classifier(&evaluated, &classifier_text)
+                || !matches_union_declaration(&evaluated, &classifier_text, &session.union_types)
+            {
                 if classifier_text == "Character"
                     && let Value::String(text) = &evaluated
                 {

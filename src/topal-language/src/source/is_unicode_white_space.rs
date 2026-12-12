@@ -1385,6 +1385,7 @@ fn values_equal(left: Value, right: Value, trace: &mut impl TraceSink) -> Option
         ) if left_type == right_type => Some(left == right),
         (Value::Union(left), Value::Union(right))
             if left.type_name == right.type_name
+                && Rc::ptr_eq(&left.declaration, &right.declaration)
                 && left.supports_equality
                 && right.supports_equality =>
         {

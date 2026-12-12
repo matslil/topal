@@ -753,6 +753,45 @@ read-choice is fn (item : Choice) -> Int
 }
 
 #[test]
+fn published_functions_distinguish_same_named_module_unions() {
+    // TOPAL-TYPE-UNION-001. A second module can use the same local names.
+    let mut session = Session::new();
+    let mut trace = Vec::new();
+    let module = "use language (version is v0.1)
+Choice is Union
+  Absent
+  Kept : Int
+
+pub store is fn (value : Int) -> Choice
+  value > 0
+    true then Kept value
+    false then Absent
+
+pub read is fn (value : Choice) -> Int
+  value
+    Absent then 0
+    Kept n then n
+";
+    for name in ["one", "two"] {
+        session.load_module(name, module, &mut trace).unwrap();
+    }
+    let setup = "store is one store\nread is one read\nother is two store\nread (store 42)";
+    assert_eq!(
+        session.evaluate(setup, &mut trace).unwrap(),
+        Value::Int(BigInt::from(42))
+    );
+    for bad in ["read (other 42)", "read (other 0)"] {
+        let error = session.evaluate(bad, &mut trace).unwrap_err();
+        assert_eq!(error.code, "E-FUNCTION-ARGUMENT-TYPE");
+    }
+    assert!(
+        session
+            .evaluate("(store 1) = (other 1)", &mut trace)
+            .is_err()
+    );
+}
+
+#[test]
 fn published_functions_do_not_import_later_initializers_or_caller_functions() {
     let mut session = Session::new();
     let mut trace = Vec::new();
@@ -764,7 +803,9 @@ pub outside is fn (value : Int) -> Int
   missing value
 ";
     session.load_module("math", module, &mut trace).unwrap();
-    let error = session.evaluate("math read-later 41", &mut trace).unwrap_err();
+    let error = session
+        .evaluate("math read-later 41", &mut trace)
+        .unwrap_err();
     assert_eq!(error.code, "E-UNBOUND-NAME");
     let caller = "missing is fn (value : Int) -> Int\n  42\ncall is math outside\ncall 41";
     let error = session.evaluate(caller, &mut trace).unwrap_err();
