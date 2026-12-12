@@ -65,9 +65,33 @@ resolution failed. Look up that property in `reference_errors` for the
 For example, `{"reason":"missing-provider","byte_offset":8}` points to
 the third four-byte cell in the raw property. Compare that handle with
 the provider index. A `truncated-arguments` error instead calls for
-comparing the provider's cell count with the remaining bytes. Only the
-three [supported bindings](../../step-4-device-tree.md#provider-references)
-are interpreted. Other properties stay available as raw bytes.
+comparing the provider's cell count with the remaining bytes. Reference
+resolution covers the three [supported lists](../../step-4-device-tree.md#provider-references).
+The reader also preserves raw property bytes.
+
+## Check a fixed clock
+
+On the provider board, follow either reference to `/oscillator` and
+inspect the provider's `fixed_clock` field.
+
+```json
+{"frequency_hz":"24000000","accuracy_ppb":null,"output_name":null}
+```
+
+Frequency uses decimal text so a JSON consumer can retain all 64 bits.
+An omitted accuracy is null, distinct from zero parts per billion. The
+optional output name describes the supplier. Keep using the reference
+list to locate it. The controller has a different binding and carries
+neither a fixed clock description nor a fixed clock error.
+
+If `fixed_clock_error` is present the node has no usable rate description.
+Check the [binding fields in order](../../design/fixed-clock.md#tk-driver-fixed-clock-001).
+For example, a nonzero `#clock-cells` can give a structurally complete
+reference with arguments, but this binding reports `invalid-clock-cells`.
+Unknown extensions give `unsupported-property` in the current profile.
+A malformed compatibility list leaves `compatible` null and selects
+no binding. Check `available` separately. A rate is a firmware value
+and provides no evidence of a working service.
 
 ## Interpret the result
 

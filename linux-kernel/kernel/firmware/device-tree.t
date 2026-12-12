@@ -592,6 +592,122 @@ pub references is fn ((cpu : Int, ranges : List (Int, Int), nodes : List (Int, I
   links is properties fold empty { result, (owner, name, bytes) } connect (result, owner, name, bytes, argument-key (name, bindings), index, properties)
   (index, links)
 
+# TK-DRIVER-FIXED-CLOCK-001. A rate is a description, never an observed
+# service. The owner offset links it to references in this same tree.
+pub FixedClock is Union
+  OtherBinding
+  MixedClockIdentifiers
+  MissingClockCells
+  InvalidClockCells
+  MissingFrequency
+  InvalidFrequency
+  InvalidAccuracy
+  InvalidOutputName
+  UnsupportedClockProperty
+  FixedRate : (Int, Optional Int, Optional List Int)
+
+clock-fields is fn (properties : List (Int, List Int, List Int), owner : Int) -> Boolean
+  empty : List List Int is Empty
+  identity is ((empty append (literal "compatible")) append (literal "status")) append (literal "phandle")
+  basic is (identity append (literal "linux,phandle")) append (literal "#clock-cells")
+  rate is (basic append (literal "clock-frequency")) append (literal "clock-accuracy")
+  allowed is rate append (literal "clock-output-names")
+  properties fold true { good, (id, name, data) } good and ((not (id = owner)) or (allowed contains-entry name))
+
+finish-clock is fn ((frequency : Int, accuracy : Optional Int, name : Optional List Int, fields : Boolean)) -> FixedClock
+  fields
+    true then FixedRate (frequency, accuracy, name)
+    false then UnsupportedClockProperty
+
+clock-name is fn ((frequency : Int, accuracy : Optional Int, names : Optional List (Int, List Int), fields : Boolean)) -> FixedClock
+  names
+    None then InvalidOutputName
+    Some rows then clock-output (frequency, accuracy, rows, fields)
+
+clock-output is fn ((frequency : Int, accuracy : Optional Int, rows : List (Int, List Int), fields : Boolean)) -> FixedClock
+  absent : Optional List Int is None
+  name is rows fold absent { previous, (rank, word) } Some word
+  (entry-count rows) <= 1
+    true then finish-clock (frequency, accuracy, name, fields)
+    false then InvalidOutputName
+
+clock-accuracy is fn ((frequency : Int, accuracy : Optional List Int, names : Optional List Int, fields : Boolean)) -> FixedClock
+  absent : Optional Int is None
+  accuracy
+    None then clock-name (frequency, absent, compatibility names, fields)
+    Some bytes then checked-accuracy (frequency, bytes, names, fields)
+
+checked-accuracy is fn ((frequency : Int, bytes : List Int, names : Optional List Int, fields : Boolean)) -> FixedClock
+  (entry-count bytes) = 4
+    true then clock-name (frequency, Some (cell (bytes, 0)), compatibility names, fields)
+    false then InvalidAccuracy
+
+clock-frequency is fn ((bytes : List Int, accuracy : Optional List Int, names : Optional List Int, fields : Boolean)) -> FixedClock
+  size is entry-count bytes
+  (size = 4) or (size = 8)
+    true then clock-accuracy (number (bytes, 0, size), accuracy, names, fields)
+    false then InvalidFrequency
+
+clock-cells is fn ((count : List Int, frequency : Optional List Int, accuracy : Optional List Int, names : Optional List Int, fields : Boolean)) -> FixedClock
+  (width-cell count) = 0
+    true then required-rate (frequency, accuracy, names, fields)
+    false then InvalidClockCells
+
+required-rate is fn ((frequency : Optional List Int, accuracy : Optional List Int, names : Optional List Int, fields : Boolean)) -> FixedClock
+  frequency
+    None then MissingFrequency
+    Some bytes then clock-frequency (bytes, accuracy, names, fields)
+
+fixed-provider is fn ((owner : Int, properties : List (Int, List Int, List Int))) -> FixedClock
+  cells is lookup (properties, owner, literal "#clock-cells")
+  frequency is lookup (properties, owner, literal "clock-frequency")
+  accuracy is lookup (properties, owner, literal "clock-accuracy")
+  names is lookup (properties, owner, literal "clock-output-names")
+  cells
+    None then MissingClockCells
+    Some bytes then clock-cells (bytes, frequency, accuracy, names, clock-fields (properties, owner))
+
+unique-clock is fn ((owner : Int, properties : List (Int, List Int, List Int), count : Int)) -> FixedClock
+  count = 1
+    true then fixed-provider (owner, properties)
+    false then MixedClockIdentifiers
+
+matching-clock is fn ((owner : Int, identifiers : List (Int, List Int), properties : List (Int, List Int, List Int))) -> FixedClock
+  fixed is literal "fixed-clock"
+  matches is identifiers fold false { found, (rank, item) } found or (item = fixed)
+  matches
+    true then unique-clock (owner, properties, entry-count identifiers)
+    false then OtherBinding
+
+pub fixed-clock is fn ((properties : List (Int, List Int, List Int), owner : Int)) -> FixedClock
+  compatibility (lookup (properties, owner, literal "compatible"))
+    None then OtherBinding
+    Some identifiers then matching-clock (owner, identifiers, properties)
+
+# Keep the public decision typed. Only the hosted report transports
+# failure names as text, with no rate on failure.
+clock-error is fn (owner : Int, reason : String) -> (Int, Optional String, Optional (Int, Optional Int, Optional List Int))
+  absent : Optional (Int, Optional Int, Optional List Int) is None
+  (owner, Some reason, absent)
+
+clock-row is fn ((rows : List (Int, Optional String, Optional (Int, Optional Int, Optional List Int)), owner : Int, result : FixedClock)) -> List (Int, Optional String, Optional (Int, Optional Int, Optional List Int))
+  good : Optional String is None
+  result
+    OtherBinding then rows
+    MixedClockIdentifiers then rows append (clock-error (owner, "mixed-identifiers"))
+    MissingClockCells then rows append (clock-error (owner, "missing-clock-cells"))
+    InvalidClockCells then rows append (clock-error (owner, "invalid-clock-cells"))
+    MissingFrequency then rows append (clock-error (owner, "missing-frequency"))
+    InvalidFrequency then rows append (clock-error (owner, "invalid-frequency"))
+    InvalidAccuracy then rows append (clock-error (owner, "invalid-accuracy"))
+    InvalidOutputName then rows append (clock-error (owner, "invalid-output-name"))
+    UnsupportedClockProperty then rows append (clock-error (owner, "unsupported-property"))
+    FixedRate rate then rows append (owner, good, Some rate)
+
+clock-report is fn ((cpu : Int, ranges : List (Int, Int), nodes : List (Int, Int, List Int), properties : List (Int, List Int, List Int))) -> List (Int, Optional String, Optional (Int, Optional Int, Optional List Int))
+  empty : List (Int, Optional String, Optional (Int, Optional Int, Optional List Int)) is Empty
+  nodes fold empty { rows, (owner, parent, name) } clock-row (rows, owner, fixed-clock (properties, owner))
+
 # The hosted interpreter takes text. Use exactly three decimal digits per
 # octet. The same range check applies to programmatic callers of decode.
 decimal-step is fn ((values : List Int, n : Int, count : Int, digit : Int)) -> (List Int, Int, Int)
@@ -610,10 +726,10 @@ from-input is fn ((values : List Int, n : Int, count : Int)) -> Optional (Int, L
     true then decode values
     false then absent
 
-solve is fn (text : String) -> Optional ((Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int)), List (Int, Optional Boolean, Optional List (Int, List Int), Optional List (Int, Optional Int, Optional Int)), (Optional List (Int, Int), List (Int, List Int, (Optional (Int, String), List (Int, Int, List Int)))))
+solve is fn (text : String) -> Optional ((Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int)), List (Int, Optional Boolean, Optional List (Int, List Int), Optional List (Int, Optional Int, Optional Int)), (Optional List (Int, Int), List (Int, List Int, (Optional (Int, String), List (Int, Int, List Int)))), List (Int, Optional String, Optional (Int, Optional Int, Optional List Int)))
   octets : List Int is Empty
   data is (collect (characters text)) fold (octets, 0, 0) { (values, n, count), c } input-step (values, n, count, c)
-  absent : Optional ((Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int)), List (Int, Optional Boolean, Optional List (Int, List Int), Optional List (Int, Optional Int, Optional Int)), (Optional List (Int, Int), List (Int, List Int, (Optional (Int, String), List (Int, Int, List Int))))) is None
+  absent : Optional ((Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int)), List (Int, Optional Boolean, Optional List (Int, List Int), Optional List (Int, Optional Int, Optional Int)), (Optional List (Int, Int), List (Int, List Int, (Optional (Int, String), List (Int, Int, List Int)))), List (Int, Optional String, Optional (Int, Optional Int, Optional List Int))) is None
   from-input data
     None then absent
-    Some tree then Some (tree, describe tree, references tree)
+    Some tree then Some (tree, describe tree, references tree, clock-report tree)

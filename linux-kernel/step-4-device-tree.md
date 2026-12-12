@@ -22,6 +22,7 @@ and its generated blob stay outside source control.
 | `drivers/of/base.c` | The result contains the boot CPU ID, ordered reservation pairs, nodes and properties. A node has a blob-local structure offset, parent offset (−1 for the root) and full name. A property has an owner offset, key and raw value. A structure offset has no identity across blobs and is distinct from a phandle. |
 | `drivers/of/address.c` | `describe` retains each local register and checks its complete span through nested simple buses. |
 | Provider argument parsing in `drivers/of/base.c` | `references` builds an index of node handles and resolves ordered lists using a separate count property for each binding. |
+| Fixed clock binding | `fixed-clock` takes the property table and one provider offset. It returns a typed description or a diagnostic without registering a service. |
 | DMA, interrupt translation and population | Separate consumers must interpret the retained properties with their bindings. No part of this decoder creates a device or grants access to resources. |
 
 The walker skips NOPs and consumes each payload as a unit. A child ends
@@ -160,6 +161,41 @@ a separate decision. A complete reference establishes only the target
 identity. A driver may need to defer even after every reference has
 resolved.
 
+## Fixed clock descriptions
+
+The [fixed clock binding](design/fixed-clock.md) uses the [reviewed schema](knowledge/common/device-tree.md#fixed-clock-requests).
+The local 7.2.9 source, published kernel.org schema and inventory agree
+on the file digest. Topal reads either four or eight bytes for the rate
+and exactly four for optional accuracy. The rate and name belong to the
+provider. A consumer reaches that provider through the existing reference
+list, preserving order and repeated requests.
+
+On the compiled provider board, the first and last clock requests target
+node offset 96. Topal decoded 24,000,000 Hz with neither an output name
+nor an accuracy supplied. The middle request uses another binding.
+See the [reader example](tools/device-tree/README.md#check-a-fixed-clock)
+for the JSON representation.
+
+The [decoder tests](tools/device-tree/test_device_tree.py) cover four
+numeric and optional-field cases, five matching cases and thirteen
+failure cases. All 22 passed. They exercise zero, the largest unsigned
+32-bit and 64-bit values, a distinct high cell, exact and mixed identifiers,
+missing fields, incorrect widths, invalid names and an unknown extension.
+The [reader tests](tools/device-tree/test_inspect_dtb.py) also join two
+references in one synthetic tree. A disabled clock retains its maximum
+64-bit rate and zero accuracy. A second node accepts one structural argument
+but fails the fixed clock rule with `invalid-clock-cells`. It supplies no
+rate. The report retains both references and their arguments.
+
+The interpreter currently limits hosted library selection to `std` and
+`advent-of-code`. It also rejects a return classifier containing a list
+of pairs with a nominal union as the second element. The per-node Topal
+API therefore lives with the decoder and returns the union directly.
+Only the hosted `solve` result converts it into an ordered fourth table
+of node offset, optional error name and optional rate description.
+The other three tables retain their previous meaning. Separate hosted
+source modules and native execution still require qualification.
+
 ## Single dependency decisions
 
 The [TK-DEC-320 policy](design/firmware-dependencies.md) classifies one
@@ -221,7 +257,7 @@ still has to maintain that snapshot and act on changes.
 
 Use the [offline reader](tools/device-tree/README.md) for a JSON report on
 one saved blob. The [reader tests](tools/device-tree/test_inspect_dtb.py)
-passed all 14 cases, including inspection of all three compiled fixtures,
+passed all 16 cases, including inspection of three compiled fixtures,
 partial graphs, rejected data, unavailable inputs and inconsistent output.
 The reader checks the display format and node identities. Topal owns all
 decoding and translation.
@@ -248,9 +284,10 @@ values written independently from the fixture. A missing tool, timeout,
 unexpected diagnostic or unsuccessful process fails the test. A rejection
 requires the interpreter to finish successfully and return `None`.
 
-All three Topal sources passed the test runner. All 19 decoder groups passed
-in three batches of one, three and fifteen under a 512 MiB command limit
-with swap disabled. The four provider groups include the compiled fixture,
+All three firmware sources passed the Topal test runner. All 22 decoder
+groups passed in three batches of one, three and eighteen under a 512 MiB
+command limit with swap disabled. The three fixed clock groups took 201 s.
+The four reference groups include the compiled fixture,
 legacy aliases, invalid identities, mixed argument widths, opaque properties
 and incomplete lists. The property groups include 18 cases for availability and
 compatibility order and 12 cases for register descriptions and bus defaults.

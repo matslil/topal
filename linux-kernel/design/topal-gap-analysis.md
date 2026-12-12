@@ -91,6 +91,49 @@ Some algorithms may reveal a missing proof or progress facility during
 formalization. Such a discovery returns to the protected design process; it is
 not permission to introduce an unchecked intrinsic locally.
 
+### Hosted firmware evidence
+
+The [fixed clock decoder](../step-4-device-tree.md#fixed-clock-descriptions)
+shows that ordinary integers, lists and a nominal union can express the
+binding. Two interpreter limits affected its organization. Both are
+reproducible with first-party source and no board or guest.
+
+1. The [interpreter](../../src/topal-interpreter/src/lib.rs) loads two
+   named libraries. The [source evaluator](../../src/topal-language/src/source/execution.rs)
+   also checks those identities. With `--library-root linux-kernel/kernel`,
+   selecting `use library firmware (version is v0.1)` after language
+   selection returned `E-UNSUPPORTED-LIBRARY`. The [library rule](../../spec/syntax.md#topal-syn-library-001--explicit-library-dependency)
+   requires a configured resolver. The selected [freestanding modules](freestanding-source-modules.md)
+   use a separate tool path.
+2. The evaluator accepts a declared union as a direct function result.
+   The [recursive classifier check](../../src/topal-language/src/source/supported_generator_value_classifier.rs)
+   does not receive the union table when descending into a list of pairs.
+   The following minimal application returned
+   `E-UNSUPPORTED-RESULT-CLASSIFIER` at `List (Int, Reading)`.
+
+```topal
+use language (version is v0.1)
+Reading is Union
+  NoRate
+  Rate : Int
+
+collect-rate is fn (n : Int) -> List (Int, Reading)
+  empty : List (Int, Reading) is Empty
+  empty append (0, Rate n)
+
+collect-rate 24000000
+```
+
+Run the example with the [hosted interpreter](../step-4-device-tree.md#hosted-verification)
+on standard input. Two controls isolate the second result. Returning
+`Reading` directly with the body `Rate n` produced `Rate 24000000`.
+Changing both list types to `List (Int, Int)` and appending `(0, n)`
+produced the expected singleton list. These observations describe the
+interpreter subset at this stage. They do not establish a conflict in
+the [union design](../../spec/type-system.md#topal-type-union-001--nominal-labeled-sums-with-payloads).
+Recheck both controls, nested nominal identity and the hosted reader
+before changing the transport representation.
+
 ## Feasibility gates
 
 | Gate | Evidence needed before claiming success |

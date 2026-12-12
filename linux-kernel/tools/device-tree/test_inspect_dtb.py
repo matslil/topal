@@ -20,7 +20,7 @@ TOOL = Path(__file__).with_name("inspect_dtb.py")
 BOARD = KERNEL / "labs/qemu/x86_64/device-tree/board.dts"
 EMPTY_TREE = (
     "Some ((0, Empty, Entry ( (0, -1, Empty), Empty ), Empty), "
-    "Entry ( (0, Some true, Some Empty, Some Empty), Empty ), (Some Empty, Empty))"
+    "Entry ( (0, Some true, Some Empty, Some Empty), Empty ), (Some Empty, Empty), Empty)"
 )
 
 
@@ -58,10 +58,10 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(reader.pos, len(text))
 
     def test_reference_consistency(self):
-        (cpu, ranges, nodes, _), views, _ = ResultReader(EMPTY_TREE).read()
+        (cpu, ranges, nodes, _), views, _, _ = ResultReader(EMPTY_TREE).read()
         tree = (cpu, ranges, nodes, [(0, "clocks", bytes(4))])
         invalid = ((0, "invalid-index"), [])
-        report = describe((tree, views, (None, [(0, "clocks", invalid)])))
+        report = describe((tree, views, (None, [(0, "clocks", invalid)]), []))
         self.assertIs(report["phandle_index_valid"], False)
         self.assertEqual(report["nodes"][0]["references"], {"clocks": None})
         self.assertEqual(report["nodes"][0]["reference_errors"], {
@@ -80,7 +80,23 @@ class ReportTests(unittest.TestCase):
         ):
             with self.subTest(result=result):
                 with self.assertRaises(ValueError):
-                    describe((tree, views, result))
+                    describe((tree, views, result, []))
+
+    def test_fixed_clock_consistency(self):
+        tree, _, references, _ = ResultReader(EMPTY_TREE).read()
+        views = [(0, True, ["fixed-clock"], [])]
+        rate = (1, 0, "out")
+        for rows in (
+            [], [(1, None, rate)], [(0, None, rate)] * 2, [(0, None, None)],
+            [(0, "invalid-accuracy", rate)], [(0, "mixed-identifiers", None)],
+            [(0, None, (-1, 0, None))], [(0, None, (2**64, 0, None))],
+            [(0, None, (0, -1, None))], [(0, None, (0, 2**32, None))],
+            [(0, None, (0, None, ""))], [(0, None, (0, None, "a\0"))],
+        ):
+            with self.subTest(rows=rows), self.assertRaises(ValueError):
+                describe((tree, views, references, rows))
+        with self.assertRaises(ValueError):
+            ResultReader('(0, Some "unknown", None)').fixed_clock()
 
     def test_reference_error_format(self):
         error = ResultReader('(8, "missing-provider")').reference_issue()
@@ -162,6 +178,10 @@ class CommandTests(unittest.TestCase):
         self.assertIs(report["phandle_index_valid"], True)
         _, client, oscillator, hub = report["nodes"]
         self.assertEqual(oscillator["phandle"], 17)
+        self.assertEqual(oscillator["fixed_clock"], {
+            "frequency_hz": "24000000", "accuracy_ppb": None, "output_name": None,
+        })
+        self.assertNotIn("fixed_clock", hub)
         self.assertEqual(hub["phandle"], 42)
         self.assertEqual(client["reference_errors"], {})
         self.assertIs(hub["available"], False)
@@ -171,6 +191,33 @@ class CommandTests(unittest.TestCase):
             "resets": [{"phandle": 42, "provider": "/controller", "arguments": [3, 5]}],
             "power-domains": [{"phandle": 42, "provider": "/controller", "arguments": [0]}],
         })
+
+    def test_fixed_clock_bindings(self):
+        # Both references resolve. Only the disabled supplier has a valid rate.
+        names = b"clocks\0compatible\0phandle\0#clock-cells\0clock-frequency\0clock-accuracy\0clock-output-names\0status\0"
+
+        def field(name, value):
+            return prop(value, names.index(name + b"\0"))
+
+        def clock(name, handle, count):
+            return (node(name) + field(b"compatible", b"fixed-clock\0")
+                    + field(b"phandle", cells(handle)) + field(b"#clock-cells", cells(count))
+                    + field(b"clock-frequency", cells(0xffffffff, 0xffffffff)))
+
+        body = (node() + field(b"clocks", cells(7, 42, 3))
+                + clock(b"wide", 7, 0) + field(b"clock-accuracy", cells(0))
+                + field(b"clock-output-names", b"clk0\0") + field(b"status", b"disabled\0")
+                + CLOSE + clock(b"bad", 42, 1) + CLOSE + CLOSE + END)
+        self.board.write_bytes(blob(body, names))
+        root, wide, bad = self.run_reader(0, "--dependencies")["nodes"]
+        self.assertEqual([(r["provider"], r["arguments"]) for r in root["references"]["clocks"]],
+                         [("/wide", []), ("/bad", [3])])
+        self.assertIs(wide["available"], False)
+        self.assertEqual(wide["fixed_clock"], {
+            "frequency_hz": "18446744073709551615", "accuracy_ppb": 0, "output_name": "clk0",
+        })
+        self.assertEqual(bad["fixed_clock_error"], "invalid-clock-cells")
+        self.assertNotIn("fixed_clock", bad)
 
     def test_compiled_cycle(self):
         report = self.compile_board(BOARD.with_name("cycle.dts"), "--dependencies")
