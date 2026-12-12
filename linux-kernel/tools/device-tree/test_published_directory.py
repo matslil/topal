@@ -146,13 +146,39 @@ short is assign (tree, (101, 104, 20))
             None,
         ))
 
-    def test_published_page(self):
-        # Keep the application, decoder, VFS, personality and target adapter
-        # separate. The host fixture stages both VFS source roots together.
-        modules = [FIRMWARE, BINDING, CURSOR, ENCODER, IDENTITIES]
-        libraries = FIRMWARE_LIBRARY + LINUX_LIBRARY + VFS_LIBRARY
-        body = self.snapshot_source() + """
-listing is firmware device-tree firmware-list
+    def test_cookie_positions(self):
+        # TK-VFS-DIRECTORY-RESUME-001. No arithmetic on opaque cookies.
+        self.compare_application("""
+resume is vfs directory directory-resume
+none : List Int is Empty
+first is none append 93
+second is first append 47
+third is second append 301
+fourth is third append -7
+all is fourth append 713
+repeat is all append 301
+(
+  resume (none, 0),
+  resume (all, 93),
+  resume (all, 47),
+  resume (all, 301),
+  resume (all, -7),
+  resume (all, 713),
+  resume (all, 3),
+  resume (all, 72),
+  resume (repeat, 301),
+  resume (all append 0, 0),
+  resume (all append 9223372036854775807, 9223372036854775807),
+  resume (all append -9223372036854775808, -9223372036854775808)
+)
+""", VFS_LIBRARY, [CURSOR], (
+            None, Some(1), Some(2), Some(3), Some(4), Some(5),
+            None, None, None, Some(6), Some(6), Some(6),
+        ))
+
+    @staticmethod
+    def page_reader():
+        return """
 bind is linux firmware-directory firmware-dirents
 widths is vfs dirent64 dirent64-widths
 plan is vfs directory plan-directory
@@ -184,6 +210,15 @@ read-page is fn (bound : Optional List (Int, Int, Int, List Int), request : (Int
   bound
     None then missing
     Some items then page (items, request)
+"""
+
+    def test_published_page(self):
+        # Keep the application, decoder, VFS, personality and target adapter
+        # separate. The host fixture stages both VFS source roots together.
+        modules = [FIRMWARE, BINDING, CURSOR, ENCODER, IDENTITIES]
+        libraries = FIRMWARE_LIBRARY + LINUX_LIBRARY + VFS_LIBRARY
+        body = self.snapshot_source() + self.page_reader() + """
+listing is firmware device-tree firmware-list
 
 list-root is fn (snapshot : Optional (Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int)), ids : Optional List (Int, List Int, Int, Int)) -> Optional List (Int, Int, Int, List Int)
   parts : List List Int is Empty
@@ -207,6 +242,68 @@ bound is list-root (tree, rows (index, 4))
         self.assertEqual(len(data), 128)
         self.compare_application(body, libraries, modules, (
             Some(data), Some(data[:72]), Some(data[72:]), None,
+        ))
+
+    def test_cookie_pages(self):
+        # A separate retained listing with nonconsecutive cookies. Use the
+        # binder's output for both lookup and encoding, including dot entries.
+        modules = [BINDING, CURSOR, ENCODER]
+        body = self.page_reader() + """
+resume is vfs directory directory-resume
+
+after is fn (items : List (Int, Int, Int, List Int), (wanted : Int, count : Int)) -> Optional List Int
+  missing : Optional List Int is None
+  none : List Int is Empty
+  cookies is items fold none { result, (inode, cookie, kind, name) } result append cookie
+  resume (cookies, wanted)
+    None then missing
+    Some index then page (items, (index, count))
+
+continue-page is fn (bound : Optional List (Int, Int, Int, List Int), request : (Int, Int)) -> Optional List Int
+  missing : Optional List Int is None
+  bound
+    None then missing
+    Some items then after (items, request)
+
+flag : List Int is Entry (102, Entry (108, Entry (97, Entry (103, Empty))))
+zero : List Int is Entry (122, Entry (101, Entry (114, Entry (111, Empty))))
+port : List Int is Entry (112, Entry (111, Entry (114, Entry (116, Entry (64, Entry (50, Empty))))))
+empty : List Int is Empty
+dot is empty append 46
+directory : Optional Int is None
+start : List (Int, List Int, Optional Int) is Empty
+one is start append (4, flag, Some 0)
+two is one append (4, zero, Some 1)
+entries is two append (40, port, directory)
+none : List (Int, List Int, Int, Int) is Empty
+here is none append (4, dot, 101, 93)
+parent is here append (4, dot append 46, 20, 47)
+first is parent append (4, flag, 103, 301)
+second is first append (4, zero, 104, -7)
+ids is second append (40, port, 102, 713)
+bad is second append (40, port, 102, 301)
+bound is bind-rows ((4, entries), Some ids)
+duplicate is bind-rows ((4, entries), Some bad)
+(
+  read-page (bound, (0, 95)),
+  continue-page (bound, (301, 56)),
+  continue-page (bound, (-7, 32)),
+  continue-page (bound, (47, 24)),
+  continue-page (bound, (3, 56)),
+  continue-page (bound, (72, 56)),
+  continue-page (duplicate, (301, 56))
+)
+"""
+        here, parent, flag, zero, port = (record(*row) for row in [
+            (101, 93, 4, b"."), (20, 47, 4, b".."), (103, 301, 8, b"flag"),
+            (104, -7, 8, b"zero"), (102, 713, 4, b"port@2"),
+        ])
+        self.assertEqual(len(here + parent + flag), 72)
+        self.assertEqual(len(zero + port), 56)
+        self.assertEqual(int.from_bytes(flag[8:16], "little", signed=True), 301)
+        self.compare_application(body, LINUX_LIBRARY + VFS_LIBRARY, modules, (
+            Some(here + parent + flag), Some(zero + port), Some(port), Some(flag),
+            None, None, None,
         ))
 
     def test_private_helper(self):
