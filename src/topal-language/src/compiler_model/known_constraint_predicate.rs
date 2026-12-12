@@ -230,7 +230,7 @@ fn compiler_equality_supported(value_type: &CompilerType) -> bool {
         CompilerType::Optional(payload) => {
             matches!(
                 payload.as_ref(),
-                CompilerType::Int | CompilerType::Rational | CompilerType::String
+                CompilerType::Boolean | CompilerType::Int | CompilerType::Rational | CompilerType::String
             ) || compiler_nested_int_list_element(payload.as_ref())
                 || matches!(payload.as_ref(), CompilerType::Tuple(fields)
             if fields.as_slice() == [CompilerType::Int, CompilerType::String])
@@ -301,7 +301,8 @@ fn require_optional_payload(
 ) -> Result<(), Diagnostic> {
     if matches!(
         value_type,
-        CompilerType::Int
+        CompilerType::Boolean
+            | CompilerType::Int
             | CompilerType::Nat
             | CompilerType::Rational
             | CompilerType::String

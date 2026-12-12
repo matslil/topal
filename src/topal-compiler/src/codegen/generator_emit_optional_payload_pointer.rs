@@ -970,7 +970,7 @@ impl Generator<'_> {
             CompilerType::Rational => "optional.rational.equal",
             CompilerType::String => "optional.string.equal",
             payload
-                if matches!(payload, CompilerType::Enum(_) | CompilerType::Function)
+                if matches!(payload, CompilerType::Boolean | CompilerType::Enum(_) | CompilerType::Function)
                     || compiler_nested_int_list_element(payload)
                     || matches!(payload, CompilerType::Tuple(fields)
                         if fields.as_slice() == [CompilerType::Int, CompilerType::String]) =>
