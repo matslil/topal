@@ -22,6 +22,9 @@ mod interface;
 #[path = "systems_word_predicate.rs"]
 mod predicate;
 pub use predicate::{SystemsWordPredicateComponent, emit_systems_word_predicate_component};
+#[path = "systems_directory_window.rs"]
+pub(crate) mod window;
+pub use window::{SystemsDirectoryWindowComponent, emit_systems_directory_window_component};
 #[cfg(test)]
 #[path = "systems_retained_identity_tests.rs"]
 mod retained_identity_tests;
@@ -115,6 +118,7 @@ pub(crate) struct CheckedNumericLibrary {
     pub(crate) source_name: String,
     pub(crate) entry_symbol: String,
     pub(crate) allocation: SystemsNumericAllocationBound,
+    window_totals: Vec<u64>,
     pub(crate) policy: NumericPolicy,
     pub(crate) source_tags: Vec<u32>,
     pub(crate) result_field_order: Vec<String>,
@@ -148,6 +152,7 @@ enum Value {
     },
     Number(Range),
     Pair(Box<Value>, Box<Value>),
+    Fields(Vec<Value>),
     Record(BTreeMap<String, Value>),
     List(Vec<Value>),
     Array(Vec<Value>),
@@ -189,6 +194,12 @@ impl Value {
             (Self::Pair(a, b), Self::Pair(c, d)) => {
                 Ok(Self::Pair(Box::new(a.union(c)?), Box::new(b.union(d)?)))
             }
+            (Self::Fields(a), Self::Fields(b)) if a.len() == b.len() => Ok(Self::Fields(
+                a.iter()
+                    .zip(b)
+                    .map(|(x, y)| x.union(y))
+                    .collect::<Result<_, _>>()?,
+            )),
             (Self::Record(a), Self::Record(b)) if a.keys().eq(b.keys()) => Ok(Self::Record(
                 a.iter()
                     .map(|(label, value)| Ok((label.clone(), value.union(&b[label])?)))
@@ -236,6 +247,7 @@ struct Bounds<'a> {
     // Separate tail-step analysis only. Legacy source qualifiers keep false.
     tail: bool,
     tail_visits: usize,
+    window: Option<window::Scan>,
 }
 fn cost_add(a: u64, b: u64) -> Result<u64, CompileError> {
     let sum = a
@@ -265,6 +277,7 @@ fn plain_numeric_type(ty: &CompilerType) -> bool {
 impl Bounds<'_> {
     fn admitted_type(&self, ty: &CompilerType) -> bool {
         numeric_type(ty)
+            || (self.window.is_some() && window::flat_tuple(ty))
             || (self.regions
                 && match ty {
                     CompilerType::Unit | CompilerType::KernelByteRegion => true,
@@ -338,7 +351,7 @@ impl Bounds<'_> {
                 CompilerStatement::Binding(binding) => {
                     let value = self.expression(&binding.value, env)?;
                     bytes = cost_add(bytes, value.bytes)?;
-                    let name = if self.tail {
+                    let name = if self.tail || self.window.is_some() {
                         &binding.storage_name
                     } else {
                         &binding.name
@@ -365,10 +378,38 @@ impl Bounds<'_> {
                 return Err(invalid("tail allocation proof budget exceeded"));
             }
         }
+        if let Some(scan) = &mut self.window {
+            scan.visit()?;
+        }
         if !self.admitted_type(&expr.value_type) {
             return Err(invalid("non-numeric source value"));
         }
         let (value, bytes) = match &expr.kind {
+            // The frontend binds a packaged argument once before projecting
+            // its fields. Match ordinary lowering, including the lexical scope.
+            K::PrivateBinding {
+                storage_name,
+                value,
+                body,
+            } if self.window.is_some() => {
+                let argument = self.expression(value, env)?;
+                let mut nested = env.clone();
+                nested.insert(storage_name.clone(), argument.value);
+                let result = self.expression(body, &nested)?;
+                (result.value, cost_add(argument.bytes, result.bytes)?)
+            }
+            K::ListFold { .. } if self.window.is_some() => self.directory_fold(expr, env)?,
+            K::ListFold { .. } => return Err(invalid("unqualified ordered List fold")),
+            K::Tuple(fields) if self.window.is_some() && window::flat_tuple(&expr.value_type) => {
+                let mut values = Vec::new();
+                let mut cost = 0;
+                for field in fields {
+                    let evaluated = self.expression(field, env)?;
+                    cost = cost_add(cost, evaluated.bytes)?;
+                    values.push(evaluated.value);
+                }
+                (Value::Fields(values), cost)
+            }
             K::Unit if self.regions => (Value::Unit, 0),
             K::KernelRegion { .. } if self.regions => self.region_expression(expr, env)?,
             K::Not(input) if self.regions => {
@@ -498,6 +539,15 @@ impl Bounds<'_> {
             }
             K::TupleField { tuple, index } => {
                 let result = self.expression(tuple, env)?;
+                if let Value::Fields(fields) = &result.value {
+                    let field = fields
+                        .get(*index)
+                        .ok_or_else(|| invalid("invalid tuple field"))?;
+                    return Ok(Evaluation {
+                        value: field.clone(),
+                        bytes: result.bytes,
+                    });
+                }
                 let Value::Pair(a, b) = result.value else {
                     return Err(invalid("unqualified pair projection"));
                 };
@@ -542,6 +592,12 @@ impl Bounds<'_> {
                     });
                 }
                 if matches!((&a.value, &b.value), (Value::Boolean, Value::Boolean)) {
+                    if self.window.is_some() && *operation == Op::And {
+                        return Ok(Evaluation {
+                            value: Value::Boolean,
+                            bytes: cost_add(a.bytes, b.bytes)?,
+                        });
+                    }
                     return Err(invalid(format!(
                         "unqualified Boolean operation {operation:?} in numeric policy"
                     )));
@@ -675,6 +731,9 @@ fn check_numeric_parameters(
             NumericPolicy::WordPredicate(_) => {
                 "word predicate requires the requested number of unrestricted Int parameters"
             }
+            NumericPolicy::DirectoryWindow => {
+                "directory window requires a List Int and three unrestricted Int parameters"
+            }
             NumericPolicy::StructuredIdentity => {
                 "structured identity interface requires its exact ordinary nested state signature"
             }
@@ -760,17 +819,32 @@ fn check_numeric_source(
         regions: false,
         tail: false,
         tail_visits: 0,
+        window: None,
     };
-    let result = bounds.function(&entry_symbol, policy.arguments())?;
+    let (source_evaluation_bytes, window_totals) = if policy == NumericPolicy::DirectoryWindow {
+        bounds.directory_costs(entry)?
+    } else {
+        (
+            bounds.function(&entry_symbol, policy.arguments())?.bytes,
+            Vec::new(),
+        )
+    };
     let bridge_bytes = policy.bridge_bytes();
-    let maximum_bytes = cost_add(cost_add(result.bytes, bridge_bytes)?, HEADER_BYTES)?;
+    let maximum_bytes = cost_add(
+        cost_add(source_evaluation_bytes, bridge_bytes)?,
+        HEADER_BYTES,
+    )?;
     let allocation = SystemsNumericAllocationBound {
-        certificate: ALLOCATION_CERTIFICATE.into(),
+        certificate: if policy == NumericPolicy::DirectoryWindow {
+            "topal.directory-window-allocation/1".into()
+        } else {
+            ALLOCATION_CERTIFICATE.into()
+        },
         runtime_sha256,
         collection_runtime_sha256,
         collection_layout_sha256,
         maximum_operand_bits: bounds.maximum_bits,
-        source_evaluation_bytes: result.bytes,
+        source_evaluation_bytes,
         bridge_bytes,
         header_bytes: HEADER_BYTES,
         maximum_bytes,
@@ -782,6 +856,7 @@ fn check_numeric_source(
         source_name: input.source_name.clone(),
         entry_symbol,
         allocation,
+        window_totals,
         policy,
         source_tags,
         result_field_order,

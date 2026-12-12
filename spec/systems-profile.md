@@ -3949,16 +3949,22 @@ Both returned integers SHALL be checked for unsigned 64-bit representation
 and all three Boolean fields SHALL retain their positions. No allocated
 value SHALL escape.
 
-This check MAY admit flat integer and Boolean tuple state, Boolean
-conjunction and `TOPAL-COLLECTION-FOLD-001` over the bounded input.
+This check MAY admit flat tuple state with three through six integer or
+Boolean fields, Boolean conjunction and one direct
+`TOPAL-COLLECTION-FOLD-001` over the bounded input. The step SHALL bind
+the state fields in order followed by the current integer entry.
 For each length including zero, evaluate the source and seed bounds once,
 then evaluate the step bounds for each entry in order with the previous
-state. Charge both operands of conjunction, all tuple fields, every
-repeated step and helper evaluation and the maximum reachable decision
-cost. Join corresponding result fields. The bound SHALL include input
+state. Charge a packaged argument once before projecting its fields
+and keep its temporary binding local to that expression. Charge both
+operands of conjunction, all tuple fields, every repeated step and
+helper evaluation and the maximum reachable decision cost. Join
+corresponding result fields. The bound SHALL include input
 construction, numeric conversions and arena header within 65536 bytes.
 An unsupported step, missing bound or excessive cost SHALL fail the check.
-The resulting compiler evidence SHALL remain ineligible for publication.
+The compiler SHALL reject a proof that exceeds its analysis budget
+across the input lengths. The resulting evidence SHALL remain
+ineligible for publication.
 
 ### TOPAL-SYSTEMS-NUMERIC-ENUMS-001 — Bounded nominal operation choices
 

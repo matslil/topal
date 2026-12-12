@@ -3481,8 +3481,9 @@ ordered fold under `TOPAL-SYSTEMS-NUMERIC-ARRAYS-001`. Use the same source
 as the VFS planner, account for every length from zero through 64, and
 verify that the x86-64 adapter preserves width order and rejects larger
 counts. Retain the source, client, runtime and LLVM identities and report
-the allocation bound for every length. This shall leave admission of
-existing libraries unchanged.
+the allocation bound for every length. Limit the compiler's own analysis
+work separately from runtime storage and diagnose either exhaustion.
+This shall leave admission of existing libraries unchanged.
 
 The first linked-artifact increment shall lower checked handler operation order
 and dispositions into a generated root object whose only undefined references

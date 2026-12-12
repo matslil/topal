@@ -188,6 +188,7 @@ pub(crate) fn bound_region_library_profile(
         regions: true,
         tail: false,
         tail_visits: 0,
+        window: None,
     };
     let (inputs, bridge_bytes) = match profile {
         CompilerKernelRegionProfile::Unit => (vec![Value::Region], 64),
