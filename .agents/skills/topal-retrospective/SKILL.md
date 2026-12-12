@@ -19,6 +19,12 @@ description: Review recurring Topal workflow friction, an incident, a correction
    refused validation start and a guest assertion require different evidence.
    Verify that the proposed guidance helps with both and preserves protections.
 
+For a reported safety interruption, review the [method selection](../topal-debug/SKILL.md#choose-the-evidence-first)
+using existing reports. Identify the earlier point where source or model
+evidence could have answered a narrower question. Do not reenact the
+interruption to diagnose a safeguard. Record any missing notice or unresolved
+native observation explicitly.
+
 Summarize what happened, the evidence, the proposed change, how to check it
 and any remaining decision. For workflow changes, request review through the
 normal PR process. Keep a retrospective scoped to the requested work.

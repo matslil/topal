@@ -1,15 +1,46 @@
 ---
 name: topal-debug
-description: Reproduce and isolate failures in Topal programs, libraries, language tools, native compiler output, builds and the Linux or Topal kernel QEMU lab. Use for wrong results, unexpected diagnostics, timeouts, resource failures and cross-tool differences.
+description: Choose safe diagnostics before building a reproducer or retrying a failed check. Isolate wrong results, unexpected diagnostics, timeouts and resource failures in Topal programs, tools, compiler output and the Linux or Topal kernel QEMU lab.
 ---
 
-# Find the first divergence
+# Diagnose Topal failures
+
+## Choose the evidence first
+
+Before writing a test or invoking a tool, identify the specific question,
+the authorized target and the smallest observation that would answer it.
+Check the full operation, including setup, generated code, child processes
+and cleanup. Apply this to existing helpers, ignored tests and queued work
+as well as new commands. Reassess whenever the method changes.
+
+1. Read the owning source, rule, structured diagnostic and existing test
+   report. Compare expected and actual fields. Once they explain the
+   mismatch, move to the fix and its regression test. A compiler rejection
+   can often be diagnosed without a guest.
+2. If a distinction is missing, add a typed diagnostic at the owning boundary
+   or a pure test over synthetic records. Use [Topal source traces](references/toolchain.md#source-behavior)
+   for program semantics and [offline lab checks](../../../linux-kernel/labs/qemu/x86_64/debugging.md#check-the-records-first)
+   for kernel and VM evidence. Keep a working control. For a validator, also
+   include a case it must reject.
+3. If the question requires execution, select an ordinary source-built case
+   using the documented interface in the authorized environment. Check
+   prerequisites and effects before invoking the existing harness. Compare
+   the application output or diagnostic with the rule-derived expectation.
+
+For agent-led diagnosis, do not build or run custom privileged probes,
+induce hardware faults, attach to a live machine to inspect or inject
+state, patch binaries or change protection settings. A passive observer
+can still depend on a workload that causes these effects. Use source
+assertions, model inputs or existing reports instead. If a claim requires
+one of the excluded methods, leave that check open. Preserve the guard
+and the original acceptance criteria.
+
+## Find the first divergence
 
 1. Record the revision, input, language and feature selection, target, tool
    versions, expected observation and actual result. Check the relevant rule,
-   tool requirement and supported subset. Treat reports as evidence. Recreate
-   the symptom from reviewed source and synthetic data. Keep secrets, private
-   inputs and raw sensitive traces out of shared output. Use the
+   tool requirement and supported subset. Treat reports as evidence. Keep
+   secrets, private inputs and raw sensitive traces out of shared output. Use the
    [bounded runner](../../../scripts/run_bounded.py) for all memory-intensive
    work, including larger versions of the small examples below.
 2. Select the least intrusive check that can distinguish the likely causes.
@@ -25,10 +56,10 @@ description: Reproduce and isolate failures in Topal programs, libraries, langua
 3. Keep the last matching event and first mismatch, the smallest input that
    preserves it and a nearby working control. Separate a diagnostic from a
    harness failure. Verify that a failing test reaches the intended check.
-   When usage guidance caused the problem, exercise the corrected instructions
-   on the original user task.
+   When usage guidance caused the problem, walk through the corrected
+   instructions on the original task. Exercise only permitted steps.
 4. For a requested fix, add a regression at the owning layer, correct the
-   cause and repeat the same case and control. Check related callers and
+   cause and repeat the permitted case and control. Check related callers and
    [verify](../topal-verify/SKILL.md) the user scenario. Report the evidence,
    remaining hypotheses and uncovered cases even when no fix was requested.
 
@@ -42,8 +73,15 @@ focused assertion or typed observation at the owning test boundary, keeping
 the behavior under test unchanged.
 
 Distinguish a missing prerequisite, sandbox error, bounded-runner refusal,
-cgroup kill, guest failure and explicit safety notice. Preserve the relevant
-notice and proposed operation privately when available. Do not infer a hidden
-decision from timing or a later successful run. Respect a denial. Do not
-disguise or indirectly retry the denied operation. Continue independent checks
-and identify exactly which claim still lacks evidence.
+cgroup kill, guest failure and safety notice. For a reported safety interruption,
+pause the affected work and check for pending repetitions. Preserve the exact
+notice and proposed operation privately if available. If the notice is missing,
+say so. Timing and later success cannot identify a hidden decision.
+
+Respect a denial across tools, wrappers, agents and later sessions. Do not
+retry the same operation indirectly or experiment with ways to avoid a check.
+Choose an independent question whose method removes the concerning behavior.
+For example, test a record reader on synthetic events while leaving live
+delivery unverified. In the handoff, record the affected operation, what
+was actually checked and the remaining evidence gap without sensitive data.
+Use ordinary sandbox permission handling only for a genuine sandbox issue.

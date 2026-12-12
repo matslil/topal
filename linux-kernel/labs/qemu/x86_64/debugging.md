@@ -1,6 +1,7 @@
 # Diagnose an x86-64 lab failure
 
-Start with the [lab prerequisites](README.md), [machine manifest](manifest.json)
+Start with the [diagnostic method](../../../../.agents/skills/topal-debug/SKILL.md#choose-the-evidence-first),
+[lab prerequisites](README.md), [machine manifest](manifest.json)
 and [kernel traceability](../../../traceability.md). Identify the exact claim,
 guest, boot profile, workload and first failed assertion. Keep all guest work
 inside the authorized lab. Retain the pinned board, firmware, network and
@@ -12,9 +13,9 @@ filesystem boundaries and host protections. Run commands from the repository roo
 rtk proxy python3 -B -m unittest linux-kernel/labs/qemu/x86_64/test_vm.py linux-kernel/labs/qemu/x86_64/test_topal_gate.py -v
 ```
 
-These are checks of harness contracts and recorded evidence. They cannot
-establish that a newly built kernel booted. Compare the relevant record with
-the checkout before relying on it.
+These tests build command descriptions in memory and read checked-in
+evidence. They do not start QEMU. Compare the relevant record with the
+checkout before relying on it. A pass cannot establish a fresh boot.
 
 | Question | Inspect | Limit |
 | --- | --- | --- |
@@ -22,24 +23,21 @@ the checkout before relying on it.
 | Did the Topal boot reach the expected stage? | [Toolchain evidence](results/topal-toolchain-gate.json), source and artifact digests, ordered serial output and final liveness checks | A marker establishes progress only through the observation it represents. |
 | Did an application interface change? | The pinned [Linux contract](../../../knowledge/README.md), a small source-built application and matching observations from each supported guest | Record an unavailable workload as a gap. A Linux result alone cannot qualify Topal. |
 
-## Reproduce only the affected stage
+## Narrow the question before choosing a run
 
-For a prepared, authorized Linux lab, use the relevant profile. The reference
-boot uses the project's pinned Linux kernel. The `distro` boot checks the
-distribution image. Both can change the writable guest disk.
+For a compiler or linker rejection, begin with the failing assertion and
+the compiler's recorded contract. For example, a symbol visibility check
+can fail after linking. Compare its expected role, visibility and binding
+at the input and final stages. Have the validator report which field
+differed. Test its decision on synthetic records, including a missing role,
+an unexpected binding and duplicate definitions. Preserve the checks for
+unique ownership and placement. This tests the decision without building
+a special guest, inspecting live memory or editing executable bytes.
 
-```sh
-rtk scripts/run_bounded.py -- python3 linux-kernel/labs/qemu/x86_64/vm.py verify --boot reference
-```
-
-For a Topal boot, follow the [gate](topal_gate.py) in order. Separate a
+For a Topal boot, read the [gate](topal_gate.py) in order. Separate a
 `topalc` source or target diagnostic, an artifact or provenance failure in
 `topal-kernel-toolchain-gate-builder`, a QEMU startup error and a guest
 observation. Use this checkout's expected marker sequence.
-
-```sh
-rtk scripts/run_bounded.py -- python3 linux-kernel/labs/qemu/x86_64/topal_gate.py
-```
 
 Compare the last matching marker, the next expected marker and the first
 unexpected output. For example, seeing `TOPAL_KERNEL_BOOT` without the expected
@@ -49,12 +47,27 @@ Check the final state even when all markers appeared. Preserve a minimal
 sanitized excerpt before temporary logs expire. Leave `--write-evidence`
 off during diagnosis. Avoid resetting the guest disk or replacing reference records.
 
-## Isolate behavior without modifying binaries
+For an internal event that is absent from the log, test the reader on
+synthetic events in the required order and with one event missing.
+Record whether the reader rejects the incomplete record. Leave actual
+delivery, timing and final guest state open. Avoid creating a privileged
+fault workload or attaching a live debugger to obtain the missing event.
+
+## When a normal guest workload is necessary
+
+Use the [documented lab workflow](README.md) only for the specific authorized
+application or boot check. Verify the selected profile, fixture and side
+effects before running the bounded command. The Linux reference and
+distribution boots can both change the writable guest disk. Keep the
+standard workload and isolation settings intact. If the proposed operation
+was denied, follow the [interruption guidance](../../../../.agents/skills/topal-debug/SKILL.md#when-execution-is-unavailable)
+and leave the affected check open.
 
 - Keep pinned applications unchanged. For a syscall difference, build a small
   source fixture that uses the ordinary interface in the guest. Compare
   return values, errors, byte counts and observable state for the same valid
-  and rejected requests. Exercise invalid buffers through normal arguments.
+  and rejected requests. Prefer harmless cases such as a zero-length request
+  and a short successful request.
 - Check inconsistent internal state with synthetic model inputs. On revisions
   with `linux-kernel/tools/user-memory/test_model.py`, use the following model
   test to check that an empty range requires no reads.
@@ -70,4 +83,4 @@ off during diagnosis. Avoid resetting the guest disk or replacing reference reco
   its new check and evidence before activation. Keep unmet native obligations
   visible as acceptance blockers. If the harness lacks an observation, add a
   scoped assertion or source-level test to the owning component. Preserve the
-  guard and rerun the original compatibility workload when available.
+  guard and rerun the original ordinary compatibility workload when permitted.
