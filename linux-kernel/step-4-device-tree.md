@@ -204,7 +204,7 @@ observation. It uses ordinary Topal Boolean and Enum decisions. Its
 [hosted adapter](tools/device-tree/README.md#check-a-single-dependency)
 accepts named data. The tests supply observations explicitly.
 
-All four [policy test groups](tools/device-tree/test_provider_policy.py)
+All five [policy test groups](tools/device-tree/test_provider_policy.py)
 passed. The product of two requirement choices, four reference outcomes
 and eight supplier observations covered 64 cases. Only the two combinations
 with a resolved link and a ready provider produced `AcquisitionCandidate`.
@@ -253,6 +253,37 @@ and recomputing the graph, all three remaining waits produced `Defer`.
 The test supplies the mapping to supplier observations. A live registry
 still has to maintain that snapshot and act on changes.
 
+## Acquiring two clock references
+
+The [shared clock board](labs/qemu/x86_64/device-tree/fixed-clock.dts)
+gives one consumer two references to a single source. The board uses an
+eight-byte frequency of 4,294,967,303 Hz, accuracy of 25 parts per billion
+and the output name `reference`. The two entries survive resolution and
+match the same provider. A synthetic registry assigns service 91, generation
+4 and receipt numbers 10 and 11. The phandle is 21.
+
+The [policy test](tools/device-tree/test_provider_policy.py) uses the
+actual decoded values and supplies readiness separately. In the successful
+case, the [Topal ledger](kernel/drivers/acquisitions.t) transfers receipts
+11 and 10 in cleanup order. When readiness changes after the first
+acquisition the policy instead reports `Defer`. The attempt releases
+receipt 10 before reporting `RolledBack`.
+
+The [acquisition checks](tools/drivers/test_acquisitions.py) exercise the
+[transition rules](design/driver-acquisitions.md) at every prefix of a
+four-request plan. They check partial reversal after each release, refusal
+of early transfer, mixed generations, stale confirmations, reused tickets,
+out-of-order and repeated releases, terminal states and malformed records.
+All six groups passed in 41 seconds with the same 512 MiB command limit
+and swap disabled. The five policy groups took 82 seconds.
+See the [replay guide](tools/drivers/README.md) for a smaller example.
+
+The harness supplies the registry observations and joins the hosted
+programs. A live driver still needs an owner for the current snapshot,
+storage for cleanup obligations before acquisition, provider lifetime
+protection and an atomic handoff to publication. No service is acquired
+or released by these tests.
+
 ## Hosted verification
 
 Use the [offline reader](tools/device-tree/README.md) for a JSON report on
@@ -269,11 +300,12 @@ from the repository root. Set `DTC` to an installed compiler path when
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 1455M -- env RUST_MIN_STACK=16777216 CARGO_PROFILE_DEV_OPT_LEVEL=1 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_DEV_CODEGEN_UNITS=1024 CARGO_INCREMENTAL=0 cargo build -p topal-interpreter --locked -j1
-rtk scripts/run_bounded.py --memory-limit 512M -- target/debug/topal test --jobs 1 linux-kernel/kernel/firmware
+rtk scripts/run_bounded.py --memory-limit 512M -- target/debug/topal test --jobs 1 linux-kernel/kernel/firmware linux-kernel/kernel/drivers
 rtk scripts/run_bounded.py --memory-limit 512M -- env DTC="${DTC:-dtc}" python3 -B linux-kernel/tools/device-tree/test_device_tree.py -v
 rtk scripts/run_bounded.py --memory-limit 512M -- env DTC="${DTC:-dtc}" python3 -B linux-kernel/tools/device-tree/test_inspect_dtb.py -v
 rtk scripts/run_bounded.py --memory-limit 512M -- env DTC="${DTC:-dtc}" python3 -B linux-kernel/tools/device-tree/test_provider_policy.py -v
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_provider_graph.py -v
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/drivers/test_acquisitions.py -v
 ```
 
 The Python harness invokes `dtc` on the checked-in source and supplies
@@ -284,8 +316,9 @@ values written independently from the fixture. A missing tool, timeout,
 unexpected diagnostic or unsuccessful process fails the test. A rejection
 requires the interpreter to finish successfully and return `None`.
 
-All three firmware sources passed the Topal test runner. All 22 decoder
-groups passed in three batches of one, three and eighteen under a 512 MiB
+All three firmware sources and the acquisition ledger passed the Topal
+test runner. All 22 decoder groups passed in three batches of one,
+three and eighteen under a 512 MiB
 command limit with swap disabled. The three fixed clock groups took 201 s.
 The four reference groups include the compiled fixture,
 legacy aliases, invalid identities, mixed argument widths, opaque properties
@@ -314,6 +347,8 @@ transport errors.
 | Provider DTB, 504 bytes | `968117172bf4b37018b4ff69391ad7555271fbe2debbfd96af691aaff1eaf9f4` |
 | Cycle fixture source | `81e716bcb08372a6080a09cfc23c2fe5c95aa8c4d45d87ec99372b3718c980c7` |
 | Cycle DTB, 351 bytes | `3e1ada09ad4d39fd9db471e08875c5fb190dca219cd7baeff3bbb808d95debf6` |
+| Shared clock fixture source | `db870e229e013a7796d7ff17777c086798f84fc24ff31ffa98b9c0ebe362c246` |
+| Shared clock DTB, 341 bytes | `6287994027869b634b9c88f4aeb55376c7d139eddebb4fb475d3b6ede758334f` |
 
 ## Acceptance limits
 

@@ -1,4 +1,4 @@
-"""TK-DRIVER-DEPENDENCY-001. Pure single-dependency policy checks."""
+"""Dependency decisions, wait snapshots and fixed clock acquisition records."""
 
 import itertools
 import os
@@ -12,6 +12,7 @@ from inspect_dtb import CACHE, GRAPH, KERNEL, TOPAL, evaluate, graph_flags, insp
 
 
 POLICY = KERNEL / "kernel/firmware/provider-policy.t"
+LEDGER = KERNEL / "kernel/drivers/acquisitions.t"
 SOURCE = KERNEL / "labs/qemu/x86_64/device-tree/providers.dts"
 
 
@@ -88,17 +89,20 @@ class ProviderPolicy(unittest.TestCase):
         ])
         self.assertEqual(decisions([(1, 2), (2, 3), (2, 4)]), ["Defer"] * 3)
 
-    def test_compiled_board_observations(self):
+    def compiled_board(self, source):
         dtc = shutil.which(os.environ.get("DTC", "dtc"))
         self.assertIsNotNone(dtc, "install dtc or set DTC to its path")
         board = self.work / "providers.dtb"
         subprocess.run(
-            [dtc, "-I", "dts", "-O", "dtb", "-V", "17", "-o", board, SOURCE],
+            [dtc, "-I", "dts", "-O", "dtb", "-V", "17", "-H", "epapr", "-o", board, source],
             check=True, timeout=10,
         )
         report = inspect(board)
         self.assertIsNotNone(report)
-        nodes = {node["path"]: node for node in report["nodes"]}
+        return {node["path"]: node for node in report["nodes"]}
+
+    def test_compiled_board_observations(self):
+        nodes = self.compiled_board(SOURCE)
         clocks = nodes["/client"]["references"]["clocks"]
         states = []
         for clock in clocks:
@@ -109,6 +113,39 @@ class ProviderPolicy(unittest.TestCase):
             observation = "unchecked" if provider["available"] else "disabled"
             states.append(self.decision(f"required resolved {observation}"))
         self.assertEqual(states, ["ObserveProvider", "DisabledProvider", "ObserveProvider"])
+
+    def test_two_requests_for_one_clock(self):
+        nodes = self.compiled_board(SOURCE.with_name("fixed-clock.dts"))
+        requests = nodes["/client"]["references"]["clocks"]
+        self.assertEqual(len(requests), 2)
+        # A synthetic registry supplies these identities and observations.
+        # They do not come from the firmware or establish a real session.
+        registry = {"/clock-4294967303": (91, 4, "ready")}
+        plan = []
+        confirmations = []
+        for ticket, request in enumerate(requests, 10):
+            provider = nodes[request["provider"]]
+            self.assertEqual(request["arguments"], [])
+            self.assertIs(provider["available"], True)
+            self.assertEqual(provider["fixed_clock"], {
+                "frequency_hz": "4294967303", "accuracy_ppb": 25, "output_name": "reference",
+            })
+            service, generation, state = registry[request["provider"]]
+            self.assertEqual(self.decision(f"required resolved {state}"), "AcquisitionCandidate")
+            plan.append(f"request {service} {generation}")
+            confirmations.append(f"acquired {service} {generation} {ticket}")
+
+        def replay(events):
+            return evaluate(LEDGER, "\n".join(plan + ["begin"] + events)).text
+
+        self.assertEqual(replay(confirmations + ["succeeded"]),
+                         "Advanced Transferred Entry ( (91, 4, 11), Entry ( (91, 4, 10), Empty ) )")
+        # If the second provider observation changes, defer the attempt
+        # and discharge only the resource already acquired.
+        self.assertEqual(self.decision("required resolved waiting"), "Defer")
+        incomplete = confirmations[:1] + ["failed"]
+        self.assertEqual(replay(incomplete), "Advanced Releasing Entry ( (91, 4, 10), Empty )")
+        self.assertEqual(replay(incomplete + ["released 91 4 10"]), "Advanced RolledBack")
 
 
 if __name__ == "__main__":
