@@ -1049,6 +1049,44 @@ found is kept fold false { used, (s, g, t, c) } used or (c = 7)
 }
 
 #[test]
+fn inline_product_folds_keep_an_independent_optional_list_state() {
+    // TOPAL-COLLECTION-FOLD-001, TOPAL-COMPILER-SUBSET-001
+    let source = r#"use language (version is v0.1)
+last is fn (rows : List (Int, List Int, List Int)) -> Optional List Int
+  absent : Optional List Int is None
+  rows fold absent { previous, (id, name, data) } Some data
+
+empty : List (Int, List Int, List Int) is Empty
+last empty
+"#;
+    let program = analyze_for_compiler(source).unwrap();
+    assert_eq!(
+        program.main.result.value_type,
+        CompilerType::Optional(Box::new(CompilerType::List(Box::new(CompilerType::Int))))
+    );
+    for wrong in ["Some id", "data"] {
+        let invalid = source.replace("Some data", wrong);
+        assert_eq!(analyze_for_compiler(&invalid).unwrap_err().code, "E-TYPE-MISMATCH");
+    }
+}
+
+#[test]
+fn nested_int_entry_containment_checks_the_inner_list_classifier() {
+    // TOPAL-LIST-CONTAINS-ENTRY-001, TOPAL-COMPILER-SUBSET-001
+    let source = r#"use language (version is v0.1)
+blank : List Int is Empty
+rows : List List Int is Entry (blank, Empty)
+rows contains-entry blank
+"#;
+    let program = analyze_for_compiler(source).unwrap();
+    assert_eq!(program.main.result.value_type, CompilerType::Boolean);
+    let wrong = source.replace("contains-entry blank", "contains-entry 1");
+    assert_eq!(analyze_for_compiler(&wrong).unwrap_err().code, "E-TYPE-MISMATCH");
+    let sequence = source.replace("contains-entry blank", "contains-sequence rows");
+    assert_eq!(analyze_for_compiler(&sequence).unwrap_err().code, "E-COMPILER-UNSUPPORTED");
+}
+
+#[test]
 fn string_folds_preserve_the_exact_sum_and_reject_callable_state() {
     // TOPAL-COLLECTION-FOLD-001, TOPAL-COMPILER-SUM-001
     let source = r#"use language (version is v0.1)

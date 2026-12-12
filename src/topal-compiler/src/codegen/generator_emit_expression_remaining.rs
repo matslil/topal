@@ -97,7 +97,7 @@ impl Generator<'_> {
                     && element.is_inline_list_product()
                 {
                     let source = self.emit_expression(value, body, environment);
-                    return self.emit_product_list_query(
+                    return self.emit_inline_list_query(
                         source.list_pointer(), element, None, body, expression.span,
                     );
                 }
