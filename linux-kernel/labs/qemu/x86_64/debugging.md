@@ -36,8 +36,9 @@ between the source and the actual run.
 For a board-description discrepancy, use the [hosted Device Tree checks](../../../step-4-device-tree.md#hosted-verification).
 Compare the [fixture](device-tree/board.dts), the decoded bytes and the
 derived values in that order. For example, the console is disabled and
-its register offset is 8 on its parent bus. Check that the interpreter
-preserves both facts and rejects a partial register entry. This answers
+its register offset is 8 on its parent bus. Check the local offset before
+following the bus mapping to 0x1008. The interpreter should preserve both
+addresses, leave the console disabled and reject a partial entry. This answers
 the parsing question without a VM, hardware access or a driver. A matching
 description leaves actual device discovery and binding unverified.
 
