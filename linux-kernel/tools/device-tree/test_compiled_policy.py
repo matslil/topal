@@ -28,6 +28,7 @@ RESOLVED = (
     "ObserveProvider", "DisabledProvider", "Defer", "AcquisitionCandidate",
     "ProviderFailed", "ProviderRetiring", "DependencyCycle", "WaitExpired",
 )
+BOARD_SHA256 = "163f911bc80eb05f2ef9bf1dc2989e2bb9f43a9ca447643456f3e01cf7072324"
 SHARED_CLOCK_SHA256 = "6287994027869b634b9c88f4aeb55376c7d139eddebb4fb475d3b6ede758334f"
 
 
@@ -172,6 +173,33 @@ class CompiledWire(BytesComparison):
         self.check_bytes(cases, lambda name, length: f"reservations ({name}, 0, {length})")
 
 
+def fixed_board_bytes(fields, digest):
+    # Reconstruct known layouts from the reviewed fixture constants.
+    # The independent digests in step-4-device-tree.md bind every byte.
+    block, names = b"", b""
+    parents = [-1]
+    for owner, parent, label in fields["nodes"]:
+        while parents[-1] != parent:
+            block += CLOSE
+            parents.pop()
+        if len(block) != owner:
+            raise AssertionError("unexpected fixture node offset")
+        parents.append(owner)
+        block += node(label)
+        for offset, key, value in fields["properties"]:
+            if offset == owner:
+                name = key + b"\0"
+                if name not in names:
+                    names += name
+                block += prop(value, names.index(name))
+    block += CLOSE * (len(parents) - 1) + END
+    reservations = b"".join(reserve(*r) for r in fields.get("ranges", []))
+    data = blob(block, names, reservations + bytes(16))
+    if hashlib.sha256(data).hexdigest() != digest:
+        raise AssertionError("board digest mismatch")
+    return data
+
+
 class CompiledReport(ReferenceCases, HostedComparison):
     """Compare the complete solve report on the fixed synthetic fixtures."""
 
@@ -188,32 +216,10 @@ class CompiledReport(ReferenceCases, HostedComparison):
         self.check_tree(blob())
 
     def check_board(self, fields, digest):
-        # Reconstruct known layouts from the reviewed fixture constants.
-        # The independent digests in step-4-device-tree.md bind every byte.
-        block, names = b"", b""
-        parents = [-1]
-        for owner, parent, label in fields["nodes"]:
-            while parents[-1] != parent:
-                block += CLOSE
-                parents.pop()
-            self.assertEqual(len(block), owner)
-            parents.append(owner)
-            block += node(label)
-            for offset, key, value in fields["properties"]:
-                if offset == owner:
-                    name = key + b"\0"
-                    if name not in names:
-                        names += name
-                    block += prop(value, names.index(name))
-        block += CLOSE * (len(parents) - 1) + END
-        reservations = b"".join(reserve(*r) for r in fields.get("ranges", []))
-        data = blob(block, names, reservations + bytes(16))
-        self.assertEqual(hashlib.sha256(data).hexdigest(), digest, "board digest mismatch")
-        self.check_tree(data, **fields)
+        self.check_tree(fixed_board_bytes(fields, digest), **fields)
 
     def test_board_report(self):
-        self.check_board(board_fields(),
-                         "163f911bc80eb05f2ef9bf1dc2989e2bb9f43a9ca447643456f3e01cf7072324")
+        self.check_board(board_fields(), BOARD_SHA256)
 
     def test_provider_report(self):
         self.check_board(provider_fields(),

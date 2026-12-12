@@ -796,6 +796,87 @@ pub board-report is fn (tree : (Int, List (Int, Int), List (Int, Int, List Int),
   plans is fixed-clock-plans (links, (active, clocks))
   (tree, views, links, clocks, plans)
 
+# TK-FIRMWARE-FILE-001. One immutable tree below the VFS mount.
+# These values identify entries in this snapshot. They grant no authority.
+pub FirmwareEntry is Union
+  TreeDirectory : Int
+  TreeProperty : (Int, List Int, List Int)
+  TreeUnavailable
+  TreeMissing
+  TreeNotDirectory
+  TreeInvalidName
+  TreeConflict
+
+pub FirmwareRead is Union
+  FileBytes : (Int, List Int)
+  InvalidInterval
+  NotProperty
+
+component? is fn (name : List Int) -> Boolean
+  length is entry-count name
+  size is (length > 0) and (length <= 255)
+  ordinary is (not (name = (literal "."))) and (not (name = (literal "..")))
+  clean is name fold true { ok, b } ok and (((b > 0) and (b <= 255)) and (not (b = 47)))
+  (size and ordinary) and clean
+
+directory-entry is fn (child : Int) -> FirmwareEntry
+  child >= 0
+    true then TreeDirectory child
+    false then TreeMissing
+
+file-entry is fn ((owner : Int, key : List Int, child : Int, bytes : List Int)) -> FirmwareEntry
+  child >= 0
+    true then TreeConflict
+    false then TreeProperty (owner, key, bytes)
+
+child-of is fn ((nodes : List (Int, Int, List Int), properties : List (Int, List Int, List Int), owner : Int, key : List Int)) -> FirmwareEntry
+  component? key
+    true then find-child (nodes, properties, owner, key)
+    false then TreeInvalidName
+
+# Decode guarantees unique sibling names, including the sole unnamed root.
+matching-node is fn ((previous : Int, id : Int, matches : Boolean)) -> Int
+  matches
+    true then id
+    false then previous
+
+node-offset is fn ((nodes : List (Int, Int, List Int), owner : Int, key : List Int)) -> Int
+  nodes fold -1 { previous, (id, parent, name) } matching-node (previous, id, (parent = owner) and (name = key))
+
+find-child is fn ((nodes : List (Int, Int, List Int), properties : List (Int, List Int, List Int), owner : Int, key : List Int)) -> FirmwareEntry
+  child is node-offset (nodes, owner, key)
+  lookup (properties, owner, key)
+    None then directory-entry child
+    Some bytes then file-entry (owner, key, child, bytes)
+
+descend is fn ((nodes : List (Int, Int, List Int), properties : List (Int, List Int, List Int), entry : FirmwareEntry, key : List Int)) -> FirmwareEntry
+  entry
+    TreeDirectory owner then child-of (nodes, properties, owner, key)
+    TreeProperty fields then TreeNotDirectory
+    otherwise entry
+
+walk-files is fn ((cpu : Int, ranges : List (Int, Int), nodes : List (Int, Int, List Int), properties : List (Int, List Int, List Int)), components : List List Int) -> FirmwareEntry
+  empty : List Int is Empty
+  offset is node-offset (nodes, -1, empty)
+  offset >= 0
+    true then components fold (TreeDirectory offset) { entry, key } descend (nodes, properties, entry, key)
+    false then TreeUnavailable
+
+pub firmware-lookup is fn (tree : Optional (Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int)), components : List List Int) -> FirmwareEntry
+  tree
+    None then TreeUnavailable
+    Some data then walk-files (data, components)
+
+read-bytes is fn ((owner : Int, name : List Int, bytes : List Int), (position : Int, count : Int)) -> FirmwareRead
+  (position >= 0) and (count >= 0)
+    true then FileBytes (entry-count bytes, bytes select-index (position .. (position + count)))
+    false then InvalidInterval
+
+pub firmware-read is fn ((entry : FirmwareEntry, position : Int, count : Int)) -> FirmwareRead
+  entry
+    TreeProperty fields then read-bytes (fields, (position, count))
+    otherwise NotProperty
+
 # The hosted interpreter takes text. Use exactly three decimal digits per
 # octet. The same range check applies to programmatic callers of decode.
 decimal-step is fn ((values : List Int, n : Int, count : Int, digit : Int)) -> (List Int, Int, Int)
@@ -814,10 +895,13 @@ from-input is fn ((values : List Int, n : Int, count : Int)) -> Optional (Int, L
     true then decode values
     false then absent
 
-solve is fn (text : String) -> Optional ((Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int)), List (Int, Optional Boolean, Optional List (Int, List Int), Optional List (Int, Optional Int, Optional Int)), (Optional List (Int, Int), List (Int, List Int, (Optional (Int, String), List (Int, Int, List Int)))), List (Int, Optional String, Optional (Int, Optional Int, Optional List Int)), List (Int, Optional List Int))
+decode-input is fn (text : String) -> Optional (Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int))
   octets : List Int is Empty
   data is (collect (characters text)) fold (octets, 0, 0) { (values, n, count), c } input-step (values, n, count, c)
-  absent : Optional ((Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int)), List (Int, Optional Boolean, Optional List (Int, List Int), Optional List (Int, Optional Int, Optional Int)), (Optional List (Int, Int), List (Int, List Int, (Optional (Int, String), List (Int, Int, List Int)))), List (Int, Optional String, Optional (Int, Optional Int, Optional List Int)), List (Int, Optional List Int)) is None
   from-input data
+
+solve is fn (text : String) -> Optional ((Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int)), List (Int, Optional Boolean, Optional List (Int, List Int), Optional List (Int, Optional Int, Optional Int)), (Optional List (Int, Int), List (Int, List Int, (Optional (Int, String), List (Int, Int, List Int)))), List (Int, Optional String, Optional (Int, Optional Int, Optional List Int)), List (Int, Optional List Int))
+  absent : Optional ((Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int)), List (Int, Optional Boolean, Optional List (Int, List Int), Optional List (Int, Optional Int, Optional Int)), (Optional List (Int, Int), List (Int, List Int, (Optional (Int, String), List (Int, Int, List Int)))), List (Int, Optional String, Optional (Int, Optional Int, Optional List Int)), List (Int, Optional List Int)) is None
+  decode-input text
     None then absent
     Some tree then Some (board-report tree)
