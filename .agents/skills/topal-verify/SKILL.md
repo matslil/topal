@@ -14,6 +14,11 @@ to exercise the intended use. Select relevant cases from the
 Before selecting a command or retry, [check the diagnostic method](../topal-debug/SKILL.md#choose-the-evidence-first).
 Review the selected tests and their helpers for builds, guest launches,
 external effects and writes. A suite can exercise more than its name suggests.
+When offline and live checks share a suite, read the method names from
+source first. Check imports, setup and teardown before invoking a runner,
+even in discovery or list mode. Select the reviewed methods by full name
+and confirm the runner reported exactly those cases. If a name changed,
+inspect the replacement before using it. See the [lab example](../../../linux-kernel/labs/qemu/x86_64/debugging.md#check-the-records-first).
 For a sensitive failure, run the narrow source or model case and record
 which integration checks remain open. Never count an omitted or blocked run
 as a pass.

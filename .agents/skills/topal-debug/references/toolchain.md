@@ -113,6 +113,11 @@ and `InvalidInput` for `required resolved waiting extra`.
 - Check the result against the rule in the interpreter and at each supported
   hosted optimization level. Ensure the final expression actually calls the
   function. A successful build of declarations alone leaves behavior open.
+- Include a small input that reaches the operation in question. For example,
+  an empty node table can return `Empty` without testing register translation.
+  Supply a synthetic child with a known local address and length, then check
+  the translated result. A partial entry should leave the register description
+  absent. Both checks use only the table data.
 - If checking succeeds but output generation fails, isolate display with a
   small value of the same type. Compare the complete result, including empty
   lists, field order and repeated entries. Keep live provider state, device
