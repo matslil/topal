@@ -162,10 +162,24 @@ The Boolean fold over node triples detects duplicate siblings.
 The larger `solve` result adds node views, resolved references and clock
 reports. Appending `solve "001"` to a temporary copy at `-O0` still reaches
 `E-COMPILER-UNSUPPORTED` at that nested result classifier before input
-processing. With empty, explicitly typed tables, independent calls to
-`describe` and `references` reach the same diagnostic at their result
-classifiers. The separate `clock-report` call now compiles and returns
-`Empty` on these tables.
+processing. With empty, explicitly typed tables, `references` also stops
+at its result classifier. The separate `describe` and `clock-report`
+calls now compile. Each has tests with populated tables.
+
+The [node descriptions](../step-4-device-tree.md#compiled-node-descriptions)
+require optional tables inside list entries. The [example](../../examples/language/optional-row-tables.t)
+preserves absent, empty and populated tables, including through `first`.
+The [fold checker](../../src/topal-language/src/compiler_model/analyzer_analyze_collection_application.rs)
+supports an optional list of integer triples while reading integers and
+an optional integer while reading triples. A step returning the wrong
+state type is rejected.
+
+The original register and range loops captured the entry width in
+the next operation of `iterate`. The [finite collection rule](../../spec/compiler.md#topal-compiler-generator-iterate-collect-001--finite-iterate-collection)
+excludes that capture. The reader now uses a [left fold](../../spec/containers.md#topal-collection-fold-001--left-ordered-list-fold)
+over the existing bytes. It counts complete groups and accumulates their
+start offsets. This preserves the generator restriction and avoids a
+division by a dynamic width.
 
 The [node value checks](../step-4-device-tree.md#node-availability-and-compatibility-order)
 isolate `availability` and `compatibility`. The first previously stopped

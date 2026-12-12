@@ -94,8 +94,8 @@ the interpreter agree on missing properties, 11 status values and seven
 compatibility lists. The ordered result for `x`, `y`, `x` retains both
 occurrences of `x` at ranks 0 and 2. A missing status gives `Some true`,
 a reserved status gives `Some false`, and an unterminated status gives
-`None`. These cases exercise individual properties. The complete compiled
-node report remains open.
+`None`. The [node report](#compiled-node-descriptions) also checks
+availability and ordering alongside register descriptions.
 
 The [Linux 7.2 DeviceTree API](https://docs.kernel.org/7.2/devicetree/kernel-api.html#c.of_device_is_available)
 defines node-local availability. The [Device Tree property rules](https://devicetree-specification.readthedocs.io/en/stable/devicetree-basics.html#compatible)
@@ -147,6 +147,34 @@ cover a register. These are conservative rules for the current subset.
 Each register gets its own result, so one untranslatable entry cannot
 erase its siblings. Translation yields only a description. No code maps
 memory or accesses a device.
+
+### Compiled node descriptions
+
+The [hosted comparisons](tools/device-tree/test_compiled_policy.py) call
+`describe` on typed node and property tables. The [same fixtures](tools/device-tree/test_device_tree.py)
+also supply full trees to the interpreter. Their expected values come
+from the property definitions. Each node keeps its offset, availability,
+ranked identifiers and register results.
+
+| Case | Expected observation |
+|---|---|
+| 11 register layouts and one bus with default widths | Respect the immediate parent, retain high cells and distinguish omitted sizes, zero lengths and invalid entries. |
+| Two nested buses | The 16-byte span at 0x100000070 maps to 0x1000080F0. The 17-byte span at the same offset has no root address. |
+| Two boundary cases | Keep adjacent windows distinct and check the full span at the top of the address space. |
+| Three cases with empty or absent ranges | An empty mapping on a supported bus can preserve the local address. Missing ranges and unrelated bindings cannot. |
+| Six invalid window tables | Reject a partial tuple, partial cell, zero length, overlap or overflow in either address space, even after a matching entry. |
+
+Both `reg` and `ranges` use the same [offset calculation](kernel/firmware/device-tree.t).
+For a width of four bytes and twelve bytes of input, each complete group
+prepends one offset, giving 0, 4 and 8 in that order. A leftover byte
+invalidates the entire list. An empty list remains valid for identity
+translation and invalid for a present `reg`.
+
+A second test passes synthetic bytes through `decode` and then `describe`.
+The disabled child retains identifiers `x`, `y`, `x` and an eight-byte
+region at 4,294,967,303. An unclosed root yields no descriptions.
+These checks use ordinary hosted applications. Firmware delivery at boot
+and platform access remain unverified.
 
 ## Provider references
 
@@ -489,9 +517,12 @@ unexpected diagnostic or unsuccessful process fails the test. A rejection
 requires the interpreter to finish successfully and return `None`.
 
 All three firmware sources and both driver sources passed the Topal test
-runner. All 22 decoder groups passed in three batches of one, three and
-eighteen under a 512 MiB command limit with swap disabled. The three
-fixed clock groups took 201 s.
+runner. The initial 22 decoder groups passed in three batches of one,
+three and eighteen under a 512 MiB command limit with swap disabled.
+The [nested structural case](#compiled-structural-decoding) later added
+a twenty-third group. After the offset change, the board case and six
+register and translation groups exercise the complete interpreted report.
+The original three fixed clock groups took 201 s.
 The four reference groups include the compiled fixture,
 legacy aliases, invalid identities, mixed argument widths, opaque properties
 and incomplete lists. The property groups include 18 cases for availability and

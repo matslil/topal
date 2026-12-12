@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 from test_device_tree import (
-    CLOSE, END, SOURCE, FixedClockCases, Some, WireCases, blob, cells, clock_fields,
+    CLOSE, END, SOURCE, FixedClockCases, RegisterCases, Some, WireCases, blob, cells, clock_fields,
     clock_rows, compatible_cases, display, invalid_headers, node, prop, reserve, status_cases,
 )
 from test_provider_graph import GRAPH, expected as graph_rows
@@ -175,6 +175,49 @@ missing : Optional List Int is None
     def test_compatible(self):
         cases = [(data, data, expected) for data, expected in compatible_cases().items()]
         self.check_bytes(cases, lambda name, _: f"compatibility (Some {name})")
+
+
+class CompiledNodeViews(RegisterCases, BytesComparison):
+    """Compare every node's status, compatibility order and translated spans."""
+
+    def check_tree(self, data, *, nodes, properties, views):
+        # All rows here come from RegisterCases. Keep external data out of source.
+        bindings = [
+            "ranges : List (Int, Int) is Empty",
+            "nodes0 : List (Int, Int, List Int) is Empty",
+            "props0 : List (Int, List Int, List Int) is Empty",
+        ]
+        for i, (owner, parent, name) in enumerate(nodes):
+            label = self.bind_bytes(i, name, bindings)
+            bindings.append(f"nodes{i+1} is nodes{i} append ({owner}, {parent}, {label})")
+        for i, (owner, key, value) in enumerate(properties):
+            label = self.bind_bytes(len(nodes) + 2 * i, key, bindings)
+            raw = self.bind_bytes(len(nodes) + 2 * i + 1, value, bindings)
+            bindings.append(f"props{i+1} is props{i} append ({owner}, {label}, {raw})")
+        bindings.append(f"describe (0, ranges, nodes{len(nodes)}, props{len(properties)})")
+        self.compare(SOURCE, "\n".join(bindings), display(views))
+
+    def test_decoded_views(self):
+        names = b"status\0compatible\0reg\0"
+        block = node() + node(b"d")
+        block += prop(b"disabled\0") + prop(b"x\0y\0x\0", names.index(b"compatible"))
+        block += prop(cells(1, 7, 8), names.index(b"reg")) + CLOSE * 2 + END
+        expected = [
+            (0, Some(True), Some([]), Some([])),
+            (8, Some(False), Some([(0, b"x"), (1, b"y"), (2, b"x")]),
+             Some([(4294967303, Some(8), Some(4294967303))])),
+        ]
+        bindings = ["""
+read-views is fn (bytes : List Int) -> Optional List (Int, Optional Boolean, Optional List (Int, List Int), Optional List (Int, Optional Int, Optional Int))
+  absent : Optional List (Int, Optional Boolean, Optional List (Int, List Int), Optional List (Int, Optional Int, Optional Int)) is None
+  decode bytes
+    None then absent
+    Some tree then Some (describe tree)
+"""]
+        valid = self.bind_bytes(0, blob(block, names), bindings)
+        broken = self.bind_bytes(1, blob(node() + END), bindings)
+        bindings.append(f"(read-views {valid}, read-views {broken})")
+        self.compare(SOURCE, "\n".join(bindings), display((Some(expected), None)))
 
 
 class CompiledProperties(HostedComparison):

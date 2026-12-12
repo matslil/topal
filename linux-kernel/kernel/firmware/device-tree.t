@@ -283,20 +283,40 @@ extent is fn ((bytes : List Int, at : Int, count : Int)) -> Optional Int
     true then omitted
     false then Some (number (bytes, at, count))
 
-entries is fn ((bytes : List Int, address : Int, size : Int)) -> Optional List (Int, Optional Int)
-  stride is address + size
-  end is entry-count bytes
-  absent : Optional List (Int, Optional Int) is None
-  (end > 0) and ((end % stride) = 0)
-    true then Some (whole-entries (bytes, address, size))
+# Cell widths give a positive stride. Count complete groups from the
+# end and prepend their starts to preserve property order. A partial
+# group invalidates the whole property, including any complete entries.
+offset-step is fn ((end : Int, used : Int, starts : List Int, stride : Int)) -> (Int, Int, List Int)
+  (used + 1) = stride
+    true then (end - stride, 0, starts prepend (end - stride))
+    false then (end, used + 1, starts)
+
+complete-offsets is fn ((end : Int, used : Int, starts : List Int)) -> Optional List Int
+  absent : Optional List Int is None
+  (end = 0) and (used = 0)
+    true then Some starts
     false then absent
 
-whole-entries is fn ((bytes : List Int, address : Int, size : Int)) -> List (Int, Optional Int)
+entry-offsets is fn ((bytes : List Int, stride : Int)) -> Optional List Int
+  empty : List Int is Empty
+  length : Int is entry-count bytes
+  offsets is bytes fold (length, 0, empty) { (end, used, starts), byte } offset-step (end, used, starts, stride)
+  complete-offsets offsets
+
+entries is fn ((bytes : List Int, address : Int, size : Int)) -> Optional List (Int, Optional Int)
   stride is address + size
-  end is entry-count bytes
-  starts is collect (0 iterate ({ i } i + stride) take-while ({ i } (i + stride) <= end))
+  absent : Optional List (Int, Optional Int) is None
+  starts is entry-offsets (bytes, stride)
+  starts
+    None then absent
+    Some offsets then whole-entries (offsets, bytes, address, size)
+
+whole-entries is fn ((starts : List Int, bytes : List Int, address : Int, size : Int)) -> Optional List (Int, Optional Int)
+  absent : Optional List (Int, Optional Int) is None
   empty : List (Int, Optional Int) is Empty
-  starts fold empty { result, at } result append (number (bytes, at, address), extent (bytes, at + address, size))
+  empty? starts
+    true then absent
+    false then Some (starts fold empty { result, at } result append (number (bytes, at, address), extent (bytes, at + address, size)))
 
 bus-entries is fn ((bytes : List Int, parent : Int, properties : List (Int, List Int, List Int))) -> Optional List (Int, Optional Int)
   address is width (lookup (properties, parent, literal "#address-cells"), 2)
@@ -349,13 +369,11 @@ window-step is fn ((previous : Optional List (Int, Int, Int), bytes : List Int, 
 
 windows is fn ((bytes : List Int, child : Int, parent : Int, size : Int)) -> Optional List (Int, Int, Int)
   stride is (child + parent + size) * 4
-  length is entry-count bytes
   rows : List (Int, Int, Int) is Empty
   absent : Optional List (Int, Int, Int) is None
-  offsets is collect (0 iterate ({ i } i + stride) take-while ({ i } (i + stride) <= length))
-  (length % stride) = 0
-    true then offsets fold (Some rows) { previous, at } window-step (previous, bytes, at, child, parent, size)
-    false then absent
+  entry-offsets (bytes, stride)
+    None then absent
+    Some offsets then offsets fold (Some rows) { previous, at } window-step (previous, bytes, at, child, parent, size)
 
 bus-map is fn ((bytes : List Int, owner : Int, parent : Int, child : Int, properties : List (Int, List Int, List Int))) -> Optional List (Int, Int, Int)
   ids is compatibility (lookup (properties, owner, literal "compatible"))
