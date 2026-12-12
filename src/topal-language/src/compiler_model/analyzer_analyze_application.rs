@@ -88,7 +88,8 @@ impl Analyzer {
                 let supported = matches!(
                     element.as_ref(),
                     CompilerType::Int | CompilerType::Nat | CompilerType::Rational
-                ) || operation == "append" && element.is_inline_list_product()
+                ) || operation == "append"
+                    && (element.is_inline_list_product() || compiler_int_int_list_triple(element))
                     || element.as_ref() == &CompilerType::String
                     || compiler_integer_pair(element.as_ref())
                     || compiler_list_integer_pair(element.as_ref())

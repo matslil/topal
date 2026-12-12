@@ -1450,7 +1450,7 @@ impl Generator<'_> {
                     24,
                 )
             }
-            row if row.is_inline_list_product() => (
+            row if row.is_inline_list_product() || compiler_int_int_list_triple(row) => (
                 self.emit_product_load(&current, row, body, span),
                 list_link_offset(row),
             ),

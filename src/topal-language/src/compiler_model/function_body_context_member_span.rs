@@ -814,13 +814,30 @@ impl CompilerType {
     /// Keep existing specialized nodes on their original operation paths.
     #[must_use]
     pub fn is_inline_list_product(&self) -> bool {
+        self.is_inline_product_with_lists(|element| element == &Self::Int)
+    }
+
+    /// An Optional can box an immutable product containing complete tables
+    /// without admitting those products to unrelated List operations.
+    #[must_use]
+    pub fn is_boxed_optional_product(&self) -> bool {
+        self.is_inline_product_with_lists(|element| {
+            element == &Self::Int
+                || compiler_integer_pair(element)
+                || compiler_int_int_list_triple(element)
+                || element.is_inline_list_product()
+        })
+    }
+
+    fn is_inline_product_with_lists(&self, supports_element: impl Fn(&Self) -> bool) -> bool {
         let Self::Tuple(fields) = self else {
             return false;
         };
         fields.len() >= 2
             && fields.iter().all(|field| match field {
                 Self::Int | Self::Boolean | Self::String => true,
-                Self::Optional(inner) | Self::List(inner) => inner.as_ref() == &Self::Int,
+                Self::Optional(inner) => inner.as_ref() == &Self::Int,
+                Self::List(inner) => supports_element(inner),
                 _ => false,
             })
             && !compiler_specialized_list_element(self)
@@ -1480,7 +1497,7 @@ fn compiler_abi_type_supported(value_type: &CompilerType) -> bool {
                     | CompilerType::Error
                     | CompilerType::SourceLocation
                     | CompilerType::Function
-            ) || payload.is_inline_list_product()
+            ) || payload.is_boxed_optional_product()
                 || compiler_integer_pair(payload)
                 || compiler_list_integer_pair(payload)
                 || compiler_list_string_rational_pair(payload)
