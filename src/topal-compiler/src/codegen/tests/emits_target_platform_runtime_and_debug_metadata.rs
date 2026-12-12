@@ -274,7 +274,8 @@ fn emits_list_display_for_integer_rows_with_nested_lists_and_flags() {
 numbers : List Int is Entry (-1, Empty)
 rows : List (Int, List Int) is Entry ((4, numbers), Empty)
 flags : List (Int, Int, Boolean, Boolean) is Entry ((3, 5, true, false), Empty)
-(rows, flags append (5, 6, false, true))
+triples : List (Int, Int, Int) is Entry ((7, 8, 9), Empty)
+(rows, flags append (5, 6, false, true), triples)
 "#;
     let program = analyze_for_compiler(source).unwrap();
     let llvm = Generator::new(&program, "list-row-display.t").emit();
