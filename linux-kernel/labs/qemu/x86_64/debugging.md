@@ -81,6 +81,29 @@ Record whether the reader rejects the incomplete record. Leave actual
 delivery, timing and final guest state open. Avoid creating a privileged
 fault workload or attaching a live debugger to obtain the missing event.
 
+## Check a directory position with ordinary Topal values
+
+If a directory read appears to skip a name, check the selection rule
+before considering a guest run. A pure model needs only record widths,
+the current index, two space limits and a transfer outcome. With widths
+24, 40 and 24, a 48-byte request can take only the first record. A
+rejected transfer of the second must retain index 1. Its successful
+retry should advance to 2.
+
+On revisions with `linux-kernel/tools/device-tree/test_directory_cursor.py`,
+review the two methods below and the hosted comparison helper. They use the
+interpreter and both hosted compiler profiles on fixed values. With the
+matching tools already built, run only these cases.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_directory_cursor.py -v DirectoryCursor.test_complete_records DirectoryCursor.test_resume_after_rejection
+```
+
+These tests never open a guest directory or perform the transfer. They
+leave native packing, permissions and guest behavior open. If the fixture
+is missing, review the rule against the example by hand and report the
+test as unrun.
+
 ## When a normal guest workload is necessary
 
 Use the [documented lab workflow](README.md) only for the specific authorized
