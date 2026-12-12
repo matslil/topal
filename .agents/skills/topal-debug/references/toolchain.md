@@ -141,6 +141,13 @@ Never interpolate a log, board property or other external value into source
 or a shell command. If the harness accepts only source, reduce the question
 to a synthetic case and report the original input as untested.
 
+For a question about input preparation, test the formatter alone. Replace
+the tool call with a mock and check one fixed example, including whitespace.
+For a harness that accepts only a small alphabet, put an unsupported
+character in the last record. Verify that the entire batch stops before
+the mock is called. A character check cannot establish input provenance.
+This test covers the harness only. Report tool execution separately.
+
 For a cost regression, separate compile and execution measurements. Consult
 the [resource baseline procedure](../../../../se/test-strategy.md) and use
 `scripts/test_resource_usage.py compare` through the bounded runner with the
