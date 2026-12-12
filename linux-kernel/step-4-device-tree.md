@@ -235,6 +235,46 @@ test uses one source unit. It leaves separate module linkage, assignment
 of live identities and cookies, access checks, guest transfers and Linux
 error behavior open.
 
+## Binding a decoded directory to records
+
+[TK-DEC-331](design/firmware-directory-objects.md) connects the decoded
+tree, directory listing, VFS metadata, cursor and x86-64 encoder in
+one [hosted comparison](tools/device-tree/test_firmware_directory.py).
+The tree is a fixed synthetic DTB. It begins with a padding token,
+so the root is at offset 4. The VFS metadata is supplied independently.
+
+| Name | Offset in the listing key | Inode | Next cookie | Record bytes |
+| --- | ---: | ---: | ---: | ---: |
+| `.` | 4 | 101 | 93 | 24 |
+| `..` | 4 | 20 | 47 | 24 |
+| `flag` | 4 | 102 | 301 | 24 |
+| `zero` | 4 | 103 | 991 | 24 |
+| `port@2` | 40 | 104 | 713 | 32 |
+
+The interpreter and both hosted compiler profiles produced all 128
+expected bytes. A 95-byte request took three complete records and ended
+with cookie 301. The remaining two records at index 3 yielded 56 bytes.
+The two slices matched the full result byte for byte. A mismatched final
+key prevented even the dot entries from being returned. An absent path
+also produced no rows. Separate comparisons exercised an empty directory,
+a zero-byte flag, a namespace root with the same parent inode and 16
+rejected metadata combinations.
+
+The [shared example](../examples/language/list-product-sum-fold.t) covers
+the compiler change needed for this binding. An ordered fold over inline
+product rows now accepts a representable nominal union as its state. The
+row keeps its own classifier. A missing score and a score of zero lead
+to different outcomes. A foreign union or callable state remains rejected.
+No core language semantics changed.
+
+The first combined run exhausted the bounded runner's 512 MiB allowance.
+The cursor, encoder and binding declared the standard library without
+using any of its modules. Removing those declarations kept the same
+source operations, data and limits. The focused run peaked at 471.8 MiB
+and the combined case passed again in the suite. This observation applies
+only to the hosted harness. Live inode and cookie allocation, credentials,
+the retained mount, concurrent readers and native transfers remain open.
+
 ## Node availability and compatibility order
 
 `describe` accepts a decoded tree. It returns an entry for every node,
