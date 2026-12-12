@@ -37,6 +37,34 @@ maps child offset 0 to root address 0x1000. An absent mapping leaves
 `root` null. Neither a translated address nor local availability proves a
 working driver.
 
+## Check a provider reference
+
+Use the [provider fixture](../../labs/qemu/x86_64/device-tree/providers.dts)
+with the same temporary directory and tools.
+
+```sh
+rtk proxy "${DTC:-dtc}" -I dts -O dtb -V 17 -H epapr -o "$board_dir/providers.dtb" linux-kernel/labs/qemu/x86_64/device-tree/providers.dts
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/inspect_dtb.py "$board_dir/providers.dtb"
+```
+
+Check `phandle_index_valid` first. If it is false, compare the raw
+`phandle` and `linux,phandle` definitions for conflicts or invalid values.
+No provider lookup can be trusted in that tree. If it is true, each
+provider has a numeric `phandle` that is distinct in purpose from the
+node's structure offset in `id`.
+
+Find `/client` and check its `references`. The middle entry of `clocks`
+should be `{"phandle": 42, "provider": "/controller", "arguments": [7]}`.
+The same controller takes two arguments for `resets` and one for
+`power-domains`. It stays disabled even though all references resolve.
+The first and last clocks point to `/oscillator` and have no arguments.
+
+An absent property has no entry in `references`. A null list means
+resolution failed. Compare the raw property with the target provider's
+cell count and check for a missing handle or truncated entry. Only the
+three [supported bindings](../../step-4-device-tree.md#provider-references)
+are interpreted. Other properties stay available as raw bytes.
+
 ## Interpret the result
 
 - Exit 0 means the decoder returned a tree. The report retains property

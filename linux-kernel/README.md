@@ -14,7 +14,8 @@ in this phase.
 The [Device Tree input stage](step-4-device-tree.md) checks a source-built
 x86-64 board description against a Topal decoder in the hosted interpreter.
 The [offline reader](tools/device-tree/README.md) shows raw properties,
-hierarchy, availability and translated register addresses as JSON.
+hierarchy, availability, translated register addresses and references to
+clock, reset and power domain providers as JSON.
 
 The [double-fault component](step-4-double-fault-component.md) prepares an
 unselected first-party diagnostic and a separate AP interrupt table. Exact object

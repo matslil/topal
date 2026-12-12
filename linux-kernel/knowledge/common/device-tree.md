@@ -64,6 +64,30 @@ no mapping. Repeat translation at every ancestor up to the root. Preserve
 the bus-local description even when translation fails. CPU address
 translation alone supplies no DMA, interrupt or device access authority.
 
+### Provider references
+
+A [phandle](https://devicetree-specification.readthedocs.io/en/stable/devicetree-basics.html#phandle)
+identifies one node in one tree. The older `linux,phandle` spelling can
+designate the same identity. A reader must distinguish that number from
+the node's position in the flattened structure. Build the identity index
+before resolving consumers so a reference can point forward or backward.
+
+For the [Linux 7.2 provider argument API](https://docs.kernel.org/7.2/devicetree/kernel-api.html#c.of_parse_phandle_with_args),
+the consumer property selects a family. Each target supplies the width of
+its own argument list. Preserve the order and any repeated references.
+
+| Consumer property | Provider count | Binding reference |
+| --- | --- | --- |
+| `clocks` | `#clock-cells` | [Common clock properties](https://github.com/devicetree-org/dt-schema/blob/7f5e7dc518de66b6ca1ad04fbefb60af09b84fdf/dtschema/schemas/clock/clock.yaml) |
+| `resets` | `#reset-cells` | [Reset signals](https://www.kernel.org/doc/Documentation/devicetree/bindings/reset/reset.txt) |
+| `power-domains` | `#power-domain-cells` | [Power domains](https://www.kernel.org/doc/Documentation/devicetree/bindings/power/power-domain.yaml) |
+
+These references explain the property layout. The [Linux 7.2.9 inventory](../../inventory/7.2.9/x86_64/devicetree-bindings.json)
+records the pinned binding files under `clock/`, `reset/` and `power/`.
+A structurally resolved reference can still point to a disabled provider
+or use an unsupported specifier. [LK-DRIVER-LIFECYCLE-001](driver-frameworks.md#lk-driver-lifecycle-001--discovery-matching-binding-and-removal)
+requires separate binding, readiness and acquisition checks.
+
 Raw properties do not become ambient driver authority. A binding-specific
 decoder converts a validated node into resources and dependency references;
 the relevant bus, interrupt, memory, DMA, or provider service then grants

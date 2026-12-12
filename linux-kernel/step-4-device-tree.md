@@ -21,6 +21,7 @@ and its generated blob stay outside source control.
 | `drivers/of/fdt.c` | `decode` consumes one bounded list of octets. It checks big-endian header fields, section order, alignment, reservation ranges and termination before walking the structure. |
 | `drivers/of/base.c` | The result contains the boot CPU ID, ordered reservation pairs, nodes and properties. A node has a blob-local structure offset, parent offset (−1 for the root) and full name. A property has an owner offset, key and raw value. A structure offset has no identity across blobs and is distinct from a phandle. |
 | `drivers/of/address.c` | `describe` retains each local register and checks its complete span through nested simple buses. |
+| Provider argument parsing in `drivers/of/base.c` | `references` builds an index of node handles and resolves ordered lists using a separate count property for each binding. |
 | DMA, interrupt translation and population | Separate consumers must interpret the retained properties with their bindings. No part of this decoder creates a device or grants access to resources. |
 
 The walker skips NOPs and consumes each payload as a unit. A child ends
@@ -101,11 +102,43 @@ Each register gets its own result, so one untranslatable entry cannot
 erase its siblings. Translation yields only a description. No code maps
 memory or accesses a device.
 
+## Provider references
+
+The [provider fixture](labs/qemu/x86_64/device-tree/providers.dts) puts
+the client before both providers. It exercises three [binding families](knowledge/common/device-tree.md#provider-references).
+The oscillator takes no clock arguments. The disabled controller takes one
+clock argument, two reset arguments and one power domain argument.
+
+| Client property | Resolved paths and argument cells, in order |
+| --- | --- |
+| `clocks` | `/oscillator []`, `/controller [7]`, `/oscillator []` |
+| `resets` | `/controller [3, 5]` |
+| `power-domains` | `/controller [0]` |
+
+The first pass validates a tree-wide index of handle and node-offset pairs.
+This reader accepts `phandle`, `linux,phandle` or both when their single
+cells agree. It conservatively reserves 0 and 0xffffffff in a completed
+tree. A malformed definition or conflicting identity makes the index
+unavailable. The decoder still returns raw nodes and properties.
+
+The second pass selects only the listed consumer properties. For each
+handle, it reads the provider's corresponding count and checks the entire
+argument span before iterating. Each result contains the original handle,
+the target node offset and the unsigned argument cells. Repeated handles
+are meaningful. An argument equal to a handle is still an argument.
+
+A missing target, invalid index, missing or malformed count, empty list or
+incomplete final entry makes that list unavailable. The reader never
+publishes a partial list. Separate valid lists survive an error local to
+one consumer property. This stage leaves optional holes, provider-specific
+argument constraints, dependency cycles and deferred probing open. The
+controller's disabled status remains independent of reference resolution.
+
 ## Hosted verification
 
 Use the [offline reader](tools/device-tree/README.md) for a JSON report on
 one saved blob. The [reader tests](tools/device-tree/test_inspect_dtb.py)
-passed all five cases, including inspection of the compiled board,
+passed all seven cases, including inspection of both compiled fixtures,
 rejected data, unavailable inputs and inconsistent interpreter output.
 The reader checks the display format and node identities. Topal owns all
 decoding and translation.
@@ -116,7 +149,7 @@ from the repository root. Set `DTC` to an installed compiler path when
 `dtc` is absent from PATH.
 
 ```sh
-rtk scripts/run_bounded.py -- env RUST_MIN_STACK=16777216 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 cargo build -p topal-interpreter --locked -j1
+rtk scripts/run_bounded.py --memory-limit 1455M -- env RUST_MIN_STACK=16777216 CARGO_PROFILE_DEV_OPT_LEVEL=1 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_DEV_CODEGEN_UNITS=1024 CARGO_INCREMENTAL=0 cargo build -p topal-interpreter --locked -j1
 rtk scripts/run_bounded.py --memory-limit 512M -- target/debug/topal test --jobs 1 --exact linux-kernel/kernel/firmware/device-tree.t linux-kernel/kernel/firmware
 rtk scripts/run_bounded.py --memory-limit 512M -- env DTC="${DTC:-dtc}" python3 -B linux-kernel/tools/device-tree/test_device_tree.py -v
 ```
@@ -129,9 +162,11 @@ values written independently from the fixture. A missing tool, timeout,
 unexpected diagnostic or unsuccessful process fails the test. A rejection
 requires the interpreter to finish successfully and return `None`.
 
-The selected Topal source check passed. All 15 hosted test groups passed
-in three batches of two, four and nine under a 512 MiB command limit with
-swap disabled. The property groups include 18 cases for availability and
+The selected Topal source check passed. All 19 hosted test groups passed
+in three batches of one, three and fifteen under a 512 MiB command limit
+with swap disabled. The four provider groups include the compiled fixture,
+legacy aliases, invalid identities, mixed argument widths, opaque properties
+and incomplete lists. The property groups include 18 cases for availability and
 compatibility order and 12 cases for register descriptions and bus defaults.
 The board test checks both the raw data and the derived entries for every
 node. The translation groups exercise nested buses with changing widths,
@@ -150,8 +185,10 @@ transport errors.
 | Reference artifact | SHA-256 |
 | --- | --- |
 | Installed compiler | `0f690efd51e6b32f42b3d286bc246bc49dfc3fe8fda24f1f58ddfe124988cdb5` |
-| Fixture source | `5fe46a6daa12d4a3029c5110edfa831349e3656b40d7466732a9a45005474c8d` |
-| Recorded DTB | `163f911bc80eb05f2ef9bf1dc2989e2bb9f43a9ca447643456f3e01cf7072324` |
+| Board fixture source | `5fe46a6daa12d4a3029c5110edfa831349e3656b40d7466732a9a45005474c8d` |
+| Board DTB, 546 bytes | `163f911bc80eb05f2ef9bf1dc2989e2bb9f43a9ca447643456f3e01cf7072324` |
+| Provider fixture source | `5d0a049c2d1bda25c7017d9619f0c3c9e65e7d55c4392dd67c63f8b10326d473` |
+| Provider DTB, 504 bytes | `968117172bf4b37018b4ff69391ad7555271fbe2debbfd96af691aaff1eaf9f4` |
 
 ## Acceptance limits
 
