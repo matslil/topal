@@ -33,6 +33,8 @@ The [VFS index](step-4-device-tree.md#stable-identities-across-directories)
 keeps inode numbers consistent across parent and child listings and
 property lookups on one immutable tree. A [hosted application](step-4-device-tree.md#published-directory-modules)
 uses five separate source modules to read that directory in two parts.
+The [continuation check](step-4-device-tree.md#resuming-a-directory-by-cookie)
+resumes at the next name using the cookie in the last complete record.
 The [hosted clock session](tools/drivers/README.md#exercise-a-compiled-board)
 uses those descriptions to acquire and release clocks and to check
 [registry shutdown](design/fixed-clock-shutdown.md) during cleanup.
