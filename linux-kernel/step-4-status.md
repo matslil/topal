@@ -26,6 +26,9 @@ disabled controller. The [fixed clock decoder](step-4-device-tree.md#fixed-clock
 reads the oscillator's 24 MHz rate and distinguishes invalid fields from
 an unrelated binding. Using typed property tables, the interpreter and
 both hosted profiles agree on all [22 clock cases](step-4-device-tree.md#fixed-clock-descriptions).
+The [compiled clock report](step-4-device-tree.md#compiled-clock-report)
+also retains two valid rates and one binding error in order when reading
+a synthetic tree with four children.
 The [dependency policy](design/firmware-dependencies.md)
 separates structural errors from supplier observations. Its [72 hosted cases](step-4-device-tree.md#single-dependency-decisions)
 agree with the decision table under interpretation and compiled x86-64

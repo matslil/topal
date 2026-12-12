@@ -117,6 +117,15 @@ def clock_fields(*, identifiers=b"fixed-clock\0", count=cells(0), frequency=cell
     ]
 
 
+def clock_rows(outcome):
+    """Expected report for one root node, independent of the Topal decoder."""
+    if isinstance(outcome, str):
+        return [(0, Some(outcome), None)]
+    if outcome is None:
+        return []
+    return [(0, None, Some(outcome))]
+
+
 def status_cases():
     return {
         b"okay\0": Some(True), b"ok\0": Some(True), b"reserved\0": Some(False),
@@ -370,13 +379,9 @@ class DeviceTree(WireCases, FixedClockCases, unittest.TestCase):
         compatible = None
         if identifiers.endswith(b"\0"):
             compatible = Some(list(enumerate(identifiers[:-1].split(b"\0"))))
-        clocks = []
-        if isinstance(outcome, str):
-            clocks.append((0, Some(outcome), None))
-        elif outcome is not None:
-            clocks.append((0, None, Some(outcome)))
         self.check_tree(blob(block + CLOSE + END, names), properties=properties,
-                        views=[(0, Some(True), compatible, Some([]))], fixed_clocks=clocks)
+                        views=[(0, Some(True), compatible, Some([]))],
+                        fixed_clocks=clock_rows(outcome))
 
     def check_providers(self, consumer, providers, index, bindings):
         # A client at the root references its children. The expected

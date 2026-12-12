@@ -217,12 +217,19 @@ valid string with a trailing NUL exercise three different inputs.
 Append `CompiledProperties` to check lookup and allowed names. Check
 that lookup distinguishes a missing property (`None`), zero bytes
 (`Some Empty`) and one zero byte (`Some Entry ( 0, Empty )`).
-Append `CompiledFixedClock` for the 22 shared binding cases. The hosted
-applications take typed property tables built from fixed byte constants.
-The [full reader tests](test_device_tree.py) put those properties into
-synthetic blobs and check the resulting tree and clock report. A failure
-only in that path requires checking the decoded properties and the report
-conversion separately.
+Append `CompiledFixedClock` to the comparison command for the 22 shared
+binding cases. For each typed property table, check both the public
+decision and the report for a single root node. The
+[full reader tests](test_device_tree.py) put those properties into
+synthetic blobs and check the resulting tree and clock report.
+
+Use `CompiledClockReport` for the [multi-node case](../../step-4-device-tree.md#compiled-clock-report).
+It takes `clock-report` directly from the decoded tree. Check that the
+three returned rows follow the order of the matching nodes and carry
+their structure offsets. If they differ, compare the decoded properties
+with the fixture before checking the binding and report conversion.
+The two controls should give `Some Empty` for a tree without clocks
+and `None` for a tree missing its closing node.
 
 For a quick check, append `CompiledPolicy.test_typed_and_text` to the Python
 command. Expect `(Defer, Defer, InvalidInput)` from the typed decision, its

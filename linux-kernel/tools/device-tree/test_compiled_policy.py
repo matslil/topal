@@ -7,7 +7,7 @@ import unittest
 
 from test_device_tree import (
     CLOSE, END, SOURCE, FixedClockCases, Some, WireCases, blob, cells, clock_fields,
-    compatible_cases, display, invalid_headers, node, prop, reserve, status_cases,
+    clock_rows, compatible_cases, display, invalid_headers, node, prop, reserve, status_cases,
 )
 from test_provider_graph import GRAPH, expected as graph_rows
 
@@ -224,8 +224,52 @@ unnamed is rows append (1, blank, blank)
 """, display((True, True, True, False, False, False, False)))
 
 
+class CompiledClockReport(BytesComparison):
+    """Keep structural failure, an empty report and individual binding errors distinct."""
+
+    def test_decoded_clocks(self):
+        reader = """
+read-clocks is fn (bytes : List Int) -> Optional List (Int, Optional String, Optional (Int, Optional Int, Optional List Int))
+  absent : Optional List (Int, Optional String, Optional (Int, Optional Int, Optional List Int)) is None
+  decode bytes
+    None then absent
+    Some tree then Some (clock-report tree)
+"""
+        block, names = node(), b""
+        name_offsets = {}
+        offsets = []
+        for label, fields in [
+            (b"osc", clock_fields(frequency=cells(1, 7), accuracy=cells(0), output=b"src\0",
+                                  extra=[(b"status", b"disabled\0")])),
+            (b"bus", [(b"compatible", b"simple-bus\0")]),
+            (b"bad", clock_fields(frequency=None)),
+            (b"zero", clock_fields(frequency=cells(0))),
+        ]:
+            offsets.append(len(block))
+            block += node(label)
+            for key, value in fields:
+                if value is None:
+                    continue
+                if key not in name_offsets:
+                    name_offsets[key] = len(names)
+                    names += key + b"\0"
+                block += prop(value, name_offsets[key])
+            block += CLOSE
+        expected = [
+            (offsets[0], None, Some((4294967303, Some(0), Some(b"src")))),
+            (offsets[2], Some("missing-frequency"), None),
+            (offsets[3], None, Some((0, None, None))),
+        ]
+        bindings = [reader]
+        valid = self.bind_bytes(0, blob(block + CLOSE + END, names), bindings)
+        empty = self.bind_bytes(1, blob(), bindings)
+        broken = self.bind_bytes(2, blob(node() + END), bindings)
+        bindings.append(f"(read-clocks {valid}, read-clocks {empty}, read-clocks {broken})")
+        self.compare(SOURCE, "\n".join(bindings), display((Some(expected), Some([]), None)))
+
+
 class CompiledFixedClock(FixedClockCases, HostedComparison):
-    """Compare every FixedClock alternative without invoking the tree walker."""
+    """Compare the public decision with its report row on a typed root node."""
 
     def check_clock(self, outcome, **changes):
         labels = {
@@ -248,8 +292,13 @@ class CompiledFixedClock(FixedClockCases, HostedComparison):
             bindings.append(f"key{i} : List Int is {display(name)}")
             bindings.append(f"data{i} : List Int is {display(value)}")
             bindings.append(f"p{i + 1} is p{i} append (0, key{i}, data{i})")
-        bindings.append(f"fixed-clock (p{len(rows)}, 0)")
-        self.compare(SOURCE, "\n".join(bindings), expected)
+        bindings.extend([
+            "name : List Int is Empty",
+            "nodes : List (Int, Int, List Int) is Entry ((0, -1, name), Empty)",
+            "ranges : List (Int, Int) is Empty",
+            f"(fixed-clock (p{len(rows)}, 0), clock-report (0, ranges, nodes, p{len(rows)}))",
+        ])
+        self.compare(SOURCE, "\n".join(bindings), f"({expected}, {display(clock_rows(outcome))})")
 
 
 class CompiledPolicy(HostedComparison):

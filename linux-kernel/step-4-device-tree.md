@@ -248,10 +248,34 @@ The interpreter currently limits hosted library selection to `std` and
 `advent-of-code`. It also rejects a return classifier containing a list
 of pairs with a nominal union as the second element. The per-node Topal
 API therefore lives with the decoder and returns the union directly.
-Only the hosted `solve` result converts it into an ordered fourth table
-of node offset, optional error name and optional rate description.
+The hosted `solve` result uses `clock-report` to build an ordered fourth
+table of node offset, optional error name and optional rate description.
 The other three tables retain their previous meaning. Separate hosted
 source modules and native execution still require qualification.
+
+### Compiled clock report
+
+For each of the 22 typed tables, the [comparison](tools/device-tree/test_compiled_policy.py)
+checks both the public decision and its report for a root node. A different
+binding contributes no row. A failed clock contributes its reason and no
+rate. A valid clock contributes the complete description and no error.
+
+A separate check starts with bytes for a root and four children. It calls
+`decode` and passes the resulting tree to `clock-report`. The interpreter
+and both x86-64 Linux builds return three rows in structure order.
+
+| Child | Report |
+|---|---|
+| `osc` | 4,294,967,303 Hz, accuracy 0, output name `src` |
+| `bus` | No row for `simple-bus` |
+| `bad` | `missing-frequency` with no rate |
+| `zero` | 0 Hz with neither accuracy nor output name |
+
+Each row retains its own node offset. A disabled oscillator still has a
+description. The [binding rules](design/fixed-clock.md) keep availability
+and registration separate. A valid tree without clocks yields `Some Empty`
+and an unclosed root yields `None`. This checks the fourth table in
+isolation. Compiling the complete `solve` result remains open.
 
 ## Single dependency decisions
 
