@@ -10,12 +10,20 @@ filesystem boundaries and host protections. Run commands from the repository roo
 ## Check the records first
 
 ```sh
-rtk proxy python3 -B -m unittest linux-kernel/labs/qemu/x86_64/test_vm.py linux-kernel/labs/qemu/x86_64/test_topal_gate.py -v
+rtk proxy python3 -B -m unittest -v linux-kernel/labs/qemu/x86_64/test_vm.py
+rtk proxy python3 -B -m unittest -v -k test_command_uses_the_pinned_board_ -k test_evidence_binds_inputs_artifacts_and_runtime_observations linux-kernel/labs/qemu/x86_64/test_topal_gate.py
 ```
 
-These tests build command descriptions in memory and read checked-in
-evidence. They do not start QEMU. Compare the relevant record with the
-checkout before relying on it. A pass cannot establish a fresh boot.
+The first command checks the Linux reference lab. The second selects only
+the Topal board and evidence checks. Confirm both selected tests ran. These
+checks build command descriptions in memory and read checked-in evidence.
+They do not start QEMU. A pass cannot establish a fresh boot.
+
+If `source_sha256` differs, compare the source at the revision that recorded
+the evidence with the current source. Use the record only for the matching
+revision. Report the failed comparison and leave the current boot unverified.
+Changing the recorded digest or relaxing the assertion would lose the link
+between the source and the actual run.
 
 | Question | Inspect | Limit |
 | --- | --- | --- |
