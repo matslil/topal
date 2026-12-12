@@ -24,9 +24,10 @@ Booting this revision remains unverified.
 
 Work can continue independently on the [hosted Device Tree comparisons](tools/device-tree/README.md#compare-the-hosted-compiler-and-interpreter).
 The [file checks](tools/device-tree/README.md#check-a-property-file)
-now cover lookup, byte slices and listings on the same snapshot. A next
-independent check is how a directory cursor behaves when the caller can
-accept only a prefix of complete entries. Use synthetic metadata and keep
+now cover lookup, byte slices and listings on the same snapshot. The
+[cursor checks](tools/device-tree/README.md#check-the-cursor-with-synthetic-record-sizes)
+use synthetic record sizes. A next independent check is whether the
+x86-64 record layout for fixed names agrees with the pinned ABI. Keep
 guest publication and access control unverified until separately tested.
 
 ## Implementation and evidence
@@ -85,6 +86,8 @@ walks one tree by name and reads binary property data by position.
 The tests distinguish a missing key, a zero-byte flag and a single zero.
 The [directory tests](step-4-device-tree.md#listing-system-tree-directories)
 compare all 17 names with individual lookups, including the disabled console.
+The [cursor policy](step-4-device-tree.md#reading-directory-entries-in-parts)
+selects complete prefixes and retains the index after a rejected transfer.
 The service still needs a VFS binding, access checks, the procfs link
 and sysfs publication before an application in a guest can use it.
 The [clock selection](step-4-device-tree.md#selecting-fixed-clocks-for-a-consumer)

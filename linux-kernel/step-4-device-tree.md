@@ -174,6 +174,31 @@ The listing scans the node and property tables for each direct name.
 Large-tree resource bounds, Linux visibility and order, native directory
 records, shared cookies and guest syscalls need independent qualification.
 
+## Reading directory entries in parts
+
+The [cursor policy](design/directory-cursor.md) takes a list of complete
+record sizes. The [hosted comparison](tools/device-tree/test_directory_cursor.py)
+uses synthetic records consisting of a name and a terminator. It adds
+two dot names per directory to the 17 board names. At each of the 25
+record boundaries it tries one byte less, the exact size and one byte
+more, varying the request and staging limits separately. At each of the
+29 possible start positions it models both completion and rejection.
+The interpreter and the two compiled x86-64 profiles agreed with the
+independent prefix sums in all 208 cases.
+
+A separate example uses widths 24, 40 and 24. With 48 bytes available
+the first record fits. Skipping ahead to the last record would also
+use 48 bytes and break the order. The service returns only the first.
+The next transfer fails at index 1. Its retry returns the 40-byte record.
+The last record and EOF follow in order. A fresh traversal can still
+return all 88 bytes. Further checks cover nonpositive widths, invalid
+indices, negative limits, EOF with zero space and exact sums above
+`2^64`.
+
+This tests decisions given a retained snapshot and a supplied transfer
+outcome. Native packing, descriptor aliasing, user copies, errors and
+Linux cookie values for this tree require separate checks.
+
 ## Node availability and compatibility order
 
 `describe` accepts a decoded tree. It returns an entry for every node,

@@ -111,6 +111,24 @@ includes a length, even for an empty flag. If a valid prefix appears
 before a conflict, the whole listing must fail. These checks use no
 mounted filesystem and provide no evidence about native directory cookies.
 
+## Check the cursor with synthetic record sizes
+
+Review the [cursor checks](test_directory_cursor.py) and the same hosted
+comparison helper. The [VFS policy](../../kernel/vfs/directory.t) accepts
+integer widths, an index and two byte limits. The tests supply the
+transfer outcome. They use the board names only to compute sizes.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_directory_cursor.py -v DirectoryCursor.test_complete_records DirectoryCursor.test_resume_after_rejection DirectoryCursor.test_invalid_input_and_eof DirectoryCursor.test_exact_widths DirectoryCursor.test_board_boundaries
+```
+
+Start with `DirectoryCursor.test_complete_records` for one prefix.
+Compare its first index, exclusive end and byte count before looking
+at the returned position. Use `DirectoryCursor.test_resume_after_rejection`
+for a sequence. It should retain index 1 after the rejected transfer,
+then advance to 2 on retry. The [boundary comparison](../../step-4-device-tree.md#reading-directory-entries-in-parts)
+checks each capacity separately without performing a filesystem operation.
+
 ## Check a fixed clock
 
 On the provider board, follow either reference to `/oscillator` and
