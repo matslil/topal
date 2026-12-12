@@ -51,6 +51,10 @@ tree-wide handle index, the consumer's cell list and the provider's
 argument count. Confirm local availability separately. The [provider fixture](device-tree/providers.dts)
 contains a disabled controller with valid references. Resolving those
 references cannot establish a working clock, reset or power service.
+Use the [single-dependency check](../../../tools/device-tree/README.md#check-a-single-dependency)
+to compare a policy decision with the documented inputs. A synthetic
+waiting, ready or expired observation tests only the decision. Retain
+the evidence gap if the registry supplied no observation.
 
 For a compiler or linker rejection, begin with the failing assertion and
 the compiler's recorded contract. For example, a symbol visibility check
