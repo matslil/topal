@@ -108,6 +108,15 @@ If a read fails during retirement, check whether the exact holding
 remained present. After its release the same read must fail. After a
 replacement, the old generation must fail even with a new ticket.
 
+If a board reports shutdown too early, start with the [session checks](../../../tools/device-tree/test_provider_policy.py).
+`ProviderPolicy.test_registry_reply_shape` rejects a zero count in
+`draining`. `ProviderPolicy.test_premature_shutdown_confirmation` supplies
+a well-formed `drained` while the ledger still holds one ticket. The
+session must stop at that disagreement. Both cases use synthetic data
+without running a compiler, interpreter or guest. Check the [typed state
+and complete replay](../../../tools/drivers/README.md#compare-fixed-clock-implementations)
+separately if the question concerns how the registry reached that state.
+
 For a compiler or linker rejection, begin with the failing assertion and
 the compiler's recorded contract. For example, a symbol visibility check
 can fail after linking. Compare its expected role, visibility and binding
