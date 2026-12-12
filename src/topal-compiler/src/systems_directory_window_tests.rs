@@ -122,7 +122,11 @@ fn refuses_missing_folds_and_unrepresentable_results() {
         .find(|line| line.contains("scan is widths fold"))
         .unwrap();
     for (before, after, reason) in [
-        ("pub directory-window", "directory-window", "private export"),
+        (
+            "pub directory-window is",
+            "directory-window is",
+            "private export",
+        ),
         (scan, "  scan is initial", "missing directory width fold"),
         (
             "(start, 0, false, false, false)",
