@@ -1,4 +1,19 @@
-# Agent roles
+# Agent roles and skills
+
+## Choose a workflow
+
+Load the skill for the task at hand. Each skill works from this checkout and
+uses the [repository rules](../AGENTS.md). Follow links to other skills only
+when the task calls for them.
+
+| Task | Skill |
+| --- | --- |
+| Plan a feature or follow a correction through the language and tools | [topal-change](../.agents/skills/topal-change/SKILL.md) |
+| Resolve a disputed claim or check an external interface and its provenance | [topal-research](../.agents/skills/topal-research/SKILL.md) |
+| Check a change, investigate a test result or review a PR | [topal-verify](../.agents/skills/topal-verify/SKILL.md) |
+| Learn from a recurring problem or substantial delivery | [topal-retrospective](../.agents/skills/topal-retrospective/SKILL.md) |
+
+## Choose responsibilities
 
 Roles describe the focus an agent adopts for a change. They are not fixed
 identities: one agent may perform several roles when the risk of error is low.
