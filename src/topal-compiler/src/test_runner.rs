@@ -210,6 +210,7 @@ const SHARED_REGRESSIONS: &[&str] = &[
     "examples/language/list-optional-rational-values.t",
     "examples/language/list-optional-string-values.t",
     "examples/language/list-product-values.t",
+    "examples/language/list-product-sum-fold.t",
     "examples/language/list-rational-values.t",
     "examples/language/list-string-values.t",
     "examples/language/list-string-int-pair-values.t",

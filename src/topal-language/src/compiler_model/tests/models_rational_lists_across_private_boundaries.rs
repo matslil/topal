@@ -1227,10 +1227,46 @@ values fold Idle { state, item } Pending item
     };
     assert_eq!(parameters[0].value_type, initial.value_type);
     assert_eq!(parameters[1].value_type, CompilerType::Int);
+    check_invalid_sum_states(source, "Int");
+}
+
+#[test]
+fn inline_product_folds_keep_the_row_and_nominal_sum_distinct() {
+    // TOPAL-COLLECTION-FOLD-001, TOPAL-TYPE-PRODUCT-001, TOPAL-COMPILER-SUM-001
+    let source = r#"use language (version is v0.1)
+Progress is Union
+  Idle
+  Pending : (Int, List Int, Optional Int)
+
+values : List (Int, List Int, Optional Int) is Empty
+values fold Idle { state, item } Pending item
+"#;
+    let program = analyze_for_compiler(source).unwrap();
+    let CompilerExpressionKind::ListFold { parameters, body, initial, .. } =
+        &program.main.result.kind
+    else {
+        panic!("expected an ordered fold")
+    };
+    assert_eq!(parameters[0].value_type.name(), "Progress");
+    assert_eq!(parameters[1].value_type.name(), "(Int, List Int, Optional Int)");
+    assert!(parameters[1].value_type.is_inline_list_product());
+    assert_eq!(body.result.value_type, initial.value_type);
+    assert_eq!(program.main.result.value_type, initial.value_type);
+
+    check_invalid_sum_states(source, "(Int, List Int, Optional Int)");
+}
+
+fn check_invalid_sum_states(source: &str, payload: &str) {
     let wrong = source.replace("Pending item", "item");
     assert_eq!(analyze_for_compiler(&wrong).unwrap_err().code, "E-TYPE-MISMATCH");
-    let callable = source.replace("Pending : Int", "Pending : Int\n  Apply : Function");
-    assert_eq!(analyze_for_compiler(&callable).unwrap_err().code, "E-COMPILER-UNSUPPORTED");
+    let foreign = source
+        .replace("values :", &format!("Other is Union\n  Different : {payload}\n\nvalues :"))
+        .replace("Pending item", "Different item");
+    assert_eq!(analyze_for_compiler(&foreign).unwrap_err().code, "E-TYPE-MISMATCH");
+    let callable = source.replace("  Idle", "  Idle\n  Apply : Function");
+    let error = analyze_for_compiler(&callable).unwrap_err();
+    assert_eq!(error.code, "E-COMPILER-UNSUPPORTED");
+    assert!(error.message.contains("fold subject and state"));
 }
 
 #[test]
@@ -1257,16 +1293,7 @@ values fold Idle { state, item } Pending item
         assert_eq!(program.main.result.value_type, initial.value_type);
     }
 
-    let wrong = source.replace("Pending item", "item");
-    assert_eq!(analyze_for_compiler(&wrong).unwrap_err().code, "E-TYPE-MISMATCH");
-    let foreign = source
-        .replace("values :", "Other is Union\n  Different : List Int\n\nvalues :")
-        .replace("Pending item", "Different item");
-    assert_eq!(analyze_for_compiler(&foreign).unwrap_err().code, "E-TYPE-MISMATCH");
-    let callable = source.replace("  Idle", "  Idle\n  Apply : Function");
-    let error = analyze_for_compiler(&callable).unwrap_err();
-    assert_eq!(error.code, "E-COMPILER-UNSUPPORTED");
-    assert!(error.message.contains("fold subject and state"));
+    check_invalid_sum_states(source, "List Int");
 }
 
 #[test]

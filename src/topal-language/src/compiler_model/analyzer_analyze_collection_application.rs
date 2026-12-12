@@ -578,6 +578,7 @@ impl Analyzer {
                 }
                 (CompilerType::List(element), state @ CompilerType::Sum(_))
                     if (matches!(element.as_ref(), CompilerType::String | CompilerType::Int | CompilerType::Nat)
+                        || element.is_inline_list_product()
                         || compiler_nested_int_list_element(element))
                         && compiler_environment_capture_supported(state) =>
                 {
