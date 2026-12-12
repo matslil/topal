@@ -73,6 +73,15 @@ and original octets before the interval. Keep a missing entry distinct
 from an empty flag and a read at end of file. These checks do not require
 reading firmware from the host or starting a guest.
 
+For a directory read that returns the wrong name or cookie, compare the
+[retained rows](../../../tools/device-tree/README.md#check-the-retained-listing)
+before looking at the byte layout. For example, `bin` and `lib` both fit
+a 24-byte record. Use the fixed cases to check which reference, position
+and complete listing the owner accepted. Then compare the staged bytes
+with the expected record. A refusal should leave the next read at the
+same position. This isolates selection and packing without reading a live
+directory. It leaves actual guest delivery unverified.
+
 For an unresolved [provider reference](../../../tools/device-tree/README.md#check-a-provider-reference),
 start with the reason and byte offset in `reference_errors`. Check the
 tree-wide handle index, the consumer's cell list and the provider's

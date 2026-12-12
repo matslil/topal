@@ -327,6 +327,25 @@ whether one more record would fit. An absent span alone is ambiguous.
 Inspect the completion reply and compare the state before and after the
 attempt. The hosted receiver simulates delivery.
 
+## Check the retained listing
+
+Review the two [listing tests](test_directory_transfer.py) and the
+[hosted setup](#check-the-published-directory-modules). Both use fixed
+rows and the public VFS and x86-64 modules. The first changes one field
+in an entry outside the first page. The second includes a mismatched
+width outside the selected span.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_directory_transfer.py -v DirectoryTransfer.test_retained_rows DirectoryTransfer.test_listing_validation
+```
+
+Check the [three observations](../../step-4-device-tree.md#retaining-the-directory-listing)
+separately. A stale response must fail, staging an earlier preparation
+must produce no rows, and its completion must leave the entire listing
+available for a fresh read. Compare that read with the independently
+packed bytes. Use the [alias checks](#check-the-encoded-pages-across-aliases)
+for the same path on the synthetic Device Tree.
+
 ## Check a fixed clock
 
 On the provider board, follow either reference to `/oscillator` and
