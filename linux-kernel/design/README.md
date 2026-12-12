@@ -17,6 +17,7 @@ records, not this directory alone, define language meaning.
 - [Dependency cycle detection](firmware-dependency-graph.md)
 - [Fixed clock descriptions](fixed-clock.md)
 - [Driver acquisition and rollback](driver-acquisitions.md)
+- [Fixed clock registry](fixed-clock-registry.md)
 - [Owned retained source identity state](retained-source-identity-state.md)
 - [Repeated ordinary source traversal](repeated-source-tail-traversal.md)
 - [Initial x86-64 Linux boot adapter contract](x86-boot-adapter.md)
