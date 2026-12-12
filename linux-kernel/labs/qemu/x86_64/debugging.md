@@ -80,6 +80,11 @@ release outstanding. Compare the [hosted clock session](../../../tools/drivers/R
 with and without retirement before the second request. Look for a matching
 release before rollback completes. Keep the hardware evidence gap open.
 
+For a fixed clock, [compare the typed publication and complete histories](../../../tools/drivers/README.md#compare-fixed-clock-implementations).
+If a read fails during retirement, check whether the exact holding
+remained present. After its release the same read must fail. After a
+replacement, the old generation must fail even with a new ticket.
+
 For a compiler or linker rejection, begin with the failing assertion and
 the compiler's recorded contract. For example, a symbol visibility check
 can fail after linking. Compare its expected role, visibility and binding

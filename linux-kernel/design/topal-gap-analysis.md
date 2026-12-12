@@ -138,17 +138,17 @@ before changing the transport representation.
 
 The [hosted checks](../tools/device-tree/README.md#compare-the-hosted-compiler-and-interpreter)
 exercise the dependency policy, graph and [acquisition ledger](../kernel/drivers/acquisitions.t)
-as x86-64 Linux applications. Two modules still have compilation gaps.
-The table gives the first rejection for each final expression appended
-to a temporary copy of the complete module at `-O0`.
-
-| Module | Expression | First compiler diagnostic |
-| --- | --- | --- |
-| [Device Tree](../kernel/firmware/device-tree.t) | `solve "001"` | `E-COMPILER-UNSUPPORTED` for the `Cursor` payload, a record with a stack, nodes and properties. |
-| [Fixed clocks](../kernel/drivers/fixed-clock-registry.t) | `solve "publish 20 1000"` | `E-COMPILER-UNSUPPORTED` for the `State` payload with two lists of tuples and the next ticket. |
-
-Further checks can surface later limitations after these first rejections.
-No application result or guest behavior follows from a compile failure.
+as x86-64 Linux applications. The [clock comparison](../tools/drivers/README.md#compare-fixed-clock-implementations)
+uses the same hosted target. The full [Device Tree reader](../kernel/firmware/device-tree.t)
+still fails compilation. Appending `solve "001"` to a temporary copy
+at `-O0` now passes the `Cursor` declaration and reaches
+`E-COMPILER-UNSUPPORTED` at the nested result classifier of `solve`.
+This diagnostic precedes input processing. A call to `decode` with an
+empty `List Int` independently reaches an unsupported non-scalar result.
+Calling `fixed-clock` with an empty property table and owner zero instead
+reaches `lookup`. The compiler rejects a fold over property triples
+with `Optional List Int` state. None of these diagnostics establishes
+whether the decoder would accept or reject the supplied data.
 
 The [sum checker](../../src/topal-language/src/compiler_model/collect_interface_sources.rs)
 resolved `Ledger` alone in `Advanced` but missed both names in the
@@ -176,6 +176,26 @@ to put the newest receipt first. The [hosted comparison](../step-4-device-tree.m
 checks this order and the [left fold](../../spec/containers.md#topal-collection-fold-001--left-ordered-list-fold)
 over complete event streams. These results establish application behavior
 only. Storage bounds and capability ownership in the kernel remain open.
+
+The [clock registry](../kernel/drivers/fixed-clock-registry.t) needs three
+different kinds of rows. A slot contains a rate, optional accuracy and an
+admission flag alongside its identities. Each holding keeps four integers.
+Each reply pairs a label with the complete list of output numbers.
+The [checked compiler model](../../src/topal-language/src/compiler_model/function_body_context_member_span.rs)
+admits additional flat products of `Int`, `Boolean`, `String`, `Optional Int`
+and `List Int`. Existing specialized representations remain in place.
+
+The [native implementation](../../src/topal-compiler/src/codegen/generator_emit_product_list.rs)
+stores the complete typed product before the next link. Code generation
+and debug information use the same aligned offset. On x86-64 the link
+starts at byte 48 for a slot, 32 for a holding and 16 for a reply.
+[`select`](../../spec/containers.md#topal-collection-select-001--ordered-list-selection)
+and [`append`](../../spec/containers.md#topal-list-append-001--back-insertion)
+copy retained entries in order without changing a previous list. The
+[shared example](../../examples/language/list-product-values.t) checks
+this property, nested optional values and product patterns in a fold.
+The increment leaves other field types, whole-list equality and sequence
+containment for these new products outside its supported subset.
 
 ## Feasibility gates
 

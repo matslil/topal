@@ -263,8 +263,8 @@ Two compiler fixes enabled this comparison. The [fold check](../src/topal-langua
 preserves signed entries unless it has evidence of nonnegativity. The
 [output generator](../src/topal-compiler/src/codegen/generator_emit_decision_phi.rs)
 prints both the nested reachability rows and the four fields of each
-classified link. The [remaining hosted gaps](design/topal-gap-analysis.md#hosted-compiler-results)
-affect the decoder and registry.
+classified link. The full decoder still has
+[hosted compiler gaps](design/topal-gap-analysis.md#hosted-compiler-results).
 
 The [reader option](tools/device-tree/README.md#find-cycles-in-resolved-references)
 uses blob-local node offsets for the graph. It retains the firmware data
@@ -310,11 +310,24 @@ verifies acknowledgments during rollback.
 | Retire before request 2 | `ProviderRetiring`, then `RolledBack` | The first ticket keeps the supplier draining. The registry acknowledges release of ticket 1. |
 | Retire before request 1 | `Defer`, then `RolledBack` | No tickets are held. The provider has already drained. |
 
-The [registry tests](tools/drivers/test_fixed_clock_registry.py) passed
-six groups in 65 seconds. They cover independent services, repeated
-acquisition, rate limits, exact holder checks, replacement, stale
-generations and invalid records. All 24 serialized orderings of three
-releases and one retirement preserved the correct provider state.
+The [registry cases](tools/drivers/test_fixed_clock_registry.py) passed
+under interpretation and in [hosted x86-64 programs](tools/drivers/test_compiled_clock_registry.py)
+at `-O0` and `-O2`. Each execution matched 390 expected replies across
+29 histories, covering all 13 reply kinds. All 24 serialized orderings
+of three releases and one retirement preserved the correct provider
+state. The remaining histories cover independent services, repeated
+acquisition, rate and accuracy limits, exact holder checks, replacement,
+stale generations and malformed records. A separate typed call checked
+the entire state after publication with explicit zero accuracy.
+
+The six interpreter groups took 71 seconds. The first compiled run
+exhausted the 512 MiB command limit during the permutations with six
+histories in one application. With at most two per application, all
+seven groups passed in 403 seconds with a 304 MiB peak and swap disabled.
+The [commands](tools/drivers/README.md#compare-fixed-clock-implementations)
+use the same 512 MiB limit. Each history has a separate initial state.
+The programs use fixed inputs and do not contact a device.
+
 The [session commands](tools/drivers/README.md#exercise-a-compiled-board)
 returned the recorded DTB digest and one drained service after cleanup.
 A separate synthetic two-supplier case reached `Defer` with the first
