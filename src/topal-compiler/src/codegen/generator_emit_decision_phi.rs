@@ -1340,6 +1340,9 @@ impl Generator<'_> {
                 self.emit_optional_payload_value(current.clone(), element, body, span),
                 16,
             ),
+            element if compiler_int_triple(element) => {
+                (self.emit_boxed_int_tuple(&current, 3, body, span), 24)
+            }
             element if compiler_int_int_boolean_pair(element) => {
                 let LlValue::Tuple(mut fields) = self.emit_boxed_int_tuple(&current, 2, body, span)
                 else {
