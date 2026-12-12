@@ -29,6 +29,9 @@ compare each listed name with lookup. The [x86-64 encoder](design/x86_64-directo
 packs complete records selected by the [cursor policy](design/directory-cursor.md)
 on fixed metadata. A [combined check](step-4-device-tree.md#binding-a-decoded-directory-to-records)
 follows one decoded directory through two reads.
+The [VFS index](step-4-device-tree.md#stable-identities-across-directories)
+keeps inode numbers consistent across parent and child listings and
+property lookups on one immutable tree.
 The [hosted clock session](tools/drivers/README.md#exercise-a-compiled-board)
 uses those descriptions to acquire and release clocks and to check
 [registry shutdown](design/fixed-clock-shutdown.md) during cleanup.
