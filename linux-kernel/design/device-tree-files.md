@@ -51,6 +51,36 @@ leaves it unchanged.
 This is the portable file content service. It requires no new language
 elements. The system tree, each detached tree and a raw boot blob have
 distinct provenance. Publishing the procfs link, wiring sysfs into the
-namespace, deciding access under credentials, enumerating directories,
+namespace, deciding access under credentials, packing native records,
 adding generated properties, handling overlays and verifying actual file
 operations on the reference and replacement kernels remain separate work.
+
+## TK-FIRMWARE-DIRECTORY-001
+
+TK-DEC-328 adds `firmware-list`. Walk the same components as
+`firmware-lookup` in the same immutable snapshot. Selecting a property
+returns `DirectoryFailure TreeNotDirectory`. Preserve the first lookup
+failure in `DirectoryFailure`, including a decoder rejection.
+
+For a directory return `DirectoryEntries` with its node offset and one
+row per immediate entry. An empty list is a successful result. Each row
+holds an offset, the exact name bytes and an optional length.
+
+| Entry | Offset | Length |
+| --- | --- | --- |
+| Property | Owning node | `Some` of the byte count, including zero |
+| Child directory | Child node | `None` |
+
+Resolve each name with the same component check and lookup used for a
+single path. If a name is invalid or ambiguous, fail the entire listing
+without returning a prefix. A conflict in one directory does not prevent
+an unambiguous lookup elsewhere. Include disabled devices and retain
+unit addresses. Keep property order followed by child order for repeatable
+comparisons. This internal order makes no claim about Linux traversal order.
+
+The VFS owns search and read permissions, dot entries, inode numbers,
+directory cookies and the [native record rules](reusable-readonly-namespace.md).
+No row contains a property value. Compare visible names and kinds against
+Linux separately from testing cookie progression. Before using this service
+in the kernel, bound work and storage for the snapshot and retain its
+identity across calls on an open description.
