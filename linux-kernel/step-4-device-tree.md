@@ -23,6 +23,7 @@ and its generated blob stay outside source control.
 | `drivers/of/address.c` | `describe` retains each local register and checks its complete span through nested simple buses. |
 | Provider argument parsing in `drivers/of/base.c` | `references` builds an index of node handles and resolves ordered lists using a separate count property for each binding. |
 | Fixed clock binding | `fixed-clock` takes the property table and one provider offset. It returns a typed description or a diagnostic without registering a service. |
+| Device Tree file contents in `Documentation/ABI/testing/sysfs-firmware-ofw` | `firmware-lookup` walks the component names of one decoded system tree. `firmware-read` returns the full length and the requested slice of the original property. |
 | DMA, interrupt translation and population | Separate consumers must interpret the retained properties with their bindings. No part of this decoder creates a device or grants access to resources. |
 
 The walker skips NOPs and consumes each payload as a unit. A child ends
@@ -107,6 +108,43 @@ reset list remains intact beside a failed clock list. These comparisons
 check the [diagnostic offset and reason](#failed-provider-lookups) and
 the absence of partial results. Two short final octets, an out-of-range
 value, a nondigit and an unclosed root each yield `None` for the whole report.
+
+## Reading the system tree as files
+
+[LK-DT-005](knowledge/common/device-tree.md#lk-dt-005--reading-the-system-tree-through-files)
+identifies the link that applications follow. After the VFS resolves
+`/proc/device-tree`, the [file service](design/device-tree-files.md)
+works with relative components. Lookup stays within one snapshot. It uses
+the owner's full name and structure offset, independently of whether that
+node can bind to a driver.
+
+The [fixture check](tools/device-tree/test_firmware_files.py) compared
+the complete 546-byte output of `dtc` with the independently reconstructed
+[board](labs/qemu/x86_64/device-tree/board.dts). Every byte matched. Only
+the fixed reconstruction entered the source of the hosted comparison.
+The interpreter and the x86-64 Linux applications at `-O0` and `-O2`
+agreed on all five file tests. Examples below show the bytes in hex or
+the original text with its zero terminators.
+
+| Components below the link | Observation |
+| --- | --- |
+| `bus@1000/serial@8` | Directory at offset 252, despite its disabled status |
+| `bus@1000/serial@8/topal,data` | `00 ff 80` in full. One byte at position 1 is `ff`, with file length 3. |
+| `bus@1000/serial@8/reg` | Two big-endian cells containing 8 and 8. The address stays bus-local. |
+| `bus@1000/reg` | Three big-endian cells containing 0, 4096 and 256 |
+| `aliases/serial0` | `/bus@1000/serial@8\0` |
+| `compatible` | `topal,x86-test\0topal,lab\0` |
+
+A separate tree starts with a NOP. The root at offset 4 exposes a flag
+of length zero and a one-byte zero value. A missing key yields no file.
+Ten interval cases compare signed positions and counts against explicit
+rejections or ordinary byte slices, including a zero count, the end of
+the property and exact integers above the x86-64 range. Lookup also checks
+full unit addresses, case, a child and property sharing one name, traversal
+through a property, first failure and the 255-byte component boundary.
+These are internal decisions. The tests leave Linux naming conflicts,
+mounts, permissions, directory enumeration, read syscalls against these
+files and their behavior on a booted system open.
 
 ## Node availability and compatibility order
 

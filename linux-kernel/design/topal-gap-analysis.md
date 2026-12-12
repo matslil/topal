@@ -290,6 +290,34 @@ this property, nested optional values and product patterns in a fold.
 The increment leaves other field types, whole-list equality and sequence
 containment for these new products outside its supported subset.
 
+### Folding a path over a Device Tree
+
+The [file service](device-tree-files.md) uses `List List Int` for component
+bytes and a nominal `FirmwareEntry` for the current directory, property or
+lookup error. The interpreter could evaluate that fold. The compiler
+initially rejected the pairing with `E-COMPILER-UNSUPPORTED`. It already
+had the [nested list representation](../../spec/compiler.md#topal-compiler-list-nested-int-001--nested-int-lists)
+and the [sum representation](../../spec/compiler.md#topal-compiler-sum-001--sealed-nominal-sum-lowering).
+
+The [checked model](../../src/topal-language/src/compiler_model/analyzer_analyze_collection_application.rs)
+now permits an existing supported sum state over lists of integer lists.
+Each step must return that same nominal type. The [backend](../../src/topal-compiler/src/codegen/generator_emit_list_select.rs)
+reads the entry as an inner list with the source's exact element type.
+It carries the state separately and keeps the original tag and payload
+layout. The [shared example](../../examples/language/nested-list-sum-fold.t)
+retains a prefix up to the first empty row. It also checks a tuple state
+and a deeper list of natural numbers. The latter exposed a printer that
+accepted only one inner `List Int` in this case. [List display](../../src/topal-compiler/src/codegen/generator_emit_decision_phi.rs)
+now follows the same recursive integer list classifier as the fold.
+The [file tests](../tools/device-tree/test_firmware_files.py)
+also require the first lookup error to survive later components.
+
+An earlier formulation using `select` on a list of node triples was
+rejected by the compiler. One ordered fold suffices because the decoder
+already checks sibling uniqueness. The file service does not depend on
+constructing a filtered copy. Neither the core language nor a public ABI
+changes here.
+
 ## Feasibility gates
 
 | Gate | Evidence needed before claiming success |
