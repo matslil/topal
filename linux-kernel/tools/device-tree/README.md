@@ -250,6 +250,26 @@ successful span through the surviving reference. Its first index must be
 3. Check that the last close returns an inactive state and every later
 attempt leaves it inactive.
 
+## Check the encoded pages across aliases
+
+Review the [seven cases](test_directory_transfer.py) and the
+[module runner](published_directory.py). They use the
+[hosted setup](#check-the-published-directory-modules) on fixed inputs
+with a simulated receiver. They never open a host or guest directory
+as the subject of a test.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_directory_transfer.py -v DirectoryTransfer.test_completion DirectoryTransfer.test_wrong_counts DirectoryTransfer.test_changed_description DirectoryTransfer.test_no_span DirectoryTransfer.test_root DirectoryTransfer.test_bin DirectoryTransfer.test_device_tree
+```
+
+Compare the [selected spans and bytes](../../step-4-device-tree.md#encoding-pages-across-aliases)
+before interpreting the completion. For a directory with widths 24, 24
+and 32, a request for 79 bytes must select just 48. A confirmation of
+24 leaves the cursor at zero even though a single record fits. A later
+confirmation of the entire 48 moves the cursor to two. For a different
+result, check the reference, starting position and retained widths before
+checking the target layout.
+
 ## Check a fixed clock
 
 On the provider board, follow either reference to `/oscillator` and

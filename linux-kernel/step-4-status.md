@@ -35,9 +35,12 @@ The [published module checks](tools/device-tree/README.md#check-the-published-di
 now reproduce the same 128 bytes through five separate modules and reject
 direct access to a private helper. The [cookie checks](tools/device-tree/README.md#check-a-continuation-cookie)
 resume after 72 bytes using cookie 301. The [shared position checks](tools/device-tree/README.md#check-a-shared-directory-position)
-use synthetic outcomes across duplicate, read and close. A further hosted
-check can compare planned spans with the encoded pages across two aliases.
-Guest publication, access and delivery remain unverified.
+use synthetic outcomes across duplicate, read and close. The
+[transfer checks](tools/device-tree/README.md#check-the-encoded-pages-across-aliases)
+now compare staged bytes and completion through both aliases on the root,
+`/bin` and a synthetic Device Tree. A remaining integration question is
+how to select these operations in the freestanding kernel. Guest publication,
+access and delivery remain unverified.
 
 ## Implementation and evidence
 
