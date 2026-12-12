@@ -149,3 +149,34 @@ may provide. The runtime tree describes one machine instance. A mismatch is
 handled by a stated reject, degradation, or diagnostic rule; neither input
 silently overwrites the other.
 
+## LK-DT-005 — Reading the system tree through files
+
+Reviewed for the [Linux 7.2.9 baseline](../../baseline.md#lk-baseline-001--pinned-upstream-release)
+when the kernel uses a Device Tree for enumeration and exposes it through
+sysfs and procfs. This interface is architecture independent. The x86-64
+reference machine's ACPI and PCI configuration alone does not establish
+that a system tree exists.
+
+The [pinned firmware ABI](https://github.com/gregkh/linux/blob/v7.2.9/Documentation/ABI/testing/sysfs-firmware-ofw)
+is in the testing class. Applications follow the stable `/proc/device-tree`
+link. Its target currently names `/sys/firmware/devicetree/base`.
+Other trees can have different roots. Each node contributes a directory
+named with its full component including any unit address. Each property
+contributes a file containing its original bytes. In particular a string
+terminator is data, a cell keeps its byte order and a flag with no bytes
+still has a file.
+
+The [ABI inventory](../../inventory/7.2.9/x86_64/abi-documents.json)
+records two entries from that document. The second, `/sys/firmware/fdt`,
+has separate boot-blob integrity and availability rules. A tree of nodes
+does not suffice to reconstruct that file. Check both entries and the
+stable link separately on a baseline update.
+
+[LK-UAPI-PSEUDOFS-001](linux-uapi.md#lk-uapi-pseudofs-001--text-and-filesystem-shaped-interfaces)
+and [LK-CORE-VFS-001](kernel-design.md#lk-core-vfs-001--vfs-and-filesystem-model)
+also require namespace, permission, lifetime and file operation semantics.
+The [Topal projection](../../design/device-tree-files.md) addresses lookup
+and reading the actual properties in one immutable tree. Reference
+comparisons for synthetic properties, naming conflicts, protected
+properties, directory enumeration and live updates remain open.
+
