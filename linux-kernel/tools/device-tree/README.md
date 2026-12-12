@@ -69,6 +69,29 @@ comparing the provider's cell count with the remaining bytes. Reference
 resolution covers the three [supported lists](../../step-4-device-tree.md#provider-references).
 The reader also preserves raw property bytes.
 
+## Check a property file
+
+The [file tests](test_firmware_files.py) read the immutable tree and
+exercise the [file service](../../design/device-tree-files.md). Review
+the [board](../../labs/qemu/x86_64/device-tree/board.dts) and the
+[hosted comparison](test_compiled_policy.py) first. Use the same
+interpreter and compiler builds as for the [hosted checks](#compare-the-hosted-compiler-and-interpreter).
+Set `DTC` to an installed Device Tree compiler if needed.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- env DTC="${DTC:-dtc}" python3 -B linux-kernel/tools/device-tree/test_firmware_files.py -v FileFixture.test_board_identity FirmwareFiles
+```
+
+For a discrepancy, select `FirmwareFiles.test_intervals` alone to check
+the slice of an already resolved property. Use
+`FirmwareFiles.test_present_and_missing` to include wire decoding and
+lookup. Inspect the first different owner, name or byte. Empty content
+is valid for a flag. A missing file has no size at all.
+The [board results](../../step-4-device-tree.md#reading-the-system-tree-as-files)
+include unit addresses, binary values, aliases and terminating zeros.
+Only fixed, reviewed bytes are used as source literals. Neither a live
+firmware path nor a guest is needed.
+
 ## Check a fixed clock
 
 On the provider board, follow either reference to `/oscillator` and

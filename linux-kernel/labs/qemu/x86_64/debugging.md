@@ -66,6 +66,13 @@ addresses, leave the console disabled and reject a partial entry. This answers
 the parsing question without a VM, hardware access or a driver. A matching
 description leaves actual device discovery and binding unverified.
 
+For a missing or truncated Device Tree property, [check the file view](../../../tools/device-tree/README.md#check-a-property-file).
+Use the fixed board's disabled serial node. One byte at position 1 of
+`topal,data` must be `ff`, with a total length of three. Check the owner
+and original octets before the interval. Keep a missing entry distinct
+from an empty flag and a read at end of file. These checks do not require
+reading firmware from the host or starting a guest.
+
 For an unresolved [provider reference](../../../tools/device-tree/README.md#check-a-provider-reference),
 start with the reason and byte offset in `reference_errors`. Check the
 tree-wide handle index, the consumer's cell list and the provider's

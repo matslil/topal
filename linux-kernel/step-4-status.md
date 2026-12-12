@@ -23,9 +23,10 @@ changed at `b1a2273d0fa9`. Preserve the record and the comparison.
 Booting this revision remains unverified.
 
 Work can continue independently on the [hosted Device Tree comparisons](tools/device-tree/README.md#compare-the-hosted-compiler-and-interpreter).
-For example, compare the two resolved references for the shared clock
-before checking the separate registry decisions. These checks cover
-firmware data and driver policy only.
+The [property file checks](tools/device-tree/README.md#check-a-property-file)
+now cover lookup and byte slices. A next check is whether enumeration
+and lookup agree for each visible directory entry in the same snapshot.
+Keep guest publication and access control unverified until separately tested.
 
 ## Implementation and evidence
 
@@ -77,7 +78,13 @@ The shared clock session confirmed two releases after successful setup
 and one or zero during rollback. Native device shutdown remains open.
 The [combined Device Tree report](step-4-device-tree.md#compiled-device-tree-report)
 matches the expected values for all five board layouts in the interpreter
-and both x86-64 Linux builds. The [clock selection](step-4-device-tree.md#selecting-fixed-clocks-for-a-consumer)
+and both x86-64 Linux builds.
+The [file service](step-4-device-tree.md#reading-the-system-tree-as-files)
+walks one tree by name and reads binary property data by position.
+The tests distinguish a missing key, a zero-byte flag and a single zero.
+The service still needs a VFS binding, access checks, the procfs link
+and sysfs publication before an application in a guest can use it.
+The [clock selection](step-4-device-tree.md#selecting-fixed-clocks-for-a-consumer)
 retains repeated requests for a 64-bit clock. It rejects a whole list
 if a consumer or supplier has an unavailable ancestor. A separate sibling
 can still request a zero-rate clock. External board data enters through
