@@ -500,6 +500,39 @@ numeric profiles still reject the fold. The [reviewed checks](tools/device-tree/
 build no guest image. Kernel selection, live storage, stack usage,
 delivery, cleanup and longer native listings remain open.
 
+## Checking the returned page
+
+[TK-DEC-338](design/directory-description.md#tk-vfs-directory-window-owner-001)
+connects the [directory owner](kernel/vfs/directory.t) to the five fields
+from the scan. The hosted application uses the ordinary Topal function
+on the exact bounded input. The owner checks the sum of the claimed slice
+and whether another record would fit. A final page with records is a
+successful read. Only a subsequent read starting at the end returns EOF.
+
+The [alias comparisons](#encoding-pages-across-aliases) now follow this
+path for the initial page, rejected suffix and retry. The interpreter and
+both hosted x86-64 builds agreed on the bytes. The
+[owner tests](tools/device-tree/README.md#check-the-returned-page)
+also checked the following cases.
+
+| Input or event | Observed result |
+| --- | --- |
+| Both capacities below the first width | `ShortRequest` takes priority |
+| Only staging below the first width | `ShortStaging` |
+| Missing result or inconsistent count, end or flags | All 13 cases produced no span and preserved the shared state |
+| Another alias advances while a result is pending | `StaleDirectoryPlan` |
+| Widths change from `[24, 40, 24]` to `[40, 24, 24]` | Rejected before encoding and again in a separate completion test, despite the identical 64-byte plan |
+| Reference closes or the description is released | `NoDirectoryReference` |
+| 64 records of 65,535 bytes each | A 4,194,240-byte span |
+| Append a 24-byte record | The bounded input is absent. Ordinary preparation selects all 4,194,264 bytes. |
+
+The last two cases compare counts without allocating the corresponding
+pages. The owner still depends on a pinned listing and a serialized
+caller. Checking record boundaries cannot detect a change of name that
+leaves the widths unchanged. The freestanding component remains isolated.
+No guest read, destination validation, delivery or cleanup follows from
+these comparisons.
+
 ## Node availability and compatibility order
 
 `describe` accepts a decoded tree. It returns an entry for every node,
