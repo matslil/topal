@@ -142,9 +142,37 @@ rejections or ordinary byte slices, including a zero count, the end of
 the property and exact integers above the x86-64 range. Lookup also checks
 full unit addresses, case, a child and property sharing one name, traversal
 through a property, first failure and the 255-byte component boundary.
-These are internal decisions. The tests leave Linux naming conflicts,
-mounts, permissions, directory enumeration, read syscalls against these
-files and their behavior on a booted system open.
+These are internal decisions. Linux naming conflicts, mounts, permissions,
+read syscalls against these files and behavior on a booted system remain open.
+
+## Listing system tree directories
+
+The [directory service](design/device-tree-files.md#tk-firmware-directory-001)
+lists immediate entries on a decoded snapshot. The [board comparison](tools/device-tree/test_firmware_files.py)
+uses the fixed 546 bytes as typed input to `decode`. It checks the listing
+at each of four paths, then independently looks up each expected name.
+The interpreter and both hosted x86-64 builds agreed on every name, offset,
+kind and property length. The 14 file lookups also matched the original
+bytes. These counts exclude the dot entries supplied by a VFS.
+
+| Relative path | Node offset | Properties | Direct children |
+| --- | ---: | ---: | --- |
+| Root | 0 | 3 | `aliases`, `bus@1000` |
+| `aliases` | 80 | 1 | None |
+| `bus@1000` | 128 | 5 | `serial@8` |
+| `bus@1000/serial@8` | 252 | 5 | None |
+
+Two further comparisons exercise the boundaries. One starts its root at
+offset 4 and distinguishes a zero-byte flag, a one-byte zero and an empty
+directory at offset 40. It checks rejected input, missing and invalid
+components and a file used as a directory. The other rejects a listing
+after a valid prefix when it encounters a child and property named `bus`,
+a property named `..` or a 256-byte child name. A separate child still
+lists successfully in the conflict case.
+
+The listing scans the node and property tables for each direct name.
+Large-tree resource bounds, Linux visibility and order, native directory
+records, shared cookies and guest syscalls need independent qualification.
 
 ## Node availability and compatibility order
 

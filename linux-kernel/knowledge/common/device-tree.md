@@ -175,8 +175,8 @@ stable link separately on a baseline update.
 [LK-UAPI-PSEUDOFS-001](linux-uapi.md#lk-uapi-pseudofs-001--text-and-filesystem-shaped-interfaces)
 and [LK-CORE-VFS-001](kernel-design.md#lk-core-vfs-001--vfs-and-filesystem-model)
 also require namespace, permission, lifetime and file operation semantics.
-The [Topal projection](../../design/device-tree-files.md) addresses lookup
-and reading the actual properties in one immutable tree. Reference
-comparisons for synthetic properties, naming conflicts, protected
-properties, directory enumeration and live updates remain open.
+The [Topal projection](../../design/device-tree-files.md) looks up names,
+lists direct entries and reads the actual properties in one immutable
+tree. Reference comparisons for synthetic properties, naming conflicts,
+protected properties, native directory enumeration and live updates remain open.
 

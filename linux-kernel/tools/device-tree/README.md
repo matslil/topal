@@ -92,6 +92,25 @@ include unit addresses, binary values, aliases and terminating zeros.
 Only fixed, reviewed bytes are used as source literals. Neither a live
 firmware path nor a guest is needed.
 
+## Check directory listings
+
+Review the same fixtures and the `BytesComparison.bind_bytes` helper in
+[test_compiled_policy.py](test_compiled_policy.py). It builds typed lists
+from the fixed fixture. The board test uses the same bytes checked by
+`FileFixture.test_board_identity`. Output from `dtc` stays in the data
+comparison.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_firmware_files.py -v FirmwareDirectories.test_entries_and_failures FirmwareDirectories.test_listing_rejects_a_late_conflict_or_invalid_name FirmwareDirectories.test_board_listing_and_each_lookup
+```
+
+Compare the first differing row with its separate lookup and the
+[expected board entries](../../step-4-device-tree.md#listing-system-tree-directories).
+A child row names the child offset. A file row names the owner and
+includes a length, even for an empty flag. If a valid prefix appears
+before a conflict, the whole listing must fail. These checks use no
+mounted filesystem and provide no evidence about native directory cookies.
+
 ## Check a fixed clock
 
 On the provider board, follow either reference to `/oscillator` and
