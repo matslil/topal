@@ -249,6 +249,23 @@ nodes, including self-links. Further cases covered disconnected components,
 duplicate requests, different input orders, a removed wait and six malformed
 inputs. The suite took 166 seconds on this host.
 
+The [hosted compiler comparison](tools/device-tree/test_compiled_policy.py)
+also ran the complete graph module on x86-64 Linux. The interpreter and
+both compiled profiles agreed with the independent traversal on six graphs.
+These covered empty input, a cycle with an upstream link and an unrelated
+exit, removal of a cycle edge, reversed order with a duplicate, a self-link
+beside a disconnected component and a node identity above 32 bits. Both
+an unmatched endpoint and a negative identity gave `None`. A separate
+expression checked the three reachability rows before classification.
+The exhaustive 512-graph result above remains interpreter evidence.
+
+Two compiler fixes enabled this comparison. The [fold check](../src/topal-language/src/compiler_model/analyzer_analyze_collection_application.rs)
+preserves signed entries unless it has evidence of nonnegativity. The
+[output generator](../src/topal-compiler/src/codegen/generator_emit_decision_phi.rs)
+prints both the nested reachability rows and the four fields of each
+classified link. The [remaining hosted gaps](design/topal-gap-analysis.md#hosted-compiler-results)
+affect the decoder, ledger and registry.
+
 The [reader option](tools/device-tree/README.md#find-cycles-in-resolved-references)
 uses blob-local node offsets for the graph. It retains the firmware data
 and attaches each flag pair to the corresponding reference. Only fully

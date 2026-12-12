@@ -176,18 +176,26 @@ rtk scripts/run_bounded.py --memory-limit 1455M -- env RUST_MIN_STACK=16777216 C
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_compiled_policy.py -v
 ```
 
-The [comparison](test_compiled_policy.py) appends a row of eight fixed
-`solve` calls to a temporary copy of the complete policy. Each application
-prints its tuple of decisions. The interpreter reads the source on standard
+The [comparison](test_compiled_policy.py) appends a fixed expression to
+a temporary copy of the complete policy or graph module. Each application
+prints its result. The interpreter reads the source on standard
 input. The compiler builds ordinary Linux applications at `-O0` and `-O2`.
-All three outputs must match the [decision table](../../design/firmware-dependencies.md#tk-driver-dependency-001)
-byte for byte. Each command must finish within 60 seconds with exit status
+All three outputs must match the expected value byte for byte.
+Each command must finish within 60 seconds with exit status
 zero and empty standard error. The test removes its own temporary directory
 under `linux-kernel/.cache/x86_64`.
 
-The first eight rows cover every named combination. The last row exercises
+For a quick check, append `CompiledPolicy.test_typed_and_text` to the Python
+command. Expect `(Defer, Defer, InvalidInput)` from the typed decision, its
+text equivalent and an extra field. If only the last two results differ,
+start at the adapter. If compilation fails, check the reported phase first.
+
+The full comparison also checks every named combination in the
+[decision table](../../design/firmware-dependencies.md#tk-driver-dependency-001),
 seven invalid records and a valid observation with extra whitespace.
-A failed build leaves that output unverified. These applications take no
+The graph tests compare the public rows with an [independent traversal](test_provider_graph.py)
+and inspect a small reachability table separately. This isolates errors in
+the flags from errors in the underlying paths. These applications take no
 board input and have no device or VM dependency.
 
 ## Find cycles in resolved references

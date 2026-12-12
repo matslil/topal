@@ -134,6 +134,31 @@ the [union design](../../spec/type-system.md#topal-type-union-001--nominal-label
 Recheck both controls, nested nominal identity and the hosted reader
 before changing the transport representation.
 
+### Hosted compiler results
+
+The [dependency and graph checks](../tools/device-tree/README.md#compare-the-hosted-compiler-and-interpreter)
+exercise two ordinary Topal modules as x86-64 Linux applications. Three
+others stopped in [sum declaration checking](../../src/topal-language/src/compiler_model/collect_interface_sources.rs)
+with `E-COMPILER-UNSUPPORTED` for the payload classifier. These were
+the first rejections when compiling a temporary copy of each complete
+module with the indicated final expression at `-O0`.
+
+| Module | Expression | First rejected payload |
+| --- | --- | --- |
+| [Device Tree](../kernel/firmware/device-tree.t) | `solve "001"` | `Cursor` carries a record with a stack, nodes and properties. |
+| [Acquisitions](../kernel/drivers/acquisitions.t) | `solve "request 13 1"` | `Refused` carries the nominal pair `(Ledger, Problem)`. |
+| [Fixed clocks](../kernel/drivers/fixed-clock-registry.t) | `solve "publish 20 1000"` | `State` carries two lists of tuples and the next ticket. |
+
+The checker looks up a whole nominal payload before parsing compound
+classifiers. A direct `Ledger` payload in `Advanced` passes that lookup.
+The same name inside the pair in `Refused` needs resolution within a
+product. Each proposed extension must also support the complete field
+types through lowering and display. Preserve declaration order, nominal
+identity and the selected alternative under
+[TOPAL-COMPILER-SUM-001](../../spec/compiler.md#topal-compiler-sum-001--sealed-nominal-sum-lowering).
+Further checks can surface later limitations after these first rejections.
+No application result or guest behavior follows from a compile failure.
+
 ## Feasibility gates
 
 | Gate | Evidence needed before claiming success |
