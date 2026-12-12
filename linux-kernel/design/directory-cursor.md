@@ -48,3 +48,31 @@ Linux can return a prefix if copying a later record fails. See
 Partial copies, native layout, error selection, mutation, seeking and
 concurrent use of the same description need separate evidence. Each
 architecture must qualify its adapter with its own records and limits.
+
+## TK-VFS-DIRECTORY-RESUME-001
+
+TK-DEC-333 resolves a continuation cookie within a retained immutable
+listing. The [Linux binding](firmware-directory-objects.md) checks that
+the cookies in its rows are distinct. The [target encoder](x86_64-directory-records.md)
+preserves each cookie in its record. The VFS can therefore locate a
+position without decoding target bytes.
+
+`directory-resume` takes the ordered cookies for that listing and a
+cookie to locate. For exactly one match, return `Some` of the index
+immediately after the matching row. A match on the last row gives the
+end index. For a missing or ambiguous match, return `None` and leave
+the existing position alone. Inspect the entire sequence, including
+any suffix beyond the current page. Equality is the only operation on
+the cookie. Starting a new traversal at index zero is a separate action.
+
+For example, after the first three records with cookies 93, 47 and 301,
+resuming from 301 selects index 3 even when those records occupy 72 bytes.
+An earlier cookie can select an earlier position in the same listing.
+The [firmware index](firmware-snapshot-identities.md) uses consecutive
+numbers. That choice is local to its producer.
+
+Call this pure lookup only after resolving the open description, checking
+access and retaining the right listing. A match cannot establish which
+listing supplied a number or whether an application received it. The owner
+still serializes position changes. A successful lookup alone never commits
+a transfer or implements a Linux seek operation.
