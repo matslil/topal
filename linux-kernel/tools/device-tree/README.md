@@ -214,6 +214,19 @@ and `DeviceTree.test_compatible` in the interpreter suite to check the
 same values inside a tree. A missing property, an empty property and a
 valid string with a trailing NUL exercise three different inputs.
 
+Append `CompiledNodeViews` to the comparison command to check the
+[complete node rows](../../step-4-device-tree.md#compiled-node-descriptions).
+Start with `CompiledNodeViews.test_nested_ranges`. A 16-byte region has
+a root address and a 17-byte region at the same offset has none. For
+an unexpected result, compare the local address and length before
+following each parent. Use `CompiledNodeViews.test_decoded_views` for
+the handoff from bytes. The other cases use typed tables. Check the
+same properties inside full interpreted reports with these selections.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_device_tree.py -v DeviceTree.test_registers DeviceTree.test_bus_defaults DeviceTree.test_nested_ranges DeviceTree.test_range_edges DeviceTree.test_identity_ranges DeviceTree.test_invalid_ranges
+```
+
 Append `CompiledProperties` to check lookup and allowed names. Check
 that lookup distinguishes a missing property (`None`), zero bytes
 (`Some Empty`) and one zero byte (`Some Entry ( 0, Empty )`).

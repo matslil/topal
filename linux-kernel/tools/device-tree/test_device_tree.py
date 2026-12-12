@@ -261,7 +261,136 @@ class WireCases:
         })
 
 
-class DeviceTree(WireCases, FixedClockCases, unittest.TestCase):
+class RegisterCases:
+    """LK-DT-002. Shared local spans and complete bus translations."""
+
+    def test_registers(self):
+        names = b"#address-cells\0#size-cells\0reg\0"
+        for label, address, size, data, expected in [
+            ("two entries", cells(1), cells(1), cells(4, 8, 24, 0),
+             Some([(4, Some(8), Some(4)), (24, Some(0), None)])),
+            ("high cells", cells(2), cells(2), cells(1, 2, 3, 4),
+             Some([((1 << 32) + 2, Some((3 << 32) + 4), Some((1 << 32) + 2))])),
+            ("omitted size", cells(1), cells(0), cells(3, 9),
+             Some([(3, None, None), (9, None, None)])),
+            ("short address width", b"\x01", cells(1), cells(0, 8), None),
+            ("empty size width", cells(1), b"", cells(0, 8), None),
+            ("unsupported address width", cells(3), cells(1), cells(0, 0, 0, 8), None),
+            ("unsupported size width", cells(1), cells(3), cells(0, 0, 0, 8), None),
+            ("zero stride", cells(0), cells(0), cells(0), None),
+            ("partial tuple", cells(1), cells(1), cells(4, 8, 9), None),
+            ("partial cell", cells(1), cells(0), b"\x00\x01", None),
+            ("empty value", cells(1), cells(1), b"", None),
+        ]:
+            with self.subTest(case=label):
+                header = node() + prop(address) + prop(size, names.index(b"#size"))
+                child = len(header)
+                block = header + node(b"d") + prop(data, names.index(b"reg")) + CLOSE * 2 + END
+                self.check_tree(
+                    blob(block, names), nodes=[(0, -1, b""), (child, 0, b"d")],
+                    properties=[(0, b"#address-cells", address), (0, b"#size-cells", size),
+                                (child, b"reg", data)],
+                    views=[(0, Some(True), Some([]), Some([])),
+                           (child, Some(True), Some([]), expected)],
+                )
+
+    def test_bus_defaults(self):
+        # A grandparent's one-cell address must not override bus-local defaults.
+        names = b"#address-cells\0reg\0"
+        prefix = node() + prop(cells(1)) + node(b"bus") + node(b"d")
+        data = cells(1, 0, 8)
+        block = prefix + prop(data, names.index(b"reg")) + CLOSE * 3 + END
+        self.check_tree(
+            blob(block, names), nodes=[(0, -1, b""), (24, 0, b"bus"), (32, 24, b"d")],
+            properties=[(0, b"#address-cells", cells(1)), (32, b"reg", data)],
+            views=[(0, Some(True), Some([]), Some([])), (24, Some(True), Some([]), Some([])),
+                   (32, Some(True), Some([]), Some([(1 << 32, Some(8), None)]))],
+        )
+
+    def check_translation(self, buses, registers, root_cells=2):
+        """Assemble a path and compare explicit (local, size, root) expectations."""
+        names = b"#address-cells\0#size-cells\0compatible\0ranges\0reg\0"
+        block = bytearray()
+        nodes = []
+        properties = []
+        views = []
+
+        def start(name):
+            owner = len(block)
+            parent = nodes[-1][0] if nodes else -1
+            nodes.append((owner, parent, name))
+            block.extend(node(name))
+            return owner
+
+        def put(owner, key, value):
+            properties.append((owner, key, value))
+            block.extend(prop(value, names.index(key + b"\0")))
+
+        root = start(b"")
+        put(root, b"#address-cells", cells(root_cells))
+        views.append((root, Some(True), Some([]), Some([])))
+        for bus in buses:
+            owner = start(b"bus")
+            put(owner, b"#address-cells", cells(bus.address_cells))
+            put(owner, b"#size-cells", cells(bus.size_cells))
+            put(owner, b"compatible", b"\0".join(bus.identifiers) + b"\0")
+            if bus.windows is not None:
+                put(owner, b"ranges", bus.windows)
+            views.append((owner, Some(True), Some(list(enumerate(bus.identifiers))), Some([])))
+        leaf = start(b"device")
+        value = b"".join(
+            local.to_bytes(4 * buses[-1].address_cells, "big")
+            + size.to_bytes(4 * buses[-1].size_cells, "big")
+            for local, size, _ in registers
+        )
+        put(leaf, b"reg", value)
+        views.append((leaf, Some(True), Some([]), Some([
+            (local, Some(size), None if address is None else Some(address))
+            for local, size, address in registers
+        ])))
+        block.extend(CLOSE * len(nodes) + END)
+        self.check_tree(blob(bytes(block), names), nodes=nodes, properties=properties, views=views)
+
+    def test_nested_ranges(self):
+        # A two-cell child maps into a one-cell outer bus. Only the first
+        # register also fits the full window into the two-cell root.
+        self.check_translation([
+            Bus(cells(0x1000, 1, 0x8000, 0x100)),
+            Bus(cells(1, 0, 0x1080, 0, 0x100), address_cells=2, size_cells=2,
+                identifiers=(b"topal,bridge", b"simple-bus")),
+        ], [(0x100000070, 16, 0x1000080F0), (0x100000070, 17, None)])
+
+    def test_range_edges(self):
+        self.check_translation([Bus(cells(8, 0, 0x200, 8, 16, 0, 0x400, 8))], [
+            (8, 8, 0x200), (10, 2, 0x202), (7, 2, None),
+            (15, 2, None), (16, 8, 0x400), (24, 1, None),
+        ])
+        self.check_translation([Bus(cells(0xFFFFFFF8, 0xFFFFFFFF, 0xFFFFFFF8, 8))], [
+            (0xFFFFFFFF, 1, 2**64 - 1), (0xFFFFFFFF, 2, None),
+        ])
+
+    def test_identity_ranges(self):
+        self.check_translation([Bus(b"", address_cells=2)], [
+            (5, 1, 5), (0xFFFFFFFF, 1, 0xFFFFFFFF), (0xFFFFFFFF, 2, None),
+        ], root_cells=1)
+        self.check_translation([Bus(None)], [(5, 1, None)])
+        self.check_translation([Bus(b"", identifiers=(b"other",))], [(5, 1, None)])
+
+    def test_invalid_ranges(self):
+        first = cells(8, 0, 0x200, 8)
+        # Bad entries after a match invalidate the complete mapping.
+        for label, suffix in {
+            "partial tuple": cells(42), "partial cell": b"\x01",
+            "empty span": cells(32, 0, 0x800, 0),
+            "ambiguous": cells(15, 0, 0x800, 8),
+            "child overflow": cells(0xFFFFFFFE, 0, 0x800, 3),
+            "parent overflow": cells(32, 0xFFFFFFFF, 0xFFFFFFFE, 3),
+        }.items():
+            with self.subTest(case=label):
+                self.check_translation([Bus(first + suffix)], [(8, 1, None)])
+
+
+class DeviceTree(WireCases, FixedClockCases, RegisterCases, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         CACHE.mkdir(parents=True, exist_ok=True)
@@ -482,131 +611,6 @@ class DeviceTree(WireCases, FixedClockCases, unittest.TestCase):
                 self.check_tree(blob(block, b"compatible\0"),
                                 properties=[(0, b"compatible", value)],
                                 views=[(0, Some(True), expected, Some([]))])
-
-    def test_registers(self):
-        names = b"#address-cells\0#size-cells\0reg\0"
-        for label, address, size, data, expected in [
-            ("two entries", cells(1), cells(1), cells(4, 8, 24, 0),
-             Some([(4, Some(8), Some(4)), (24, Some(0), None)])),
-            ("high cells", cells(2), cells(2), cells(1, 2, 3, 4),
-             Some([((1 << 32) + 2, Some((3 << 32) + 4), Some((1 << 32) + 2))])),
-            ("omitted size", cells(1), cells(0), cells(3, 9),
-             Some([(3, None, None), (9, None, None)])),
-            ("short address width", b"\x01", cells(1), cells(0, 8), None),
-            ("empty size width", cells(1), b"", cells(0, 8), None),
-            ("unsupported address width", cells(3), cells(1), cells(0, 0, 0, 8), None),
-            ("unsupported size width", cells(1), cells(3), cells(0, 0, 0, 8), None),
-            ("zero stride", cells(0), cells(0), cells(0), None),
-            ("partial tuple", cells(1), cells(1), cells(4, 8, 9), None),
-            ("partial cell", cells(1), cells(0), b"\x00\x01", None),
-            ("empty value", cells(1), cells(1), b"", None),
-        ]:
-            with self.subTest(case=label):
-                header = node() + prop(address) + prop(size, names.index(b"#size"))
-                child = len(header)
-                block = header + node(b"d") + prop(data, names.index(b"reg")) + CLOSE * 2 + END
-                self.check_tree(
-                    blob(block, names), nodes=[(0, -1, b""), (child, 0, b"d")],
-                    properties=[(0, b"#address-cells", address), (0, b"#size-cells", size),
-                                (child, b"reg", data)],
-                    views=[(0, Some(True), Some([]), Some([])),
-                           (child, Some(True), Some([]), expected)],
-                )
-
-    def test_bus_defaults(self):
-        # A grandparent's one-cell address must not override bus-local defaults.
-        names = b"#address-cells\0reg\0"
-        prefix = node() + prop(cells(1)) + node(b"bus") + node(b"d")
-        data = cells(1, 0, 8)
-        block = prefix + prop(data, names.index(b"reg")) + CLOSE * 3 + END
-        self.check_tree(
-            blob(block, names), nodes=[(0, -1, b""), (24, 0, b"bus"), (32, 24, b"d")],
-            properties=[(0, b"#address-cells", cells(1)), (32, b"reg", data)],
-            views=[(0, Some(True), Some([]), Some([])), (24, Some(True), Some([]), Some([])),
-                   (32, Some(True), Some([]), Some([(1 << 32, Some(8), None)]))],
-        )
-
-    def check_translation(self, buses, registers, root_cells=2):
-        """Assemble a path and compare explicit (local, size, root) expectations."""
-        names = b"#address-cells\0#size-cells\0compatible\0ranges\0reg\0"
-        block = bytearray()
-        nodes = []
-        properties = []
-        views = []
-
-        def start(name):
-            owner = len(block)
-            parent = nodes[-1][0] if nodes else -1
-            nodes.append((owner, parent, name))
-            block.extend(node(name))
-            return owner
-
-        def put(owner, key, value):
-            properties.append((owner, key, value))
-            block.extend(prop(value, names.index(key + b"\0")))
-
-        root = start(b"")
-        put(root, b"#address-cells", cells(root_cells))
-        views.append((root, Some(True), Some([]), Some([])))
-        for bus in buses:
-            owner = start(b"bus")
-            put(owner, b"#address-cells", cells(bus.address_cells))
-            put(owner, b"#size-cells", cells(bus.size_cells))
-            put(owner, b"compatible", b"\0".join(bus.identifiers) + b"\0")
-            if bus.windows is not None:
-                put(owner, b"ranges", bus.windows)
-            views.append((owner, Some(True), Some(list(enumerate(bus.identifiers))), Some([])))
-        leaf = start(b"device")
-        value = b"".join(
-            local.to_bytes(4 * buses[-1].address_cells, "big")
-            + size.to_bytes(4 * buses[-1].size_cells, "big")
-            for local, size, _ in registers
-        )
-        put(leaf, b"reg", value)
-        views.append((leaf, Some(True), Some([]), Some([
-            (local, Some(size), None if address is None else Some(address))
-            for local, size, address in registers
-        ])))
-        block.extend(CLOSE * len(nodes) + END)
-        self.check_tree(blob(bytes(block), names), nodes=nodes, properties=properties, views=views)
-
-    def test_nested_ranges(self):
-        # A two-cell child maps into a one-cell outer bus. Only the first
-        # register also fits the full window into the two-cell root.
-        self.check_translation([
-            Bus(cells(0x1000, 1, 0x8000, 0x100)),
-            Bus(cells(1, 0, 0x1080, 0, 0x100), address_cells=2, size_cells=2,
-                identifiers=(b"topal,bridge", b"simple-bus")),
-        ], [(0x100000070, 16, 0x1000080F0), (0x100000070, 17, None)])
-
-    def test_range_edges(self):
-        self.check_translation([Bus(cells(8, 0, 0x200, 8, 16, 0, 0x400, 8))], [
-            (8, 8, 0x200), (10, 2, 0x202), (7, 2, None),
-            (15, 2, None), (16, 8, 0x400), (24, 1, None),
-        ])
-        self.check_translation([Bus(cells(0xFFFFFFF8, 0xFFFFFFFF, 0xFFFFFFF8, 8))], [
-            (0xFFFFFFFF, 1, 2**64 - 1), (0xFFFFFFFF, 2, None),
-        ])
-
-    def test_identity_ranges(self):
-        self.check_translation([Bus(b"", address_cells=2)], [
-            (5, 1, 5), (0xFFFFFFFF, 1, 0xFFFFFFFF), (0xFFFFFFFF, 2, None),
-        ], root_cells=1)
-        self.check_translation([Bus(None)], [(5, 1, None)])
-        self.check_translation([Bus(b"", identifiers=(b"other",))], [(5, 1, None)])
-
-    def test_invalid_ranges(self):
-        first = cells(8, 0, 0x200, 8)
-        # Bad entries after a match invalidate the complete mapping.
-        for label, suffix in {
-            "partial tuple": cells(42), "partial cell": b"\x01",
-            "empty span": cells(32, 0, 0x800, 0),
-            "ambiguous": cells(15, 0, 0x800, 8),
-            "child overflow": cells(0xFFFFFFFE, 0, 0x800, 3),
-            "parent overflow": cells(32, 0xFFFFFFFF, 0xFFFFFFFE, 3),
-        }.items():
-            with self.subTest(case=label):
-                self.check_translation([Bus(first + suffix)], [(8, 1, None)])
 
     def test_host_transport(self):
         text = decimal(blob(cpu=255))

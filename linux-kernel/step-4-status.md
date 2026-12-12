@@ -16,8 +16,10 @@ The [compiled structural decoder](step-4-device-tree.md#compiled-structural-deco
 also returns all four result fields on five synthetic trees and rejects
 49 malformed inputs without returning a partial tree.
 The [individual node checks](step-4-device-tree.md#node-availability-and-compatibility-order)
-also compare status values and ordered compatibility strings across all three
-executions. In the full interpreted report, Topal retains the disabled
+compare status values and ordered compatibility strings across all three
+executions. The [compiled node descriptions](step-4-device-tree.md#compiled-node-descriptions)
+cover register widths and simple bus translations, including a region that
+exceeds a window by one byte. In the full interpreted report, Topal retains the disabled
 console, reports its local availability, preserves
 compatibility identifiers in preference order and follows register spans
 through nested simple buses. A [second fixture](labs/qemu/x86_64/device-tree/providers.dts)
