@@ -718,6 +718,7 @@ fn compiler_expression_is_closed_with(
         | CompilerExpressionKind::StringCharacterCount(value)
         | CompilerExpressionKind::StringUnicodeScalarValue(value)
         | CompilerExpressionKind::StringDynamicScalarCharactersCollect(value)
+        | CompilerExpressionKind::KnownCharacterList { text: value, .. }
         | CompilerExpressionKind::CharacterAsciiDecimalDigit(value)
         | CompilerExpressionKind::CharacterUnicodeWhitespace(value)
         | CompilerExpressionKind::StringCharactersCollect { text: value, .. }

@@ -1208,6 +1208,40 @@ fn models_closed_string_character_foreach() {
 }
 
 #[test]
+fn known_character_lists_keep_order_without_recursive_entry_expressions() {
+    // TOPAL-STRING-CHARACTERS-COLLECT-001, TOPAL-COMPILER-LIST-CHARACTER-CORE-001
+    let text = "a\u{301}👩‍🔬a\u{301}";
+    let source = format!(
+        "use language (version is v0.1)\n(collect (characters \"{text}\"), unicode-scalar-characters \"{text}\", collect (characters \"\"))\n"
+    );
+    let program = analyze_for_compiler(&source).unwrap();
+    let CompilerExpressionKind::Tuple(fields) = &program.main.result.kind else {
+        panic!("expected three character lists")
+    };
+    let expected = [
+        vec!["a\u{301}", "👩‍🔬", "a\u{301}"],
+        vec!["a", "\u{301}", "👩", "\u{200d}", "🔬", "a", "\u{301}"],
+        vec![],
+    ];
+    assert_eq!(fields.len(), expected.len());
+    for (field, entries) in fields.iter().zip(expected) {
+        let CompilerExpressionKind::KnownCharacterList { characters, .. } = &field.kind else {
+            panic!("expected a flat sequence of known characters")
+        };
+        assert_eq!(*characters, entries);
+    }
+
+    let long = "0123456789".repeat(200);
+    let source = format!("use language (version is v0.1)\ncollect (characters \"{long}\")\n");
+    let program = analyze_for_compiler(&source).unwrap();
+    let CompilerExpressionKind::KnownCharacterList { characters, .. } = &program.main.result.kind else {
+        panic!("expected a single character sequence")
+    };
+    assert_eq!(characters.len(), 2000);
+    assert_eq!(characters.concat(), long);
+}
+
+#[test]
 fn models_closed_string_character_collection() {
     // TOPAL-STRING-CHARACTERS-COLLECT-001,
     // TOPAL-COMPILER-STRING-CHARACTERS-COLLECT-001

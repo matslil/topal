@@ -402,14 +402,16 @@ impl Generator<'_> {
                     captured_additional_initials: Vec::new(),
                 }
             }
+            CompilerExpressionKind::KnownCharacterList { text, characters } => self
+                .emit_known_character_list(text, characters, None, body, environment, expression.span),
             CompilerExpressionKind::StringRangeCharactersCollect {
                 text,
                 characters,
                 range,
-            } => self.emit_string_range_characters_collect(
+            } => self.emit_known_character_list(
                 text,
                 characters,
-                range,
+                Some(range),
                 body,
                 environment,
                 expression.span,
