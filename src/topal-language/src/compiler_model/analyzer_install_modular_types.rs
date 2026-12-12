@@ -610,6 +610,7 @@ impl Analyzer {
     }
 
     fn parse_classifier(&self, span: Span) -> Result<CompilerType, Diagnostic> {
+        let scope = self.nominals_at(span);
         let classifier = compact_classifier(self.source.slice(span));
         if classifier == "KernelByteRegion" && self.kernel_region_vocabulary(span) {
             return Ok(CompilerType::KernelByteRegion);
@@ -636,7 +637,8 @@ impl Analyzer {
         if !self.classifier_substitutions.is_empty()
             && let Some(value_type) =
                 parse_substituted_classifier(&classifier, &self.classifier_substitutions, &|name| {
-                    self.enums
+                    scope
+                        .enums
                         .get(name)
                         .filter(|(_, declaration)| declaration.end <= span.start)
                         .map(|(enumeration, _)| CompilerType::Enum(enumeration.clone()))
@@ -647,7 +649,8 @@ impl Analyzer {
                                 .map(|(modular, _)| CompilerType::Modular(modular.clone()))
                         })
                         .or_else(|| {
-                            self.sums
+                            scope
+                                .sums
                                 .get(name)
                                 .filter(|(_, declaration)| declaration.end <= span.start)
                                 .map(|(sum, _)| CompilerType::Sum(sum.clone()))
@@ -656,12 +659,12 @@ impl Analyzer {
         {
             return Ok(value_type);
         }
-        if let Some((enumeration, declaration)) = self.enums.get(&classifier)
+        if let Some((enumeration, declaration)) = scope.enums.get(&classifier)
             && declaration.end <= span.start
         {
             return Ok(CompilerType::Enum(enumeration.clone()));
         }
-        if let Some((sum, declaration)) = self.sums.get(&classifier)
+        if let Some((sum, declaration)) = scope.sums.get(&classifier)
             && declaration.end <= span.start
         {
             return Ok(CompilerType::Sum(sum.clone()));
@@ -695,7 +698,8 @@ impl Analyzer {
             });
         }
         parse_compact_classifier_with(&classifier, &|name| {
-            self.enums
+            scope
+                .enums
                 .get(name)
                 .filter(|(_, declaration)| declaration.end <= span.start)
                 .map(|(enumeration, _)| CompilerType::Enum(enumeration.clone()))
@@ -706,7 +710,8 @@ impl Analyzer {
                         .map(|(modular, _)| CompilerType::Modular(modular.clone()))
                 })
                 .or_else(|| {
-                    self.sums
+                    scope
+                        .sums
                         .get(name)
                         .filter(|(_, declaration)| declaration.end <= span.start)
                         .map(|(sum, _)| CompilerType::Sum(sum.clone()))
@@ -723,8 +728,10 @@ impl Analyzer {
     ) -> Result<Option<CompilerType>, Diagnostic> {
         let classifier = compact_classifier(self.source.slice(span));
         let generic_pattern = classifier_uses_substitution(&classifier, substitutions);
+        let scope = self.nominals_at(span);
         if infer_classifier_substitutions(&classifier, actual, substitutions, &|name| {
-            self.enums
+            scope
+                .enums
                 .get(name)
                 .map(|(enumeration, _)| CompilerType::Enum(enumeration.clone()))
                 .or_else(|| {
@@ -733,7 +740,8 @@ impl Analyzer {
                         .map(|(modular, _)| CompilerType::Modular(modular.clone()))
                 })
                 .or_else(|| {
-                    self.sums
+                    scope
+                        .sums
                         .get(name)
                         .map(|(sum, _)| CompilerType::Sum(sum.clone()))
                 })
@@ -777,6 +785,7 @@ impl Analyzer {
         if let Some(declaration) = enum_declaration(&self.source, statement) {
             let name = self.source.slice(declaration.name);
             return self
+                .nominals_at(span)
                 .enums
                 .get(name)
                 .is_some_and(|(_, span)| *span == declaration.span);
@@ -784,6 +793,7 @@ impl Analyzer {
         if let Some(declaration) = sum_declaration(&self.source, statement) {
             let name = self.source.slice(declaration.name);
             return self
+                .nominals_at(span)
                 .sums
                 .get(name)
                 .is_some_and(|(_, span)| *span == declaration.span);

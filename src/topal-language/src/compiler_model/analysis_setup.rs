@@ -92,6 +92,42 @@ fn merge_static_provenance(left: StaticValueFacts, right: StaticValueFacts) -> S
     }
 }
 
+struct NominalScope {
+    enums: EnumTypes,
+    enum_alternatives: EnumAlternativeBindings,
+    sums: SumTypes,
+    sum_alternatives: SumAlternativeBindings,
+}
+
+impl NominalScope {
+    fn collect(
+        source: &SourceText,
+        statements: &[Statement],
+        module: Option<&str>,
+    ) -> Result<Self, Diagnostic> {
+        let (enums, enum_alternatives) = collect_enums(source, statements, module)?;
+        let (sums, sum_alternatives) =
+            collect_sums(source, statements, &enums, &enum_alternatives, module)?;
+        Ok(Self {
+            enums,
+            enum_alternatives,
+            sums,
+            sum_alternatives,
+        })
+    }
+
+    fn identity(module: Option<&str>, name: &str) -> String {
+        module.map_or_else(|| name.to_owned(), |path| format!("{path}.{name}"))
+    }
+
+    fn contains(&self, name: &str) -> bool {
+        self.enums.contains_key(name)
+            || self.enum_alternatives.contains_key(name)
+            || self.sums.contains_key(name)
+            || self.sum_alternatives.contains_key(name)
+    }
+}
+
 struct Analyzer {
     source: SourceText,
     language_version: LanguageVersion,
@@ -99,10 +135,8 @@ struct Analyzer {
     kernel_region_sources: Vec<Span>,
     kernel_region_count_upper: Option<u64>,
     kernel_tail_terminal_rules: bool,
-    enums: EnumTypes,
-    enum_alternatives: EnumAlternativeBindings,
-    sums: SumTypes,
-    sum_alternatives: SumAlternativeBindings,
+    root_nominals: NominalScope,
+    module_nominals: Vec<(Span, NominalScope)>,
     modulars: ModularTypes,
     interfaces: InterfaceTypes,
     interface_implementations: Vec<CompilerInterfaceImplementation>,
@@ -151,14 +185,20 @@ struct Analyzer {
 }
 
 impl Analyzer {
+    // Signature checking can precede entry into a function's body. Resolve
+    // each name at its own source location, including nested specializations.
+    fn nominals_at(&self, span: Span) -> &NominalScope {
+        self.module_nominals
+            .iter()
+            .find(|(range, _)| range.start <= span.start && span.end <= range.end)
+            .map_or(&self.root_nominals, |(_, scope)| scope)
+    }
+
     fn new(
         source: SourceText,
         language_version: LanguageVersion,
         language_features: Vec<String>,
-        enums: EnumTypes,
-        enum_alternatives: EnumAlternativeBindings,
-        sums: SumTypes,
-        sum_alternatives: SumAlternativeBindings,
+        root_nominals: NominalScope,
     ) -> Self {
         Self {
             source,
@@ -167,10 +207,8 @@ impl Analyzer {
             kernel_region_sources: Vec::new(),
             kernel_region_count_upper: Some(65536),
             kernel_tail_terminal_rules: false,
-            enums,
-            enum_alternatives,
-            sums,
-            sum_alternatives,
+            root_nominals,
+            module_nominals: Vec::new(),
             modulars: BTreeMap::new(),
             interfaces: BTreeMap::new(),
             interface_implementations: Vec::new(),
@@ -558,32 +596,30 @@ fn analyze_for_compiler_options(
         .collect::<BTreeSet<_>>();
     validate_compiler_library_selections(&source, &root_statements, &available_libraries)?;
 
-    let (enums, enum_alternatives) = collect_enums(&source, &root_statements)?;
-    let (sums, sum_alternatives) =
-        collect_sums(&source, &root_statements, &enums, &enum_alternatives)?;
+    let root_nominals = NominalScope::collect(&source, &root_statements, None)?;
     let modular_sources = collect_modular_sources(
         &source,
         &root_statements,
-        &enums,
-        &enum_alternatives,
-        &sums,
-        &sum_alternatives,
+        &root_nominals.enums,
+        &root_nominals.enum_alternatives,
+        &root_nominals.sums,
+        &root_nominals.sum_alternatives,
     )?;
     let interface_sources = collect_interface_sources(
         &source,
         &root_statements,
-        &enums,
-        &enum_alternatives,
-        &sums,
-        &sum_alternatives,
+        &root_nominals.enums,
+        &root_nominals.enum_alternatives,
+        &root_nominals.sums,
+        &root_nominals.sum_alternatives,
         &modular_sources,
     )?;
     let reserved_names = compiler_reserved_names(
         &source,
-        &enums,
-        &enum_alternatives,
-        &sums,
-        &sum_alternatives,
+        &root_nominals.enums,
+        &root_nominals.enum_alternatives,
+        &root_nominals.sums,
+        &root_nominals.sum_alternatives,
         &modular_sources,
         &interface_sources,
     );
@@ -591,10 +627,7 @@ fn analyze_for_compiler_options(
         source.clone(),
         language_version,
         language_features,
-        enums,
-        enum_alternatives,
-        sums,
-        sum_alternatives,
+        root_nominals,
     );
     analyzer.generalized_exports = generalized_exports.iter().cloned().collect();
     if matches!(
@@ -652,6 +685,15 @@ fn analyze_for_compiler_options(
         }
         reject_later_language_selections(&source, &statements)?;
         validate_compiler_library_selections(&source, &statements, &available_libraries)?;
+        // This is ordinary source composition. The systems publishers
+        // keep their separate restrictions on imported declarations.
+        if region_entry.is_none()
+            && !analyzer.language_features.iter().any(|f| f == "systems")
+            && !module_features.iter().any(|f| f == "systems")
+        {
+            let scope = NominalScope::collect(&source, &statements, Some(&identity.join(".")))?;
+            analyzer.module_nominals.push((*range, scope));
+        }
         if module_version != language_version {
             return Err(source_diagnostic(
                 &source,
@@ -722,7 +764,7 @@ fn analyze_for_compiler_options(
         &source,
         &root_statements,
         &reserved_names,
-        &analyzer.enums,
+        &analyzer.root_nominals.enums,
         &analyzer.functions,
         &mut analyzer.generators,
     )?;
@@ -1464,6 +1506,7 @@ fn compiler_reserved_names(
 fn collect_enums(
     source: &SourceText,
     statements: &[Statement],
+    module: Option<&str>,
 ) -> Result<(EnumTypes, EnumAlternativeBindings), Diagnostic> {
     let mut enums = BTreeMap::new();
     let mut alternatives = BTreeMap::new();
@@ -1502,7 +1545,7 @@ fn collect_enums(
             }
         }
         let enumeration = CompilerEnumType {
-            name: name.clone(),
+            name: NominalScope::identity(module, &name),
             alternatives: declarations.into_iter().map(|(label, _)| label).collect(),
         };
         enums.insert(name, (enumeration.clone(), declaration_span));
