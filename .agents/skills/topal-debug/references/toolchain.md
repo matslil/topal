@@ -102,6 +102,31 @@ status and errors. If only O2 differs, inspect the optimization plan with
 If both differ, check shared lowering, runtime and target assumptions first.
 Agreement still needs a rule-derived expectation.
 
+### Isolate a systems compiler decision
+
+If a pure function passes hosted tests but a systems profile rejects it,
+check the declared types, supported operators and allocation rules for
+that profile. Locate the first failing stage. A type or bounds question
+can often be answered by an ordinary compiler unit test on a source
+string. Check what the test builds before running it. Some tests in the
+same module can continue through linking or guest execution.
+
+For example, one directory reader asked whether the next record fits.
+Adding a byte to 2⁶⁴ − 1 must exceed a 64-bit limit. Both hosted profiles
+agreed, but the freestanding checker reported `expected numeric bound`.
+Its arithmetic path was trying to bound the operands of Boolean `and`.
+A single comparison worked as a control. The directory code used explicit
+decisions supported by that profile. A separate rejection test checked
+that the diagnostic named the unsupported operation.
+
+If the question concerns code generation, check the compiler's structured
+output and verify its freshly generated intermediate representation for
+that pure function. Stop there when that answers the question. Record the
+input domain and the bound separately from runtime measurements. This
+check leaves linking, execution and live storage ownership open. If the
+only available helper builds a sensitive workload, use the independent
+source check and record the missing evidence.
+
 ### Published functions and build inputs
 
 When a function works in one source file but fails as a library call,
