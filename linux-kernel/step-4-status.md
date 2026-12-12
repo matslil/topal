@@ -46,10 +46,12 @@ now checks the five result fields and the retained record boundaries.
 Rejected replies leave both aliases at the same index. The
 [retained listing](step-4-device-tree.md#retaining-the-directory-listing)
 distinguishes names, inodes, types and cookies even when every width
-matches. The next independent check can compare lookup, metadata and
-enumeration for the same immutable namespace, including the parent of
-`/bin`. The compiler checks do not establish a callable library or a stack
-bound. Guest publication, access and delivery remain unverified.
+matches. The [boot namespace](step-4-source-namespace.md) now feeds the
+same tree to lookup, metadata and directory reads. The next independent
+check can connect the decoded firmware tree to pathname resolution below
+`/sys/firmware/devicetree/base`. The compiler checks do not establish a
+callable library or a stack bound. Guest publication, access and delivery
+remain unverified.
 
 ## Implementation and evidence
 

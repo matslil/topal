@@ -346,6 +346,25 @@ available for a fresh read. Compare that read with the independently
 packed bytes. Use the [alias checks](#check-the-encoded-pages-across-aliases)
 for the same path on the synthetic Device Tree.
 
+## Check the boot namespace
+
+Review the [namespace cases](test_namespace.py), [transfer cases](test_directory_transfer.py)
+and [hosted module setup](#check-the-published-directory-modules).
+The paths below are byte lists supplied to Topal. None selects an actual
+host or guest file. The runner checks the source, dependencies, target
+and optimization level before running each hosted build.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_namespace.py -v Namespace.test_components Namespace.test_delegation Namespace.test_name_errors Namespace.test_component_limits Namespace.test_invalid_tree Namespace.test_nonstandard_tree Namespace.test_metadata Namespace.test_listing
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_directory_transfer.py -v DirectoryTransfer.test_root DirectoryTransfer.test_root_with_tmp DirectoryTransfer.test_bin DirectoryTransfer.test_absent_listing DirectoryTransfer.test_device_tree
+```
+
+Expect eight namespace and five transfer tests. Compare the
+[two root views](../../step-4-source-namespace.md#data-flow) before
+interpreting different counts. Check the selected object, its parent,
+metadata and ordered children before comparing widths and bytes. A
+delegated path keeps the remaining bytes for the next service.
+
 ## Check a fixed clock
 
 On the provider board, follow either reference to `/oscillator` and
