@@ -421,8 +421,10 @@ the first stages the same suffix again and confirms its length.
 | Initial `/bin` | `busybox` | 32 |
 | Decoded synthetic Device Tree | `flag`, `zero`, `port@2` | 80 |
 
-Both initial directories use the [static namespace](design/reusable-readonly-namespace.md#resolution-and-operations)
-facts. The third case obtains the rows through the [five separate modules](#published-directory-modules).
+Both initial directories now use the [Topal namespace](step-4-source-namespace.md).
+An additional check resolves `/tmp/..` in the later profile and gets a
+48-byte suffix containing `bin` and `tmp`. The Device Tree case obtains
+the rows through the [five separate modules](#published-directory-modules).
 The interpreter and both hosted x86-64 profiles matched every byte of
 the independent records. A closed reference, EOF and a wrong encoder
 count produced no staged bytes.
