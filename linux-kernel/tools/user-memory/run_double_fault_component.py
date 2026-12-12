@@ -179,6 +179,10 @@ def replay(output, result, save):
         work = lab.checked(row['evidence']['observations.json']).parent
         data, metadata = reader.read_artifacts(build)
         static = reader.inspect_storage(data, metadata)
+        # The complete boot image has now been checked against its binding.
+        # Only the ELF is used for the observation and negative-control passes.
+        kernel = data['kernel']
+        del data
         observed = lab.load(work / 'observations.json')
         owners = lab.load(build / 'root-backing-owners.json')
 
@@ -187,13 +191,14 @@ def replay(output, result, save):
             return path.read_bytes() if path.is_file() else (build / filename).read_bytes()
 
         def inspect(candidate):
-            return reader.inspect_native(candidate, metadata['contract'], data['kernel'],
+            return reader.inspect_native(candidate, metadata['contract'], kernel,
                 static['site'], read, layout=metadata['plan']['layout'],
                 boot_contract=metadata['boot_binding'], owners=owners)
 
         summary = inspect(observed)
         controls = reader.controls(observed, inspect)
         assert summary == expected and controls == row['saved_record_controls']
+        del observed
         result['cases'][name] = dict(passed=True, native_reexecuted=False,
             summary=summary, saved_record_controls=controls,
             artifacts=row['artifacts'], evidence=row['evidence'])
