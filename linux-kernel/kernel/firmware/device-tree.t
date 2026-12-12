@@ -265,14 +265,62 @@ compatibility is fn (value : Optional List Int) -> Optional List (Int, List Int)
     None then Some rows
     Some bytes then complete-list (bytes fold (rows, word, true) { (r, w, good), byte } string-step (r, w, good, byte))
 
-node-info is fn (id : Int, properties : List (Int, List Int, List Int)) -> (Int, Optional Boolean, Optional List (Int, List Int))
+# LK-DT-002. Decode addresses in parent bus coordinates only. These are
+# descriptions, including for unavailable nodes. They cannot be used for I/O.
+width is fn (value : Optional List Int, fallback : Int) -> Int
+  value
+    None then fallback
+    Some bytes then width-cell bytes
+
+width-cell is fn (bytes : List Int) -> Int
+  (entry-count bytes) = 4
+    true then cell (bytes, 0)
+    false then -1
+
+extent is fn ((bytes : List Int, at : Int, count : Int)) -> Optional Int
+  omitted : Optional Int is None
+  count = 0
+    true then omitted
+    false then Some (number (bytes, at, count))
+
+entries is fn ((bytes : List Int, address : Int, size : Int)) -> Optional List (Int, Optional Int)
+  stride is address + size
+  end is entry-count bytes
+  absent : Optional List (Int, Optional Int) is None
+  (end > 0) and ((end % stride) = 0)
+    true then Some (whole-entries (bytes, address, size))
+    false then absent
+
+whole-entries is fn ((bytes : List Int, address : Int, size : Int)) -> List (Int, Optional Int)
+  stride is address + size
+  end is entry-count bytes
+  starts is collect (0 iterate ({ i } i + stride) take-while ({ i } (i + stride) <= end))
+  empty : List (Int, Optional Int) is Empty
+  starts fold empty { result, at } result append (number (bytes, at, address), extent (bytes, at + address, size))
+
+bus-entries is fn ((bytes : List Int, parent : Int, properties : List (Int, List Int, List Int))) -> Optional List (Int, Optional Int)
+  address is width (lookup (properties, parent, literal "#address-cells"), 2)
+  size is width (lookup (properties, parent, literal "#size-cells"), 1)
+  supported is ((1 <= address) and (address <= 2)) and ((0 <= size) and (size <= 2))
+  absent : Optional List (Int, Optional Int) is None
+  (parent >= 0) and supported
+    true then entries (bytes, address * 4, size * 4)
+    false then absent
+
+registers is fn ((id : Int, parent : Int, properties : List (Int, List Int, List Int))) -> Optional List (Int, Optional Int)
+  empty : List (Int, Optional Int) is Empty
+  lookup (properties, id, literal "reg")
+    None then Some empty
+    Some bytes then bus-entries (bytes, parent, properties)
+
+node-info is fn ((id : Int, parent : Int, properties : List (Int, List Int, List Int))) -> (Int, Optional Boolean, Optional List (Int, List Int), Optional List (Int, Optional Int))
   status is lookup (properties, id, literal "status")
   compatible is lookup (properties, id, literal "compatible")
-  (id, availability status, compatibility compatible)
+  (id, availability status, compatibility compatible, registers (id, parent, properties))
 
-pub describe is fn ((cpu : Int, ranges : List (Int, Int), nodes : List (Int, Int, List Int), properties : List (Int, List Int, List Int))) -> List (Int, Optional Boolean, Optional List (Int, List Int))
-  empty : List (Int, Optional Boolean, Optional List (Int, List Int)) is Empty
-  nodes fold empty { results, (id, parent, name) } results append (node-info (id, properties))
+pub describe is fn ((cpu : Int, ranges : List (Int, Int), nodes : List (Int, Int, List Int), properties : List (Int, List Int, List Int))) -> List (Int, Optional Boolean, Optional List (Int, List Int), Optional List (Int, Optional Int))
+  empty : List (Int, Optional Boolean, Optional List (Int, List Int), Optional List (Int, Optional Int)) is Empty
+  nodes fold empty { results, (id, parent, name) } results append (node-info (id, parent, properties))
 
 # The hosted interpreter takes text. Use exactly three decimal digits per
 # octet. The same range check applies to programmatic callers of decode.
@@ -292,10 +340,10 @@ from-input is fn ((values : List Int, n : Int, count : Int)) -> Optional (Int, L
     true then decode values
     false then absent
 
-solve is fn (text : String) -> Optional ((Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int)), List (Int, Optional Boolean, Optional List (Int, List Int)))
+solve is fn (text : String) -> Optional ((Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int)), List (Int, Optional Boolean, Optional List (Int, List Int), Optional List (Int, Optional Int)))
   octets : List Int is Empty
   data is (collect (characters text)) fold (octets, 0, 0) { (values, n, count), c } input-step (values, n, count, c)
-  absent : Optional ((Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int)), List (Int, Optional Boolean, Optional List (Int, List Int))) is None
+  absent : Optional ((Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int)), List (Int, Optional Boolean, Optional List (Int, List Int), Optional List (Int, Optional Int))) is None
   from-input data
     None then absent
     Some tree then Some (tree, describe tree)

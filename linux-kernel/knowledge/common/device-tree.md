@@ -40,13 +40,20 @@ The semantic model retains:
 - byte-valued properties plus binding-directed typed interpretations;
 - `compatible` lists in preference order;
 - phandles and references with provider-defined argument-cell counts;
-- inherited `#address-cells` and `#size-cells`, `reg`, and recursive `ranges`
+- parent bus `#address-cells` and `#size-cells`, `reg`, and recursive `ranges`
   or `dma-ranges` translation;
 - interrupt parents, domains, specifier cells, and mapping;
 - clocks, resets, power domains, IOMMUs, GPIOs, pin control, and other
   provider/consumer references; and
 - `/chosen`, memory nodes, `/reserved-memory`, aliases, CPU topology, and the
   other platform-level conventions selected by an architecture profile.
+
+The [Device Tree cell rules](https://devicetree-specification.readthedocs.io/en/stable/devicetree-basics.html#address-cells-and-size-cells)
+use the immediate parent's cell counts for a child's `reg`. Each bus defines
+its own counts. If omitted, the specification recommends client defaults
+of two address cells and one size cell. A zero size count omits the length.
+Linux 7.2.9 compatibility for incomplete legacy descriptions, including
+any ancestor fallback, needs separate evidence before relying on it.
 
 Raw properties do not become ambient driver authority. A binding-specific
 decoder converts a validated node into resources and dependency references;
