@@ -27,9 +27,10 @@ The [file checks](tools/device-tree/README.md#check-a-property-file)
 now cover lookup, byte slices and listings on the same snapshot. The
 [cursor checks](tools/device-tree/README.md#check-the-cursor-with-synthetic-record-sizes)
 use synthetic record sizes. The [x86-64 comparisons](tools/device-tree/README.md#check-x86-64-directory-records)
-check the pinned layout with fixed metadata. A next independent check is
-to connect a decoded listing to the cursor and encoder with explicit
-snapshot identities. Guest publication and access control remain unverified.
+check the pinned layout with fixed metadata. The [combined check](tools/device-tree/README.md#check-a-listing-through-to-the-target-bytes)
+now connects the decoded listing to the cursor and encoder. A next check
+is whether the same snapshot maps names to consistent identities across
+parent and child directories. Guest publication and access remain unverified.
 
 ## Implementation and evidence
 
@@ -91,6 +92,8 @@ The [cursor policy](step-4-device-tree.md#reading-directory-entries-in-parts)
 selects complete prefixes and retains the index after a rejected transfer.
 The [x86-64 encoder](step-4-device-tree.md#encoding-x86-64-directory-records)
 emits the exact bytes for each selected span, including the last cookie.
+The [Linux binding](step-4-device-tree.md#binding-a-decoded-directory-to-records)
+checks each supplied key against the listing before making records available.
 The service still needs a VFS binding, access checks, the procfs link
 and sysfs publication before an application in a guest can use it.
 The [clock selection](step-4-device-tree.md#selecting-fixed-clocks-for-a-consumer)

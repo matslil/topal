@@ -27,7 +27,8 @@ cover a disabled device as well as root properties.
 The [directory checks](step-4-device-tree.md#listing-system-tree-directories)
 compare each listed name with lookup. The [x86-64 encoder](design/x86_64-directory-records.md)
 packs complete records selected by the [cursor policy](design/directory-cursor.md)
-on fixed metadata.
+on fixed metadata. A [combined check](step-4-device-tree.md#binding-a-decoded-directory-to-records)
+follows one decoded directory through two reads.
 The [hosted clock session](tools/drivers/README.md#exercise-a-compiled-board)
 uses those descriptions to acquire and release clocks and to check
 [registry shutdown](design/fixed-clock-shutdown.md) during cleanup.

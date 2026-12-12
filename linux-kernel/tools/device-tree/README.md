@@ -154,6 +154,27 @@ Inspect the cookie separately from the length. Use
 request or staging capacity limits the result. The [layout checks](../../step-4-device-tree.md#encoding-x86-64-directory-records)
 include signed cookies, raw name bytes and all padding lengths.
 
+## Check a listing through to the target bytes
+
+Review [the object tests](test_firmware_directory.py), the fixed
+`page_source` caller in [test_dirent64.py](test_dirent64.py) and the
+[Linux binding](../../kernel/linux/firmware-directory.t). The combined
+comparison joins the reviewed firmware, VFS, binding and x86-64 encoder
+sources in one hosted application. It has no guest or live directory
+input. Use the same bounded runner as the [record checks](#check-x86-64-directory-records).
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_firmware_directory.py -v FirmwareObjects.test_dot_entries_and_flag FirmwareObjects.test_refused_bindings FirmwareObjects.test_decoded_listing_to_records
+```
+
+If only the combined check fails, compare the listing and the supplied
+identities first. The root offset is 4 and `port@2` is at 40. Changing
+that target to 44 in the metadata must reject even a request that
+would return only the two dot entries. If identities agree, compare the
+[expected record boundaries](../../step-4-device-tree.md#binding-a-decoded-directory-to-records)
+and each record's final cookie. A passing combined test leaves access,
+module linkage and guest delivery unverified.
+
 ## Check a fixed clock
 
 On the provider board, follow either reference to `/oscillator` and
