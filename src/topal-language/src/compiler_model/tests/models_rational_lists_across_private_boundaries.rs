@@ -1071,6 +1071,26 @@ last empty
 }
 
 #[test]
+fn list_valued_triples_fold_into_an_optional_integer_list() {
+    // TOPAL-COLLECTION-FOLD-001, TOPAL-TYPE-OPTIONAL-BOUNDARY-001
+    let source = include_str!("../../../../../examples/language/optional-list-row-fold.t");
+    let program = analyze_for_compiler(source).unwrap();
+    let output = CompilerType::Optional(Box::new(CompilerType::List(Box::new(CompilerType::Int))));
+    let result = CompilerType::Tuple(vec![output; 3]);
+    assert_eq!(program.main.result.value_type, result);
+    let naturals = source
+        .replace("Int, Int, List Int", "Int, Int, List Nat")
+        .replace("data : List Int", "data : List Nat")
+        .replace("none : List Int", "none : List Nat")
+        .replace("one : List Int", "one : List Nat");
+    assert_eq!(analyze_for_compiler(&naturals).unwrap().main.result.value_type, result);
+    for wrong in ["Some target", "data"] {
+        let invalid = source.replace("step (previous, target, data)", wrong);
+        assert_eq!(analyze_for_compiler(&invalid).unwrap_err().code, "E-TYPE-MISMATCH");
+    }
+}
+
+#[test]
 fn nested_int_entry_containment_checks_the_inner_list_classifier() {
     // TOPAL-LIST-CONTAINS-ENTRY-001, TOPAL-COMPILER-SUBSET-001
     let source = r#"use language (version is v0.1)

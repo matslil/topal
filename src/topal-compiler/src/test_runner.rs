@@ -246,6 +246,7 @@ const SHARED_REGRESSIONS: &[&str] = &[
     "examples/language/ordinary-functions.t",
     "examples/language/optional-boolean-values.t",
     "examples/language/optional-function-environments.t",
+    "examples/language/optional-list-row-fold.t",
     "examples/language/optional-rational-values.t",
     "examples/language/optional-result-composition.t",
     "examples/language/optional-row-fields.t",
