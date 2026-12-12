@@ -98,3 +98,42 @@ rtk scripts/run_bounded.py --memory-limit 512M -- env DTC="${DTC:-dtc}" python3 
 These checks cover LK-DT-001 and LK-DT-002 on the host. See the
 [Step 4 report](../../step-4-device-tree.md) for supported bindings,
 limitations and remaining boot and driver evidence.
+
+## Check a single dependency
+
+The [decision policy](../../design/firmware-dependencies.md) accepts
+one requirement, one reference outcome and one supplier observation as
+whitespace-separated words. A test can exercise this boundary without a
+live registry. For example, an entry for the disabled controller in the
+provider fixture has the following input.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- target/debug/topal linux-kernel/kernel/firmware/provider-policy.t /dev/stdin <<'INPUT'
+required resolved disabled
+INPUT
+```
+
+Expect `DisabledProvider`. For the locally available oscillator, the
+input `required resolved unchecked` gives `ObserveProvider`. A saved
+board cannot establish that its driver has bound. Use `ready` only for
+an explicit observation or a labeled synthetic case. Even the result
+`AcquisitionCandidate` grants no service access.
+
+| Field | Accepted words |
+| --- | --- |
+| Requirement from the selected binding | `required`, `optional` |
+| Reference | `absent`, `invalid`, `unresolved`, `resolved` |
+| Supplier | `unchecked`, `disabled`, `waiting`, `ready`, `failed`, `retiring`, `cycle`, `expired` |
+
+For an absent consumer property use `absent`. A `missing-provider`
+diagnostic maps to `unresolved`. Other reference errors map to `invalid`.
+Use `unchecked` for all three as there is no target to observe. For a
+resolved target, retain local availability separately from runtime state.
+Unknown words or a wrong field count produce `InvalidInput`.
+
+To check the finite matrix and the compiled provider fixture, use the
+same interpreter and compiler as for the reader.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- env DTC="${DTC:-dtc}" python3 -B linux-kernel/tools/device-tree/test_provider_policy.py -v
+```

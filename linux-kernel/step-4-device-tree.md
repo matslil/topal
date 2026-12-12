@@ -159,6 +159,27 @@ a separate decision. A complete reference establishes only the target
 identity. A driver may need to defer even after every reference has
 resolved.
 
+## Single dependency decisions
+
+The [TK-DEC-320 policy](design/firmware-dependencies.md) classifies one
+reference using an explicit requirement, reference result and supplier
+observation. It uses ordinary Topal Boolean and Enum decisions. Its
+[hosted adapter](tools/device-tree/README.md#check-a-single-dependency)
+accepts named data. The tests supply observations explicitly.
+
+All three [policy test groups](tools/device-tree/test_provider_policy.py)
+passed. The product of two requirement choices, four reference outcomes
+and eight supplier observations covered 64 cases. Only the two combinations
+with a resolved link and a ready provider produced `AcquisitionCandidate`.
+The adapter rejected seven malformed input cases. The three clock entries
+from the compiled fixture produced `ObserveProvider`, `DisabledProvider`
+and `ObserveProvider` in order. The test supplied no registry readiness.
+
+This checks the decision for given evidence. An actual registry must
+validate supplier identity and lifetime, detect cycles and timeouts,
+wake waiting consumers and acquire or release a service. None of those
+operations occurred here.
+
 ## Hosted verification
 
 Use the [offline reader](tools/device-tree/README.md) for a JSON report on
@@ -175,8 +196,10 @@ from the repository root. Set `DTC` to an installed compiler path when
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 1455M -- env RUST_MIN_STACK=16777216 CARGO_PROFILE_DEV_OPT_LEVEL=1 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_DEV_CODEGEN_UNITS=1024 CARGO_INCREMENTAL=0 cargo build -p topal-interpreter --locked -j1
-rtk scripts/run_bounded.py --memory-limit 512M -- target/debug/topal test --jobs 1 --exact linux-kernel/kernel/firmware/device-tree.t linux-kernel/kernel/firmware
+rtk scripts/run_bounded.py --memory-limit 512M -- target/debug/topal test --jobs 1 linux-kernel/kernel/firmware
 rtk scripts/run_bounded.py --memory-limit 512M -- env DTC="${DTC:-dtc}" python3 -B linux-kernel/tools/device-tree/test_device_tree.py -v
+rtk scripts/run_bounded.py --memory-limit 512M -- env DTC="${DTC:-dtc}" python3 -B linux-kernel/tools/device-tree/test_inspect_dtb.py -v
+rtk scripts/run_bounded.py --memory-limit 512M -- env DTC="${DTC:-dtc}" python3 -B linux-kernel/tools/device-tree/test_provider_policy.py -v
 ```
 
 The Python harness invokes `dtc` on the checked-in source and supplies
@@ -187,7 +210,7 @@ values written independently from the fixture. A missing tool, timeout,
 unexpected diagnostic or unsuccessful process fails the test. A rejection
 requires the interpreter to finish successfully and return `None`.
 
-The selected Topal source check passed. All 19 hosted test groups passed
+Both Topal sources passed the test runner. All 19 decoder groups passed
 in three batches of one, three and fifteen under a 512 MiB command limit
 with swap disabled. The four provider groups include the compiled fixture,
 legacy aliases, invalid identities, mixed argument widths, opaque properties

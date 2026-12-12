@@ -13,8 +13,10 @@ Topal retains the disabled console, reports its local availability, preserves
 compatibility identifiers in preference order and follows register spans
 through nested simple buses. A [second fixture](labs/qemu/x86_64/device-tree/providers.dts)
 resolves five references to clocks, resets and power domains, including a
-disabled controller. Provider readiness, boot integration, additional
-bindings, DMA and interrupt translation and device construction remain open.
+disabled controller. The [dependency policy](design/firmware-dependencies.md)
+separates structural errors from supplier observations. Live provider
+readiness, boot integration, additional bindings, DMA and interrupt
+translation and device construction remain open.
 
 The [double-fault qualification work](design/double-fault-native-qualification.md)
 now checks the prepared pool and the ordering of both terminal records on
