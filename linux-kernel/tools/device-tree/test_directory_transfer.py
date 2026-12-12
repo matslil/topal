@@ -27,6 +27,20 @@ opened is begin (11, sizes)
 shared is duplicate (state opened, (11, 1))
 """
 
+WINDOW = """
+request-window is vfs directory directory-request
+window-input is vfs directory directory-window-input
+scan is vfs directory directory-window
+accept-window is vfs directory directory-accept-window
+
+# Supply the ordinary Topal result for the exact bounded input.
+evaluate is fn (input : Optional (List Int, Int, Int, Int)) -> Optional (Int, Int, Boolean, Boolean, Boolean)
+  no-result : Optional (Int, Int, Boolean, Boolean, Boolean) is None
+  input
+    None then no-result
+    Some fields then Some (scan fields)
+"""
+
 
 class DirectoryTransfer(PublishedComparison):
     def test_window(self):
@@ -75,6 +89,135 @@ limit : Int is 18446744073709551615
             (63, 63 * 65535, True, False, False),
             (2**64 - 1, 0, False, False, False),
             (65, 65535, True, False, False),
+        ))
+
+    def test_window_owner(self):
+        # TK-VFS-DIRECTORY-WINDOW-OWNER-001. A short request wins if both
+        # limits are short. A page ending at the last record is not EOF.
+        self.compare_text(SERVICE + WINDOW + OPEN + """
+short is request-window (state shared, (11, 1, 23, 23))
+small is request-window (state shared, (11, 1, 24, 23))
+full is request-window (state shared, (11, 2, 80, 80))
+a is accept-window (state shared, (short, evaluate (window-input short)))
+b is accept-window (state shared, (small, evaluate (window-input small)))
+c is accept-window (state shared, (full, evaluate (window-input full)))
+done is finish (state shared, (c, Some 80))
+end is request-window (state done, (11, 1, 0, 0))
+d is accept-window (state done, (end, evaluate (window-input end)))
+(
+  span a, span b, span c, span d,
+  reply (finish (state shared, (a, Some 24))),
+  reply (finish (state shared, (b, Some 24))),
+  reply done, reply (finish (state done, (d, Some 0)))
+)
+""", VFS_LIBRARY, [CURSOR], (
+            "(None, None, Some (0, 3, 80), None, DirectoryRead Retained (ShortRequest, 0), "
+            "DirectoryRead Retained (ShortStaging, 0), DirectoryRead Advanced "
+            "(RecordSpan (0, 3, 80), 3), DirectoryRead Retained (DirectoryEnd, 3))"
+        ))
+
+    def test_window_rejections(self):
+        # Each fixed reply must fail before encoding and leave both aliases
+        # at the same index even if handed a matching byte confirmation.
+        cases = [
+            (48, 80, None),
+            (48, 80, (2, 48, False, False, False)),
+            (48, 80, (2, 48, True, True, False)),
+            (48, 80, (2, 48, True, False, True)),
+            (48, 80, (2, 47, True, False, False)),
+            (48, 80, (1, 24, True, False, False)),
+            (48, 80, (3, 80, True, False, False)),
+            (80, 48, (3, 80, True, False, False)),
+            (48, 80, (-1, 0, True, False, False)),
+            (48, 80, (2**64 - 1, 48, True, False, False)),
+            (48, 80, (0, 0, True, False, False)),
+            (23, 23, (0, 0, True, False, False)),
+            (24, 23, (0, 0, True, False, True)),
+        ]
+        lines, checks = [], []
+        for i, (limit, space, fields) in enumerate(cases):
+            candidate = "missing-window" if fields is None else display(Some(fields))
+            count = 48 if fields is None else fields[1]
+            lines.extend([
+                f"q{i} is request-window (state shared, (11, 1, {limit}, {space}))",
+                f"p{i} is accept-window (state shared, (q{i}, {candidate}))",
+                f"r{i} is finish (state shared, (p{i}, Some {count}))",
+            ])
+            checks.append(f"(span p{i}, reply r{i}, (state r{i}) = (state shared))")
+        missing = "missing-window : Optional (Int, Int, Boolean, Boolean, Boolean) is None"
+        body = "\n".join([missing, *lines, "(" + ",\n ".join(checks) + ")", ""])
+        expected = ["(None, InvalidDirectoryWindow, true)"] * len(cases)
+        self.compare_text(SERVICE + WINDOW + OPEN + body, VFS_LIBRARY, [CURSOR],
+                          "(" + ", ".join(expected) + ")")
+
+    def test_window_stale(self):
+        # Changing the record order preserves the span and aggregate size.
+        self.compare_text(SERVICE + WINDOW + """
+original : List Int is Entry (24, Entry (40, Entry (24, Empty)))
+reordered : List Int is Entry (40, Entry (24, Entry (24, Empty)))
+opened is begin (11, original)
+shared is duplicate (state opened, (11, 1))
+different is begin (11, reordered)
+q is request-window (state shared, (11, 1, 64, 80))
+answer is evaluate (window-input q)
+ready is accept-window (state shared, (q, answer))
+changed is accept-window (state different, (q, answer))
+old is finish (state different, (ready, Some 64))
+plain is prepare (state shared, (11, 1, 64, 80))
+also-old is finish (state different, (plain, Some 64))
+first is prepare (state shared, (11, 2, 24, 80))
+advanced is finish (state shared, (first, Some 24))
+late is accept-window (state advanced, (q, answer))
+closed is close (state advanced, (11, 1))
+gone is accept-window (state closed, (q, answer))
+lost is request-window (state closed, (11, 1, 64, 80))
+released is close (state closed, (11, 2))
+expired is accept-window (state released, (q, answer))
+(
+  span ready, span changed, reply (finish (state different, (changed, Some 64))),
+  reply old, reply also-old, (state old) = (state different),
+  span late, reply (finish (state advanced, (late, Some 64))),
+  span gone, reply (finish (state closed, (gone, Some 64))), window-input lost,
+  reply (finish (state released, (expired, Some 64)))
+)
+""", VFS_LIBRARY, [CURSOR], (
+            "(Some (0, 2, 64), None, StaleDirectoryPlan, StaleDirectoryPlan, StaleDirectoryPlan, "
+            "true, None, StaleDirectoryPlan, None, NoDirectoryReference, None, NoDirectoryReference)"
+        ))
+
+    def test_window_transport(self):
+        # Capacity belongs to this transport. Reject even an apparently
+        # correct bounded prefix when the complete listing would not fit.
+        self.compare_text(SERVICE + WINDOW + f"""
+limit : Int is 18446744073709551615
+rows : List Int is {display([65535] * 64)}
+extra is rows append 24
+wide : List Int is Entry (24, Entry (65536, Empty))
+opened is begin (11, rows)
+longer is begin (12, extra)
+wider is begin (13, wide)
+fit is request-window (state opened, (11, 1, limit, limit))
+large is request-window (state longer, (12, 1, 4194240, limit))
+over is request-window (state wider, (13, 1, 24, 24))
+negative is request-window (state opened, (11, 1, -1, 24))
+excess is request-window (state opened, (11, 1, 24, limit + 1))
+unknown is request-window (state opened, (12, 1, limit, limit))
+good is accept-window (state opened, (fit, evaluate (window-input fit)))
+bad is accept-window (state longer, (large, Some (64, 4194240, true, false, false)))
+tail is accept-window (state wider, (over, Some (1, 24, true, false, false)))
+absent is accept-window (state opened, (unknown, Some (64, 4194240, true, false, false)))
+plain is prepare (state longer, (12, 1, limit, limit))
+(
+  span good, window-input large, window-input over, window-input negative,
+  window-input excess, window-input unknown, span bad, span tail,
+  reply (finish (state longer, (bad, Some 4194240))),
+  reply (finish (state wider, (tail, Some 24))),
+  reply (finish (state opened, (absent, Some 4194240))), span plain
+)
+""", VFS_LIBRARY, [CURSOR], (
+            f"(Some (0, 64, {64 * 65535}), None, None, None, None, None, None, None, "
+            "InvalidDirectoryWindow, InvalidDirectoryWindow, NoDirectoryReference, "
+            f"Some (0, 65, {64 * 65535 + 24}))"
         ))
 
     def test_numeric_decisions(self):
@@ -199,7 +342,7 @@ eof is prepare (state done, (11, 2, 0, 0))
             Some(list(map(len, encoded))), Some(prefix), Some(suffix), Some(suffix),
             None, None, None,
         )
-        self.compare_application(SERVICE + caller + """
+        self.compare_application(SERVICE + WINDOW + caller + """
 measure is vfs dirent64 dirent64-widths
 stage is vfs dirent64 stage-dirents64
 
@@ -223,18 +366,22 @@ accepted is fn (page : Optional List Int) -> Optional Int
 sizes is measure items
 opened is begin (11, for-open sizes)
 shared is duplicate (state opened, (11, 1))
-first is prepare (state shared, (11, 1, 71, 80))
+initial is request-window (state shared, (11, 1, 71, 80))
+first is accept-window (state shared, (initial, evaluate (window-input initial)))
 prefix is stage (items, span first)
 done is finish (state shared, (first, accepted prefix))
-second is prepare (state done, (11, 2, 80, 80))
+later is request-window (state done, (11, 2, 80, 80))
+second is accept-window (state done, (later, evaluate (window-input later)))
 rejected is stage (items, span second)
 failed is finish (state done, (second, missing))
 closed is close (state failed, (11, 2))
-late is prepare (state closed, (11, 2, 80, 80))
-again is prepare (state closed, (11, 1, 80, 80))
+late is accept-window (state closed, (later, evaluate (window-input later)))
+retry is request-window (state closed, (11, 1, 80, 80))
+again is accept-window (state closed, (retry, evaluate (window-input retry)))
 suffix is stage (items, span again)
 last is finish (state closed, (again, accepted suffix))
-eof is prepare (state last, (11, 1, 80, 80))
+end is request-window (state last, (11, 1, 80, 80))
+eof is accept-window (state last, (end, evaluate (window-input end)))
 (
   sizes, prefix, rejected, suffix,
   stage (items, span late), stage (items, span eof), stage (items, Some (0, 2, 47))
