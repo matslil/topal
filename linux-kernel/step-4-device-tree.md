@@ -134,11 +134,36 @@ one consumer property. This stage leaves optional holes, provider-specific
 argument constraints, dependency cycles and deferred probing open. The
 controller's disabled status remains independent of reference resolution.
 
+### Failed provider lookups
+
+The [driver dependency map](knowledge/common/driver-frameworks.md#lk-driver-dependency-001--firmware-nodes-links-and-deferred-probe)
+requires distinct outcomes for missing suppliers and invalid descriptions.
+Each selected consumer property has either a complete list or a diagnostic
+and no entries. The first failing reference is identified by the byte
+offset of its handle within the property. A trailing fragment instead
+reports the first incomplete cell's offset. A whole-list problem uses 0.
+
+| Reason | Evidence |
+| --- | --- |
+| `invalid-index` | Handle definitions cannot identify a unique provider. |
+| `invalid-handle` | The consumer used 0 or 0xffffffff as a handle. |
+| `missing-provider` | A valid handle was absent from a valid index. |
+| `missing-count` | The provider lacks the count for this binding. |
+| `invalid-count` | The count occupies something other than one cell. |
+| `truncated-arguments` | The count exceeds the remaining data. |
+| `partial-cell` | An incomplete handle follows any complete references. |
+| `empty-list` | The consumer property is present with no cells. |
+
+An absent property produces no entry. Whether a binding requires it is
+a separate decision. A complete reference establishes only the target
+identity. A driver may need to defer even after every reference has
+resolved.
+
 ## Hosted verification
 
 Use the [offline reader](tools/device-tree/README.md) for a JSON report on
 one saved blob. The [reader tests](tools/device-tree/test_inspect_dtb.py)
-passed all seven cases, including inspection of both compiled fixtures,
+passed all nine cases, including inspection of both compiled fixtures,
 rejected data, unavailable inputs and inconsistent interpreter output.
 The reader checks the display format and node identities. Topal owns all
 decoding and translation.

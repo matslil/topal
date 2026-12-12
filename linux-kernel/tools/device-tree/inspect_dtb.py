@@ -15,6 +15,10 @@ TOPAL = KERNEL.parent / "target/debug/topal"
 SOURCE = KERNEL / "kernel/firmware/device-tree.t"
 CACHE = KERNEL / ".cache/x86_64"
 MAX_FIXTURE = 4096
+REFERENCE_ERRORS = (
+    "invalid-index", "invalid-handle", "missing-provider", "missing-count",
+    "invalid-count", "truncated-arguments", "partial-cell", "empty-list",
+)
 
 
 class ResultReader:
@@ -110,14 +114,24 @@ class ResultReader:
             lambda: self.optional(self.identifiers), lambda: self.optional(self.registers),
         )
 
+    def reference_issue(self):
+        def reason():
+            for name in REFERENCE_ERRORS:
+                if self.take(f'"{name}"'):
+                    return name
+            raise ValueError("unexpected reference diagnostic")
+
+        return self.product(self.number, reason)
+
     def references(self):
         def link():
             return self.product(self.number, self.number, lambda: self.series(self.number))
 
+        def result():
+            return self.product(lambda: self.optional(self.reference_issue), lambda: self.series(link))
+
         def consumer():
-            return self.product(
-                self.number, self.name, lambda: self.optional(lambda: self.series(link))
-            )
+            return self.product(self.number, self.name, result)
 
         return self.product(
             lambda: self.optional(lambda: self.series(lambda: self.product(self.number, self.number))),
@@ -145,14 +159,21 @@ def describe_references(by_id, index, bindings):
             raise ValueError("inconsistent provider index")
         providers[handle] = owner
         by_id[owner]["phandle"] = handle
-    for owner, name, rows in bindings:
+    for owner, name, (error, rows) in bindings:
         if owner not in by_id or name not in by_id[owner]["properties_hex"]:
             raise ValueError("unknown reference property")
         links = by_id[owner]["references"]
         if name in links:
             raise ValueError("duplicate reference property")
-        if rows is None:
+        if error is not None:
+            offset, reason = error
+            length = len(by_id[owner]["properties_hex"][name]) // 2
+            if rows or offset < 0 or offset % 4 or offset > length:
+                raise ValueError("inconsistent reference diagnostic")
+            if (index is None) != (reason == "invalid-index"):
+                raise ValueError("inconsistent index diagnostic")
             links[name] = None
+            by_id[owner]["reference_errors"][name] = {"byte_offset": offset, "reason": reason}
             continue
         if not rows:
             raise ValueError("empty resolved list")
@@ -182,6 +203,7 @@ def describe(value):
         by_id[owner] = {
             "id": owner, "path": path, "available": available, "compatible": compatible,
             "registers": registers, "properties_hex": {}, "phandle": None, "references": {},
+            "reference_errors": {},
         }
     if not by_id:
         raise ValueError("missing root")

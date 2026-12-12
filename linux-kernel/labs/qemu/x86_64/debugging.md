@@ -46,7 +46,8 @@ the parsing question without a VM, hardware access or a driver. A matching
 description leaves actual device discovery and binding unverified.
 
 For an unresolved [provider reference](../../../tools/device-tree/README.md#check-a-provider-reference),
-check the tree-wide handle index, the consumer's cell list and the provider's
+start with the reason and byte offset in `reference_errors`. Check the
+tree-wide handle index, the consumer's cell list and the provider's
 argument count. Confirm local availability separately. The [provider fixture](device-tree/providers.dts)
 contains a disabled controller with valid references. Resolving those
 references cannot establish a working clock, reset or power service.

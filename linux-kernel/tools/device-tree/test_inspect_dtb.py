@@ -11,6 +11,7 @@ import tempfile
 import unittest
 
 from inspect_dtb import CACHE, KERNEL, MAX_FIXTURE, ResultReader, describe
+from test_device_tree import CLOSE, END, blob, cells, node, prop
 
 
 TOOL = Path(__file__).with_name("inspect_dtb.py")
@@ -27,6 +28,7 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(report["nodes"], [{
             "id": 0, "path": "/", "available": True, "compatible": [],
             "registers": [], "properties_hex": {}, "phandle": None, "references": {},
+            "reference_errors": {},
         }])
         self.assertIsNone(ResultReader("None").read())
         malformed = EMPTY_TREE.replace("Some true, Some Empty, Some Empty", "None, None, None")
@@ -56,19 +58,33 @@ class ReportTests(unittest.TestCase):
     def test_reference_consistency(self):
         (cpu, ranges, nodes, _), views, _ = ResultReader(EMPTY_TREE).read()
         tree = (cpu, ranges, nodes, [(0, "clocks", bytes(4))])
-        report = describe((tree, views, (None, [(0, "clocks", None)])))
+        invalid = ((0, "invalid-index"), [])
+        report = describe((tree, views, (None, [(0, "clocks", invalid)])))
         self.assertIs(report["phandle_index_valid"], False)
         self.assertEqual(report["nodes"][0]["references"], {"clocks": None})
+        self.assertEqual(report["nodes"][0]["reference_errors"], {
+            "clocks": {"reason": "invalid-index", "byte_offset": 0}
+        })
+        missing = ((0, "missing-provider"), [])
         for result in (
             ([(1, 0), (1, 0)], []), ([(1, 9)], []),
-            ([], [(1, "clocks", None)]), ([], [(0, "other", None)]),
-            ([], [(0, "clocks", None), (0, "clocks", None)]),
-            (None, [(0, "clocks", [(2, 0, [])])]),
-            ([(1, 0)], [(0, "clocks", [(1, 8, [])])]),
+            ([], [(1, "clocks", missing)]), ([], [(0, "other", missing)]),
+            ([], [(0, "clocks", missing), (0, "clocks", missing)]),
+            (None, [(0, "clocks", (None, [(2, 0, [])]))]),
+            ([(1, 0)], [(0, "clocks", (None, [(1, 8, [])]))]),
+            ([], [(0, "clocks", invalid)]), (None, [(0, "clocks", missing)]),
+            ([], [(0, "clocks", ((8, "missing-provider"), []))]),
+            ([], [(0, "clocks", ((0, "missing-provider"), [(1, 0, [])]))]),
         ):
             with self.subTest(result=result):
                 with self.assertRaises(ValueError):
                     describe((tree, views, result))
+
+    def test_reference_error_format(self):
+        error = ResultReader('(8, "missing-provider")').reference_issue()
+        self.assertEqual(error, (8, "missing-provider"))
+        with self.assertRaises(ValueError):
+            ResultReader('(0, "unexpected")').reference_issue()
 
 
 class CommandTests(unittest.TestCase):
@@ -121,12 +137,24 @@ class CommandTests(unittest.TestCase):
         _, client, oscillator, hub = report["nodes"]
         self.assertEqual(oscillator["phandle"], 17)
         self.assertEqual(hub["phandle"], 42)
+        self.assertEqual(client["reference_errors"], {})
         self.assertIs(hub["available"], False)
         fixed = {"phandle": 17, "provider": "/oscillator", "arguments": []}
         self.assertEqual(client["references"], {
             "clocks": [fixed, {"phandle": 42, "provider": "/controller", "arguments": [7]}, fixed],
             "resets": [{"phandle": 42, "provider": "/controller", "arguments": [3, 5]}],
             "power-domains": [{"phandle": 42, "provider": "/controller", "arguments": [0]}],
+        })
+
+    def test_unresolved_provider(self):
+        body = node() + prop(cells(123)) + CLOSE + END
+        self.board.write_bytes(blob(body, b"clocks\0"))
+        report = self.run_reader(0)
+        root = report["nodes"][0]
+        self.assertIs(report["phandle_index_valid"], True)
+        self.assertEqual(root["references"], {"clocks": None})
+        self.assertEqual(root["reference_errors"], {
+            "clocks": {"reason": "missing-provider", "byte_offset": 0}
         })
 
     def test_input_errors_are_distinct_from_decoder_rejection(self):

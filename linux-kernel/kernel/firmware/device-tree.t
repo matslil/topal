@@ -494,42 +494,71 @@ arguments is fn ((bytes : List Int, start : Int, end : Int)) -> List Int
   empty : List Int is Empty
   offsets fold empty { result, i } result append (cell (bytes, i))
 
-read-reference is fn ((rows : List (Int, Int, List Int), bytes : List Int, at : Int, handles : List (Int, Int), properties : List (Int, List Int, List Int), key : List Int)) -> Optional (Int, List (Int, Int, List Int))
+# A stopped list never publishes a matching prefix. Offset is measured
+# in bytes from the start of this one consumer property.
+ReferenceWalk is Union
+  Failed : (Int, String)
+  Reading : (Int, List (Int, Int, List Int))
+
+read-reference is fn ((rows : List (Int, Int, List Int), bytes : List Int, at : Int, handles : List (Int, Int), properties : List (Int, List Int, List Int), key : List Int)) -> ReferenceWalk
   handle is cell (bytes, at)
   provider is handles fold -1 { previous, (value, node) } choose-id (previous, node, value = handle)
-  count is width (lookup (properties, provider, key), -1)
+  (handle > 0) and (handle < 4294967295)
+    true then read-provider (rows, bytes, at, handle, provider, properties, key)
+    false then Failed (at, "invalid-handle")
+
+read-provider is fn ((rows : List (Int, Int, List Int), bytes : List Int, at : Int, handle : Int, provider : Int, properties : List (Int, List Int, List Int), key : List Int)) -> ReferenceWalk
+  provider >= 0
+    true then read-count (rows, bytes, at, handle, provider, lookup (properties, provider, key))
+    false then Failed (at, "missing-provider")
+
+read-count is fn ((rows : List (Int, Int, List Int), bytes : List Int, at : Int, handle : Int, provider : Int, value : Optional List Int)) -> ReferenceWalk
+  value
+    None then Failed (at, "missing-count")
+    Some field then read-arguments (rows, bytes, at, handle, provider, width-cell field)
+
+read-arguments is fn ((rows : List (Int, Int, List Int), bytes : List Int, at : Int, handle : Int, provider : Int, count : Int)) -> ReferenceWalk
   start is at + 4
   end is start + (count * 4)
-  absent : Optional (Int, List (Int, Int, List Int)) is None
-  ((provider >= 0) and (count >= 0)) and (end <= (entry-count bytes))
-    true then Some (end, rows append (handle, provider, arguments (bytes, start, end)))
-    false then absent
+  count >= 0
+    true then checked-arguments (rows, bytes, at, handle, provider, end)
+    false then Failed (at, "invalid-count")
 
-reference-step is fn ((state : Optional (Int, List (Int, Int, List Int)), bytes : List Int, at : Int, handles : List (Int, Int), properties : List (Int, List Int, List Int), key : List Int)) -> Optional (Int, List (Int, Int, List Int))
+checked-arguments is fn ((rows : List (Int, Int, List Int), bytes : List Int, at : Int, handle : Int, provider : Int, end : Int)) -> ReferenceWalk
+  end <= (entry-count bytes)
+    true then Reading (end, rows append (handle, provider, arguments (bytes, at + 4, end)))
+    false then Failed (at, "truncated-arguments")
+
+reference-step is fn ((state : ReferenceWalk, bytes : List Int, at : Int, handles : List (Int, Int), properties : List (Int, List Int, List Int), key : List Int)) -> ReferenceWalk
   state
-    None then state
-    Some cursor then visit-reference (cursor, (bytes, at, handles, properties, key))
+    Failed error then state
+    Reading cursor then visit-reference (cursor, (bytes, at, handles, properties, key))
 
-visit-reference is fn ((next : Int, rows : List (Int, Int, List Int)), (bytes : List Int, at : Int, handles : List (Int, Int), properties : List (Int, List Int, List Int), key : List Int)) -> Optional (Int, List (Int, Int, List Int))
+visit-reference is fn ((next : Int, rows : List (Int, Int, List Int)), (bytes : List Int, at : Int, handles : List (Int, Int), properties : List (Int, List Int, List Int), key : List Int)) -> ReferenceWalk
   next = at
     true then read-reference (rows, bytes, at, handles, properties, key)
-    false then Some (next, rows)
+    false then Reading (next, rows)
 
-reference-list is fn ((bytes : List Int, handles : List (Int, Int), properties : List (Int, List Int, List Int), key : List Int)) -> Optional List (Int, Int, List Int)
+reference-list is fn ((bytes : List Int, handles : List (Int, Int), properties : List (Int, List Int, List Int), key : List Int)) -> (Optional (Int, String), List (Int, Int, List Int))
   size is entry-count bytes
   offsets is collect (0 iterate ({ i } i + 4) take-while ({ i } (i + 4) <= size))
   empty : List (Int, Int, List Int) is Empty
-  state is offsets fold (Some (0, empty)) { s, at } reference-step (s, bytes, at, handles, properties, key)
-  absent : Optional List (Int, Int, List Int) is None
+  state is offsets fold (Reading (0, empty)) { s, at } reference-step (s, bytes, at, handles, properties, key)
   state
-    None then absent
-    Some cursor then complete-references (cursor, size)
+    Failed error then (Some error, empty)
+    Reading cursor then complete-references (cursor, size)
 
-complete-references is fn ((end : Int, rows : List (Int, Int, List Int)), size : Int) -> Optional List (Int, Int, List Int)
-  absent : Optional List (Int, Int, List Int) is None
-  (size > 0) and (end = size)
-    true then Some rows
-    false then absent
+complete-references is fn ((end : Int, rows : List (Int, Int, List Int)), size : Int) -> (Optional (Int, String), List (Int, Int, List Int))
+  empty : List (Int, Int, List Int) is Empty
+  size = end
+    true then nonempty-references rows
+    false then (Some (end, "partial-cell"), empty)
+
+nonempty-references is fn (rows : List (Int, Int, List Int)) -> (Optional (Int, String), List (Int, Int, List Int))
+  none : Optional (Int, String) is None
+  empty? rows
+    true then (Some (0, "empty-list"), rows)
+    false then (none, rows)
 
 # Only named bindings select a cell-count property. Unknown properties
 # remain opaque even when their first cell happens to equal a phandle.
@@ -542,24 +571,24 @@ choose-key is fn ((previous : List Int, key : List Int, matches : Boolean)) -> L
     true then key
     false then previous
 
-connect is fn ((result : List (Int, List Int, Optional List (Int, Int, List Int)), owner : Int, name : List Int, bytes : List Int, key : List Int, index : Optional List (Int, Int), properties : List (Int, List Int, List Int))) -> List (Int, List Int, Optional List (Int, Int, List Int))
+connect is fn ((result : List (Int, List Int, (Optional (Int, String), List (Int, Int, List Int))), owner : Int, name : List Int, bytes : List Int, key : List Int, index : Optional List (Int, Int), properties : List (Int, List Int, List Int))) -> List (Int, List Int, (Optional (Int, String), List (Int, Int, List Int)))
   empty? key
     true then result
     false then result append (owner, name, resolve (index, properties, bytes, key))
 
-resolve is fn ((index : Optional List (Int, Int), properties : List (Int, List Int, List Int), bytes : List Int, key : List Int)) -> Optional List (Int, Int, List Int)
-  absent : Optional List (Int, Int, List Int) is None
+resolve is fn ((index : Optional List (Int, Int), properties : List (Int, List Int, List Int), bytes : List Int, key : List Int)) -> (Optional (Int, String), List (Int, Int, List Int))
+  empty : List (Int, Int, List Int) is Empty
   index
-    None then absent
+    None then (Some (0, "invalid-index"), empty)
     Some handles then reference-list (bytes, handles, properties, key)
 
-pub references is fn ((cpu : Int, ranges : List (Int, Int), nodes : List (Int, Int, List Int), properties : List (Int, List Int, List Int))) -> (Optional List (Int, Int), List (Int, List Int, Optional List (Int, Int, List Int)))
+pub references is fn ((cpu : Int, ranges : List (Int, Int), nodes : List (Int, Int, List Int), properties : List (Int, List Int, List Int))) -> (Optional List (Int, Int), List (Int, List Int, (Optional (Int, String), List (Int, Int, List Int))))
   index is handle-index properties
   initial : List (List Int, List Int) is Empty
   clocks is initial append (literal "clocks", literal "#clock-cells")
   resets is clocks append (literal "resets", literal "#reset-cells")
   bindings is resets append (literal "power-domains", literal "#power-domain-cells")
-  empty : List (Int, List Int, Optional List (Int, Int, List Int)) is Empty
+  empty : List (Int, List Int, (Optional (Int, String), List (Int, Int, List Int))) is Empty
   links is properties fold empty { result, (owner, name, bytes) } connect (result, owner, name, bytes, argument-key (name, bindings), index, properties)
   (index, links)
 
@@ -581,10 +610,10 @@ from-input is fn ((values : List Int, n : Int, count : Int)) -> Optional (Int, L
     true then decode values
     false then absent
 
-solve is fn (text : String) -> Optional ((Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int)), List (Int, Optional Boolean, Optional List (Int, List Int), Optional List (Int, Optional Int, Optional Int)), (Optional List (Int, Int), List (Int, List Int, Optional List (Int, Int, List Int))))
+solve is fn (text : String) -> Optional ((Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int)), List (Int, Optional Boolean, Optional List (Int, List Int), Optional List (Int, Optional Int, Optional Int)), (Optional List (Int, Int), List (Int, List Int, (Optional (Int, String), List (Int, Int, List Int)))))
   octets : List Int is Empty
   data is (collect (characters text)) fold (octets, 0, 0) { (values, n, count), c } input-step (values, n, count, c)
-  absent : Optional ((Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int)), List (Int, Optional Boolean, Optional List (Int, List Int), Optional List (Int, Optional Int, Optional Int)), (Optional List (Int, Int), List (Int, List Int, Optional List (Int, Int, List Int)))) is None
+  absent : Optional ((Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int)), List (Int, Optional Boolean, Optional List (Int, List Int), Optional List (Int, Optional Int, Optional Int)), (Optional List (Int, Int), List (Int, List Int, (Optional (Int, String), List (Int, Int, List Int))))) is None
   from-input data
     None then absent
     Some tree then Some (tree, describe tree, references tree)
