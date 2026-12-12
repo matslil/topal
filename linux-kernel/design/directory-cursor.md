@@ -42,6 +42,13 @@ span yields `Advanced` with `j`. A refusal, EOF or rejection yields
 The live owner must establish the
 actual transfer result and retain its lifetime and access checks.
 
+This covers the [complete-transfer contract](../step-4-reusable-readonly-namespace.md).
+Linux can return a prefix if copying a later record fails. See
+[`LK-X64-DIRENT-EOF-001`](../knowledge/x86_64/file-transfer-research.json).
+Partial copies, native layout, error selection, mutation, seeking and
+concurrent use of the same description need separate evidence. Each
+architecture must qualify its adapter with its own records and limits.
+
 ## TK-VFS-DIRECTORY-PREDICATES-001
 
 TK-DEC-336 separates two pure decisions from the listing, descriptor and
@@ -65,12 +72,37 @@ compiler outputs separate. Each describes one decision in isolation.
 Neither establishes a callable kernel library, allocation lifetime,
 record encoding, destination access or execution.
 
-This covers the [complete-transfer contract](../step-4-reusable-readonly-namespace.md).
-Linux can return a prefix if copying a later record fails. See
-[`LK-X64-DIRENT-EOF-001`](../knowledge/x86_64/file-transfer-research.json).
-Partial copies, native layout, error selection, mutation, seeking and
-concurrent use of the same description need separate evidence. Each
-architecture must qualify its adapter with its own records and limits.
+## TK-VFS-DIRECTORY-WINDOW-001
+
+TK-DEC-337 computes the [complete prefix](#tk-vfs-directory-001) with one
+[ordered fold](../../spec/containers.md#topal-collection-fold-001--left-ordered-list-fold)
+over every width in the retained listing. `directory-window` returns
+`(next, bytes, valid, eof, short-request)`. The planner uses these fields
+in the following order.
+
+| Condition | Result |
+| --- | --- |
+| Invalid input | `(start, 0, false, false, false)` |
+| End of a valid listing | `(start, 0, true, true, false)` |
+| First remaining entry exceeds the request | `(start, 0, true, false, true)` |
+| First remaining entry fits only the request | `(start, 0, true, false, false)` |
+| At least one complete entry | `(exclusive-end, byte-count, true, false, false)` |
+
+After visiting `i` widths, the scan knows how many it has seen, the
+exclusive end and byte count of the accepted prefix, whether selection
+is still open, whether all inputs so far are valid and whether the
+first remaining entry exceeded the request. Before reaching `start` it
+only validates widths. On refusal it freezes the accepted prefix. A later
+invalid width invalidates the entire result, even at EOF. The owner still
+decides whether to [commit the position](directory-description.md#tk-vfs-directory-transfer-001).
+
+The [x86-64 compilation check](../../spec/systems-profile.md#topal-systems-numeric-arrays-001--bounded-immutable-integer-sequences)
+accepts a complete listing of up to 64 unsigned 16-bit widths by value.
+The count selects the meaningful prefix of the input array. A larger
+listing cannot be silently truncated or treated as EOF. This limit belongs
+to the checked adapter. The ordinary source keeps exact arithmetic and
+accepts longer listings. Another target such as AArch64 can use the same
+source with its own transport, conversion and resource evidence.
 
 ## TK-VFS-DIRECTORY-RESUME-001
 

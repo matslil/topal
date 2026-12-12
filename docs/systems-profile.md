@@ -435,6 +435,14 @@ turn a refusal into success. The compiler can report the storage bound and
 emit freestanding LLVM for review. The result grants no kernel entry point,
 address access or publication rights. See [TK-DEC-336](../linux-kernel/design/directory-cursor.md#tk-vfs-directory-predicates-001).
 
+Checking a whole traversal also requires knowing how often its step runs.
+For a bounded directory listing the compiler can check each possible length
+and carry the previous step's numeric bounds into the next. The owner
+supplies widths in order. A record that fails to fit ends selection, but
+the reader still validates later widths. [TK-DEC-337](../linux-kernel/design/directory-cursor.md#tk-vfs-directory-window-001)
+uses an ordinary List fold and returns only counts and decisions. Compiler
+evidence for this calculation grants no access to the listing or destination.
+
 A further numeric systems qualification may group those values in recursively
 closed immutable Records. Ordinary construction, static field selection,
 reconstruction, decisions and helper parameter/result transport retain their

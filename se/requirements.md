@@ -1607,6 +1607,11 @@ compiler output and temporary allocation bound. It shall cover the full
 declared input domain and identify the source and selected function. This
 check shall remain separate from library admission and artifact publication.
 
+For a bounded traversal this check shall account for every possible input
+length, the cost of constructing the ordered input, each evaluation of the
+step and the final result conversion. It shall reject an unsupported extent
+or an unproven bound. The existing publication requirements remain in force.
+
 Under `TK-DEC-258`, numeric source modules may use closed immutable Records
 composed recursively from qualified Boolean/numeric/pair values. Admission shall
 preserve ordinary labels, order, evaluation, reconstruction and private function

@@ -3476,6 +3476,14 @@ and unqualified x86-64 LLVM component. Verify input order, a sum requiring
 65 bits, result conversion and rejected declarations. The component shall
 have no path to artifact selection or publication.
 
+For `TK-DEC-337` the isolated directory computation shall check an ordinary
+ordered fold under `TOPAL-SYSTEMS-NUMERIC-ARRAYS-001`. Use the same source
+as the VFS planner, account for every length from zero through 64, and
+verify that the x86-64 adapter preserves width order and rejects larger
+counts. Retain the source, client, runtime and LLVM identities and report
+the allocation bound for every length. This shall leave admission of
+existing libraries unchanged.
+
 The first linked-artifact increment shall lower checked handler operation order
 and dispositions into a generated root object whose only undefined references
 are sealed provider facilities. It shall link a static executable payload,
