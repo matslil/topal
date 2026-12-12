@@ -185,6 +185,18 @@ Each command must finish within 60 seconds with exit status
 zero and empty standard error. The test removes its own temporary directory
 under `linux-kernel/.cache/x86_64`.
 
+To check the fixture setup alone, append `FixtureChecks` to the Python
+command. These three tests replace the comparison with a mock. They check
+that a multiline record retains its spacing, a disallowed character stops
+the whole batch and a changed clock reference fails the board digest check.
+They run neither Topal tool.
+
+The test helper accepts only lowercase ASCII letters, digits, spaces,
+line feeds and hyphens in its fixed text examples. This check is specific
+to these fixtures. It cannot establish where a string came from. Keep
+external data in input files even if its characters fit this alphabet.
+See the [source and data guidance](../../../.agents/skills/topal-debug/references/toolchain.md#compiled-behavior-and-cost).
+
 Append `CompiledReport` to check the [complete report](../../step-4-device-tree.md#compiled-device-tree-report).
 For a quick control start with `CompiledReport.test_empty_root`. Then run
 `CompiledReport.test_provider_report` for the 24 MHz oscillator and five
