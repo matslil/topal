@@ -853,26 +853,8 @@ impl Analyzer {
                 let tuple = if matches!(argument.kind, CompilerExpressionKind::Local(_)) {
                     argument.clone()
                 } else {
-                    let storage_name = format!(
-                        "topal.package.argument.{}.{}.{}",
-                        argument.span.start, argument.span.end, self.next_private_binding
-                    );
-                    self.next_private_binding += 1;
-                    if let Ok(facts) = self.known_structural_value_facts(argument, environment) {
-                        self.private_binding_static_facts
-                            .insert(storage_name.clone(), facts);
-                    }
-                    argument_bindings.push(CompilerArgumentBinding {
-                        storage_name: storage_name.clone(),
-                        value: argument.clone(),
-                    });
-                    CompilerExpression {
-                        kind: CompilerExpressionKind::Local(storage_name),
-                        value_type: argument.value_type.clone(),
-                        int_range: argument.int_range.clone(),
-                        rational_value: argument.rational_value.clone(),
-                        span: argument.span,
-                    }
+                    let facts = self.known_structural_value_facts(argument, environment).ok();
+                    self.retain_packaged_product(argument, facts, &mut argument_bindings)
                 };
                 package
                     .fields
@@ -1008,6 +990,35 @@ impl Analyzer {
         )))
     }
 
+    // A computed operand must run once, at its own position in the call,
+    // before projections are passed to the callee in declaration order.
+    fn retain_packaged_product(
+        &mut self,
+        argument: &CompilerExpression,
+        facts: Option<StaticValueFacts>,
+        argument_bindings: &mut Vec<CompilerArgumentBinding>,
+    ) -> CompilerExpression {
+        let storage_name = format!(
+            "topal.package.argument.{}.{}.{}",
+            argument.span.start, argument.span.end, self.next_private_binding
+        );
+        self.next_private_binding += 1;
+        if let Some(facts) = facts {
+            self.private_binding_static_facts.insert(storage_name.clone(), facts);
+        }
+        argument_bindings.push(CompilerArgumentBinding {
+            storage_name: storage_name.clone(),
+            value: argument.clone(),
+        });
+        CompilerExpression {
+            kind: CompilerExpressionKind::Local(storage_name),
+            value_type: argument.value_type.clone(),
+            int_range: argument.int_range.clone(),
+            rational_value: argument.rational_value.clone(),
+            span: argument.span,
+        }
+    }
+
     #[allow(clippy::too_many_lines)] // Two source operands are validated and flattened in explicit semantic order.
     fn normalize_compound_packaged_call(
         &mut self,
@@ -1138,14 +1149,24 @@ impl Analyzer {
                         }),
                     ));
                 }
-                CompilerExpressionKind::Local(_)
-                    if matches!(&argument.value_type, CompilerType::Tuple(fields)
-                        if fields.len() == parameter.fields.len()) =>
+                // Preserve the existing local path. Computed packages need a
+                // complete private layout and no hidden callable environment.
+                _ if matches!(&argument.value_type, CompilerType::Tuple(fields)
+                        if fields.len() == parameter.fields.len())
+                    && (matches!(argument.kind, CompilerExpressionKind::Local(_))
+                        || compiler_environment_capture_supported(&argument.value_type)) =>
                 {
                     let CompilerType::Tuple(field_types) = &argument.value_type else {
                         unreachable!("guard established tuple type")
                     };
                     let facts = self.known_structural_value_facts(argument, environment)?;
+                    let tuple = if matches!(argument.kind, CompilerExpressionKind::Local(_)) {
+                        argument.clone()
+                    } else {
+                        self.retain_packaged_product(
+                            argument, Some(facts.clone()), &mut argument_bindings,
+                        )
+                    };
                     flattened.extend(
                         parameter
                             .fields
@@ -1156,7 +1177,7 @@ impl Analyzer {
                                     let facts = facts.tuple_fields.get(value_index);
                                     Some(CompilerExpression {
                                         kind: CompilerExpressionKind::TupleField {
-                                            tuple: Box::new(argument.clone()),
+                                            tuple: Box::new(tuple.clone()),
                                             index: value_index,
                                         },
                                         value_type: value_type.clone(),

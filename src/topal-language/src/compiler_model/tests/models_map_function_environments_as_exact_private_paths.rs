@@ -665,6 +665,63 @@ fn models_labeled_package_association_in_declaration_order() {
 }
 
 #[test]
+fn computed_packages_keep_each_operand_once_before_projection() {
+    // TOPAL-COMPILER-COMPOUND-PACKAGED-OPERAND-001,
+    // TOPAL-COMPILER-CONTEXTUAL-AGGREGATE-001
+    let source = r#"use language (version is v0.1)
+pair is fn (n : Int) -> (Int, Int)
+  (n, n + 1)
+
+digits is fn ((a : Int, b : Int), (c : Int, d : Int)) -> Int
+  1000 * a + 100 * b + 10 * c + d
+
+digits (pair 1, pair 3)
+"#;
+    let program = analyze_for_compiler(source).unwrap();
+    let mut call = &program.main.result;
+    let mut locals = Vec::new();
+    for expected in [1, 3] {
+        let CompilerExpressionKind::PrivateBinding { storage_name, value, body } = &call.kind else {
+            panic!("each operand needs one private binding")
+        };
+        let CompilerExpressionKind::Call { arguments, .. } = &value.kind else {
+            panic!("a computed pair must be evaluated before projection")
+        };
+        assert_eq!(exact_int(&arguments[0]), Some(BigInt::from(expected)));
+        locals.push(storage_name);
+        call = body;
+    }
+    assert_ne!(locals[0], locals[1]);
+    let CompilerExpressionKind::Call { arguments, .. } = &call.kind else {
+        panic!("one flattened call should follow both computations")
+    };
+    assert_eq!(arguments.len(), 4);
+    for (position, argument) in arguments.iter().enumerate() {
+        let CompilerExpressionKind::TupleField { tuple, index } = &argument.kind else {
+            panic!("expected a projection")
+        };
+        assert_eq!(*index, position % 2);
+        assert!(matches!(&tuple.kind, CompilerExpressionKind::Local(name)
+            if name == locals[position / 2]));
+    }
+    let wrong = source.replace("pair 3", "true");
+    assert!(analyze_for_compiler(&wrong).is_err());
+    let callable = r#"use language (version is v0.1)
+pair is fn (offset : Int) -> (Function, Int)
+  operation : Function is { value } value + offset
+  (operation, 40)
+
+apply is fn ((operation : Function, n : Int), extra : Int) -> Int
+  (operation n) + extra
+
+apply (pair 1, 1)
+"#;
+    let error = analyze_for_compiler(callable).unwrap_err();
+    assert_eq!(error.code, "E-COMPILER-UNSUPPORTED");
+    assert!(error.message.contains("compound packaged function operand"));
+}
+
+#[test]
 fn models_compound_packaged_operands_in_source_and_declaration_order() {
     // TOPAL-COMPILER-COMPOUND-PACKAGED-OPERAND-001,
     // TOPAL-FUNCTION-PACKAGED-OPERAND-001, TOPAL-TYPE-CALL-001
