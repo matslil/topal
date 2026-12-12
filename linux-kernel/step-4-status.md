@@ -11,8 +11,12 @@ The [double-fault qualification work](design/double-fault-native-qualification.m
 now checks the prepared pool and the ordering of both terminal records on
 synthetic snapshots. The [model suites](tools/user-memory/README.md) passed
 425 USER-memory and 83 process-memory tests, including thirteen new cases.
-These results cover saved data. Compiler integration, native delivery and
-post-detach halt for this candidate remain open.
+These results cover saved data. A separate [host-array check](tools/user-memory/check_double_view_predicates.py)
+compiled the preparation and comparison templates with LLVM 22. The whole
+pool matched the expected result. Both predicates rejected each of 65,536
+single-bit changes and a stale source gate. The snapshot check was assumed.
+Compiler integration, native delivery and post-detach halt for this candidate
+remain open.
 
 The [double-fault component](step-4-double-fault-component.md) prepares an
 unselected first-party diagnostic and a separate AP interrupt table. Exact object
