@@ -1402,7 +1402,7 @@ impl Generator<'_> {
                 )
             }
             CompilerType::List(inner)
-                if inner.as_ref() == &CompilerType::Int || compiler_int_string_pair(inner) =>
+                if compiler_nested_int_list_element(element) || compiler_int_string_pair(inner) =>
             {
                 (
                     LlValue::List {

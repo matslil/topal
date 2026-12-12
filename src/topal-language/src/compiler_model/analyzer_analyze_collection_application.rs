@@ -577,7 +577,8 @@ impl Analyzer {
                     (CompilerType::Rational, CompilerType::Rational)
                 }
                 (CompilerType::List(element), state @ CompilerType::Sum(_))
-                    if matches!(element.as_ref(), CompilerType::String | CompilerType::Int | CompilerType::Nat)
+                    if (matches!(element.as_ref(), CompilerType::String | CompilerType::Int | CompilerType::Nat)
+                        || compiler_nested_int_list_element(element))
                         && compiler_environment_capture_supported(state) =>
                 {
                     (state.clone(), element.as_ref().clone())
