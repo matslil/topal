@@ -1,0 +1,246 @@
+use language (version is v0.1)
+
+# TK-VFS-NAMESPACE-001. A row is (object, parent, component, directory,
+# delegated, size, permissions). Objects are positive, never handles.
+pub Namespace is Union
+  Tree : (Int, Int, List (Int, Int, List Int, Boolean, Boolean, Int, Int))
+  InvalidTree
+
+pub NameResult is Union
+  LocalObject : Int
+  ExternalDirectory : Int
+  ExternalPath : (Int, List Int)
+  MissingName
+  InvalidBase
+  NotDirectory
+  ComponentTooLong
+  InvalidNameBytes
+  UnavailableTree
+
+dot-name is fn (parent : Boolean) -> List Int
+  empty : List Int is Empty
+  dot is empty append 46
+  parent
+    true then dot append 46
+    false then dot
+
+component-ok? is fn (name : List Int, limit : Int) -> Boolean
+  ordinary is (not (name = (dot-name false))) and (not (name = (dot-name true)))
+  fits is (not (empty? name)) and ((entry-count name) <= limit)
+  bytes is name fold true { ok, b } ok and (((b > 0) and (b <= 255)) and (not (b = 47)))
+  ordinary and (fits and bytes)
+
+# Only earlier local directories can supply a parent. This excludes cycles.
+place-ok? is fn ((previous : List (Int, Int, List Int, Boolean, Boolean, Int, Int), limit : Int), (id : Int, parent : Int, name : List Int, directory : Boolean, external : Boolean)) -> Boolean
+  local is previous fold false { found, (i, p, n, d, x, s, m) } found or ((i = parent) and (d and (not x)))
+  collision is previous fold false { found, (i, p, n, d, x, s, m) } found or ((i = id) or ((p = parent) and (n = name)))
+  empty? previous
+    true then ((id = parent) and (empty? name)) and (directory and (not external))
+    false then local and ((not collision) and (component-ok? (name, limit)))
+
+admit-row is fn ((previous : List (Int, Int, List Int, Boolean, Boolean, Int, Int), valid : Boolean, limit : Int), (id : Int, parent : Int, name : List Int, directory : Boolean, external : Boolean, size : Int, mode : Int)) -> (List (Int, Int, List Int, Boolean, Boolean, Int, Int), Boolean)
+  placed is place-ok? ((previous, limit), (id, parent, name, directory, external))
+  kind is ((not directory) or (size = 0)) and (directory or (not external))
+  values is ((id > 0) and (size >= 0)) and ((mode >= 0) and (mode < 4096))
+  next is previous append (id, parent, name, directory, external, size, mode)
+  (next, (valid and placed) and (kind and values))
+
+admitted is fn ((rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int), valid : Boolean), limit : Int) -> Namespace
+  rows
+    Empty then InvalidTree
+    Entry (item, rest) then use-root (item, (rows, limit, valid))
+
+use-root is fn ((id : Int, parent : Int, name : List Int, directory : Boolean, external : Boolean, size : Int, mode : Int), (rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int), limit : Int, valid : Boolean)) -> Namespace
+  valid and (limit > 0)
+    true then Tree (id, limit, rows)
+    false then InvalidTree
+
+pub namespace-tree is fn (rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int), limit : Int) -> Namespace
+  empty : List (Int, Int, List Int, Boolean, Boolean, Int, Int) is Empty
+  checked is rows fold (empty, true) { (previous, valid), item } admit-row ((previous, valid, limit), item)
+  admitted (checked, limit)
+
+object-row is fn (rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int), id : Int) -> Optional (Int, Int, List Int, Boolean, Boolean, Int, Int)
+  matches is rows select { (i, p, n, d, x, s, m) } i = id
+  first matches
+
+location is fn ((id : Int, parent : Int, name : List Int, directory : Boolean, external : Boolean, size : Int, mode : Int)) -> NameResult
+  external
+    true then ExternalDirectory id
+    false then LocalObject id
+
+by-object is fn (rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int), id : Int) -> NameResult
+  object-row (rows, id)
+    Some row then location row
+    None then InvalidBase
+
+observe-object is fn ((root-id : Int, limit : Int, rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int)), object : Optional Int) -> NameResult
+  object
+    Some id then by-object (rows, id)
+    None then InvalidBase
+
+# Supply an already resolved descriptor or cwd identity for observation.
+pub namespace-object is fn (tree : Namespace, object : Optional Int) -> NameResult
+  tree
+    InvalidTree then UnavailableTree
+    Tree data then observe-object (data, object)
+
+find-local-child is fn (rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int), (owner : Int, key : List Int)) -> NameResult
+  matches is rows select { (i, p, n, d, x, s, m) } (p = owner) and (n = key)
+  first matches
+    Some row then location row
+    None then MissingName
+
+find-child is fn (rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int), (owner : Int, key : List Int, external : Boolean)) -> NameResult
+  external
+    true then ExternalPath (owner, key)
+    false then find-local-child (rows, (owner, key))
+
+nonempty-name is fn ((rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int), key : List Int), (id : Int, parent : Int, external : Boolean)) -> NameResult
+  key = (dot-name true)
+    true then by-object (rows, parent)
+    false then find-child (rows, (id, key, external))
+
+resolve-key is fn ((rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int), key : List Int), (id : Int, parent : Int, name : List Int, directory : Boolean, external : Boolean, size : Int, mode : Int)) -> NameResult
+  (empty? key) or (key = (dot-name false))
+    true then location (id, parent, name, directory, external, size, mode)
+    false then nonempty-name ((rows, key), (id, parent, external))
+
+# Reading always holds a directory. Stopped preserves the first error
+# or hands the untouched remaining path to the owner of a delegated name.
+Walk is Union
+  Reading : (Int, List Int)
+  Stopped : NameResult
+
+enter-directory is fn ((id : Int, parent : Int, name : List Int, directory : Boolean, external : Boolean, size : Int, mode : Int)) -> Walk
+  empty : List Int is Empty
+  directory
+    true then Reading (id, empty)
+    false then Stopped NotDirectory
+
+enter-object is fn (rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int), id : Int) -> Walk
+  object-row (rows, id)
+    Some row then enter-directory row
+    None then Stopped InvalidBase
+
+start-relative is fn (rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int), base : Optional Int) -> Walk
+  base
+    None then Stopped InvalidBase
+    Some id then enter-object (rows, id)
+
+start-walk is fn ((rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int), root-id : Int), (base : Optional Int, first-byte : Int)) -> Walk
+  first-byte = 47
+    true then enter-object (rows, root-id)
+    false then start-relative (rows, base)
+
+finish-key is fn (rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int), (id : Int, key : List Int)) -> NameResult
+  object-row (rows, id)
+    Some row then resolve-key ((rows, key), row)
+    None then InvalidBase
+
+forward-byte is fn ((id : Int, suffix : List Int), byte : Int) -> Walk
+  Stopped (ExternalPath (id, suffix append byte))
+
+keep-result is fn (result : NameResult, byte : Int) -> Walk
+  result
+    ExternalPath data then forward-byte (data, byte)
+    otherwise Stopped result
+
+separator is fn (rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int), result : NameResult) -> Walk
+  result
+    LocalObject id then enter-object (rows, id)
+    ExternalDirectory id then enter-object (rows, id)
+    otherwise keep-result (result, 47)
+
+extend-key is fn ((id : Int, key : List Int), (byte : Int, limit : Int)) -> Walk
+  (entry-count key) < limit
+    true then Reading (id, key append byte)
+    false then Stopped ComponentTooLong
+
+read-byte is fn ((rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int), limit : Int, byte : Int), key : (Int, List Int)) -> Walk
+  byte = 47
+    true then separator (rows, finish-key (rows, key))
+    false then extend-key (key, (byte, limit))
+
+walk-byte is fn (walk : Walk, (rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int), limit : Int, byte : Int)) -> Walk
+  walk
+    Reading key then read-byte ((rows, limit, byte), key)
+    Stopped result then keep-result (result, byte)
+
+walk-from is fn ((rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int), limit : Int, bytes : List Int), initial : Walk) -> NameResult
+  final is bytes fold initial { state, b } walk-byte (state, (rows, limit, b))
+  final
+    Reading key then finish-key (rows, key)
+    Stopped result then result
+
+walk-name is fn ((root-id : Int, limit : Int, rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int)), (base : Optional Int, bytes : List Int)) -> NameResult
+  bytes
+    Empty then MissingName
+    Entry (b, rest) then walk-from ((rows, limit, bytes), start-walk ((rows, root-id), (base, b)))
+
+walk-copied is fn ((root-id : Int, limit : Int, rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int)), (base : Optional Int, bytes : List Int)) -> NameResult
+  valid is bytes fold true { ok, b } ok and ((b > 0) and (b <= 255))
+  valid
+    true then walk-name ((root-id, limit, rows), (base, bytes))
+    false then InvalidNameBytes
+
+pub namespace-lookup is fn (tree : Namespace, input : (Optional Int, List Int)) -> NameResult
+  tree
+    InvalidTree then UnavailableTree
+    Tree data then walk-copied (data, input)
+
+# Observe only objects in this local view. The caller retains the original
+# NameResult to distinguish delegation and lookup errors from a local file.
+local-row is fn (rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int), result : NameResult) -> Optional (Int, Int, List Int, Boolean, Boolean, Int, Int)
+  absent : Optional (Int, Int, List Int, Boolean, Boolean, Int, Int) is None
+  result
+    LocalObject id then object-row (rows, id)
+    otherwise absent
+
+children-of is fn (rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int), owner : Int) -> List (Int, Int, List Int, Boolean, Boolean, Int, Int)
+  rows select { (i, p, n, d, x, s, m) } (p = owner) and (not (i = owner))
+
+link-count is fn (rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int), (owner : Int, directory : Boolean)) -> Int
+  subdirs is (children-of (rows, owner)) select { (i, p, n, d, x, s, m) } d
+  directory
+    true then 2 + (entry-count subdirs)
+    false then 1
+
+facts is fn (rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int), (id : Int, parent : Int, name : List Int, directory : Boolean, external : Boolean, size : Int, mode : Int)) -> Optional (Int, Boolean, Int, Int, Int)
+  absent : Optional (Int, Boolean, Int, Int, Int) is None
+  external
+    true then absent
+    false then Some (id, directory, size, mode, link-count (rows, (id, directory)))
+
+metadata is fn ((root-id : Int, limit : Int, rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int)), result : NameResult) -> Optional (Int, Boolean, Int, Int, Int)
+  absent : Optional (Int, Boolean, Int, Int, Int) is None
+  local-row (rows, result)
+    None then absent
+    Some row then facts (rows, row)
+
+pub namespace-metadata is fn (tree : Namespace, result : NameResult) -> Optional (Int, Boolean, Int, Int, Int)
+  absent : Optional (Int, Boolean, Int, Int, Int) is None
+  tree
+    InvalidTree then absent
+    Tree data then metadata (data, result)
+
+direct-children is fn (rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int), (id : Int, parent : Int, name : List Int, directory : Boolean, external : Boolean, size : Int, mode : Int)) -> Optional (Int, Int, List (Int, Boolean, List Int))
+  absent : Optional (Int, Int, List (Int, Boolean, List Int)) is None
+  empty : List (Int, Boolean, List Int) is Empty
+  children is children-of (rows, id)
+  visible is children fold empty { result, (i, p, n, d, x, s, m) } result append (i, d, n)
+  directory and (not external)
+    true then Some (id, parent, visible)
+    false then absent
+
+listing is fn ((root-id : Int, limit : Int, rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int)), result : NameResult) -> Optional (Int, Int, List (Int, Boolean, List Int))
+  absent : Optional (Int, Int, List (Int, Boolean, List Int)) is None
+  local-row (rows, result)
+    None then absent
+    Some row then direct-children (rows, row)
+
+pub namespace-children is fn (tree : Namespace, result : NameResult) -> Optional (Int, Int, List (Int, Boolean, List Int))
+  absent : Optional (Int, Int, List (Int, Boolean, List Int)) is None
+  tree
+    InvalidTree then absent
+    Tree data then listing (data, result)
