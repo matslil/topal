@@ -431,6 +431,36 @@ preparation and completion. For a 48-byte plan, confirmation of -1, 0,
 it to two. The receiver supplies simulated observations. Native staging,
 actual copies, synchronization, partial delivery and erasure remain open.
 
+## Checking two decisions before kernel integration
+
+[TK-DEC-336](design/directory-cursor.md#tk-vfs-directory-predicates-001)
+uses the [reader's own functions](kernel/vfs/directory.t) in two checks.
+First, the interpreter and both hosted x86-64 compiler profiles agree on
+[15 results](tools/device-tree/test_directory_transfer.py). In particular,
+adding one byte to 2⁶⁴ − 1 exceeds two limits of 2⁶⁴ − 1 and fits two
+limits of 2⁶⁴. The second case uses full Topal integers and lies outside
+the target adapter's input domain.
+
+Second, the [compiler](../src/topal-compiler/src/systems_word_predicate.rs)
+checks each public function and its reachable helpers separately.
+It converts unsigned 64-bit inputs to ordinary `Int` values and emits
+`x86_64-unknown-none` LLVM. The initial Boolean conjunction passed hosted
+checks but failed numeric analysis. The profile now reports the unsupported
+operator. The reader uses supported decisions. The [focused checks](tools/device-tree/README.md#check-the-numeric-decisions)
+verify conversion order, Boolean result conversion and the module before
+and after LLVM removes unused globals.
+
+| Function | Widest value in bits | Argument bytes | Evaluation bytes | Header bytes | Total bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `directory-fits?` | 65 | 96 | 320 | 32 | 448 |
+| `directory-complete?` | 64 | 48 | 0 | 32 | 80 |
+
+These are conservative temporary allocation bounds per invocation.
+The [numeric rule](../spec/systems-profile.md#topal-systems-numeric-runtime-001--owned-temporary-numeric-runtime)
+still requires the owner, stack proof, lifetime, erasure, target and
+publication checks. No executable was produced from the freestanding
+modules. The traversal, staging and transfer remain outside this check.
+
 ## Node availability and compatibility order
 
 `describe` accepts a decoded tree. It returns an entry for every node,
