@@ -1268,6 +1268,29 @@ fn emits_optional_values_decisions_equality_and_debug_metadata() {
 }
 
 #[test]
+fn optional_boolean_comparison_reads_payloads_only_in_the_present_branch() {
+    // TOPAL-COMPILER-OPTIONAL-001, TOPAL-TYPE-OPTIONAL-EQUALITY-001
+    let source = include_str!("../../../../../examples/language/optional-boolean-values.t");
+    let program = analyze_for_compiler(source).unwrap();
+    let llvm = Generator::new(&program, "optional-boolean-values.t").emit();
+    assert!(llvm.contains("name: \"Optional Boolean\""));
+    assert!(llvm.contains("store i1 "));
+    assert!(llvm.contains("optional.decision.none"));
+    let mut branches = 0;
+    for block in llvm.split("\noptional.product.equal.payload.").skip(1) {
+        let (payload, tag) = block.split_once("\noptional.product.equal.tag.").unwrap();
+        let (tag, _) = tag.split_once("\noptional.product.equal.merge.").unwrap();
+        assert!(!tag.contains("optional.payload"));
+        assert!(!tag.contains("load i1"));
+        assert_eq!(payload.matches("call ptr @topal.runtime.optional.payload").count(), 2);
+        assert_eq!(payload.matches("load i1, ptr").count(), 2);
+        assert!(payload.contains("icmp eq i1"));
+        branches += 1;
+    }
+    assert_eq!(branches, 6);
+}
+
+#[test]
 fn emits_optional_rational_values_with_exact_equality() {
     // TOPAL-COMPILER-OPTIONAL-RATIONAL-001
     let source = include_str!("../../../../../examples/language/optional-rational-values.t");

@@ -254,6 +254,23 @@ fn models_optional_construction_boundaries_decisions_and_equality() {
 }
 
 #[test]
+fn models_optional_booleans_without_equating_absence_and_false() {
+    // TOPAL-TYPE-OPTIONAL-CONSTRUCT-001, TOPAL-TYPE-OPTIONAL-BOUNDARY-001,
+    // TOPAL-DECISION-OPTIONAL-001, TOPAL-TYPE-OPTIONAL-EQUALITY-001
+    let source = include_str!("../../../../../examples/language/optional-boolean-values.t");
+    let program = analyze_for_compiler(source).unwrap();
+    let CompilerType::Tuple(fields) = &program.main.result.value_type else {
+        panic!("expected all three observations and comparisons")
+    };
+    let reading = CompilerType::Optional(Box::new(CompilerType::Boolean));
+    assert_eq!(&fields[..3], &[reading.clone(), reading.clone(), reading]);
+    assert_eq!(&fields[3..6], &[CompilerType::String, CompilerType::String, CompilerType::String]);
+    assert_eq!(fields[6..], vec![CompilerType::Boolean; 6]);
+    let wrong = source.replace("yes = (Some true)", "yes = (Some 1)");
+    assert_eq!(analyze_for_compiler(&wrong).unwrap_err().code, "E-TYPE-MISMATCH");
+}
+
+#[test]
 fn models_optional_rational_values_and_equality() {
     // TOPAL-TYPE-OPTIONAL-CONSTRUCT-001, TOPAL-TYPE-OPTIONAL-CONTEXT-001,
     // TOPAL-TYPE-OPTIONAL-BOUNDARY-001, TOPAL-DECISION-OPTIONAL-001,
