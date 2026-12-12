@@ -1044,7 +1044,8 @@ impl Analyzer {
                 element,
                 CompilerType::Int | CompilerType::Nat | CompilerType::Rational
             ) || matches!(element, CompilerType::Character | CompilerType::String)
-                || (element.is_inline_list_product() || element == int_list_type())
+                || ((element.is_inline_list_product() && compiler_equality_supported(&element))
+                    || element == int_list_type())
                     && operation == "contains-entry"
                 || compiler_integer_pair(&element)
                     && matches!(operation.as_str(), "contains-entry" | "contains-sequence"))

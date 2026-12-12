@@ -1268,6 +1268,21 @@ fn emits_optional_values_decisions_equality_and_debug_metadata() {
 }
 
 #[test]
+fn optional_fields_use_independent_row_and_payload_storage() {
+    // TOPAL-COMPILER-OPTIONAL-001, TOPAL-COLLECTION-SELECT-001,
+    // TOPAL-LIST-CONTAINS-ENTRY-001
+    let source = include_str!("../../../../../examples/language/optional-row-fields.t");
+    let program = analyze_for_compiler(source).unwrap();
+    let llvm = Generator::new(&program, "optional-row-fields.t").emit();
+    assert!(llvm.contains("store { ptr, ptr, ptr }"));
+    assert!(llvm.contains("load { ptr, ptr, ptr }"));
+    assert!(llvm.contains("call ptr @topal.platform.allocate(i64 24)"));
+    assert!(llvm.contains("call ptr @topal.platform.allocate(i64 32)"));
+    assert!(llvm.contains("optional.decision.none"));
+    assert!(llvm.contains("optional.product.equal.payload."));
+}
+
+#[test]
 fn optional_boolean_comparison_reads_payloads_only_in_the_present_branch() {
     // TOPAL-COMPILER-OPTIONAL-001, TOPAL-TYPE-OPTIONAL-EQUALITY-001
     let source = include_str!("../../../../../examples/language/optional-boolean-values.t");
