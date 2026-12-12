@@ -11,6 +11,20 @@ rtk proxy python3 -B linux-kernel/tools/user-memory/test_boot_domain_double_view
 They cover spare capacity, inventory, mailbox identity, the original descriptors
 and the complete diagnostic view. They provide no native execution evidence.
 
+The [publication reader](boot_domain_double_terminal.py) checks the saved
+double-fault and peer records against their retained frames, local inputs and
+the original clock budget. Run the synthetic publication cases separately.
+
+```sh
+rtk proxy python3 -B linux-kernel/tools/user-memory/test_boot_domain_double_terminal.py -v
+```
+
+For each record input, supply the observed frame and thirteen context words
+alongside the full saved pool. Keep the two pre-ack observations and the final
+coordinator observation in capture order. Bind CPU identities, layout, USER
+controls and the pre-fault journal independently. A passing comparison gives
+no authority to claim hardware delivery, owner validity or halt.
+
 The [retained-frame native matrix](../../step-4-retained-native.md) uses the
 [runner](run_boot_domain_retained_native.py), [reader](boot_domain_retained_native.py)
 and [observer](../../labs/qemu/x86_64/boot_domain_retained_native_observer.py)

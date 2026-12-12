@@ -7,6 +7,13 @@ Linux kernel for distribution, Docker/Podman or VM-host qualification.
 The approved implementation target remains x86-64. Other architectures inform
 systems abstractions; ARM64 implementation is outside the current focus.
 
+The [double-fault qualification work](design/double-fault-native-qualification.md)
+now checks the prepared pool and the ordering of both terminal records on
+synthetic snapshots. The [model suites](tools/user-memory/README.md) passed
+425 USER-memory and 83 process-memory tests, including thirteen new cases.
+These results cover saved data. Compiler integration, native delivery and
+post-detach halt for this candidate remain open.
+
 The [double-fault component](step-4-double-fault-component.md) prepares an
 unselected first-party diagnostic and a separate AP interrupt table. Exact object
 checks, 512 table layouts, altered-byte rejection and linker refusal pass, along
