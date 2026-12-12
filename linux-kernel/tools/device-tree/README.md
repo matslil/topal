@@ -189,6 +189,9 @@ Append `CompiledReport` to check the [complete report](../../step-4-device-tree.
 For a quick control start with `CompiledReport.test_empty_root`. Then run
 `CompiledReport.test_provider_report` for the 24 MHz oscillator and five
 references, or `CompiledReport.test_board_report` for the disabled console.
+Use `CompiledReport.test_cycle_report` to check the links before classifying
+cycles. Use `CompiledReport.test_shared_clock_report` to check both requests
+and the 64-bit rate before testing a registry session.
 The tests reconstruct each input from reviewed constants and check its
 SHA-256 before embedding decimal digits in a test expression. A digest
 mismatch stops the comparison. Check layout, property order and string
