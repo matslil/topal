@@ -331,6 +331,18 @@ All six groups passed in 41 seconds with the same 512 MiB command limit
 and swap disabled.
 See the [replay guide](tools/drivers/README.md) for a smaller example.
 
+The [compiled ledger test](tools/device-tree/test_compiled_policy.py) checks
+seven decisions on fixed snapshots. The interpreter and hosted
+x86-64 programs at `-O0` and `-O2` returned the expected states and reasons.
+Repeating a request kept both entries. A generation change preserved the
+original plan and returned `MixedGenerations`. Beginning collection kept
+the plan and started with no receipts. Transfer with work pending preserved
+the complete state and reported `IncompletePlan`. Transfer after completion
+and rollback with outstanding receipts retained tickets 8 then 7. Rollback
+without holders finished immediately. These expressions call `prepare`,
+`transfer` and `rollback` directly. [Full event dispatch and replay](design/topal-gap-analysis.md#hosted-compiler-results)
+still fail compiler checking.
+
 The harness joins hosted programs and replays their prior input when a
 new registry observation is needed. It checks every previous reply for
 consistency. A live driver still needs a serialized owner for the current

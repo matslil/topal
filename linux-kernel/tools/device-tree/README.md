@@ -177,7 +177,7 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
 ```
 
 The [comparison](test_compiled_policy.py) appends a fixed expression to
-a temporary copy of the complete policy or graph module. Each application
+a temporary copy of the complete policy, graph or ledger module. Each application
 prints its result. The interpreter reads the source on standard
 input. The compiler builds ordinary Linux applications at `-O0` and `-O2`.
 All three outputs must match the expected value byte for byte.
@@ -195,8 +195,12 @@ The full comparison also checks every named combination in the
 seven invalid records and a valid observation with extra whitespace.
 The graph tests compare the public rows with an [independent traversal](test_provider_graph.py)
 and inspect a small reachability table separately. This isolates errors in
-the flags from errors in the underlying paths. These applications take no
-board input and have no device or VM dependency.
+the flags from errors in the underlying paths. Use
+`CompiledLedger.test_planning_and_cleanup` to check a refused generation
+change and the order of outstanding receipts. It calls `prepare`,
+`transfer` and `rollback` on independent snapshots. See the [limits on
+compiled replay](../../design/topal-gap-analysis.md#hosted-compiler-results).
+These applications take no board input and have no device or VM dependency.
 
 ## Find cycles in resolved references
 
