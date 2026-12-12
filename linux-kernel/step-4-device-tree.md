@@ -401,6 +401,36 @@ profiles. The calls use synthetic transfer outcomes. Slot allocation,
 generation ownership, concurrency, storage reclamation and publication
 to an application in the guest require separate evidence.
 
+## Encoding pages across aliases
+
+[TK-DEC-335](design/directory-description.md#tk-vfs-directory-transfer-001)
+lets the VFS plan a read before the x86-64 adapter stages bytes. The
+[hosted caller](tools/device-tree/test_directory_transfer.py) opens with
+the widths returned by the adapter. A 71-byte request selects the two
+dot entries. The first alias confirms the resulting 48 bytes. The second
+alias stages the suffix and simulates a refusal. After closing that alias,
+the first stages the same suffix again and confirms its length.
+
+| Listing | Names after the dot entries | Suffix bytes |
+| --- | --- | ---: |
+| Initial root | `bin` | 24 |
+| Initial `/bin` | `busybox` | 32 |
+| Decoded synthetic Device Tree | `flag`, `zero`, `port@2` | 80 |
+
+Both initial directories use the [static namespace](design/reusable-readonly-namespace.md#resolution-and-operations)
+facts. The third case obtains the rows through the [five separate modules](#published-directory-modules).
+The interpreter and both hosted x86-64 profiles matched every byte of
+the independent records. A closed reference, EOF and a wrong encoder
+count produced no staged bytes.
+
+The [seven comparisons](tools/device-tree/README.md#check-the-encoded-pages-across-aliases)
+also cover an old position after another alias made progress, a changed
+plan at the same position, mismatched identities and a close between
+preparation and completion. For a 48-byte plan, confirmation of -1, 0,
+24, 47 or 49 bytes kept the original index. A confirmed 48 bytes advanced
+it to two. The receiver supplies simulated observations. Native staging,
+actual copies, synchronization, partial delivery and erasure remain open.
+
 ## Node availability and compatibility order
 
 `describe` accepts a decoded tree. It returns an entry for every node,

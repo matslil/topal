@@ -37,6 +37,9 @@ The [continuation check](step-4-device-tree.md#resuming-a-directory-by-cookie)
 resumes at the next name using the cookie in the last complete record.
 The [description model](step-4-device-tree.md#sharing-a-directory-position)
 keeps that position shared across aliases until final close.
+The [transfer checks](step-4-device-tree.md#encoding-pages-across-aliases)
+compare complete records across reads through two aliases, including
+a refused transfer and a retry.
 The [hosted clock session](tools/drivers/README.md#exercise-a-compiled-board)
 uses those descriptions to acquire and release clocks and to check
 [registry shutdown](design/fixed-clock-shutdown.md) during cleanup.
