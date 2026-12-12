@@ -194,6 +194,16 @@ the separate termination and validity flags. Use the interpreter's
 `DeviceTree.test_reservations` to check the complete reader. Keep
 external blobs as input data to the reader.
 
+Append `CompiledProperties` to check lookup and allowed names. Check
+that lookup distinguishes a missing property (`None`), zero bytes
+(`Some Empty`) and one zero byte (`Some Entry ( 0, Empty )`).
+Append `CompiledFixedClock` for the 22 shared binding cases. The hosted
+applications take typed property tables built from fixed byte constants.
+The [full reader tests](test_device_tree.py) put those properties into
+synthetic blobs and check the resulting tree and clock report. A failure
+only in that path requires checking the decoded properties and the report
+conversion separately.
+
 For a quick check, append `CompiledPolicy.test_typed_and_text` to the Python
 command. Expect `(Defer, Defer, InvalidInput)` from the typed decision, its
 text equivalent and an extra field. If only the last two results differ,

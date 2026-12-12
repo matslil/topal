@@ -108,7 +108,58 @@ def decimal(data):
     return "".join(f"{n:03d}" for n in data)
 
 
-class DeviceTree(unittest.TestCase):
+def clock_fields(*, identifiers=b"fixed-clock\0", count=cells(0), frequency=cells(123),
+                 accuracy=None, output=None, extra=()):
+    return [
+        (b"compatible", identifiers), (b"#clock-cells", count),
+        (b"clock-frequency", frequency), (b"clock-accuracy", accuracy),
+        (b"clock-output-names", output), *extra,
+    ]
+
+
+class FixedClockCases:
+    """Apply the same cases to a complete tree or a typed property table."""
+
+    def test_fixed_clock_values(self):
+        self.check_clock((0, Some(0), None), frequency=cells(0), accuracy=cells(0))
+        self.check_clock((0xffffffff, None, Some(b"src")), frequency=cells(0xffffffff),
+                         output=b"src\0")
+        self.check_clock(((1 << 64) - 1, Some(0xffffffff), Some(b"wide")),
+                         frequency=cells(0xffffffff, 0xffffffff), accuracy=cells(0xffffffff),
+                         output=b"wide\0")
+        self.check_clock(((1 << 32) + 7, None, None), frequency=cells(1, 7))
+
+    def test_fixed_clock_match(self):
+        for identifiers, expected in [
+            (b"vendor,clock\0", None), (b"fixed-clock-other\0", None),
+            (b"fixed-clock\0unfinished", None),
+            (b"vendor,clock\0fixed-clock\0", "mixed-identifiers"),
+            (b"fixed-clock\0fixed-clock\0", "mixed-identifiers"),
+        ]:
+            with self.subTest(identifiers=identifiers):
+                self.check_clock(expected, identifiers=identifiers)
+
+    def test_fixed_clock_errors(self):
+        for reason, changes in [
+            ("missing-clock-cells", dict(count=None, frequency=None)),
+            ("invalid-clock-cells", dict(count=cells(1))),
+            ("invalid-clock-cells", dict(count=cells(0, 0))),
+            ("missing-frequency", dict(frequency=None)),
+            ("invalid-frequency", dict(frequency=b"")),
+            ("invalid-frequency", dict(frequency=b"abcde")),
+            ("invalid-frequency", dict(frequency=cells(0, 1, 2))),
+            ("invalid-accuracy", dict(accuracy=cells(1, 2), output=b"")),
+            ("invalid-output-name", dict(output=b"")),
+            ("invalid-output-name", dict(output=b"a\0b\0")),
+            ("invalid-output-name", dict(output=b"no-terminator")),
+            ("invalid-output-name", dict(output=b"a\x7f\0")),
+            ("unsupported-property", dict(extra=[(b"vendor,extra", b"")])),
+        ]:
+            with self.subTest(reason=reason, changes=changes):
+                self.check_clock(reason, **changes)
+
+
+class DeviceTree(FixedClockCases, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         CACHE.mkdir(parents=True, exist_ok=True)
@@ -212,13 +263,9 @@ class DeviceTree(unittest.TestCase):
             fixed_clocks=[(96, None, Some((24000000, None, None)))],
         )
 
-    def check_clock(self, outcome, *, identifiers=b"fixed-clock\0", count=cells(0),
-                    frequency=cells(123), accuracy=None, output=None, extra=()):
-        fields = [
-            (b"compatible", identifiers), (b"#clock-cells", count),
-            (b"clock-frequency", frequency), (b"clock-accuracy", accuracy),
-            (b"clock-output-names", output), *extra,
-        ]
+    def check_clock(self, outcome, **changes):
+        fields = clock_fields(**changes)
+        identifiers = dict(fields)[b"compatible"]
         block = node()
         names = b""
         properties = []
@@ -237,44 +284,6 @@ class DeviceTree(unittest.TestCase):
             clocks.append((0, None, Some(outcome)))
         self.check_tree(blob(block + CLOSE + END, names), properties=properties,
                         views=[(0, Some(True), compatible, Some([]))], fixed_clocks=clocks)
-
-    def test_fixed_clock_values(self):
-        self.check_clock((0, Some(0), None), frequency=cells(0), accuracy=cells(0))
-        self.check_clock((0xffffffff, None, Some(b"src")), frequency=cells(0xffffffff),
-                         output=b"src\0")
-        self.check_clock(((1 << 64) - 1, Some(0xffffffff), Some(b"wide")),
-                         frequency=cells(0xffffffff, 0xffffffff), accuracy=cells(0xffffffff),
-                         output=b"wide\0")
-        self.check_clock(((1 << 32) + 7, None, None), frequency=cells(1, 7))
-
-    def test_fixed_clock_match(self):
-        for identifiers, expected in [
-            (b"vendor,clock\0", None), (b"fixed-clock-other\0", None),
-            (b"fixed-clock\0unfinished", None),
-            (b"vendor,clock\0fixed-clock\0", "mixed-identifiers"),
-            (b"fixed-clock\0fixed-clock\0", "mixed-identifiers"),
-        ]:
-            with self.subTest(identifiers=identifiers):
-                self.check_clock(expected, identifiers=identifiers)
-
-    def test_fixed_clock_errors(self):
-        for reason, changes in [
-            ("missing-clock-cells", dict(count=None, frequency=None)),
-            ("invalid-clock-cells", dict(count=cells(1))),
-            ("invalid-clock-cells", dict(count=cells(0, 0))),
-            ("missing-frequency", dict(frequency=None)),
-            ("invalid-frequency", dict(frequency=b"")),
-            ("invalid-frequency", dict(frequency=b"abcde")),
-            ("invalid-frequency", dict(frequency=cells(0, 1, 2))),
-            ("invalid-accuracy", dict(accuracy=cells(1, 2), output=b"")),
-            ("invalid-output-name", dict(output=b"")),
-            ("invalid-output-name", dict(output=b"a\0b\0")),
-            ("invalid-output-name", dict(output=b"no-terminator")),
-            ("invalid-output-name", dict(output=b"a\x7f\0")),
-            ("unsupported-property", dict(extra=[(b"vendor,extra", b"")])),
-        ]:
-            with self.subTest(reason=reason, changes=changes):
-                self.check_clock(reason, **changes)
 
     def check_providers(self, consumer, providers, index, bindings):
         # A client at the root references its children. The expected

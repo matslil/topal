@@ -148,10 +148,26 @@ at `-O0` now passes the `Cursor` declaration and reaches
 `E-COMPILER-UNSUPPORTED` at the nested result classifier of `solve`.
 This diagnostic precedes input processing. A call to `decode` with an
 empty `List Int` independently reaches an unsupported non-scalar result.
-Calling `fixed-clock` with an empty property table and owner zero instead
-reaches `lookup`. The compiler rejects a fold over property triples
-with `Optional List Int` state. None of these diagnostics establishes
-whether the decoder would accept or reject the supplied data.
+Neither diagnostic establishes whether the decoder would accept or
+reject the supplied data.
+
+The [function result check](../../src/topal-language/src/compiler_model/external_record_fields.rs)
+delegates `Optional` to the [private representation check](../../src/topal-language/src/compiler_model/function_body_context_member_span.rs).
+The payload of `decode` combines a CPU number with three tables of
+products. Those tables differ from the `List Int` fields admitted in
+flat products. Check both `None` and a populated tree through construction,
+function return, pattern matching and display when extending this boundary.
+
+The [fixed clock checks](../tools/device-tree/test_compiled_policy.py)
+start with a typed table of properties. The compiler now handles the
+`Optional List Int` state in `lookup` and `clock-output`. The state
+type stays fixed across the [fold](../../spec/containers.md#topal-collection-fold-001--left-ordered-list-fold)
+whether the entry is a property triple or a ranked pair. An absent value
+and a present empty list remain distinct. The allowed-name check uses
+[`contains-entry`](../../spec/containers.md#topal-list-contains-entry-001--list-entry-containment)
+on `List List Int`. It compares the complete inner list using the existing
+[nested list representation](../../spec/compiler.md#topal-compiler-list-nested-int-001--nested-int-lists).
+This adds no sequence or subsequence operations for nested lists.
 
 The [sum checker](../../src/topal-language/src/compiler_model/collect_interface_sources.rs)
 resolved `Ledger` alone in `Advanced` but missed both names in the

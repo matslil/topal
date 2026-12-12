@@ -191,6 +191,17 @@ numeric and optional-field cases, five matching cases and thirteen
 failure cases. All 22 passed. They exercise zero, the largest unsigned
 32-bit and 64-bit values, a distinct high cell, exact and mixed identifiers,
 missing fields, incorrect widths, invalid names and an unknown extension.
+
+The [hosted comparison](tools/device-tree/test_compiled_policy.py) uses
+the same 22 cases as typed property tables. It calls `fixed-clock`
+directly and compares all ten alternatives of `FixedClock`, including
+the exact optional fields of each `FixedRate`. The interpreter and
+x86-64 Linux applications at `-O0` and `-O2` matched the expected results.
+Six direct lookups distinguish owners, names and the presence of empty
+values. Seven checks of allowed property names include an unrelated
+owner, a prefix, a longer name and an empty name. These calls start after
+structural decoding and do not establish a compiled tree walk.
+
 The [reader tests](tools/device-tree/test_inspect_dtb.py) also join two
 references in one synthetic tree. A disabled clock retains its maximum
 64-bit rate and zero accuracy. A second node accepts one structural argument

@@ -5,7 +5,9 @@ import subprocess
 import tempfile
 import unittest
 
-from test_device_tree import SOURCE, Some, blob, display, invalid_headers, reserve
+from test_device_tree import (
+    SOURCE, FixedClockCases, Some, blob, clock_fields, display, invalid_headers, reserve,
+)
 from test_provider_graph import GRAPH, expected as graph_rows
 
 
@@ -101,6 +103,81 @@ class CompiledWire(HostedComparison):
             ("truncated", reserve(0, 3) + bytes(15), ([(0, 3)], False, True)),
         ]
         self.check_bytes(cases, lambda name, length: f"reservations ({name}, 0, {length})")
+
+
+class CompiledProperties(HostedComparison):
+    """LK-DT-002. Preserve property identity and absent versus empty values."""
+
+    def test_lookup(self):
+        self.compare(SOURCE, """
+blank : List Int is Empty
+key : List Int is Entry (7, Empty)
+other : List Int is Entry (8, Empty)
+bytes : List Int is Entry (0, Entry (255, Empty))
+zero : List Int is Entry (0, Empty)
+none : List (Int, List Int, List Int) is Empty
+a is none append (1, key, bytes)
+b is a append (2, key, blank)
+c is b append (1, other, key)
+rows is c append (2, other, zero)
+(
+  lookup (none, 1, key),
+  lookup (rows, 3, key),
+  lookup (rows, 1, key),
+  lookup (rows, 2, key),
+  lookup (rows, 1, other),
+  lookup (rows, 2, other)
+)
+""", display((None, None, Some([0, 255]), Some([]), Some([7]), Some([0]))))
+
+    def test_allowed_names(self):
+        self.compare(SOURCE, """
+blank : List Int is Empty
+none : List (Int, List Int, List Int) is Empty
+base is none append (1, literal "compatible", blank)
+rows is base append (1, literal "clock-output-names", blank)
+other is rows append (2, literal "extra", blank)
+short is rows append (1, literal "clock-output-name", blank)
+long is rows append (1, literal "clock-output-namesx", blank)
+unnamed is rows append (1, blank, blank)
+(
+  clock-fields (none, 1),
+  clock-fields (rows, 1),
+  clock-fields (other, 1),
+  clock-fields (other, 2),
+  clock-fields (short, 1),
+  clock-fields (long, 1),
+  clock-fields (unnamed, 1)
+)
+""", display((True, True, True, False, False, False, False)))
+
+
+class CompiledFixedClock(FixedClockCases, HostedComparison):
+    """Compare every FixedClock alternative without invoking the tree walker."""
+
+    def check_clock(self, outcome, **changes):
+        labels = {
+            None: "OtherBinding",
+            "mixed-identifiers": "MixedClockIdentifiers",
+            "missing-clock-cells": "MissingClockCells",
+            "invalid-clock-cells": "InvalidClockCells",
+            "missing-frequency": "MissingFrequency",
+            "invalid-frequency": "InvalidFrequency",
+            "invalid-accuracy": "InvalidAccuracy",
+            "invalid-output-name": "InvalidOutputName",
+            "unsupported-property": "UnsupportedClockProperty",
+        }
+        expected = "FixedRate " + display(outcome) if isinstance(outcome, tuple) else labels[outcome]
+        # Only the synthetic byte constants from FixedClockCases become
+        # typed literals. No dtc output or external input goes into source.
+        bindings = ["p0 : List (Int, List Int, List Int) is Empty"]
+        rows = [(k, v) for k, v in clock_fields(**changes) if v is not None]
+        for i, (name, value) in enumerate(rows):
+            bindings.append(f"key{i} : List Int is {display(name)}")
+            bindings.append(f"data{i} : List Int is {display(value)}")
+            bindings.append(f"p{i + 1} is p{i} append (0, key{i}, data{i})")
+        bindings.append(f"fixed-clock (p{len(rows)}, 0)")
+        self.compare(SOURCE, "\n".join(bindings), expected)
 
 
 class CompiledPolicy(HostedComparison):
