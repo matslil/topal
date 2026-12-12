@@ -278,6 +278,7 @@ pub(super) fn evaluate<'a>(
             regions: true,
             tail: true,
             tail_visits: 0,
+            window: None,
         },
         entry,
         plan,

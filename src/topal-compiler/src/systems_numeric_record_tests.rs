@@ -35,6 +35,7 @@ fn evaluate(unit: &CheckedNumericLibrary) -> Evaluation {
         regions: false,
         tail: false,
         tail_visits: 0,
+        window: None,
     };
     let number = |n| Value::Number(Range(BigInt::from(n), BigInt::from(n)));
     bounds

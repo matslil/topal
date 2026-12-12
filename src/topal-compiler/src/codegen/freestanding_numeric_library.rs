@@ -62,6 +62,7 @@ pub(crate) fn emit_numeric_kernel_library(
     }
     let bridge = match unit.policy {
         NumericPolicy::WordPredicate(arity) => emit_word_predicate_bridge(unit, arity),
+        NumericPolicy::DirectoryWindow => emit_directory_window_bridge(unit),
         NumericPolicy::Elf64Header => emit_owned_header_bridge(unit),
         NumericPolicy::LinuxDispatch
         | NumericPolicy::LinuxDispatchV2

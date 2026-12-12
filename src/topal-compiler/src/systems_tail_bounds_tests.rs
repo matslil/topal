@@ -248,6 +248,7 @@ fn legacy_numeric_bounds_still_refuse_subtraction() {
         regions: false,
         tail: false,
         tail_visits: 0,
+        window: None,
     };
     let env = BTreeMap::from([("total".into(), Value::Number(Range(0.into(), 4.into())))]);
     assert!(
@@ -542,6 +543,7 @@ fn tail_proof_work_has_an_explicit_budget() {
         regions: true,
         tail: true,
         tail_visits: 65536,
+        window: None,
     };
     assert!(
         bounds
