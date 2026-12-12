@@ -9,42 +9,49 @@ fn invalid(message: &str) -> CompileError {
 }
 
 pub(crate) fn inspect(bytes: &[u8], disassembly: &str) -> Result<serde_json::Value, CompileError> {
-    inspect_selected(bytes, disassembly, false, false, false, false, false, false)
+    inspect_selected(bytes, disassembly, Constructor::Entry)
 }
 
 pub(crate) fn inspect_continuation(
     bytes: &[u8],
     disassembly: &str,
 ) -> Result<serde_json::Value, CompileError> {
-    inspect_selected(bytes, disassembly, true, false, false, false, false, false)
+    inspect_selected(bytes, disassembly, Constructor::Continuation)
 }
 
 pub(crate) fn inspect_domain(
     bytes: &[u8],
     disassembly: &str,
 ) -> Result<serde_json::Value, CompileError> {
-    inspect_selected(bytes, disassembly, true, true, false, false, false, false)
+    inspect_selected(bytes, disassembly, Constructor::Domain)
 }
 
 pub(crate) fn inspect_user_domain(
     bytes: &[u8],
     disassembly: &str,
 ) -> Result<serde_json::Value, CompileError> {
-    inspect_selected(bytes, disassembly, true, true, true, false, false, false)
+    inspect_selected(bytes, disassembly, Constructor::UserDomain)
+}
+
+pub(crate) fn inspect_double_fault(
+    bytes: &[u8],
+    disassembly: &str,
+) -> Result<serde_json::Value, CompileError> {
+    inspect_selected(bytes, disassembly, Constructor::DoubleFault)
 }
 
 pub(crate) fn inspect_returned_adoption(
     bytes: &[u8],
     disassembly: &str,
 ) -> Result<serde_json::Value, CompileError> {
-    inspect_selected(bytes, disassembly, true, true, false, true, false, false)
+    inspect_selected(bytes, disassembly, Constructor::Adoption)
 }
 
 pub(crate) fn inspect_returned_content(
     bytes: &[u8],
     disassembly: &str,
 ) -> Result<serde_json::Value, CompileError> {
-    inspect_selected(bytes, disassembly, true, true, false, true, true, false)
+    inspect_selected(bytes, disassembly, Constructor::Content)
 }
 
 pub(crate) fn inspect_returned_rejection(
@@ -59,19 +66,34 @@ pub(crate) fn inspect_returned_rejection(
 }
 
 pub(crate) fn inspect_entry_anchor(bytes: &[u8],disassembly: &str) -> Result<serde_json::Value,CompileError> {
-    inspect_selected(bytes,disassembly,true,true,false,true,true,true)
+    inspect_selected(bytes, disassembly, Constructor::Anchor)
+}
+
+#[derive(Clone, Copy)]
+enum Constructor {
+    Entry,
+    Continuation,
+    Domain,
+    UserDomain,
+    DoubleFault,
+    Adoption,
+    Content,
+    Anchor,
 }
 
 fn inspect_selected(
     bytes: &[u8],
     disassembly: &str,
-    continuation: bool,
-    domain: bool,
-    user_domain: bool,
-    returned_adoption: bool,
-    returned_content: bool,
-    entry_anchor: bool,
+    selection: Constructor,
 ) -> Result<serde_json::Value, CompileError> {
+    use Constructor::*;
+    let continuation = !matches!(selection, Entry);
+    let domain = !matches!(selection, Entry | Continuation);
+    let user_domain = matches!(selection, UserDomain | DoubleFault);
+    let returned_adoption = matches!(selection, Adoption | Content | Anchor);
+    let returned_content = matches!(selection, Content | Anchor);
+    let entry_anchor = matches!(selection, Anchor);
+    let double_fault = matches!(selection, DoubleFault);
     let file = object::File::parse(bytes).map_err(|_| invalid("invalid object"))?;
     let names = file
         .symbols()
@@ -118,6 +140,11 @@ fn inspect_selected(
             "topal_x86_frame_table_v1",
             "topal_x86_frame_root_tokens_v1",
         ]);
+    }
+    if double_fault {
+        let probe = super::super::domain_failure::double_fault::PROBE;
+        expected.insert(probe);
+        external_code.push(probe);
     }
     if returned_adoption {
         expected.insert(super::super::domain_failure::returned_resource::SYMBOL);

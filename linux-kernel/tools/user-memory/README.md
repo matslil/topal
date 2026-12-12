@@ -56,6 +56,20 @@ requires link refusal; it never executes the privileged probe. `replay` checks
 controls. Neither mode builds a new image or launches a new VM; complete owned
 table/current-context/terminal integration must precede native execution.
 
+The same runner checks the [TK-DEC-319 compiler objects](../../../src/topal-compiler/src/systems_boot_domain_double_native.rs).
+Use fresh output directories below `linux-kernel/.cache/x86_64`. Both modes
+require the recorded predecessor artifacts in the local lab cache.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 1455M -- python3 -B linux-kernel/tools/user-memory/run_double_fault_component.py check linux-kernel/.cache/x86_64/double-view-check-next
+rtk scripts/run_bounded.py --memory-limit 1043M -- python3 -B linux-kernel/tools/user-memory/run_double_fault_component.py replay linux-kernel/.cache/x86_64/double-view-replay-next
+```
+
+Compare the two `qualification.json` files for unchanged input hashes. The
+component report records the distinct constructor, runtime and adapter objects,
+the original probe and retained vectors, and the combined stack bound. Check
+the list of ignored tests before making any claim about fresh guest execution.
+
 The [retained-entry component](../../step-4-retained-entry-component.md) uses
 [a bounded runner](run_retained_entry_component.py) for exact entry-object checks,
 ordinary host copy/rejection and preceding-image preservation. It launches no VM,

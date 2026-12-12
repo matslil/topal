@@ -15,8 +15,10 @@ These results cover saved data. A separate [host-array check](tools/user-memory/
 compiled the preparation and comparison templates with LLVM 22. The whole
 pool matched the expected result. Both predicates rejected each of 65,536
 single-bit changes and a stale source gate. The snapshot check was assumed.
-Compiler integration, native delivery and post-detach halt for this candidate
-remain open.
+The [compiler component tests](../src/topal-compiler/src/systems_boot_domain_double_native_tests.rs)
+now construct the diagnostic objects and check their calls, roles and stack
+bounds. Image selection, native delivery and post-detach halt for this
+candidate remain open.
 
 The [offline replay](tools/user-memory/run_double_fault_component.py) releases
 each boot image after checking its binding and retains the ELF for observation
