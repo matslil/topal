@@ -309,6 +309,24 @@ and compare [storage bounds](../../step-4-device-tree.md#checking-a-complete-dir
 separately. A successful hosted read beyond the adapter capacity is
 evidence for the ordinary source only.
 
+## Check the returned page
+
+Review the [four owner tests](test_directory_transfer.py) and the
+[hosted setup](#check-the-published-directory-modules). The caller uses
+the public Topal functions on fixed lists. It also supplies synthetic
+responses, including a missing response, to check refusal independently.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_directory_transfer.py -v DirectoryTransfer.test_window_owner DirectoryTransfer.test_window_stale DirectoryTransfer.test_window_rejections DirectoryTransfer.test_window_transport
+```
+
+Compare the [owner results](../../step-4-device-tree.md#checking-the-returned-page)
+before looking at the [encoded bytes](#check-the-encoded-pages-across-aliases).
+For a mismatch, check the saved widths and index, the exact sum, then
+whether one more record would fit. An absent span alone is ambiguous.
+Inspect the completion reply and compare the state before and after the
+attempt. The hosted receiver simulates delivery.
+
 ## Check a fixed clock
 
 On the provider board, follow either reference to `/oscillator` and

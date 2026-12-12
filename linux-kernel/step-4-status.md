@@ -41,11 +41,13 @@ now compare staged bytes and completion through both aliases on the root,
 `/bin` and a synthetic Device Tree. The [compiler checks](step-4-device-tree.md#checking-two-decisions-before-kernel-integration)
 verify two of the reader's decisions in isolation. The [complete scan](step-4-device-tree.md#checking-a-complete-directory-scan)
 now handles the first refusal in a single pass, with verified LLVM and
-allocation bounds for zero through 64 widths. The next integration question
-is how the owner can apply the returned counts and flags to its retained
-listing, preserving the shared cursor through a rejected delivery. The
-compiler checks do not establish a callable library or a stack bound.
-Guest publication, access and delivery remain unverified.
+allocation bounds for zero through 64 widths. The [hosted owner](step-4-device-tree.md#checking-the-returned-page)
+now checks the five result fields and the retained record boundaries.
+Rejected replies leave both aliases at the same index. The next independent
+check is whether the owner can keep names, metadata and widths together
+when two listings have identical widths. The compiler checks do not
+establish a callable library or a stack bound. Guest publication, access
+and delivery remain unverified.
 
 ## Implementation and evidence
 

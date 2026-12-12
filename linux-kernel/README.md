@@ -43,6 +43,8 @@ a refused transfer and a retry. The [compiler checks](step-4-device-tree.md#chec
 verify freestanding LLVM and allocation bounds for record fit and exact
 completion. The [whole scan](step-4-device-tree.md#checking-a-complete-directory-scan)
 also has a temporary allocation bound for every listing length up to 64.
+The [hosted owner](step-4-device-tree.md#checking-the-returned-page)
+checks each returned field and the saved record boundaries before encoding.
 The kernel does not yet call these functions.
 The [hosted clock session](tools/drivers/README.md#exercise-a-compiled-board)
 uses those descriptions to acquire and release clocks and to check
