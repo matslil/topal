@@ -43,11 +43,13 @@ verify two of the reader's decisions in isolation. The [complete scan](step-4-de
 now handles the first refusal in a single pass, with verified LLVM and
 allocation bounds for zero through 64 widths. The [hosted owner](step-4-device-tree.md#checking-the-returned-page)
 now checks the five result fields and the retained record boundaries.
-Rejected replies leave both aliases at the same index. The next independent
-check is whether the owner can keep names, metadata and widths together
-when two listings have identical widths. The compiler checks do not
-establish a callable library or a stack bound. Guest publication, access
-and delivery remain unverified.
+Rejected replies leave both aliases at the same index. The
+[retained listing](step-4-device-tree.md#retaining-the-directory-listing)
+distinguishes names, inodes, types and cookies even when every width
+matches. The next independent check can compare lookup, metadata and
+enumeration for the same immutable namespace, including the parent of
+`/bin`. The compiler checks do not establish a callable library or a stack
+bound. Guest publication, access and delivery remain unverified.
 
 ## Implementation and evidence
 

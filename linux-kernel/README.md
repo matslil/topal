@@ -45,6 +45,8 @@ completion. The [whole scan](step-4-device-tree.md#checking-a-complete-directory
 also has a temporary allocation bound for every listing length up to 64.
 The [hosted owner](step-4-device-tree.md#checking-the-returned-page)
 checks each returned field and the saved record boundaries before encoding.
+The [retained listing](step-4-device-tree.md#retaining-the-directory-listing)
+keeps names, inodes, types and cookies with the shared position.
 The kernel does not yet call these functions.
 The [hosted clock session](tools/drivers/README.md#exercise-a-compiled-board)
 uses those descriptions to acquire and release clocks and to check

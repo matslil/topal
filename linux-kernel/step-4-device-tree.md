@@ -533,6 +533,41 @@ leaves the widths unchanged. The freestanding component remains isolated.
 No guest read, destination validation, delivery or cleanup follows from
 these comparisons.
 
+## Retaining the directory listing
+
+[TK-DEC-339](design/directory-description.md#tk-vfs-directory-listing-001)
+keeps every measured row in the [open description](kernel/vfs/directory.t).
+The [x86-64 adapter](kernel/arch/x86_64/vfs/dirent64.t) supplies
+`dirent64-listing` at open. At staging, the owner supplies the same
+ordered rows, widths, start, end and byte count as one value. The adapter
+rechecks the full width sequence before packing the page. A width-only
+description still supports planning and can never supply records here.
+
+The [hosted comparisons](tools/device-tree/README.md#check-the-retained-listing)
+use `.`, `..` and `bin`, each 24 bytes. After selecting the first two
+entries, change only the inode, cookie, type or name of the third in a
+synthetic current state. Each change gives the same three observations.
+
+| Check | Result |
+| --- | --- |
+| Accept the earlier scan response | `StaleDirectoryPlan` at completion |
+| Stage a previously accepted preparation | `None` |
+| Confirm 48 bytes for that preparation | `StaleDirectoryPlan` and a fresh read returns the current 72 bytes from index zero |
+
+Duplicating the reference preserved the prepared page. Closing the
+selected reference prevented staging even with another alias live. The
+last close returned an inactive state. For records measuring 24 and 32
+bytes the encoder refused both a swapped pair of widths and an incorrect
+second width when encoding just the first record.
+
+The compiler supports equality of one such row. Direct equality of a
+List of these rows was rejected, so the owner compares corresponding rows
+in order and requires both sequences to end together. The staging result
+uses one five-field tuple because the compiler rejected the nested pair
+of tuples. These are hosted implementation limits. This evidence leaves
+live access checks, snapshot lifetime, synchronization, actual delivery
+and erasure open.
+
 ## Node availability and compatibility order
 
 `describe` accepts a decoded tree. It returns an entry for every node,
