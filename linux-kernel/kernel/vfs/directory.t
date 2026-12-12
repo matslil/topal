@@ -112,11 +112,54 @@ pub directory-resume is fn (cookies : List Int, wanted : Int) -> Optional Int
   result is cookies fold (0, 0, 0) { (index, hits, position), cookie } visit-cookie (index, hits, position, wanted, cookie)
   unique-position result
 
+# TK-VFS-DIRECTORY-LISTING-001. The target measures opaque ordered
+# (object, cookie, kind, component bytes) rows before the owner opens them.
+pub DirectoryListing is Union
+  WidthsOnly : List Int
+  MeasuredEntries : (List (Int, Int, Int, List Int), List Int)
+
+measured-widths is fn ((rows : List (Int, Int, Int, List Int), widths : List Int)) -> List Int
+  widths
+
+listing-widths is fn (listing : DirectoryListing) -> List Int
+  listing
+    WidthsOnly widths then widths
+    MeasuredEntries data then measured-widths data
+
+# Compare the typed rows in order. The hosted compiler supports equality
+# for one such row but not a List of these four-field tuples.
+compare-row is fn ((remaining : List (Int, Int, Int, List Int), same : Boolean), row : (Int, Int, Int, List Int)) -> (List (Int, Int, Int, List Int), Boolean)
+  remaining
+    Empty then (remaining, false)
+    Entry (first, rest) then (rest, same and (first = row))
+
+all-matched? is fn ((remaining : List (Int, Int, Int, List Int), same : Boolean)) -> Boolean
+  same and (empty? remaining)
+
+same-entries? is fn ((rows : List (Int, Int, Int, List Int), widths : List Int), (saved : List (Int, Int, Int, List Int), expected : List Int)) -> Boolean
+  result is rows fold (saved, widths = expected) { comparison, row } compare-row (comparison, row)
+  all-matched? result
+
+matches-entries? is fn (listing : DirectoryListing, saved : (List (Int, Int, Int, List Int), List Int)) -> Boolean
+  listing
+    WidthsOnly widths then false
+    MeasuredEntries data then same-entries? (data, saved)
+
+matches-widths? is fn (listing : DirectoryListing, saved : List Int) -> Boolean
+  listing
+    WidthsOnly widths then widths = saved
+    MeasuredEntries data then false
+
+same-listing? is fn (listing : DirectoryListing, saved : DirectoryListing) -> Boolean
+  saved
+    WidthsOnly widths then matches-widths? (listing, widths)
+    MeasuredEntries data then matches-entries? (listing, data)
+
 # TK-VFS-DIRECTORY-DESCRIPTION-001. A serialized owner retains one
 # snapshot and resolves each slot to (description identity, serial).
-# The state holds identity, widths, shared index, next serial and live serials.
+# The state holds identity, listing, shared index, next serial and live serials.
 pub DirectoryDescription is Union
-  LiveDirectory : (Int, List Int, Int, Int, List Int)
+  LiveDirectory : (Int, DirectoryListing, Int, Int, List Int)
   InactiveDirectory
 
 pub DirectoryReply is Union
@@ -132,12 +175,26 @@ pub DirectoryReply is Union
 pub DirectoryTransition is Union
   DirectoryResult : (DirectoryDescription, DirectoryReply)
 
-pub directory-open is fn (identity : Int, widths : List Int) -> DirectoryTransition
+open-description is fn (identity : Int, listing : DirectoryListing) -> DirectoryTransition
   empty : List Int is Empty
+  widths is listing-widths listing
   valid is widths fold (identity > 0) { ok, width } ok and (width > 0)
   valid
-    true then DirectoryResult (LiveDirectory (identity, widths, 0, 2, empty append 1), DirectoryReference (identity, 1))
+    true then DirectoryResult (LiveDirectory (identity, listing, 0, 2, empty append 1), DirectoryReference (identity, 1))
     false then DirectoryResult (InactiveDirectory, InvalidSnapshot)
+
+pub directory-open is fn (identity : Int, widths : List Int) -> DirectoryTransition
+  open-description (identity, WidthsOnly widths)
+
+open-measured is fn (identity : Int, (rows : List (Int, Int, Int, List Int), widths : List Int)) -> DirectoryTransition
+  (entry-count rows) = (entry-count widths)
+    true then open-description (identity, MeasuredEntries (rows, widths))
+    false then DirectoryResult (InactiveDirectory, InvalidSnapshot)
+
+pub directory-open-listing is fn (identity : Int, listing : Optional (List (Int, Int, Int, List Int), List Int)) -> DirectoryTransition
+  listing
+    None then DirectoryResult (InactiveDirectory, InvalidSnapshot)
+    Some data then open-measured (identity, data)
 
 extract-state is fn ((state : DirectoryDescription, reply : DirectoryReply)) -> DirectoryDescription
   state
@@ -158,35 +215,35 @@ DirectoryAction is Union
   ReleasePosition
   ReadPosition : (Int, Int, Boolean)
 
-release-position is fn ((identity : Int, widths : List Int, index : Int, next : Int, active : List Int), serial : Int) -> DirectoryTransition
+release-position is fn ((identity : Int, listing : DirectoryListing, index : Int, next : Int, active : List Int), serial : Int) -> DirectoryTransition
   remaining is active select { item } not (item = serial)
   empty? remaining
     true then DirectoryResult (InactiveDirectory, DirectoryReleased)
-    false then DirectoryResult (LiveDirectory (identity, widths, index, next, remaining), ReferenceClosed)
+    false then DirectoryResult (LiveDirectory (identity, listing, index, next, remaining), ReferenceClosed)
 
 position-after is fn ((plan : DirectoryPlan, index : Int)) -> Int
   index
 
-apply-attempt is fn ((identity : Int, widths : List Int, index : Int, next : Int, active : List Int), attempt : DirectoryAttempt) -> DirectoryTransition
+apply-attempt is fn ((identity : Int, listing : DirectoryListing, index : Int, next : Int, active : List Int), attempt : DirectoryAttempt) -> DirectoryTransition
   attempt
-    Advanced data then DirectoryResult (LiveDirectory (identity, widths, position-after data, next, active), DirectoryRead attempt)
-    Retained data then DirectoryResult (LiveDirectory (identity, widths, index, next, active), DirectoryRead attempt)
+    Advanced data then DirectoryResult (LiveDirectory (identity, listing, position-after data, next, active), DirectoryRead attempt)
+    Retained data then DirectoryResult (LiveDirectory (identity, listing, index, next, active), DirectoryRead attempt)
 
-read-position is fn ((identity : Int, widths : List Int, index : Int, next : Int, active : List Int), (requested : Int, staging : Int, complete : Boolean)) -> DirectoryTransition
-  attempt is directory-step (widths, index, requested, staging, complete)
-  apply-attempt ((identity, widths, index, next, active), attempt)
+read-position is fn ((identity : Int, listing : DirectoryListing, index : Int, next : Int, active : List Int), (requested : Int, staging : Int, complete : Boolean)) -> DirectoryTransition
+  attempt is directory-step (listing-widths listing, index, requested, staging, complete)
+  apply-attempt ((identity, listing, index, next, active), attempt)
 
-change-position is fn ((identity : Int, widths : List Int, index : Int, next : Int, active : List Int), (serial : Int, action : DirectoryAction)) -> DirectoryTransition
+change-position is fn ((identity : Int, listing : DirectoryListing, index : Int, next : Int, active : List Int), (serial : Int, action : DirectoryAction)) -> DirectoryTransition
   action
-    SharePosition then DirectoryResult (LiveDirectory (identity, widths, index, next + 1, active append next), DirectoryReference (identity, next))
-    ReleasePosition then release-position ((identity, widths, index, next, active), serial)
-    ReadPosition request then read-position ((identity, widths, index, next, active), request)
+    SharePosition then DirectoryResult (LiveDirectory (identity, listing, index, next + 1, active append next), DirectoryReference (identity, next))
+    ReleasePosition then release-position ((identity, listing, index, next, active), serial)
+    ReadPosition request then read-position ((identity, listing, index, next, active), request)
 
 live-reference? is fn ((identity : Int, active : List Int, owner : Int, serial : Int)) -> Boolean
   (owner = identity) and (active contains-entry serial)
 
-check-reference is fn ((identity : Int, widths : List Int, index : Int, next : Int, active : List Int), (owner : Int, serial : Int, action : DirectoryAction)) -> DirectoryTransition
-  row is (identity, widths, index, next, active)
+check-reference is fn ((identity : Int, listing : DirectoryListing, index : Int, next : Int, active : List Int), (owner : Int, serial : Int, action : DirectoryAction)) -> DirectoryTransition
+  row is (identity, listing, index, next, active)
   live-reference? (identity, active, owner, serial)
     true then change-position (row, (serial, action))
     false then DirectoryResult (LiveDirectory row, NoDirectoryReference)
@@ -207,12 +264,12 @@ pub directory-read is fn (state : DirectoryDescription, (reference : (Int, Int),
 
 # TK-VFS-DIRECTORY-WINDOW-OWNER-001. Only the owner retains the reference.
 pub DirectoryRequest is Union
-  WindowRequest : (Int, Int, List Int, Int, Int, Int)
+  WindowRequest : (Int, Int, DirectoryListing, Int, Int, Int)
   NoWindowReference
 
-request-live is fn ((identity : Int, widths : List Int, index : Int, next : Int, active : List Int), (owner : Int, serial : Int, requested : Int, staging : Int)) -> DirectoryRequest
+request-live is fn ((identity : Int, listing : DirectoryListing, index : Int, next : Int, active : List Int), (owner : Int, serial : Int, requested : Int, staging : Int)) -> DirectoryRequest
   live-reference? (identity, active, owner, serial)
-    true then WindowRequest (identity, serial, widths, index, requested, staging)
+    true then WindowRequest (identity, serial, listing, index, requested, staging)
     false then NoWindowReference
 
 pub directory-request is fn (state : DirectoryDescription, inputs : (Int, Int, Int, Int)) -> DirectoryRequest
@@ -231,9 +288,9 @@ bounded-window? is fn ((widths : List Int, start : Int, requested : Int, staging
   valid is widths fold (count <= 64) { ok, width } ok and ((width > 0) and (width <= 65535))
   (position and limits) and valid
 
-bounded-input is fn ((owner : Int, serial : Int, widths : List Int, start : Int, requested : Int, staging : Int)) -> Optional (List Int, Int, Int, Int)
+bounded-input is fn ((owner : Int, serial : Int, listing : DirectoryListing, start : Int, requested : Int, staging : Int)) -> Optional (List Int, Int, Int, Int)
   absent : Optional (List Int, Int, Int, Int) is None
-  input is (widths, start, requested, staging)
+  input is (listing-widths listing, start, requested, staging)
   bounded-window? input
     true then Some input
     false then absent
@@ -244,16 +301,16 @@ pub directory-window-input is fn (request : DirectoryRequest) -> Optional (List 
     NoWindowReference then absent
     WindowRequest data then bounded-input data
 
-# TK-VFS-DIRECTORY-TRANSFER-001. Retain all widths through completion.
+# TK-VFS-DIRECTORY-TRANSFER-001. Retain the listing through completion.
 pub DirectoryPreparation is Union
-  PreparedDirectory : (Int, Int, List Int, Int, Int, Int, DirectoryPlan)
+  PreparedDirectory : (Int, Int, DirectoryListing, Int, Int, Int, DirectoryPlan)
   MissingDirectoryReference
   StaleDirectoryRequest
   RejectedDirectoryWindow
 
-prepare-resolved is fn ((owner : Int, serial : Int, widths : List Int, start : Int, requested : Int, staging : Int)) -> DirectoryPreparation
-  plan is plan-directory (widths, start, requested, staging)
-  PreparedDirectory (owner, serial, widths, start, requested, staging, plan)
+prepare-resolved is fn ((owner : Int, serial : Int, listing : DirectoryListing, start : Int, requested : Int, staging : Int)) -> DirectoryPreparation
+  plan is plan-directory (listing-widths listing, start, requested, staging)
+  PreparedDirectory (owner, serial, listing, start, requested, staging, plan)
 
 pub directory-prepare is fn (state : DirectoryDescription, inputs : (Int, Int, Int, Int)) -> DirectoryPreparation
   directory-request (state, inputs)
@@ -281,34 +338,33 @@ matches-window? is fn ((widths : List Int, start : Int, requested : Int, staging
     true then exact-prefix? ((widths, start, requested, staging), (end, used, short))
     false then false
 
-check-window is fn ((owner : Int, serial : Int, widths : List Int, start : Int, requested : Int, staging : Int), result : (Int, Int, Boolean, Boolean, Boolean)) -> DirectoryPreparation
-  matches-window? ((widths, start, requested, staging), result)
-    true then PreparedDirectory (owner, serial, widths, start, requested, staging, window-plan (start, result))
+check-window is fn ((owner : Int, serial : Int, listing : DirectoryListing, start : Int, requested : Int, staging : Int), result : (Int, Int, Boolean, Boolean, Boolean)) -> DirectoryPreparation
+  matches-window? ((listing-widths listing, start, requested, staging), result)
+    true then PreparedDirectory (owner, serial, listing, start, requested, staging, window-plan (start, result))
     false then RejectedDirectoryWindow
 
-accept-result is fn (data : (Int, Int, List Int, Int, Int, Int), result : Optional (Int, Int, Boolean, Boolean, Boolean)) -> DirectoryPreparation
+accept-result is fn ((owner : Int, serial : Int, listing : DirectoryListing, start : Int, requested : Int, staging : Int), result : Optional (Int, Int, Boolean, Boolean, Boolean)) -> DirectoryPreparation
   result
     None then RejectedDirectoryWindow
-    Some fields then check-window (data, fields)
+    Some fields then check-window ((owner, serial, listing, start, requested, staging), fields)
 
-accept-matching is fn ((unchanged : Boolean, result : Optional (Int, Int, Boolean, Boolean, Boolean)), data : (Int, Int, List Int, Int, Int, Int)) -> DirectoryPreparation
-  unchanged
+accept-matching is fn ((saved : DirectoryListing, index : Int, result : Optional (Int, Int, Boolean, Boolean, Boolean)), (owner : Int, serial : Int, listing : DirectoryListing, start : Int, requested : Int, staging : Int)) -> DirectoryPreparation
+  (start = index) and (same-listing? (listing, saved))
     false then StaleDirectoryRequest
-    true then accept-result (data, result)
+    true then accept-result ((owner, serial, listing, start, requested, staging), result)
 
-recheck-request is fn ((state : DirectoryDescription, result : Optional (Int, Int, Boolean, Boolean, Boolean)), (owner : Int, serial : Int, widths : List Int, start : Int, requested : Int, staging : Int)) -> DirectoryPreparation
+recheck-request is fn ((state : DirectoryDescription, result : Optional (Int, Int, Boolean, Boolean, Boolean)), (owner : Int, serial : Int, listing : DirectoryListing, start : Int, requested : Int, staging : Int)) -> DirectoryPreparation
   current is directory-request (state, (owner, serial, requested, staging))
-  saved is (owner, serial, widths, start, requested, staging)
   current
     NoWindowReference then MissingDirectoryReference
-    WindowRequest data then accept-matching ((data = saved, result), data)
+    WindowRequest data then accept-matching ((listing, start, result), data)
 
 pub directory-accept-window is fn (state : DirectoryDescription, (request : DirectoryRequest, result : Optional (Int, Int, Boolean, Boolean, Boolean))) -> DirectoryPreparation
   request
     NoWindowReference then MissingDirectoryReference
     WindowRequest data then recheck-request ((state, result), data)
 
-plan-span is fn ((owner : Int, serial : Int, widths : List Int, start : Int, requested : Int, staging : Int, plan : DirectoryPlan)) -> Optional (Int, Int, Int)
+plan-span is fn ((owner : Int, serial : Int, listing : DirectoryListing, start : Int, requested : Int, staging : Int, plan : DirectoryPlan)) -> Optional (Int, Int, Int)
   absent : Optional (Int, Int, Int) is None
   plan
     RecordSpan span then Some span
@@ -318,6 +374,47 @@ pub directory-span is fn (prepared : DirectoryPreparation) -> Optional (Int, Int
   absent : Optional (Int, Int, Int) is None
   prepared
     PreparedDirectory data then plan-span data
+    otherwise absent
+
+# Recheck the whole preparation, including entries outside the span.
+staging-page is fn ((rows : List (Int, Int, Int, List Int), widths : List Int), (start : Int, end : Int, size : Int)) -> Optional (List (Int, Int, Int, List Int), List Int, Int, Int, Int)
+  Some (rows, widths, start, end, size)
+
+staging-rows is fn (listing : DirectoryListing, span : (Int, Int, Int)) -> Optional (List (Int, Int, Int, List Int), List Int, Int, Int, Int)
+  absent : Optional (List (Int, Int, Int, List Int), List Int, Int, Int, Int) is None
+  listing
+    WidthsOnly widths then absent
+    MeasuredEntries data then staging-page (data, span)
+
+staging-span is fn (listing : DirectoryListing, plan : DirectoryPlan) -> Optional (List (Int, Int, Int, List Int), List Int, Int, Int, Int)
+  absent : Optional (List (Int, Int, Int, List Int), List Int, Int, Int, Int) is None
+  plan
+    RecordSpan span then staging-rows (listing, span)
+    otherwise absent
+
+compare-prepared is fn ((saved : DirectoryListing, index : Int, expected : DirectoryPlan), (owner : Int, serial : Int, listing : DirectoryListing, start : Int, requested : Int, staging : Int, plan : DirectoryPlan)) -> DirectoryPreparation
+  ((start = index) and (plan = expected)) and (same-listing? (listing, saved))
+    true then PreparedDirectory (owner, serial, listing, start, requested, staging, plan)
+    false then StaleDirectoryRequest
+
+recheck-prepared is fn (state : DirectoryDescription, (owner : Int, serial : Int, listing : DirectoryListing, start : Int, requested : Int, staging : Int, plan : DirectoryPlan)) -> DirectoryPreparation
+  current is directory-prepare (state, (owner, serial, requested, staging))
+  current
+    PreparedDirectory data then compare-prepared ((listing, start, plan), data)
+    otherwise current
+
+current-preparation is fn (state : DirectoryDescription, prepared : DirectoryPreparation) -> DirectoryPreparation
+  prepared
+    PreparedDirectory data then recheck-prepared (state, data)
+    otherwise prepared
+
+staging-current is fn ((owner : Int, serial : Int, listing : DirectoryListing, start : Int, requested : Int, staging : Int, plan : DirectoryPlan)) -> Optional (List (Int, Int, Int, List Int), List Int, Int, Int, Int)
+  staging-span (listing, plan)
+
+pub directory-staging is fn (state : DirectoryDescription, prepared : DirectoryPreparation) -> Optional (List (Int, Int, Int, List Int), List Int, Int, Int, Int)
+  absent : Optional (List (Int, Int, Int, List Int), List Int, Int, Int, Int) is None
+  current-preparation (state, prepared)
+    PreparedDirectory data then staging-current data
     otherwise absent
 
 pub directory-complete? is fn ((size : Int, count : Int)) -> Boolean
@@ -335,26 +432,13 @@ confirmed? is fn (plan : DirectoryPlan, confirmation : Optional Int) -> Boolean
     RecordSpan span then matches-count? (span, confirmation)
     otherwise false
 
-finish-current is fn ((identity : Int, widths : List Int, index : Int, next : Int, active : List Int), (saved : List Int, start : Int, requested : Int, staging : Int, expected : DirectoryPlan, confirmation : Optional Int)) -> DirectoryTransition
-  row is (identity, widths, index, next, active)
-  current is plan-directory (widths, index, requested, staging)
-  ((start = index) and (widths = saved)) and (current = expected)
-    true then apply-attempt (row, complete-plan (current, (index, confirmed? (current, confirmation))))
-    false then DirectoryResult (LiveDirectory row, StaleDirectoryPlan)
-
-finish-live is fn ((identity : Int, widths : List Int, index : Int, next : Int, active : List Int), (owner : Int, serial : Int, saved : List Int, start : Int, requested : Int, staging : Int, plan : DirectoryPlan, confirmation : Optional Int)) -> DirectoryTransition
-  row is (identity, widths, index, next, active)
-  live-reference? (identity, active, owner, serial)
-    true then finish-current (row, (saved, start, requested, staging, plan, confirmation))
-    false then DirectoryResult (LiveDirectory row, NoDirectoryReference)
-
-finish-prepared is fn ((state : DirectoryDescription, confirmation : Optional Int), (owner : Int, serial : Int, saved : List Int, start : Int, requested : Int, staging : Int, plan : DirectoryPlan)) -> DirectoryTransition
+finish-prepared is fn ((state : DirectoryDescription, confirmation : Optional Int), (owner : Int, serial : Int, saved : DirectoryListing, start : Int, requested : Int, staging : Int, plan : DirectoryPlan)) -> DirectoryTransition
   state
     InactiveDirectory then DirectoryResult (state, NoDirectoryReference)
-    LiveDirectory row then finish-live (row, (owner, serial, saved, start, requested, staging, plan, confirmation))
+    LiveDirectory row then apply-attempt (row, complete-plan (plan, (start, confirmed? (plan, confirmation))))
 
 pub directory-finish is fn (state : DirectoryDescription, (prepared : DirectoryPreparation, confirmation : Optional Int)) -> DirectoryTransition
-  prepared
+  current-preparation (state, prepared)
     MissingDirectoryReference then DirectoryResult (state, NoDirectoryReference)
     StaleDirectoryRequest then DirectoryResult (state, StaleDirectoryPlan)
     RejectedDirectoryWindow then DirectoryResult (state, InvalidDirectoryWindow)

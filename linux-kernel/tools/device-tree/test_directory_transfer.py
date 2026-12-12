@@ -41,6 +41,13 @@ evaluate is fn (input : Optional (List Int, Int, Int, Int)) -> Optional (Int, In
     Some fields then Some (scan fields)
 """
 
+LISTING = """
+retain is vfs dirent64 dirent64-listing
+open-listing is vfs directory directory-open-listing
+staging is vfs directory directory-staging
+pack-listing is vfs dirent64 stage-listing64
+"""
+
 
 class DirectoryTransfer(PublishedComparison):
     def test_window(self):
@@ -143,10 +150,11 @@ d is accept-window (state done, (end, evaluate (window-input end)))
                 f"p{i} is accept-window (state shared, (q{i}, {candidate}))",
                 f"r{i} is finish (state shared, (p{i}, Some {count}))",
             ])
-            checks.append(f"(span p{i}, reply r{i}, (state r{i}) = (state shared))")
+            checks.append(f"(span p{i}, reply r{i}, state r{i})")
         missing = "missing-window : Optional (Int, Int, Boolean, Boolean, Boolean) is None"
         body = "\n".join([missing, *lines, "(" + ",\n ".join(checks) + ")", ""])
-        expected = ["(None, InvalidDirectoryWindow, true)"] * len(cases)
+        unchanged = f"LiveDirectory (11, WidthsOnly {display([24, 24, 32])}, 0, 3, {display([1, 2])})"
+        expected = [f"(None, InvalidDirectoryWindow, {unchanged})"] * len(cases)
         self.compare_text(SERVICE + WINDOW + OPEN + body, VFS_LIBRARY, [CURSOR],
                           "(" + ", ".join(expected) + ")")
 
@@ -175,14 +183,15 @@ released is close (state closed, (11, 2))
 expired is accept-window (state released, (q, answer))
 (
   span ready, span changed, reply (finish (state different, (changed, Some 64))),
-  reply old, reply also-old, (state old) = (state different),
+  reply old, reply also-old, state old,
   span late, reply (finish (state advanced, (late, Some 64))),
   span gone, reply (finish (state closed, (gone, Some 64))), window-input lost,
   reply (finish (state released, (expired, Some 64)))
 )
 """, VFS_LIBRARY, [CURSOR], (
             "(Some (0, 2, 64), None, StaleDirectoryPlan, StaleDirectoryPlan, StaleDirectoryPlan, "
-            "true, None, StaleDirectoryPlan, None, NoDirectoryReference, None, NoDirectoryReference)"
+            f"LiveDirectory (11, WidthsOnly {display([40, 24, 24])}, 0, 2, {display([1])}), "
+            "None, StaleDirectoryPlan, None, NoDirectoryReference, None, NoDirectoryReference)"
         ))
 
     def test_window_transport(self):
@@ -322,17 +331,99 @@ eof is prepare (state done, (11, 2, 0, 0))
             "DirectoryRead Retained (DirectoryEnd, 3))"
         ))
 
-    def check_pages(self, rows):
-        # TOPAL-SYSTEMS-STATIC-PROCESS-DIRECTORY-READ-001. The only caller
-        # literals here are the fixed root and bin rows below.
-        bindings = ["empty : List (Int, Int, Int, List Int) is Empty"]
-        previous = "empty"
+    def test_retained_rows(self):
+        # TK-VFS-DIRECTORY-LISTING-001. Only the unselected last record
+        # differs. All five listings measure [24, 24, 24].
+        base = [(3, 1, 4, b"."), (3, 2, 4, b"..")]
+        rows = [*base, (4, 3, 4, b"bin")]
+        lines = [
+            self.bind_rows("rows", rows),
+            "original is open-listing (11, retain rows)",
+            "q is request-window (state original, (11, 1, 48, 80))",
+            "answer is evaluate (window-input q)",
+            "ready is accept-window (state original, (q, answer))",
+            "copied is duplicate (state original, (11, 1))",
+            "closed is close (state copied, (11, 1))",
+            "released is close (state closed, (11, 2))",
+        ]
+        checks = [
+            "pack-listing (staging (state copied, ready))",
+            "staging (state closed, ready)", "staging (state released, ready)", "released",
+        ]
+        expected = [
+            display(Some(b"".join(record(*row) for row in base))),
+            "None", "None", "DirectoryResult (InactiveDirectory, DirectoryReleased)",
+        ]
+        for i, changed in enumerate([
+            (9, 3, 4, b"bin"), (4, 5, 4, b"bin"), (4, 3, 8, b"bin"), (4, 3, 4, b"lib"),
+        ]):
+            lines.extend([
+                self.bind_rows(f"rows{i}", [*base, changed]),
+                f"current{i} is state (open-listing (11, retain rows{i}))",
+                f"late{i} is accept-window (current{i}, (q, answer))",
+                f"after{i} is finish (current{i}, (ready, Some 48))",
+                f"fresh{i} is prepare (state after{i}, (11, 1, 72, 72))",
+            ])
+            checks.extend([
+                f"reply (finish (current{i}, (late{i}, Some 48)))",
+                f"staging (current{i}, ready)", f"reply after{i}",
+                f"pack-listing (staging (state after{i}, fresh{i}))",
+            ])
+            expected.extend([
+                "StaleDirectoryPlan", "None", "StaleDirectoryPlan",
+                display(Some(b"".join(record(*row) for row in [*base, changed]))),
+            ])
+        body = "\n".join([*lines, "(" + ",\n ".join(checks) + ")", ""])
+        self.compare_text(SERVICE + WINDOW + LISTING + body, VFS_LIBRARY, [CURSOR, ENCODER],
+                          "(" + ", ".join(expected) + ")")
+
+    def test_listing_validation(self):
+        # Widths [32, 24] have the same total as the actual [24, 32].
+        # A wrong width outside the requested span must also fail.
+        rows = [(3, 1, 4, b"."), (5, 2, 8, b"busybox")]
+        self.compare_text(SERVICE + LISTING + f"""
+{self.bind_rows("rows", rows)}
+empty : List (Int, Int, Int, List Int) is Empty
+{self.bind_rows("invalid", [(3, 1, 4, b"/")])}
+one : List Int is {display([24])}
+wrong : List Int is {display([32, 24])}
+changed is one append 24
+sizes is one append 32
+plain is begin (11, sizes)
+unbound is prepare (state plain, (11, 1, 56, 56))
+blank is open-listing (12, retain empty)
+end is prepare (state blank, (12, 1, 24, 24))
+(
+  reply (open-listing (9, retain invalid)),
+  reply (open-listing (0, retain rows)),
+  reply (open-listing (11, Some (rows, one))),
+  reply (open-listing (11, Some (rows, one append 0))),
+  staging (state plain, unbound), staging (state blank, end),
+  reply (finish (state blank, (end, missing))),
+  pack-listing (Some (rows, wrong, 0, 2, 56)),
+  pack-listing (Some (rows, changed, 0, 1, 24)),
+  pack-listing (Some (rows, sizes, 0, 1, 24))
+)
+""", VFS_LIBRARY, [CURSOR, ENCODER], (
+            "(" + "InvalidSnapshot, " * 4 + "None, None, DirectoryRead Retained (DirectoryEnd, 0), "
+            + f"None, None, {display(Some(record(*rows[0])))})"
+        ))
+
+    def bind_rows(self, label, rows):
+        # Only the fixed examples in this test become caller literals.
+        previous = f"{label}-empty"
+        bindings = [f"{previous} : List (Int, Int, Int, List Int) is Empty"]
         for i, (inode, cookie, kind, name) in enumerate(rows):
-            key = self.bind_bytes(i, name, bindings)
-            bindings.append(f"row{i} is {previous} append ({inode}, {cookie}, {kind}, {key})")
-            previous = f"row{i}"
-        bindings.append(f"items is {previous}")
-        self.transfer_pages("\n".join(bindings), VFS_LIBRARY, [CURSOR, ENCODER], rows)
+            key = self.bind_bytes(f"{label}x{i}", name, bindings)
+            current = f"{label}-row{i}"
+            bindings.append(f"{current} is {previous} append ({inode}, {cookie}, {kind}, {key})")
+            previous = current
+        bindings.append(f"{label} is {previous}")
+        return "\n".join(bindings)
+
+    def check_pages(self, rows):
+        # TOPAL-SYSTEMS-STATIC-PROCESS-DIRECTORY-READ-001.
+        self.transfer_pages(self.bind_rows("items", rows), VFS_LIBRARY, [CURSOR, ENCODER], rows)
 
     def transfer_pages(self, caller, libraries, modules, rows):
         encoded = [record(*row) for row in rows]
@@ -342,15 +433,9 @@ eof is prepare (state done, (11, 2, 0, 0))
             Some(list(map(len, encoded))), Some(prefix), Some(suffix), Some(suffix),
             None, None, None,
         )
-        self.compare_application(SERVICE + WINDOW + caller + """
+        self.compare_application(SERVICE + WINDOW + LISTING + caller + """
 measure is vfs dirent64 dirent64-widths
 stage is vfs dirent64 stage-dirents64
-
-for-open is fn (result : Optional List Int) -> List Int
-  invalid : List Int is Empty
-  result
-    None then invalid append 0
-    Some sizes then sizes
 
 # The synthetic receiver confirms only an accepted page.
 count-bytes is fn (bytes : List Int) -> Int
@@ -364,27 +449,28 @@ accepted is fn (page : Optional List Int) -> Optional Int
     None then absent
 
 sizes is measure items
-opened is begin (11, for-open sizes)
+opened is open-listing (11, retain items)
 shared is duplicate (state opened, (11, 1))
 initial is request-window (state shared, (11, 1, 71, 80))
 first is accept-window (state shared, (initial, evaluate (window-input initial)))
-prefix is stage (items, span first)
+prefix is pack-listing (staging (state shared, first))
 done is finish (state shared, (first, accepted prefix))
 later is request-window (state done, (11, 2, 80, 80))
 second is accept-window (state done, (later, evaluate (window-input later)))
-rejected is stage (items, span second)
+rejected is pack-listing (staging (state done, second))
 failed is finish (state done, (second, missing))
 closed is close (state failed, (11, 2))
 late is accept-window (state closed, (later, evaluate (window-input later)))
 retry is request-window (state closed, (11, 1, 80, 80))
 again is accept-window (state closed, (retry, evaluate (window-input retry)))
-suffix is stage (items, span again)
+suffix is pack-listing (staging (state closed, again))
 last is finish (state closed, (again, accepted suffix))
 end is request-window (state last, (11, 1, 80, 80))
 eof is accept-window (state last, (end, evaluate (window-input end)))
 (
   sizes, prefix, rejected, suffix,
-  stage (items, span late), stage (items, span eof), stage (items, Some (0, 2, 47))
+  pack-listing (staging (state closed, late)), pack-listing (staging (state last, eof)),
+  stage (items, Some (0, 2, 47))
 )
 """, libraries, modules, expected)
 
