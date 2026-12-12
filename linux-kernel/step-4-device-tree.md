@@ -131,8 +131,9 @@ A missing target, invalid index, missing or malformed count, empty list or
 incomplete final entry makes that list unavailable. The reader never
 publishes a partial list. Separate valid lists survive an error local to
 one consumer property. This stage leaves optional holes, provider-specific
-argument constraints, dependency cycles and deferred probing open. The
-controller's disabled status remains independent of reference resolution.
+argument constraints and deferred probing open. A separate [graph check](#cycles-in-resolved-references)
+uses the resolved lists. The controller's disabled status remains
+independent of reference resolution.
 
 ### Failed provider lookups
 
@@ -167,7 +168,7 @@ observation. It uses ordinary Topal Boolean and Enum decisions. Its
 [hosted adapter](tools/device-tree/README.md#check-a-single-dependency)
 accepts named data. The tests supply observations explicitly.
 
-All three [policy test groups](tools/device-tree/test_provider_policy.py)
+All four [policy test groups](tools/device-tree/test_provider_policy.py)
 passed. The product of two requirement choices, four reference outcomes
 and eight supplier observations covered 64 cases. Only the two combinations
 with a resolved link and a ready provider produced `AcquisitionCandidate`.
@@ -180,12 +181,48 @@ validate supplier identity and lifetime, detect cycles and timeouts,
 wake waiting consumers and acquire or release a service. None of those
 operations occurred here.
 
+## Cycles in resolved references
+
+The [TK-DEC-321 graph](design/firmware-dependency-graph.md) takes a list
+of consumer and supplier identities. The [Topal implementation](kernel/firmware/provider-graph.t)
+derives reachability by expanding immutable rows. It identifies links
+on cycles and separately marks links that reach a cycle without being
+part of one. Repeated inputs keep their original positions.
+
+The [hosted comparison](tools/device-tree/test_provider_graph.py) passed
+all four groups under a 512 MiB command limit with swap disabled. A
+separate traversal agreed on all 512 directed graphs on three labelled
+nodes, including self-links. Further cases covered disconnected components,
+duplicate requests, different input orders, a removed wait and six malformed
+inputs. The suite took 166 seconds on this host.
+
+The [reader option](tools/device-tree/README.md#find-cycles-in-resolved-references)
+uses blob-local node offsets for the graph. It retains the firmware data
+and attaches each flag pair to the corresponding reference. Only fully
+resolved lists enter the graph. Missing providers, malformed lists or
+an invalid index leave the result explicitly incomplete. Even complete
+resolution covers only the three recognized property names.
+
+In the [cycle fixture](labs/qemu/x86_64/device-tree/cycle.dts), two
+references connect `/first` and `/second` in both directions. Both clock
+requests from `/client` lead to the cycle. The separate oscillator link
+leaves it. The disabled `/second` illustrates why a firmware cycle alone
+cannot justify a `DependencyCycle` decision. Only a coherent snapshot
+of outstanding service waits can establish that observation.
+
+The fourth policy group supplies a synthetic set of four outstanding
+waits. The two cycle members produced `DependencyCycle`. The upstream
+wait and the exit both produced `Defer`. After removing one cycle edge
+and recomputing the graph, all three remaining waits produced `Defer`.
+The test supplies the mapping to supplier observations. A live registry
+still has to maintain that snapshot and act on changes.
+
 ## Hosted verification
 
 Use the [offline reader](tools/device-tree/README.md) for a JSON report on
 one saved blob. The [reader tests](tools/device-tree/test_inspect_dtb.py)
-passed all nine cases, including inspection of both compiled fixtures,
-rejected data, unavailable inputs and inconsistent interpreter output.
+passed all 14 cases, including inspection of all three compiled fixtures,
+partial graphs, rejected data, unavailable inputs and inconsistent output.
 The reader checks the display format and node identities. Topal owns all
 decoding and translation.
 
@@ -200,6 +237,7 @@ rtk scripts/run_bounded.py --memory-limit 512M -- target/debug/topal test --jobs
 rtk scripts/run_bounded.py --memory-limit 512M -- env DTC="${DTC:-dtc}" python3 -B linux-kernel/tools/device-tree/test_device_tree.py -v
 rtk scripts/run_bounded.py --memory-limit 512M -- env DTC="${DTC:-dtc}" python3 -B linux-kernel/tools/device-tree/test_inspect_dtb.py -v
 rtk scripts/run_bounded.py --memory-limit 512M -- env DTC="${DTC:-dtc}" python3 -B linux-kernel/tools/device-tree/test_provider_policy.py -v
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_provider_graph.py -v
 ```
 
 The Python harness invokes `dtc` on the checked-in source and supplies
@@ -210,7 +248,7 @@ values written independently from the fixture. A missing tool, timeout,
 unexpected diagnostic or unsuccessful process fails the test. A rejection
 requires the interpreter to finish successfully and return `None`.
 
-Both Topal sources passed the test runner. All 19 decoder groups passed
+All three Topal sources passed the test runner. All 19 decoder groups passed
 in three batches of one, three and fifteen under a 512 MiB command limit
 with swap disabled. The four provider groups include the compiled fixture,
 legacy aliases, invalid identities, mixed argument widths, opaque properties
@@ -237,6 +275,8 @@ transport errors.
 | Board DTB, 546 bytes | `163f911bc80eb05f2ef9bf1dc2989e2bb9f43a9ca447643456f3e01cf7072324` |
 | Provider fixture source | `5d0a049c2d1bda25c7017d9619f0c3c9e65e7d55c4392dd67c63f8b10326d473` |
 | Provider DTB, 504 bytes | `968117172bf4b37018b4ff69391ad7555271fbe2debbfd96af691aaff1eaf9f4` |
+| Cycle fixture source | `81e716bcb08372a6080a09cfc23c2fe5c95aa8c4d45d87ec99372b3718c980c7` |
+| Cycle DTB, 351 bytes | `3e1ada09ad4d39fd9db471e08875c5fb190dca219cd7baeff3bbb808d95debf6` |
 
 ## Acceptance limits
 

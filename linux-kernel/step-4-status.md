@@ -14,9 +14,10 @@ compatibility identifiers in preference order and follows register spans
 through nested simple buses. A [second fixture](labs/qemu/x86_64/device-tree/providers.dts)
 resolves five references to clocks, resets and power domains, including a
 disabled controller. The [dependency policy](design/firmware-dependencies.md)
-separates structural errors from supplier observations. Live provider
-readiness, boot integration, additional bindings, DMA and interrupt
-translation and device construction remain open.
+separates structural errors from supplier observations. The [graph check](step-4-device-tree.md#cycles-in-resolved-references)
+distinguishes links on a cycle from other requests that lead to it.
+Live provider readiness and waits, boot integration, additional bindings,
+DMA and interrupt translation and device construction remain open.
 
 The [double-fault qualification work](design/double-fault-native-qualification.md)
 now checks the prepared pool and the ordering of both terminal records on
