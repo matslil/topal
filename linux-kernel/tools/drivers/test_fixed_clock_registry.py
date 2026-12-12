@@ -114,6 +114,76 @@ class ClockCases:
             cases.append((order, steps))
         self.check_many(cases)
 
+    def test_shutdown_without_holders(self):
+        self.check_many([
+            ("empty", [
+                ("shutdown", "drained"), ("shutdown", "drained"),
+                ("publish 1 77", "board-stopped"), ("observe 1", "board-stopped"),
+                ("shutdown 1", "invalid-input"), ("shutdown", "drained"),
+            ]),
+            ("published", [
+                ("publish 0 0", "ready 1 1"), ("shutdown 0", "invalid-input"),
+                ("shutdown bad", "invalid-input"), ("observe 0", "ready 1 1"),
+                ("shutdown", "drained"), ("acquire 1 1 0", "board-stopped"),
+                ("retire 1 1", "board-stopped"), ("rate 1 1 1 0", "board-stopped"),
+                ("release 1 1 1 0", "board-stopped"), ("shutdown", "drained"),
+            ]),
+        ])
+
+    def test_shutdown_preserves_only_existing_holdings(self):
+        self.check([
+            ("publish 5 0 0", "ready 1 1"),
+            ("publish 9 4294967303", "ready 2 1"),
+            ("acquire 1 1 0", "acquired 1 1 1"),
+            ("acquire 2 1 8", "acquired 2 1 2"),
+            ("retire 2 1", "closed"),
+            ("shutdown", "draining 2"),
+            ("observe 5", "board-stopped"),
+            ("publish 7 12", "board-stopped"),
+            ("acquire 1 1 0", "board-stopped"),
+            ("retire 1 1", "board-stopped"),
+            ("shutdown extra", "invalid-input"),
+            ("release 1 1 1 8", "not-held"),
+            ("release 1 1 2 0", "not-held"),
+            ("release 1 2 1 0", "stale-generation"),
+            ("rate 3 1 2 8", "unknown-service"),
+            ("rate 1 1 1 -1", "invalid-value"),
+            ("shutdown", "draining 2"),
+            ("rate 1 1 1 0", "rate 0 0"),
+            ("release 1 1 1 0", "released 1 1 1"),
+            ("release 1 1 1 0", "not-held"),
+            ("publish 5 333", "board-stopped"),
+            ("shutdown", "draining 1"),
+            ("rate 2 1 2 8", "rate 4294967303"),
+            ("release 2 1 2 8", "released 2 1 2"),
+            ("rate 2 1 2 8", "board-stopped"),
+            ("shutdown", "drained"),
+        ])
+
+    def test_shutdown_at_every_release_position(self):
+        # Two requests on one service and a third on a different service.
+        holdings = {1: (1, 5), 2: (1, 5), 3: (2, 9)}
+        cases = []
+        for order in permutations([0, *holdings]):
+            steps = [("publish 42 17", "ready 1 1"), ("publish 43 23", "ready 2 1")]
+            for ticket, (service, consumer) in holdings.items():
+                steps.append((f"acquire {service} 1 {consumer}", f"acquired {service} 1 {ticket}"))
+            remaining = set(holdings)
+            stopping = False
+            for action in order:
+                if action == 0:
+                    stopping = True
+                else:
+                    service, consumer = holdings[action]
+                    remaining.remove(action)
+                    steps.append((f"release {service} 1 {action} {consumer}",
+                                  f"released {service} 1 {action}"))
+                if stopping:
+                    steps.append(("shutdown", f"draining {len(remaining)}" if remaining else "drained"))
+            steps.append(("publish 42 74", "board-stopped"))
+            cases.append((order, steps))
+        self.check_many(cases)
+
     def test_invalid_values_and_unknown_slots(self):
         self.check([
             ("observe -1", "invalid-value"),

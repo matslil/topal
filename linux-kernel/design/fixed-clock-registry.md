@@ -45,6 +45,11 @@ A release acknowledgment permits confirmation of that exact cleanup step.
 The ledger orders rollback for a binding attempt. The registry allows
 different consumers to release independently.
 
+[Board shutdown](fixed-clock-shutdown.md) closes admission to every service
+in one transition. Outstanding tickets still allow reads and releases.
+Unlike retiring a generation, shutting down the registry prevents all
+later publication, even after the last ticket has been released.
+
 ## Invariants and limits
 
 A slot is created once for each origin. Its current generation is never
@@ -54,13 +59,14 @@ Consequently a read through a retained ticket returns the same description
 across retirement. A released ticket cannot subsequently identify a new
 holding. The [hosted checks](../tools/drivers/README.md#compare-fixed-clock-implementations)
 exercise those properties with the same records and expected replies
-under interpretation and compiled execution. The [typed publication check](../tools/drivers/test_compiled_clock_registry.py)
-also exposes the complete new state before any consumer arrives.
+under interpretation and compiled execution. The [typed checks](../tools/drivers/test_compiled_clock_registry.py)
+also expose the complete state on publication, shutdown, a refused release
+and final detachment.
 
 The [registry](../kernel/drivers/fixed-clock-registry.t) implements sequential
 bookkeeping and rate queries. Numeric identities are local records, not
 capabilities. Live integration still needs ownership of the current state,
 bounded storage, capability validation, synchronization with binding and
-publication, and teardown of the whole board instance. A caller retaining
+publication, and coordinated shutdown of other board services. A caller retaining
 and replaying an old immutable snapshot could violate these assumptions.
 No firmware parser, timer or hardware operation runs inside the registry.
