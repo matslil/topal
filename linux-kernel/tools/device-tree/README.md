@@ -60,8 +60,12 @@ The same controller takes two arguments for `resets` and one for
 The first and last clocks point to `/oscillator` and have no arguments.
 
 An absent property has no entry in `references`. A null list means
-resolution failed. Compare the raw property with the target provider's
-cell count and check for a missing handle or truncated entry. Only the
+resolution failed. Look up that property in `reference_errors` for the
+[reason and byte offset](../../step-4-device-tree.md#failed-provider-lookups).
+For example, `{"reason":"missing-provider","byte_offset":8}` points to
+the third four-byte cell in the raw property. Compare that handle with
+the provider index. A `truncated-arguments` error instead calls for
+comparing the provider's cell count with the remaining bytes. Only the
 three [supported bindings](../../step-4-device-tree.md#provider-references)
 are interpreted. Other properties stay available as raw bytes.
 

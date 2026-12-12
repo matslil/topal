@@ -74,6 +74,8 @@ def display(value):
     """Render a hand-specified value for comparison with the interpreter."""
     if isinstance(value, Some):
         return "Some " + display(value.value)
+    if isinstance(value, str):
+        return f'"{value}"'
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, tuple):
@@ -185,9 +187,9 @@ class DeviceTree(unittest.TestCase):
                 (188, Some(False), Some([(0, b"topal,test-hub")]), Some([])),
             ],
             references=(Some([(17, 96), (42, 188)]), [
-                (8, b"clocks", Some([(17, 96, []), (42, 188, [7]), (17, 96, [])])),
-                (8, b"resets", Some([(42, 188, [3, 5])])),
-                (8, b"power-domains", Some([(42, 188, [0])])),
+                (8, b"clocks", (None, [(17, 96, []), (42, 188, [7]), (17, 96, [])])),
+                (8, b"resets", (None, [(42, 188, [3, 5])])),
+                (8, b"power-domains", (None, [(42, 188, [0])])),
             ]),
         )
 
@@ -213,9 +215,12 @@ class DeviceTree(unittest.TestCase):
         block.extend(CLOSE + END)
         expected = None if index is None else Some([(h, ids[name]) for h, name in index])
         links = []
-        for key, rows in bindings:
-            resolved = None if rows is None else Some([(h, ids[n], args) for h, n, args in rows])
-            links.append((0, key, resolved))
+        for key, outcome in bindings:
+            if isinstance(outcome, tuple):
+                result = (Some(outcome), [])
+            else:
+                result = (None, [(h, ids[n], args) for h, n, args in outcome])
+            links.append((0, key, result))
         self.check_tree(blob(bytes(block), bytes(names)), nodes=nodes, properties=properties,
                         references=(expected, links))
 
@@ -234,12 +239,12 @@ class DeviceTree(unittest.TestCase):
                     [(b"clocks", cells(1))],
                     [(b"a", definitions + [(b"#clock-cells", cells(0))])],
                     [(1, b"a")] if valid else None,
-                    [(b"clocks", [(1, b"a", [])] if valid else None)],
+                    [(b"clocks", [(1, b"a", [])] if valid else (0, "invalid-index"))],
                 )
         self.check_providers(
             [(b"clocks", cells(1))],
             [(b"a", [standard, (b"#clock-cells", cells(0))]), (b"b", [legacy])],
-            None, [(b"clocks", None)],
+            None, [(b"clocks", (0, "invalid-index"))],
         )
 
     def test_provider_argument_counts(self):
@@ -248,23 +253,29 @@ class DeviceTree(unittest.TestCase):
              (b"power-domains", cells(9)), (b"opaque", cells(9))],
             [(b"a", [(b"phandle", cells(9)), (b"#clock-cells", b"\0"),
                      (b"#reset-cells", cells(0xFFFFFFFF))])],
-            [(9, b"a")], [(b"clocks", None), (b"resets", None), (b"power-domains", None)],
+            [(9, b"a")], [(b"clocks", (0, "invalid-count")),
+                          (b"resets", (0, "truncated-arguments")),
+                          (b"power-domains", (0, "missing-count"))],
         )
 
     def test_partial_reference_list(self):
         # An unresolved handle or incomplete final argument invalidates
         # the list. A valid property on the same consumer is independent.
-        for label, data in {
-            "unknown handle": cells(7, 42, 99), "missing argument": cells(7, 42, 7),
-            "partial cell": cells(7, 42) + b"\x01", "empty": b"",
-        }.items():
-            with self.subTest(case=label):
+        for data, error in [
+            (cells(7, 42, 99), (8, "missing-provider")),
+            (cells(7, 42, 7), (8, "truncated-arguments")),
+            (cells(7, 42) + b"\x01", (8, "partial-cell")),
+            (cells(0), (0, "invalid-handle")),
+            (cells(0xFFFFFFFF, 7), (0, "invalid-handle")),
+            (b"", (0, "empty-list")),
+        ]:
+            with self.subTest(error=error, data=data):
                 self.check_providers(
                     [(b"clocks", data), (b"resets", cells(7, 7, 0xFFFFFFFF))],
                     [(b"a", [(b"phandle", cells(7)), (b"#clock-cells", cells(1)),
                              (b"#reset-cells", cells(2))])],
                     [(7, b"a")],
-                    [(b"clocks", None), (b"resets", [(7, b"a", [7, 0xFFFFFFFF])])],
+                    [(b"clocks", error), (b"resets", [(7, b"a", [7, 0xFFFFFFFF])])],
                 )
 
     def test_status(self):
