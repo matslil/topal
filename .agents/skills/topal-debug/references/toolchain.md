@@ -102,6 +102,31 @@ status and errors. If only O2 differs, inspect the optimization plan with
 If both differ, check shared lowering, runtime and target assumptions first.
 Agreement still needs a rule-derived expectation.
 
+### Published functions and build inputs
+
+When a function works in one source file but fails as a library call,
+check the [published interface](../../../../docs/modules.md#private-by-default)
+before investigating execution. Keep the module intact. Joining its
+declarations to the caller can hide a missing helper or a name collision.
+For example, have a published function call a private helper defined
+later in the same file. Compare the returned value with the expected
+answer. Direct access to the private helper must still fail. A caller
+with its own same-named helper must leave the answer unchanged.
+
+For an ordinary hosted build with a source dependency, inspect the
+[compiler metadata](../../../../src/topal-compiler/src/artifact.rs)
+beside the output before running it. For output `example`, read
+`example.topal.json`. Check the target and optimization level. Compare
+`source_sha256` with the exact application bytes and the ordered
+`dependencies` with the expected module identities and source hashes.
+Use the [module selection rule](../../../../spec/compiler.md#topal-compiler-library-module-selection-001--selective-source-graph)
+to explain an unexpected dependency. If the record is missing or differs,
+keep the output unrun and check the selected inputs. Matching hashes
+establish which inputs the compiler recorded. They cannot establish
+what a program does or authorize execution.
+
+### Hosted driver decisions
+
 For a driver decision that is already an ordinary pure Topal function, use
 its hosted tests before considering a guest run. Keep guest executables and
 device operations out of the host application. For example, the three-field
