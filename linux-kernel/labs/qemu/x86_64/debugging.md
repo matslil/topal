@@ -9,14 +9,34 @@ filesystem boundaries and host protections. Run commands from the repository roo
 
 ## Check the records first
 
+Read the selected methods in [the reference tests](test_vm.py) and
+[the Topal tests](test_topal_gate.py) before using the commands below.
+Both modules load helpers at import time. Check those imports, setup,
+cleanup and called functions on the current revision. A name filter alone
+cannot limit import or setup effects. If the code would build or launch a
+workload, stay with the saved records and source review.
+
+The board method in the second command is for the profile without guest
+devices. If the checkout uses the entropy device, verify the corresponding
+method and use
+`TopalToolchainGateTests.test_command_uses_the_pinned_board_with_only_the_selected_entropy_device`
+as the first test name in that command. Keep the evidence test selected.
+
 ```sh
-rtk proxy python3 -B -m unittest -v linux-kernel/labs/qemu/x86_64/test_vm.py
-rtk proxy python3 -B -m unittest -v -k test_command_uses_the_pinned_board_ -k test_evidence_binds_inputs_artifacts_and_runtime_observations linux-kernel/labs/qemu/x86_64/test_topal_gate.py
+rtk proxy python3 -B linux-kernel/labs/qemu/x86_64/test_vm.py -v \
+  ReferenceVmContractTests.test_manifest_pins_immutable_inputs_and_artifacts \
+  ReferenceVmContractTests.test_machine_command_has_no_unversioned_board_defaults \
+  ReferenceVmContractTests.test_reference_configuration_covers_the_step3_runtime \
+  ReferenceVmContractTests.test_evidence_uses_one_board_and_passes_both_boots
+rtk proxy python3 -B linux-kernel/labs/qemu/x86_64/test_topal_gate.py -v \
+  TopalToolchainGateTests.test_command_uses_the_pinned_board_without_guest_devices \
+  TopalToolchainGateTests.test_evidence_binds_inputs_artifacts_and_runtime_observations
 ```
 
-The first command checks the Linux reference lab. The second selects only
-the Topal board and evidence checks. Confirm both selected tests ran. These
-checks build command descriptions in memory and read checked-in evidence.
+Confirm four reference checks and two Topal checks ran by name. If a
+method is missing, inspect the source before choosing another method.
+Avoid running the whole file as a fallback. These checks build command
+descriptions in memory and read checked-in evidence.
 They do not start QEMU. A pass cannot establish a fresh boot.
 
 If `source_sha256` differs, compare the source at the revision that recorded
