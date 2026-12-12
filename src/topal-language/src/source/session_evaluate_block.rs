@@ -773,7 +773,7 @@ impl Session {
             .iter()
             .find(|function| {
                 (!self.static_context || function.is_static)
-                    && user_function_accepts(function, &argument)
+                    && user_function_accepts(function, &argument, &self.union_types)
             })
             .cloned();
         let Some(function) = function else {
@@ -866,7 +866,11 @@ impl Session {
             consumed_names: BTreeSet::new(),
             local_function_names: BTreeSet::new(),
             enum_types: module.map_or(&self.enum_types, |m| &m.enum_types).clone(),
-            union_types: Box::new(module.map_or(&*self.union_types, |m| &m.union_types).clone()),
+            union_types: Box::new(
+                module
+                    .map_or(&*self.union_types, |m| &m.union_types)
+                    .clone(),
+            ),
             generic_types: BTreeMap::new(),
             call_stack: self.call_stack.clone(),
             static_context: function.is_static,

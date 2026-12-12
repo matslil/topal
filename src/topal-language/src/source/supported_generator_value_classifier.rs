@@ -142,7 +142,26 @@ fn function_accepts(parameters: &[(String, String)], argument: &Value) -> bool {
     }
 }
 
-fn user_function_accepts(function: &UserFunction, argument: &Value) -> bool {
+fn matches_union_declaration(value: &Value, classifier: &str, unions: &UnionTypes) -> bool {
+    // Generic parameters have no local declaration to compare against.
+    if let Value::Union(sum) = value
+        && let Some(declaration) = unions.get(classifier)
+    {
+        return Rc::ptr_eq(&sum.declaration, declaration);
+    }
+    true
+}
+
+fn user_function_accepts(
+    function: &UserFunction,
+    argument: &Value,
+    caller_unions: &UnionTypes,
+) -> bool {
+    let unions = function
+        .metadata
+        .module
+        .as_ref()
+        .map_or(caller_unions, |module| &module.union_types);
     let arguments = match function.parameters.as_slice() {
         [] => return matches!(argument, Value::Unit),
         [_] => std::slice::from_ref(argument),
@@ -160,15 +179,16 @@ fn user_function_accepts(function: &UserFunction, argument: &Value) -> bool {
     function.parameters.iter().enumerate().zip(arguments).all(
         |((index, (_, classifier)), argument)| {
             if let Some(fields) = function.parameter_packages.get(&index) {
-                package_generic_accepts(fields, argument, &mut generic_types)
+                package_generic_accepts(fields, argument, &mut generic_types, unions)
             } else {
-                generic_parameter_accepts(argument, classifier, &mut generic_types)
-                    || value_matches_substituted_classifier(
-                        argument,
-                        classifier,
-                        &function.generic_names,
-                        &mut generic_types,
-                    )
+                matches_union_declaration(argument, classifier, unions)
+                    && (generic_parameter_accepts(argument, classifier, &mut generic_types)
+                        || value_matches_substituted_classifier(
+                            argument,
+                            classifier,
+                            &function.generic_names,
+                            &mut generic_types,
+                        ))
             }
         },
     )
@@ -353,6 +373,9 @@ fn value_has_capability(value: &Value, capability: &str) -> bool {
 }
 
 fn generic_result_accepts(function: &UserFunction, scope: &Session, value: &Value) -> bool {
+    if !matches_union_declaration(value, &function.result, &scope.union_types) {
+        return false;
+    }
     let mut generic_types = BTreeMap::new();
     populate_function_generics(function, scope, &mut generic_types);
     value_matches_substituted_classifier(
@@ -734,6 +757,7 @@ fn package_generic_accepts(
     fields: &[UserParameterField],
     argument: &Value,
     generic_types: &mut BTreeMap<String, String>,
+    unions: &UnionTypes,
 ) -> bool {
     match argument {
         Value::Record(values) => {
@@ -745,14 +769,20 @@ fn package_generic_accepts(
                         .iter()
                         .find(|(label, _)| *label == field.name)
                         .map_or(field.default.is_some(), |(_, value)| {
-                            generic_parameter_accepts(value, &field.classifier, generic_types)
+                            matches_union_declaration(value, &field.classifier, unions)
+                                && generic_parameter_accepts(
+                                    value,
+                                    &field.classifier,
+                                    generic_types,
+                                )
                         })
                 })
         }
         Value::Tuple(values) => {
             values.len() == fields.len()
                 && fields.iter().zip(values).all(|(field, value)| {
-                    generic_parameter_accepts(value, &field.classifier, generic_types)
+                    matches_union_declaration(value, &field.classifier, unions)
+                        && generic_parameter_accepts(value, &field.classifier, generic_types)
                 })
         }
         _ => false,

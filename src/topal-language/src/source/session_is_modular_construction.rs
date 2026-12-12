@@ -258,7 +258,9 @@ impl Session {
                 )
             })?;
         let value = self.evaluate_expression(source, payload, trace)?;
-        if !value_has_classifier(&value, classifier) {
+        if !value_has_classifier(&value, classifier)
+            || !matches_union_declaration(&value, classifier, &self.union_types)
+        {
             return Err(diagnostic(
                 source,
                 "E-VARIANT-PAYLOAD-CLASSIFIER",
@@ -273,6 +275,7 @@ impl Session {
         });
         Ok(Value::Union(Box::new(UnionValue {
             type_name: type_text.into(),
+            declaration: Rc::clone(&self.union_types[type_text]),
             alternative: key,
             payload_classifier: Some(classifier.into()),
             payload: Some(Box::new(value)),
@@ -293,7 +296,9 @@ impl Session {
             .union_constructor(name)
             .expect("preselected payload Union constructor");
         let value = self.evaluate_expression(source, payload, trace)?;
-        if !value_has_classifier(&value, classifier) {
+        if !value_has_classifier(&value, classifier)
+            || !matches_union_declaration(&value, classifier, &self.union_types)
+        {
             return Err(diagnostic(
                 source,
                 "E-UNION-PAYLOAD-CLASSIFIER",
@@ -311,6 +316,7 @@ impl Session {
         });
         let result = Value::Union(Box::new(UnionValue {
             type_name: type_name.to_owned(),
+            declaration: Rc::clone(&self.union_types[type_name]),
             alternative: name.to_owned(),
             payload_classifier: Some(classifier.to_owned()),
             payload: Some(Box::new(value)),
