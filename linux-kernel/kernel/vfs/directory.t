@@ -1,7 +1,7 @@
 use language (version is v0.1)
 
 # TK-VFS-DIRECTORY-001. A span holds the first index, exclusive end
-# and complete byte count. Only the adapter knows native cookies.
+# and complete byte count. The adapter owns the native representation.
 pub DirectoryPlan is Union
   RecordSpan : (Int, Int, Int)
   DirectoryEnd
@@ -65,3 +65,21 @@ pub directory-step is fn ((widths : List Int, start : Int, requested : Int, stag
   plan
     RecordSpan span then transfer-span (span, complete)
     otherwise Retained (plan, start)
+
+# TK-VFS-DIRECTORY-RESUME-001. Count every match in the retained
+# listing, including any duplicate after the last returned record.
+visit-cookie is fn ((index : Int, hits : Int, position : Int, wanted : Int, cookie : Int)) -> (Int, Int, Int)
+  next is index + 1
+  cookie = wanted
+    true then (next, hits + 1, next)
+    false then (next, hits, position)
+
+unique-position is fn ((count : Int, hits : Int, position : Int)) -> Optional Int
+  missing : Optional Int is None
+  hits = 1
+    true then Some position
+    false then missing
+
+pub directory-resume is fn (cookies : List Int, wanted : Int) -> Optional Int
+  result is cookies fold (0, 0, 0) { (index, hits, position), cookie } visit-cookie (index, hits, position, wanted, cookie)
+  unique-position result
