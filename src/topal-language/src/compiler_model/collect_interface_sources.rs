@@ -127,6 +127,27 @@ fn resolve_modular_range_source(
     range
 }
 
+fn resolve_sum_payload(
+    source: &SourceText,
+    classifier: Span,
+    enums: &EnumTypes,
+    sums: &SumTypes,
+) -> Option<CompilerType> {
+    let classifier_text = compact_classifier(source.slice(classifier));
+    let resolve = |name: &str| {
+        enums
+            .get(name)
+            .filter(|(_, declaration)| declaration.end <= classifier.start)
+            .map(|(enumeration, _)| CompilerType::Enum(enumeration.clone()))
+            .or_else(|| {
+                sums.get(name)
+                    .filter(|(_, declaration)| declaration.end <= classifier.start)
+                    .map(|(sum, _)| CompilerType::Sum(sum.clone()))
+            })
+    };
+    resolve(&classifier_text).or_else(|| parse_compact_classifier_with(&classifier_text, &resolve))
+}
+
 fn collect_sums(
     source: &SourceText,
     statements: &[Statement],
@@ -180,45 +201,31 @@ fn collect_sums(
                     format!("sum alternative `{label}` is already declared in this scope"),
                 ));
             }
-            let payload = classifier
-                .map(|classifier| {
-                    let classifier_text = compact_classifier(source.slice(classifier));
-                    let resolve = |name: &str| {
-                        enums
-                            .get(name)
-                            .filter(|(_, declaration)| declaration.end <= classifier.start)
-                            .map(|(enumeration, _)| CompilerType::Enum(enumeration.clone()))
-                            .or_else(|| {
-                                sums.get(name)
-                                    .filter(|(_, declaration)| declaration.end <= classifier.start)
-                                    .map(|(sum, _)| CompilerType::Sum(sum.clone()))
-                            })
-                    };
-                    resolve(&classifier_text)
-                        .or_else(|| parse_compact_classifier_with(&classifier_text, &resolve))
-                        .ok_or_else(|| unsupported(source, classifier, "sum payload classifier"))
-                })
-                .transpose();
             // Unreferenced module declarations may use a deferred payload.
             // Do not install a partial type or any of its constructors.
-            let payload = match payload {
-                Err(error) if module.is_some() && error.code == "E-COMPILER-UNSUPPORTED" => {
-                    continue 'declarations;
+            let payload = if let Some(span) = *classifier {
+                let Some(payload) = resolve_sum_payload(source, span, enums, &sums) else {
+                    if module.is_some() {
+                        continue 'declarations;
+                    }
+                    return Err(unsupported(source, span, "sum payload classifier"));
+                };
+                if payload != CompilerType::Function
+                    && !compiler_function_result_supported(&payload)
+                {
+                    if module.is_some() {
+                        continue 'declarations;
+                    }
+                    return Err(unsupported(
+                        source,
+                        span,
+                        "sum payload without an admitted private representation",
+                    ));
                 }
-                result => result?,
+                Some(payload)
+            } else {
+                None
             };
-            if payload.as_ref().is_some_and(|payload| {
-                payload != &CompilerType::Function && !compiler_function_result_supported(payload)
-            }) {
-                if module.is_some() {
-                    continue 'declarations;
-                }
-                return Err(unsupported(
-                    source,
-                    classifier.expect("unsupported payload has a classifier"),
-                    "sum payload without an admitted private representation",
-                ));
-            }
             lowered.push(CompilerSumAlternative {
                 name: label.clone(),
                 payload,
