@@ -2,68 +2,68 @@
 
 import unittest
 
-from test_compiled_policy import BytesComparison, KERNEL
+from published_directory import FIRMWARE_LIBRARY, LINUX_LIBRARY, VFS_LIBRARY, PublishedComparison
+from test_compiled_policy import KERNEL
 from test_device_tree import CLOSE, END, NOP, SOURCE as FIRMWARE, Some, blob, display, node, prop
-from test_dirent64 import PREAMBLE, SOURCE as ENCODER, page_source, record
+from test_dirent64 import CURSOR, SOURCE as ENCODER, record
 
 
 SOURCE = KERNEL / "kernel/linux/firmware-directory.t"
 
 
-class FirmwareObjects(BytesComparison):
+class FirmwareObjects(PublishedComparison):
     def test_decoded_listing_to_records(self):
-        # Use the same reviewed sources as the standalone hosted checks.
-        # Only the fixed table below and the synthetic tree become literals.
-        objects = SOURCE.read_text(encoding="utf-8")
-        firmware = FIRMWARE.read_text(encoding="utf-8")
-        self.assertTrue(objects.startswith(PREAMBLE))
-        self.assertTrue(firmware.startswith(PREAMBLE))
-        modules = page_source() + objects.removeprefix(PREAMBLE) + firmware.removeprefix(PREAMBLE)
+        # Keep the four sources separate. Use only the fixed table below
+        # and a synthetic tree for the caller's byte literals.
+        modules = [FIRMWARE, SOURCE, CURSOR, ENCODER]
         block = NOP + node() + prop(b"") + prop(b"\0", 5)
         tree = blob(block + node(b"port@2") + CLOSE + CLOSE + END, b"flag\0zero\0")
         bindings = []
         sample = self.bind_bytes(0, tree, bindings)
-        program = modules + "\n" + "\n".join(bindings)
+        dot, parent, flag, zero, port, missing = (
+            self.bind_bytes(i, name, bindings)
+            for i, name in enumerate((b".", b"..", b"flag", b"zero", b"port@2", b"missing"), 1)
+        )
+        program = self.page_reader() + "\n".join(bindings)
         expected = [
             (101, 93, 4, b"."), (20, 47, 4, b".."), (102, 301, 8, b"flag"),
             (103, 991, 8, b"zero"), (104, 713, 4, b"port@2"),
         ]
         data = b"".join(record(*entry) for entry in expected)
         self.assertEqual(len(data), 128)
-        self.compare(ENCODER, program + f"""
-objects-for is fn (listing : FirmwareDirectory, ids : List (Int, List Int, Int, Int)) -> Optional List (Int, Int, Int, List Int)
-  absent : Optional List (Int, Int, Int, List Int) is None
-  listing
-    DirectoryEntries data then firmware-dirents (data, (4, ids))
-    DirectoryFailure reason then absent
+        body = program + f"""
+decode is firmware device-tree decode
+listing is firmware device-tree firmware-list
 
-read-page is fn (objects : Optional List (Int, Int, Int, List Int), (start : Int, count : Int)) -> Optional List Int
-  absent : Optional List Int is None
-  objects
-    Some active then page (active, start, count, 128)
-    None then absent
+objects-for is fn (snapshot : Optional (Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int)), (parts : List List Int, ids : List (Int, List Int, Int, Int))) -> Optional List (Int, Int, Int, List Int)
+  absent : Optional List (Int, Int, Int, List Int) is None
+  listing (snapshot, parts)
+    DirectoryEntries data then bind (data, (4, ids))
+    otherwise absent
 
 decoded is decode {sample}
 parts : List List Int is Empty
-listing is firmware-list (decoded, parts)
-unknown is firmware-list (decoded, parts append (literal "missing"))
+unknown is parts append {missing}
 none : List (Int, List Int, Int, Int) is Empty
-here is none append (4, literal ".", 101, 93)
-parent is here append (4, literal "..", 20, 47)
-flag is parent append (4, literal "flag", 102, 301)
-zero is flag append (4, literal "zero", 103, 991)
-ids is zero append (40, literal "port@2", 104, 713)
-stale is zero append (44, literal "port@2", 104, 713)
-bound is objects-for (listing, ids)
+here is none append (4, {dot}, 101, 93)
+parent is here append (4, {parent}, 20, 47)
+flag is parent append (4, {flag}, 102, 301)
+zero is flag append (4, {zero}, 103, 991)
+ids is zero append (40, {port}, 104, 713)
+stale is zero append (44, {port}, 104, 713)
+bound is objects-for (decoded, (parts, ids))
 (
   bound,
   read-page (bound, (0, 128)),
   read-page (bound, (0, 95)),
   read-page (bound, (3, 56)),
-  read-page (objects-for (listing, stale), (0, 48)),
-  read-page (objects-for (unknown, ids), (0, 48))
+  read-page (objects-for (decoded, (parts, stale)), (0, 48)),
+  read-page (objects-for (decoded, (unknown, ids)), (0, 48))
 )
-""", display((Some(expected), Some(data), Some(data[:72]), Some(data[72:]), None, None)))
+"""
+        self.compare_application(body, FIRMWARE_LIBRARY + LINUX_LIBRARY + VFS_LIBRARY, modules, (
+            Some(expected), Some(data), Some(data[:72]), Some(data[72:]), None, None,
+        ))
 
     def test_refused_bindings(self):
         self.compare(SOURCE, """

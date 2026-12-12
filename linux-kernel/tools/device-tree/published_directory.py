@@ -1,0 +1,106 @@
+"""Run fixed Topal callers with separate source modules and check compiler inputs."""
+
+import hashlib
+import json
+from pathlib import Path
+import tempfile
+
+from test_compiled_policy import CACHE, TOPAL, TOPALC, BytesComparison
+from test_device_tree import display
+from test_dirent64 import PREAMBLE
+
+
+TARGET = "x86_64-unknown-linux-gnu"
+VFS_LIBRARY = "use library vfs (version is v0.1)\n"
+FIRMWARE_LIBRARY = "use library firmware (version is v0.1)\n"
+LINUX_LIBRARY = "use library linux (version is v0.1)\n"
+
+
+class PublishedComparison(BytesComparison):
+    def setUp(self):
+        CACHE.mkdir(parents=True, exist_ok=True)
+        self.work = Path(self.enterContext(tempfile.TemporaryDirectory(
+            dir=CACHE, prefix="published-directory-",
+        )))
+        self.app = self.work / "app"
+        self.app.mkdir()
+
+    def compiler_command(self, level, output, source):
+        return [
+            TOPALC, f"-O{level}", "--target", TARGET, "--library-root", self.app,
+            "-o", output, source,
+        ]
+
+    def stage_module(self, module):
+        relative = Path(module.parent.name) / module.name
+        data = module.read_bytes()
+        self.assertTrue(data.startswith(PREAMBLE.encode()), f"review the declaration in {module}")
+        (self.app / relative.parent).mkdir(exist_ok=True)
+        (self.app / relative).write_bytes(data)
+        return {
+            "identity": ".".join(relative.with_suffix("").parts),
+            "sha256": hashlib.sha256(data).hexdigest(),
+        }
+
+    def compare_application(self, body, libraries, modules, answer):
+        self.compare_text(body, libraries, modules, display(answer))
+
+    def compare_text(self, body, libraries, modules, answer):
+        # TOPAL-INTP-SUBSET-244 uses a directory application. The compiler
+        # selects an explicit library under TOPAL-COMPILER-LIBRARY-SOURCE-001.
+        expected = (answer + "\n").encode()
+        dependencies = [self.stage_module(module) for module in modules]
+        (self.app / "application.t").write_text(PREAMBLE + body, encoding="utf-8")
+        self.assertEqual(self.output([TOPAL, self.app]), expected)
+        source = self.work / "records.t"
+        source.write_text(PREAMBLE + libraries + body, encoding="utf-8")
+        for level in (0, 2):
+            with self.subTest(level=level):
+                output = self.work / f"records-O{level}"
+                self.assertEqual(self.output(self.compiler_command(level, output, source)), b"")
+                self.check_output(output, source, dependencies, level, expected)
+
+    def check_output(self, output, source, dependencies, level, expected):
+        metadata = json.loads(output.with_suffix(".topal.json").read_bytes())
+        self.assertEqual(metadata["schema"], "topal.native-artifact/1")
+        self.assertEqual(metadata["target_triple"], TARGET)
+        self.assertEqual(metadata["optimization"], level)
+        self.assertEqual(metadata["source_sha256"], hashlib.sha256(source.read_bytes()).hexdigest())
+        self.assertEqual(metadata["dependencies"], dependencies)
+        self.assertEqual(self.output([output]), expected)
+
+    @staticmethod
+    def page_reader():
+        return """
+bind is linux firmware-directory firmware-dirents
+widths is vfs dirent64 dirent64-widths
+plan is vfs directory plan-directory
+encode is vfs dirent64 encode-dirents64
+
+bind-rows is fn ((owner : Int, entries : List (Int, List Int, Optional Int)), ids : Optional List (Int, List Int, Int, Int)) -> Optional List (Int, Int, Int, List Int)
+  missing : Optional List (Int, Int, Int, List Int) is None
+  ids
+    None then missing
+    Some keys then bind ((owner, entries), (owner, keys))
+
+pack is fn (items : List (Int, Int, Int, List Int), (start : Int, end : Int, count : Int)) -> Optional List Int
+  encode (items, start, end, count)
+
+select-page is fn (items : List (Int, Int, Int, List Int), (sizes : List Int, start : Int, count : Int)) -> Optional List Int
+  missing : Optional List Int is None
+  plan (sizes, start, count, 128)
+    RecordSpan span then pack (items, span)
+    otherwise missing
+
+page is fn (items : List (Int, Int, Int, List Int), (start : Int, count : Int)) -> Optional List Int
+  missing : Optional List Int is None
+  widths items
+    None then missing
+    Some sizes then select-page (items, (sizes, start, count))
+
+read-page is fn (bound : Optional List (Int, Int, Int, List Int), request : (Int, Int)) -> Optional List Int
+  missing : Optional List Int is None
+  bound
+    None then missing
+    Some items then page (items, request)
+"""
