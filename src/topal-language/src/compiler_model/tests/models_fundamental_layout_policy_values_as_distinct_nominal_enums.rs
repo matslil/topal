@@ -216,7 +216,10 @@ Change is Union
     assert_eq!(pair[1].name(), "Problem");
 
     let foreign = source
-        .replace("Change is Union", "Other is Enum (Gone, Lost)\nChange is Union")
+        .replace(
+            "Change is Union",
+            "Other is Enum (Gone, Lost)\nChange is Union",
+        )
         .replace("Pending 42, Expired", "Pending 42, Lost");
     assert_eq!(
         analyze_for_compiler(&foreign).unwrap_err().code,
