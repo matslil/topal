@@ -7,6 +7,7 @@ from test_device_tree import SOURCE as FIRMWARE, Some, display
 from test_dirent64 import CURSOR, SOURCE as ENCODER, record
 from test_firmware_directory import SOURCE as BINDING
 from test_firmware_identities import SOURCE as IDENTITIES
+from test_namespace import BIN_ROWS, BOOT, EXTENDED_ROWS, OBSERVE, PREPARE, ROOT_ROWS, TREE
 
 
 SERVICE = """
@@ -421,9 +422,14 @@ end is prepare (state blank, (12, 1, 24, 24))
         bindings.append(f"{label} is {previous}")
         return "\n".join(bindings)
 
-    def check_pages(self, rows):
+    def check_pages(self, tree, path, rows):
         # TOPAL-SYSTEMS-STATIC-PROCESS-DIRECTORY-READ-001.
-        self.transfer_pages(self.bind_rows("items", rows), VFS_LIBRARY, [CURSOR, ENCODER], rows)
+        body = PREPARE + OBSERVE + f"""
+path : List Int is {display(path)}
+found is lookup ({tree}, (absent, path))
+bound is entries (children ({tree}, found))
+"""
+        self.transfer_pages(body, LINUX_LIBRARY + VFS_LIBRARY, [BOOT, CURSOR, ENCODER, TREE], rows)
 
     def transfer_pages(self, caller, libraries, modules, rows):
         encoded = [record(*row) for row in rows]
@@ -434,8 +440,23 @@ end is prepare (state blank, (12, 1, 24, 24))
             None, None, None,
         )
         self.compare_application(SERVICE + WINDOW + LISTING + caller + """
-measure is vfs dirent64 dirent64-widths
+measure is vfs dirent64 measure-listing64
 stage is vfs dirent64 stage-dirents64
+
+saved-widths is fn ((items : List (Int, Int, Int, List Int), sizes : List Int)) -> Optional List Int
+  Some sizes
+
+measured-widths is fn (listing : Optional (List (Int, Int, Int, List Int), List Int)) -> Optional List Int
+  missing : Optional List Int is None
+  listing
+    None then missing
+    Some pair then saved-widths pair
+
+wrong-count is fn (result : Optional List (Int, Int, Int, List Int)) -> Optional List Int
+  missing : Optional List Int is None
+  result
+    None then missing
+    Some items then stage (items, Some (0, 2, 47))
 
 # The synthetic receiver confirms only an accepted page.
 count-bytes is fn (bytes : List Int) -> Int
@@ -448,11 +469,12 @@ accepted is fn (page : Optional List Int) -> Optional Int
     Some bytes then Some (count-bytes bytes)
     None then absent
 
-sizes is measure items
-opened is open-listing (11, retain items)
+retained is measure bound
+sizes is measured-widths retained
+opened is open-listing (11, retained)
 shared is duplicate (state opened, (11, 1))
-initial is request-window (state shared, (11, 1, 71, 80))
-first is accept-window (state shared, (initial, evaluate (window-input initial)))
+pending is request-window (state shared, (11, 1, 71, 80))
+first is accept-window (state shared, (pending, evaluate (window-input pending)))
 prefix is pack-listing (staging (state shared, first))
 done is finish (state shared, (first, accepted prefix))
 later is request-window (state done, (11, 2, 80, 80))
@@ -470,26 +492,40 @@ eof is accept-window (state last, (end, evaluate (window-input end)))
 (
   sizes, prefix, rejected, suffix,
   pack-listing (staging (state closed, late)), pack-listing (staging (state last, eof)),
-  stage (items, Some (0, 2, 47))
+  wrong-count bound
 )
 """, libraries, modules, expected)
 
     def test_root(self):
-        self.check_pages([(3, 1, 4, b"."), (3, 2, 4, b".."), (4, 3, 4, b"bin")])
+        self.check_pages("initial", b"/", ROOT_ROWS)
+
+    def test_root_with_tmp(self):
+        self.check_pages("mounted", b"/tmp/..", EXTENDED_ROWS)
+
+    def test_absent_listing(self):
+        # A regular object, delegated directory or missing path cannot
+        # supply a local listing. Only a genuine empty table can open.
+        self.compare_text(SERVICE + LISTING + PREPARE + OBSERVE + f"""
+measure is vfs dirent64 measure-listing64
+none : List (Int, Int, Int, List Int) is Empty
+name : List Int is {display(b"/missing")}
+file is entries (children (mounted, observe (mounted, Some 5)))
+other is entries (children (mounted, observe (mounted, Some 6)))
+unknown is entries (children (mounted, lookup (mounted, (absent, name))))
+(
+  reply (open-listing (11, measure file)),
+  reply (open-listing (11, measure other)),
+  reply (open-listing (11, measure unknown)),
+  reply (open-listing (11, measure (Some none)))
+)
+""", LINUX_LIBRARY + VFS_LIBRARY, [BOOT, CURSOR, ENCODER, TREE],
+                          "(InvalidSnapshot, InvalidSnapshot, InvalidSnapshot, DirectoryReference (11, 1))")
 
     def test_bin(self):
-        self.check_pages([(4, 1, 4, b"."), (3, 2, 4, b".."), (5, 3, 8, b"busybox")])
+        self.check_pages("mounted", b"/bin/../bin//.", BIN_ROWS)
 
     def test_device_tree(self):
-        body = self.bound_snapshot() + """
-require-rows is fn (result : Optional List (Int, Int, Int, List Int)) -> List (Int, Int, Int, List Int)
-  empty : List (Int, Int, Int, List Int) is Empty
-  result
-    None then empty
-    Some rows then rows
-
-items is require-rows bound
-"""
+        body = self.bound_snapshot()
         modules = [FIRMWARE, BINDING, CURSOR, ENCODER, IDENTITIES]
         self.transfer_pages(body, FIRMWARE_LIBRARY + LINUX_LIBRARY + VFS_LIBRARY, modules, [
             (101, 1, 4, b"."), (20, 2, 4, b".."), (103, 3, 8, b"flag"),
