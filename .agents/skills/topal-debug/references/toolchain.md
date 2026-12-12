@@ -79,6 +79,14 @@ Check actual support before assuming a designed trace facility exists.
 
 ## Compiled behavior and cost
 
+For a compiler rejection, start with the source span, rule ID and the
+failed validation stage. If an artifact check reports only a generic error,
+add a diagnostic for the mismatched field and a unit test with synthetic
+metadata. Keep validation intact. See the [linker example](../../../../linux-kernel/labs/qemu/x86_64/debugging.md#narrow-the-question-before-choosing-a-run).
+
+Use the executable comparison below only for ordinary hosted programs.
+Keep freestanding guest code in the [kernel lab](../../../../linux-kernel/labs/qemu/x86_64/debugging.md).
+
 Check target qualification with `rtk proxy target/debug/topalc --list-targets`.
 Use an admitted hosted example with the required LLVM tools installed.
 

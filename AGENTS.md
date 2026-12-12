@@ -82,6 +82,19 @@ security properties, and fundamental language semantics as high risk unless a
 concrete assessment justifies otherwise. Record the assessment and review
 approach in the PR.
 
+## Choosing diagnostics
+
+Before proposing, building or running a diagnostic, including on a resumed
+task, follow [topal-debug](.agents/skills/topal-debug/SKILL.md#choose-the-evidence-first).
+Start with source, test reports, synthetic inputs and existing records. Check
+what a helper actually builds, launches or changes. Keep application tests
+inside their intended environment. A VM, a read-only observer or a test-only
+flag alone cannot establish that the whole experiment is appropriate.
+
+Respect safety denials across tools and sessions. Stop the affected operation
+and any queued retries. Continue independent work that removes the risky
+behavior. Preserve the original acceptance criteria and report missing evidence.
+
 ## Host resource safety
 
 Run memory-intensive repository commands, including Cargo build, test, Clippy,
