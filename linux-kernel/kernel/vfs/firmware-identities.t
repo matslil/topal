@@ -1,0 +1,97 @@
+use language (version is v0.1)
+
+# TK-VFS-FIRMWARE-IDENTITY-001. A retained index has a namespace parent,
+# directories (id, parent, name, inode) and files (owner, key, inode).
+pub FirmwareIndex is Union
+  Indexed : (Int, List (Int, Int, List Int, Int), List (Int, List Int, Int))
+  NoIndex
+
+number-objects is fn ((nodes : List (Int, Int, List Int), properties : List (Int, List Int, List Int)), (base : Int, parent : Int)) -> FirmwareIndex
+  directories : List (Int, Int, List Int, Int) is Empty
+  files : List (Int, List Int, Int) is Empty
+  dirs is nodes fold directories { rows, (id, p, name) } rows append (id, p, name, base + (entry-count rows))
+  start is base + (entry-count dirs)
+  props is properties fold files { rows, (owner, key, data) } rows append (owner, key, start + (entry-count rows))
+  Indexed (parent, dirs, props)
+
+index-snapshot is fn ((cpu : Int, ranges : List (Int, Int), nodes : List (Int, Int, List Int), properties : List (Int, List Int, List Int)), (base : Int, limit : Int, parent : Int)) -> FirmwareIndex
+  end is (base + (entry-count nodes)) + (entry-count properties)
+  fits is ((base > 0) and (not (empty? nodes))) and (end <= limit)
+  parent-valid is (parent <= base) or (parent >= limit)
+  fits and ((parent > 0) and parent-valid)
+    true then number-objects ((nodes, properties), (base, parent))
+    false then NoIndex
+
+# Only use with validated decoder output and a reservation held by the VFS.
+pub firmware-identities is fn (tree : Optional (Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int)), reservation : (Int, Int, Int)) -> FirmwareIndex
+  tree
+    None then NoIndex
+    Some data then index-snapshot (data, reservation)
+
+file-number is fn ((owner : Int, key : List Int, inode : Int)) -> Optional Int
+  Some inode
+
+find-file is fn ((parent : Int, dirs : List (Int, Int, List Int, Int), files : List (Int, List Int, Int)), (owner : Int, key : List Int)) -> Optional Int
+  absent : Optional Int is None
+  matches is files select { (id, name, inode) } (owner = id) and (key = name)
+  first matches
+    None then absent
+    Some row then file-number row
+
+pub property-inode is fn (index : FirmwareIndex, key : (Int, List Int)) -> Optional Int
+  absent : Optional Int is None
+  index
+    NoIndex then absent
+    Indexed data then find-file (data, key)
+
+find-directory is fn (dirs : List (Int, Int, List Int, Int), owner : Int) -> Optional (Int, Int, List Int, Int)
+  matches is dirs select { (id, p, name, inode) } id = owner
+  first matches
+
+directory-number is fn ((id : Int, parent : Int, name : List Int, inode : Int)) -> Int
+  inode
+
+# Zero is outside every reservation. Only the root has parent offset -1.
+parent-number is fn (dirs : List (Int, Int, List Int, Int), (parent : Int, external : Int)) -> Int
+  find-directory (dirs, parent)
+    Some data then directory-number data
+    None then external-parent (parent, external)
+
+external-parent is fn (parent : Int, external : Int) -> Int
+  parent = -1
+    true then external
+    false then 0
+
+add-identity is fn (rows : List (Int, List Int, Int, Int), (visible : Boolean, id : Int, name : List Int, inode : Int)) -> List (Int, List Int, Int, Int)
+  visible
+    true then rows append (id, name, inode, (entry-count rows) + 1)
+    false then rows
+
+listing-identities is fn ((external : Int, dirs : List (Int, Int, List Int, Int), files : List (Int, List Int, Int)), owner : Int) -> Optional List (Int, List Int, Int, Int)
+  absent : Optional List (Int, List Int, Int, Int) is None
+  find-directory (dirs, owner)
+    None then absent
+    Some row then include-parent (row, (external, dirs, files))
+
+include-parent is fn ((owner : Int, p : Int, name : List Int, inode : Int), (external : Int, dirs : List (Int, Int, List Int, Int), files : List (Int, List Int, Int))) -> Optional List (Int, List Int, Int, Int)
+  absent : Optional List (Int, List Int, Int, Int) is None
+  parent is parent-number (dirs, (p, external))
+  parent > 0
+    true then visible-identities ((owner, inode, parent), (dirs, files))
+    false then absent
+
+visible-identities is fn ((owner : Int, inode : Int, parent : Int), (dirs : List (Int, Int, List Int, Int), files : List (Int, List Int, Int))) -> Optional List (Int, List Int, Int, Int)
+  empty : List Int is Empty
+  dot is empty append 46
+  none : List (Int, List Int, Int, Int) is Empty
+  here is none append (owner, dot, inode, 1)
+  both is here append (owner, dot append 46, parent, 2)
+  props is files fold both { rows, (id, key, number) } add-identity (rows, (id = owner, id, key, number))
+  all is dirs fold props { rows, (id, p, name, number) } add-identity (rows, (p = owner, id, name, number))
+  Some all
+
+pub directory-identities is fn (index : FirmwareIndex, owner : Int) -> Optional List (Int, List Int, Int, Int)
+  absent : Optional List (Int, List Int, Int, Int) is None
+  index
+    NoIndex then absent
+    Indexed data then listing-identities (data, owner)
