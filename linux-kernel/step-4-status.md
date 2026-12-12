@@ -23,10 +23,11 @@ changed at `b1a2273d0fa9`. Preserve the record and the comparison.
 Booting this revision remains unverified.
 
 Work can continue independently on the [hosted Device Tree comparisons](tools/device-tree/README.md#compare-the-hosted-compiler-and-interpreter).
-The [property file checks](tools/device-tree/README.md#check-a-property-file)
-now cover lookup and byte slices. A next check is whether enumeration
-and lookup agree for each visible directory entry in the same snapshot.
-Keep guest publication and access control unverified until separately tested.
+The [file checks](tools/device-tree/README.md#check-a-property-file)
+now cover lookup, byte slices and listings on the same snapshot. A next
+independent check is how a directory cursor behaves when the caller can
+accept only a prefix of complete entries. Use synthetic metadata and keep
+guest publication and access control unverified until separately tested.
 
 ## Implementation and evidence
 
@@ -82,6 +83,8 @@ and both x86-64 Linux builds.
 The [file service](step-4-device-tree.md#reading-the-system-tree-as-files)
 walks one tree by name and reads binary property data by position.
 The tests distinguish a missing key, a zero-byte flag and a single zero.
+The [directory tests](step-4-device-tree.md#listing-system-tree-directories)
+compare all 17 names with individual lookups, including the disabled console.
 The service still needs a VFS binding, access checks, the procfs link
 and sysfs publication before an application in a guest can use it.
 The [clock selection](step-4-device-tree.md#selecting-fixed-clocks-for-a-consumer)
