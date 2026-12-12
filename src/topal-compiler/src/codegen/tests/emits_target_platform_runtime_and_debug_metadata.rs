@@ -239,6 +239,46 @@ fn emits_contextual_int_list_functions_as_finite_loops() {
 }
 
 #[test]
+fn emits_inline_product_lists_with_aligned_links_and_exact_fold_patterns() {
+    // TOPAL-LIST-APPEND-001, TOPAL-COLLECTION-SELECT-001, TOPAL-COLLECTION-FOLD-001,
+    // TOPAL-LIST-FIRST-001, TOPAL-DECISION-LIST-001, TOPAL-LIST-CONTAINS-ENTRY-001
+    let program = analyze_for_compiler(include_str!(
+        "../../../../../examples/language/list-product-values.t"
+    ))
+    .unwrap();
+    let llvm = Generator::new(&program, "list-product-values.t").emit();
+    assert!(llvm.contains("store { ptr, ptr, ptr, i1 }"));
+    assert!(llvm.contains("load { ptr, ptr, ptr, i1 }"));
+    assert!(llvm.contains("call ptr @topal.platform.allocate(i64 40)"));
+    assert!(llvm.contains("product.query.check"));
+    assert!(llvm.contains("product.first.none"));
+    assert!(llvm.contains("list.decision.entry"));
+    assert!(llvm.contains("phi { ptr, ptr }"));
+    assert!(llvm.lines().any(|line| {
+        line.contains("name: \"remaining\"") && line.contains("offset: 256")
+    }));
+}
+
+#[test]
+fn inline_product_node_sizes_include_padding_and_the_final_link() {
+    // TOPAL-TYPE-PRODUCT-001, TOPAL-TYPE-LIST-CONSTRUCT-001
+    use CompilerType::{Boolean, Int, List, Optional, String as Text, Tuple};
+    for (fields, offset) in [
+        (vec![Boolean, Boolean, Boolean], 8),
+        (vec![Text, List(Box::new(Int))], 16),
+        (vec![Boolean, Int, Boolean], 24),
+        (vec![Int, Int, Int, Int], 32),
+        (vec![Int, Int, Int, Int, Optional(Box::new(Int)), Boolean], 48),
+    ] {
+        let row = Tuple(fields);
+        assert!(row.is_inline_list_product());
+        assert_eq!(list_link_offset(&row), offset);
+    }
+    assert!(!Tuple(vec![Int, Int, Int]).is_inline_list_product());
+    assert!(!Tuple(vec![Int, CompilerType::Function]).is_inline_list_product());
+}
+
+#[test]
 fn emits_string_fold_with_an_exact_tagged_state() {
     // TOPAL-COLLECTION-FOLD-001, TOPAL-COMPILER-SUM-001
     let source = r#"use language (version is v0.1)

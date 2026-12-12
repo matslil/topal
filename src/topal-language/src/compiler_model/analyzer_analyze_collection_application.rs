@@ -97,6 +97,10 @@ impl Analyzer {
                 require_int_or_int_pair_list(&self.source, &list, "map subject")?
             } else if nested_int_select {
                 int_list_type()
+            } else if let CompilerType::List(element) = &list.value_type
+                && element.is_inline_list_product()
+            {
+                element.as_ref().clone()
             } else {
                 require_int_list(&self.source, &list, "select subject")?;
                 CompilerType::Int
@@ -597,6 +601,7 @@ impl Analyzer {
                         || compiler_nested_integer_pair_list_element(element.as_ref())
                         || compiler_integer_pair(element.as_ref())
                         || compiler_int_triple(element.as_ref())
+                        || element.is_inline_list_product()
                         || compiler_int_string_pair(element.as_ref())
                         || compiler_int_list_pair(element.as_ref()) =>
                 {
@@ -1036,6 +1041,7 @@ impl Analyzer {
                 element,
                 CompilerType::Int | CompilerType::Nat | CompilerType::Rational
             ) || matches!(element, CompilerType::Character | CompilerType::String)
+                || element.is_inline_list_product() && operation == "contains-entry"
                 || compiler_integer_pair(&element)
                     && matches!(operation.as_str(), "contains-entry" | "contains-sequence"))
             {

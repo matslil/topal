@@ -37,6 +37,7 @@ include!("codegen/generator_emit_expression.rs");
 include!("codegen/generator_emit_expression_remaining.rs");
 include!("codegen/generator_emit_custom_character_handled_close.rs");
 include!("codegen/generator_emit_list_select.rs");
+include!("codegen/generator_emit_product_list.rs");
 include!("codegen/generator_emit_optional_payload_pointer.rs");
 include!("codegen/generator_emit_decision_phi.rs");
 include!("codegen/generator_emit_string_range_characters_collect.rs");

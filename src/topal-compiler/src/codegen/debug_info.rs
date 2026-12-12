@@ -909,7 +909,7 @@ impl DebugInfo {
             "!DIDerivedType(tag: DW_TAG_member, name: \"value\", file: !{}, baseType: !{element_type}, size: {}, align: {}, offset: 0)",
             self.file, element_layout.size, element_layout.alignment
         ));
-        let next_offset = align_bits(element_layout.size, 64);
+        let next_offset = list_link_offset(element) * 8;
         let opaque_pointer = self.node(format!(
             "!DIDerivedType(tag: DW_TAG_pointer_type, baseType: !{}, size: 64, align: 64)",
             self.unsigned64_type

@@ -7,6 +7,16 @@ impl Generator<'_> {
         body: &mut FunctionBody,
         span: Span,
     ) -> String {
+        if value_type.is_inline_list_product() {
+            let size = list_link_offset(value_type);
+            let storage = body.instruction(
+                &format!("call ptr @topal.platform.allocate(i64 {size})"),
+                span,
+                &mut self.debug,
+            );
+            self.emit_product_store(&storage, value, value_type, body, span);
+            return storage;
+        }
         if value_type == &CompilerType::Boolean {
             let LlValue::Boolean(value) = value else {
                 unreachable!("checked Optional Boolean payload")

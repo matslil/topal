@@ -93,6 +93,14 @@ impl Generator<'_> {
                 }
             }
             CompilerExpressionKind::ListEntryCount(value) => {
+                if let CompilerType::List(element) = &value.value_type
+                    && element.is_inline_list_product()
+                {
+                    let source = self.emit_expression(value, body, environment);
+                    return self.emit_product_list_query(
+                        source.list_pointer(), element, None, body, expression.span,
+                    );
+                }
                 let unit = matches!(
                     &value.value_type,
                     CompilerType::List(element) if element.as_ref() == &CompilerType::Unit
@@ -359,6 +367,13 @@ impl Generator<'_> {
             CompilerExpressionKind::ListFirst(value)
             | CompilerExpressionKind::ListRest(value)
             | CompilerExpressionKind::ListUncons(value) => {
+                if matches!(expression.kind, CompilerExpressionKind::ListFirst(_))
+                    && let CompilerType::List(element) = &value.value_type
+                    && element.is_inline_list_product()
+                {
+                    let source = self.emit_expression(value, body, environment);
+                    return self.emit_product_first(source.list_pointer(), element, body, expression.span);
+                }
                 let int_pair = matches!(&value.value_type, CompilerType::List(element)
                     if compiler_integer_pair(element.as_ref())
                         || compiler_list_integer_pair(element.as_ref())

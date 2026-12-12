@@ -236,7 +236,7 @@ fn compiler_equality_supported(value_type: &CompilerType) -> bool {
             if fields.as_slice() == [CompilerType::Int, CompilerType::String])
         }
         CompilerType::List(element) => {
-            compiler_list_observation_element_supported(element.as_ref())
+            compiler_list_equality_element_supported(element.as_ref())
                 || compiler_nested_int_list_element(element.as_ref())
                 || compiler_nested_int_string_list_element(element.as_ref())
         }
@@ -309,7 +309,8 @@ fn require_optional_payload(
             | CompilerType::SourceLocation
             | CompilerType::Function
             | CompilerType::List(_)
-    ) || compiler_integer_pair(value_type)
+    ) || value_type.is_inline_list_product()
+        || compiler_integer_pair(value_type)
         || compiler_int_triple(value_type)
         || compiler_string_string_list_int_triple(value_type)
         || compiler_int_int_string_int_tuple(value_type)

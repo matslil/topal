@@ -440,6 +440,7 @@ impl Generator<'_> {
                     },
                 ])
             }
+            row if row.is_inline_list_product() => self.emit_product_load(&value, row, body, span),
             _ => optional_payload_value(value, value_type),
         }
     }
@@ -765,9 +766,15 @@ impl Generator<'_> {
                         Vec::new(),
                     )
                 }
+                row if row.is_inline_list_product() => (
+                    self.emit_product_load(&list, row, body, *first_span),
+                    Vec::new(),
+                ),
                 _ => unreachable!("checked List decision has an admitted element type"),
             };
-            let rest_offset = if compiler_int_triple(&element) {
+            let rest_offset = if element.is_inline_list_product() {
+                list_link_offset(&element)
+            } else if compiler_int_triple(&element) {
                 24
             } else if matches!(
                 &element,
