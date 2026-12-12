@@ -25,6 +25,21 @@ coordinator observation in capture order. Bind CPU identities, layout, USER
 controls and the pre-fault journal independently. A passing comparison gives
 no authority to claim hardware delivery, owner validity or halt.
 
+Run the [ordinary array check](check_double_view_predicates.py) on an x86-64
+Linux host with LLVM 22 and a C11 compiler.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 256M -- python3 -B linux-kernel/tools/user-memory/check_double_view_predicates.py
+```
+
+The [array fixture](double_view_arrays.c) supplies the pool and vector data.
+It checks the order and bounds of reads and writes, compares the whole pool,
+flips every bit of the view individually and checks the failed requirement
+for an inconsistent source gate. The terminal handler and the original
+snapshot verification are stubs. The runner prints the new cache directory.
+Its `qualification.json` records the inputs, generated files, commands and
+memory accounting. A missing native compiler build or VM run remains open.
+
 The [retained-frame native matrix](../../step-4-retained-native.md) uses the
 [runner](run_boot_domain_retained_native.py), [reader](boot_domain_retained_native.py)
 and [observer](../../labs/qemu/x86_64/boot_domain_retained_native_observer.py)

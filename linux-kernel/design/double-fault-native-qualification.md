@@ -106,6 +106,15 @@ Reject malformed generated predicates/objects and altered saved observations,
 including consistently rehashed table/frame/context buffers. Preserve earlier
 image identities and exact current-reader replay of preceding native captures.
 
+The [host-array check](../tools/user-memory/check_double_view_predicates.py)
+uses the compiler's [preparation](../../src/topal-compiler/src/runtime/kernel_boot_domain_double_prepare.ll)
+and [comparison](../../src/topal-compiler/src/runtime/kernel_boot_domain_double_check.ll)
+templates. It omits the probe declaration and binds the remaining operations
+to [bounded array helpers](../tools/user-memory/double_view_arrays.c). The
+fixture assumes snapshot success and observes the argument to the failure
+check. Neither observation establishes live authority or the behavior of the
+nonreturning guest handler.
+
 ## Review and remaining gates
 
 Risk is high. Before VM execution review complete authority/lifetime, disjoint
