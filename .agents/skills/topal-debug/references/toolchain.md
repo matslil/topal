@@ -131,6 +131,15 @@ the state as well as the reason. If only the sequence fails, compare each
 prefix to find the first difference in parsing or state propagation.
 This tests bookkeeping without issuing any device operation.
 
+When checking a consumer of tool output, supply synthetic replies at the
+call boundary. Replace every call that would start a tool. Test both a
+malformed reply and a valid reply at the wrong step. For example, a clock
+registry may report `drained` after the last ticket is released. Supply
+that same reply while the consumer still holds a ticket. Verify that the
+consumer stops at the disagreement. Then supply the correct order and
+check the final result. This checks the consumer only. The producer and
+live delivery need separate evidence.
+
 Keep recorded input separate from executable code. Check the
 [interpreter mode](../../../../src/topal-interpreter/src/main.rs).
 `topal APPLICATION INPUT` passes the input file's text to `solve`.
