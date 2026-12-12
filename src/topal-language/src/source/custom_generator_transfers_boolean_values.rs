@@ -758,7 +758,7 @@ fn published_functions_distinguish_same_named_module_unions() {
     let mut session = Session::new();
     let mut trace = Vec::new();
     let module = "use language (version is v0.1)
-Choice is Union
+pub Choice is Union
   Absent
   Kept : Int
 
