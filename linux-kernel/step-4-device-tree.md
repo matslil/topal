@@ -178,8 +178,8 @@ decoded tree and listed a two-byte property and a child at offset 24
 across all three executions. This leaves the cause of the timeout open.
 
 The listing scans the node and property tables for each direct name.
-Large-tree resource bounds, Linux visibility and order, native directory
-records, shared cookies and guest syscalls need independent qualification.
+Large-tree resource bounds, Linux visibility and order, shared cookies
+and guest syscalls need independent qualification.
 
 ## Reading directory entries in parts
 
@@ -203,8 +203,37 @@ indices, negative limits, EOF with zero space and exact sums above
 `2^64`.
 
 This tests decisions given a retained snapshot and a supplied transfer
-outcome. Native packing, descriptor aliasing, user copies, errors and
+outcome. Descriptor aliasing, user copies, errors and
 Linux cookie values for this tree require separate checks.
+
+## Encoding x86-64 directory records
+
+[TK-DEC-330](design/x86_64-directory-records.md) maps the [Linux 7.2.9 layout](knowledge/x86_64/abi-and-entry.md#lk-x64-dirent-layout-001--native-directory-records)
+to a Topal width check and encoder. The [hosted comparisons](tools/device-tree/test_dirent64.py)
+use Python's little-endian `struct` fields and a separately calculated
+padding length. The interpreter and x86-64 Linux applications at `-O0`
+and `-O2` matched all expected bytes.
+
+- The four fixed directories contributed 25 names with dot entries.
+  Inodes and cookies were synthetic. The test kept the cookies distinct
+  from node offsets, entry indices and byte counts.
+- Lengths one through eight cover all padding counts. A 255-byte name
+  beginning with `80 ff` takes 280 bytes. Other rows include the largest
+  unsigned inode and both signed cookie endpoints.
+- Twelve bad rows cover integer range, type, empty or overlong names,
+  slash, zero and non-byte values. A bad suffix invalidates the complete
+  table. Empty, reversed, out-of-bounds and wrong-sized spans return no
+  data.
+- One hosted program combines the portable cursor and target encoder.
+  For widths 24, 32 and 24, a request for 55 returns the first record
+  with cookie 91. A request for 56 returns two with final cookie 512.
+  Restricting staging to 55 also returns one. Resuming at index 1 returns
+  the remaining two with final cookie 17.
+
+This checks the supplied metadata and resulting bytes. The combined
+test uses one source unit. It leaves separate module linkage, assignment
+of live identities and cookies, access checks, guest transfers and Linux
+error behavior open.
 
 ## Node availability and compatibility order
 

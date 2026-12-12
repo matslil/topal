@@ -24,6 +24,10 @@ The [firmware file service](design/device-tree-files.md) looks up a
 property by its full path below the system tree and reads its original
 bytes. The [file checks](step-4-device-tree.md#reading-the-system-tree-as-files)
 cover a disabled device as well as root properties.
+The [directory checks](step-4-device-tree.md#listing-system-tree-directories)
+compare each listed name with lookup. The [x86-64 encoder](design/x86_64-directory-records.md)
+packs complete records selected by the [cursor policy](design/directory-cursor.md)
+on fixed metadata.
 The [hosted clock session](tools/drivers/README.md#exercise-a-compiled-board)
 uses those descriptions to acquire and release clocks and to check
 [registry shutdown](design/fixed-clock-shutdown.md) during cleanup.
