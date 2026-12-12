@@ -31,7 +31,8 @@ on fixed metadata. A [combined check](step-4-device-tree.md#binding-a-decoded-di
 follows one decoded directory through two reads.
 The [VFS index](step-4-device-tree.md#stable-identities-across-directories)
 keeps inode numbers consistent across parent and child listings and
-property lookups on one immutable tree.
+property lookups on one immutable tree. A [hosted application](step-4-device-tree.md#published-directory-modules)
+uses five separate source modules to read that directory in two parts.
 The [hosted clock session](tools/drivers/README.md#exercise-a-compiled-board)
 uses those descriptions to acquire and release clocks and to check
 [registry shutdown](design/fixed-clock-shutdown.md) during cleanup.

@@ -193,6 +193,26 @@ property differs, compare its owner and exact key. Repeated names in
 different directories can have different inode numbers. A successful
 comparison says nothing about authorization or a live mount.
 
+## Check the published directory modules
+
+Review the [five methods and their setup](test_published_directory.py) and
+the [hosted runner](test_compiled_policy.py). Use the
+[hosted tools](#compare-the-hosted-compiler-and-interpreter) built for this
+revision. The fixture copies unchanged Topal source modules into temporary
+directories. It uses fixed application data and needs no guest or DTB file.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_published_directory.py -v PublishedDirectory.test_metadata_before_execution PublishedDirectory.test_record_module PublishedDirectory.test_private_helper PublishedDirectory.test_snapshot_modules PublishedDirectory.test_published_page
+```
+
+The first method uses a mock to check that a missing or inconsistent
+compiler record stops the run. For a real comparison, follow
+[published functions and build inputs](../../../.agents/skills/topal-debug/references/toolchain.md#published-functions-and-build-inputs).
+Check the target, optimization level, caller digest and ordered dependency
+names and digests before interpreting a byte difference. If the private
+helper is visible, check the module boundary. If the rows match, compare
+the page split against the [expected results](../../step-4-device-tree.md#published-directory-modules).
+
 ## Check a fixed clock
 
 On the provider board, follow either reference to `/oscillator` and

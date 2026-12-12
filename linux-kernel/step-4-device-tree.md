@@ -308,9 +308,30 @@ of a reservation, and an orphan row supplied to the reader. A tree with
 just a root could use inode `2^64 - 1` for both dot entries.
 
 These tests use one hosted source unit per comparison. They exercise the
-mapping inside a supplied reservation. They leave live reservation ownership,
-generation changes, separate module loading, authorization and guest
-publication open.
+mapping inside a supplied reservation.
+
+## Published directory modules
+
+The [hosted application](tools/device-tree/test_published_directory.py)
+keeps five source modules separate. It calls the public functions in
+`firmware.device-tree`, `linux.firmware-directory`, `vfs.directory`,
+`vfs.dirent64` and `vfs.firmware-identities`. The two VFS source directories
+share a temporary library root. The interpreter loads a directory application.
+The compiler selects the libraries explicitly and compiles the same caller
+body for x86-64 Linux at `-O0` and `-O2`.
+
+All three executions agreed on the parent and child rows above. For the
+root, the 128 bytes matched the independent record encoder. A 95-byte
+request returned the first 72 bytes. Resuming at index 3 returned the
+remaining 56. At index 4, a request for 31 bytes could not fit the 32-byte
+`port@2` entry. Both tools rejected direct access to the private
+`record-size` helper. A reservation one inode short produced no rows.
+
+The [checks](tools/device-tree/README.md#check-the-published-directory-modules)
+compare the compiler's input record before running the hosted application.
+They exercise source composition. Live reservation ownership, generation
+changes, access control, guest publication and transfer to an application
+in the VM remain open.
 
 ## Node availability and compatibility order
 
