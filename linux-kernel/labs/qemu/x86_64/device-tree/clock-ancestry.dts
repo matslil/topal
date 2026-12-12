@@ -1,0 +1,34 @@
+/dts-v1/;
+
+// The local status of both children is available, but their parent is not.
+/ {
+    main: clock {
+        compatible = "fixed-clock";
+        phandle = <51>;
+        #clock-cells = <0>;
+        clock-frequency = <0>;
+    };
+
+    bus {
+        status = "disabled";
+
+        client {
+            clocks = <&main>;
+        };
+
+        aux: spare {
+            compatible = "fixed-clock";
+            phandle = <52>;
+            #clock-cells = <0>;
+            clock-frequency = <12>;
+        };
+    };
+
+    client {
+        clocks = <&main>, <&aux>, <&main>;
+    };
+
+    sibling {
+        clocks = <&main>;
+    };
+};

@@ -122,6 +122,7 @@ class ProviderPolicy(unittest.TestCase):
         report = self.compiled_board(SOURCE.with_name("fixed-clock.dts"))
         _, client, source = report["nodes"]
         self.assertEqual(len(client["references"]["clocks"]), 2)
+        self.assertEqual(client["fixed_clock_requests"], [44, 44])
         self.assertEqual(source["fixed_clock"], {
             "frequency_hz": "4294967303", "accuracy_ppb": 25, "output_name": "reference",
         })
@@ -148,11 +149,32 @@ class ProviderPolicy(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "retirement position"):
                 exercise(report, "/client", position)
 
+    def test_clock_ancestry_session(self):
+        report = self.compiled_board(SOURCE.with_name("clock-ancestry.dts"))
+        nodes = {node["path"]: node for node in report["nodes"]}
+        self.assertIs(nodes["/bus"]["available"], False)
+        self.assertIs(nodes["/bus/spare"]["available"], True)
+        for path in ("/bus/client", "/client"):
+            with self.subTest(path=path), patch.object(Registry, "send") as send:
+                self.assertIs(nodes[path]["available"], True)
+                self.assertIsNone(nodes[path]["fixed_clock_requests"])
+                with self.assertRaisesRegex(ValueError, "unavailable node /bus"):
+                    exercise(report, path)
+                send.assert_not_called()
+        self.assertEqual(nodes["/sibling"]["fixed_clock_requests"], [8])
+        self.assertEqual(exercise(report, "/sibling"), {
+            "dtb_sha256": report["dtb_sha256"], "consumer": "/sibling",
+            "decisions": ["AcquisitionCandidate"], "setup": "Transferred",
+            "rates_hz": ["0"], "receipts": [(1, 1, 1)], "released": [(1, 1, 1)],
+            "providers_drained": 1,
+        })
+
     def test_defer_with_another_provider_held(self):
         # A second, separate supplier can drain before its first acquisition.
         # This small synthetic board tests the same adapter without compiling a tree.
         client = {
             "path": "/client", "id": 8, "available": True,
+            "fixed_clock_requests": [16, 32],
             "references": {"clocks": [
                 {"phandle": 20, "provider": "/a", "arguments": []},
                 {"phandle": 22, "provider": "/b", "arguments": []},
@@ -171,12 +193,20 @@ class ProviderPolicy(unittest.TestCase):
         self.assertEqual(result["setup"], "RolledBack")
         self.assertEqual(result["released"], [(1, 1, 1)])
         self.assertEqual(result["providers_drained"], 2)
+        for invalid in (None, [], [16], [32, 16], [16, 16], [20, 22]):
+            with self.subTest(plan=invalid), patch.object(Registry, "send") as send:
+                client["fixed_clock_requests"] = invalid
+                with self.assertRaisesRegex(ValueError, "fixed clock selection"):
+                    exercise(report, "/client")
+                send.assert_not_called()
 
     def test_provider_selection(self):
         link = {"provider": "/bus/clock", "phandle": 14, "arguments": []}
-        root = {"path": "/", "id": 0, "available": True, "references": {"clocks": [link]}}
+        root = {"path": "/", "id": 0, "available": True, "references": {"clocks": [link]},
+                "fixed_clock_requests": [28]}
         bus = {"path": "/bus", "available": True}
-        clock = {"path": "/bus/clock", "phandle": 14, "available": True, "fixed_clock": {}}
+        clock = {"path": "/bus/clock", "id": 28, "phandle": 14,
+                 "available": True, "fixed_clock": {}}
         report = {"nodes": [root, bus, clock], "phandle_index_valid": True}
         self.assertEqual(selected_providers(report, "/"), (0, [clock]))
         for obj, key, value in [
@@ -191,6 +221,10 @@ class ProviderPolicy(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     selected_providers(report, "/")
                 obj[key] = old
+        del root["fixed_clock_requests"]
+        with self.assertRaisesRegex(ValueError, "fixed clock selection"):
+            selected_providers(report, "/")
+        root["fixed_clock_requests"] = [28]
         del clock["fixed_clock"]
         with self.assertRaisesRegex(ValueError, "expected a fixed clock"):
             selected_providers(report, "/")

@@ -446,6 +446,7 @@ def provider_fields():
             (8, b"power-domains", (None, [(42, 188, [0])])),
         ]),
         fixed_clocks=[(96, None, Some((24000000, None, None)))],
+        clock_plans=[(8, None)],
     )
 
 
@@ -473,6 +474,7 @@ def cycle_fields():
             (44, b"clocks", (None, [(12, 108, [])])),
             (108, b"clocks", (None, [(11, 44, []), (13, 200, [])])),
         ]),
+        clock_plans=[(8, None), (44, None), (108, None)],
     )
 
 
@@ -493,11 +495,44 @@ def shared_clock_fields():
             (8, b"clocks", (None, [(21, 44, []), (21, 44, [])])),
         ]),
         fixed_clocks=[(44, None, Some((4294967303, Some(25), Some(b"reference"))))],
+        clock_plans=[(8, Some([44, 44]))],
+    )
+
+
+def ancestry_fields():
+    # TK-DRIVER-CLOCK-SELECTION-001. All five references resolve. Only the
+    # sibling has both an eligible consumer and a complete set of sources.
+    return dict(
+        nodes=[(0, -1, b""), (8, 0, b"clock"), (96, 0, b"bus"),
+               (128, 96, b"client"), (160, 96, b"spare"), (252, 0, b"client"),
+               (292, 0, b"sibling")],
+        properties=[
+            (8, b"compatible", b"fixed-clock\0"), (8, b"phandle", cells(51)),
+            (8, b"#clock-cells", cells(0)), (8, b"clock-frequency", cells(0)),
+            (96, b"status", b"disabled\0"), (128, b"clocks", cells(51)),
+            (160, b"compatible", b"fixed-clock\0"), (160, b"phandle", cells(52)),
+            (160, b"#clock-cells", cells(0)), (160, b"clock-frequency", cells(12)),
+            (252, b"clocks", cells(51, 52, 51)), (292, b"clocks", cells(51)),
+        ],
+        views=[
+            (0, Some(True), Some([]), Some([])),
+            (8, Some(True), Some([(0, b"fixed-clock")]), Some([])),
+            (96, Some(False), Some([]), Some([])), (128, Some(True), Some([]), Some([])),
+            (160, Some(True), Some([(0, b"fixed-clock")]), Some([])),
+            (252, Some(True), Some([]), Some([])), (292, Some(True), Some([]), Some([])),
+        ],
+        references=(Some([(51, 8), (52, 160)]), [
+            (128, b"clocks", (None, [(51, 8, [])])),
+            (252, b"clocks", (None, [(51, 8, []), (52, 160, []), (51, 8, [])])),
+            (292, b"clocks", (None, [(51, 8, [])])),
+        ]),
+        fixed_clocks=[(8, None, Some((0, None, None))), (160, None, Some((12, None, None)))],
+        clock_plans=[(128, None), (252, None), (292, Some([8]))],
     )
 
 
 def expected_report(*, cpu=0, ranges=(), nodes=None, properties=(), views=None,
-                    references=None, fixed_clocks=()):
+                    references=None, fixed_clocks=(), clock_plans=()):
     if nodes is None:
         nodes = [(0, -1, b"")]
     if views is None:
@@ -505,7 +540,7 @@ def expected_report(*, cpu=0, ranges=(), nodes=None, properties=(), views=None,
     if references is None:
         references = (Some([]), [])
     expected = (cpu, list(ranges), nodes, list(properties))
-    result = (expected, views, references, list(fixed_clocks))
+    result = (expected, views, references, list(fixed_clocks), list(clock_plans))
     return display(Some(result))
 
 
@@ -540,8 +575,10 @@ class ReferenceCases:
             else:
                 result = (None, [(h, ids[n], args) for h, n, args in outcome])
             links.append((0, key, result))
+        # None of these count and identity fixtures has a fixed clock binding.
+        plans = [(0, None)] if b"clocks" in dict(consumer) else []
         self.check_tree(blob(bytes(block), bytes(names)), nodes=nodes, properties=properties,
-                        references=(expected, links))
+                        references=(expected, links), clock_plans=plans)
 
     def test_handle_index(self):
         standard = (b"phandle", cells(1))
@@ -647,6 +684,10 @@ class DeviceTree(WireCases, FixedClockCases, RegisterCases, ReferenceCases, unit
     def test_dtc_shared_clock(self):
         data = self.compile_board(BOARD.with_name("fixed-clock.dts"))
         self.check_tree(data, **shared_clock_fields())
+
+    def test_dtc_clock_ancestry(self):
+        data = self.compile_board(BOARD.with_name("clock-ancestry.dts"))
+        self.check_tree(data, **ancestry_fields())
 
     def check_clock(self, outcome, **changes):
         fields = clock_fields(**changes)
