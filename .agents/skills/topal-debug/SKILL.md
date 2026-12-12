@@ -51,6 +51,7 @@ and the original acceptance criteria.
    | Wrong value, failure or message order | [Interpreter trace and reversible debugger](references/toolchain.md#source-behavior) |
    | Editor disagreement, unexpected warning or rebuild | [LSP, lint and build selection](references/toolchain.md#editor-lint-and-build-selection) |
    | Native-only difference, optimization or resource regression | [Compiler and resource comparisons](references/toolchain.md#compiled-behavior-and-cost) |
+   | Timeout in an ordinary hosted test | [Identify which stage timed out](references/toolchain.md#hosted-test-timeouts) |
    | Linux reference, Topal boot, syscall or container failure | [x86-64 QEMU lab](../../../linux-kernel/labs/qemu/x86_64/debugging.md) |
 
 3. Keep the last matching event and first mismatch, the smallest input that
@@ -80,7 +81,9 @@ say so. Timing and later success cannot identify a hidden decision.
 
 Respect a denial across tools, wrappers, agents and later sessions. Do not
 retry the same operation indirectly or experiment with ways to avoid a check.
-Choose an independent question whose method removes the concerning behavior.
+A change of encoding or interpreter alone does not clear a denial. Identify
+the behavior a proposed alternative removes. Choose an independent question
+that can be answered without the concerning behavior.
 For example, test a record reader on synthetic events while leaving live
 delivery unverified. No tool or invocation can guarantee how a service
 will classify an operation.
