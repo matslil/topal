@@ -56,6 +56,40 @@ preconditions; otherwise the fully general interrupt return path is required.
 This distinction belongs to verified backend lowering, not source-visible
 assembly or a handler-selected instruction.
 
+## LK-X64-DIRENT-LAYOUT-001 — Native directory records
+
+Reviewed for Linux 7.2.9 and native x86-64. [Syscall 217](https://github.com/gregkh/linux/blob/v7.2.9/arch/x86/entry/syscalls/syscall_64.tbl#L229)
+is `getdents64`. Each result record begins at an eight-byte boundary
+relative to the start of the sequence. Multibyte fields are little-endian.
+
+| Byte offset | Width | Application observation |
+| ---: | ---: | --- |
+| 0 | 8 | Unsigned inode number |
+| 8 | 8 | Signed opaque continuation cookie |
+| 16 | 2 | Unsigned complete record size in bytes |
+| 18 | 1 | File type, including the possibility of unknown |
+| 19 | Variable | Exact name bytes followed by a zero byte |
+
+For a name of length `n`, round `20 + n` up to a multiple of eight.
+Use this size to locate the next record. Keep the cookie independent
+of both the byte position and the entry index. The last record in a
+short result must carry the position at which to resume. Compare names
+through their terminator. Do not rely on the contents of alignment padding.
+
+The [userspace description](https://man7.org/linux/man-pages/man2/getdents.2.html)
+gives the meaning of the fields. Check the [field widths](https://github.com/gregkh/linux/blob/v7.2.9/include/linux/dirent.h#L5-L11),
+[name position](https://github.com/gregkh/linux/blob/v7.2.9/fs/readdir.c#L25),
+[alignment and cookie publication](https://github.com/gregkh/linux/blob/v7.2.9/fs/readdir.c#L341-L415)
+and [type codes](https://github.com/gregkh/linux/blob/v7.2.9/include/linux/fs_dirent.h#L34-L47)
+together on a baseline update. For example, directory, regular file and
+unknown use 4, 8 and 0 respectively.
+
+This refines `LK-X64-SYSCALL-001` and the [copy and EOF records](file-transfer-research.json).
+The [Topal adapter](../../design/x86_64-directory-records.md) maps metadata
+to bytes. Filesystem ordering, object identity, access, partial transfers
+and descriptor behavior belong to [the VFS](../common/kernel-design.md#lk-core-vfs-001--vfs-and-filesystem-model).
+This record excludes legacy `getdents`, x32 and compatibility mode.
+
 ## LK-X64-PROCESS-001 — ELF, initial process state, and TLS
 
 The first profile accepts native little-endian `ELFCLASS64` objects with
