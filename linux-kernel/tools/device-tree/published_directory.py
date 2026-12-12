@@ -6,7 +6,7 @@ from pathlib import Path
 import tempfile
 
 from test_compiled_policy import CACHE, TOPAL, TOPALC, BytesComparison
-from test_device_tree import display
+from test_device_tree import CLOSE, END, NOP, blob, display, node, prop
 from test_dirent64 import PREAMBLE
 
 
@@ -68,6 +68,34 @@ class PublishedComparison(BytesComparison):
         self.assertEqual(metadata["source_sha256"], hashlib.sha256(source.read_bytes()).hexdigest())
         self.assertEqual(metadata["dependencies"], dependencies)
         self.assertEqual(self.output([output]), expected)
+
+    def snapshot_source(self):
+        block = NOP + node() + prop(b"") + prop(b"\0", 5)
+        tree = blob(block + node(b"port@2") + CLOSE + CLOSE + END, b"flag\0zero\0")
+        bindings = []
+        sample = self.bind_bytes(0, tree, bindings)
+        return "\n".join(bindings) + f"""
+decode is firmware device-tree decode
+assign is vfs firmware-identities firmware-identities
+rows is vfs firmware-identities directory-identities
+tree is decode {sample}
+index is assign (tree, (101, 105, 20))
+short is assign (tree, (101, 104, 20))
+"""
+
+    def bound_snapshot(self):
+        return self.snapshot_source() + self.page_reader() + """
+listing is firmware device-tree firmware-list
+
+list-root is fn (snapshot : Optional (Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int)), ids : Optional List (Int, List Int, Int, Int)) -> Optional List (Int, Int, Int, List Int)
+  parts : List List Int is Empty
+  missing : Optional List (Int, Int, Int, List Int) is None
+  listing (snapshot, parts)
+    DirectoryEntries data then bind-rows (data, ids)
+    otherwise missing
+
+bound is list-root (tree, rows (index, 4))
+"""
 
     @staticmethod
     def page_reader():

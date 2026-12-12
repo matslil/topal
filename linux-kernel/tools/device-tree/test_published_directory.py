@@ -10,7 +10,7 @@ from published_directory import (
     FIRMWARE_LIBRARY, LINUX_LIBRARY, TARGET, VFS_LIBRARY, PublishedComparison,
 )
 from test_compiled_policy import ROOT, TOPAL
-from test_device_tree import CLOSE, END, NOP, SOURCE as FIRMWARE, Some, blob, node, prop
+from test_device_tree import SOURCE as FIRMWARE, Some
 from test_dirent64 import CURSOR, PREAMBLE, SOURCE as ENCODER, record
 from test_firmware_directory import SOURCE as BINDING
 from test_firmware_identities import SOURCE as IDENTITIES
@@ -96,20 +96,6 @@ class PublishedDirectory(PublishedComparison):
         self.compare_application(RECORDS, VFS_LIBRARY, [ENCODER], (
             Some([24, 24]), Some(here + parent), Some(parent), None,
         ))
-
-    def snapshot_source(self):
-        block = NOP + node() + prop(b"") + prop(b"\0", 5)
-        tree = blob(block + node(b"port@2") + CLOSE + CLOSE + END, b"flag\0zero\0")
-        bindings = []
-        sample = self.bind_bytes(0, tree, bindings)
-        return "\n".join(bindings) + f"""
-decode is firmware device-tree decode
-assign is vfs firmware-identities firmware-identities
-rows is vfs firmware-identities directory-identities
-tree is decode {sample}
-index is assign (tree, (101, 105, 20))
-short is assign (tree, (101, 104, 20))
-"""
 
     def test_snapshot_modules(self):
         body = self.snapshot_source() + """
@@ -243,17 +229,7 @@ repeat is all append 301
         # separate. The host fixture stages both VFS source roots together.
         modules = [FIRMWARE, BINDING, CURSOR, ENCODER, IDENTITIES]
         libraries = FIRMWARE_LIBRARY + LINUX_LIBRARY + VFS_LIBRARY
-        body = self.snapshot_source() + self.page_reader() + """
-listing is firmware device-tree firmware-list
-
-list-root is fn (snapshot : Optional (Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int)), ids : Optional List (Int, List Int, Int, Int)) -> Optional List (Int, Int, Int, List Int)
-  parts : List List Int is Empty
-  missing : Optional List (Int, Int, Int, List Int) is None
-  listing (snapshot, parts)
-    DirectoryEntries data then bind-rows (data, ids)
-    otherwise missing
-
-bound is list-root (tree, rows (index, 4))
+        body = self.bound_snapshot() + """
 (
   read-page (bound, (0, 128)),
   read-page (bound, (0, 95)),
