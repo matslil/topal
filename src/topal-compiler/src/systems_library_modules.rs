@@ -13,7 +13,7 @@ use topal_source::SourceText;
 use topal_syntax::{Statement, lex, parse};
 
 const MAX_MODULES: usize = 64;
-const MAX_BYTES: usize = 1048576;
+pub(crate) const MAX_BYTES: usize = 1048576;
 const MAX_ENTRIES: usize = 4096;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]

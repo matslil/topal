@@ -156,7 +156,8 @@ pub use systems_library::{
 pub use systems_numeric_library::{
     SystemsNumericAllocationBound, SystemsNumericLibraryArtifact, SystemsRegionAllocationBound,
     SystemsRetainedStateBound, SystemsTailStorageBound, SystemsTailValueBound,
-    analyze_systems_tail_storage,
+    SystemsWordPredicateComponent, analyze_systems_tail_storage,
+    emit_systems_word_predicate_component,
 };
 pub use systems_policy_inputs::{
     SystemsPolicyLinkedInputs, SystemsPolicyLinkedSection, SystemsPolicySection,

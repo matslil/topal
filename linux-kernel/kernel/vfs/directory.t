@@ -10,9 +10,20 @@ pub DirectoryPlan is Union
   InvalidDirectoryInput
 
 # TK-VFS-DIRECTORY-PREDICATES-001. Count complete records using exact sums.
+within-limits? is fn ((total : Int, requested : Int, staging : Int)) -> Boolean
+  total <= requested
+    true then total <= staging
+    false then false
+
+positive-record-fits? is fn ((used : Int, width : Int, requested : Int, staging : Int)) -> Boolean
+  width > 0
+    false then false
+    true then within-limits? (used + width, requested, staging)
+
 pub directory-fits? is fn ((used : Int, width : Int, requested : Int, staging : Int)) -> Boolean
-  total is used + width
-  ((used >= 0) and (width > 0)) and ((total <= requested) and (total <= staging))
+  used >= 0
+    false then false
+    true then positive-record-fits? (used, width, requested, staging)
 
 # A later, smaller record cannot fill a gap left by an earlier record.
 extend-span is fn ((next : Int, used : Int, scanning : Boolean, width : Int, requested : Int, staging : Int)) -> (Int, Int, Boolean)
@@ -212,7 +223,9 @@ pub directory-span is fn (prepared : DirectoryPreparation) -> Optional (Int, Int
     PreparedDirectory data then plan-span data
 
 pub directory-complete? is fn ((size : Int, count : Int)) -> Boolean
-  (size > 0) and (count = size)
+  size > 0
+    true then count = size
+    false then false
 
 matches-count? is fn ((start : Int, end : Int, size : Int), confirmation : Optional Int) -> Boolean
   confirmation
