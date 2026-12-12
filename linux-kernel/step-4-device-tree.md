@@ -103,6 +103,13 @@ memory or accesses a device.
 
 ## Hosted verification
 
+Use the [offline reader](tools/device-tree/README.md) for a JSON report on
+one saved blob. The [reader tests](tools/device-tree/test_inspect_dtb.py)
+passed all five cases, including inspection of the compiled board,
+rejected data, unavailable inputs and inconsistent interpreter output.
+The reader checks the display format and node identities. Topal owns all
+decoding and translation.
+
 Build the interpreter from this checkout, then run the
 [interoperability and rejection tests](tools/device-tree/test_device_tree.py)
 from the repository root. Set `DTC` to an installed compiler path when

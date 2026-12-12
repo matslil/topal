@@ -1,0 +1,193 @@
+"""Show the hosted Topal Device Tree result for one local board fixture."""
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+
+KERNEL = Path(__file__).resolve().parents[2]
+TOPAL = KERNEL.parent / "target/debug/topal"
+SOURCE = KERNEL / "kernel/firmware/device-tree.t"
+CACHE = KERNEL / ".cache/x86_64"
+MAX_FIXTURE = 4096
+
+
+class ResultReader:
+    """Read only the declared shape of solve's displayed value, never source."""
+
+    def __init__(self, text):
+        self.text = text
+        self.pos = 0
+
+    def take(self, literal):
+        if self.text.startswith(literal, self.pos):
+            self.pos += len(literal)
+            return True
+        return False
+
+    def expect(self, literal):
+        if not self.take(literal):
+            raise ValueError(f"unexpected Topal result at character {self.pos}")
+
+    def number(self):
+        match = re.compile(r"-?[0-9]+").match(self.text, self.pos)
+        if not match:
+            raise ValueError(f"expected integer at character {self.pos}")
+        self.pos = match.end()
+        return int(match.group())
+
+    def boolean(self):
+        if self.take("true"):
+            return True
+        self.expect("false")
+        return False
+
+    def optional(self, read):
+        if self.take("None"):
+            return None
+        self.expect("Some ")
+        return read()
+
+    def product(self, *fields):
+        self.expect("(")
+        values = []
+        for field in fields:
+            if values:
+                self.expect(", ")
+            values.append(field())
+        self.expect(")")
+        return tuple(values)
+
+    def series(self, read):
+        values = []
+        while self.take("Entry ( "):
+            values.append(read())
+            self.expect(", ")
+        self.expect("Empty")
+        for _ in values:
+            self.expect(" )")
+        return values
+
+    def octets(self):
+        return bytes(self.series(self.number))
+
+    def name(self):
+        return self.octets().decode("ascii")
+
+    def raw(self):
+        return self.product(
+            self.number,
+            lambda: self.series(lambda: self.product(self.number, self.number)),
+            lambda: self.series(lambda: self.product(self.number, self.number, self.name)),
+            lambda: self.series(lambda: self.product(self.number, self.name, self.octets)),
+        )
+
+    def identifiers(self):
+        ranked = self.series(lambda: self.product(self.number, self.name))
+        if any(rank != i for i, (rank, _) in enumerate(ranked)):
+            raise ValueError("unexpected compatibility rank")
+        return [name for _, name in ranked]
+
+    def registers(self):
+        def address():
+            return self.optional(self.number)
+
+        return [
+            {"local": hex(local), "length": hexadecimal(length), "root": hexadecimal(root)}
+            for local, length, root in self.series(
+                lambda: self.product(self.number, address, address)
+            )
+        ]
+
+    def view(self):
+        return self.product(
+            self.number, lambda: self.optional(self.boolean),
+            lambda: self.optional(self.identifiers), lambda: self.optional(self.registers),
+        )
+
+    def read(self):
+        value = self.optional(lambda: self.product(self.raw, lambda: self.series(self.view)))
+        if self.pos != len(self.text):
+            raise ValueError("trailing Topal output")
+        return value
+
+
+def hexadecimal(value):
+    return None if value is None else hex(value)
+
+
+def describe(value):
+    (cpu, reservations, nodes, properties), views = value
+    by_id = {}
+    for (owner, parent, name), (node, available, compatible, registers) in zip(
+        nodes, views, strict=True
+    ):
+        if node != owner or owner in by_id:
+            raise ValueError("node and property views disagree")
+        if parent == -1 and not by_id:
+            path = "/"
+        elif parent in by_id:
+            path = by_id[parent]["path"].rstrip("/") + "/" + name
+        else:
+            raise ValueError("unknown parent")
+        by_id[owner] = {
+            "id": owner, "path": path, "available": available, "compatible": compatible,
+            "registers": registers, "properties_hex": {},
+        }
+    if not by_id:
+        raise ValueError("missing root")
+    for owner, name, data in properties:
+        if owner not in by_id or name in by_id[owner]["properties_hex"]:
+            raise ValueError("inconsistent property owner or key")
+        by_id[owner]["properties_hex"][name] = data.hex()
+    return {
+        "boot_cpu_id": cpu,
+        "reservations": [{"start": hex(start), "length": hex(n)} for start, n in reservations],
+        "nodes": list(by_id.values()),
+    }
+
+
+def inspect(path):
+    if not path.is_file():
+        raise ValueError("expected a local DTB file")
+    with path.open("rb") as stream:
+        data = stream.read(MAX_FIXTURE + 1)
+    if len(data) > MAX_FIXTURE:
+        raise ValueError("fixture exceeds the hosted test limit")
+    CACHE.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=CACHE, prefix="board-") as work:
+        text = Path(work) / "input.txt"
+        text.write_text("".join(f"{n:03d}" for n in data), encoding="ascii")
+        result = subprocess.run(
+            [TOPAL, SOURCE, text], text=True, capture_output=True, timeout=60, check=False,
+        )
+    if result.returncode or result.stderr:
+        raise ValueError(f"Topal exit {result.returncode} with diagnostic {result.stderr.strip()}")
+    value = ResultReader(result.stdout.strip()).read()
+    if value is None:
+        return None
+    return {"dtb_sha256": hashlib.sha256(data).hexdigest(), **describe(value)}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("board", type=Path)
+    try:
+        report = inspect(parser.parse_args().board)
+    except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+        print(f"Board inspection failed. {error}", file=sys.stderr)
+        return 2
+    if report is None:
+        print("Topal rejected the Device Tree blob.", file=sys.stderr)
+        return 1
+    print(json.dumps(report, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
