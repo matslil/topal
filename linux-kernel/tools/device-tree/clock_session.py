@@ -15,6 +15,7 @@ LEDGER = KERNEL / "kernel/drivers/acquisitions.t"
 REPLIES = {
     "ready": (2,), "acquired": (3,), "released": (3,), "rate": (1, 2),
     "waiting": (0,), "retiring": (0,), "closed": (0,), "not-held": (0,),
+    "draining": (1,), "drained": (0,), "board-stopped": (0,),
 }
 
 
@@ -29,6 +30,8 @@ def replies(reader):
         )
         if len(fields) not in REPLIES[name] or any(value < 0 for value in fields):
             raise ValueError(f"invalid {name} reply")
+        if name == "draining" and fields[0] == 0:
+            raise ValueError("draining requires an outstanding ticket")
         return name, tuple(fields)
 
     rows = reader.series(row)
@@ -110,7 +113,11 @@ def obligations(events, state):
     return held
 
 
-def exercise(report, path, retire_before=None):
+def shutdown_status(count):
+    return ("draining", (count,)) if count else ("drained", ())
+
+
+def exercise(report, path, retire_before=None, *, shutdown_before_release=False):
     """Drive one explicit setup and teardown. Every clock entry is required."""
     consumer, providers = selected_providers(report, path)
     if retire_before is not None and not 1 <= retire_before <= len(providers):
@@ -162,6 +169,12 @@ def exercise(report, path, retire_before=None):
     held = obligations(events, state)
     require(held, acquired[::-1])
     order = held.copy()
+    observe = [record("observe", origin) for origin in unique]
+    stopped = [("board-stopped", ())] * len(unique)
+    remaining = []
+    if shutdown_before_release:
+        require(registry.send("shutdown", *observe), [shutdown_status(len(held)), *stopped])
+        remaining.append(len(held))
 
     rates = []
     if success:
@@ -174,23 +187,34 @@ def exercise(report, path, retire_before=None):
     # ledger until it has accepted each acknowledgment in reverse order.
     while held:
         receipt = held[0]
-        acknowledgment, = registry.send(record("release", *receipt, consumer))
+        release = record("release", *receipt, consumer)
+        if shutdown_before_release:
+            acknowledgment, status = registry.send(release, "shutdown")
+            require(status, shutdown_status(len(held) - 1))
+            remaining.append(len(held) - 1)
+        else:
+            acknowledgment, = registry.send(release)
         require(acknowledgment, ("released", receipt))
         if not success:
             events.append(record("released", *acknowledgment[1]))
             state = "RolledBack" if len(held) == 1 else "Releasing"
             require(obligations(events, state), held[1:])
         held = held[1:]
-    close = [record("retire", *identity) for identity in identities.values() if identity not in retired]
-    if close:
-        require(registry.send(*close), [("closed", ())] * len(close))
-    final = registry.send(*(record("observe", origin) for origin in unique))
-    require(final, [("waiting", ())] * len(unique))
-    return {
+    if shutdown_before_release:
+        require(registry.send(*observe, "shutdown"), [*stopped, shutdown_status(0)])
+    else:
+        close = [record("retire", *identity) for identity in identities.values() if identity not in retired]
+        if close:
+            require(registry.send(*close), [("closed", ())] * len(close))
+        require(registry.send(*observe, "shutdown"), [("waiting", ())] * len(unique) + [shutdown_status(0)])
+    result = {
         "dtb_sha256": report["dtb_sha256"], "consumer": path,
         "decisions": decisions, "setup": state, "rates_hz": rates,
-        "receipts": acquired, "released": order, "providers_drained": len(final),
+        "receipts": acquired, "released": order, "providers_drained": len(unique),
     }
+    if shutdown_before_release:
+        result["shutdown_remaining"] = remaining
+    return result
 
 
 def main():
@@ -198,13 +222,17 @@ def main():
     parser.add_argument("board", type=Path)
     parser.add_argument("consumer", help="absolute node path with required fixed clocks")
     parser.add_argument("--retire-before", type=int, help="retire the provider before request N (one-based)")
+    parser.add_argument("--shutdown-before-release", action="store_true",
+                        help="shut down the board after setup and count tickets after each release")
     args = parser.parse_args()
     try:
         report = inspect(args.board)
         if report is None:
             print("Topal rejected the Device Tree blob.", file=sys.stderr)
             return 1
-        print(json.dumps(exercise(report, args.consumer, args.retire_before), indent=2))
+        result = exercise(report, args.consumer, args.retire_before,
+                          shutdown_before_release=args.shutdown_before_release)
+        print(json.dumps(result, indent=2))
     except (OSError, ValueError, subprocess.TimeoutExpired) as error:
         print(f"Clock session failed. {error}", file=sys.stderr)
         return 2

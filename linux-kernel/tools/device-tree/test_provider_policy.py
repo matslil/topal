@@ -149,6 +149,19 @@ class ProviderPolicy(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "retirement position"):
                 exercise(report, "/client", position)
 
+    def test_shutdown_before_release(self):
+        report = self.compiled_board(SOURCE.with_name("fixed-clock.dts"))
+        for retirement, remaining in ((None, [2, 1, 0]), (2, [1, 0]), (1, [0])):
+            with self.subTest(retire_before=retirement):
+                result = exercise(report, "/client", retirement, shutdown_before_release=True)
+                self.assertEqual(result["shutdown_remaining"], remaining)
+                self.assertEqual(result["providers_drained"], 1)
+                self.assertEqual(result["setup"], "RolledBack" if retirement else "Transferred")
+                self.assertEqual(result["rates_hz"], [] if retirement else ["4294967303"] * 2)
+                receipts = [(1, 1, 1), (1, 1, 2)][:remaining[0]]
+                self.assertEqual(result["receipts"], receipts)
+                self.assertEqual(result["released"], receipts[::-1])
+
     def test_clock_ancestry_session(self):
         report = self.compiled_board(SOURCE.with_name("clock-ancestry.dts"))
         nodes = {node["path"]: node for node in report["nodes"]}
@@ -232,10 +245,46 @@ class ProviderPolicy(unittest.TestCase):
     def test_registry_reply_shape(self):
         valid = 'Entry ( ("ready", Entry ( 1, Entry ( 4, Empty ) )), Empty )'
         self.assertEqual(replies(ResultReader(valid)), [("ready", (1, 4))])
+        draining = 'Entry ( ("draining", Entry ( 2, Empty )), Empty )'
+        self.assertEqual(replies(ResultReader(draining)), [("draining", (2,))])
         for bad in (valid + "extra", valid[:-1], valid.replace("ready", "unknown"),
-                    valid.replace("ready", "released"), valid.replace(" 4,", " -1,")):
+                    valid.replace("ready", "released"), valid.replace(" 4,", " -1,"),
+                    draining.replace(" 2,", " 0,"), draining.replace("draining", "drained"),
+                    draining.replace("draining", "board-stopped"), valid.replace("ready", "draining")):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 replies(ResultReader(bad))
+
+    def test_premature_shutdown_confirmation(self):
+        # A valid status in the wrong position must stop the session. Supply
+        # synthetic policy and ledger results without running either tool.
+        report = {"dtb_sha256": "synthetic", "phandle_index_valid": True, "nodes": [
+            {"path": "/", "id": 0, "available": True, "fixed_clock_requests": [8],
+             "references": {"clocks": [{"provider": "/clock", "phandle": 2, "arguments": []}]}},
+            {"path": "/clock", "id": 8, "available": True, "phandle": 2,
+             "fixed_clock": {"frequency_hz": "1000", "accuracy_ppb": None}},
+        ]}
+        ready = [("ready", (1, 1))]
+        granted = [ready, ready, [("acquired", (1, 1, 1))]]
+        stopped, drained = ("board-stopped", ()), ("drained", ())
+        decisions = ("AcquisitionCandidate", "Advanced Transferred Entry ( (1, 1, 1), Empty )")
+        with patch("clock_session.evaluate", side_effect=map(ResultReader, decisions)), patch.object(
+            Registry, "send", side_effect=[*granted, [drained, stopped]]
+        ) as send:
+            with self.assertRaisesRegex(ValueError, "expected .*draining.*received .*drained"):
+                exercise(report, "/", shutdown_before_release=True)
+            send.assert_called_with("shutdown", "observe 8")
+
+        # With the same transfer, confirmation belongs after the release.
+        responses = [
+            *granted, [("draining", (1,)), stopped], [("rate", (1000,))],
+            [("released", (1, 1, 1)), drained], [stopped, drained],
+        ]
+        with patch("clock_session.evaluate", side_effect=map(ResultReader, decisions)), patch.object(
+            Registry, "send", side_effect=responses
+        ):
+            result = exercise(report, "/", shutdown_before_release=True)
+            self.assertEqual(result["shutdown_remaining"], [1, 0])
+            self.assertEqual(result["released"], [(1, 1, 1)])
 
     def test_inconsistent_replay_preserves_history(self):
         # Feed the adapter stored replies. The registry itself is exercised

@@ -93,6 +93,13 @@ explicit zero accuracy.
 | `rate S G T C` | Read through the exact holding with ticket T. |
 | `release S G T C` | Release that holding and acknowledge the receipt. |
 | `retire S G` | Stop new admissions to that generation. |
+| `shutdown` | Stop publication and admission across the board. Report the outstanding ticket count or confirm detachment. |
+
+For [board shutdown](../../design/fixed-clock-shutdown.md), replace
+`retire 1 1` in the example with `shutdown`. Expect `draining 1`.
+Observations and publications now return `board-stopped`. The existing
+ticket still permits a rate query and its release returns `released 1 1 1`.
+Append another `shutdown` to confirm `drained`.
 
 The [registry rules](../../design/fixed-clock-registry.md) explain the
 owner's obligations. A refusal leaves the state unchanged. Further lines
@@ -100,6 +107,19 @@ can check what remains held. A new invocation starts an empty registry.
 Supply only synthetic records or selected data from an authorized fixture.
 
 ## Compare fixed clock implementations
+
+To check input preparation alone, review the [fixture checks](test_compiled_clock_registry.py)
+and select them directly. They substitute a mock for the comparison,
+so no Topal program runs.
+
+```sh
+rtk proxy python3 -B linux-kernel/tools/drivers/test_compiled_clock_registry.py -v ClockFixtureChecks.test_separate_histories ClockFixtureChecks.test_invalid_last_record_stops_batch
+```
+
+Look for two independent calls to `solve` in the formatted expression.
+The first input ends with a stopped board. The second starts empty.
+An unsupported character in the second history must prevent comparison
+of the entire batch. The formatter inserts the newline between records.
 
 Build the [hosted tools](../device-tree/README.md#compare-the-hosted-compiler-and-interpreter)
 from the same revision. Run both suites from the repository root.
@@ -125,6 +145,13 @@ request and the previous confirmed state. Check the service, generation,
 ticket and consumer separately. A failed build, timeout or interrupted
 command leaves the affected histories unverified.
 
+Use `CompiledClockRegistry.test_typed_shutdown` to inspect the returned
+state with a single outstanding ticket. Compare the closed admission flag,
+preserved rate, accuracy and next ticket, followed by the refusal for the
+wrong consumer and the final release. The shared
+`test_shutdown_at_every_release_position` covers three tickets on two
+services. Both checks use fixed inputs.
+
 ## Exercise a compiled board
 
 The [clock session](../device-tree/clock_session.py) connects the Topal
@@ -143,6 +170,7 @@ board_dir=$(rtk proxy mktemp -d linux-kernel/.cache/x86_64/board-XXXXXXXX)
 rtk proxy "${DTC:-dtc}" -I dts -O dtb -V 17 -H epapr -o "$board_dir/fixed-clock.dtb" linux-kernel/labs/qemu/x86_64/device-tree/fixed-clock.dts
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/clock_session.py "$board_dir/fixed-clock.dtb" /client
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/clock_session.py "$board_dir/fixed-clock.dtb" /client --retire-before 2
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/clock_session.py "$board_dir/fixed-clock.dtb" /client --shutdown-before-release
 ```
 
 Compare the digest with the [recorded board](../../step-4-device-tree.md#hosted-verification).
@@ -153,6 +181,13 @@ the second acquisition. Look for `ProviderRetiring`, `RolledBack`, no
 session rates and one acknowledged release. Positions count from one.
 Closing before the first acquisition leaves no holders. The dependency
 policy reports `Defer` and the ledger owes no cleanup.
+
+The third run shuts down the board after setup, before reading rates
+or releasing tickets. Expect two rates of `4294967303` Hz again.
+`shutdown_remaining` should be `[2, 1, 0]`. Combining this option with `--retire-before 2` or
+`--retire-before 1` gives `[1, 0]` or `[0]` during rollback.
+The session checks every count against the ledger and confirms that no
+provider becomes observable again. These are hosted state transitions.
 
 The program returns exit 0 for a checked result, including expected
 rollback. Exit 1 denotes DTB rejection. Exit 2 covers unavailable or
@@ -169,6 +204,10 @@ also exercise two requests for the same provider from a
 Select `ProviderPolicy.test_clock_ancestry_session` to check that neither
 rejected consumer reaches the registry and that the sibling can acquire,
 read and release a clock at zero Hz.
+Select `ProviderPolicy.test_shutdown_before_release` for the successful
+shutdown and both rollback cases. To check handling of an early
+confirmation with no Topal tool or tree compiler, follow the
+[offline reply checks](../../labs/qemu/x86_64/debugging.md#check-the-records-first).
 Read the source before invoking `dtc` and use the installed compiler path
 in `DTC` if needed.
 
