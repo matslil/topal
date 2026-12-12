@@ -29,6 +29,25 @@ shared is duplicate (state opened, (11, 1))
 
 
 class DirectoryTransfer(PublishedComparison):
+    def test_numeric_decisions(self):
+        # TK-VFS-DIRECTORY-PREDICATES-001. The exact sum can need 65 bits.
+        self.compare_application("""
+fits is vfs directory directory-fits?
+complete is vfs directory directory-complete?
+limit : Int is 18446744073709551615
+(
+  fits (24, 24, 48, 48), fits (24, 24, 47, 48), fits (24, 24, 48, 47),
+  fits (0, 0, 48, 48), fits (-1, 24, 48, 48), fits (24, -1, 48, 48),
+  fits (0, limit, limit, limit), fits (limit, 1, limit, limit),
+  fits (limit, limit, limit, limit), fits (limit, 1, limit + 1, limit + 1),
+  complete (0, 0), complete (-1, -1), complete (48, 47),
+  complete (48, 49), complete (limit, limit)
+)
+""", VFS_LIBRARY, [CURSOR], (
+            True, False, False, False, False, False,
+            True, False, False, True, False, False, False, False, True,
+        ))
+
     def test_completion(self):
         self.compare_text(SERVICE + OPEN + """
 planned is prepare (state shared, (11, 1, 79, 80))
