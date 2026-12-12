@@ -659,6 +659,47 @@ pub(crate) fn check_numeric_library(
     check_numeric_source(policy, &requirement.export, input)
 }
 
+fn check_numeric_parameters(
+    policy: NumericPolicy,
+    entry: &CompilerFunction,
+) -> Result<(), CompileError> {
+    if entry
+        .parameters
+        .iter()
+        .map(|p| p.value_type.clone())
+        .collect::<Vec<_>>()
+        != policy.parameters()
+        || entry.parameters.iter().any(|p| p.int_range.is_some())
+    {
+        return Err(invalid(match policy {
+            NumericPolicy::WordPredicate(_) => {
+                "word predicate requires the requested number of unrestricted Int parameters"
+            }
+            NumericPolicy::StructuredIdentity => {
+                "structured identity interface requires its exact ordinary nested state signature"
+            }
+            NumericPolicy::Deadline => {
+                "numeric interface is not declared-type Nat/Nat/Nat/Boolean -> Int"
+            }
+            NumericPolicy::Elf64Header => {
+                "header interface is not declared-type Array(64,Int)/Nat/Nat -> Boolean"
+            }
+            NumericPolicy::ProcessIdentity | NumericPolicy::RetainedIdentity => {
+                "identity interface is not declared-type Record(next:Nat) -> Record(allocated:Nat,next:Nat)"
+            }
+            NumericPolicy::LinuxDispatch
+            | NumericPolicy::LinuxDispatchV2
+            | NumericPolicy::LinuxDispatchV3
+            | NumericPolicy::LinuxDispatchV4
+            | NumericPolicy::LinuxDispatchV5
+            | NumericPolicy::LinuxDispatchV6 => {
+                "dispatch interface is not declared-type Nat -> StaticLinuxOperation"
+            }
+        }));
+    }
+    Ok(())
+}
+
 fn check_numeric_source(
     policy: NumericPolicy,
     export: &str,
@@ -703,40 +744,7 @@ fn check_numeric_source(
         .iter()
         .find(|f| &f.symbol == symbol)
         .ok_or_else(|| invalid("missing checked export"))?;
-    if entry
-        .parameters
-        .iter()
-        .map(|p| p.value_type.clone())
-        .collect::<Vec<_>>()
-        != policy.parameters()
-        || entry.parameters.iter().any(|p| p.int_range.is_some())
-    {
-        return Err(invalid(match policy {
-            NumericPolicy::WordPredicate(_) => {
-                "word predicate requires the requested number of unrestricted Int parameters"
-            }
-            NumericPolicy::StructuredIdentity => {
-                "structured identity interface requires its exact ordinary nested state signature"
-            }
-            NumericPolicy::Deadline => {
-                "numeric interface is not declared-type Nat/Nat/Nat/Boolean -> Int"
-            }
-            NumericPolicy::Elf64Header => {
-                "header interface is not declared-type Array(64,Int)/Nat/Nat -> Boolean"
-            }
-            NumericPolicy::ProcessIdentity | NumericPolicy::RetainedIdentity => {
-                "identity interface is not declared-type Record(next:Nat) -> Record(allocated:Nat,next:Nat)"
-            }
-            NumericPolicy::LinuxDispatch
-            | NumericPolicy::LinuxDispatchV2
-            | NumericPolicy::LinuxDispatchV3
-            | NumericPolicy::LinuxDispatchV4
-            | NumericPolicy::LinuxDispatchV5
-            | NumericPolicy::LinuxDispatchV6 => {
-                "dispatch interface is not declared-type Nat -> StaticLinuxOperation"
-            }
-        }));
-    }
+    check_numeric_parameters(policy, entry)?;
     let source_tags = policy.source_tags(&entry.result_type)?;
     let result_field_order = policy.result_field_order(&entry.result_type);
     let entry_symbol = symbol.clone();

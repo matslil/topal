@@ -334,14 +334,16 @@ impl NumericPolicy {
     pub(super) fn client(self, export: &str) -> String {
         match self {
             Self::WordPredicate(arity) => {
+                use std::fmt::Write as _;
+
                 let mut client = String::from("\n");
                 let mut arguments = Vec::new();
                 for index in 0..arity {
                     let name = format!("predicate-argument{index}");
-                    client.push_str(&format!("{name} : Int is {index}\n"));
+                    let _ = writeln!(client, "{name} : Int is {index}");
                     arguments.push(name);
                 }
-                client.push_str(&format!("{export} ({})\n", arguments.join(", ")));
+                let _ = writeln!(client, "{export} ({})", arguments.join(", "));
                 client
             }
             Self::StructuredIdentity => format!(
