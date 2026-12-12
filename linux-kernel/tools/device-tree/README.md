@@ -135,6 +135,25 @@ for a sequence. It should retain index 1 after the rejected transfer,
 then advance to 2 on retry. The [boundary comparison](../../step-4-device-tree.md#reading-directory-entries-in-parts)
 checks each capacity separately without performing a filesystem operation.
 
+## Check x86-64 directory records
+
+Review the [record comparisons](test_dirent64.py), the [cursor](../../kernel/vfs/directory.t)
+and the [target encoder](../../kernel/arch/x86_64/vfs/dirent64.t).
+The hosted harness builds ordinary applications from those sources and
+fixed synthetic metadata. It compares all bytes with independently packed
+Python records. No firmware or directory syscall is needed for the input.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_dirent64.py -v Dirent64.test_record_span Dirent64.test_alignment_and_limits Dirent64.test_bad_rows Dirent64.test_nonbytes_and_spans Dirent64.test_board_records Dirent64.test_cursor_to_encoder
+```
+
+For a size mismatch start with `Dirent64.test_record_span`. The two
+names have lengths four and five. The record sizes must be 24 and 32.
+Inspect the cookie separately from the length. Use
+`Dirent64.test_cursor_to_encoder` to check the selected range when the
+request or staging capacity limits the result. The [layout checks](../../step-4-device-tree.md#encoding-x86-64-directory-records)
+include signed cookies, raw name bytes and all padding lengths.
+
 ## Check a fixed clock
 
 On the provider board, follow either reference to `/oscillator` and
