@@ -12,6 +12,9 @@ The [Device Tree input stage](step-4-device-tree.md) reads all four nodes,
 For two valid headers, 18 invalid headers and eight reservation tables,
 the [wire checks](tools/device-tree/test_compiled_policy.py) matched the
 expected results in the interpreter and both hosted x86-64 builds.
+The [compiled structural decoder](step-4-device-tree.md#compiled-structural-decoding)
+also returns all four result fields on five synthetic trees and rejects
+49 malformed inputs without returning a partial tree.
 Topal retains the disabled console, reports its local availability, preserves
 compatibility identifiers in preference order and follows register spans
 through nested simple buses. A [second fixture](labs/qemu/x86_64/device-tree/providers.dts)
@@ -38,7 +41,8 @@ The [fixed clock registry](design/fixed-clock-registry.md) issues tickets,
 checks rate queries and drains existing holders on retirement.
 All [29 registry histories](tools/drivers/README.md#compare-fixed-clock-implementations)
 matched the expected replies in the interpreter and both hosted profiles.
-Full DTB decoding still has [compiler gaps](design/topal-gap-analysis.md#hosted-compiler-results).
+The combined node, reference and clock report still has
+[compiler gaps](design/topal-gap-analysis.md#hosted-compiler-results).
 The [hosted session](tools/drivers/README.md#exercise-a-compiled-board)
 connects those transitions to the board, policy and ledger. Native service
 ownership, synchronization, waits, boot integration, additional bindings,
