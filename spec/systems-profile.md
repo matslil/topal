@@ -3939,6 +3939,27 @@ changed-helper rejection, native-state preservation and complete reclamation.
 This rule SHALL NOT qualify general containers, native-memory views, persistent
 state or additional public Linux interfaces.
 
+The isolated x86-64 directory compilation check MAY additionally lower
+`directory-window` of type `(List Int, Int, Int, Int) -> (Int, Int, Boolean, Boolean, Boolean)`
+from one source without imports. It SHALL accept at most 64 unsigned
+16-bit widths by value and unsigned 64-bit start, request and staging
+counts. It SHALL reject an excessive count before constructing the List.
+Only the selected entries SHALL appear, in order, including any zero.
+Both returned integers SHALL be checked for unsigned 64-bit representation
+and all three Boolean fields SHALL retain their positions. No allocated
+value SHALL escape.
+
+This check MAY admit flat integer and Boolean tuple state, Boolean
+conjunction and `TOPAL-COLLECTION-FOLD-001` over the bounded input.
+For each length including zero, evaluate the source and seed bounds once,
+then evaluate the step bounds for each entry in order with the previous
+state. Charge both operands of conjunction, all tuple fields, every
+repeated step and helper evaluation and the maximum reachable decision
+cost. Join corresponding result fields. The bound SHALL include input
+construction, numeric conversions and arena header within 65536 bytes.
+An unsupported step, missing bound or excessive cost SHALL fail the check.
+The resulting compiler evidence SHALL remain ineligible for publication.
+
 ### TOPAL-SYSTEMS-NUMERIC-ENUMS-001 — Bounded nominal operation choices
 
 The owned numeric profile MAY admit payload-free nominal Enum construction,
