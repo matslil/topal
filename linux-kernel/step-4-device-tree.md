@@ -333,6 +333,35 @@ They exercise source composition. Live reservation ownership, generation
 changes, access control, guest publication and transfer to an application
 in the VM remain open.
 
+## Resuming a directory by cookie
+
+[TK-DEC-333](design/directory-cursor.md#tk-vfs-directory-resume-001)
+uses the ordered cookies from the retained listing. The
+[hosted comparisons](tools/device-tree/test_published_directory.py)
+use a second set of cookies for the same five names so an index or byte
+count cannot pass by coincidence.
+
+| Last name returned | Cookie in that record | Next index | Bytes through that record |
+| --- | ---: | ---: | ---: |
+| `.` | 93 | 1 | 24 |
+| `..` | 47 | 2 | 48 |
+| `flag` | 301 | 3 | 72 |
+| `zero` | -7 | 4 | 96 |
+| `port@2` | 713 | 5 | 128 |
+
+A 95-byte request ended at `flag`. The interpreter and both hosted x86-64
+profiles agreed on all 72 bytes, including 301 in the final record.
+Resuming with 301 returned the remaining 56 bytes. Using -7 returned only
+`port@2`. Going back to 47 with a 24-byte request returned `flag`.
+Neither 3 nor 72 matched a cookie. Repeating 301 in the last row stopped
+binding. The VFS lookup also rejected this ambiguity when tested alone.
+
+The [lookup checks](tools/device-tree/README.md#check-a-continuation-cookie)
+cover the end index, an empty table, a zero cookie and both signed 64-bit
+limits. The negative and zero values are synthetic. These results establish
+lookup and packing on fixed data. They leave live file positions, seeking,
+visibility and delivery to an application in the guest open.
+
 ## Node availability and compatibility order
 
 `describe` accepts a decoded tree. It returns an entry for every node,

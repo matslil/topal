@@ -195,7 +195,7 @@ comparison says nothing about authorization or a live mount.
 
 ## Check the published directory modules
 
-Review the [five methods and their setup](test_published_directory.py) and
+Review the [selected methods and their setup](test_published_directory.py) and
 the [hosted runner](test_compiled_policy.py). Use the
 [hosted tools](#compare-the-hosted-compiler-and-interpreter) built for this
 revision. The fixture copies unchanged Topal source modules into temporary
@@ -212,6 +212,22 @@ Check the target, optimization level, caller digest and ordered dependency
 names and digests before interpreting a byte difference. If the private
 helper is visible, check the module boundary. If the rows match, compare
 the page split against the [expected results](../../step-4-device-tree.md#published-directory-modules).
+
+## Check a continuation cookie
+
+Review the two [cookie comparisons](test_published_directory.py), the
+[VFS lookup](../../kernel/vfs/directory.t) and the [hosted setup](#check-the-published-directory-modules).
+The methods use fixed values and the same compiler input checks.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_published_directory.py -v PublishedDirectory.test_cookie_positions PublishedDirectory.test_cookie_pages
+```
+
+Check the [position table](../../step-4-device-tree.md#resuming-a-directory-by-cookie)
+first. In this example, 301 selects index 3 after 72 bytes. If that lookup
+passes, compare the emitted cookie with the final record of the first page
+and check the exact names returned on the second. A duplicate in the last
+row must prevent a result even when the first request ends before that row.
 
 ## Check a fixed clock
 
