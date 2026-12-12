@@ -298,12 +298,23 @@ impl Analyzer {
             .iter()
             .zip(expected_fields)
             .map(|(field, expected)| {
-                self.analyze_expression_with_expected(&field.value, environment, Some(expected))
+                let value = self.analyze_expression_with_expected(
+                    &field.value,
+                    environment,
+                    Some(expected),
+                )?;
+                if &value.value_type == expected {
+                    return Ok(value);
+                }
+                // Preserve a mismatch for the enclosing constructor or call to diagnose.
+                Ok(adapt_call_argument(expected, &value).unwrap_or(value))
             })
-            .collect::<Result<Vec<_>, _>>()?;
+            .collect::<Result<Vec<_>, Diagnostic>>()?;
         Ok(Some(CompilerExpression {
+            value_type: CompilerType::Tuple(
+                values.iter().map(|value| value.value_type.clone()).collect(),
+            ),
             kind: CompilerExpressionKind::Tuple(values),
-            value_type: CompilerType::Tuple(expected_fields.clone()),
             int_range: None,
             rational_value: None,
             span: *span,
