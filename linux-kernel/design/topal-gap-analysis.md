@@ -136,25 +136,28 @@ before changing the transport representation.
 
 ### Hosted compiler results
 
-The [dependency and graph checks](../tools/device-tree/README.md#compare-the-hosted-compiler-and-interpreter)
-exercise two ordinary Topal modules as x86-64 Linux applications. Three
-others stopped in [sum declaration checking](../../src/topal-language/src/compiler_model/collect_interface_sources.rs)
-with `E-COMPILER-UNSUPPORTED` for the payload classifier. These were
-the first rejections when compiling a temporary copy of each complete
-module with the indicated final expression at `-O0`.
+The [hosted checks](../tools/device-tree/README.md#compare-the-hosted-compiler-and-interpreter)
+exercise the dependency policy, graph and selected acquisition decisions
+as x86-64 Linux applications. Three modules still have compilation gaps.
+The table gives the first rejection for each final expression appended
+to a temporary copy of the complete module at `-O0`.
 
-| Module | Expression | First rejected payload |
+| Module | Expression | First compiler diagnostic |
 | --- | --- | --- |
-| [Device Tree](../kernel/firmware/device-tree.t) | `solve "001"` | `Cursor` carries a record with a stack, nodes and properties. |
-| [Acquisitions](../kernel/drivers/acquisitions.t) | `solve "request 13 1"` | `Refused` carries the nominal pair `(Ledger, Problem)`. |
-| [Fixed clocks](../kernel/drivers/fixed-clock-registry.t) | `solve "publish 20 1000"` | `State` carries two lists of tuples and the next ticket. |
+| [Device Tree](../kernel/firmware/device-tree.t) | `solve "001"` | `E-COMPILER-UNSUPPORTED` for the `Cursor` payload, a record with a stack, nodes and properties. |
+| [Acquisitions](../kernel/drivers/acquisitions.t) | `solve "request 13 1"` | `E-UNBOUND-NAME` for `initial` inside the replay fold. |
+| Acquisitions | `advance (initial, Request (13, 1))` | `E-COMPILER-UNSUPPORTED` for the Boolean fold over receipt triples in `check-service`. |
+| [Fixed clocks](../kernel/drivers/fixed-clock-registry.t) | `solve "publish 20 1000"` | `E-COMPILER-UNSUPPORTED` for the `State` payload with two lists of tuples and the next ticket. |
 
-The checker looks up a whole nominal payload before parsing compound
-classifiers. A direct `Ledger` payload in `Advanced` passes that lookup.
-The same name inside the pair in `Refused` needs resolution within a
-product. Each proposed extension must also support the complete field
-types through lowering and display. Preserve declaration order, nominal
-identity and the selected alternative under
+The original ledger rejection was earlier. The [sum checker](../../src/topal-language/src/compiler_model/collect_interface_sources.rs)
+resolved `Ledger` alone in `Advanced` but missed both names in the
+`Refused` pair `(Ledger, Problem)`. It now uses the same visibility
+checks inside that product. Each [tuple field](../../src/topal-language/src/compiler_model/analyzer_install_modular_types.rs)
+keeps its actual classifier unless an admitted conversion applies.
+An unrelated enum in the second field gives `E-UNION-PAYLOAD-CLASSIFIER`.
+The [regressions](../../src/topal-language/src/compiler_model/tests/models_fundamental_layout_policy_values_as_distinct_nominal_enums.rs)
+also reject later declarations, recursive references and a wrong field
+in a positional alternative. This preserves nominal identity under
 [TOPAL-COMPILER-SUM-001](../../spec/compiler.md#topal-compiler-sum-001--sealed-nominal-sum-lowering).
 Further checks can surface later limitations after these first rejections.
 No application result or guest behavior follows from a compile failure.

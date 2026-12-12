@@ -1,4 +1,4 @@
-"""TK-DRIVER-DEPENDENCY-001 and TK-DRIVER-GRAPH-001 on hosted x86-64."""
+"""Compare Topal dependency, graph and acquisition decisions on hosted x86-64."""
 
 from pathlib import Path
 import subprocess
@@ -54,6 +54,8 @@ class HostedComparison(unittest.TestCase):
 
 
 class CompiledPolicy(HostedComparison):
+    """TK-DRIVER-DEPENDENCY-001."""
+
     module = POLICY
 
     def test_typed_and_text(self):
@@ -85,6 +87,8 @@ class CompiledPolicy(HostedComparison):
 
 
 class CompiledGraph(HostedComparison):
+    """TK-DRIVER-GRAPH-001."""
+
     module = GRAPH
 
     def test_links(self):
@@ -103,6 +107,39 @@ class CompiledGraph(HostedComparison):
         rows = [(0, [1, 3, 2]), (1, [2, 1]), (2, [1, 2])]
         expression = f"links : List (Int, Int) is {display(links)}\nclosure links"
         self.compare(GRAPH, expression, display(rows))
+
+
+class CompiledLedger(HostedComparison):
+    """TK-DRIVER-ACQUISITION-001 on independent ledger snapshots."""
+
+    def test_planning_and_cleanup(self):
+        source = """plan : List (Int, Int) is Entry ((13, 1), Empty)
+done : List (Int, Int) is Empty
+held : List (Int, Int, Int) is Entry ((13, 1, 8), Entry ((13, 1, 7), Empty))
+none-held : List (Int, Int, Int) is Empty
+(
+  prepare (plan, Request (13, 1)),
+  prepare (plan, Request (13, 2)),
+  prepare (plan, Begin),
+  transfer (plan, held),
+  transfer (done, held),
+  rollback held,
+  rollback none-held
+)"""
+        plan = display([(13, 1)])
+        repeated = display([(13, 1), (13, 1)])
+        held = display([(13, 1, 8), (13, 1, 7)])
+        expected = (
+            f"Advanced Planning {repeated}",
+            f"Refused (Planning {plan}, MixedGenerations)",
+            f"Advanced Collecting ({plan}, Empty)",
+            f"Refused (Collecting ({plan}, {held}), IncompletePlan)",
+            f"Advanced Transferred {held}",
+            f"Advanced Releasing {held}",
+            "Advanced RolledBack",
+        )
+        ledger = KERNEL / "kernel/drivers/acquisitions.t"
+        self.compare(ledger, source, "(" + ", ".join(expected) + ")")
 
 
 if __name__ == "__main__":
