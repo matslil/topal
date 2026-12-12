@@ -7,12 +7,13 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
-from inspect_dtb import CACHE, GRAPH, KERNEL, TOPAL, evaluate, graph_flags, inspect
+from clock_session import Registry, exercise, replies, selected_providers
+from inspect_dtb import CACHE, GRAPH, KERNEL, TOPAL, ResultReader, evaluate, graph_flags, inspect
 
 
 POLICY = KERNEL / "kernel/firmware/provider-policy.t"
-LEDGER = KERNEL / "kernel/drivers/acquisitions.t"
 SOURCE = KERNEL / "labs/qemu/x86_64/device-tree/providers.dts"
 
 
@@ -99,10 +100,13 @@ class ProviderPolicy(unittest.TestCase):
         )
         report = inspect(board)
         self.assertIsNotNone(report)
-        return {node["path"]: node for node in report["nodes"]}
+        return report
 
     def test_compiled_board_observations(self):
-        nodes = self.compiled_board(SOURCE)
+        report = self.compiled_board(SOURCE)
+        nodes = {node["path"]: node for node in report["nodes"]}
+        with self.assertRaisesRegex(ValueError, "unavailable node /controller"):
+            selected_providers(report, "/client")
         clocks = nodes["/client"]["references"]["clocks"]
         states = []
         for clock in clocks:
@@ -115,37 +119,106 @@ class ProviderPolicy(unittest.TestCase):
         self.assertEqual(states, ["ObserveProvider", "DisabledProvider", "ObserveProvider"])
 
     def test_two_requests_for_one_clock(self):
-        nodes = self.compiled_board(SOURCE.with_name("fixed-clock.dts"))
-        requests = nodes["/client"]["references"]["clocks"]
-        self.assertEqual(len(requests), 2)
-        # A synthetic registry supplies these identities and observations.
-        # They do not come from the firmware or establish a real session.
-        registry = {"/clock-4294967303": (91, 4, "ready")}
-        plan = []
-        confirmations = []
-        for ticket, request in enumerate(requests, 10):
-            provider = nodes[request["provider"]]
-            self.assertEqual(request["arguments"], [])
-            self.assertIs(provider["available"], True)
-            self.assertEqual(provider["fixed_clock"], {
-                "frequency_hz": "4294967303", "accuracy_ppb": 25, "output_name": "reference",
-            })
-            service, generation, state = registry[request["provider"]]
-            self.assertEqual(self.decision(f"required resolved {state}"), "AcquisitionCandidate")
-            plan.append(f"request {service} {generation}")
-            confirmations.append(f"acquired {service} {generation} {ticket}")
+        report = self.compiled_board(SOURCE.with_name("fixed-clock.dts"))
+        _, client, source = report["nodes"]
+        self.assertEqual(len(client["references"]["clocks"]), 2)
+        self.assertEqual(source["fixed_clock"], {
+            "frequency_hz": "4294967303", "accuracy_ppb": 25, "output_name": "reference",
+        })
+        candidates = ["AcquisitionCandidate"] * 2
+        first_receipt, second_receipt = (1, 1, 1), (1, 1, 2)
+        expected = {
+            "dtb_sha256": report["dtb_sha256"], "consumer": "/client", "providers_drained": 1,
+        }
+        self.assertEqual(exercise(report, "/client"), {
+            **expected, "decisions": candidates, "setup": "Transferred",
+            "rates_hz": ["4294967303"] * 2,
+            "receipts": [first_receipt, second_receipt],
+            "released": [second_receipt, first_receipt],
+        })
+        self.assertEqual(exercise(report, "/client", 2), {
+            **expected, "decisions": candidates + ["ProviderRetiring"], "setup": "RolledBack",
+            "rates_hz": [], "receipts": [first_receipt], "released": [first_receipt],
+        })
+        self.assertEqual(exercise(report, "/client", 1), {
+            **expected, "decisions": candidates + ["Defer"], "setup": "RolledBack",
+            "rates_hz": [], "receipts": [], "released": [],
+        })
+        for position in (0, 3):
+            with self.assertRaisesRegex(ValueError, "retirement position"):
+                exercise(report, "/client", position)
 
-        def replay(events):
-            return evaluate(LEDGER, "\n".join(plan + ["begin"] + events)).text
+    def test_defer_with_another_provider_held(self):
+        # A second, separate supplier can drain before its first acquisition.
+        # This small synthetic board tests the same adapter without compiling a tree.
+        client = {
+            "path": "/client", "id": 8, "available": True,
+            "references": {"clocks": [
+                {"phandle": 20, "provider": "/a", "arguments": []},
+                {"phandle": 22, "provider": "/b", "arguments": []},
+            ]},
+        }
+        providers = [{
+            "path": path, "id": owner, "available": True, "phandle": handle,
+            "fixed_clock": {"frequency_hz": "1000", "accuracy_ppb": None, "output_name": None},
+        } for path, owner, handle in [("/a", 16, 20), ("/b", 32, 22)]]
+        report = {
+            "nodes": [{"path": "/", "available": True}, client, *providers],
+            "dtb_sha256": "synthetic", "phandle_index_valid": True,
+        }
+        result = exercise(report, "/client", 2)
+        self.assertEqual(result["decisions"][-1], "Defer")
+        self.assertEqual(result["setup"], "RolledBack")
+        self.assertEqual(result["released"], [(1, 1, 1)])
+        self.assertEqual(result["providers_drained"], 2)
 
-        self.assertEqual(replay(confirmations + ["succeeded"]),
-                         "Advanced Transferred Entry ( (91, 4, 11), Entry ( (91, 4, 10), Empty ) )")
-        # If the second provider observation changes, defer the attempt
-        # and discharge only the resource already acquired.
-        self.assertEqual(self.decision("required resolved waiting"), "Defer")
-        incomplete = confirmations[:1] + ["failed"]
-        self.assertEqual(replay(incomplete), "Advanced Releasing Entry ( (91, 4, 10), Empty )")
-        self.assertEqual(replay(incomplete + ["released 91 4 10"]), "Advanced RolledBack")
+    def test_provider_selection(self):
+        link = {"provider": "/bus/clock", "phandle": 14, "arguments": []}
+        root = {"path": "/", "id": 0, "available": True, "references": {"clocks": [link]}}
+        bus = {"path": "/bus", "available": True}
+        clock = {"path": "/bus/clock", "phandle": 14, "available": True, "fixed_clock": {}}
+        report = {"nodes": [root, bus, clock], "phandle_index_valid": True}
+        self.assertEqual(selected_providers(report, "/"), (0, [clock]))
+        for obj, key, value in [
+            (report, "phandle_index_valid", False), (root, "available", False),
+            (bus, "available", False), (bus, "available", None), (clock, "available", None),
+            (clock, "phandle", 13), (link, "arguments", [0]), (link, "provider", "/missing"),
+            (root["references"], "clocks", None),
+        ]:
+            with self.subTest(key=key, value=value):
+                old = obj[key]
+                obj[key] = value
+                with self.assertRaises(ValueError):
+                    selected_providers(report, "/")
+                obj[key] = old
+        del clock["fixed_clock"]
+        with self.assertRaisesRegex(ValueError, "expected a fixed clock"):
+            selected_providers(report, "/")
+
+    def test_registry_reply_shape(self):
+        valid = 'Entry ( ("ready", Entry ( 1, Entry ( 4, Empty ) )), Empty )'
+        self.assertEqual(replies(ResultReader(valid)), [("ready", (1, 4))])
+        for bad in (valid + "extra", valid[:-1], valid.replace("ready", "unknown"),
+                    valid.replace("ready", "released"), valid.replace(" 4,", " -1,")):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                replies(ResultReader(bad))
+
+    def test_inconsistent_replay_preserves_history(self):
+        # Feed the adapter stored replies. The registry itself is exercised
+        # separately on the compiled board and in its lifetime suite.
+        registry = Registry()
+        waiting = 'Entry ( ("waiting", Empty), Empty )'
+        changed = 'Entry ( ("retiring", Empty), ' + waiting + ' )'
+        with patch("clock_session.evaluate", return_value=ResultReader(waiting)):
+            self.assertEqual(registry.send("observe 1"), [("waiting", ())])
+        for result in (waiting, changed):
+            with self.subTest(result=result), patch(
+                "clock_session.evaluate", return_value=ResultReader(result)
+            ):
+                with self.assertRaisesRegex(ValueError, "inconsistent registry replay"):
+                    registry.send("observe 2")
+                self.assertEqual(registry.commands, ["observe 1"])
+                self.assertEqual(registry.rows, [("waiting", ())])
 
 
 if __name__ == "__main__":

@@ -67,8 +67,9 @@ For incomplete driver setup, compare the [acquisition records](../../../tools/dr
 with the plan. Check service identity and generation before checking the
 receipt. Two requests for the [same oscillator](device-tree/fixed-clock.dts)
 need distinct receipts. A failure after the first acquisition leaves one
-release outstanding. Compare the synthetic example with the appropriate
-source assertion. The replay cannot prove a device was released.
+release outstanding. Compare the [hosted clock session](../../../tools/drivers/README.md#exercise-a-compiled-board)
+with and without retirement before the second request. Look for a matching
+release before rollback completes. Keep the hardware evidence gap open.
 
 For a compiler or linker rejection, begin with the failing assertion and
 the compiler's recorded contract. For example, a symbol visibility check

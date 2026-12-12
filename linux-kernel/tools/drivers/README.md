@@ -92,6 +92,39 @@ owner's obligations. A refusal leaves the state unchanged. Further lines
 can check what remains held. A new invocation starts an empty registry.
 Supply only synthetic records or selected data from an authorized fixture.
 
+## Exercise a compiled board
+
+The [clock session](../device-tree/clock_session.py) connects the Topal
+decoder, dependency policy, registry and ledger on a small saved DTB.
+This scenario treats every clock input of the named consumer as required.
+It accepts only fixed clock providers and checks availability through the
+root. Inspect the [source](../../labs/qemu/x86_64/device-tree/fixed-clock.dts)
+first. Run from the repository root with `DTC` set to the installed path
+if needed.
+
+```sh
+rtk proxy mkdir -p linux-kernel/.cache/x86_64
+board_dir=$(rtk proxy mktemp -d linux-kernel/.cache/x86_64/board-XXXXXXXX)
+rtk proxy "${DTC:-dtc}" -I dts -O dtb -V 17 -H epapr -o "$board_dir/fixed-clock.dtb" linux-kernel/labs/qemu/x86_64/device-tree/fixed-clock.dts
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/clock_session.py "$board_dir/fixed-clock.dtb" /client
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/clock_session.py "$board_dir/fixed-clock.dtb" /client --retire-before 2
+```
+
+Compare the digest with the [recorded board](../../step-4-device-tree.md#hosted-verification).
+In the first run expect two `4294967303` values in `rates_hz`, two
+receipts for the same service generation, reverse cleanup order and one
+drained provider. In the second run the registry closes admission before
+the second acquisition. Look for `ProviderRetiring`, `RolledBack`, no
+session rates and one acknowledged release. Positions count from one.
+Closing before the first acquisition leaves no holders. The dependency
+policy reports `Defer` and the ledger owes no cleanup.
+
+The program returns exit 0 for a checked result, including expected
+rollback. Exit 1 denotes DTB rejection. Exit 2 covers unavailable or
+unsupported input, failed checks and tool errors. Each hosted call has
+a 60-second timeout. The harness replays prior operations to check
+continuity and is intended for small fixtures.
+
 ## Run the checks
 
 The [ledger checks](test_acquisitions.py) compare complete ledger states
@@ -109,5 +142,6 @@ rtk scripts/run_bounded.py --memory-limit 512M -- env DTC="${DTC:-dtc}" python3 
 ```
 
 The board supplies identities within one tree, a rate and reference order.
-The test supplies registry identity, generation, state and receipts. Keep
-that boundary explicit when diagnosing an actual acquisition discrepancy.
+The hosted registry assigns service identities, generations and tickets.
+The harness requests registration and retirement. It cannot verify
+concurrent operations, native ownership or driver publication.

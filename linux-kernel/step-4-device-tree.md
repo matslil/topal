@@ -202,9 +202,10 @@ The [TK-DEC-320 policy](design/firmware-dependencies.md) classifies one
 reference using an explicit requirement, reference result and supplier
 observation. It uses ordinary Topal Boolean and Enum decisions. Its
 [hosted adapter](tools/device-tree/README.md#check-a-single-dependency)
-accepts named data. The tests supply observations explicitly.
+accepts named data. Tests can either supply observations explicitly or
+use replies from a [hosted registry](design/fixed-clock-registry.md).
 
-All five [policy test groups](tools/device-tree/test_provider_policy.py)
+All nine [policy test groups](tools/device-tree/test_provider_policy.py)
 passed. The product of two requirement choices, four reference outcomes
 and eight supplier observations covered 64 cases. Only the two combinations
 with a resolved link and a ready provider produced `AcquisitionCandidate`.
@@ -246,7 +247,7 @@ leaves it. The disabled `/second` illustrates why a firmware cycle alone
 cannot justify a `DependencyCycle` decision. Only a coherent snapshot
 of outstanding service waits can establish that observation.
 
-The fourth policy group supplies a synthetic set of four outstanding
+One policy group supplies a synthetic set of four outstanding
 waits. The two cycle members produced `DependencyCycle`. The upstream
 wait and the exit both produced `Defer`. After removing one cycle edge
 and recomputing the graph, all three remaining waits produced `Defer`.
@@ -259,15 +260,34 @@ The [shared clock board](labs/qemu/x86_64/device-tree/fixed-clock.dts)
 gives one consumer two references to a single source. The board uses an
 eight-byte frequency of 4,294,967,303 Hz, accuracy of 25 parts per billion
 and the output name `reference`. The two entries survive resolution and
-match the same provider. A synthetic registry assigns service 91, generation
-4 and receipt numbers 10 and 11. The phandle is 21.
+match the same provider. Its phandle is 21.
 
-The [policy test](tools/device-tree/test_provider_policy.py) uses the
-actual decoded values and supplies readiness separately. In the successful
-case, the [Topal ledger](kernel/drivers/acquisitions.t) transfers receipts
-11 and 10 in cleanup order. When readiness changes after the first
-acquisition the policy instead reports `Defer`. The attempt releases
-receipt 10 before reporting `RolledBack`.
+The [clock session](tools/device-tree/clock_session.py) selects one
+consumer and checks the availability of each participant and its ancestors.
+It treats every listed clock as required. Explicit registration supplies
+the decoded origin, rate and accuracy. The [Topal registry](kernel/drivers/fixed-clock-registry.t)
+assigns service 1, generation 1 and two distinct tickets. The harness
+routes the actual observations through the [dependency policy](kernel/firmware/provider-policy.t).
+The [ledger](kernel/drivers/acquisitions.t) determines cleanup order and
+verifies acknowledgments during rollback.
+
+| Setup scenario | Policy and ledger | Service observations |
+| --- | --- | --- |
+| Both acquisitions succeed | Two candidates, then `Transferred` | Both reads return 4,294,967,303 Hz with accuracy 25 ppb. The session releases ticket 2 then 1. |
+| Retire before request 2 | `ProviderRetiring`, then `RolledBack` | The first ticket keeps the supplier draining. The registry acknowledges release of ticket 1. |
+| Retire before request 1 | `Defer`, then `RolledBack` | No tickets are held. The provider has already drained. |
+
+The [registry tests](tools/drivers/test_fixed_clock_registry.py) passed
+six groups in 65 seconds. They cover independent services, repeated
+acquisition, rate limits, exact holder checks, replacement, stale
+generations and invalid records. All 24 serialized orderings of three
+releases and one retirement preserved the correct provider state.
+The [session commands](tools/drivers/README.md#exercise-a-compiled-board)
+returned the recorded DTB digest and one drained service after cleanup.
+A separate synthetic two-supplier case reached `Defer` with the first
+supplier still held and then rolled back exactly that receipt. The
+adapter checks also rejected an incomplete or changed reply history
+without losing the last confirmed state.
 
 The [acquisition checks](tools/drivers/test_acquisitions.py) exercise the
 [transition rules](design/driver-acquisitions.md) at every prefix of a
@@ -275,14 +295,14 @@ four-request plan. They check partial reversal after each release, refusal
 of early transfer, mixed generations, stale confirmations, reused tickets,
 out-of-order and repeated releases, terminal states and malformed records.
 All six groups passed in 41 seconds with the same 512 MiB command limit
-and swap disabled. The five policy groups took 82 seconds.
+and swap disabled.
 See the [replay guide](tools/drivers/README.md) for a smaller example.
 
-The harness supplies the registry observations and joins the hosted
-programs. A live driver still needs an owner for the current snapshot,
-storage for cleanup obligations before acquisition, provider lifetime
-protection and an atomic handoff to publication. No service is acquired
-or released by these tests.
+The harness joins hosted programs and replays their prior input when a
+new registry observation is needed. It checks every previous reply for
+consistency. A live driver still needs a serialized owner for the current
+state, bounded storage, provider capabilities, wait notifications and an
+atomic handoff to publication. No device or guest takes part in the replay.
 
 ## Hosted verification
 
@@ -306,6 +326,7 @@ rtk scripts/run_bounded.py --memory-limit 512M -- env DTC="${DTC:-dtc}" python3 
 rtk scripts/run_bounded.py --memory-limit 512M -- env DTC="${DTC:-dtc}" python3 -B linux-kernel/tools/device-tree/test_provider_policy.py -v
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_provider_graph.py -v
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/drivers/test_acquisitions.py -v
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/drivers/test_fixed_clock_registry.py -v
 ```
 
 The Python harness invokes `dtc` on the checked-in source and supplies
@@ -316,10 +337,10 @@ values written independently from the fixture. A missing tool, timeout,
 unexpected diagnostic or unsuccessful process fails the test. A rejection
 requires the interpreter to finish successfully and return `None`.
 
-All three firmware sources and the acquisition ledger passed the Topal
-test runner. All 22 decoder groups passed in three batches of one,
-three and eighteen under a 512 MiB
-command limit with swap disabled. The three fixed clock groups took 201 s.
+All three firmware sources and both driver sources passed the Topal test
+runner. All 22 decoder groups passed in three batches of one, three and
+eighteen under a 512 MiB command limit with swap disabled. The three
+fixed clock groups took 201 s.
 The four reference groups include the compiled fixture,
 legacy aliases, invalid identities, mixed argument widths, opaque properties
 and incomplete lists. The property groups include 18 cases for availability and

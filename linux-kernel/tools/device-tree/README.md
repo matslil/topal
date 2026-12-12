@@ -93,6 +93,9 @@ A malformed compatibility list leaves `compatible` null and selects
 no binding. Check `available` separately. A rate is a firmware value
 and provides no evidence of a working service.
 
+To exercise registration, repeated acquisition and rollback with the
+hosted registry, use the [shared clock session](../drivers/README.md#exercise-a-compiled-board).
+
 ## Interpret the result
 
 - Exit 0 means the decoder returned a tree. The report retains property
