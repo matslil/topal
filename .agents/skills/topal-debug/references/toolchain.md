@@ -162,3 +162,20 @@ the [resource baseline procedure](../../../../se/test-strategy.md) and use
 `scripts/test_resource_usage.py compare` through the bounded runner with the
 appropriate `--domain` (`rust`, `topal`, `interpreter` or `compiler`). These are
 domain-wide measurements. Preserve existing baselines during diagnosis.
+
+## Hosted test timeouts
+
+Read the runner's error and the order of its calls. Identify which step
+exceeded its deadline and which later checks never ran. A timeout alone
+cannot identify a safety interruption or a memory failure. For a reported
+safety interruption, [leave the affected operation paused](../SKILL.md#when-execution-is-unavailable).
+
+For an ordinary pure test, separate input conversion from the decision.
+For example, compare a small fixed board supplied as typed bytes with
+the same bytes supplied through the decimal input reader. Check that the
+two decoded trees agree before comparing directory names. Keep time and
+memory limits intact. A typed fixture can establish the directory behavior
+while the text conversion remains unverified for the original case.
+Record both outcomes. A smaller or faster case cannot establish the cause
+of the timeout. The [directory cursor example](../../../../linux-kernel/labs/qemu/x86_64/debugging.md#check-a-directory-position-with-ordinary-topal-values)
+shows how to test a separate decision using only sizes and outcomes.
