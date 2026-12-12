@@ -59,6 +59,23 @@ def blob(block=MINIMAL, names=b"", reservations=bytes(16), **changes):
     return cells(*fields.values()) + reservations + block + names
 
 
+def invalid_headers():
+    return {
+        "empty": b"", "short": bytes(39), "incomplete": blob()[:-1],
+        "magic": blob(magic=0), "total": blob(total=73),
+        "trailer": blob() + b"x", "old format": blob(version=16),
+        "bad compatibility": blob(oldest=17),
+        "future incompatible": blob(version=18, oldest=18),
+        "inside header": blob(reserve=32),
+        "unaligned map": blob(reservations=bytes(24), reserve=44),
+        "map overlap": blob(structure=52),
+        "unaligned structure": blob(reservations=bytes(17)),
+        "unaligned size": blob(size=17, strings=73, total=73) + b"x",
+        "strings overlap": blob(strings=71), "strings past end": blob(name_size=1),
+        "large size": blob(size=0xFFFFFFFC), "large offset": blob(strings=0xFFFFFFFF),
+    }
+
+
 class Some(NamedTuple):
     value: object
 
@@ -510,20 +527,7 @@ class DeviceTree(unittest.TestCase):
                         properties=[(4, b"#?", END)])
 
     def test_header(self):
-        self.reject_all({
-            "empty": b"", "short": bytes(39), "incomplete": blob()[:-1],
-            "magic": blob(magic=0), "total": blob(total=73),
-            "trailer": blob() + b"x", "old format": blob(version=16),
-            "bad compatibility": blob(oldest=17),
-            "future incompatible": blob(version=18, oldest=18),
-            "inside header": blob(reserve=32),
-            "unaligned map": blob(reservations=bytes(24), reserve=44),
-            "map overlap": blob(structure=52),
-            "unaligned structure": blob(reservations=bytes(17)),
-            "unaligned size": blob(size=17, strings=73, total=73) + b"x",
-            "strings overlap": blob(strings=71), "strings past end": blob(name_size=1),
-            "large size": blob(size=0xFFFFFFFC), "large offset": blob(strings=0xFFFFFFFF),
-        })
+        self.reject_all(invalid_headers())
 
     def test_reservations(self):
         self.reject_all({

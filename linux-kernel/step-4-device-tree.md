@@ -39,6 +39,16 @@ tree. Version 17 requires compatibility field 16. A later version declaring
 compatibility with 16 or 17 must still satisfy all checked layout rules.
 The later-version control uses the same layout with a synthetic header.
 
+The [hosted wire checks](tools/device-tree/test_compiled_policy.py) call
+`valid-header?` and `reservations` separately. The interpreter and x86-64
+Linux builds at `-O0` and `-O2` accepted both header controls and rejected
+the same 18 invalid headers. Eight reservation tables checked the ordered
+ranges and the two flags independently. A missing or partial terminator
+leaves `done` false. An invalid range remains in the internal result with
+`valid` false. The complete reader requires both flags before walking the
+tree. The checks include adjacent ranges ending exactly at 2⁶⁴, overflow,
+overlap and unused space after the terminator.
+
 ## Node availability and compatibility order
 
 `describe` accepts a decoded tree. It returns an entry for every node,

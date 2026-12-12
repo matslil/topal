@@ -9,6 +9,9 @@ systems abstractions; ARM64 implementation is outside the current focus.
 
 The [Device Tree input stage](step-4-device-tree.md) reads all four nodes,
 14 properties and one reservation from the DTB compiled by standard `dtc`.
+For two valid headers, 18 invalid headers and eight reservation tables,
+the [wire checks](tools/device-tree/test_compiled_policy.py) matched the
+expected results in the interpreter and both hosted x86-64 builds.
 Topal retains the disabled console, reports its local availability, preserves
 compatibility identifiers in preference order and follows register spans
 through nested simple buses. A [second fixture](labs/qemu/x86_64/device-tree/providers.dts)

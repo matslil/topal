@@ -177,13 +177,22 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
 ```
 
 The [comparison](test_compiled_policy.py) appends a fixed expression to
-a temporary copy of the complete policy, graph or ledger module. Each application
-prints its result. The interpreter reads the source on standard
+a temporary copy of the reader, policy, graph or ledger module. Each
+application prints its result. The interpreter reads the source on standard
 input. The compiler builds ordinary Linux applications at `-O0` and `-O2`.
 All three outputs must match the expected value byte for byte.
 Each command must finish within 60 seconds with exit status
 zero and empty standard error. The test removes its own temporary directory
 under `linux-kernel/.cache/x86_64`.
+
+Append `CompiledWire` to the Python command to check the header and
+reservation readers independently. These cases use only byte literals
+from the [synthetic fixtures](test_device_tree.py). They compare each
+header decision and each reservation result, including the ranges and
+the separate termination and validity flags. Use the interpreter's
+`DeviceTree.test_wire_controls`, `DeviceTree.test_header` and
+`DeviceTree.test_reservations` to check the complete reader. Keep
+external blobs as input data to the reader.
 
 For a quick check, append `CompiledPolicy.test_typed_and_text` to the Python
 command. Expect `(Defer, Defer, InvalidInput)` from the typed decision, its
