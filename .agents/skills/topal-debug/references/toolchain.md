@@ -1,0 +1,101 @@
+# Debug with Topal's own tools
+
+Run from the repository root with binaries built from the revision under test.
+The examples assume Cargo's default debug output. Build only the missing tools
+through the bounded runner, for example
+`rtk scripts/run_bounded.py -- cargo build -p topal-interpreter -p topal-debugger`.
+The other packages are `topal-linter`, `topal-build` and `topal-compiler`.
+Check the source and selected library root before comparing runs.
+
+## Source behavior
+
+Start with a known result. The first command prints `42` on stdout. On stderr,
+look for `binding.bind` and `evaluation.add` with rules `TOPAL-SYN-BIND-001` and
+`TOPAL-NUM-ADD-001`. Compare the event, rule and detail fields in
+`topal.test-trace/1` JSON Lines. Preserve any diagnostics separately.
+
+```sh
+rtk proxy target/debug/topal --test examples/debugger/basic-history.t
+rtk proxy target/debug/topal-debug --script examples/debugger/basic-history.debug examples/debugger/basic-history.t
+```
+
+`topal --test` traces one program. [`topal test`](../../topal-verify/SKILL.md)
+discovers and runs source tests. For interactive inspection, omit `--script`
+and its argument. Use `source-step`, `where` and `bindings` to locate a change,
+`history` and `why` for the decision, and `reverse-step` to revisit it. For
+repeatability, reuse the debug variant declaration from the
+[example script](../../../../examples/debugger/basic-history.debug)
+and use full command names. Keep the application
+source unchanged. Reverse navigation revisits Topal state. It cannot undo
+external effects, reverse compiled code or rewind a VM.
+
+Use the retained failure history to distinguish a program error from a broken
+debugger session.
+
+```sh
+rtk proxy target/debug/topal --test examples/debugger/failing-history.t
+rtk proxy target/debug/topal-debug --script examples/debugger/failing-history.debug examples/debugger/failing-history.t
+```
+
+The interpreter should fail with `E-UNBOUND-NAME` on `missing`. The debugger
+should report that diagnostic and still show `answer = 40`. A successful
+command session alone says nothing about the program's success.
+
+For ordering questions, follow the transaction through `message.sent`,
+`task.state.replaced` and `message.completed`. The example ends with `3`.
+
+```sh
+rtk proxy target/debug/topal-debug --script examples/debugger/scripts/finish-and-reverse.debug examples/language/task-declaration-order.t
+```
+
+See the [debugger design](../../../../docs/debugger-scripting.md) and
+[tool requirements](../../../../src/topal-debugger/se-requirements.md).
+Check actual support before assuming a designed trace facility exists.
+
+## Editor, lint and build selection
+
+- **Editor** — Compare the same open buffer and language context. Check
+  document revisions, CRLF and UTF-16 ranges. The [stdio transcript](../../../../src/topal-lsp/tests/protocol.rs)
+  checks the diagnostic on open and a completion request. For stale findings
+  after editing, run the [server test](../../../../src/topal-lsp/src/lib.rs)
+  with `rtk scripts/run_bounded.py -- cargo test -p topal-lsp --lib change_replaces_content_and_close_clears_diagnostics`.
+  This exercises the editor lifecycle without evaluating the program.
+- **Lint** — Check selection with `rtk proxy target/debug/topal-lint --list`.
+  This example opts into one heuristic for one run. Expect
+  `L-DESIGN-PATTERN-AP-03`. Review the confidence and suggested correction
+  before deciding whether the finding applies.
+
+  ```sh
+  rtk proxy target/debug/topal-lint --explain 'lang best-practice design-pattern ap-03-algebraic-state'
+  rtk proxy target/debug/topal-lint --enable 'lang best-practice design-pattern ap-03-algebraic-state' --format json examples/linter/design-pattern-ap-03-boolean-state.t
+  ```
+
+- **Build** — For a trusted project containing `topal-build.json`, use
+  `rtk scripts/run_bounded.py -- target/debug/topal-build --dry-run --source-root PROJECT --build-root BUILD --library-root library`
+  with the project's actual source and build directories. It can create the
+  build directory. It reports selected units without executing actions or
+  publishing new state. Check timestamps, missing outputs and dependents
+  against the [incremental fixtures](../../../../src/topal-build/tests/incremental.rs).
+
+## Compiled behavior and cost
+
+Check target qualification with `rtk proxy target/debug/topalc --list-targets`.
+Use an admitted hosted example with the required LLVM tools installed.
+
+```sh
+rtk proxy target/debug/topalc test --list
+rtk scripts/run_bounded.py -- target/debug/topalc test --exact examples/language/exact-arithmetic.t --profile both
+```
+
+The [compiler runner](../../../../src/topal-compiler/src/test_runner.rs)
+compares each executable's stdout against the interpreter. Check each profile's
+status and errors. If only O2 differs, inspect the optimization plan with
+`--explain-optimizations` on a bounded `topalc` compilation to a fresh output.
+If both differ, check shared lowering, runtime and target assumptions first.
+Agreement still needs a rule-derived expectation.
+
+For a cost regression, separate compile and execution measurements. Consult
+the [resource baseline procedure](../../../../se/test-strategy.md) and use
+`scripts/test_resource_usage.py compare` through the bounded runner with the
+appropriate `--domain` (`rust`, `topal`, `interpreter` or `compiler`). These are
+domain-wide measurements. Preserve existing baselines during diagnosis.
