@@ -312,7 +312,10 @@ impl Analyzer {
             .collect::<Result<Vec<_>, Diagnostic>>()?;
         Ok(Some(CompilerExpression {
             value_type: CompilerType::Tuple(
-                values.iter().map(|value| value.value_type.clone()).collect(),
+                values
+                    .iter()
+                    .map(|value| value.value_type.clone())
+                    .collect(),
             ),
             kind: CompilerExpressionKind::Tuple(values),
             int_range: None,
