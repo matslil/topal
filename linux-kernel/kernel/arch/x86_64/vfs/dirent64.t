@@ -1,5 +1,4 @@
 use language (version is v0.1)
-use library std (version is v0.1)
 
 # TK-X64-DIRENT-001. One row holds inode, next cookie, type and name.
 # The owner provides the visible rows in order. No row is a handle.

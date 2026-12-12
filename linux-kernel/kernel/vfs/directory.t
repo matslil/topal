@@ -1,5 +1,4 @@
 use language (version is v0.1)
-use library std (version is v0.1)
 
 # TK-VFS-DIRECTORY-001. A span holds the first index, exclusive end
 # and complete byte count. Only the adapter knows native cookies.

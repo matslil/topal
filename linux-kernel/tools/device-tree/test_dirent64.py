@@ -19,6 +19,33 @@ def record(inode, cookie, kind, name):
     return HEADER.pack(inode, cookie, size + len(pad), kind) + payload + pad
 
 
+PREAMBLE = "use language (version is v0.1)\n"
+
+
+def page_source():
+    """Combine the reviewed cursor and the fixed caller for hosted comparisons."""
+    cursor = CURSOR.read_text(encoding="utf-8")
+    if not cursor.startswith(PREAMBLE) or not SOURCE.read_text(encoding="utf-8").startswith(PREAMBLE):
+        raise AssertionError("review the changed directory module declarations")
+    adapter = """
+encode-span is fn (items : List (Int, Int, Int, List Int), (first : Int, end : Int, count : Int)) -> Optional List Int
+  encode-dirents64 (items, first, end, count)
+
+encode-plan is fn (items : List (Int, Int, Int, List Int), plan : DirectoryPlan) -> Optional List Int
+  absent : Optional List Int is None
+  plan
+    RecordSpan span then encode-span (items, span)
+    otherwise absent
+
+page is fn ((items : List (Int, Int, Int, List Int), start : Int, request : Int, space : Int)) -> Optional List Int
+  absent : Optional List Int is None
+  dirent64-widths items
+    Some widths then encode-plan (items, plan-directory (widths, start, request, space))
+    None then absent
+"""
+    return cursor.removeprefix(PREAMBLE) + adapter
+
+
 class Dirent64(BytesComparison):
     def rows(self, entries):
         # Only the fixed metadata in this module and board_fields becomes
@@ -110,31 +137,9 @@ large is rows append (1, 2, 8, empty append 256)
         self.assertEqual(total, 25)
 
     def test_cursor_to_encoder(self):
-        # Compile these two reviewed pure modules in one hosted test.
-        # Require identical language and library declarations.
-        preamble = "use language (version is v0.1)\nuse library std (version is v0.1)\n"
-        cursor = CURSOR.read_text(encoding="utf-8")
-        self.assertTrue(cursor.startswith(preamble))
-        self.assertTrue(SOURCE.read_text(encoding="utf-8").startswith(preamble))
         entries = [(101, 91, 4, b"port"), (3, 512, 8, b"clock"), (28, 17, 0, b"z")]
         first, second, last = (record(*row) for row in entries)
-        adapter = """
-encode-span is fn (items : List (Int, Int, Int, List Int), (first : Int, end : Int, count : Int)) -> Optional List Int
-  encode-dirents64 (items, first, end, count)
-
-encode-plan is fn (items : List (Int, Int, Int, List Int), plan : DirectoryPlan) -> Optional List Int
-  absent : Optional List Int is None
-  plan
-    RecordSpan span then encode-span (items, span)
-    otherwise absent
-
-page is fn ((items : List (Int, Int, Int, List Int), start : Int, request : Int, space : Int)) -> Optional List Int
-  absent : Optional List Int is None
-  dirent64-widths items
-    Some widths then encode-plan (items, plan-directory (widths, start, request, space))
-    None then absent
-"""
-        program = cursor.removeprefix(preamble) + adapter + self.rows(entries)
+        program = page_source() + self.rows(entries)
         self.compare(SOURCE, program + """
 (
   page (rows, 0, 55, 80),
