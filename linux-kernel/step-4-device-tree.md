@@ -264,7 +264,7 @@ preserves signed entries unless it has evidence of nonnegativity. The
 [output generator](../src/topal-compiler/src/codegen/generator_emit_decision_phi.rs)
 prints both the nested reachability rows and the four fields of each
 classified link. The [remaining hosted gaps](design/topal-gap-analysis.md#hosted-compiler-results)
-affect the decoder, ledger and registry.
+affect the decoder and registry.
 
 The [reader option](tools/device-tree/README.md#find-cycles-in-resolved-references)
 uses blob-local node offsets for the graph. It retains the firmware data
@@ -327,7 +327,7 @@ The [acquisition checks](tools/drivers/test_acquisitions.py) exercise the
 four-request plan. They check partial reversal after each release, refusal
 of early transfer, mixed generations, stale confirmations, reused tickets,
 out-of-order and repeated releases, terminal states and malformed records.
-All six groups passed in 41 seconds with the same 512 MiB command limit
+All six groups passed in 44 seconds with the same 512 MiB command limit
 and swap disabled.
 See the [replay guide](tools/drivers/README.md) for a smaller example.
 
@@ -340,8 +340,20 @@ the plan and started with no receipts. Transfer with work pending preserved
 the complete state and reported `IncompletePlan`. Transfer after completion
 and rollback with outstanding receipts retained tickets 8 then 7. Rollback
 without holders finished immediately. These expressions call `prepare`,
-`transfer` and `rollback` directly. [Full event dispatch and replay](design/topal-gap-analysis.md#hosted-compiler-results)
-still fail compiler checking.
+`transfer` and `rollback` directly. Four calls to `advance` check ticket
+identity across suppliers. Reusing the newest or oldest ticket fails.
+Matching a service or generation number alone still allows acquisition.
+
+The same comparison runs 24 complete event streams through `solve` and
+`advance`. All three executions agreed with the expected ledger and reason
+for every stream. The cases reach all five ledger states and all nine
+refusal reasons. After acquiring tickets 7 and 8, releasing 8 first leaves
+7 outstanding. In a separate attempt, releasing ticket 3 before ticket 7
+gives `WrongRelease` and keeps both receipts. Later records cannot change
+the first refusal. The cases also distinguish missing, nonnumeric and
+extra fields and preserve ticket
+4,294,967,303 across transfer. The [compiler notes](design/topal-gap-analysis.md#hosted-compiler-results)
+explain how the state and receipt fields survive each fold.
 
 The harness joins hosted programs and replays their prior input when a
 new registry observation is needed. It checks every previous reply for
