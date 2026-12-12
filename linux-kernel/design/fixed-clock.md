@@ -48,6 +48,6 @@ because the phandle resolved.
 The provider's local availability, its ancestors, handle validity and live
 readiness are separate checks. Retain the [dependency policy](firmware-dependencies.md)
 and [wait graph](firmware-dependency-graph.md). Keep driver access restricted
-to the selected service. Only a later registry can establish generation,
-ownership, acquisition, teardown and rate service guarantees. This stage
-does not publish an endpoint or operate a device.
+to the selected service. The [fixed clock registry](fixed-clock-registry.md)
+owns service generations, acquisition records and rate queries. The
+description alone cannot establish lifetime or publish an endpoint.
