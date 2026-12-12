@@ -10,8 +10,10 @@ import sys
 import tempfile
 import unittest
 
-from inspect_dtb import CACHE, KERNEL, MAX_FIXTURE, ResultReader, describe
-from test_device_tree import CLOSE, END, blob, cells, node, prop
+from inspect_dtb import (
+    CACHE, KERNEL, MAX_FIXTURE, ResultReader, annotate_dependencies, describe, graph_flags,
+)
+from test_device_tree import CLOSE, END, Some, blob, cells, display, node, prop
 
 
 TOOL = Path(__file__).with_name("inspect_dtb.py")
@@ -86,6 +88,28 @@ class ReportTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ResultReader('(0, "unexpected")').reference_issue()
 
+    def test_graph_correspondence(self):
+        first = (0, 7, False, True)
+        second = (7, 7, True, False)
+        edges = [(0, 7), (7, 7), (0, 7)]
+        valid = display(Some([first, second, first]))
+        self.assertEqual(graph_flags(ResultReader(valid), edges), {
+            (0, 7): (False, True), (7, 7): (True, False),
+        })
+        for text in (
+            "None", valid + "extra", valid[:-1], display(Some([first, second])),
+            display(Some([first, first, second])),
+            display(Some([first, (7, 7, True, True), first])),
+            display(Some([first, second, (0, 7, False, False)])),
+        ):
+            with self.subTest(text=text):
+                with self.assertRaises(ValueError):
+                    graph_flags(ResultReader(text), edges)
+        report = describe(ResultReader(EMPTY_TREE).read())
+        report["nodes"][0]["properties_hex"]["clocks"] = "00000001"
+        with self.assertRaisesRegex(ValueError, "incomplete reference coverage"):
+            annotate_dependencies(report)
+
 
 class CommandTests(unittest.TestCase):
     def setUp(self):
@@ -94,9 +118,10 @@ class CommandTests(unittest.TestCase):
         self.addCleanup(work.cleanup)
         self.board = Path(work.name) / "board.dtb"
 
-    def run_reader(self, code):
+    def run_reader(self, code, *options):
         result = subprocess.run(
-            [sys.executable, "-B", TOOL, self.board], text=True, capture_output=True, timeout=70,
+            [sys.executable, "-B", TOOL, *options, self.board], text=True, capture_output=True,
+            timeout=130 if "--dependencies" in options else 70,
         )
         self.assertEqual(result.returncode, code, result.stderr)
         if code:
@@ -105,14 +130,14 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(result.stderr, "")
         return json.loads(result.stdout)
 
-    def compile_board(self, source):
+    def compile_board(self, source, *options):
         dtc = shutil.which(os.environ.get("DTC", "dtc"))
         self.assertIsNotNone(dtc, "install dtc or set DTC to its path")
         subprocess.run(
             [dtc, "-I", "dts", "-O", "dtb", "-V", "17", "-o", self.board, source],
             check=True, timeout=10,
         )
-        return self.run_reader(0)
+        return self.run_reader(0, *options)
 
     def test_compiled_board(self):
         report = self.compile_board(BOARD)
@@ -133,6 +158,7 @@ class CommandTests(unittest.TestCase):
 
     def test_compiled_providers(self):
         report = self.compile_board(BOARD.with_name("providers.dts"))
+        self.assertNotIn("dependency_graph", report)
         self.assertIs(report["phandle_index_valid"], True)
         _, client, oscillator, hub = report["nodes"]
         self.assertEqual(oscillator["phandle"], 17)
@@ -145,6 +171,62 @@ class CommandTests(unittest.TestCase):
             "resets": [{"phandle": 42, "provider": "/controller", "arguments": [3, 5]}],
             "power-domains": [{"phandle": 42, "provider": "/controller", "arguments": [0]}],
         })
+
+    def test_compiled_cycle(self):
+        report = self.compile_board(BOARD.with_name("cycle.dts"), "--dependencies")
+        self.assertEqual(report["dependency_graph"], {
+            "scope": "resolved-firmware-references", "resolved_links": 5,
+            "all_recognized_references_resolved": True,
+        })
+        self.assertEqual(report["dtb_sha256"], hashlib.sha256(self.board.read_bytes()).hexdigest())
+        self.assertIs(report["nodes"][3]["available"], False)
+        self.assertEqual([
+            (consumer["path"], link["provider"], link["on_cycle"], link["leads_to_cycle"])
+            for consumer in report["nodes"]
+            for link in consumer["references"].get("clocks", [])
+        ], [
+            ("/client", "/first", False, True), ("/client", "/first", False, True),
+            ("/first", "/second", True, False), ("/second", "/first", True, False),
+            ("/second", "/oscillator", False, False),
+        ])
+
+    def test_compiled_acyclic_links(self):
+        report = self.compile_board(BOARD.with_name("providers.dts"), "--dependencies")
+        self.assertIs(report["dependency_graph"]["all_recognized_references_resolved"], True)
+        references = report["nodes"][1]["references"]
+        self.assertEqual([
+            (name, entry["arguments"], entry["on_cycle"], entry["leads_to_cycle"])
+            for name, entries in references.items() for entry in entries
+        ], [
+            ("clocks", [], False, False), ("clocks", [7], False, False),
+            ("clocks", [], False, False), ("resets", [3, 5], False, False),
+            ("power-domains", [0], False, False),
+        ])
+
+    def test_partial_graph(self):
+        names = b"clocks\0resets\0phandle\0#reset-cells\0"
+        body = (node() + prop(cells(123)) + prop(cells(42), 7) + node(b"hub")
+                + prop(cells(42), 14) + prop(cells(0), 22) + CLOSE + CLOSE + END)
+        self.board.write_bytes(blob(body, names))
+        report = self.run_reader(0, "--dependencies")
+        self.assertEqual(report["dependency_graph"], {
+            "scope": "resolved-firmware-references", "resolved_links": 1,
+            "all_recognized_references_resolved": False,
+        })
+        root = report["nodes"][0]
+        self.assertIsNone(root["references"]["clocks"])
+        self.assertEqual(root["reference_errors"]["clocks"]["reason"], "missing-provider")
+        self.assertEqual(root["references"]["resets"], [{
+            "phandle": 42, "provider": "/hub", "arguments": [],
+            "on_cycle": False, "leads_to_cycle": False,
+        }])
+
+    def test_invalid_index_with_no_links(self):
+        self.board.write_bytes(blob(node() + prop(cells(0)) + CLOSE + END, b"phandle\0"))
+        report = self.run_reader(0, "--dependencies")
+        self.assertIs(report["phandle_index_valid"], False)
+        self.assertEqual(report["dependency_graph"]["resolved_links"], 0)
+        self.assertIs(report["dependency_graph"]["all_recognized_references_resolved"], False)
 
     def test_unresolved_provider(self):
         body = node() + prop(cells(123)) + CLOSE + END

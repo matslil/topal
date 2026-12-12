@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 import unittest
 
-from inspect_dtb import CACHE, KERNEL, TOPAL, inspect
+from inspect_dtb import CACHE, GRAPH, KERNEL, TOPAL, evaluate, graph_flags, inspect
 
 
 POLICY = KERNEL / "kernel/firmware/provider-policy.t"
@@ -70,6 +70,23 @@ class ProviderPolicy(unittest.TestCase):
         ):
             with self.subTest(text=text):
                 self.assertEqual(self.decision(text), "InvalidInput")
+
+    def test_modeled_wait_observations(self):
+        # These are outstanding service waits, independent of the board.
+        # Only a participant has a cycle observation. The upstream link
+        # continues to wait until the supplier changes or its deadline expires.
+        def decisions(waits):
+            data = "\n".join(f"{source} {target}" for source, target in waits)
+            flags = graph_flags(evaluate(GRAPH, data), waits)
+            return [
+                self.decision("required resolved " + ("cycle" if flags[edge][0] else "waiting"))
+                for edge in waits
+            ]
+
+        self.assertEqual(decisions([(1, 2), (2, 3), (3, 2), (2, 4)]), [
+            "Defer", "DependencyCycle", "DependencyCycle", "Defer",
+        ])
+        self.assertEqual(decisions([(1, 2), (2, 3), (2, 4)]), ["Defer"] * 3)
 
     def test_compiled_board_observations(self):
         dtc = shutil.which(os.environ.get("DTC", "dtc"))

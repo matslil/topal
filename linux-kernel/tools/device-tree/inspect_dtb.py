@@ -13,6 +13,7 @@ import tempfile
 KERNEL = Path(__file__).resolve().parents[2]
 TOPAL = KERNEL.parent / "target/debug/topal"
 SOURCE = KERNEL / "kernel/firmware/device-tree.t"
+GRAPH = KERNEL / "kernel/firmware/provider-graph.t"
 CACHE = KERNEL / ".cache/x86_64"
 MAX_FIXTURE = 4096
 REFERENCE_ERRORS = (
@@ -220,33 +221,89 @@ def describe(value):
     }
 
 
-def inspect(path):
+def evaluate(source, data):
+    CACHE.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=CACHE, prefix="board-") as work:
+        text = Path(work) / "input.txt"
+        text.write_text(data, encoding="ascii")
+        result = subprocess.run(
+            [TOPAL, source, text], text=True, capture_output=True, timeout=60, check=False,
+        )
+    if result.returncode or result.stderr:
+        raise ValueError(f"Topal exit {result.returncode} with diagnostic {result.stderr.strip()}")
+    return ResultReader(result.stdout.strip())
+
+
+def graph_flags(reader, edges):
+    def row():
+        return reader.product(reader.number, reader.number, reader.boolean, reader.boolean)
+
+    rows = reader.optional(lambda: reader.series(row))
+    if rows is None or reader.pos != len(reader.text) or len(rows) != len(edges):
+        raise ValueError("incomplete or unexpected dependency graph result")
+    flags = {}
+    for edge, (source, target, member, leads) in zip(edges, rows, strict=True):
+        if edge != (source, target) or (member and leads):
+            raise ValueError("inconsistent dependency graph result")
+        if flags.setdefault(edge, (member, leads)) != (member, leads):
+            raise ValueError("inconsistent repeated dependency")
+    return flags
+
+
+def annotate_dependencies(report):
+    """Keep structural observations at their original property and position."""
+    providers = {
+        node["phandle"]: node["id"] for node in report["nodes"] if node["phandle"] is not None
+    }
+    complete = report["phandle_index_valid"]
+    edges = []
+    references = []
+    for node in report["nodes"]:
+        recognized = {"clocks", "resets", "power-domains"} & node["properties_hex"].keys()
+        if recognized != node["references"].keys():
+            raise ValueError("incomplete reference coverage")
+        for entries in node["references"].values():
+            if entries is None:
+                complete = False
+                continue
+            for entry in entries:
+                edges.append((node["id"], providers[entry["phandle"]]))
+                references.append(entry)
+    data = "\n".join(f"{source} {target}" for source, target in edges)
+    flags = graph_flags(evaluate(GRAPH, data), edges)
+    for edge, entry in zip(edges, references, strict=True):
+        entry["on_cycle"], entry["leads_to_cycle"] = flags[edge]
+    report["dependency_graph"] = {
+        "scope": "resolved-firmware-references",
+        "resolved_links": len(edges),
+        "all_recognized_references_resolved": complete,
+    }
+
+
+def inspect(path, *, dependencies=False):
     if not path.is_file():
         raise ValueError("expected a local DTB file")
     with path.open("rb") as stream:
         data = stream.read(MAX_FIXTURE + 1)
     if len(data) > MAX_FIXTURE:
         raise ValueError("fixture exceeds the hosted test limit")
-    CACHE.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=CACHE, prefix="board-") as work:
-        text = Path(work) / "input.txt"
-        text.write_text("".join(f"{n:03d}" for n in data), encoding="ascii")
-        result = subprocess.run(
-            [TOPAL, SOURCE, text], text=True, capture_output=True, timeout=60, check=False,
-        )
-    if result.returncode or result.stderr:
-        raise ValueError(f"Topal exit {result.returncode} with diagnostic {result.stderr.strip()}")
-    value = ResultReader(result.stdout.strip()).read()
+    value = evaluate(SOURCE, "".join(f"{n:03d}" for n in data)).read()
     if value is None:
         return None
-    return {"dtb_sha256": hashlib.sha256(data).hexdigest(), **describe(value)}
+    report = {"dtb_sha256": hashlib.sha256(data).hexdigest(), **describe(value)}
+    if dependencies:
+        annotate_dependencies(report)
+    return report
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("board", type=Path)
+    parser.add_argument("--dependencies", action="store_true",
+                        help="report cycles among resolved firmware references")
+    args = parser.parse_args()
     try:
-        report = inspect(parser.parse_args().board)
+        report = inspect(args.board, dependencies=args.dependencies)
     except (OSError, ValueError, subprocess.TimeoutExpired) as error:
         print(f"Board inspection failed. {error}", file=sys.stderr)
         return 2

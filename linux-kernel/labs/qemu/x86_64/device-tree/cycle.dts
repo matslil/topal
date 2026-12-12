@@ -1,0 +1,26 @@
+/dts-v1/;
+
+// Only a structural cycle. A disabled node still has references.
+/ {
+    client {
+        clocks = <&alpha>, <&alpha>;
+    };
+
+    alpha: first {
+        phandle = <11>;
+        #clock-cells = <0>;
+        clocks = <&beta>;
+    };
+
+    beta: second {
+        phandle = <12>;
+        #clock-cells = <0>;
+        clocks = <&alpha>, <&osc>;
+        status = "disabled";
+    };
+
+    osc: oscillator {
+        phandle = <13>;
+        #clock-cells = <0>;
+    };
+};

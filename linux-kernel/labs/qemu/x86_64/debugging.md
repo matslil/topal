@@ -56,6 +56,13 @@ to compare a policy decision with the documented inputs. A synthetic
 waiting, ready or expired observation tests only the decision. Retain
 the evidence gap if the registry supplied no observation.
 
+For suspected supplier cycles, first check the [saved board graph](../../../tools/device-tree/README.md#find-cycles-in-resolved-references).
+Check for unresolved lists before relying on the flags. Compare the
+[cycle fixture](device-tree/cycle.dts) with the provider fixture. Two
+links in the first form a cycle and two others lead to it. The disabled
+node still has links. Preserve the distinction between those references
+and a coherent record of drivers actually waiting for each other.
+
 For a compiler or linker rejection, begin with the failing assertion and
 the compiler's recorded contract. For example, a symbol visibility check
 can fail after linking. Compare its expected role, visibility and binding

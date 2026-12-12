@@ -137,3 +137,46 @@ same interpreter and compiler as for the reader.
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- env DTC="${DTC:-dtc}" python3 -B linux-kernel/tools/device-tree/test_provider_policy.py -v
 ```
+
+## Find cycles in resolved references
+
+Use `--dependencies` with the [cycle fixture](../../labs/qemu/x86_64/device-tree/cycle.dts).
+Use the same temporary directory and tools as for the first board.
+
+```sh
+rtk proxy "${DTC:-dtc}" -I dts -O dtb -V 17 -H epapr -o "$board_dir/cycle.dtb" linux-kernel/labs/qemu/x86_64/device-tree/cycle.dts
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/inspect_dtb.py --dependencies "$board_dir/cycle.dtb"
+```
+
+Check `dependency_graph` first. Its scope is `resolved-firmware-references`.
+The fixture has five resolved links. If `all_recognized_references_resolved`
+is false, inspect `phandle_index_valid` and each node's `reference_errors`.
+The graph excludes an entire erroneous list. A missing edge could change
+the result for any other link. Even a complete result here covers only
+clocks, resets and power domains.
+
+Each resolved entry in `references` keeps its position and arguments.
+The [Topal graph](../../kernel/firmware/provider-graph.t) adds two flags.
+
+| Consumer | Supplier | on_cycle | leads_to_cycle |
+| --- | --- | --- | --- |
+| /client, both entries | /first | false | true |
+| /first | /second | true | false |
+| /second | /first | true | false |
+| /second | /oscillator | false | false |
+
+The disabled node `/second` participates in the firmware cycle. A live
+driver wait requires separate [registry evidence](../../design/firmware-dependency-graph.md#two-callers).
+Use the earlier provider fixture as an acyclic control. Both flags should
+be false on all five entries. Omitting `--dependencies` keeps the standard
+report unchanged. The graph runs as a second hosted call with its own
+60-second timeout. An inconsistent result or timeout gives exit 2.
+
+The [comparison suite](test_provider_graph.py) uses a separate traversal
+to check every directed graph on three labelled nodes, including self-links.
+It takes about three minutes on the reference host. The reader tests above
+cover the option on compiled boards and partially resolved data.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_provider_graph.py -v
+```
