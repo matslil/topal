@@ -1,4 +1,4 @@
-"""TK-DEC-318 unselected component checks; invoke through run_bounded.py.
+"""TK-DEC-318 component and TK-DEC-319 pool checks via run_bounded.py.
 
 No new VM or image construction and no execution of the privileged guest probe.
 The replay mode reads preceding VM captures with their current public readers.
@@ -22,9 +22,36 @@ ROLE = 'boot-domain-double-fault-probe'
 
 def sources():
     result = lab.sources()
-    name = 'linux-kernel/design/double-fault-probe-component.md'
-    result[name] = lab.binding(ROOT / name)['sha256']
+    for name in ('linux-kernel/design/double-fault-probe-component.md',
+                 'linux-kernel/design/double-fault-native-qualification.md',
+                 'linux-kernel/tools/user-memory/boot_domain_double_view.py',
+                 'linux-kernel/tools/user-memory/test_boot_domain_double_view.py',
+                 'linux-kernel/tools/user-memory/run_double_fault_component.py'):
+        result[name] = lab.binding(ROOT / name)['sha256']
     return result
+
+
+def model_cases(label, previous, current):
+    """Keep the original cases and require all six new USER pool checks."""
+    pattern = r'^test_\w+ \(([\w.]+)\) \.\.\. ok$'
+    original = set(re.findall(pattern, previous, re.M))
+    expected = 412 if label == 'user-models' else 83
+    assert len(original) == expected
+    added = set()
+    if label == 'user-models':
+        added = {'test_boot_domain_double_view.DoubleView.test_' + name for name in (
+            'exact_view_and_mutable_ordinary_stacks_grant_no_authority',
+            'complete_inventory_and_disjoint_geometry',
+            'ordinary_and_prepared_snapshots_are_not_interchangeable',
+            'both_original_tables_and_other_storage_are_preserved',
+            'equal_but_stale_mailboxes_do_not_match_the_inventory',
+            'gate_operand_and_padding_are_all_checked',
+        )}
+    names = re.findall(pattern, current, re.M)
+    assert len(names) == expected + len(added) and set(names) == original | added
+    assert re.findall(r'^Ran (\d+) tests? in ', current, re.M) == [str(len(names))]
+    assert re.search(r'^OK\s*$', current, re.M)
+    return len(names)
 
 
 def component_evidence(text):
@@ -88,10 +115,9 @@ def check(output, result, save):
         save()
         assert process.returncode == 0, label
         if label in ['user-models', 'process-models']:
-            counts = re.findall(r'^Ran (\d+) tests? in ', text, re.M)
-            assert counts == [str(412 if label == 'user-models' else 83)]
-            assert re.search(r'^OK\s*$', text, re.M)
-            row['tests_passed'] = int(counts[0])
+            previous = lab.checked(old['commands'][label]['log']).read_text()
+            row['tests_passed'] = model_cases(label, previous, text)
+            row['preceding_test_names_preserved'] = True
         elif argv[:2] == ['cargo', 'test']:
             counts = re.findall(r'test result: ok\. (\d+) passed; (\d+) failed; (\d+) ignored;', text)
             assert len(counts) == 1 and int(counts[0][0]) > 0 and counts[0][1] == '0'
@@ -107,7 +133,7 @@ def check(output, result, save):
         if label == 'compiler-domain':
             result['component_evidence'] = component_evidence(text)
         save()
-    assert sum(r.get('tests_passed', 0) for r in result['commands'].values()) == 548
+    assert sum(r.get('tests_passed', 0) for r in result['commands'].values()) == 554
 
 
 def replay(output, result, save):
