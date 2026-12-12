@@ -18,7 +18,9 @@ through nested simple buses. A [second fixture](labs/qemu/x86_64/device-tree/pro
 resolves five references to clocks, resets and power domains, including a
 disabled controller. The [fixed clock decoder](step-4-device-tree.md#fixed-clock-descriptions)
 reads the oscillator's 24 MHz rate and distinguishes invalid fields from
-an unrelated binding. The [dependency policy](design/firmware-dependencies.md)
+an unrelated binding. Using typed property tables, the interpreter and
+both hosted profiles agree on all [22 clock cases](step-4-device-tree.md#fixed-clock-descriptions).
+The [dependency policy](design/firmware-dependencies.md)
 separates structural errors from supplier observations. Its [72 hosted cases](step-4-device-tree.md#single-dependency-decisions)
 agree with the decision table under interpretation and compiled x86-64
 Linux execution at `-O0` and `-O2`. The [graph check](step-4-device-tree.md#cycles-in-resolved-references)
