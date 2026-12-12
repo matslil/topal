@@ -1,5 +1,15 @@
 # Traceability
 
+[TK-DEC-337](../linux-kernel/design/directory-cursor.md#tk-vfs-directory-window-001)
+connects `TOPAL-REQ-SYSTEMS-ARTIFACT-001` and `TOPAL-COMP-SYSTEMS-ARTIFACT-001`
+to [bounded numeric sequences](../spec/systems-profile.md#topal-systems-numeric-arrays-001--bounded-immutable-integer-sequences)
+and [ordered fold](../spec/containers.md#topal-collection-fold-001--left-ordered-list-fold).
+The [compiler](../src/topal-compiler/src/systems_directory_window.rs) checks
+all 65 input lengths. The [tests](../src/topal-compiler/src/systems_directory_window_tests.rs)
+verify the [x86-64 adapter](../src/topal-compiler/src/codegen/freestanding_directory_window.rs)
+and the [allocation bounds](../linux-kernel/step-4-device-tree.md#checking-a-complete-directory-scan).
+Publication and execution remain separate obligations.
+
 [Directory decisions](../linux-kernel/design/directory-cursor.md#tk-vfs-directory-predicates-001)
 (`TK-DEC-336`) exercise `TOPAL-REQ-SYSTEMS-ARTIFACT-001` and
 `TOPAL-COMP-SYSTEMS-ARTIFACT-001` through

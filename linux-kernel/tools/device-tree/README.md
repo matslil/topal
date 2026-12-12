@@ -288,6 +288,27 @@ Expect one Python test and three Rust tests. Compare the [bounds](../../step-4-d
 to the declared input domain, including the carry bit in a sum. For a
 rejection, [isolate the failed compiler decision](../../../.agents/skills/topal-debug/references/toolchain.md#isolate-a-systems-compiler-decision).
 
+## Check a complete directory scan
+
+Review the two [published calls](test_directory_transfer.py) and the
+[hosted setup](#check-the-published-directory-modules). The [cursor test](test_directory_cursor.py)
+uses [independent record sizes](test_dirent64.py) for the board names.
+The [compiler tests](../../../src/topal-compiler/src/systems_directory_window_tests.rs)
+check the pure source and its generated LLVM. The verifier reads the
+module from standard input with output disabled.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_directory_transfer.py -v DirectoryTransfer.test_window DirectoryTransfer.test_window_extent
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_directory_cursor.py -v DirectoryCursor.test_aligned_boundaries
+rtk scripts/run_bounded.py --memory-limit 1455M -- env RUST_MIN_STACK=16777216 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_DEV_CODEGEN_UNITS=1024 CARGO_INCREMENTAL=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_PROFILE_TEST_CODEGEN_UNITS=1024 cargo test --locked -j1 -p topal-compiler --lib -- --exact systems_numeric_library::window::tests::accounts_for_every_width_and_retains_the_ordered_fold systems_numeric_library::window::tests::adapter_links_only_the_requested_prefix_in_order systems_numeric_library::window::tests::refuses_missing_folds_and_unrepresentable_results systems_numeric_library::window::tests::ordinary_numeric_policies_keep_their_existing_subset systems_numeric_library::window::tests::proof_budget_is_distinct_from_the_invocation_limit
+```
+
+Expect three Python and five Rust tests. Check all fields against the
+[decision table](../../design/directory-cursor.md#tk-vfs-directory-window-001)
+and compare [storage bounds](../../step-4-device-tree.md#checking-a-complete-directory-scan)
+separately. A successful hosted read beyond the adapter capacity is
+evidence for the ordinary source only.
+
 ## Check a fixed clock
 
 On the provider board, follow either reference to `/oscillator` and
