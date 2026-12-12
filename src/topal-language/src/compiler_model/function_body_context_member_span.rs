@@ -840,7 +840,11 @@ impl CompilerType {
                 // a supported representation for construction and extraction.
                 Self::Optional(inner) => {
                     matches!(inner.as_ref(), Self::Int | Self::Boolean | Self::String)
-                        || matches!(inner.as_ref(), Self::List(element) if element.as_ref() == &Self::Int)
+                        || matches!(inner.as_ref(), Self::List(element)
+                            if element.as_ref() == &Self::Int
+                                || compiler_int_triple(element)
+                                || compiler_int_list_pair(element)
+                                || element.is_inline_list_product())
                         || inner.is_boxed_optional_product()
                 }
                 Self::List(inner) => supports_element(inner),
