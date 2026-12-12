@@ -2,24 +2,20 @@
 
 import hashlib
 import json
-from pathlib import Path
-import shutil
 import subprocess
-import tempfile
 import unittest
 from unittest.mock import patch
 
-from test_compiled_policy import CACHE, ROOT, TOPAL, TOPALC, BytesComparison
-from test_device_tree import CLOSE, END, NOP, SOURCE as FIRMWARE, Some, blob, display, node, prop
+from published_directory import (
+    FIRMWARE_LIBRARY, LINUX_LIBRARY, TARGET, VFS_LIBRARY, PublishedComparison,
+)
+from test_compiled_policy import ROOT, TOPAL
+from test_device_tree import CLOSE, END, NOP, SOURCE as FIRMWARE, Some, blob, node, prop
 from test_dirent64 import CURSOR, PREAMBLE, SOURCE as ENCODER, record
 from test_firmware_directory import SOURCE as BINDING
 from test_firmware_identities import SOURCE as IDENTITIES
 
 
-TARGET = "x86_64-unknown-linux-gnu"
-VFS_LIBRARY = "use library vfs (version is v0.1)\n"
-FIRMWARE_LIBRARY = "use library firmware (version is v0.1)\n"
-LINUX_LIBRARY = "use library linux (version is v0.1)\n"
 DESCRIPTIONS = """
 begin is vfs directory directory-open
 duplicate is vfs directory directory-duplicate
@@ -47,55 +43,24 @@ both is here append (101, 2, 4, dot append 46)
 """
 
 
-class PublishedDirectory(BytesComparison):
-    def setUp(self):
-        CACHE.mkdir(parents=True, exist_ok=True)
-        self.work = Path(self.enterContext(tempfile.TemporaryDirectory(
-            dir=CACHE, prefix="published-directory-",
-        )))
-        self.app = self.work / "app"
-        self.app.mkdir()
-
-    def compiler_command(self, level, output, source):
-        return [
-            TOPALC, f"-O{level}", "--target", TARGET, "--library-root", self.app,
-            "-o", output, source,
-        ]
-
-    def compare_application(self, body, libraries, modules, answer):
-        self.compare_text(body, libraries, modules, display(answer))
-
-    def compare_text(self, body, libraries, modules, answer):
-        # TOPAL-INTP-SUBSET-244 uses a directory application. The compiler
-        # selects an explicit library under TOPAL-COMPILER-LIBRARY-SOURCE-001.
-        expected = (answer + "\n").encode()
-        dependencies = []
-        for module in modules:
-            relative = Path(module.parent.name) / module.name
-            (self.app / relative.parent).mkdir(exist_ok=True)
-            shutil.copyfile(module, self.app / relative)
-            dependencies.append({
-                "identity": ".".join(relative.with_suffix("").parts),
-                "sha256": hashlib.sha256(module.read_bytes()).hexdigest(),
+class PublishedDirectory(PublishedComparison):
+    def test_module_declaration(self):
+        # Inspect the reviewed declaration before staging any dependency.
+        original = self.work / "vfs/sample.t"
+        original.parent.mkdir()
+        staged = self.app / "vfs/sample.t"
+        with patch.object(self, "output") as run:
+            original.write_bytes(b"use language (version is v0.2)\n42\n")
+            with self.assertRaisesRegex(AssertionError, "review the declaration"):
+                self.stage_module(original)
+            self.assertFalse(staged.exists())
+            expected = (PREAMBLE + "42\n").encode()
+            original.write_bytes(expected)
+            self.assertEqual(self.stage_module(original), {
+                "identity": "vfs.sample", "sha256": hashlib.sha256(expected).hexdigest(),
             })
-        (self.app / "application.t").write_text(PREAMBLE + body, encoding="utf-8")
-        self.assertEqual(self.output([TOPAL, self.app]), expected)
-        source = self.work / "records.t"
-        source.write_text(PREAMBLE + libraries + body, encoding="utf-8")
-        for level in (0, 2):
-            with self.subTest(level=level):
-                output = self.work / f"records-O{level}"
-                self.assertEqual(self.output(self.compiler_command(level, output, source)), b"")
-                self.check_output(output, source, dependencies, level, expected)
-
-    def check_output(self, output, source, dependencies, level, expected):
-        metadata = json.loads(output.with_suffix(".topal.json").read_bytes())
-        self.assertEqual(metadata["schema"], "topal.native-artifact/1")
-        self.assertEqual(metadata["target_triple"], TARGET)
-        self.assertEqual(metadata["optimization"], level)
-        self.assertEqual(metadata["source_sha256"], hashlib.sha256(source.read_bytes()).hexdigest())
-        self.assertEqual(metadata["dependencies"], dependencies)
-        self.assertEqual(self.output([output]), expected)
+            self.assertEqual(staged.read_bytes(), expected)
+            run.assert_not_called()
 
     def test_metadata_before_execution(self):
         # Synthetic metadata and a mock. No tool or application is started.
@@ -273,42 +238,6 @@ repeat is all append 301
             None, None, None, Some(6), Some(6), Some(6),
         ))
 
-    @staticmethod
-    def page_reader():
-        return """
-bind is linux firmware-directory firmware-dirents
-widths is vfs dirent64 dirent64-widths
-plan is vfs directory plan-directory
-encode is vfs dirent64 encode-dirents64
-
-bind-rows is fn ((owner : Int, entries : List (Int, List Int, Optional Int)), ids : Optional List (Int, List Int, Int, Int)) -> Optional List (Int, Int, Int, List Int)
-  missing : Optional List (Int, Int, Int, List Int) is None
-  ids
-    None then missing
-    Some keys then bind ((owner, entries), (owner, keys))
-
-pack is fn (items : List (Int, Int, Int, List Int), (start : Int, end : Int, count : Int)) -> Optional List Int
-  encode (items, start, end, count)
-
-select-page is fn (items : List (Int, Int, Int, List Int), (sizes : List Int, start : Int, count : Int)) -> Optional List Int
-  missing : Optional List Int is None
-  plan (sizes, start, count, 128)
-    RecordSpan span then pack (items, span)
-    otherwise missing
-
-page is fn (items : List (Int, Int, Int, List Int), (start : Int, count : Int)) -> Optional List Int
-  missing : Optional List Int is None
-  widths items
-    None then missing
-    Some sizes then select-page (items, (sizes, start, count))
-
-read-page is fn (bound : Optional List (Int, Int, Int, List Int), request : (Int, Int)) -> Optional List Int
-  missing : Optional List Int is None
-  bound
-    None then missing
-    Some items then page (items, request)
-"""
-
     def test_published_page(self):
         # Keep the application, decoder, VFS, personality and target adapter
         # separate. The host fixture stages both VFS source roots together.
@@ -405,8 +334,7 @@ duplicate is bind-rows ((4, entries), Some bad)
 
     def test_private_helper(self):
         # The private helper participates in encoding but is not published.
-        (self.app / "vfs").mkdir()
-        shutil.copyfile(ENCODER, self.app / "vfs/dirent64.t")
+        self.stage_module(ENCODER)
         body = """
 size is vfs dirent64 record-size
 empty : List Int is Empty
