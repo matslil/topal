@@ -60,6 +60,12 @@ pub namespace-tree is fn (rows : List (Int, Int, List Int, Boolean, Boolean, Int
   checked is rows fold (empty, true) { (previous, valid), item } admit-row ((previous, valid, limit), item)
   admitted (checked, limit)
 
+# A missing input cannot publish even the successfully prepared prefix.
+pub namespace-candidate is fn (candidate : Optional List (Int, Int, List Int, Boolean, Boolean, Int, Int), limit : Int) -> Namespace
+  candidate
+    None then InvalidTree
+    Some rows then namespace-tree (rows, limit)
+
 object-row is fn (rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int), id : Int) -> Optional (Int, Int, List Int, Boolean, Boolean, Int, Int)
   matches is rows select { (i, p, n, d, x, s, m) } i = id
   first matches

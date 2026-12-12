@@ -867,15 +867,25 @@ pub firmware-lookup is fn (tree : Optional (Int, List (Int, Int), List (Int, Int
     None then TreeUnavailable
     Some data then walk-files (data, components)
 
-read-bytes is fn ((owner : Int, name : List Int, bytes : List Int), (position : Int, count : Int)) -> FirmwareRead
+read-interval is fn (bytes : List Int, (position : Int, count : Int)) -> FirmwareRead
   (position >= 0) and (count >= 0)
     true then FileBytes (entry-count bytes, bytes select-index (position .. (position + count)))
     false then InvalidInterval
+
+read-bytes is fn ((owner : Int, name : List Int, bytes : List Int), interval : (Int, Int)) -> FirmwareRead
+  read-interval (bytes, interval)
 
 pub firmware-read is fn ((entry : FirmwareEntry, position : Int, count : Int)) -> FirmwareRead
   entry
     TreeProperty fields then read-bytes (fields, (position, count))
     otherwise NotProperty
+
+# TK-VFS-FIRMWARE-NAMESPACE-001. A missing property is distinct from
+# an existing flag with an empty value.
+pub firmware-read-indexed is fn (property : Optional List Int, interval : (Int, Int)) -> FirmwareRead
+  property
+    Some bytes then read-interval (bytes, interval)
+    None then NotProperty
 
 # TK-FIRMWARE-DIRECTORY-001. A row is (node, name, optional byte count).
 # Directories have no byte count. A flag property has a count of zero.
