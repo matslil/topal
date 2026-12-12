@@ -210,6 +210,70 @@ pub decode is fn (bytes : List Int) -> Optional (Int, List (Int, Int), List (Int
     true then blocks (bytes, reservations (bytes, cell (bytes, 16), cell (bytes, 8)))
     false then absent
 
+# LK-DT-002. Interpret selected properties after structural validation.
+# Only ASCII literals supplied by this module pass through this conversion.
+literal is fn (text : String) -> List Int
+  empty : List Int is Empty
+  (unicode-scalar-characters text) fold empty { result, c } result append (unicode-scalar-value c)
+
+lookup-step is fn ((previous : Optional List Int, matches : Boolean, value : List Int)) -> Optional List Int
+  matches
+    true then Some value
+    false then previous
+
+lookup is fn ((properties : List (Int, List Int, List Int), owner : Int, key : List Int)) -> Optional List Int
+  absent : Optional List Int is None
+  properties fold absent { previous, (id, name, data) } lookup-step (previous, (id = owner) and (name = key), data)
+
+printable? is fn (byte : Int) -> Boolean
+  (32 <= byte) and (byte <= 126)
+
+status-value is fn (bytes : List Int) -> Optional Boolean
+  absent : Optional Boolean is None
+  okay is bytes = ((literal "okay") append 0)
+  ok is bytes = ((literal "ok") append 0)
+  end is before (bytes, 0)
+  text is bytes select-index (0 .. end)
+  valid is text fold true { good, byte } good and (printable? byte)
+  (valid and (end > 0)) and ((end + 1) = (entry-count bytes))
+    true then Some (okay or ok)
+    false then absent
+
+availability is fn (status : Optional List Int) -> Optional Boolean
+  status
+    None then Some true
+    Some bytes then status-value bytes
+
+# Rank zero is the first, most specific identifier. Never return a
+# matching prefix when any later identifier in the list is malformed.
+string-step is fn ((rows : List (Int, List Int), word : List Int, valid : Boolean, byte : Int)) -> (List (Int, List Int), List Int, Boolean)
+  blank : List Int is Empty
+  byte = 0
+    true then (rows append (entry-count rows, word), blank, valid and (not (empty? word)))
+    false then (rows, word append byte, valid and (printable? byte))
+
+complete-list is fn ((rows : List (Int, List Int), word : List Int, valid : Boolean)) -> Optional List (Int, List Int)
+  absent : Optional List (Int, List Int) is None
+  (valid and (empty? word)) and (not (empty? rows))
+    true then Some rows
+    false then absent
+
+compatibility is fn (value : Optional List Int) -> Optional List (Int, List Int)
+  rows : List (Int, List Int) is Empty
+  word : List Int is Empty
+  value
+    None then Some rows
+    Some bytes then complete-list (bytes fold (rows, word, true) { (r, w, good), byte } string-step (r, w, good, byte))
+
+node-info is fn (id : Int, properties : List (Int, List Int, List Int)) -> (Int, Optional Boolean, Optional List (Int, List Int))
+  status is lookup (properties, id, literal "status")
+  compatible is lookup (properties, id, literal "compatible")
+  (id, availability status, compatibility compatible)
+
+pub describe is fn ((cpu : Int, ranges : List (Int, Int), nodes : List (Int, Int, List Int), properties : List (Int, List Int, List Int))) -> List (Int, Optional Boolean, Optional List (Int, List Int))
+  empty : List (Int, Optional Boolean, Optional List (Int, List Int)) is Empty
+  nodes fold empty { results, (id, parent, name) } results append (node-info (id, properties))
+
 # The hosted interpreter takes text. Use exactly three decimal digits per
 # octet. The same range check applies to programmatic callers of decode.
 decimal-step is fn ((values : List Int, n : Int, count : Int, digit : Int)) -> (List Int, Int, Int)
@@ -228,7 +292,10 @@ from-input is fn ((values : List Int, n : Int, count : Int)) -> Optional (Int, L
     true then decode values
     false then absent
 
-solve is fn (text : String) -> Optional (Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int))
+solve is fn (text : String) -> Optional ((Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int)), List (Int, Optional Boolean, Optional List (Int, List Int)))
   octets : List Int is Empty
   data is (collect (characters text)) fold (octets, 0, 0) { (values, n, count), c } input-step (values, n, count, c)
+  absent : Optional ((Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int)), List (Int, Optional Boolean, Optional List (Int, List Int))) is None
   from-input data
+    None then absent
+    Some tree then Some (tree, describe tree)

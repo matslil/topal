@@ -6,6 +6,7 @@ import shutil
 import struct
 import subprocess
 import tempfile
+from typing import NamedTuple
 import unittest
 
 
@@ -58,8 +59,16 @@ def blob(block=MINIMAL, names=b"", reservations=bytes(16), **changes):
     return cells(*fields.values()) + reservations + block + names
 
 
+class Some(NamedTuple):
+    value: object
+
+
 def display(value):
     """Render a hand-specified value for comparison with the interpreter."""
+    if isinstance(value, Some):
+        return "Some " + display(value.value)
+    if isinstance(value, bool):
+        return "true" if value else "false"
     if isinstance(value, tuple):
         return "(" + ", ".join(map(display, value)) + ")"
     if isinstance(value, (bytes, list)):
@@ -92,11 +101,13 @@ class DeviceTree(unittest.TestCase):
         self.assertEqual(result.stderr, "")
         return result.stdout.strip()
 
-    def check_tree(self, data, *, cpu=0, ranges=(), nodes=None, properties=()):
+    def check_tree(self, data, *, cpu=0, ranges=(), nodes=None, properties=(), views=None):
         if nodes is None:
             nodes = [(0, -1, b"")]
+        if views is None:
+            views = [(owner, Some(True), Some([])) for owner, _, _ in nodes]
         expected = (cpu, list(ranges), nodes, list(properties))
-        self.assertEqual(self.interpret(decimal(data)), "Some " + display(expected))
+        self.assertEqual(self.interpret(decimal(data)), display(Some((expected, views))))
 
     def reject_all(self, cases):
         for label, data in cases.items():
@@ -131,7 +142,36 @@ class DeviceTree(unittest.TestCase):
                 (252, b"reg", cells(8, 8)), (252, b"status", b"disabled\0"),
                 (252, b"topal,flag", b""), (252, b"topal,data", b"\0\xff\x80"),
             ],
+            views=[
+                (0, Some(True), Some([(0, b"topal,x86-test"), (1, b"topal,lab")])),
+                (80, Some(True), Some([])),
+                (128, Some(True), Some([(0, b"simple-bus")])),
+                (252, Some(False), Some([(0, b"topal,test-console")])),
+            ],
         )
+
+    def test_status(self):
+        for value, expected in {
+            b"okay\0": Some(True), b"ok\0": Some(True), b"reserved\0": Some(False),
+            b"fail-1\0": Some(False), b"OK\0": Some(False), b"unknown\0": Some(False),
+            b"": None, b"\0": None, b"okay": None, b"ok\0x\0": None, b"\x80\0": None,
+        }.items():
+            with self.subTest(value=value):
+                block = node() + prop(value) + CLOSE + END
+                self.check_tree(blob(block, b"status\0"), properties=[(0, b"status", value)],
+                                views=[(0, expected, Some([]))])
+
+    def test_compatible(self):
+        for value, expected in {
+            b"x\0y\0x\0": Some([(0, b"x"), (1, b"y"), (2, b"x")]),
+            b"": None, b"\0": None, b"a\0\0b\0": None, b"valid\0unfinished": None,
+            b"a\0b\x7f\0": None, b"\xff\0": None,
+        }.items():
+            with self.subTest(value=value):
+                block = node() + prop(value) + CLOSE + END
+                self.check_tree(blob(block, b"compatible\0"),
+                                properties=[(0, b"compatible", value)],
+                                views=[(0, Some(True), expected)])
 
     def test_wire_controls(self):
         self.check_tree(blob())
