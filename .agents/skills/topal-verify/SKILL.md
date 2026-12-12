@@ -1,0 +1,44 @@
+---
+name: topal-verify
+description: Verify Topal changes and review pull requests against stable rules and user scenarios. Use to choose coverage, assess failed or passing checks, and report evidence and limits before delivery.
+---
+
+# Check the claim and the user scenario
+
+Read [AGENTS.md](../../../AGENTS.md) and the affected IDs. Define expected
+behavior independently of the patch. Use the [verification strategy](../../../se/verification-strategy.md)
+to check each link and the [validation strategy](../../../se/validation-strategy.md)
+to exercise the intended use. Select relevant cases from the
+[test strategy](../../../se/test-strategy.md).
+
+| Claim | Useful evidence |
+| --- | --- |
+| Design or formal rule | Trace the requirement to the rule and back. Work through a valid example, rejection, boundary and interaction. Check for ambiguity and an observable diagnostic. |
+| Language behavior | Run a shared `examples/language/` fixture and relevant `examples/language-diagnostics/` cases through affected tools. Check editor behavior and compare results across tools where supported. |
+| Library or application | List and select the intended `.t` identities with `topal test`. Include the real usage scenario and an error path. |
+| Rust implementation | Focus Cargo tests on the owning crate, then affected consumers. Check formatting, Clippy, build and workspace suites as applicable. Cargo and Topal source suites have separate owners. |
+| Safety, concurrency or performance | Identify the invariant or metric, assumptions and counterexample. Use the relevant proof, model, litmus test or resource comparison. Report the exact target and limits of each observation. |
+| Instructions or skills | Check discovery, syntax, links and authority. Walk through success, expected failure and unavailable prerequisites. Verify commands against this checkout and distinguish inspection from execution. |
+
+Run memory-intensive checks through [the bounded runner](../../../scripts/run_bounded.py),
+including Cargo formatting, builds, tests and Clippy. From the repository root,
+these examples select one Topal case and one Rust integration suite.
+
+```sh
+rtk scripts/run_bounded.py -- target/debug/topal test --list --filter harness tests/standard-library
+rtk scripts/run_bounded.py -- target/debug/topal test --jobs 1 --exact tests/standard-library/harness.t tests/standard-library
+rtk scripts/run_bounded.py -- cargo test -p topal-lsp --test protocol
+```
+
+Use binaries built for the revision being verified. Check the selection actually
+ran. For a failed check, inspect the baseline, expected result, setup and first
+divergence before changing code or expectations. A refused start leaves the case
+unrun. A cgroup kill fails validation. Investigate both without dropping the
+wrapper or increasing its limit merely to pass. For a passing check, identify
+which changed behavior it could miss and add focused evidence for material gaps.
+
+Review the complete diff, including trace links and unintended semantic changes.
+Report the revision, scenario or ID, method, result, limits and remaining human
+decisions. Distinguish failed, inconclusive and unrun checks. Record risk and
+actual review independence. For requested changes, commit coherent increments,
+push and open a PR following the repository rules. Leave merging to the human.
