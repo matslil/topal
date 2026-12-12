@@ -313,14 +313,142 @@ registers is fn ((id : Int, parent : Int, properties : List (Int, List Int, List
     None then Some empty
     Some bytes then bus-entries (bytes, parent, properties)
 
-node-info is fn ((id : Int, parent : Int, properties : List (Int, List Int, List Int))) -> (Int, Optional Boolean, Optional List (Int, List Int), Optional List (Int, Optional Int))
+# LK-DT-002. A window is (child start, child exclusive end, parent start).
+# Validate both address spaces and the whole set before using any entry.
+address-limit is fn (count : Int) -> Int
+  count
+    = 1 then 4294967296
+    = 2 then 18446744073709551616
+    otherwise 0
+
+simple-bus? is fn (ids : Optional List (Int, List Int)) -> Boolean
+  key is literal "simple-bus"
+  ids
+    None then false
+    Some rows then rows fold false { found, (rank, name) } found or (name = key)
+
+add-window is fn ((previous : Optional List (Int, Int, Int), child : Int, destination : Int, size : Int, local-limit : Int, outer-limit : Int)) -> Optional List (Int, Int, Int)
+  absent : Optional List (Int, Int, Int) is None
+  valid is (size > 0) and (((child + size) <= local-limit) and ((destination + size) <= outer-limit))
+  previous
+    None then absent
+    Some rows then disjoint-window (rows, child, child + size, destination, valid)
+
+disjoint-window is fn ((rows : List (Int, Int, Int), start : Int, end : Int, destination : Int, valid : Boolean)) -> Optional List (Int, Int, Int)
+  disjoint is rows fold valid { ok, (lo, hi, base) } ok and ((end <= lo) or (hi <= start))
+  absent : Optional List (Int, Int, Int) is None
+  disjoint
+    true then Some (rows append (start, end, destination))
+    false then absent
+
+window-step is fn ((previous : Optional List (Int, Int, Int), bytes : List Int, at : Int, child : Int, parent : Int, size : Int)) -> Optional List (Int, Int, Int)
+  local is number (bytes, at, child * 4)
+  outer is number (bytes, at + (child * 4), parent * 4)
+  length is number (bytes, at + ((child + parent) * 4), size * 4)
+  add-window (previous, local, outer, length, address-limit child, address-limit parent)
+
+windows is fn ((bytes : List Int, child : Int, parent : Int, size : Int)) -> Optional List (Int, Int, Int)
+  stride is (child + parent + size) * 4
+  length is entry-count bytes
+  rows : List (Int, Int, Int) is Empty
+  absent : Optional List (Int, Int, Int) is None
+  offsets is collect (0 iterate ({ i } i + stride) take-while ({ i } (i + stride) <= length))
+  (length % stride) = 0
+    true then offsets fold (Some rows) { previous, at } window-step (previous, bytes, at, child, parent, size)
+    false then absent
+
+bus-map is fn ((bytes : List Int, owner : Int, parent : Int, child : Int, properties : List (Int, List Int, List Int))) -> Optional List (Int, Int, Int)
+  ids is compatibility (lookup (properties, owner, literal "compatible"))
+  outer is width (lookup (properties, parent, literal "#address-cells"), 2)
+  size is width (lookup (properties, owner, literal "#size-cells"), 1)
+  widths is ((address-limit child) > 0) and ((address-limit outer) > 0)
+  lengths is (size = 1) or (size = 2)
+  absent : Optional List (Int, Int, Int) is None
+  ((simple-bus? ids) and widths) and lengths
+    true then windows (bytes, child, outer, size)
+    false then absent
+
+# Parent-first node order becomes child-first here. A single fold can
+# follow every ancestor without recursion, even for an empty identity map.
+space is fn ((id : Int, parent : Int, properties : List (Int, List Int, List Int))) -> (Int, Int, Int, Optional List (Int, Int, Int))
+  child is width (lookup (properties, id, literal "#address-cells"), 2)
+  absent : Optional List (Int, Int, Int) is None
+  lookup (properties, id, literal "ranges")
+    None then (id, parent, address-limit child, absent)
+    Some bytes then (id, parent, address-limit child, bus-map (bytes, id, parent, child, properties))
+
+resolve-window is fn ((previous : Optional Int, at : Int, size : Int, lo : Int, hi : Int, base : Int)) -> Optional Int
+  (lo <= at) and ((at + size) <= hi)
+    true then Some (base + (at - lo))
+    false then previous
+
+cross is fn ((windows : List (Int, Int, Int), at : Int, size : Int)) -> Optional Int
+  absent : Optional Int is None
+  empty? windows
+    true then Some at
+    false then windows fold absent { result, (lo, hi, base) } resolve-window (result, at, size, lo, hi, base)
+
+translate is fn ((mapping : Optional List (Int, Int, Int), at : Int, size : Int)) -> Optional Int
+  absent : Optional Int is None
+  mapping
+    None then absent
+    Some rows then cross (rows, at, size)
+
+within is fn ((parent : Int, limit : Int, mapping : Optional List (Int, Int, Int), at : Int, size : Int)) -> Optional Int
+  absent : Optional Int is None
+  (at + size) <= limit
+    true then move-up (parent, mapping, at, size)
+    false then absent
+
+move-up is fn ((parent : Int, mapping : Optional List (Int, Int, Int), at : Int, size : Int)) -> Optional Int
+  parent = -1
+    true then Some at
+    false then translate (mapping, at, size)
+
+ancestor is fn ((wanted : Int, value : Optional Int, id : Int, parent : Int, limit : Int, mapping : Optional List (Int, Int, Int), size : Int)) -> (Int, Optional Int)
+  wanted = id
+    true then (parent, advance (value, parent, limit, mapping, size))
+    false then (wanted, value)
+
+advance is fn ((value : Optional Int, parent : Int, limit : Int, mapping : Optional List (Int, Int, Int), size : Int)) -> Optional Int
+  value
+    None then value
+    Some at then within (parent, limit, mapping, at, size)
+
+root-result is fn ((wanted : Int, value : Optional Int)) -> Optional Int
+  absent : Optional Int is None
+  wanted = -1
+    true then value
+    false then absent
+
+to-root is fn ((spaces : List (Int, Int, Int, Optional List (Int, Int, Int)), parent : Int, local : Int, size : Int)) -> Optional Int
+  absent : Optional Int is None
+  (size > 0) and (parent >= 0)
+    true then root-result (spaces fold (parent, Some local) { (wanted, value), (id, p, limit, mapping) } ancestor (wanted, value, id, p, limit, mapping, size))
+    false then absent
+
+region is fn ((spaces : List (Int, Int, Int, Optional List (Int, Int, Int)), parent : Int, local : Int, length : Optional Int)) -> (Int, Optional Int, Optional Int)
+  length
+    None then (local, length, length)
+    Some size then (local, length, to-root (spaces, parent, local, size))
+
+regions is fn ((spaces : List (Int, Int, Int, Optional List (Int, Int, Int)), parent : Int, local : Optional List (Int, Optional Int))) -> Optional List (Int, Optional Int, Optional Int)
+  empty : List (Int, Optional Int, Optional Int) is Empty
+  absent : Optional List (Int, Optional Int, Optional Int) is None
+  local
+    None then absent
+    Some rows then Some (rows fold empty { result, (at, length) } result append (region (spaces, parent, at, length)))
+
+node-info is fn ((id : Int, parent : Int, properties : List (Int, List Int, List Int), spaces : List (Int, Int, Int, Optional List (Int, Int, Int)))) -> (Int, Optional Boolean, Optional List (Int, List Int), Optional List (Int, Optional Int, Optional Int))
   status is lookup (properties, id, literal "status")
   compatible is lookup (properties, id, literal "compatible")
-  (id, availability status, compatibility compatible, registers (id, parent, properties))
+  (id, availability status, compatibility compatible, regions (spaces, parent, registers (id, parent, properties)))
 
-pub describe is fn ((cpu : Int, ranges : List (Int, Int), nodes : List (Int, Int, List Int), properties : List (Int, List Int, List Int))) -> List (Int, Optional Boolean, Optional List (Int, List Int), Optional List (Int, Optional Int))
-  empty : List (Int, Optional Boolean, Optional List (Int, List Int), Optional List (Int, Optional Int)) is Empty
-  nodes fold empty { results, (id, parent, name) } results append (node-info (id, parent, properties))
+pub describe is fn ((cpu : Int, ranges : List (Int, Int), nodes : List (Int, Int, List Int), properties : List (Int, List Int, List Int))) -> List (Int, Optional Boolean, Optional List (Int, List Int), Optional List (Int, Optional Int, Optional Int))
+  empty : List (Int, Optional Boolean, Optional List (Int, List Int), Optional List (Int, Optional Int, Optional Int)) is Empty
+  initial : List (Int, Int, Int, Optional List (Int, Int, Int)) is Empty
+  spaces is nodes fold initial { result, (id, parent, name) } result prepend (space (id, parent, properties))
+  nodes fold empty { results, (id, parent, name) } results append (node-info (id, parent, properties, spaces))
 
 # The hosted interpreter takes text. Use exactly three decimal digits per
 # octet. The same range check applies to programmatic callers of decode.
@@ -340,10 +468,10 @@ from-input is fn ((values : List Int, n : Int, count : Int)) -> Optional (Int, L
     true then decode values
     false then absent
 
-solve is fn (text : String) -> Optional ((Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int)), List (Int, Optional Boolean, Optional List (Int, List Int), Optional List (Int, Optional Int)))
+solve is fn (text : String) -> Optional ((Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int)), List (Int, Optional Boolean, Optional List (Int, List Int), Optional List (Int, Optional Int, Optional Int)))
   octets : List Int is Empty
   data is (collect (characters text)) fold (octets, 0, 0) { (values, n, count), c } input-step (values, n, count, c)
-  absent : Optional ((Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int)), List (Int, Optional Boolean, Optional List (Int, List Int), Optional List (Int, Optional Int))) is None
+  absent : Optional ((Int, List (Int, Int), List (Int, Int, List Int), List (Int, List Int, List Int)), List (Int, Optional Boolean, Optional List (Int, List Int), Optional List (Int, Optional Int, Optional Int))) is None
   from-input data
     None then absent
     Some tree then Some (tree, describe tree)

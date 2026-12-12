@@ -20,7 +20,8 @@ and its generated blob stay outside source control.
 | `scripts/dtc/` | Use an external `dtc` with output version 17. The installed tool is a test dependency, independent of the pinned Linux source. |
 | `drivers/of/fdt.c` | `decode` consumes one bounded list of octets. It checks big-endian header fields, section order, alignment, reservation ranges and termination before walking the structure. |
 | `drivers/of/base.c` | The result contains the boot CPU ID, ordered reservation pairs, nodes and properties. A node has a blob-local structure offset, parent offset (−1 for the root) and full name. A property has an owner offset, key and raw value. A structure offset has no identity across blobs and is distinct from a phandle. |
-| Address translation, interrupt translation and population | Separate consumers must interpret the retained properties with their bindings. No part of this decoder creates a device or grants access to resources. |
+| `drivers/of/address.c` | `describe` retains each local register and checks its complete span through nested simple buses. |
+| DMA, interrupt translation and population | Separate consumers must interpret the retained properties with their bindings. No part of this decoder creates a device or grants access to resources. |
 
 The walker skips NOPs and consumes each payload as a unit. A child ends
 its parent's property list. Closing a node restores its parent. A complete
@@ -67,16 +68,38 @@ addresses and one for sizes. A present count must occupy exactly one cell.
 The parent width must be supported before calculating any tuple offsets.
 
 - No `reg` property gives `Some Empty`.
-- A complete nonempty property gives a list of addresses and optional sizes.
-  An omitted size is `None`. A length encoded as zero is `Some 0`.
+- Each entry gives the local address, optional size and optional root
+  address. An omitted size is `None`. A length encoded as zero is `Some 0`.
 - An empty, truncated or unsupported entry makes the whole result `None`.
   The original property and other node results remain available.
 
+## Translating a simple bus address
+
 The board fixture has a bus at 0x1000 with a length of 256. Its disabled
-console starts at offset 8 within that bus and has length 8. Reporting this
-offset separately avoids treating it as a translated CPU address. The
-reader does not map memory or interpret bus-specific flags. It leaves
-recursive `ranges`, DMA and interrupt translation to later consumers.
+console starts at offset 8 within that bus and has length 8. Topal reports
+the local offset and the root address 0x1008. The console stays disabled.
+
+The [simple-bus binding](https://devicetree-specification.readthedocs.io/en/stable/device-bindings.html#simple-bus-compatible-value)
+can appear anywhere in a well-formed compatibility list. The reader uses
+the [ranges format](https://devicetree-specification.readthedocs.io/en/stable/devicetree-basics.html#ranges)
+for these buses. It supports one or two cells for each address and length.
+An empty property gives an identity mapping. A missing property, an
+unsupported binding or an invalid mapping leaves the root address absent.
+
+The reader builds the bus table once, in reverse node order. Each register
+starts in its parent's address space. A single walk over the table follows
+only that chain of parents, checking address width at every step including
+the root. Each nonempty window translates the offset from its child base
+to its parent base. Both exclusive ends must fit the declared widths.
+
+For this reader, a complete window table must have positive lengths,
+whole entries and disjoint child spans. A bad later entry invalidates
+the table even when the first entry matches. A positive register length
+must fit in one window at each level. Two adjacent windows cannot jointly
+cover a register. These are conservative rules for the current subset.
+Each register gets its own result, so one untranslatable entry cannot
+erase its siblings. Translation yields only a description. No code maps
+memory or accesses a device.
 
 ## Hosted verification
 
@@ -99,12 +122,15 @@ values written independently from the fixture. A missing tool, timeout,
 unexpected diagnostic or unsuccessful process fails the test. A rejection
 requires the interpreter to finish successfully and return `None`.
 
-The selected Topal source check passed. All eleven interoperability and
-rejection groups passed in 177.667 seconds under a 512 MiB command limit
-with swap disabled. The property groups include 18 cases for availability and
+The selected Topal source check passed. All 15 hosted test groups passed
+in three batches of two, four and nine under a 512 MiB command limit with
+swap disabled. The property groups include 18 cases for availability and
 compatibility order and 12 cases for register descriptions and bus defaults.
 The board test checks both the raw data and the derived entries for every
-node.
+node. The translation groups exercise nested buses with changing widths,
+partial coverage at an ancestor, exact 32-bit and 64-bit limits, identity
+and absent mappings, unsupported bindings, incomplete tuples, overlapping
+windows and overflow in either address space.
 
 The installed `DTC 1.7.2-g53373d13` produced a 546-byte tree with four
 nodes, 14 properties and one reservation above 32-bit address space.
@@ -129,6 +155,6 @@ a bounded boot input, explicit memory and time budgets, scale tests and a
 qualified native build. No boot image or VM participated in this check.
 
 The fixture supplies no hardware authority and leaves Q35 discovery through
-ACPI and PCI unchanged. Binding validation, resource translation, population,
-firmware visibility, overlays and qualification on a DTB boot path remain
-open under LK-DT-002 through LK-DT-004.
+ACPI and PCI unchanged. General binding validation, other bus types, DMA
+and interrupt translation, population, firmware visibility, overlays and
+qualification on a DTB boot path remain open under LK-DT-002 through LK-DT-004.

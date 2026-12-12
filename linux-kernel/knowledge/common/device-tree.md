@@ -55,6 +55,15 @@ of two address cells and one size cell. A zero size count omits the length.
 Linux 7.2.9 compatibility for incomplete legacy descriptions, including
 any ancestor fallback, needs separate evidence before relying on it.
 
+For the [simple-bus binding](https://devicetree-specification.readthedocs.io/en/stable/device-bindings.html#simple-bus-compatible-value),
+each [ranges entry](https://devicetree-specification.readthedocs.io/en/stable/devicetree-basics.html#ranges)
+describes a child address, a parent address and a length. Their cell counts
+come from the child bus, parent bus and child bus respectively. An empty
+`ranges` property describes an identity mapping. A missing property supplies
+no mapping. Repeat translation at every ancestor up to the root. Preserve
+the bus-local description even when translation fails. CPU address
+translation alone supplies no DMA, interrupt or device access authority.
+
 Raw properties do not become ambient driver authority. A binding-specific
 decoder converts a validated node into resources and dependency references;
 the relevant bus, interrupt, memory, DMA, or provider service then grants
