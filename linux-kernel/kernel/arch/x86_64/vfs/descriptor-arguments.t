@@ -106,41 +106,62 @@ select-seek-mode is fn (target : (Boolean, (Int, Int)), (offset : Int, mode : In
     true then SeekError -22
     false then admitted-seek (target, (offset, mode))
 
-seek-owner? is fn ((id : Int, status : Int), (owner : Int, serial : Int)) -> Boolean
+# Keep confirmed absence separate from an unverified profile or stale pair.
+DescriptorEndpoint is Union
+  MissingEndpoint
+  UnknownEndpoint
+  LiveEndpoint : ((Int, Int), Int, Boolean)
+
+matching-endpoint is fn ((id : Int, status : Int), (owner : Int, serial : Int)) -> DescriptorEndpoint
   valid is (id > 4) or ((initial-descriptions ()) contains-entry (id, status))
-  valid and ((owner = id) and (serial > 0))
+  pair is (owner = id) and (serial > 0)
+  valid and pair
+    false then UnknownEndpoint
+    true then LiveEndpoint ((owner, serial), status, (standard-streams ()) contains-entry (id, status))
 
-live-seek is fn ((missing : Boolean, owner : (Int, Int), reference : (Int, Int)), words : (Int, Int)) -> DescriptorSeek
-  stream is (standard-streams ()) contains-entry owner
-  (not missing) and (seek-owner? (owner, reference))
-    false then SeekUnavailable
-    true then select-seek-mode ((stream, reference), words)
-
-absent-seek is fn (missing : Boolean) -> DescriptorSeek
+absent-endpoint is fn (missing : Boolean) -> DescriptorEndpoint
   missing
-    true then SeekError -9
-    false then SeekUnavailable
+    true then MissingEndpoint
+    false then UnknownEndpoint
 
-missing-seek is fn (missing : Boolean, owner : Optional (Int, Int)) -> DescriptorSeek
+unselected-endpoint is fn (missing : Boolean, owner : Optional (Int, Int)) -> DescriptorEndpoint
   owner
-    Some pair then SeekUnavailable
-    None then absent-seek missing
+    Some pair then UnknownEndpoint
+    None then absent-endpoint missing
 
-referenced-seek is fn ((missing : Boolean, owner : Optional (Int, Int), reference : (Int, Int)), words : (Int, Int)) -> DescriptorSeek
+referenced-endpoint is fn (owner : Optional (Int, Int), reference : (Int, Int)) -> DescriptorEndpoint
   owner
-    None then SeekUnavailable
-    Some pair then live-seek ((missing, pair, reference), words)
+    None then UnknownEndpoint
+    Some pair then matching-endpoint (pair, reference)
 
-observed-seek is fn (source : Record (missing : Boolean, owner : Optional (Int, Int), reference : Optional (Int, Int)), words : (Int, Int)) -> DescriptorSeek
+observed-endpoint is fn (source : Record (missing : Boolean, owner : Optional (Int, Int), reference : Optional (Int, Int))) -> DescriptorEndpoint
   source reference
-    None then missing-seek (source missing, source owner)
-    Some pair then referenced-seek ((source missing, source owner, pair), words)
+    None then unselected-endpoint (source missing, source owner)
+    Some pair then referenced-endpoint (source owner, pair)
+
+consistent-endpoint? is fn (source : Record (missing : Boolean, owner : Optional (Int, Int), reference : Optional (Int, Int))) -> Boolean
+  source reference
+    None then true
+    Some pair then not (source missing)
+
+descriptor-endpoint is fn (initial : List (Int, Int), source : Record (missing : Boolean, owner : Optional (Int, Int), reference : Optional (Int, Int))) -> DescriptorEndpoint
+  (initial = (initial-descriptions ())) and (consistent-endpoint? source)
+    false then UnknownEndpoint
+    true then observed-endpoint source
+
+live-seek is fn ((reference : (Int, Int), status : Int, stream : Boolean), words : (Int, Int)) -> DescriptorSeek
+  select-seek-mode ((stream, reference), words)
+
+endpoint-seek is fn (endpoint : DescriptorEndpoint, words : (Int, Int)) -> DescriptorSeek
+  endpoint
+    UnknownEndpoint then SeekUnavailable
+    MissingEndpoint then SeekError -9
+    LiveEndpoint data then live-seek (data, words)
 
 pub descriptor-seek is fn ((initial : List (Int, Int), source : Record (missing : Boolean, owner : Optional (Int, Int), reference : Optional (Int, Int))), (offset : Int, mode : Int)) -> DescriptorSeek
-  valid is (word? offset) and (word? mode)
-  valid and (initial = (initial-descriptions ()))
+  (word? offset) and (word? mode)
     false then SeekUnavailable
-    true then observed-seek (source, (offset, low-word mode))
+    true then endpoint-seek (descriptor-endpoint (initial, source), (offset, low-word mode))
 
 seek-request is fn ((reference : (Int, Int), offset : Int, mode : Int)) -> Record (reference : Optional (Int, Int), offset : Int, start : Boolean, current : Boolean, end : Boolean, data : Boolean, hole : Boolean)
   (reference is Some reference, offset is offset, start is mode = 0, current is mode = 1, end is mode = 2, data is mode = 3, hole is mode = 4)
@@ -199,3 +220,200 @@ pub descriptor-seek-result is fn (plan : DescriptorSeek, result : Record (positi
     SeekUnavailable then absent
     SeekError error then early-seek-result (error, result)
     SeekOwner request then owner-seek-result (request, result)
+
+# TK-X64-DESCRIPTOR-READ-001. A negative signed pread64 offset
+# terminates admission before exposing a slot number to the caller.
+pub ReadArguments is Union
+  ReadWords : (Int, Int, Int, Optional Int)
+  NegativeReadOffset
+  InvalidReadWords
+
+positional-read is fn ((fd : Int, candidate : Int, count : Int), word : Int) -> ReadArguments
+  (signed-offset word) < 0
+    true then NegativeReadOffset
+    false then ReadWords (fd, candidate, count, Some word)
+
+read-at is fn (words : (Int, Int, Int), word : Int) -> ReadArguments
+  word? word
+    false then InvalidReadWords
+    true then positional-read (words, word)
+
+read-words is fn ((fd : Int, candidate : Int, count : Int), supplied : Optional Int) -> ReadArguments
+  supplied
+    None then ReadWords (fd, candidate, count, supplied)
+    Some word then read-at ((fd, candidate, count), word)
+
+pub decode-read is fn ((descriptor : Int, candidate : Int, count : Int, supplied : Optional Int)) -> ReadArguments
+  valid is (word? descriptor) and ((word? candidate) and (word? count))
+  valid
+    false then InvalidReadWords
+    true then read-words ((low-word descriptor, candidate, count), supplied)
+
+read-slot is fn ((fd : Int, candidate : Int, count : Int, supplied : Optional Int)) -> Optional Int
+  Some fd
+
+pub read-descriptor is fn (args : ReadArguments) -> Optional Int
+  absent : Optional Int is None
+  args
+    ReadWords words then read-slot words
+    otherwise absent
+
+# Unsigned words after decoding. The addition can require 65 bits.
+pub read-range-fits? is fn ((candidate : Int, count : Int)) -> Boolean
+  (candidate + count) <= 140737488355328
+
+pub DescriptorRead is Union
+  ImmediateRead : Int
+  InputRead : ((Int, Int), Int)
+  OwnerRead : ((Int, Int), Optional Int, Int)
+  ReadUnavailable
+
+stream-input is fn (reference : (Int, Int), count : Int) -> DescriptorRead
+  count = 0
+    true then ImmediateRead 0
+    false then InputRead (reference, count)
+
+read-target is fn ((reference : (Int, Int), stream : Boolean), (count : Int, supplied : Optional Int)) -> DescriptorRead
+  stream
+    true then stream-input (reference, count)
+    false then OwnerRead (reference, supplied, count)
+
+read-range is fn ((reference : (Int, Int), stream : Boolean), (candidate : Int, count : Int, supplied : Optional Int)) -> DescriptorRead
+  read-range-fits? (candidate, count)
+    false then ImmediateRead -14
+    true then read-target ((reference, stream), (count, supplied))
+
+read-access is fn ((reference : (Int, Int), status : Int, stream : Boolean), request : (Int, Int, Optional Int)) -> DescriptorRead
+  access is status % 4
+  readable is (access = 0) or (access = 2)
+  readable
+    false then ImmediateRead -9
+    true then read-range ((reference, stream), request)
+
+positional-stream? is fn (stream : Boolean, supplied : Optional Int) -> Boolean
+  supplied
+    None then false
+    Some offset then stream
+
+live-read is fn ((reference : (Int, Int), status : Int, stream : Boolean), (candidate : Int, count : Int, supplied : Optional Int)) -> DescriptorRead
+  positional-stream? (stream, supplied)
+    true then ImmediateRead -29
+    false then read-access ((reference, status, stream), (candidate, count, supplied))
+
+endpoint-read is fn (endpoint : DescriptorEndpoint, (fd : Int, candidate : Int, count : Int, supplied : Optional Int)) -> DescriptorRead
+  endpoint
+    UnknownEndpoint then ReadUnavailable
+    MissingEndpoint then ImmediateRead -9
+    LiveEndpoint data then live-read (data, (candidate, count, supplied))
+
+matches-observation? is fn (expected : Int, observed : Optional Int) -> Boolean
+  observed
+    None then false
+    Some fd then fd = expected
+
+selected-read is fn ((fd : Int, candidate : Int, count : Int, supplied : Optional Int), (initial : List (Int, Int), source : Record (descriptor : Optional Int, missing : Boolean, owner : Optional (Int, Int), reference : Optional (Int, Int)))) -> DescriptorRead
+  observation is (missing is source missing, owner is source owner, reference is source reference)
+  matches-observation? (fd, source descriptor)
+    false then ReadUnavailable
+    true then endpoint-read (descriptor-endpoint (initial, observation), (fd, candidate, count, supplied))
+
+pub descriptor-read is fn (args : ReadArguments, (initial : List (Int, Int), source : Record (descriptor : Optional Int, missing : Boolean, owner : Optional (Int, Int), reference : Optional (Int, Int)))) -> DescriptorRead
+  args
+    InvalidReadWords then ReadUnavailable
+    NegativeReadOffset then ImmediateRead -22
+    ReadWords words then selected-read (words, (initial, source))
+
+read-command is fn ((reference : (Int, Int), supplied : Optional Int, count : Int)) -> Record (reference : Optional (Int, Int), offset : Optional Int, count : Int)
+  (reference is Some reference, offset is supplied, count is count)
+
+pub descriptor-read-request is fn (plan : DescriptorRead) -> Record (reference : Optional (Int, Int), offset : Optional Int, count : Int)
+  absent : Optional (Int, Int) is None
+  sequential : Optional Int is None
+  plan
+    OwnerRead values then read-command values
+    otherwise (reference is absent, offset is sequential, count is 0)
+
+# A missing result and a successful zero-byte read are distinct.
+owner-read-count is fn ((reference : (Int, Int), supplied : Optional Int, count : Int), bytes : List Int) -> Optional Int
+  absent : Optional Int is None
+  size : Int is entry-count bytes
+  (size <= count) and (size <= 256)
+    true then Some size
+    false then absent
+
+read-errno is fn (invalid : Boolean) -> Optional Int
+  invalid
+    true then Some -22
+    false then Some -14
+
+read-error is fn (invalid : Boolean, refused : Boolean) -> Optional Int
+  absent : Optional Int is None
+  invalid = refused
+    true then absent
+    false then read-errno invalid
+
+read-success is fn (request : ((Int, Int), Optional Int, Int), (bytes : List Int, failed : Boolean)) -> Optional Int
+  absent : Optional Int is None
+  failed
+    true then absent
+    false then owner-read-count (request, bytes)
+
+read-reply is fn (request : ((Int, Int), Optional Int, Int), result : Record (bytes : Optional List Int, invalid : Boolean, refused : Boolean, untouched : Boolean)) -> Optional Int
+  result bytes
+    None then read-error (result invalid, result refused)
+    Some bytes then read-success (request, (bytes, (result invalid) or (result refused)))
+
+owner-read-result is fn (request : ((Int, Int), Optional Int, Int), result : Record (bytes : Optional List Int, invalid : Boolean, refused : Boolean, untouched : Boolean)) -> Optional Int
+  absent : Optional Int is None
+  result untouched
+    true then absent
+    false then read-reply (request, result)
+
+immediate-read-result is fn (number : Int, result : Record (bytes : Optional List Int, invalid : Boolean, refused : Boolean, untouched : Boolean)) -> Optional Int
+  absent : Optional Int is None
+  claimed is (not (result untouched)) or ((result invalid) or (result refused))
+  result bytes
+    Some bytes then absent
+    None then unclaimed-error (number, claimed)
+
+read-result is fn (plan : DescriptorRead, result : Record (bytes : Optional List Int, invalid : Boolean, refused : Boolean, untouched : Boolean)) -> Optional Int
+  absent : Optional Int is None
+  plan
+    ImmediateRead number then immediate-read-result (number, result)
+    OwnerRead values then owner-read-result (values, result)
+    otherwise absent
+
+same-read-pair? is fn (reference : Optional (Int, Int), actual : Optional (Int, Int)) -> Boolean
+  reference
+    None then no-read-pair? actual
+    Some pair then matches-read-pair? (pair, actual)
+
+no-read-pair? is fn (actual : Optional (Int, Int)) -> Boolean
+  actual
+    None then true
+    Some pair then false
+
+matches-read-pair? is fn (expected : (Int, Int), actual : Optional (Int, Int)) -> Boolean
+  actual
+    None then false
+    Some pair then pair = expected
+
+same-read-offset? is fn (supplied : Optional Int, actual : Optional Int) -> Boolean
+  supplied
+    None then sequential-read? actual
+    Some offset then matches-observation? (offset, actual)
+
+sequential-read? is fn (actual : Optional Int) -> Boolean
+  actual
+    None then true
+    Some offset then false
+
+pub descriptor-read-result is fn (plan : DescriptorRead, result : Record (reference : Optional (Int, Int), offset : Optional Int, count : Int, bytes : Optional List Int, invalid : Boolean, refused : Boolean, untouched : Boolean)) -> Optional Int
+  absent : Optional Int is None
+  request is descriptor-read-request plan
+  referenced is same-read-pair? (request reference, result reference)
+  positioned is same-read-offset? (request offset, result offset)
+  reply is (bytes is result bytes, invalid is result invalid, refused is result refused, untouched is result untouched)
+  (referenced and positioned) and ((request count) = (result count))
+    false then absent
+    true then read-result (plan, reply)

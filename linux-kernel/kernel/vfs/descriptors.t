@@ -813,10 +813,15 @@ pub slots-observe-description is fn ((table : DescriptorTable, limit : Int), (se
     false then unobserved false
     true then selected-owner (table, (selected, seen))
 
-# TK-X64-DESCRIPTOR-SEEK-001. Forward only a confirmed live serial.
+# Forward only a confirmed live serial for either a seek or a read.
 pub slots-seek-source is fn ((table : DescriptorTable, limit : Int), (selected : Optional Int, seen : Optional (Int, Int))) -> Record (missing : Boolean, owner : Optional (Int, Int), reference : Optional (Int, Int))
   absent : Optional (Int, Int) is None
   result is slots-observe-description ((table, limit), (selected, seen))
   result owner
     None then (missing is result missing, owner is absent, reference is absent)
     Some pair then (missing is false, owner is Some pair, reference is seen)
+
+# A read also carries the descriptor selected by the decoded arguments.
+pub slots-io-source is fn ((table : DescriptorTable, limit : Int), (selected : Optional Int, seen : Optional (Int, Int))) -> Record (descriptor : Optional Int, missing : Boolean, owner : Optional (Int, Int), reference : Optional (Int, Int))
+  observed is slots-seek-source ((table, limit), (selected, seen))
+  (descriptor is selected, missing is observed missing, owner is observed owner, reference is observed reference)

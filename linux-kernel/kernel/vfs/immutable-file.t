@@ -107,6 +107,21 @@ confirmed? is fn (amount : Int, check : ReadCheck) -> Boolean
     ConfirmLength length then confirmed-length? (amount, length)
     CheckCapacity capacity then fits-capacity? (amount, capacity)
 
+capacity-refusal is fn (capacity : Optional Int) -> FileReply
+  capacity
+    None then UnconfirmedFileRead
+    Some available then measured-refusal available
+
+measured-refusal is fn (available : Int) -> FileReply
+  available < 0
+    true then UnconfirmedFileRead
+    false then TransferRefused
+
+read-refusal is fn (check : ReadCheck) -> FileReply
+  check
+    ConfirmLength length then TransferRefused
+    CheckCapacity capacity then capacity-refusal capacity
+
 # A positional operation never installs an offset into the description.
 after-read is fn ((sequential : Boolean, position : Int, amount : Int)) -> Int
   sequential
@@ -121,7 +136,7 @@ delivered is fn ((id : Int, facts : (Int, Boolean, Int, Int, Int), bytes : List 
 
 nonempty is fn (row : (Int, (Int, Boolean, Int, Int, Int), List Int, Int, Int, List Int, Int, Int), (sequential : Boolean, offset : Int, amount : Int, confirmation : ReadCheck)) -> FileTransition
   confirmed? (amount, confirmation)
-    false then FileResult (LiveFile row, TransferRefused)
+    false then FileResult (LiveFile row, read-refusal confirmation)
     true then delivered (row, (sequential, offset, amount))
 
 complete is fn ((id : Int, facts : (Int, Boolean, Int, Int, Int), bytes : List Int, position : Int, next : Int, live : List Int, maximum : Int, quantum : Int), (sequential : Boolean, offset : Int, amount : Int, confirmation : ReadCheck)) -> FileTransition
@@ -426,12 +441,19 @@ pub file-seek-outcome is fn (transition : FileTransition) -> Record (position : 
 # TK-VFS-IMMUTABLE-DELIVERY-001. A prepared transition is private to
 # one serialized call. Only file-finish-read returns its committed state.
 pub FileReadStage is Union
-  StagedRead : (FileDescription, FileTransition)
+  StagedRead : (FileDescription, FileTransition, Optional (Int, Int), Optional Int, Int)
+
+pub FileReadCompletion is Union
+  CompletedRead : (FileTransition, Optional (Int, Int), Optional Int, Int)
+
+proposed-read is fn (state : FileDescription, (request : Record (reference : Optional (Int, Int), offset : Optional Int, count : Int), capacity : Optional Int)) -> FileTransition
+  request reference
+    None then FileResult (state, NoFileReference)
+    Some pair then checked-read (state, (pair, request offset, request count, CheckCapacity capacity))
 
 pub file-prepare-read is fn (state : FileDescription, (request : Record (reference : Optional (Int, Int), offset : Optional Int, count : Int), capacity : Optional Int)) -> FileReadStage
-  request reference
-    None then StagedRead (state, FileResult (state, NoFileReference))
-    Some pair then StagedRead (state, checked-read (state, (pair, request offset, request count, CheckCapacity capacity)))
+  proposed is proposed-read (state, (request, capacity))
+  StagedRead (state, proposed, request reference, request offset, request count)
 
 read-payload is fn ((offset : Int, data : List Int, position : Int)) -> Optional List Int
   Some data
@@ -448,7 +470,7 @@ nonempty-transfer is fn (data : List Int) -> Optional List Int
     true then absent
     false then Some data
 
-read-transfer is fn ((original : FileDescription, proposed : FileTransition)) -> Optional List Int
+read-transfer is fn ((original : FileDescription, proposed : FileTransition, reference : Optional (Int, Int), supplied : Optional Int, count : Int)) -> Optional List Int
   absent : Optional List Int is None
   read-bytes-of proposed
     None then absent
@@ -473,20 +495,35 @@ read-confirmed? is fn (offered : Optional List Int, receipt : Optional List Int)
     None then no-transfer? receipt
     Some data then same-bytes? (data, receipt)
 
-finish-read is fn ((original : FileDescription, proposed : FileTransition), confirmed : Boolean) -> FileTransition
+finish-read is fn ((original : FileDescription, proposed : FileTransition, reference : Optional (Int, Int), supplied : Optional Int, count : Int), confirmed : Boolean) -> FileReadCompletion
   confirmed
-    true then proposed
-    false then FileResult (original, UnconfirmedFileRead)
+    true then CompletedRead (proposed, reference, supplied, count)
+    false then CompletedRead (FileResult (original, UnconfirmedFileRead), reference, supplied, count)
 
-pub file-finish-read is fn (stage : FileReadStage, receipt : Optional List Int) -> FileTransition
+pub file-finish-read is fn (stage : FileReadStage, receipt : Optional List Int) -> FileReadCompletion
   confirmed is read-confirmed? (file-read-transfer stage, receipt)
   stage
     StagedRead pair then finish-read (pair, confirmed)
 
-pub file-read-outcome is fn (transition : FileTransition) -> Record (bytes : Optional List Int, invalid : Boolean, refused : Boolean, untouched : Boolean)
+completed-transition is fn ((transition : FileTransition, reference : Optional (Int, Int), supplied : Optional Int, count : Int)) -> FileTransition
+  transition
+
+pub file-completed-read is fn (completion : FileReadCompletion) -> FileTransition
+  completion
+    CompletedRead values then completed-transition values
+
+read-outcome is fn (transition : FileTransition) -> Record (bytes : Optional List Int, invalid : Boolean, refused : Boolean, untouched : Boolean)
   absent : Optional List Int is None
   file-reply transition
     InvalidFileInterval then (bytes is absent, invalid is true, refused is false, untouched is false)
     TransferRefused then (bytes is absent, invalid is false, refused is true, untouched is false)
     NoFileReference then (bytes is absent, invalid is false, refused is false, untouched is true)
     otherwise (bytes is read-bytes-of transition, invalid is false, refused is false, untouched is false)
+
+bound-read is fn ((transition : FileTransition, reference : Optional (Int, Int), supplied : Optional Int, count : Int)) -> Record (reference : Optional (Int, Int), offset : Optional Int, count : Int, bytes : Optional List Int, invalid : Boolean, refused : Boolean, untouched : Boolean)
+  result is read-outcome transition
+  (reference is reference, offset is supplied, count is count, bytes is result bytes, invalid is result invalid, refused is result refused, untouched is result untouched)
+
+pub file-read-outcome is fn (completion : FileReadCompletion) -> Record (reference : Optional (Int, Int), offset : Optional Int, count : Int, bytes : Optional List Int, invalid : Boolean, refused : Boolean, untouched : Boolean)
+  completion
+    CompletedRead values then bound-read values
