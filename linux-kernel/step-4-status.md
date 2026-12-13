@@ -51,8 +51,11 @@ same tree to lookup, metadata and directory reads. The [system tree](step-4-sour
 checks now exercise synthetic paths below `/sys/firmware/devicetree/base`,
 including invalid mounts, reads and a directory transfer. The [file checks](step-4-source-namespace.md#reading-through-two-file-references)
 now compare sequential and positional reads through two aliases,
-including simulated refusals. An independent next check can exercise
-shared seek positions using the same fixed contents. The procfs link,
+including simulated refusals. [Shared seeks](step-4-source-namespace.md#seeking-through-an-alias)
+now cover all three immutable origins, with isolated LLVM checks of
+the forward and backward distances. The next hosted check can compare
+descriptor metadata with the original pathname facts after a seek,
+duplicate and close. The procfs link,
 live sysfs and credentials remain open. The compiler checks do not establish a
 callable library or a stack bound. Guest publication, access and delivery
 remain unverified.

@@ -55,6 +55,7 @@ the same lookup also resolves `/sys/firmware/devicetree/base`, lists
 its children and selects the original property bytes.
 The [immutable file owner](step-4-source-namespace.md#reading-through-two-file-references)
 uses those bytes for sequential and positional reads through two aliases.
+Both references see [seeks from the start, current position or end](step-4-source-namespace.md#seeking-through-an-alias).
 The kernel does not yet call these functions.
 The [hosted clock session](tools/drivers/README.md#exercise-a-compiled-board)
 uses those descriptions to acquire and release clocks and to check
