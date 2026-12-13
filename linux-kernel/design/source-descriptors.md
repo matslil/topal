@@ -1,0 +1,59 @@
+# Process descriptor slots in Topal
+
+TK-DEC-346 applies the [existing file description contract](reusable-static-file-descriptions.md)
+to the [file owner](immutable-file-description.md) and [directory owner](directory-description.md).
+All three use immutable values. The process owner serializes an operation
+from input through publication. It retains only the resulting state.
+
+## TK-VFS-DESCRIPTOR-001
+
+A live table has a positive slot limit, a fresh description number, an
+ordered set of occupied slots and a next serial per open description.
+Each slot holds its number, description, serial and close-on-exec bit.
+Slot numbers start at zero. A missing row denotes a free slot and holds
+no reference or flag. Description numbers and serials are positive.
+
+* Open selects the lowest free slot and a fresh description with serial
+  one. Independent opens of the same object get separate identities.
+  The caller must bind the backing, rights, status and initial position
+  before publishing the slot. The [name and access checks](readonly-open-access.md)
+  still apply even when a slot is available.
+* A duplicate refers to the same description with a fresh serial.
+  Never recycle a serial after a nonfinal close. The requested descriptor
+  flag is independent of every other alias. Validate the source before
+  allocating at or above a lower bound. Distinguish an invalid bound from
+  a valid range with no space.
+* For explicit replacement validate before changing either slot.
+  A live self-target for `dup2` preserves the slot including its flags.
+  `dup3` rejects a self-target. With distinct numbers, retain the new
+  reference before dropping any former target. Two aliases can name
+  the same description. In that case the replacement cannot be a final
+  release.
+* Close returns one release. Flag changes return none. A failed exec
+  preserves the table. On success remove exactly the marked slots.
+  Terminal cleanup releases all remaining references and retires the
+  table. For each group of releases in ascending slot order only the
+  last one can end a description's lifetime, and only if no alias
+  survives. Remove the serial counter on that release.
+
+The owner checks the proposed allocation against the description's actual
+reply and every release against the corresponding owner result, including
+finality. Both the table and the affected descriptions remain private
+until all changes agree. On mismatch discard all proposed states and
+retain the originals. Neither a tuple nor equality of two values proves
+authority or freshness. The owner must use the current table and the
+matching descriptions throughout the operation.
+
+The initial x86-64 profile has sixteen slots. Its Linux adapter owns
+argument widths, command and flag decoding, error numbers and the existing
+standard streams. Other targets can use the same semantic operations
+after decoding their own arguments. A hosted table starts empty so a
+caller can construct the desired inherited state explicitly. This does
+not establish a live handoff, the native limit query, physical erasure,
+a storage bound or simultaneous access by multiple processes.
+
+See the [table](../../spec/systems-profile.md#topal-systems-static-process-fd-table-001--owned-descriptor-and-description-state),
+[duplication](../../spec/systems-profile.md#topal-systems-static-process-fd-duplication-001--alias-allocation-and-replacement),
+[flags](../../spec/systems-profile.md#topal-systems-static-process-fd-flags-001--slot-flags-and-description-status)
+and [release](../../spec/systems-profile.md#topal-systems-static-process-fd-close-001--release-exec-filtering-and-reclamation)
+rules.
