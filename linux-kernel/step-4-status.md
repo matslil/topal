@@ -156,6 +156,13 @@ checks the sixteen-byte execution name separately from argument zero and
 rejects an old copy after replacement. Live access and native delivery
 remain unverified.
 
+The [startup record](step-4-runtime-environments.md#building-the-replacement-startup-record)
+now carries the successor identity, vector words, nineteen auxiliary
+pairs and five payloads. The [fixed cases](tools/device-tree/README.md#check-the-replacement-startup-records)
+cover full buffers, changed identities and successive generations.
+The compiler table agrees with the Topal policy. The tests supply
+synthetic bytes. Live entropy, installation and erasure remain open.
+
 ## Hosted comparisons
 
 Work can continue independently on the [hosted Device Tree comparisons](tools/device-tree/README.md#compare-the-hosted-compiler-and-interpreter).

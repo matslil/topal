@@ -161,8 +161,9 @@ image a live process owns or replace the native startup fallback.
 
 Read the [fixed inputs](test_process_image.py), [descriptor copy cases](test_exec_descriptors.py),
 [task fixtures](test_proc_links.py) and [hosted comparison](published_directory.py).
-The first five cases use the descriptor owner, with the startup vector
-policy and adapter for copy decisions. Three link cases use the retained
+The first five cases use the descriptor owner. The copy decisions also
+use the [vector and auxiliary modules](#check-argument-and-environment-vectors).
+Three link cases use the retained
 [namespace](../../kernel/vfs/namespace.t), caller observations and
 link argument decoder. The fallback check needs just the caller and
 Linux binding. These cases never load the named executable. Keep the
@@ -1345,6 +1346,7 @@ source. Review [the hosted comparison](published_directory.py) and
 [its inputs](../../../.agents/skills/topal-debug/references/toolchain.md#review-the-selected-source-files)
 first. The first eight cases use only the [copy policy](../../kernel/policy/exec-vectors.t).
 The last three add the [entry-relative layout](../../kernel/arch/x86_64/linux/exec-layout.t),
+[auxiliary table](../../kernel/arch/x86_64/policy/exec-auxiliary.t),
 [selector](../../kernel/arch/x86_64/policy/static-linux-dispatch-v6.t)
 and [predicate](../../kernel/support/syscall.t).
 
@@ -1397,10 +1399,35 @@ uses an empty argument and an unrelated first argument as controls.
 These are checks of values in both interpreter modes and two hosted
 profiles. They leave native execution and cleanup unverified.
 
+## Check the replacement startup records
+
+Review the [seven cases](test_exec_startup.py) and [hosted comparison](published_directory.py).
+The profile case needs only the [auxiliary table](../../kernel/arch/x86_64/policy/exec-auxiliary.t).
+The other cases use the eight modules in the [combined name and vector
+checks](#check-the-executable-name-before-vector-copy). All addresses are
+integers. The sample for the random field is a fixed list. Keep the executable
+name, argument bytes, environment, process identities and sample in the
+fixture. Do not collect any of them from a running process.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_exec_startup.py -f -v \
+  ExecStartup.test_profile ExecStartup.test_record ExecStartup.test_empty \
+  ExecStartup.test_maximum ExecStartup.test_random_observation \
+  ExecStartup.test_consumed_identity ExecStartup.test_lifetime
+```
+
+Check all seven named results. For an empty first argument and no
+environment, expect `[1, 0x7ffa20, 0, 0]` followed by 19 auxiliary pairs.
+The first payload holds one zero. The last holds the padded execution
+name. A missing observation, stale generation or invalid byte leaves
+the whole record absent. The [comparison](../../step-4-runtime-environments.md#building-the-replacement-startup-record)
+covers values before delivery. Freshness, access checks and installation
+still need separate evidence.
+
 ## Check descriptors after each copy
 
 The [copy and descriptor tests](test_exec_descriptors.py) use the
-[fixed inputs](test_exec_vectors.py) and the four modules from the
+[fixed inputs](test_exec_vectors.py) and the five modules from the
 [layout tests](#check-argument-and-environment-vectors). They add the
 [descriptor table](../../kernel/vfs/descriptors.t). The last two cases
 also use an [immutable file](../../kernel/vfs/immutable-file.t).
