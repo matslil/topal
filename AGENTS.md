@@ -93,7 +93,8 @@ flag alone cannot establish that the whole experiment is appropriate.
 
 Check [which inputs can run](.agents/skills/topal-debug/references/toolchain.md#review-the-selected-source-files)
 before using directory discovery or a library root. When the input set
-or its effects are uncertain, stay with source and saved records.
+or its effects are uncertain, stay with source and saved records. Never
+submit a trial run to find out what a safeguard accepts.
 
 Check what the runner does after a failure. For dependent stages, a
 failed prerequisite must stop the next build or launch. Test that

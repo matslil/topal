@@ -14,9 +14,15 @@ and cleanup. Check [what can still run after a failure](../topal-verify/SKILL.md
 including retries, remaining profiles and queued work. Apply this to
 existing helpers and ignored tests too. Reassess whenever the method changes.
 
-Choose a method for the evidence it provides. Never try variants of a
-denied operation to see which the service accepts. Before using a tool
-on a directory, [review the selected source files](references/toolchain.md#review-the-selected-source-files).
+For agent-led diagnosis, do not build or run custom privileged probes,
+induce hardware faults, attach to a live machine to inspect or inject
+state, patch binaries or change protection settings. A passive observer
+can still depend on a workload that causes these effects. Use source
+assertions, model inputs or existing reports instead. If a claim requires
+one of the excluded methods, leave that check open. Preserve the guard
+and the original acceptance criteria.
+
+Before using a tool on a directory, [review the selected source files](references/toolchain.md#review-the-selected-source-files).
 If a new dependency appears, stop and inspect it before running anything
 that includes it. A smaller example must omit the concerning behavior
 from its dependencies as well as its entry point.
@@ -56,14 +62,6 @@ starts a new experiment.
    using the documented interface in the authorized environment. Check
    prerequisites and effects before invoking the existing harness. Compare
    the application output or diagnostic with the rule-derived expectation.
-
-For agent-led diagnosis, do not build or run custom privileged probes,
-induce hardware faults, attach to a live machine to inspect or inject
-state, patch binaries or change protection settings. A passive observer
-can still depend on a workload that causes these effects. Use source
-assertions, model inputs or existing reports instead. If a claim requires
-one of the excluded methods, leave that check open. Preserve the guard
-and the original acceptance criteria.
 
 ## Find the first divergence
 
