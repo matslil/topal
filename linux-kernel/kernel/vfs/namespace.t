@@ -605,3 +605,38 @@ pub namespace-open-request is fn ((tree : Namespace, base : Optional Int), (requ
   request
     NoAdmittedOpen then NoIntent
     AdmittedOpen data then resolve-request ((tree, base, proposed), data)
+
+# TK-VFS-OPEN-RESULT-001. Preserve the stage of a failure. A failed
+# copy and a missing component can have the same encoded result.
+copy-error is fn (path : CopiedPath, codes : Record (inaccessible : Int, too-long : Int, missing : Int, invalid-base : Int, not-directory : Int, directory-write : Int, read-only : Int)) -> Optional Int
+  absent : Optional Int is None
+  path
+    IncompletePath then Some (codes inaccessible)
+    PathTooLong then Some (codes too-long)
+    EmptyPath then Some (codes missing)
+    otherwise absent
+
+walk-error is fn (result : NameResult, codes : Record (inaccessible : Int, too-long : Int, missing : Int, invalid-base : Int, not-directory : Int, directory-write : Int, read-only : Int)) -> Optional Int
+  absent : Optional Int is None
+  result
+    MissingName then Some (codes missing)
+    InvalidBase then Some (codes invalid-base)
+    NotDirectory then Some (codes not-directory)
+    ComponentTooLong then Some (codes too-long)
+    otherwise absent
+
+lookup-error is fn (result : OpenAccess, codes : Record (inaccessible : Int, too-long : Int, missing : Int, invalid-base : Int, not-directory : Int, directory-write : Int, read-only : Int)) -> Optional Int
+  absent : Optional Int is None
+  result
+    WalkResult found then walk-error (found, codes)
+    RequireDirectory then Some (codes not-directory)
+    RejectDirectoryWrite then Some (codes directory-write)
+    RejectReadOnly then Some (codes read-only)
+    otherwise absent
+
+pub namespace-open-outcome is fn (result : OpenAccess, codes : Record (inaccessible : Int, too-long : Int, missing : Int, invalid-base : Int, not-directory : Int, directory-write : Int, read-only : Int)) -> Record (copy-error : Optional Int, no-slot : Boolean, lookup-error : Optional Int, selected : Optional Int)
+  absent : Optional Int is None
+  result
+    CopyFailure path then (copy-error is copy-error (path, codes), no-slot is false, lookup-error is absent, selected is absent)
+    NoOpening then (copy-error is absent, no-slot is true, lookup-error is absent, selected is absent)
+    otherwise (copy-error is absent, no-slot is false, lookup-error is lookup-error (result, codes), selected is namespace-opening result)

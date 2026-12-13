@@ -66,3 +66,7 @@ pub boot-open-status is fn (flags : BootFlags) -> Optional Int
   flags
     ReadOnlyOpen data then read-status data
     otherwise absent
+
+# TK-X64-OPEN-RESULT-001. Reuse the descriptor binding's EBADF.
+pub boot-open-errors is fn (bad-descriptor : Int) -> Record (inaccessible : Int, too-long : Int, missing : Int, invalid-base : Int, not-directory : Int, directory-write : Int, read-only : Int)
+  (inaccessible is -14, too-long is -36, missing is -2, invalid-base is bad-descriptor, not-directory is -20, directory-write is -21, read-only is -30)
