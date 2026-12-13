@@ -219,14 +219,58 @@ include the immutable owner source. The five predicate and five
 window checks passed after recompilation. They exercise selected
 compiler decisions in isolation.
 
-The [pinned ordering](design/boot-stat.md#tk-x64-stat-at-001) and
-the [existing native emitter](../src/topal-compiler/src/systems_process_namespace.rs)
-differ on combined failures. For example, with `AT_FDCWD`, an empty
-string and flags `1`, the source model rejects the flag before returning
-the saved empty-name error. The emitter branches to `ENOENT` first.
-This is a source comparison. No guest ran. Native argument capture,
-combined errors, destination validation, publication and erasure remain
-unverified for this implementation.
+At `fa98138eeafe`, the compiler differed from the
+[pinned ordering](design/boot-stat.md#tk-x64-stat-at-001) on combined
+failures. With `AT_FDCWD`, an empty string and flags `1`, the Topal
+model rejected the flag but the compiler chose `ENOENT` first.
+
+## Preserving name errors until flag admission
+
+[TK-DEC-356](design/boot-stat.md#tk-x64-name-acquisition-001) corrects
+the [compiler decisions](../src/topal-compiler/src/systems_namespace_acquisition.rs)
+for those combined failures. The [copier](../src/topal-compiler/src/systems_namespace_walk.rs)
+still checks every byte before reading, keeps its 4096-byte bound and
+checks the next address. Only a terminator yields a length. On failure
+the result holds a saved error instead of the partial length. An
+inaccessible first byte therefore cannot select a descriptor.
+
+| Input to the compiler decision | Selected outcome |
+| --- | --- |
+| Empty string, `AT_FDCWD`, flags `1` | `EINVAL` |
+| Empty string, `AT_FDCWD`, flags `0` | `ENOENT` |
+| Empty name with `AT_EMPTY_PATH` and an unknown bit | Nonnegative descriptor goes to its owner. Negative base gives `EINVAL` |
+| Unreadable byte or missing terminator with valid flags | `EFAULT` or `ENAMETOOLONG` |
+| Same acquisition failure with an unknown flag | `EINVAL` |
+
+The six callers requiring immediate rejection are
+[open and chdir](../src/topal-compiler/src/systems_process_namespace.rs),
+[unlink](../src/topal-compiler/src/systems_namespace_named.rs),
+[both transaction names](../src/topal-compiler/src/systems_namespace_transactions_native.rs)
+and [inode mode changes](../src/topal-compiler/src/systems_inode_services.rs).
+Only `newfstatat` defers the error. Application errors still route
+through the existing cleanup. A result outside both the valid lengths
+and the two failure codes takes the existing fatal path. No additional
+copy or call frame is needed.
+
+The [compiler tests](../src/topal-compiler/src/systems_namespace_acquisition_tests.rs)
+interpret the ordered comparisons on numbers. They cover all 4096
+valid lengths for ordinary consumers, two failure codes, inconsistent
+results, every individually unsupported flag bit and the signed base
+boundary. [The lab guide](labs/qemu/x86_64/debugging.md#check-compiler-name-decisions)
+identifies what to compare.
+
+All four scalar tests and ten isolated predicate and window tests
+passed. The hosted compiler rebuilt. The seven [Topal comparisons](tools/device-tree/README.md#check-newfstatat-metadata)
+passed with the interpreter and both compiler profiles. A separate
+interpreter rebuild under 512 MiB ran out of memory while compiling
+`topal-language`. The comparisons used the existing interpreter.
+Its 143 recorded source inputs were present and no newer than the
+executable. The six input crates, workspace manifest and lockfile
+were unchanged since `327c685fc785`, which preceded that build.
+
+No guest ran. Native linking, code size, guest error precedence,
+destination checks, publication and erasure still require separate
+verification.
 
 ## Selecting a working directory
 
