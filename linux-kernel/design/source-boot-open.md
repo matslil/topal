@@ -51,3 +51,57 @@ See the [copy](../../spec/systems-profile.md#topal-systems-static-process-path-c
 [access](../../spec/systems-profile.md#topal-systems-static-process-path-open-access-001--access-intent-in-a-read-only-filesystem-view)
 and [policy](../../spec/systems-profile.md#topal-systems-file-open-plan-001--source-defined-regular-file-open-plans)
 rules.
+
+## TK-VFS-OPEN-RESULT-001
+
+TK-DEC-353 joins the final access decision to the [descriptor completion](x86_64-descriptor-results.md).
+Keep the original table and owners until the request finishes. A
+failed read can still have a provisional slot. A write can pass the
+capacity check without acquiring one. Neither fact implies success.
+
+The process owner supplies a single serialized request, the provider's
+fixed encodings, the current table, the proposal, the namespace outcome
+and the actual owner report. The namespace identifies the point at
+which the request stopped. Require agreement with the proposal.
+
+| Outcome | Required table reply | Action |
+| --- | --- | --- |
+| Copy error | `NoOpenRequest` | Return the error with the current table |
+| No opening available | `NoFreeSlot` | Return the table's exhaustion error |
+| Lookup or access error | Fresh proposed description or `CheckOnly` | Discard the proposal and return the error |
+| Local file or directory | Fresh assignment with the selected description | Confirm through the ordinary descriptor result operation |
+
+A failure requires an empty report. Reject an acquisition or release
+even if its numbers match the provisional slot. Preserve the current
+table and withhold the number on stale state, a wrong profile, an
+inconsistent outcome or an operation belonging to another owner.
+Delegation leaves the original walk result available to that owner.
+An unsupported flag profile, invalid model input or policy disagreement
+cannot imply a Linux error. An alias cannot confirm a fresh open.
+
+The outcome is an internal value. Only a trusted namespace can supply
+it. Matching numbers alone cannot authenticate a path, enforce rights
+or establish backing provenance across requests.
+
+## TK-X64-OPEN-RESULT-001
+
+The x86-64 adapter supplies signed results for the admitted profile.
+Use the [descriptor encoding](x86_64-descriptor-results.md#tk-x64-descriptor-result-001)
+for an invalid relative descriptor (`EBADF`, −9), exhaustion (`EMFILE`,
+−24) and success. Keep the remaining target numbers out of the
+namespace and policy.
+
+| Cause | Linux result |
+| --- | --- |
+| Inaccessible next byte | `EFAULT`, −14 |
+| Missing terminator within the limit | `ENAMETOOLONG`, −36 |
+| Empty name or missing component | `ENOENT`, −2 |
+| Component longer than 255 bytes | `ENAMETOOLONG`, −36 |
+| Non-directory base or traversal, or unmet directory requirement | `ENOTDIR`, −20 |
+| Write to a directory | `EISDIR`, −21 |
+| Write to the regular file in this view | `EROFS`, −30 |
+
+See the [pinned sources](../baseline.md) at
+`include/uapi/asm-generic/errno-base.h` and `include/uapi/asm-generic/errno.h`,
+the [access order](readonly-open-access.md) and the [result convention](../knowledge/x86_64/abi-and-entry.md#lk-x64-syscall-001--native-syscall-register-contract).
+A different target can supply its own error numbers and limits.
