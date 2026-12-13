@@ -173,6 +173,20 @@ mod tests {
     }
 
     #[test]
+    fn read_admission_keeps_the_carry_before_comparing_the_limit() {
+        // TOPAL-SYSTEMS-NUMERIC-RUNTIME-001, TK-X64-DESCRIPTOR-READ-001
+        const ARGUMENTS: &str =
+            include_str!("../../../linux-kernel/kernel/arch/x86_64/vfs/descriptor-arguments.t");
+        let range =
+            emit_systems_word_predicate_component(ARGUMENTS, "read-range-fits?", 2).unwrap();
+        check_predicate(&range, ARGUMENTS);
+        assert_eq!(range.allocation.maximum_operand_bits, 65);
+        assert_eq!(range.allocation.bridge_bytes, 48);
+        assert_eq!(range.allocation.source_evaluation_bytes, 320);
+        assert_eq!(range.allocation.maximum_bytes, 400);
+    }
+
+    #[test]
     fn file_position_predicates_bound_the_sum_and_unsigned_distance() {
         // TOPAL-SYSTEMS-NUMERIC-RUNTIME-001, TK-VFS-IMMUTABLE-SEEK-001
         const FILE: &str = include_str!("../../../linux-kernel/kernel/vfs/immutable-file.t");
