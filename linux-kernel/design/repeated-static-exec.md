@@ -72,3 +72,36 @@ provenance and uniqueness and serialize the operation. Neither a layout
 nor a successful table comparison supplies permission to replace an
 image. This decision covers pre-commit preparation. A failure after the
 image has been consumed is still terminal.
+
+## TK-VFS-PROCESS-IMAGE-001
+
+TK-DEC-386 retains the [executable reference](../knowledge/common/procfs.md#lk-proc-image-001--executable-lifetime)
+alongside [descriptor preparation](#tk-vfs-exec-copy-001). The serialized
+owner of a running process identifies its lifetime, image generation,
+process and thread IDs, and the admitted immutable object and size.
+Check the latter two against the local file selected in the retained
+namespace. The initial observation requires completed startup. The
+owner establishes admission, mapping and the identity of the namespace.
+A file lookup alone cannot confer execution permission.
+
+Keep one preparation per owner. Save the whole image observation
+alongside the copy and original table. At publication compare the
+current image, recheck the descriptor proposal, and for replacement
+require a distinct owner decision naming the same lifetime, generation,
+object and length and a fresh generation. The owner guarantees unique
+labels and supplies the decision only for the admitted target after
+all other commit prerequisites. The checks can reject equal old and
+new generations but cannot establish global freshness.
+
+| Observation | State to publish |
+| --- | --- |
+| Definite copy error | Original image and table, no drops |
+| Missing or inconsistent input before commit | Keep current state and reject the proposal |
+| Confirmed replacement | Adopt the new generation and filtered table together. Withhold the executable during startup. |
+| Startup observation for a different lifetime or generation | Keep waiting for the matching decision |
+| Confirmed startup | Publish the running generation on success. A failure ends this image permanently. |
+
+The process owner must discard superseded values, apply file changes
+atomically, and perform terminal cleanup. No later startup report
+can roll a consumed generation back. These choices apply equally to
+x86-64 and targets with different startup and register conventions.
