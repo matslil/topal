@@ -115,7 +115,11 @@ selection and [base confirmation](x86_64-openat-base.md#tk-vfs-openat-base-001).
 The original unlinked API has no such choice and cannot start this walk.
 
 1. Stop on the same admission, copy, slot and base failures as an
-   ordinary open. Validate the binding against the retained namespace.
+   ordinary open. The mount prepares its checked link view once.
+   Compare it with the retained namespace before the walk. Require
+   the same root, component limit, number of rows and every field of
+   each row in order. Only the mount owner can establish that equal
+   facts still belong to the same live generation.
    An inconsistent binding withholds a result. An absent binding
    preserves delegation to the original owner.
 2. Follow every intermediate link, including before a trailing slash.

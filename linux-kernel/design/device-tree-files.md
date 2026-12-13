@@ -140,6 +140,13 @@ A negative or missing publication decision must leave the ordinary
 delegated path to its owner. No raw image, detached tree or convenient
 string prefix can replace a system root.
 
+For an [immutable open](source-boot-open.md#tk-vfs-open-link-001),
+retain the mount view through base selection. Check it against the
+same snapshot that provides the property or directory owner. Preserve
+the [last-component choice](x86_64-immutable-open-flags.md#tk-x64-open-link-001)
+even for a write. Neither the link name nor its directory number
+is a file backing or an acquisition receipt.
+
 For `readlink` or `readlinkat` on a nonempty copied name, reject an
 invalid capacity before walking. Select the final link without
 following it. The owner must confirm read access for this directory and
