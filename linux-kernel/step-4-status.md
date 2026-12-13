@@ -110,6 +110,17 @@ times. The current [record checks](tools/device-tree/README.md#check-metadata-th
 use synthetic mount facts. Keep generation, identity mapping,
 credential checks and native delivery unverified.
 
+The [working directory checks](step-4-device-tree.md#entering-the-directory-through-the-link)
+now connect linked lookup, permission on the resolved object, physical
+name delivery and a descriptor observation. The [fixture](tools/device-tree/README.md#check-the-working-directory-through-the-procfs-link)
+uses synthetic byte lists. A matching name cannot verify a live mount
+or an actual change to a process directory.
+
+The [delegated open](step-4-device-tree.md#forwarding-an-open-request)
+retains the unresolved suffix and original lookup choices. A forwarded
+request alone cannot complete an open. Live lookup and acquisition by
+the other filesystem remain open.
+
 ## Hosted comparisons
 
 Work can continue independently on the [hosted Device Tree comparisons](tools/device-tree/README.md#compare-the-hosted-compiler-and-interpreter).
