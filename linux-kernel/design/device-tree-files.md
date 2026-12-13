@@ -51,8 +51,9 @@ leaves it unchanged.
 This is the portable file content service. It requires no new language
 elements. The system tree, each detached tree and a raw boot blob have
 distinct provenance. The [hosted system tree](firmware-snapshot-identities.md#tk-vfs-firmware-namespace-001)
-now connects the bytes to the boot namespace. Publishing the procfs
-link, mounting live sysfs, deciding access under credentials, delivering
+now connects the bytes to the boot namespace. The [procfs binding](#tk-linux-device-tree-link-001)
+selects the same objects. Publishing the live link, mounting sysfs,
+deciding access under credentials, delivering
 native records, adding generated properties, handling overlays and
 verifying actual file operations on the reference and replacement
 kernels remain separate work.
@@ -125,3 +126,31 @@ mount and generation. Outstanding work includes trusted boot capture,
 early transformations, warning delivery, live credentials, mount
 lifetimes and qualified guest reads. This service changes no language
 semantics and has no target-specific register or memory assumptions.
+
+## TK-LINUX-DEVICE-TREE-LINK-001
+
+TK-DEC-373 maps [LK-DT-007](../knowledge/common/device-tree.md#lk-dt-007--the-procfs-system-tree-link)
+onto the [VFS directory link](source-namespace.md#tk-vfs-directory-link-001).
+Add the delegated `proc` directory to the boot rows only when mounted.
+Give the VFS its binding only when procfs confirms the entry and the
+system tree owner has reserved the root object in that mount view.
+Keep the name `device-tree` and target `/sys/firmware/devicetree/base`
+in the Linux adapter. Start each fresh Linux lookup with 40 expansions.
+A negative or missing publication decision must leave the ordinary
+delegated path to its owner. No raw image, detached tree or convenient
+string prefix can replace a system root.
+
+For `readlink` or `readlinkat` on a nonempty copied name, reject an
+invalid capacity before walking. Select the final link without
+following it. The owner must confirm read access for this directory and
+component. Prepare at most the requested number of bytes, with no added
+zero. Count only a completely confirmed delivery of the prepared bytes.
+An unresolved delegation, missing decision or wrong receipt supplies
+no application result. Use a typed failure for a nonlink or traversal
+limit. The syscall adapter owns error mapping, native arguments, copy
+faults and the distinction between absent evidence and a denial.
+
+Actual procfs mount and inode lifetimes, security decisions, link
+metadata, empty-path descriptor requests, native publication and guest
+checks remain open. The separate [bounded initial fallback](bounded-static-elf-initial-readlinkat-fallback.md)
+is unchanged.

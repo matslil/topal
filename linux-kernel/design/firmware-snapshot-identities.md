@@ -87,5 +87,5 @@ publication. The comparison grants no live permissions.
 
 The view assumes a fresh exclusive reservation. Matching values cannot
 identify the live generation. Live sysfs metadata, generated properties,
-credentials, access filtering, `/proc/device-tree` symlink resolution,
+credentials, access filtering, live [procfs link traversal](device-tree-files.md#tk-linux-device-tree-link-001),
 updates and guest publication require separate evidence.
