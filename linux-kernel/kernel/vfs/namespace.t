@@ -395,6 +395,7 @@ pub LinkRead is Union
   UnverifiedLink
   NotSymbolic
   LinkReadLookup : LinkResolution
+  DelegatedLinkRead : (Namespace, (Int, List Int, Int, Int))
   LinkSource : (Int, List Int, List Int)
 
 link-prefix is fn ((owner : Int, key : List Int, text : List Int), capacity : Int) -> LinkRead
@@ -402,21 +403,25 @@ link-prefix is fn ((owner : Int, key : List Int, text : List Int), capacity : In
     true then LinkSource (owner, key, text select-index (0 .. capacity))
     false then LinkSource (owner, key, text)
 
-select-link-source is fn ((result : NameResult, remaining : Int), capacity : Int) -> LinkRead
+delegate-link is fn ((view : LinkView, remaining : Int, capacity : Int), (owner : Int, suffix : List Int)) -> LinkRead
+  DelegatedLinkRead (view-tree view, (owner, suffix, remaining, capacity))
+
+select-link-source is fn ((result : NameResult, remaining : Int), (view : LinkView, capacity : Int)) -> LinkRead
   result
     FinalLink link then link-prefix (link, capacity)
+    ExternalPath pair then delegate-link ((view, remaining, capacity), pair)
     LocalObject id then NotSymbolic
     ExternalDirectory id then NotSymbolic
     otherwise LinkReadLookup (ResolvedName (result, remaining))
 
-resolve-link-read is fn (resolution : LinkResolution, capacity : Int) -> LinkRead
+resolve-link-read is fn (resolution : LinkResolution, (view : LinkView, capacity : Int)) -> LinkRead
   resolution
-    ResolvedName pair then select-link-source (pair, capacity)
+    ResolvedName pair then select-link-source (pair, (view, capacity))
 
 pub namespace-readlink is fn ((view : LinkView, input : (Optional Int, List Int)), (capacity : Int, remaining : Int)) -> LinkRead
   capacity <= 0
     true then InvalidLinkCapacity
-    false then resolve-link-read (start-linked ((view, input), (false, remaining)), capacity)
+    false then resolve-link-read (start-linked ((view, input), (false, remaining)), (view, capacity))
 
 checked-link-source is fn ((owner : Int, key : List Int, bytes : List Int), access : (Int, List Int, Boolean)) -> Optional List Int
   absent : Optional List Int is None
@@ -550,12 +555,15 @@ absolute-name is fn (root-id : Int, (wanted : Int, suffix : List Int)) -> Option
     true then Some (root-or-path suffix)
     false then missing
 
-walk-parents is fn ((root-id : Int, limit : Int, rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int)), current : Int) -> Optional List Int
-  empty : List Int is Empty
+parent-path is fn ((root-id : Int, limit : Int, rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int)), start : (Int, List Int)) -> Optional List Int
   none : List (Int, Int, List Int, Boolean, Boolean, Int, Int) is Empty
   backwards is rows fold none { result, row } result prepend row
-  path is backwards fold (current, empty) { state, row } prepend-parent (state, row)
+  path is backwards fold start { state, row } prepend-parent (state, row)
   absolute-name (root-id, path)
+
+walk-parents is fn (data : (Int, Int, List (Int, Int, List Int, Boolean, Boolean, Int, Int)), current : Int) -> Optional List Int
+  empty : List Int is Empty
+  parent-path (data, (current, empty))
 
 name-here is fn ((tree : Namespace, current : Int)) -> Optional List Int
   missing : Optional List Int is None
@@ -648,12 +656,110 @@ prepare-link is fn (source : (List Int, Int), capacity : Optional Int) -> LinkPr
     Some size then copy-link-name (source, size)
 
 read-link-path is fn ((view : LinkView, base : Optional Int, remaining : Int), (bytes : List Int, capacity : Int)) -> LinkRead
-  resolve-link-read (start-linked ((view, (base, bytes)), (false, remaining)), capacity)
+  resolve-link-read (start-linked ((view, (base, bytes)), (false, remaining)), (view, capacity))
 
 pub namespace-link-request is fn ((view : LinkView, base : Optional Int, prefix : List Int), (limit : Int, capacity : Optional Int, remaining : Int)) -> LinkRead
   prepare-link ((prefix, limit), capacity)
     NoLinkPath refusal then refusal
     LinkPath ready then read-link-path ((view, base, remaining), ready)
+
+# TK-VFS-LINK-REPLY-001. The mount sees the pending operation. The
+# namespace retained at lookup remains the only source of file names.
+pending-link is fn ((tree : Namespace, request : (Int, List Int, Int, Int))) -> Optional (Int, List Int, Int, Int)
+  Some request
+
+pub namespace-link-delegation is fn (read : LinkRead) -> Optional (Int, List Int, Int, Int)
+  absent : Optional (Int, List Int, Int, Int) is None
+  read
+    DelegatedLinkRead data then pending-link data
+    otherwise absent
+
+file-link-length is fn (path : Optional List Int, limit : Int) -> Optional List Int
+  absent : Optional List Int is None
+  path
+    None then absent
+    Some bytes then bounded-file-link (bytes, limit)
+
+bounded-file-link is fn (bytes : List Int, limit : Int) -> Optional List Int
+  absent : Optional List Int is None
+  (entry-count bytes) < limit
+    true then Some bytes
+    false then absent
+
+file-link-row is fn ((data : (Int, Int, List (Int, Int, List Int, Boolean, Boolean, Int, Int)), expected : Int, limit : Int), (id : Int, parent : Int, name : List Int, directory : Boolean, external : Boolean, size : Int, mode : Int)) -> Optional List Int
+  absent : Optional List Int is None
+  (not (directory or external)) and ((size > 0) and (size = expected))
+    false then absent
+    true then file-link-length (parent-path (data, (parent, name prepend 47)), limit)
+
+file-link-name is fn ((root-id : Int, width : Int, rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int)), (id : Int, expected : Int, limit : Int)) -> Optional List Int
+  absent : Optional List Int is None
+  object-row (rows, id)
+    None then absent
+    Some row then file-link-row (((root-id, width, rows), expected, limit), row)
+
+file-link is fn (tree : Namespace, file : (Int, Int, Int)) -> Optional List Int
+  absent : Optional List Int is None
+  tree
+    InvalidTree then absent
+    Tree data then file-link-name (data, file)
+
+reply-text is fn (tree : Namespace, (text : Optional List Int, file : Optional (Int, Int, Int))) -> Optional List Int
+  absent : Optional List Int is None
+  file
+    None then text
+    Some data then file-only (tree, (text, data))
+
+file-only is fn (tree : Namespace, (text : Optional List Int, data : (Int, Int, Int))) -> Optional List Int
+  absent : Optional List Int is None
+  text
+    None then file-link (tree, data)
+    Some bytes then absent
+
+reply-prefix is fn (key : (Int, List Int, Int), text : Optional List Int) -> LinkRead
+  text
+    None then UnverifiedLink
+    Some bytes then reply-bytes (key, bytes)
+
+reply-bytes is fn ((owner : Int, suffix : List Int, capacity : Int), bytes : List Int) -> LinkRead
+  (not (empty? bytes)) and (valid-name-bytes? bytes)
+    true then link-prefix ((owner, suffix, bytes), capacity)
+    false then UnverifiedLink
+
+exhausted-link is fn (text : Optional List Int, file : Optional (Int, Int, Int)) -> LinkRead
+  text
+    Some bytes then UnverifiedLink
+    None then exhausted-file file
+
+exhausted-file is fn (file : Optional (Int, Int, Int)) -> LinkRead
+  file
+    Some data then UnverifiedLink
+    None then LinkReadLookup (ResolvedName (LinkLimit, 0))
+
+reply-link is fn ((owner : Int, suffix : List Int, remaining : Int, capacity : Int), (tree : Namespace, spent : Int, text : Optional List Int, file : Optional (Int, Int, Int))) -> LinkRead
+  (spent >= 0) and (spent <= remaining)
+    true then reply-prefix ((owner, suffix, capacity), reply-text (tree, (text, file)))
+    false then excess-link ((spent, remaining), (text, file))
+
+excess-link is fn ((spent : Int, remaining : Int), (text : Optional List Int, file : Optional (Int, Int, Int))) -> LinkRead
+  spent = (remaining + 1)
+    true then exhausted-link (text, file)
+    false then UnverifiedLink
+
+match-link is fn ((tree : Namespace, request : (Int, List Int, Int, Int)), (claim : (Int, List Int, Int, Int), spent : Int, text : Optional List Int, file : Optional (Int, Int, Int))) -> LinkRead
+  request = claim
+    true then reply-link (request, (tree, spent, text, file))
+    false then UnverifiedLink
+
+answer-link is fn (read : LinkRead, reply : ((Int, List Int, Int, Int), Int, Optional List Int, Optional (Int, Int, Int))) -> LinkRead
+  read
+    DelegatedLinkRead data then match-link (data, reply)
+    otherwise UnverifiedLink
+
+pub namespace-resume-link is fn (read : LinkRead, report : Optional ((Int, List Int, Int, Int), Int, Optional List Int, Optional (Int, Int, Int))) -> LinkRead
+  report
+    None then read
+    Some reply then answer-link (read, reply)
 
 pub LinkCompletion is Union
   LinkCount : Int
