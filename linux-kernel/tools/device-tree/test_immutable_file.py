@@ -1,4 +1,4 @@
-"""TK-VFS-IMMUTABLE-READ-001. Pure reads and simulated delivery."""
+"""TK-VFS-IMMUTABLE-READ-001 and TK-VFS-IMMUTABLE-SEEK-001 on fixed bytes."""
 
 import unittest
 
@@ -21,6 +21,13 @@ none : Optional Int is None
 maximum : Int is {MAX}
 """
 
+SEEK = """
+start is vfs immutable-file file-seek-start
+current is vfs immutable-file file-seek-current
+end is vfs immutable-file file-seek-end
+unsupported is vfs immutable-file file-unsupported-seek
+"""
+
 OPEN = f"""
 payload : List Int is {display(b"abcd")}
 metadata : Optional (Int, Boolean, Int, Int, Int) is Some (103, false, 4, 292, 1)
@@ -38,6 +45,94 @@ def replies(*items):
 
 
 class ImmutableFile(PublishedComparison):
+    def test_seek(self):
+        self.compare_text(SERVICE + SEEK + OPEN + """
+a is end (state shared, ((11, 2), -1))
+b is read (state a, ((11, 1), none, 2, Some 1))
+c is current (state b, ((11, 2), -3))
+d is read (state c, ((11, 1), Some 0, 3, Some 3))
+e is current (state d, ((11, 2), 0))
+f is read (state e, ((11, 1), none, 1, Some 1))
+g is start (state f, ((11, 2), 7))
+h is read (state g, ((11, 1), none, 2, none))
+i is end (state h, ((11, 2), 0))
+j is current (state i, ((11, 1), -4))
+k is read (state j, ((11, 2), none, 4, Some 4))
+(reply a, reply b, reply c, reply d, reply e, reply f, reply g, reply h, reply i, reply j, reply k)
+""", VFS_LIBRARY, [FILE], replies(
+            "FilePosition 3", data(3, b"d", 4), "FilePosition 1", data(0, b"abc", 1),
+            "FilePosition 1", data(1, b"b", 2), "FilePosition 7", data(7, b"", 7),
+            "FilePosition 4", "FilePosition 0", data(0, b"abcd", 4),
+        ))
+
+    def test_seek_limits(self):
+        # A valid seek to the largest position does not admit a nonzero
+        # sequential interval. A positional read still uses its own offset.
+        self.compare_text(SERVICE + SEEK + OPEN + """
+a is end (state shared, ((11, 1), maximum - 4))
+b is read (state a, ((11, 2), none, 1, none))
+c is read (state b, ((11, 2), none, 0, none))
+d is read (state c, ((11, 2), Some 1, 1, Some 1))
+e is current (state d, ((11, 2), 1))
+f is current (state e, ((11, 1), 0 - (maximum + 1)))
+g is current (state f, ((11, 2), 0))
+h is current (state g, ((11, 1), 0 - maximum))
+i is current (state h, ((11, 1), -1))
+j is end (state i, ((11, 2), maximum - 3))
+k is start (state j, ((11, 2), -1))
+l is read (state k, ((11, 1), none, 1, Some 1))
+(
+  reply a, reply b, reply c, reply d, reply e, reply f,
+  reply g, reply h, reply i, reply j, reply k, reply l
+)
+""", VFS_LIBRARY, [FILE], replies(
+            f"FilePosition {MAX}", "InvalidFileInterval", data(MAX, b"", MAX),
+            data(1, b"b", MAX), "InvalidFileSeek", "InvalidFileSeek",
+            f"FilePosition {MAX}", "FilePosition 0", "InvalidFileSeek",
+            "InvalidFileSeek", "InvalidFileSeek", data(0, b"a", 1),
+        ))
+
+    def test_seek_lifetime(self):
+        self.compare_text(SERVICE + SEEK + OPEN + """
+other is begin ((12, maximum, 256), (metadata, Some payload))
+a is start (state shared, ((11, 2), 2))
+b is drop (state a, (11, 2))
+c is current (state b, ((11, 2), 1))
+d is unsupported (state c, (11, 2))
+e is unsupported (state d, (11, 1))
+f is end (state e, ((12, 1), -5))
+g is read (state f, ((11, 1), none, 1, Some 1))
+h is current (state other, ((12, 1), 0))
+i is drop (state g, (11, 1))
+j is start (state i, ((11, 1), -1))
+(reply a, reply b, reply c, reply d, reply e, reply f, reply g, reply h, reply i, j)
+""", VFS_LIBRARY, [FILE], replies(
+            "FilePosition 2", "FileClosed", "NoFileReference", "NoFileReference",
+            "InvalidFileSeek", "NoFileReference", data(2, b"c", 3), "FilePosition 0",
+            "FileReleased", "FileResult (InactiveFile, NoFileReference)",
+        ))
+
+    def test_seek_decisions(self):
+        # The target can supply unsigned 64-bit magnitudes, and the sum
+        # can need an additional bit. Topal itself also admits wider inputs.
+        word = 2**64 - 1
+        self.compare_application(f"""
+advance is vfs immutable-file file-advance-fits?
+retreat is vfs immutable-file file-retreat-fits?
+limit : Int is {word}
+(
+  advance (0, 0, 0), advance (-1, 1, 1), advance (1, -1, 1),
+  advance (limit, 0, limit), advance (limit, 1, limit),
+  advance (limit, 1, limit + 1), advance (limit, limit, limit),
+  advance (limit, limit, limit + limit), advance (0, 0, -1),
+  retreat (0, 0), retreat (0, 1), retreat (limit, limit),
+  retreat (limit, limit + 1), retreat (1, -1), retreat (-1, 0)
+)
+""", VFS_LIBRARY, [FILE], (
+            True, False, False, True, False, True, False, True, False,
+            True, False, True, False, False, False,
+        ))
+
     def test_positions(self):
         self.compare_text(SERVICE + OPEN + """
 a is read (state shared, ((11, 1), none, 2, Some 2))
@@ -149,7 +244,7 @@ e is read (state d, ((11, 2), none, 3, Some 3))
         # Keep lookup, index and backing together through open. Afterwards
         # the two references retain the property's bytes and position.
         modules = sorted([*MODULES, FILE], key=lambda path: (path.parent.name, path.stem))
-        self.compare_text(self.snapshot_source() + MOUNT + SERVICE + f"""
+        self.compare_text(self.snapshot_source() + MOUNT + SERVICE + SEEK + f"""
 key : List Int is {display(b"/port@2/../zero")}
 flag : List Int is {display(b"flag")}
 member : List Int is {display(b"/bin/busybox")}
@@ -166,10 +261,15 @@ c is read (state b, ((11, 2), none, 9, none))
 d is read (state c, ((11, 2), Some 0, 9, Some 1))
 e is read (state d, ((11, 1), none, 9, none))
 f is read (state also, ((12, 1), none, 9, none))
-(reply a, reply b, reply c, reply d, reply e, reply f, rejected)
+g is end (state e, ((11, 1), -1))
+h is read (state g, ((11, 2), none, 1, Some 1))
+i is current (state f, ((12, 1), 1))
+j is end (state i, ((12, 1), 0))
+(reply a, reply b, reply c, reply d, reply e, reply f, rejected, reply g, reply h, reply i, reply j)
 """, LIBRARIES, modules, replies(
             "TransferRefused", data(0, b"\0", 1), data(1, b"", 1), data(0, b"\0", 1),
             data(1, b"", 1), data(0, b"", 0), "FileResult (InactiveFile, InvalidBacking)",
+            "FilePosition 0", data(0, b"\0", 1), "FilePosition 1", "FilePosition 0",
         ))
 
     def test_open(self):
