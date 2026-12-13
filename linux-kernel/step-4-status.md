@@ -72,10 +72,10 @@ checks](step-4-runtime-environments.md#checking-the-hosted-vector-copy)
 now cover the copied bytes, failure order and relative startup layout.
 The [copy and descriptor checks](step-4-repeated-static-exec.md#checking-successive-copies-before-commit)
 now follow one shared offset through three proposed replacements and
-a successful retry after a copy error. The next check can use a synthetic
-[inherited table](step-4-source-descriptors.md#inheriting-the-initial-descriptors)
-to compare which aliases survive filtering. Keep live image replacement,
-access checks and erasure unverified.
+a successful retry after a copy error. With a synthetic
+[inherited table](step-4-source-descriptors.md#inheriting-the-initial-descriptors),
+the file alias retains its position while marked standard input stays
+closed. Keep live image replacement, access checks and erasure unverified.
 
 ## Hosted comparisons
 

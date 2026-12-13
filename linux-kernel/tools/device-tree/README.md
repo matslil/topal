@@ -1018,8 +1018,9 @@ with no image replacement or address access.
 The [copy and descriptor tests](test_exec_descriptors.py) use the
 [fixed inputs](test_exec_vectors.py) and the four modules from the
 [layout tests](#check-argument-and-environment-vectors). They add the
-[descriptor table](../../kernel/vfs/descriptors.t) and, for the last
-case only, an [immutable file](../../kernel/vfs/immutable-file.t).
+[descriptor table](../../kernel/vfs/descriptors.t). The last two cases
+also use an [immutable file](../../kernel/vfs/immutable-file.t).
+The fifth adds the [x86-64 initial descriptors](../../kernel/arch/x86_64/vfs/descriptor-arguments.t).
 Review the modules and [comparison](published_directory.py) first.
 All slots, positions and contents are Topal values.
 
@@ -1028,13 +1029,16 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   ExecDescriptors.test_copy_before_filtering \
   ExecDescriptors.test_missing_or_changed_owner \
   ExecDescriptors.test_private_release_reports \
-  ExecDescriptors.test_three_generations_keep_position
+  ExecDescriptors.test_three_generations_keep_position \
+  ExecDescriptors.test_inherited_member_alias
 ```
 
-Expect all four names. On a missing or changed generation, expect
-`OwnerMismatch` with an unchanged table and no drops. In the last
+Expect all five names. On a missing or changed generation, expect
+`OwnerMismatch` with an unchanged table and no drops. In the fourth
 case the four one-byte reads must return `a`, `b`, `c` and `d`.
-Only the final close can release the description. Stop at a discrepancy
+Only the final close can release the description. In the fifth, start
+with `ab` already read. Expect the original reference to expire and
+the alias in slot four to return `cd`. Stop at a discrepancy
 or a missing observation. The [results](../../step-4-repeated-static-exec.md#checking-successive-copies-before-commit)
 cover the proposed table and file states before a live commit.
 
