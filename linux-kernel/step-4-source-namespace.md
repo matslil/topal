@@ -184,6 +184,50 @@ Only the fixture's dense storage policy derives blocks from file size.
 No live sysfs, sparse allocation, timestamp update or guest copy follows
 from these comparisons.
 
+## Observing metadata with newfstatat
+
+[TK-DEC-355](design/boot-stat.md#tk-x64-stat-at-001) connects the
+[x86-64 argument decoder](kernel/arch/x86_64/vfs/stat.t) to the
+[retained namespace](kernel/vfs/namespace.t), the [original slots](kernel/vfs/descriptors.t)
+and [live file facts](kernel/vfs/immutable-file.t). All [seven cases](tools/device-tree/README.md#check-newfstatat-metadata)
+passed with the interpreter and hosted x86-64 builds at `-O0` and `-O2`.
+
+| Synthetic request | Observed result |
+| --- | --- |
+| Null or copied empty name at cwd `/bin` with `AT_EMPTY_PATH` | Inode 4, mode `040755`, two links |
+| Same two names without the flag | Incomplete copy for null, empty name for the terminator |
+| Present input with no readable byte and valid flags | Incomplete copy even with `AT_EMPTY_PATH` |
+| Unknown flag and a saved name error | Flag rejection before consuming the name error |
+| Empty selection on a nonnegative descriptor with the empty flag and an extra unknown bit | Direct descriptor observation or invalid base for an absent slot |
+| Empty selection on a negative descriptor with the same flags | Flag rejection |
+| Absolute `/tmp/child/../bin` with an unrelated descriptor | Delegated object 6 keeps `child/../bin`, no local record |
+
+The [owner comparisons](tools/device-tree/test_stat_at.py) fill a
+two-slot table with two references to one description. Both the table
+and completion profile use the same test capacity. The native profile
+retains sixteen slots. After reading `ab`, observing the second file
+reference and observing the absolute name each produced all 144
+expected bytes for inode 5. The next read returned `cd`. A stale
+reference or a different size or mode withheld the result. For the
+directory, empty and relative names yielded inodes 4 and 5 respectively.
+The next listing resumed at index 2 and cwd remained root.
+
+Twelve neighboring comparisons passed, covering all six boot stat
+cases, three `openat` cases, delegated lookup, open and lifetime.
+The [compiler predicate checks](../src/topal-compiler/src/systems_word_predicate.rs)
+include the immutable owner source. The five predicate and five
+window checks passed after recompilation. They exercise selected
+compiler decisions in isolation.
+
+The [pinned ordering](design/boot-stat.md#tk-x64-stat-at-001) and
+the [existing native emitter](../src/topal-compiler/src/systems_process_namespace.rs)
+differ on combined failures. For example, with `AT_FDCWD`, an empty
+string and flags `1`, the source model rejects the flag before returning
+the saved empty-name error. The emitter branches to `ENOENT` first.
+This is a source comparison. No guest ran. Native argument capture,
+combined errors, destination validation, publication and erasure remain
+unverified for this implementation.
+
 ## Selecting a working directory
 
 [TK-DEC-345](design/source-namespace.md#tk-vfs-cwd-001) keeps the selected
