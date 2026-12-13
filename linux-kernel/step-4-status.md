@@ -92,6 +92,9 @@ now follows `/proc/device-tree` into the same synthetic system tree.
 The VFS distinguishes the final link from the target and checks access
 and exact receipt bytes for a link read. The live mount, credentials,
 native dispatch and guest observations remain unverified.
+The [x86-64 result checks](step-4-device-tree.md#returning-a-link-read-on-x86-64)
+include capacity before copying, lookup failures and contradictory
+receipts. Keep the existing native fallback separate from these results.
 
 ## Hosted comparisons
 

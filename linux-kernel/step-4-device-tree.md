@@ -250,6 +250,47 @@ still needs to pin the observed generation, handle credentials and record
 access. Native dispatch, general symlinks, open flags, link metadata and
 guest reads remain unqualified.
 
+### Returning a link read on x86-64
+
+[TK-DEC-374](design/device-tree-files.md#tk-x64-readlink-001) takes
+the capacity from the [architecture adapter](kernel/arch/x86_64/vfs/descriptor-arguments.t).
+The [comparisons](tools/device-tree/README.md#check-the-x86-64-link-results)
+use the signed little-endian interpretation of the first four bytes
+of each fixed word as the independent expectation. The six low words
+include both signed extrema, −1, zero, one and 29. Each occurs with
+zero and all-one upper halves. Two numbers outside the unsigned word
+domain have no interpretation.
+
+The [request](kernel/vfs/namespace.t) admits the capacity before
+copying a name. On the same unterminated input a nonpositive size
+gave −22, a four-byte size with a 4096-byte path limit gave −14 and
+the same size at the exact 17-byte path limit gave −36. The empty
+name is outside this operation. Unknown procfs entries retained their
+delegation. The limit case produced −40 from a zero remaining allowance
+and a trailing slash.
+
+The first composed caller reused a binding from the snapshot fixture.
+After giving it a distinct name, the directory interpreter exhausted
+its stack during lookup. File evaluation and both hosted builds stayed
+unrun for that attempt. Returning the copied name from preparation
+alone did not resolve it. I also flattened the retained view and made
+validation return a starting state before calling the byte fold.
+The same six lookup observations passed with the original inputs and
+limits. This establishes no general bound on stack use.
+
+All five named cases passed with the 512 MiB limit in both interpreter
+modes and the two hosted builds. Beyond the 14 size inputs they cover
+seven admission decisions, six lookups, eight delivery decisions and
+four early outcomes. The positive results were 4 and 29. A reported
+copy fault after approval yielded −14. No fault was induced. Neither
+an absent receipt nor a conflicting report justified a count or error.
+
+I reviewed the size conversion, short-circuit order, exact byte
+comparison and conflicting reports as high risk. The cases supply
+an already selected operation and base. They leave live descriptors,
+empty-name handling, denial codes from the credential owner and guest
+delivery open. The existing native fallback remains in place.
+
 ## Reading the system tree as files
 
 [LK-DT-005](knowledge/common/device-tree.md#lk-dt-005--reading-the-system-tree-through-files)

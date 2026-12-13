@@ -120,6 +120,31 @@ matching access decision for the same owner and component. A confirmed
 four-byte copy reports four. The same length with different contents
 must give no count. The tests perform no guest transfer.
 
+### Check the x86-64 link results
+
+Review the [five comparisons](test_readlink.py) and the [argument
+adapter](../../kernel/arch/x86_64/vfs/descriptor-arguments.t). The first
+case needs the adapter alone. The others also use the four modules
+reviewed for the procfs link. Each example supplies fixed byte lists,
+numbers and synthetic replies. No host paths, addresses or actual copy
+faults are needed.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_readlink.py -f -v \
+  LinkCall.test_capacity \
+  LinkCall.test_admission \
+  LinkCall.test_lookups \
+  LinkCall.test_delivery \
+  LinkCall.test_conflicting_reports
+```
+
+Compare the [ABI](../../knowledge/x86_64/abi-and-entry.md#lk-x64-readlink-001--link-read-arguments-and-results)
+with the signed low four bytes of each input. A zero capacity must
+return −22 even when the name lacks its terminator. For a successful
+short read check the count 4 and confirm that changing one byte
+withholds the result. A reported copy failure after permission gives
+−14. A missing receipt alone cannot establish that error.
+
 ## Check the raw boot file
 
 The [raw file tests](test_boot_fdt.py) use invented bytes and the

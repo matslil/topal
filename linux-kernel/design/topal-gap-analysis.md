@@ -95,16 +95,20 @@ not permission to introduce an unchecked intrinsic locally.
 
 The [fixed clock decoder](../step-4-device-tree.md#fixed-clock-descriptions)
 shows that ordinary integers, lists and a nominal union can express the
-binding. Two interpreter limits affected its organization. Both are
-reproducible with first-party source and no board or guest.
+binding. Two interpreter limits affected its organization. The first
+has since changed for ordinary source files.
 
-1. The [interpreter](../../src/topal-interpreter/src/lib.rs) loads two
-   named libraries. The [source evaluator](../../src/topal-language/src/source/execution.rs)
-   also checks those identities. With `--library-root linux-kernel/kernel`,
-   selecting `use library firmware (version is v0.1)` after language
-   selection returned `E-UNSUPPORTED-LIBRARY`. The [library rule](../../spec/syntax.md#topal-syn-library-001--explicit-library-dependency)
-   requires a configured resolver. The selected [freestanding modules](freestanding-source-modules.md)
-   use a separate tool path.
+1. Before `29d56bea5a46`, the interpreter's file loader selected
+   dependencies for two built-in library names. A declared `firmware`
+   library returned `E-UNSUPPORTED-LIBRARY` even with a configured root.
+   The [interpreter](../../src/topal-interpreter/src/lib.rs) now calls
+   `resolve_source_file` for [declared dependencies](../../spec/syntax.md#topal-syn-library-001--explicit-library-dependency).
+   The [procfs comparisons](../step-4-device-tree.md#following-the-procfs-directory-link)
+   evaluate a file with explicit `firmware`, `linux` and `vfs` libraries
+   and a directory application with the same reviewed modules. This
+   leaves the [freestanding path](freestanding-source-modules.md) and
+   the compiler's [indirect dependency selection](../step-4-device-tree.md#reading-the-raw-boot-file)
+   separate.
 2. The evaluator accepts a declared union as a direct function result.
    The [recursive classifier check](../../src/topal-language/src/source/supported_generator_value_classifier.rs)
    does not receive the union table when descending into a list of pairs.
@@ -133,6 +137,15 @@ interpreter subset at this stage. They do not establish a conflict in
 the [union design](../../spec/type-system.md#topal-type-union-001--nominal-labeled-sums-with-payloads).
 Recheck both controls, nested nominal identity and the hosted reader
 before changing the transport representation.
+
+The [link walker](../kernel/vfs/namespace.t) encountered the same
+result check with `(NameResult, Int)`. The [evaluator](../../src/topal-language/src/source/execution.rs)
+checks for a named union at the outermost result. Returning the named
+`LinkResolution` with a `ResolvedName` alternative preserved both the
+lookup outcome and remaining allowance. Both hosted compiler profiles
+and both interpreter modes accepted this representation. These results
+demonstrate a tool limitation for the direct tuple spelling. They give
+no reason to add special pathname syntax to the core language.
 
 ### Hosted compiler results
 
