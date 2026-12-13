@@ -922,3 +922,96 @@ pub namespace-stat-error is fn (result : StatObservation, (codes : Record (inacc
     StatCopyFailure path then copy-error (path, codes)
     StatLookup found then walk-error (found, codes)
     otherwise absent
+
+# TK-VFS-CWD-CALL-001. Keep the original cwd until permission on
+# the selected directory is confirmed. No descriptor is retained.
+pub CwdPlan is Union
+  CwdStopped : (WorkingDirectory, Optional Int)
+  CwdTarget : (WorkingDirectory, Int)
+
+cwd-unavailable is fn (original : WorkingDirectory) -> CwdPlan
+  absent : Optional Int is None
+  CwdStopped (original, absent)
+
+cwd-walked is fn ((original : WorkingDirectory, found : NameResult), codes : Record (inaccessible : Int, too-long : Int, missing : Int, invalid-base : Int, not-directory : Int, directory-write : Int, read-only : Int)) -> CwdPlan
+  found
+    LocalObject id then CwdTarget (original, id)
+    ExternalDirectory id then CwdTarget (original, id)
+    otherwise CwdStopped (original, walk-error (found, codes))
+
+pub cwd-by-path is fn (original : WorkingDirectory, (path : CopiedPath, codes : Record (inaccessible : Int, too-long : Int, missing : Int, invalid-base : Int, not-directory : Int, directory-write : Int, read-only : Int))) -> CwdPlan
+  path
+    PathBytes bytes then cwd-walked ((original, cwd-result (cwd-change (original, bytes))), codes)
+    otherwise CwdStopped (original, copy-error (path, codes))
+
+# The descriptor adapter has already established the target type.
+# A different type or missing identity here contradicts its report.
+cwd-directory is fn (original : WorkingDirectory, found : NameResult) -> CwdPlan
+  found
+    LocalObject id then CwdTarget (original, id)
+    otherwise cwd-unavailable original
+
+cwd-confirmed is fn (original : WorkingDirectory, reply : Record (object : Optional Int, error : Optional Int)) -> CwdPlan
+  reply error
+    None then cwd-directory (original, cwd-result (cwd-resolved (original, reply object)))
+    Some number then cwd-unavailable original
+
+pub cwd-by-descriptor is fn (original : WorkingDirectory, reply : Record (object : Optional Int, error : Optional Int)) -> CwdPlan
+  reply object
+    None then CwdStopped (original, reply error)
+    Some id then cwd-confirmed (original, reply)
+
+cwd-target-id is fn ((original : WorkingDirectory, id : Int)) -> Optional Int
+  Some id
+
+pub cwd-permission-target is fn (plan : CwdPlan) -> Optional Int
+  absent : Optional Int is None
+  plan
+    CwdTarget data then cwd-target-id data
+    CwdStopped data then absent
+
+pub CwdCompletion is Union
+  CwdReturned : (WorkingDirectory, Optional Int)
+
+cwd-unchanged is fn (original : WorkingDirectory) -> CwdCompletion
+  absent : Optional Int is None
+  CwdReturned (original, absent)
+
+cwd-stopped is fn ((original : WorkingDirectory, error : Optional Int), access : Optional (Int, Boolean)) -> CwdCompletion
+  access
+    None then CwdReturned (original, error)
+    Some decision then cwd-unchanged original
+
+cwd-authorized is fn ((original : WorkingDirectory, id : Int), (allowed : Boolean, denied : Int)) -> CwdCompletion
+  allowed
+    true then CwdReturned (cwd-state (cwd-resolved (original, Some id)), Some 0)
+    false then CwdReturned (original, Some denied)
+
+cwd-permission is fn ((original : WorkingDirectory, id : Int, denied : Int), (observed : Int, allowed : Boolean)) -> CwdCompletion
+  observed = id
+    true then cwd-authorized ((original, id), (allowed, denied))
+    false then cwd-unchanged original
+
+cwd-checked is fn ((original : WorkingDirectory, id : Int), (access : Optional (Int, Boolean), denied : Int)) -> CwdCompletion
+  access
+    None then cwd-unchanged original
+    Some decision then cwd-permission ((original, id, denied), decision)
+
+pub cwd-finish is fn (plan : CwdPlan, (access : Optional (Int, Boolean), denied : Int)) -> CwdCompletion
+  plan
+    CwdStopped data then cwd-stopped (data, access)
+    CwdTarget data then cwd-checked (data, (access, denied))
+
+cwd-final is fn ((state : WorkingDirectory, number : Optional Int)) -> WorkingDirectory
+  state
+
+cwd-return is fn ((state : WorkingDirectory, number : Optional Int)) -> Optional Int
+  number
+
+pub cwd-after is fn (completion : CwdCompletion) -> WorkingDirectory
+  completion
+    CwdReturned data then cwd-final data
+
+pub cwd-number is fn (completion : CwdCompletion) -> Optional Int
+  completion
+    CwdReturned data then cwd-return data

@@ -141,3 +141,7 @@ pub boot-getcwd is fn (path : Optional List Int, transfer : (Int, Optional Int))
   path
     None then NameUnavailable
     Some bytes then checked-name (bytes, transfer)
+
+# TK-VFS-CWD-CALL-001. A known permission denial in the boot profile.
+pub boot-cwd-denied is fn () -> Int
+  -13
