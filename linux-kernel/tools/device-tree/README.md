@@ -478,6 +478,41 @@ the live reference selects 4 and its next read still returns 32 bytes.
 In `test_listing` changing only the last name to another seven-byte
 value prevents selection even though the widths agree.
 
+## Check working directory calls
+
+Read the [call cases](test_cwd_calls.py), their fixed fixtures and
+the [comparison harness](published_directory.py). These calls pass
+immutable values between Topal modules. Directory names, descriptor
+numbers, permission replies and delivered bytes belong to the example.
+The image replacement input is a Boolean.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_cwd_calls.py -v \
+  CwdCalls.test_permission CwdCalls.test_copy CwdCalls.test_relative CwdCalls.test_descriptor \
+  CwdCalls.test_absence CwdCalls.test_alias CwdCalls.test_reuse CwdCalls.test_mismatch \
+  CwdCalls.test_bad_reply CwdCalls.test_sizes CwdCalls.test_getcwd \
+  CwdCalls.test_receipt CwdCalls.test_unavailable
+```
+
+Expect thirteen cases. In `test_alias` the duplicate selects object 4
+after the dot records. Its next read still returns 32 bytes. Once the
+last reference closes, another change through that slot must fail and
+the process must still find `busybox` under `/bin`. In `test_getcwd`
+capacity four is too small for `/bin` and its terminator. Check
+[which size failed](../../step-4-source-namespace.md#returning-the-current-name)
+before interpreting the error.
+
+For the [Device Tree case](test_cwd_calls.py), also review the synthetic
+firmware snapshot, namespace and open policy. Use the same budget.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_cwd_calls.py -v CwdCalls.test_device_tree
+```
+
+Expect descriptor 4, description 5 and directory 101. Enter `port@2`
+and try to enter `../zero`. That property is a file. The result should
+be `ENOTDIR` with the absolute name still ending in `/base/port@2`.
+
 ## Check process descriptors
 
 Review the [descriptor cases](test_descriptors.py) and the [hosted module setup](#check-the-published-directory-modules).

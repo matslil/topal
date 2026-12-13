@@ -60,6 +60,9 @@ The [boot metadata checks](step-4-source-namespace.md#observing-an-immutable-fil
 compare complete x86-64 stat records by name and by open reference.
 The [working directory checks](step-4-source-namespace.md#selecting-a-working-directory)
 also follow relative names, alias closure and complete name delivery.
+The [working directory calls](step-4-source-namespace.md#changing-directory-through-a-process-descriptor)
+connect `chdir`, `fchdir` and `getcwd` to the process table and
+compare permission decisions, slot reuse and exact name delivery.
 The [process table](step-4-source-descriptors.md) now connects descriptor
 numbers to the file and directory owners in the hosted comparisons.
 The [handoff cases](step-4-source-descriptors.md#inheriting-the-initial-descriptors)
