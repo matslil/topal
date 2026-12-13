@@ -138,6 +138,13 @@ later in the same file. Compare the returned value with the expected
 answer. Direct access to the private helper must still fail. A caller
 with its own same-named helper must leave the answer unchanged.
 
+For `E-DUPLICATE-BINDING` in a composed test, check the reported file
+and line before changing either module. For example, the Device Tree
+and open flag fixtures can each declare a local `decode`. In a combined
+caller, keep distinct aliases or use the full module path. Use synthetic
+tree data and flag words. Verify that both results contribute to the
+comparison without reading firmware or opening the named file on the host.
+
 For an ordinary hosted build with a source dependency, inspect the
 [compiler metadata](../../../../src/topal-compiler/src/artifact.rs)
 beside the output before running it. For output `example`, read
@@ -212,6 +219,21 @@ the [resource baseline procedure](../../../../se/test-strategy.md) and use
 `scripts/test_resource_usage.py compare` through the bounded runner with the
 appropriate `--domain` (`rust`, `topal`, `interpreter` or `compiler`). These are
 domain-wide measurements. Preserve existing baselines during diagnosis.
+
+## Interpreter stack failures
+
+When a hosted comparison reports `has overflowed its stack`, identify
+the failing process from the runner. If the interpreter stopped before
+compilation, both compiler comparisons remain unrun. Check the source
+call chain, termination and input depth before changing the test.
+
+For example, one `openat` test entered the pathname walker from inside
+several base selection helpers. Returning the selected base first let
+the caller enter the same walker after selection finished.
+Compare the same path, object, owner state and failure cases with the
+original limits. A passing example leaves the general stack bound open.
+Keep a reported safety interruption [paused](../SKILL.md#resume-from-evidence)
+even if a separate stack failure is understood.
 
 ## Hosted test timeouts
 

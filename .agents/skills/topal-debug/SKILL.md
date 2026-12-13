@@ -61,6 +61,7 @@ and the original acceptance criteria.
    | A library call fails or loads the wrong code | [Published functions and build inputs](references/toolchain.md#published-functions-and-build-inputs) |
    | A systems profile rejects ordinary Topal code | [Isolate the compiler decision](references/toolchain.md#isolate-a-systems-compiler-decision) |
    | Native-only difference, optimization or resource regression | [Compiler and resource comparisons](references/toolchain.md#compiled-behavior-and-cost) |
+   | Interpreter reports a stack overflow | [Check the call chain and the last completed stage](references/toolchain.md#interpreter-stack-failures) |
    | Timeout in an ordinary hosted test | [Identify which stage timed out](references/toolchain.md#hosted-test-timeouts) |
    | Linux reference, Topal boot, syscall or container failure | [x86-64 QEMU lab](../../../linux-kernel/labs/qemu/x86_64/debugging.md) |
 
