@@ -164,6 +164,23 @@ leaves no base and the lookup returns −9. After reuse, slot 0
 contains (2, 1). A stale reply for (1, 1) must leave the observation
 unconfirmed. Compare both fields even when the serial is unchanged.
 
+### Check compiler name decisions
+
+For [combined `newfstatat` errors](../../../step-4-source-namespace.md#preserving-name-errors-until-flag-admission),
+read the [decision tables](../../../../src/topal-compiler/src/systems_namespace_acquisition.rs)
+and the [four scalar tests](../../../../src/topal-compiler/src/systems_namespace_acquisition_tests.rs)
+first. These tests read numbers and branch names. They do not generate
+or execute a guest. Check their imports before selecting the cases.
+
+Start with `stat_preserves_acquisition_errors_unless_the_flags_reject`.
+For a copied length of zero and flags `1` the path checks must select
+`namespace-einval` before `namespace-enoent`. For a saved error of
+−14 with `AT_EMPTY_PATH` the error must stay distinct from a copied
+zero. Compare [the hosted cases](../../../tools/device-tree/README.md#check-newfstatat-metadata)
+using the same inputs. A disagreement can be investigated in the
+flag decoder, copier and first matching branch without constructing
+a guest. Leave actual delivery and cleanup open.
+
 For [`newfstatat`](../../../tools/device-tree/README.md#check-newfstatat-metadata),
 separate name acquisition, flag validation, slot selection and metadata.
 Start with `StatAt.test_empty`. The first zero byte differs from having
@@ -181,6 +198,8 @@ unpacks the working directory, optional bytes and limit in its
 parameter list. The interpreter rejected the original single binding
 for that tuple before reaching any lookup. Compare the same synthetic
 caller after changing the declaration.
+
+### Check descriptors and directories
 
 For differing slot flags, use [fixed x86-64 words](../../../tools/device-tree/README.md#check-x86-64-open-flags).
 In `OpenFlags.test_read` all high bits are set. Check the decoded
@@ -222,6 +241,8 @@ and complete listing the owner accepted. Then compare the staged bytes
 with the expected record. A refusal should leave the next read at the
 same position. This isolates selection and packing without reading a live
 directory. It leaves actual guest delivery unverified.
+
+### Check providers and toolchain decisions
 
 For an unresolved [provider reference](../../../tools/device-tree/README.md#check-a-provider-reference),
 start with the reason and byte offset in `reference_errors`. Check the
@@ -301,23 +322,6 @@ synthetic events in the required order and with one event missing.
 Record whether the reader rejects the incomplete record. Leave actual
 delivery, timing and final guest state open. Avoid creating a privileged
 fault workload or attaching a live debugger to obtain the missing event.
-
-## Check compiler name decisions
-
-For [combined `newfstatat` errors](../../../step-4-source-namespace.md#preserving-name-errors-until-flag-admission),
-read the [decision tables](../../../../src/topal-compiler/src/systems_namespace_acquisition.rs)
-and the [four scalar tests](../../../../src/topal-compiler/src/systems_namespace_acquisition_tests.rs)
-first. These tests read numbers and branch names. They do not generate
-or execute a guest. Check their imports before selecting the cases.
-
-Start with `stat_preserves_acquisition_errors_unless_the_flags_reject`.
-For a copied length of zero and flags `1` the path checks must select
-`namespace-einval` before `namespace-enoent`. For a saved error of
-−14 with `AT_EMPTY_PATH` the error must stay distinct from a copied
-zero. Compare [the hosted cases](../../../tools/device-tree/README.md#check-newfstatat-metadata)
-using the same inputs. A disagreement can be investigated in the
-flag decoder, copier and first matching branch without constructing
-a guest. Leave actual delivery and cleanup open.
 
 ## Check a directory position with ordinary Topal values
 
