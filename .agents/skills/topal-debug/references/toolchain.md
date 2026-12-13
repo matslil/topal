@@ -274,17 +274,25 @@ caller, keep distinct aliases or use the full module path. Use synthetic
 tree data and flag words. Verify that both results contribute to the
 comparison without reading firmware or opening the named file on the host.
 
-For an ordinary hosted build with a source dependency, inspect the
+For a question about an existing hosted output, read the
 [compiler metadata](../../../../src/topal-compiler/src/artifact.rs)
-beside the output before running it. For output `example`, read
-`example.topal.json`. Check the target and optimization level. Compare
-`source_sha256` with the exact application bytes and the ordered
-`dependencies` with the expected module identities and source hashes.
+beside it. For output `example`, read `example.topal.json`. No launch
+is needed to check the [manifest](../../../../spec/compiler.md#topal-compiler-artifact-001--complete-native-manifest).
+
+- Check the target and optimization level. Compare `source_sha256` with
+  the exact application bytes and the ordered `dependencies` with the
+  expected identities and hashes. A standalone example with no imports
+  or linked libraries should have an empty list.
+- For a locally built hosted program, check that `native_slices` names
+  exactly one `executable` with the SHA-256 digest of the actual output.
+  The compiler's `validate_slice` checks both the manifest and the
+  matching payload. A matching source digest alone misses a stale output.
+
 Use the [module selection rule](../../../../spec/compiler.md#topal-compiler-library-module-selection-001--selective-source-graph)
 to explain an unexpected dependency. If the record is missing or differs,
-keep the output unrun and check the selected inputs. Matching hashes
-establish which inputs the compiler recorded. They cannot establish
-what a program does or authorize execution.
+keep the output unrun and check the selected inputs. Matching hashes can
+show agreement with a record. They cannot establish the trustworthiness
+of its producer, describe program effects or authorize execution.
 
 If only the order differs, compare both lists with the
 [source dependency rule](../../../../spec/compiler.md#topal-compiler-library-source-001--qualified-source-library-functions).
