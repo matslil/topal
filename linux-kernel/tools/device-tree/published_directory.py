@@ -1,16 +1,14 @@
 """Run fixed Topal callers with separate source modules and check compiler inputs."""
 
 import hashlib
-import json
 from pathlib import Path
 import tempfile
 
-from test_compiled_policy import CACHE, TOPAL, TOPALC, BytesComparison
+from test_compiled_policy import CACHE, TARGET, TOPAL, TOPALC, BytesComparison
 from test_device_tree import CLOSE, END, NOP, blob, display, node, prop
 from test_dirent64 import PREAMBLE
 
 
-TARGET = "x86_64-unknown-linux-gnu"
 VFS_LIBRARY = "use library vfs (version is v0.1)\n"
 FIRMWARE_LIBRARY = "use library firmware (version is v0.1)\n"
 LINUX_LIBRARY = "use library linux (version is v0.1)\n"
@@ -74,26 +72,7 @@ class PublishedComparison(BytesComparison):
         return [self.stage_module(module) for module in modules]
 
     def compare_profiles(self, body, libraries, dependencies, expected):
-        source = self.work / "records.t"
-        source.write_text(PREAMBLE + libraries + body, encoding="utf-8")
-        for level in (0, 2):
-            # A subTest would continue with the next build after a failure.
-            try:
-                output = self.work / f"records-O{level}"
-                self.assertEqual(self.output(self.compiler_command(level, output, source)), b"")
-                self.check_output(output, source, dependencies, level, expected)
-            except Exception as error:
-                error.add_note(f"hosted comparison stopped at -O{level}")
-                raise
-
-    def check_output(self, output, source, dependencies, level, expected):
-        metadata = json.loads(output.with_suffix(".topal.json").read_bytes())
-        self.assertEqual(metadata["schema"], "topal.native-artifact/1")
-        self.assertEqual(metadata["target_triple"], TARGET)
-        self.assertEqual(metadata["optimization"], level)
-        self.assertEqual(metadata["source_sha256"], hashlib.sha256(source.read_bytes()).hexdigest())
-        self.assertEqual(metadata["dependencies"], dependencies)
-        self.assertEqual(self.output([output]), expected)
+        self.run_profiles(self.work / "records.t", PREAMBLE + libraries + body, dependencies, expected)
 
     def bind_rows(self, label, rows):
         # Only fixed examples in the tests become caller literals.

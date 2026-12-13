@@ -116,9 +116,11 @@ class PublishedDirectory(PublishedComparison):
 
     def test_metadata_before_execution(self):
         # Synthetic metadata and a mock. No tool or application is started.
-        source = self.app / "application.t"
-        source.write_text(PREAMBLE + "42\n", encoding="utf-8")
+        source_digest = hashlib.sha256((PREAMBLE + "42\n").encode()).hexdigest()
         output = self.work / "sample"
+        fixture = b"plain text"
+        output.write_bytes(fixture)
+        executable = {"kind": "executable", "sha256": hashlib.sha256(fixture).hexdigest()}
         record_path = output.with_suffix(".topal.json")
         deps = [
             {"identity": "linux.boot-namespace", "sha256": "1" * 64},
@@ -126,13 +128,16 @@ class PublishedDirectory(PublishedComparison):
         ]
         complete = {
             "schema": "topal.native-artifact/1", "target_triple": TARGET, "optimization": 0,
-            "source_sha256": hashlib.sha256(source.read_bytes()).hexdigest(), "dependencies": deps,
+            "source_sha256": source_digest, "dependencies": deps, "native_slices": [executable],
         }
         with patch.object(self, "output", return_value=b"42\n") as run:
             with self.assertRaises(FileNotFoundError):
-                self.check_output(output, source, deps, 0, b"42\n")
+                self.check_output(output, source_digest, deps, 0, b"42\n")
             for change in (
                 {"schema": "future"}, {"target_triple": "other"}, {"optimization": 2},
+                {"optimization": False}, {"native_slices": [executable, executable]},
+                {"native_slices": [dict(executable, kind="object")]},
+                {"native_slices": [dict(executable, sha256="0" * 64)]},
                 {"source_sha256": "0" * 64}, {"dependencies": []},
                 {"dependencies": deps[::-1]},
                 {"dependencies": [deps[0], deps[0]]},
@@ -141,10 +146,10 @@ class PublishedDirectory(PublishedComparison):
                 with self.subTest(change=change):
                     record_path.write_text(json.dumps(complete | change), encoding="utf-8")
                     with self.assertRaises(AssertionError):
-                        self.check_output(output, source, deps, 0, b"42\n")
+                        self.check_output(output, source_digest, deps, 0, b"42\n")
             run.assert_not_called()
             record_path.write_text(json.dumps(complete), encoding="utf-8")
-            self.check_output(output, source, deps, 0, b"42\n")
+            self.check_output(output, source_digest, deps, 0, b"42\n")
             run.assert_called_once_with([output])
 
     def test_record_module(self):

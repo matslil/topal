@@ -168,7 +168,7 @@ integer widths, an index and two byte limits. The tests supply the
 transfer outcome. They use the board names only to compute sizes.
 
 ```sh
-rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_directory_cursor.py -v DirectoryCursor.test_complete_records DirectoryCursor.test_resume_after_rejection DirectoryCursor.test_invalid_input_and_eof DirectoryCursor.test_exact_widths DirectoryCursor.test_board_boundaries
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_directory_cursor.py -f -v DirectoryCursor.test_complete_records DirectoryCursor.test_resume_after_rejection DirectoryCursor.test_invalid_input_and_eof DirectoryCursor.test_exact_widths DirectoryCursor.test_board_boundaries
 ```
 
 Start with `DirectoryCursor.test_complete_records` for one prefix.
@@ -352,7 +352,7 @@ module from standard input with output disabled.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_directory_transfer.py -v DirectoryTransfer.test_window DirectoryTransfer.test_window_extent
-rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_directory_cursor.py -v DirectoryCursor.test_aligned_boundaries
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_directory_cursor.py -f -v DirectoryCursor.test_aligned_boundaries
 rtk scripts/run_bounded.py --memory-limit 1455M -- env RUST_MIN_STACK=16777216 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_DEV_CODEGEN_UNITS=1024 CARGO_INCREMENTAL=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_PROFILE_TEST_CODEGEN_UNITS=1024 cargo test --locked -j1 -p topal-compiler --lib -- --exact systems_numeric_library::window::tests::accounts_for_every_width_and_retains_the_ordered_fold systems_numeric_library::window::tests::adapter_links_only_the_requested_prefix_in_order systems_numeric_library::window::tests::refuses_missing_folds_and_unrepresentable_results systems_numeric_library::window::tests::ordinary_numeric_policies_keep_their_existing_subset systems_numeric_library::window::tests::proof_budget_is_distinct_from_the_invocation_limit
 ```
 
@@ -939,9 +939,27 @@ for the original failure and remaining native obligations.
 
 ### Check when the comparison stops
 
-Review these [mock cases](test_published_directory.py) first. They
-stage synthetic files in disposable directories and replace tool
-and application calls. Expect seven cases and no tool launch.
+The [single-file](test_compiled_policy.py) and [published module](published_directory.py)
+helpers share `run_profiles`. Check the [single-file mocks](test_hosted_comparison.py)
+and [published module mocks](test_published_directory.py) first.
+They stage inert text in disposable directories and replace tool
+and application calls. Run each group separately. Expect four cases
+and then seven cases with no tool launch.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_hosted_comparison.py -f -v \
+  HostedChecks.test_missing_record \
+  HostedChecks.test_wrong_record \
+  HostedChecks.test_wrong_reply \
+  HostedChecks.test_both_profiles
+```
+
+The original single-file helper requested both builds and both launches
+when the compiler mock supplied no record. The corrected helper stops
+after the first compiler call. A wrong digest or unexpected dependency
+has the same result. A wrong application reply stops before the next
+build. Only the matching control requests all five calls, including
+the interpreter.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_published_directory.py -f -v \
@@ -1205,13 +1223,19 @@ Run from the repository root on x86-64 Linux.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 1455M -- env RUST_MIN_STACK=16777216 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_DEV_CODEGEN_UNITS=1024 CARGO_INCREMENTAL=0 cargo build --locked -p topal-compiler --bin topalc -j1
-rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_compiled_policy.py -v
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_compiled_policy.py -f -v
 ```
 
 The [comparison](test_compiled_policy.py) appends a fixed expression to
 a temporary copy of the reader, policy, graph or ledger module. Each
 application prints its result. The interpreter reads the source on standard
 input. The compiler builds ordinary Linux applications at `-O0` and `-O2`.
+For each fresh build, the [compiler](../../../src/topal-compiler/src/artifact.rs)
+validates its manifest on emission. The comparison checks the schema,
+target, level, source digest, ordered dependencies and sole executable
+digest before launch. The single-file examples expect no dependencies.
+These checks bind the [manifest](../../../spec/compiler.md#topal-compiler-artifact-001--complete-native-manifest)
+to a local comparison. They cannot establish trust in an external artifact.
 All three outputs must match the expected value byte for byte.
 Each command must finish within 60 seconds with exit status
 zero and empty standard error. The test removes its own temporary directory
