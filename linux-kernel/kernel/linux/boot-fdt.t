@@ -3,34 +3,64 @@ use library firmware (version is v0.1)
 
 # TK-LINUX-BOOT-FDT-001. This is the Linux checksum convention for
 # the whole flat boot image, independent of property enumeration.
-# XOR with the 32-bit polynomial using exact integers. For each run
-# of set bits i through j, x % 2^(j+1) - x % 2^i selects those bits.
-# x XOR p = x + p - 2 * (x AND p). All divisors are positive constants.
-reduce-polynomial is fn (x : Int) -> Int
-  # 0x04c11db7 has runs 0-2, 4-5, 7-8, 10-12, 16, 22-23 and 26.
-  low is (x % 8) + ((x % 64) - (x % 16))
-  middle is ((x % 512) - (x % 128)) + ((x % 8192) - (x % 1024))
-  upper is ((x % 131072) - (x % 65536)) + ((x % 16777216) - (x % 4194304))
-  high is (x % 134217728) - (x % 67108864)
-  (x + 79764919) - (2 * (low + middle + upper + high))
+# The shift register is four groups of eight coefficients, most
+# significant first. Fold the input into these immutable bits. Only
+# the final conversion needs to construct the full numeric residue.
+Crc is Union
+  Register : (Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean)
 
-next-bit is fn (value : Int, input : Boolean) -> Int
-  high is value >= 2147483648
-  shifted is (2 * value) % 4294967296
-  high xor input
-    true then reduce-polynomial shifted
-    false then shifted
+shift is fn (
+  (b31 : Boolean, b30 : Boolean, b29 : Boolean, b28 : Boolean, b27 : Boolean, b26 : Boolean, b25 : Boolean, b24 : Boolean, b23 : Boolean, b22 : Boolean, b21 : Boolean, b20 : Boolean, b19 : Boolean, b18 : Boolean, b17 : Boolean, b16 : Boolean, b15 : Boolean, b14 : Boolean, b13 : Boolean, b12 : Boolean, b11 : Boolean, b10 : Boolean, b9 : Boolean, b8 : Boolean, b7 : Boolean, b6 : Boolean, b5 : Boolean, b4 : Boolean, b3 : Boolean, b2 : Boolean, b1 : Boolean, b0 : Boolean),
+  input : Boolean
+) -> Crc
+  # The leading coefficient cancels. XOR feedback into positions
+  # 26, 23, 22, 16, 12, 11, 10, 8, 7, 5, 4, 2, 1, 0 (0x04c11db7).
+  feedback is b31 xor input
+  Register (
+    b30, b29, b28, b27, b26, b25 xor feedback, b24, b23,
+    b22 xor feedback, b21 xor feedback, b20, b19, b18, b17, b16, b15 xor feedback,
+    b14, b13, b12, b11 xor feedback, b10 xor feedback, b9 xor feedback, b8, b7 xor feedback,
+    b6 xor feedback, b5, b4 xor feedback, b3 xor feedback, b2, b1 xor feedback, b0 xor feedback, feedback
+  )
 
-remainder is fn ((value : Int, rest : Int)) -> Int
+next-bit is fn (value : Crc, input : Boolean) -> Crc
   value
+    Register bits then shift (bits, input)
 
-next-byte is fn (value : Int, byte : Int) -> Int
-  steps : List Int is Entry (7, Entry (6, Entry (5, Entry (4, Entry (3, Entry (2, Entry (1, Entry (0, Empty))))))))
-  result is steps fold (value, byte) { (current, rest), index } (next-bit (current, rest >= 128), (2 * rest) % 256)
-  remainder result
+next-byte is fn (value : Crc, byte : Int) -> Crc
+  a is next-bit (value, byte >= 128)
+  b is next-bit (a, (byte % 128) >= 64)
+  c is next-bit (b, (byte % 64) >= 32)
+  d is next-bit (c, (byte % 32) >= 16)
+  e is next-bit (d, (byte % 16) >= 8)
+  f is next-bit (e, (byte % 8) >= 4)
+  g is next-bit (f, (byte % 4) >= 2)
+  next-bit (g, (byte % 2) = 1)
+
+coefficient is fn (bit : Boolean, weight : Int) -> Int
+  bit
+    true then weight
+    false then 0
+
+octet is fn ((a : Boolean, b : Boolean, c : Boolean, d : Boolean, e : Boolean, f : Boolean, g : Boolean, h : Boolean)) -> Int
+  high is ((coefficient (a, 128)) + (coefficient (b, 64))) + ((coefficient (c, 32)) + (coefficient (d, 16)))
+  low is ((coefficient (e, 8)) + (coefficient (f, 4))) + ((coefficient (g, 2)) + (coefficient (h, 1)))
+  high + low
+
+residue is fn ((b31 : Boolean, b30 : Boolean, b29 : Boolean, b28 : Boolean, b27 : Boolean, b26 : Boolean, b25 : Boolean, b24 : Boolean, b23 : Boolean, b22 : Boolean, b21 : Boolean, b20 : Boolean, b19 : Boolean, b18 : Boolean, b17 : Boolean, b16 : Boolean, b15 : Boolean, b14 : Boolean, b13 : Boolean, b12 : Boolean, b11 : Boolean, b10 : Boolean, b9 : Boolean, b8 : Boolean, b7 : Boolean, b6 : Boolean, b5 : Boolean, b4 : Boolean, b3 : Boolean, b2 : Boolean, b1 : Boolean, b0 : Boolean)) -> Int
+  a is octet (b31, b30, b29, b28, b27, b26, b25, b24)
+  b is octet (b23, b22, b21, b20, b19, b18, b17, b16)
+  c is octet (b15, b14, b13, b12, b11, b10, b9, b8)
+  d is octet (b7, b6, b5, b4, b3, b2, b1, b0)
+  first-half is (a * 256) + b
+  second-half is (c * 256) + d
+  (first-half * 65536) + second-half
 
 checksum is fn (bytes : List Int) -> Int
-  bytes fold 4294967295 { value, byte } next-byte (value, byte)
+  initial is Register (true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true)
+  final is bytes fold initial { state, byte } next-byte (state, byte)
+  final
+    Register bits then residue bits
 
 pub fdt-crc is fn (bytes : List Int) -> Optional Int
   absent : Optional Int is None
@@ -77,3 +107,45 @@ pub boot-fdt is fn (id : Int, (reference : Optional Int, current : Optional List
   current
     None then NoBootFdt
     Some bytes then check-reference ((id, bytes), reference)
+
+file-identity is fn ((id : Int, bytes : List Int)) -> Optional (Int, Int)
+  size : Int is entry-count bytes
+  Some (id, size)
+
+pub fdt-object is fn (file : BootFdt) -> Optional (Int, Int)
+  absent : Optional (Int, Int) is None
+  file
+    BootFdtFile image then file-identity image
+    otherwise absent
+
+# The lookup and the access decision must identify the same object as
+# the retained bytes. The owner pins all three to one generation.
+file-matches? is fn (expected : (Int, Boolean, Int, Int, Int), facts : Optional (Int, Boolean, Int, Int, Int)) -> Boolean
+  facts
+    None then false
+    Some row then row = expected
+
+permitted? is fn (id : Int, access : Optional (Int, Boolean)) -> Boolean
+  access
+    None then false
+    Some decision then decision = (id, true)
+
+checked-backing is fn (
+  (id : Int, bytes : List Int),
+  (facts : Optional (Int, Boolean, Int, Int, Int), access : Optional (Int, Boolean))
+) -> Optional List Int
+  absent : Optional List Int is None
+  size : Int is entry-count bytes
+  matches is file-matches? ((id, false, size, 256, 1), facts)
+  matches and (permitted? (id, access))
+    true then Some bytes
+    false then absent
+
+pub fdt-backing is fn (
+  file : BootFdt,
+  request : (Optional (Int, Boolean, Int, Int, Int), Optional (Int, Boolean))
+) -> Optional List Int
+  absent : Optional List Int is None
+  file
+    BootFdtFile image then checked-backing (image, request)
+    otherwise absent
