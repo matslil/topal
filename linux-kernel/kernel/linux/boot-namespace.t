@@ -369,3 +369,113 @@ pub boot-cwd-result is fn (offer : CwdOffer, receipt : Optional List Int) -> Opt
   receipt
     None then cwd-failed offer
     Some copied then cwd-delivered (offer, copied)
+
+# TK-LINUX-PROC-DIRECTORY-001. Rows are in enumeration order. The
+# namespace object is independent of every inode visible in this mount.
+pub ProcRoot is Union
+  NoProcRoot
+  ProcRows : (Int, Int, List (Int, Int, Int, List Int))
+
+proc-order-step is fn ((pending : List Int, order : Int), byte : Int) -> (List Int, Int)
+  pending
+    Empty then (pending, order)
+    Entry (previous, rest) then proc-order-byte ((rest, order), (previous, byte))
+
+proc-order-byte is fn ((rest : List Int, order : Int), (previous : Int, byte : Int)) -> (List Int, Int)
+  order = 0
+    true then (rest, byte - previous)
+    false then (rest, order)
+
+proc-increasing? is fn ((rest : List Int, order : Int)) -> Boolean
+  (empty? rest) and (order > 0)
+
+proc-after? is fn (previous : List Int, name : List Int) -> Boolean
+  (entry-count previous) = (entry-count name)
+    true then proc-increasing? (name fold (previous, 0) { state, b } proc-order-step (state, b))
+    false then (entry-count previous) < (entry-count name)
+
+proc-name? is fn (name : List Int) -> Boolean
+  valid is name fold true { ok, b } ok and ((b > 0) and ((b < 256) and (not (b = 47))))
+  numeric is name fold true { ok, b } ok and ((48 <= b) and (b <= 57))
+  dots is (name = (system-label ".")) or (name = (system-label ".."))
+  special is (name = (system-label "self")) or (name = (system-label "thread-self"))
+  (valid and ((entry-count name) <= 255)) and (not (numeric or (dots or special)))
+
+proc-inode? is fn (used : List Int, inode : Int) -> Boolean
+  ((inode > 1) and (inode < 4294967296)) and (not (used contains-entry inode))
+
+# Dot entries have positions 0 and 1. The last registration resumes
+# at the first special link, even when the caller's page ends there.
+proc-next is fn (index : Int, last : Int) -> Int
+  index = last
+    true then 256
+    false then index + 1
+
+proc-registration is fn ((rows : List (Int, Int, Int, List Int), used : List Int, previous : List Int, valid : Boolean, last : Int, observed : Optional Int), (inode : Int, kind : Int, name : List Int)) -> (List (Int, Int, Int, List Int), List Int, List Int, Boolean, Int, Optional Int)
+  permitted is (kind = 4) or ((kind = 8) or (kind = 10))
+  link is name = (proc-link-name ())
+  accepted is (proc-inode? (used, inode)) and (permitted and ((not link) or (kind = 10)))
+  ordered is (proc-after? (previous, name)) and (proc-name? name)
+  cookie is proc-next (entry-count rows, last)
+  next is rows append (inode, cookie, kind, name)
+  checked is valid and (accepted and ordered)
+  link
+    true then (next, used append inode, name, checked, last, Some inode)
+    false then (next, used append inode, name, checked, last, observed)
+
+proc-digits is fn (pid : Int) -> List Int
+  empty : List Int is Empty
+  parts is collect (pid iterate ({ i } units (i /% 10)) take-while ({ i } i > 0))
+  parts fold empty { result, part } result prepend (48 + (part % 10))
+
+# Keep the last link or process pending until its successor is known.
+proc-pending is fn ((previous : Int, inode : Int), next : Int) -> (Int, Int, Int, List Int)
+  previous = 0
+    true then (inode, 258 + next, 10, system-label "thread-self")
+    false then (inode, 258 + next, 4, proc-digits previous)
+
+proc-process is fn ((rows : List (Int, Int, Int, List Int), used : List Int, previous : Int, pending : Int, limit : Int, valid : Boolean), (pid : Int, inode : Int)) -> (List (Int, Int, Int, List Int), List Int, Int, Int, Int, Boolean)
+  ordered is (pid > previous) and (pid < limit)
+  valid and (ordered and (proc-inode? (used, inode)))
+    false then (rows, used, previous, pending, limit, false)
+    true then (rows append (proc-pending ((previous, pending), pid)), used append inode, pid, inode, limit, true)
+
+proc-end is fn ((owner : Int, generation : Int), (rows : List (Int, Int, Int, List Int), used : List Int, previous : Int, pending : Int, limit : Int, valid : Boolean)) -> ProcRoot
+  valid
+    false then NoProcRoot
+    true then ProcRows (owner, generation, rows append (proc-pending ((previous, pending), limit)))
+
+proc-groups is fn ((owner : Int, generation : Int, limit : Int, link : Optional Int, process-link : Int, thread-link : Int, groups : List (Int, Int)), (rows : List (Int, Int, Int, List Int), used : List Int, previous : List Int, valid : Boolean, last : Int, observed : Optional Int)) -> ProcRoot
+  prefix is rows append (process-link, 257, 10, system-label "self")
+  initial is (prefix, used, 0, thread-link, limit, valid and (link = observed))
+  result is groups fold initial { state, pair } proc-process (state, pair)
+  proc-end ((owner, generation), result)
+
+proc-prefix is fn ((owner : Int, generation : Int, limit : Int, link : Optional Int), (fixed : List (Int, Int, List Int), process-link : Int, thread-link : Int, groups : List (Int, Int))) -> ProcRoot
+  empty : List (Int, Int, Int, List Int) is Empty
+  none : List Int is Empty
+  absent : Optional Int is None
+  dot is empty append (1, 1, 4, system-label ".")
+  dots is dot append (1, 2, 4, system-label "..")
+  seen is none append process-link
+  valid is (proc-inode? (none, process-link)) and (proc-inode? (seen, thread-link))
+  last : Int is (entry-count fixed) + 1
+  initial is (dots, seen append thread-link, none, valid, last, absent)
+  result is fixed fold initial { state, row } proc-registration (state, row)
+  proc-groups ((owner, generation, limit, link, process-link, thread-link, groups), result)
+
+pub boot-proc-root is fn ((owner : Int, generation : Int, limit : Int, link : Optional Int), (fixed : List (Int, Int, List Int), process-link : Int, thread-link : Int, groups : List (Int, Int))) -> ProcRoot
+  identity is (owner > 0) and (generation > 0)
+  counts is (not (empty? fixed)) and ((entry-count fixed) <= 254)
+  identity and (counts and ((limit > 1) and (limit <= 4194304)))
+    true then proc-prefix ((owner, generation, limit, link), (fixed, process-link, thread-link, groups))
+    false then NoProcRoot
+
+proc-entries is fn ((owner : Int, generation : Int, rows : List (Int, Int, Int, List Int))) -> Optional List (Int, Int, Int, List Int)
+  Some rows
+
+pub boot-proc-rows is fn (view : ProcRoot) -> Optional List (Int, Int, Int, List Int)
+  absent : Optional List (Int, Int, Int, List Int) is None
+  view
+    NoProcRoot then absent
+    ProcRows data then proc-entries data
