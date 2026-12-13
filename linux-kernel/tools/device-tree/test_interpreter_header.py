@@ -25,7 +25,7 @@ def complete(key, data):
     return "InterpreterHeaderData " + display((key, data))
 
 
-class InterpreterHeader(PublishedComparison):
+class HeaderComparison(PublishedComparison):
     def compare_header(self, source, expected, *, walk=False):
         modules = [TABLE, SELECTION, FILE]
         if walk:
@@ -33,6 +33,34 @@ class InterpreterHeader(PublishedComparison):
         self.compare_text(source, LINUX_LIBRARY + POLICY + VFS_LIBRARY, modules,
                           "(" + ", ".join(expected) + ")", check_file=True)
 
+    def prepared(self, data):
+        # Isolate the header reader with a fixed namespace answer. Vary
+        # only the second file and its reported size, keeping both live.
+        sample = fields(64, 56, 1) + row(3, 120, 3) + b"ld\0"
+        bindings = []
+        main = self.bind_bytes("main", sample, bindings)
+        other = self.bind_bytes("other", data, bindings)
+        return PROGRAM + READER + "\n".join(bindings) + f"""
+choose is linux elf64-programs interpreter-resolve
+check is linux elf64-programs interpreter-check
+allow is linux elf64-programs interpreter-authorize
+live is state (retain ((41, 65535, 2), (Some (8, false, {len(sample)}, 365, 1), Some {main})))
+a is start file
+b is accept (a, window (live, (ref, limit, request a)))
+c is accept (b, window (live, (ref, limit, request b)))
+d is accept (c, window (live, (ref, limit, request c)))
+found is choose (d, (origin is for-lookup d, selected is Some (5, {len(data)}, 365), error is none))
+admitted is allow (found, (check found, Some 0))
+key is choice (admitted, 42)
+held is hold (live, (reference is ref, selection is key, metadata is Some (5, false, {len(data)}, 365, 1), bytes is Some {other}, maximum is 65535, quantum is 1))
+pending is prepare (admitted, (42, held-key held))
+ticket is issue pending
+report is inspect-held (held, (64, ticket))
+result is consume (pending, (report, none))
+"""
+
+
+class InterpreterHeader(HeaderComparison):
     def test_from_lookup(self):
         # Three main file reads, two links, an execution decision and
         # an independent file with a one-byte application read quantum.
@@ -68,32 +96,6 @@ original is take (live, (ref, no-error, 64, Some 2))
 """, [display(Some(key)), display(Some(TICKET)), complete(key, data), "None",
              display(Some(key)), "RetentionReleased", UNKNOWN, "FileData " + display((120, b"/l", 122))],
                             walk=True)
-
-    def prepared(self, data):
-        # Isolate the header reader with a fixed namespace answer. Vary
-        # only the second file and its reported size, keeping both live.
-        sample = fields(64, 56, 1) + row(3, 120, 3) + b"ld\0"
-        bindings = []
-        main = self.bind_bytes("main", sample, bindings)
-        other = self.bind_bytes("other", data, bindings)
-        return PROGRAM + READER + "\n".join(bindings) + f"""
-choose is linux elf64-programs interpreter-resolve
-check is linux elf64-programs interpreter-check
-allow is linux elf64-programs interpreter-authorize
-live is state (retain ((41, 65535, 2), (Some (8, false, {len(sample)}, 365, 1), Some {main})))
-a is start file
-b is accept (a, window (live, (ref, limit, request a)))
-c is accept (b, window (live, (ref, limit, request b)))
-d is accept (c, window (live, (ref, limit, request c)))
-found is choose (d, (origin is for-lookup d, selected is Some (5, {len(data)}, 365), error is none))
-admitted is allow (found, (check found, Some 0))
-key is choice (admitted, 42)
-held is hold (live, (reference is ref, selection is key, metadata is Some (5, false, {len(data)}, 365, 1), bytes is Some {other}, maximum is 65535, quantum is 1))
-pending is prepare (admitted, (42, held-key held))
-ticket is issue pending
-report is inspect-held (held, (64, ticket))
-result is consume (pending, (report, none))
-"""
 
     def test_short(self):
         self.compare_header(self.prepared(b"x" * 63) + """
