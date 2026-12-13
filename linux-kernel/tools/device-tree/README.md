@@ -185,6 +185,38 @@ the file keeps the same name through replacement. The old access
 decision must cease to work. A matching decision after confirmed
 startup must return all twelve bytes.
 
+## Check the interpreter name in program metadata
+
+Review the [fixed records](test_elf_interpreter.py) and the [hosted comparison](published_directory.py).
+The [portable selection](../../kernel/policy/elf-interpreter.t)
+uses normalized integer fields. The [x86-64 reader](../../kernel/arch/x86_64/linux/elf64-programs.t)
+decodes invented table rows. The last six cases also use the
+[immutable owner](../../kernel/vfs/immutable-file.t). The sample
+contains filler in place of any executable identity and no code.
+Keep all names as byte lists. These comparisons build only ordinary
+hosted Topal callers. They require no application binary, filesystem
+image, path lookup or VM.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_elf_interpreter.py -f -v \
+  ElfInterpreter.test_order ElfInterpreter.test_names ElfInterpreter.test_table \
+  ElfInterpreter.test_geometry ElfInterpreter.test_multiple ElfInterpreter.test_sizes \
+  ElfInterpreter.test_errors ElfInterpreter.test_binding ElfInterpreter.test_evidence \
+  ElfInterpreter.test_lookup ElfInterpreter.test_maximum \
+  ElfInterpreter.test_reader ElfInterpreter.test_windows \
+  ElfInterpreter.test_lifetime ElfInterpreter.test_truncated ElfInterpreter.test_geometry_bytes \
+  ElfInterpreter.test_owner
+```
+
+Check each of the seventeen names. For the [three reads](../../design/elf-interpreter.md#tk-x64-elf-window-001)
+expect 26 bytes from 32, 56 from 64 and four from 120. The pathname
+is `abc`. Reading through the other alias must still return `ab` from
+120. Altering the generation, closing the reference or returning a
+different phase must withhold the result. A short table gives `-8`
+and a short name gives `-5`. A missing report leaves both unknown.
+The largest table **request** has 1,170 rows. No example constructs
+or decodes a table that large.
+
 ## Check the auxiliary vector file
 
 The [procfs cases](test_proc_auxv.py) use invented process identities,
