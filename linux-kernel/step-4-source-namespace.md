@@ -116,6 +116,45 @@ fails this opening. This models serialized transitions with trusted
 inputs. Live file identity, ordering of native access checks, staging
 and copying need their own evidence.
 
+## Seeking through an alias
+
+[TK-DEC-343](design/immutable-file-description.md#tk-vfs-immutable-seek-001)
+adds three seek origins to the [same file owner](kernel/vfs/immutable-file.t).
+The [hosted cases](tools/device-tree/README.md#check-file-seeks) passed
+in the interpreter and both x86-64 builds. With `abcd`, a seek from
+the end by −1 through reference two selects position three. Reference
+one reads `d`. A seek to seven followed by an end-relative seek of zero
+returns four. The file did not grow.
+
+The owner accepts position 2⁶³ − 1. There a zero-byte read succeeds
+and a one-byte request fails the full interval check. A positional read
+at one still returns `b` and preserves the shared position. Both +1
+and −2⁶³ relative to the maximum fail and leave the maximum intact.
+Subtracting 2⁶³ − 1 returns to zero. A closed reference wins over an
+unsupported origin. A different open stays at zero.
+
+The property test also seeks back one from the end of `zero`, then
+reads the zero byte through the other alias. Seeking one past the end
+of `flag` leaves its size at zero. These are ordinary Topal operations
+on retained bytes. Live descriptor lookup and syscall translation
+remain unverified for this implementation.
+
+The [compiler checks](../src/topal-compiler/src/systems_word_predicate.rs)
+use the exact two magnitude predicates from the file owner. They
+verify argument order, Boolean result conversion and LLVM before
+and after unused globals are removed. The [numeric runtime](../spec/systems-profile.md#topal-systems-numeric-runtime-001--owned-temporary-numeric-runtime)
+reports the following conservative temporary bounds in bytes.
+
+| Predicate | Widest operand in bits | Arguments | Evaluation | Header | Total |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `file-advance-fits?` | 65 | 72 | 320 | 32 | 424 |
+| `file-retreat-fits?` | 64 | 48 | 0 | 32 | 80 |
+
+These are separate checks with unsigned 64-bit inputs. The backward
+case receives the already computed magnitude. Neither check covers
+native signed decoding, choosing the origin, the complete state
+transition, stack use, publication or execution of the generated LLVM.
+
 ## Verification and limits
 
 The [focused comparisons](tools/device-tree/README.md#check-the-boot-namespace)

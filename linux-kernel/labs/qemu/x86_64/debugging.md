@@ -92,6 +92,12 @@ there too. The next successful sequential read returns `cd`. Compare
 the source offset and shared position separately before investigating
 the caller's observation of delivery.
 
+For a seek past EOF, compare [seek and read separately](../../../tools/device-tree/README.md#check-file-seeks).
+At the maximum signed position a zero-byte request succeeds while
+one byte makes the requested interval too large. A positional read
+at an earlier offset should still return data. Use the fixed cases
+to check that the shared position survives all three observations.
+
 For a directory read that returns the wrong name or cookie, compare the
 [retained rows](../../../tools/device-tree/README.md#check-the-retained-listing)
 before looking at the byte layout. For example, `bin` and `lib` both fit

@@ -407,6 +407,31 @@ the current shared position. A mismatch in `test_system_tree` alone
 calls for checking [path and backing selection](#check-the-system-tree-by-path)
 before the read. Keep actual guest delivery unverified.
 
+## Check file seeks
+
+Read the [fixed sequences](test_immutable_file.py) and [hosted module setup](#check-the-published-directory-modules).
+For a discrepancy past EOF, start with `ImmutableFile.test_seek_limits`.
+For a change to the shared position compare all four cases, then run
+the [eight read comparisons](#check-reads-through-file-aliases), including
+the two properties in `test_system_tree`.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_immutable_file.py -v ImmutableFile.test_seek ImmutableFile.test_seek_limits ImmutableFile.test_seek_lifetime ImmutableFile.test_seek_decisions
+```
+
+Compare the [selected origin, resulting position and next read](../../step-4-source-namespace.md#seeking-through-an-alias).
+The magnitude test compares 15 Boolean results, including sums that
+require 65 bits. For a compiler question, first review the [predicate checks](../../../src/topal-compiler/src/systems_word_predicate.rs)
+and [their setup](#check-the-numeric-decisions). The following single
+test verifies both functions as LLVM with verifier output disabled.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 1455M -- env RUST_MIN_STACK=16777216 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_DEV_CODEGEN_UNITS=1024 CARGO_INCREMENTAL=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_PROFILE_TEST_CODEGEN_UNITS=1024 cargo test --locked -j1 -p topal-compiler --lib -- --exact systems_numeric_library::predicate::tests::file_position_predicates_bound_the_sum_and_unsigned_distance
+```
+
+The compiler inputs are unsigned magnitudes. Native decoding of signed
+offsets and execution of these functions by a guest remain open.
+
 ## Check a fixed clock
 
 On the provider board, follow either reference to `/oscillator` and
