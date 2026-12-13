@@ -10,8 +10,9 @@ description: Choose safe diagnostics before building a reproducer or retrying a 
 Before writing a test or invoking a tool, identify the specific question,
 the authorized target and the smallest observation that would answer it.
 Check the full operation, including setup, generated code, child processes
-and cleanup. Apply this to existing helpers, ignored tests and queued work
-as well as new commands. Reassess whenever the method changes.
+and cleanup. Check [what can still run after a failure](../topal-verify/SKILL.md#check-where-a-run-stops),
+including retries, remaining profiles and queued work. Apply this to
+existing helpers and ignored tests too. Reassess whenever the method changes.
 
 For a sensitive or previously interrupted task, write down the decision
 before scheduling work. Name the question, the input, what will actually
