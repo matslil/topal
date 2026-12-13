@@ -268,8 +268,12 @@ observed-object is fn (facts : Optional (Int, Boolean, Int, Int, Int)) -> Option
     None then missing
     Some row then file-object row
 
-pub file-object-slot is fn (state : FileDescription, selected : Optional (Int, Int)) -> Optional Int
-  missing : Optional Int is None
+# TK-VFS-STAT-AT-001. Keep the complete owner observation for empty names.
+pub file-slot-metadata is fn (state : FileDescription, selected : Optional (Int, Int)) -> Optional (Int, Boolean, Int, Int, Int)
+  missing : Optional (Int, Boolean, Int, Int, Int) is None
   selected
     None then missing
-    Some reference then observed-object (file-metadata (state, reference))
+    Some reference then file-metadata (state, reference)
+
+pub file-object-slot is fn (state : FileDescription, selected : Optional (Int, Int)) -> Optional Int
+  observed-object (file-slot-metadata (state, selected))
