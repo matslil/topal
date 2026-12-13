@@ -69,6 +69,49 @@ comparing the provider's cell count with the remaining bytes. Reference
 resolution covers the three [supported lists](../../step-4-device-tree.md#provider-references).
 The reader also preserves raw property bytes.
 
+## Check the raw boot file
+
+The [raw file tests](test_boot_fdt.py) use invented bytes and the
+fixed [board](../../labs/qemu/x86_64/device-tree/board.dts). All names,
+including `/sys/firmware/fdt`, are inputs to the Topal namespace.
+Never read the host's firmware or pass a capture as caller source.
+
+Review [the fixture comparison](test_firmware_files.py), the
+[byte builder](test_compiled_policy.py) and the [published caller](published_directory.py)
+before running. Set `DTC` to the installed Device Tree compiler if
+it is outside `PATH`. First check that the compiled board agrees
+byte for byte with the fixed input. Stop if that comparison fails
+or the dependency is missing.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- env DTC="${DTC:-dtc}" python3 -B linux-kernel/tools/device-tree/test_firmware_files.py -f -v FileFixture.test_board_identity
+```
+
+The next caller always selects the [decoder](../../kernel/firmware/device-tree.t)
+and [raw file binding](../../kernel/linux/boot-fdt.t). View checks add
+the [boot rows](../../kernel/linux/boot-namespace.t) and
+[namespace](../../kernel/vfs/namespace.t). `test_raw_only` also uses the
+[file owner](../../kernel/vfs/immutable-file.t). `test_alongside_properties`
+adds the [property index](../../kernel/vfs/firmware-identities.t).
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_boot_fdt.py -f -v \
+  BootFdt.test_checksum \
+  BootFdt.test_reference_required \
+  BootFdt.test_integrity_and_structure \
+  BootFdt.test_raw_only \
+  BootFdt.test_denied_or_mismatched_reads \
+  BootFdt.test_unavailable_or_conflicting_file \
+  BootFdt.test_alongside_properties \
+  BootFdt.test_board
+```
+
+Expect eight cases. Start a discrepancy with the checksum of the
+nine ASCII digits `123456789`, which must be `0x0376e6e7`. Then check
+the declared length, boot reference, object, permission decision and
+actual bytes in that order. The board file must have 546 bytes and
+mode `0400`. See the [limits of these observations](../../step-4-device-tree.md#reading-the-raw-boot-file).
+
 ## Check a property file
 
 The [file tests](test_firmware_files.py) read the immutable tree and

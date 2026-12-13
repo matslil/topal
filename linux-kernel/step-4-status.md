@@ -77,6 +77,12 @@ a successful retry after a copy error. With a synthetic
 the file alias retains its position while marked standard input stays
 closed. Keep live image replacement, access checks and erasure unverified.
 
+The [raw boot file comparison](step-4-device-tree.md#reading-the-raw-boot-file)
+now covers the complete fixed board, CRC, namespace and permission
+receipts for `/sys/firmware/fdt`. The file can coexist with decoded
+properties. The hosted compiler and interpreter use synthetic inputs.
+Actual boot provenance, sanitization and guest delivery remain open.
+
 ## Hosted comparisons
 
 Work can continue independently on the [hosted Device Tree comparisons](tools/device-tree/README.md#compare-the-hosted-compiler-and-interpreter).

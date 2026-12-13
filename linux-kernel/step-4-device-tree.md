@@ -109,6 +109,81 @@ check the [diagnostic offset and reason](#failed-provider-lookups) and
 the absence of partial results. Two short final octets, an out-of-range
 value, a nondigit and an unclosed root each yield `None` for the whole report.
 
+## Reading the raw boot file
+
+[TK-DEC-372](design/device-tree-files.md#tk-linux-boot-fdt-001) adds
+the raw `/sys/firmware/fdt` view described by [LK-DT-006](knowledge/common/device-tree.md#lk-dt-006--raw-boot-tree-file).
+The [binding](kernel/linux/boot-fdt.t) compares the retained reference
+with a new checksum of the supplied publication image. It also checks
+the complete extent with the [decoder](kernel/firmware/device-tree.t).
+The [boot namespace](kernel/linux/boot-namespace.t) can now have the
+raw file alone, the system tree alone or both under the same parent.
+
+The [hosted cases](tools/device-tree/README.md#check-the-raw-boot-file)
+compare a most-significant-bit-first calculation in Topal with an
+independent reflected CRC implementation in Python. The standard
+Device Tree compiler from Fedora's `kernel-devel-7.3.6-200.fc44.x86_64`
+produced the exact [546-byte fixture](#hosted-verification). Its version
+is a build input, separate from the Linux 7.2.9 compatibility baseline.
+Only fixed, digest-checked values entered the Topal source.
+
+All eight raw file cases passed in the file and directory interpreters
+and in hosted builds at `-O0` and `-O2`. Seven existing [namespace
+cases](tools/device-tree/test_firmware_namespace.py) passed in directory
+mode and both hosted builds. Each suite ran under a 512 MiB limit.
+
+The [application](tools/device-tree/test_boot_fdt.py) checks the decoder
+directly on empty input as well as through the binding. The compiler
+[selects modules](../spec/compiler.md#topal-compiler-library-module-selection-001--selective-source-graph)
+by their complete path in the application. An earlier caller only named
+the binding and failed selection. The successful cases establish no
+support for loading an indirect dependency alone. See the [source
+selection guide](../.agents/skills/topal-debug/references/toolchain.md#review-the-selected-source-files).
+
+| Question | Observation |
+| --- | --- |
+| Can unchanged nodes hide a changed file? | Two blobs differing only in unused string bytes decode identically. The second returned `ChangedFdt` against the first checksum. |
+| Can a matching CRC override a length mismatch? | The reference for the malformed image matched. The decoder still rejected it. |
+| Can a failed join publish a prefix? | An occupied number, duplicate name, wrong ancestor or short reservation left the candidate unavailable. |
+| Does the raw file replace property data? | The raw file had object 11 and mode `0400`. The two-byte property had object 102 and mode `0444`. Each reader rejected the other object. |
+| Can a caller omit access evidence? | Missing, denied and wrong-object decisions yielded no backing. Changing any metadata field also failed. |
+| Which bytes reach a read? | The immutable file returned the magic, then the final five bytes through a positional request, then the length field at the unchanged sequential position. All board bytes matched separately. |
+
+I assessed publication as high risk and reviewed the data flow from
+the owner-supplied checksum through the matching access decision.
+These checks use synthetic owner observations. Trusted acquisition,
+early sanitization, reporting a warning, credential enforcement,
+atomic mount adoption and guest reads remain open. No host firmware,
+driver, physical memory or guest image was used.
+
+### Cost of the checksum
+
+The first hosted arithmetic implementation exceeded the 512 MiB limit
+on the small checksum test. [Integer division](../src/topal-compiler/src/runtime/value_core.ll)
+constructs intermediate quotient and remainder values one bit at a time.
+The [hosted compiler](../src/topal-compiler/src/codegen/generator_emit_optional_payload_pointer.rs)
+now selects a [direct remainder](../src/topal-compiler/src/runtime/hosted_modulo.ll)
+for two positive integers that fit in 64 bits. It reconstructs at most
+two unsigned limbs after checking sign and length. All other inputs
+take the general path. This preserves [Euclidean arithmetic](../spec/numbers.md#topal-num-int-modulo-001--euclidean-integer-modulo)
+and the [exact runtime contract](../spec/compiler.md#topal-compiler-exact-001--finite-exact-number-runtime).
+The original small case then passed at a measured 82.3 MiB peak.
+
+The full board still exhausted 512 MiB. The final Topal implementation
+shifts 32 Boolean coefficients and converts the result in four groups of eight.
+The same full board comparison then passed with a 256.7 MiB peak.
+These measurements describe the whole validation scope for each
+specific run. They establish no worst-case bound.
+
+I reviewed the arithmetic separately for zero, sign, truncation,
+allocation and the independence of the certified kernel runtime.
+The [boundary regression](../src/topal-compiler/tests/cli/hosted_modulo.rs)
+compared 15 cases to exact Rust results at `-O0` and `-O2`, including
+both sides of the 64-bit limit. The [code generation checks](../src/topal-compiler/src/codegen/tests/emits_required_nat_validation_for_dynamic_list_insertion.rs)
+kept dynamic failure handling and kernel arithmetic on their existing
+paths. The shared runtime digest is unchanged. No assembly or language
+change was needed.
+
 ## Reading the system tree as files
 
 [LK-DT-005](knowledge/common/device-tree.md#lk-dt-005--reading-the-system-tree-through-files)
