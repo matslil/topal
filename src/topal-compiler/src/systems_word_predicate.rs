@@ -172,14 +172,9 @@ mod tests {
         }
     }
 
-    #[test]
-    fn read_admission_keeps_the_carry_before_comparing_the_limit() {
-        // TOPAL-SYSTEMS-NUMERIC-RUNTIME-001, TK-X64-DESCRIPTOR-READ-001
-        const ARGUMENTS: &str =
-            include_str!("../../../linux-kernel/kernel/arch/x86_64/vfs/descriptor-arguments.t");
-        let range =
-            emit_systems_word_predicate_component(ARGUMENTS, "read-range-fits?", 2).unwrap();
-        check_predicate(&range, ARGUMENTS);
+    fn check_exact_sum(source: &str, name: &str) {
+        let range = emit_systems_word_predicate_component(source, name, 2).unwrap();
+        check_predicate(&range, source);
         assert_eq!(range.allocation.maximum_operand_bits, 65);
         assert_eq!(range.allocation.bridge_bytes, 48);
         assert_eq!(range.allocation.source_evaluation_bytes, 320);
@@ -187,18 +182,26 @@ mod tests {
     }
 
     #[test]
+    fn read_admission_keeps_the_carry_before_comparing_the_limit() {
+        // TOPAL-SYSTEMS-NUMERIC-RUNTIME-001, TK-X64-DESCRIPTOR-READ-001
+        const ARGUMENTS: &str =
+            include_str!("../../../linux-kernel/kernel/arch/x86_64/vfs/descriptor-arguments.t");
+        check_exact_sum(ARGUMENTS, "read-range-fits?");
+    }
+
+    #[test]
     fn directory_interval_keeps_the_carry_for_the_offset_check() {
         // TOPAL-SYSTEMS-NUMERIC-RUNTIME-001, TK-X64-DIRECTORY-IO-001
         const ARGUMENTS: &str =
             include_str!("../../../linux-kernel/kernel/arch/x86_64/vfs/descriptor-arguments.t");
-        let interval =
-            emit_systems_word_predicate_component(ARGUMENTS, "directory-interval-fits?", 2)
-                .unwrap();
-        check_predicate(&interval, ARGUMENTS);
-        assert_eq!(interval.allocation.maximum_operand_bits, 65);
-        assert_eq!(interval.allocation.bridge_bytes, 48);
-        assert_eq!(interval.allocation.source_evaluation_bytes, 320);
-        assert_eq!(interval.allocation.maximum_bytes, 400);
+        check_exact_sum(ARGUMENTS, "directory-interval-fits?");
+    }
+
+    #[test]
+    fn cwd_size_includes_the_terminator_without_wrapping() {
+        // TOPAL-SYSTEMS-NUMERIC-RUNTIME-001, TK-LINUX-CWD-DELIVERY-001
+        const BOOT: &str = include_str!("../../../linux-kernel/kernel/linux/boot-namespace.t");
+        check_exact_sum(BOOT, "boot-cwd-fits?");
     }
 
     #[test]
