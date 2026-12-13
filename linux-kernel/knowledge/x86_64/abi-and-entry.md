@@ -172,6 +172,29 @@ assigns 79 to `getcwd`, 80 to `chdir` and 81 to `fchdir`.
   unlinked directories and roots outside the visible tree remain outside
   this source comparison.
 
+## LK-X64-PROCESS-ID-001 — Process, thread and parent observations
+
+Reviewed against [Linux 7.2.9](../../baseline.md#lk-baseline-001--pinned-upstream-release)
+for native x86-64. The [entry rule](https://github.com/gregkh/linux/blob/v7.2.9/arch/x86/entry/entry_64.S#L108-L109)
+uses the low 32 bits of the syscall number as an `int`. The
+[pinned table](../../inventory/7.2.9/x86_64/syscalls.json) and
+[three definitions](https://github.com/gregkh/linux/blob/v7.2.9/kernel/sys.c#L943-L975)
+give the following argument-free scalar observations.
+
+| Number | Call | Result |
+| --- | --- | --- |
+| [39](https://github.com/gregkh/linux/blob/v7.2.9/arch/x86/entry/syscalls/syscall_64.tbl#L51) | `getpid` | The calling process's thread group ID |
+| [110](https://github.com/gregkh/linux/blob/v7.2.9/arch/x86/entry/syscalls/syscall_64.tbl#L122) | `getppid` | The real parent's thread group ID as visible to the caller |
+| [186](https://github.com/gregkh/linux/blob/v7.2.9/arch/x86/entry/syscalls/syscall_64.tbl#L198) | `gettid` | The calling thread's ID |
+
+Use the [register contract](#lk-x64-syscall-001--native-syscall-register-contract).
+No user buffer participates in these calls. In the [prepared Topal
+profile](../../design/reusable-process-observations.md#tk-linux-process-observation-001),
+each process has one thread, so the first and third results coincide.
+Keep the operations distinct for later thread groups. The profile only
+covers PID one and its single additional child. Namespace visibility
+changes, reparenting and additional threads require separate evidence.
+
 ## LK-X64-UNAME-001 — System identity
 
 Reviewed for native x86-64 on Linux 7.2.9. The [syscall table](https://github.com/gregkh/linux/blob/v7.2.9/arch/x86/entry/syscalls/syscall_64.tbl#L75)

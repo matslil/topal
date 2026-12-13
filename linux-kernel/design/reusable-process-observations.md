@@ -68,3 +68,33 @@ only the transfer owner receives the candidate. Confirm zero only for
 an exact receipt including every padding byte. Never turn a missing or
 contradictory receipt into success or a reported application fault.
 This data comparison cannot establish caller access or a native copy.
+
+## TK-LINUX-PROCESS-OBSERVATION-001
+
+TK-DEC-368 extends TK-DEC-247 to the existing
+[child](../../spec/systems-profile.md#topal-systems-static-process-child-001--owned-serialized-child-creation)
+and [cooperative pair](../../spec/systems-profile.md#topal-systems-static-process-pair-001--owned-cooperative-handoff-and-blocking-wait)
+profiles. Follow [retained observations](../../spec/systems-profile.md#topal-systems-static-process-identity-001--retained-process-observations)
+on every call. The private owner supplies two facts from one validated
+snapshot, the active PID and the PID of a live child if one exists.
+Missing active state cannot supply an answer. An exited relationship
+may still be waitable, but it supplies no live child.
+
+The portable result is ordered as process, thread, parent. For the
+initial parent it is `(1, 1, 0)` even while a live child is parked.
+For the active child it is `(n, n, 1)` only when the live relationship
+also names `n` and `2 <= n <= 2147483647`. A malformed live ID,
+a disagreement or a missing relationship for an active child leaves
+no result. Numerical agreement cannot establish liveness or ownership.
+The owner checks both, preserves the witness across exec and erases it
+at release. An ID can be reused after reaping. The [allocator](source-process-identity-transition.md)
+supplies a successor cursor and the [structured history](../../spec/systems-profile.md#topal-systems-structured-process-identity-001--nested-source-identity-history)
+counts creations. Neither determines the currently running process.
+
+Keep the [x86-64 mapping](../knowledge/x86_64/abi-and-entry.md#lk-x64-process-id-001--process-thread-and-parent-observations)
+in the target adapter. Reject observations outside the unsigned 64-bit
+register domain before taking the low word. Use the existing V6 selector
+once and distinguish an unrelated operation from a selected query with
+missing state. Neither case supplies a numeric application result.
+Another target can keep the same portable projection and supply its own
+selector width, vocabulary mapping and scalar return rules.
