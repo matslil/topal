@@ -121,8 +121,10 @@ first is read-file (owner opened, (ref (after, 1), 2, Some 1))
       "None", "None", "Some 1", "Some (1, 2, 1, true)",
       f"Some {32768 | NOFOLLOW | NONBLOCK}", data(0, bytes(1), 1)], modules)
 
-    def compare_paths(self, cases, setup="", current="live", observations=()):
-        lines, fields, expected = [], [], []
+    def compare_paths(self, cases, setup="", current="live", observations=(), delegations=None):
+        lines = ["handoff is vfs namespace namespace-open-delegation"]
+        fields, expected = [], []
+        delegations = delegations or {}
         for i, (word, name, view, limit, error, remaining) in enumerate(cases):
             lines.extend([
                 f"q{i} is request (({name}, 4096), linked {word})",
@@ -139,6 +141,16 @@ first is read-file (owner opened, (ref (after, 1), 2, Some 1))
                            f"selected-id access{i}", f"entry (state done{i}, 0)"])
             expected.extend(["None", str(remaining), "None" if error is None else f"Some {-error}",
                              "None", "Some (0, 1, 1, true)"])
+            fields.append(f"handoff result{i}")
+            expected.append(display(delegations.get(i)))
+            if i in delegations:
+                # Even an unsolicited matching receipt must not commit a slot.
+                lines.append(
+                    f"extra{i} is finish (({current}, slot{i}, report (Some (2, 1))), (choice{i}, codes))"
+                )
+                fields.extend([f"number extra{i}", f"ref (state extra{i}, 1)",
+                               f"answer (allocate (state done{i}, (false, 0)))"])
+                expected.extend(["None", "None", "Assigned (1, 2, 1)"])
         for i, observation in observations:
             fields.append(f"access{i}")
             expected.append(observation)
@@ -192,7 +204,30 @@ unpublished is bind (system, publish (7, absent))
             (1, "WalkResult UnavailableTree"),
             (2, "WalkResult UnavailableTree"),
             (3, f"WalkResult ExternalPath (7, {display(KEY)})"),
-        ])
+        ], delegations={3: Some((7, Some(KEY), 2, False, False, False, 40))})
+
+    def test_delegation(self):
+        suffix = b"item//../device-tree"
+        self.compare_paths([
+            (DIRECTORY | CLOEXEC, "proc", "mounted", "budget", None, 40),
+            (NOFOLLOW | DIRECTORY | 2, "other", "mounted", "budget", None, 39),
+            (0, "other", "mounted", "1", None, 0),
+            (1, "other", "mounted", "0", 40, 0),
+        ], f"""
+directory : List Int is {display(b"/proc/")}
+proc is directory append 0
+tail : List Int is {display(b"/../../../../tmp/" + suffix)}
+other is (path concat tail) append 0
+""", observations=[
+            (0, "WalkResult ExternalDirectory 7"),
+            (1, f"WalkResult ExternalPath (6, {display(suffix)})"),
+            (2, f"WalkResult ExternalPath (6, {display(suffix)})"),
+            (3, "WalkResult LinkLimit"),
+        ], delegations={
+            0: Some((7, None, 2, False, True, True, 40)),
+            1: Some((6, Some(suffix), 2, True, True, False, 39)),
+            2: Some((6, Some(suffix), 2, False, False, True, 0)),
+        })
 
     def test_priority(self):
         setup = ["t1 is live"]
@@ -247,6 +282,7 @@ d{i} is finish ((live, slot, nothing), (o{i}, codes))
         # on the slash form still survives as a shared status flag.
         modules = [FIRMWARE, BOOT, POLICY, ADAPTER, TABLE, CURSOR, ENCODER, IDENTITIES, TREE, FLAGS]
         self.compare_open(OPEN_DIRECTORY + f"""
+handoff is vfs namespace namespace-open-delegation
 plain is request ((path append 0, 4096), linked {DIRECTORY})
 proposal is plan ((live, status (flags {DIRECTORY})), slot-for plain)
 b is begin ((home, plain), (opening proposal, ordinary ()))
@@ -255,11 +291,11 @@ followed is target-of (resolve-link (other, budget))
 also is access (followed, offered? (inputs followed))
 (
   remaining result, number done, entry (after, 1), status-of (after, 1),
-  dir-reply first, normalized, entries (listing also)
+  dir-reply first, normalized, entries (listing also), handoff result
 )
 """, ["39", "Some 1", "Some (1, 2, 1, false)", f"Some {32768 | NOFOLLOW | DIRECTORY}",
       "DirectoryRead Advanced (RecordSpan (0, 2, 48), 2)",
-      display(Some(BASE_ROWS)), display(Some(BASE_ROWS))], modules)
+      display(Some(BASE_ROWS)), display(Some(BASE_ROWS)), "None"], modules)
 
     def test_openat_property(self):
         # Resolve the next name using the acquired directory and its real

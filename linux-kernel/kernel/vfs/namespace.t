@@ -1146,6 +1146,7 @@ pub namespace-prepare-linked is fn (start : LinkedBase, (response : Record (desc
 
 pub LinkedOpen is Union
   LinkOpening : (OpenTarget, Int)
+  DelegatedOpen : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)
 
 # A selected final link is never a directory. The directory check
 # precedes the ordinary refusal to open that link.
@@ -1159,13 +1160,21 @@ open-link-kind is fn (found : NameResult, required : Boolean) -> NameResult
     FinalLink link then selected-link-kind (found, required)
     otherwise found
 
-finish-linked is fn ((tree : Namespace, id : Int, write : Boolean, required : Boolean), (found : NameResult, remaining : Int)) -> LinkedOpen
-  target is resolve-open ((tree, id, write, required), open-link-kind (found, required))
-  LinkOpening (target, remaining)
+# TK-VFS-OPEN-DELEGATION-001. Keep the original proposal and lookup
+# decisions together. None names the owner's own directory.
+forward-open is fn ((owner : Int, suffix : List Int), (id : Int, write : Boolean, required : Boolean, follow : Boolean, remaining : Int)) -> LinkedOpen
+  DelegatedOpen (owner, Some suffix, id, write, required, follow, remaining)
+
+finish-linked is fn ((tree : Namespace, id : Int, write : Boolean, required : Boolean, follow : Boolean), (found : NameResult, remaining : Int)) -> LinkedOpen
+  absent : Optional List Int is None
+  found
+    ExternalDirectory owner then DelegatedOpen (owner, absent, id, write, required, follow, remaining)
+    ExternalPath pair then forward-open (pair, (id, write, required, follow, remaining))
+    otherwise LinkOpening (resolve-open ((tree, id, write, required), open-link-kind (found, required)), remaining)
 
 walk-linked is fn ((tree : Namespace, view : LinkView, base : Optional Int, bytes : List Int, id : Int, write : Boolean, required : Boolean, follow : Boolean), budget : Int) -> LinkedOpen
   start-linked ((view, (base, bytes)), (follow, budget))
-    ResolvedName data then finish-linked ((tree, id, write, required), data)
+    ResolvedName data then finish-linked ((tree, id, write, required, follow), data)
 
 pub namespace-finish-linked is fn (plan : LinkedWalk, budget : Int) -> LinkedOpen
   plan
@@ -1175,16 +1184,32 @@ pub namespace-finish-linked is fn (plan : LinkedWalk, budget : Int) -> LinkedOpe
 linked-target is fn ((target : OpenTarget, remaining : Int)) -> OpenTarget
   target
 
+delegated-target is fn ((owner : Int, suffix : Optional List Int, id : Int, write : Boolean, required : Boolean, follow : Boolean, remaining : Int)) -> OpenTarget
+  suffix
+    None then NoLocalTarget (ExternalDirectory owner)
+    Some bytes then NoLocalTarget (ExternalPath (owner, bytes))
+
 pub namespace-linked-target is fn (result : LinkedOpen) -> OpenTarget
   result
     LinkOpening data then linked-target data
+    DelegatedOpen data then delegated-target data
 
 remaining-links is fn ((target : OpenTarget, remaining : Int)) -> Int
+  remaining
+
+delegated-links is fn ((owner : Int, suffix : Optional List Int, id : Int, write : Boolean, required : Boolean, follow : Boolean, remaining : Int)) -> Int
   remaining
 
 pub namespace-linked-remaining is fn (result : LinkedOpen) -> Int
   result
     LinkOpening data then remaining-links data
+    DelegatedOpen data then delegated-links data
+
+pub namespace-open-delegation is fn (result : LinkedOpen) -> Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)
+  absent : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int) is None
+  result
+    LinkOpening data then absent
+    DelegatedOpen data then Some data
 
 link-error? is fn (result : NameResult) -> Boolean
   result
