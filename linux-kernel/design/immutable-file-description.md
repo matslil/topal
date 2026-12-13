@@ -117,3 +117,46 @@ excludes every negative offset. Publish through the same shared position
 as arithmetic seeks. Keep directory rejection and volatile page searches
 at their existing boundaries. The source and provider implementations
 need separate evidence until the provider consumes the Topal decision.
+
+## TK-X64-DESCRIPTOR-READ-001
+
+TK-DEC-362 connects the [read contracts](../knowledge/x86_64/abi-and-entry.md#lk-x64-read-001--shared-and-positional-reads)
+to the [shared description](#tk-vfs-immutable-read-001). Supply ordinary
+integers representing register values. Words outside the unsigned 64-bit
+domain give no observation. A negative signed `pread64` offset gives
+`EINVAL` before requesting a slot. Otherwise use the low descriptor word
+and the same inherited profile and live pair check as for a seek.
+Confirmed absence gives `EBADF`. A stale selection withholds the result.
+
+For inherited streams positional access gives `ESPIPE` before direction
+and count. Ordinary output-only reads give `EBADF`. An input read with
+a valid zero count needs no stream data. Defer a positive input read
+to the stream owner. This comparison covers inherited streams and
+readable immutable descriptions. It gives no file authority to a
+directory, pipe or mutable object.
+
+For the bounded x86-64 profile check the exact sum of the numerical
+candidate and full count against 2^47, inclusive, as in the
+[provider](../../src/topal-compiler/src/systems_file_descriptions.rs).
+An excessive end gives `EFAULT` even at EOF. Never retain the candidate
+in the portable request. Complete the signed interval check with the
+chosen position before clipping. Only the resulting prefix needs
+writable capacity. The address limit and 256-byte quantum are profile
+choices. No integer here denotes a host address to access.
+
+## TK-VFS-IMMUTABLE-DELIVERY-001
+
+The serialized owner keeps the original state private while preparing
+one read. Select the same prefix as the existing count-based service.
+A zero or EOF result requires no writable capacity or delivery. If a
+positive prefix cannot fit, report `EFAULT` without proposing any bytes.
+Otherwise offer exactly those bytes. Only an identical complete receipt
+permits publication. A missing, altered or unsolicited receipt withholds
+the result and preserves the original state. A successful positional
+transfer never installs its offset, even temporarily. Sequential success
+advances every alias by the returned length.
+
+Keep the preparation and receipt together within one serialized call.
+Values cannot authenticate delivery or identify identical replies from
+different calls. A real binding still owes the [live transfer rules](../../spec/systems-profile.md#topal-systems-static-process-fd-read-001--position-derived-immutable-file-reads)
+and [positional obligations](../../spec/systems-profile.md#topal-systems-positional-file-transfer-001--invocation-owned-regular-position).

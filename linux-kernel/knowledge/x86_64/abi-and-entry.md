@@ -99,6 +99,24 @@ denote major 68, minor zero. Offset zero identifies the containing
 filesystem. Its value is a separate choice in the
 [Topal console contract](../../design/initial-descriptor-fstat.md).
 
+## LK-X64-READ-001 — Shared and positional reads
+
+Reviewed for Linux 7.2.9 and native x86-64. [Read](https://github.com/gregkh/linux/blob/v7.2.9/fs/read_write.c#L662-L682)
+looks up an unsigned 32-bit descriptor. A successful regular read
+publishes the resulting position on the shared description.
+[Pread64](https://github.com/gregkh/linux/blob/v7.2.9/fs/read_write.c#L708-L727)
+first rejects a negative signed offset with `EINVAL`. Then a missing
+descriptor gives `EBADF` and an endpoint without positional reads gives
+`ESPIPE`. Its position belongs to the call.
+
+The [read path](https://github.com/gregkh/linux/blob/v7.2.9/fs/read_write.c#L521-L544)
+checks read authority before numerical range admission. The
+[interval check](https://github.com/gregkh/linux/blob/v7.2.9/fs/read_write.c#L426-L447)
+uses the full count before clipping. On a regular file with signed
+positions an unrepresentable count or end gives `EINVAL`. The
+[Topal profile](../../design/immutable-file-description.md#tk-x64-descriptor-read-001)
+separately sets its numerical limit, transfer quantum and delivery rules.
+
 ## LK-X64-LSEEK-001 — Dense file positions
 
 Reviewed for native x86-64 on Linux 7.2.9. The
