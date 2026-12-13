@@ -14,6 +14,13 @@ and cleanup. Check [what can still run after a failure](../topal-verify/SKILL.md
 including retries, remaining profiles and queued work. Apply this to
 existing helpers and ignored tests too. Reassess whenever the method changes.
 
+Choose a method for the evidence it provides. Never try variants of a
+denied operation to see which the service accepts. Before using a tool
+on a directory, [review the selected source files](references/toolchain.md#review-the-selected-source-files).
+If a new dependency appears, stop and inspect it before running anything
+that includes it. A smaller example must omit the concerning behavior
+from its dependencies as well as its entry point.
+
 For a sensitive or previously interrupted task, write down the decision
 before scheduling work. Name the question, the input, what will actually
 run or change, and the observation that ends the check. For example,
