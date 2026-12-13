@@ -7,7 +7,8 @@ from test_descriptor_arguments import ADAPTER, HIGH, MAX as WORD
 from test_descriptor_read import ARGUMENTS, END
 from test_descriptor_seek import TABLE_ONLY
 from test_descriptors import DIRECTORIES, TABLE, answers
-from test_dirent64 import CURSOR, SOURCE as ENCODER
+from test_device_tree import Some, display
+from test_dirent64 import CURSOR, SOURCE as ENCODER, record
 from test_immutable_file import FILE, MAX
 from test_namespace import BIN_ROWS
 
@@ -34,6 +35,24 @@ iteration is vfs descriptor-arguments listing-request
 error is vfs descriptor-arguments descriptor-listing-error
 unknown is (no-ref, no-ref)
 """
+DELIVERY = LISTING + """
+prepare-page is vfs directory directory-prepare-slot
+stage is vfs directory directory-staging
+offer is vfs dirent64 prepare-dirents64
+transfer is vfs dirent64 dirent64-transfer
+deliver is vfs dirent64 dirent64-delivery
+amount is vfs dirent64 dirent64-confirmation
+finish is vfs directory directory-finish
+completed is vfs directory directory-completion
+returned is vfs dirent64 dirent64-result
+none : Optional List Int is None
+first is choose (listing (4, 48), selected)
+query is iteration (resolve (first, (no-ref, verified (directory, identify first))))
+prepared is prepare-page (directory, (query, 48))
+page is stage (directory, prepared)
+"""
+PREFIX = b"".join(record(*row) for row in BIN_ROWS[:2])
+LAST = record(*BIN_ROWS[2])
 
 
 class DescriptorDirectory(PublishedComparison):
@@ -129,3 +148,116 @@ pair is file-type (state file, identify c)
 """, VFS_LIBRARY, [ADAPTER, TABLE, FILE], answers(
             "Some -20", "Some -20", "Some -20", "Some -9", "None", "None",
         ))
+
+    def test_delivery(self):
+        bindings = []
+        changed = self.bind_bytes("wrong", PREFIX[24:] + PREFIX[:24], bindings)
+        self.compare_text(self.base + DELIVERY + "\n".join(bindings) + f"""
+out is transfer (offer (page, Some 48))
+ok is deliver ((page, Some 48), out)
+bad is deliver ((page, Some 48), Some {changed})
+miss is deliver ((page, Some 48), none)
+retained is finish (directory, (prepared, amount bad))
+again is dir-state retained
+advanced is finish (again, (prepared, amount ok))
+later is dir-state advanced
+stale is finish (later, (prepared, amount ok))
+(
+  out, amount ok, amount bad, amount miss, dir-reply retained,
+  returned (bad, completed retained), returned (ok, completed retained),
+  returned (ok, completed advanced), returned (ok, completed stale),
+  stage (later, prepared), dir-reply stale
+)
+""", VFS_LIBRARY, MODULES, answers(
+            display(Some(PREFIX)), "Some 48", "None", "None",
+            "DirectoryRead Retained (RecordSpan (0, 2, 48), 0)",
+            "None", "None", "Some 48", "None", "None", "StaleDirectoryPlan",
+        ))
+
+    def test_capacity(self):
+        self.compare_text(self.base + DELIVERY + f"""
+partial is offer (page, Some 47)
+shortage is deliver ((page, Some 47), none)
+absent is deliver ((page, nothing), none)
+invalid is deliver ((page, Some -1), none)
+too-large is deliver ((page, Some {WORD + 1}), none)
+out is transfer (offer (page, Some 48))
+unsolicited is deliver ((page, Some 47), out)
+held is finish (directory, (prepared, amount shortage))
+observed is completed held
+ok is deliver ((page, Some 48), out)
+advanced is finish (dir-state held, (prepared, amount ok))
+(
+  transfer partial, amount shortage, returned (shortage, observed),
+  returned (absent, observed), returned (invalid, observed),
+  returned (too-large, observed), returned (unsolicited, observed),
+  returned (shortage, completed advanced), returned (ok, completed advanced)
+)
+""", VFS_LIBRARY, MODULES, answers(
+            "None", "None", "Some -14", *(["None"] * 5), "Some 48",
+        ))
+
+    def test_limits(self):
+        self.compare_text(self.base + DELIVERY + """
+small is choose (listing (4, 23), selected)
+narrow is iteration (resolve (small, (no-ref, verified (directory, identify small))))
+short is prepare-page (directory, (narrow, 48))
+limited is prepare-page (directory, (query, 23))
+closed is dir-state (close-dir (directory, current))
+expired is prepare-page (closed, (query, 48))
+first-page is stage (directory, short)
+missing is deliver ((first-page, nothing), none)
+out is transfer (offer (page, Some 48))
+unsolicited is deliver ((first-page, Some 48), out)
+small-result is finish (directory, (short, amount missing))
+unavailable is finish (directory, (limited, nothing))
+gone is finish (closed, (prepared, Some 48))
+(
+  first-page, dir-reply small-result, returned (missing, completed small-result),
+  returned (unsolicited, completed small-result), stage (directory, limited),
+  dir-reply unavailable, returned (missing, completed unavailable),
+  expired, stage (closed, prepared), returned (missing, completed gone)
+)
+""", VFS_LIBRARY, MODULES, answers(
+            "None", "DirectoryRead Retained (ShortRequest, 0)", "Some -22",
+            "None", "None", "DirectoryRead Retained (ShortStaging, 0)", "None",
+            "MissingDirectoryReference", "None", "None",
+        ))
+
+    def test_alias(self):
+        self.compare_text(self.base + DELIVERY + f"""
+copy-plan is copy (installed, (4, 0, false))
+shared is share-dir (directory, current)
+both is table (commit (installed, (copy-plan, report (dir-acquired shared))))
+alias is ref (both, 5)
+start is dir-state shared
+out is transfer (offer (page, Some 48))
+sent is deliver ((stage (start, prepared), Some 48), out)
+prefix is finish (start, (prepared, amount sent))
+next is dir-state prefix
+args is listing ({HIGH + 5}, {HIGH + 32})
+observed is check ((both, limit), (slot args, alias))
+last is choose (args, (initial-owners, observed))
+tail-query is iteration (resolve (last, (no-ref, verified (next, identify last))))
+tail-plan is prepare-page (next, (tail-query, 32))
+tail-page is stage (next, tail-plan)
+tail-out is transfer (offer (tail-page, Some 32))
+copied is deliver ((tail-page, Some 32), tail-out)
+tail is finish (next, (tail-plan, amount copied))
+end is dir-state tail
+final is prepare-page (end, (query, 48))
+eof is deliver ((stage (end, final), nothing), none)
+empty-result is finish (end, (final, amount eof))
+(
+  alias, out, returned (sent, completed prefix), tail-out,
+  returned (copied, completed tail), dir-reply empty-result,
+  returned (eof, completed empty-result)
+)
+""", VFS_LIBRARY, MODULES, answers(
+            "Some (5, 2)", display(Some(PREFIX)), "Some 48", display(Some(LAST)),
+            "Some 32", "DirectoryRead Retained (DirectoryEnd, 3)", "Some 0",
+        ))
+
+
+if __name__ == "__main__":
+    unittest.main()

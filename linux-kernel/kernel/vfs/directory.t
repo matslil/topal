@@ -536,3 +536,40 @@ pub directory-io-reference is fn (state : DirectoryDescription, selected : Optio
   selected
     None then missing
     Some pair then confirm-directory (state, pair)
+
+# TK-VFS-DIRECTORY-DELIVERY-001. Keep slot resolution and the final
+# position in the owner. The target supplies only the complete count.
+prepare-reference is fn ((state : DirectoryDescription, count : Int, staging : Int), (owner : Int, serial : Int)) -> DirectoryPreparation
+  directory-prepare (state, (owner, serial, count, staging))
+
+pub directory-prepare-slot is fn (state : DirectoryDescription, (request : Record (reference : Optional (Int, Int), count : Int), staging : Int)) -> DirectoryPreparation
+  directory-io-reference (state, request reference)
+    None then MissingDirectoryReference
+    Some pair then prepare-reference ((state, request count, staging), pair)
+
+without-span is fn (ended : Boolean, short : Boolean) -> Record (span : Optional Int, advanced : Boolean, ended : Boolean, short : Boolean)
+  absent : Optional Int is None
+  (span is absent, advanced is false, ended is ended, short is short)
+
+span-result is fn ((start : Int, end : Int, size : Int), (index : Int, advanced : Boolean)) -> Record (span : Optional Int, advanced : Boolean, ended : Boolean, short : Boolean)
+  consistent is (advanced and (end = index)) or ((not advanced) and (start = index))
+  consistent and ((end > start) and (size > 0))
+    false then without-span (false, false)
+    true then (span is Some size, advanced is advanced, ended is false, short is false)
+
+attempt-result is fn ((plan : DirectoryPlan, index : Int), advanced : Boolean) -> Record (span : Optional Int, advanced : Boolean, ended : Boolean, short : Boolean)
+  plan
+    RecordSpan span then span-result (span, (index, advanced))
+    DirectoryEnd then without-span (not advanced, false)
+    ShortRequest then without-span (false, not advanced)
+    otherwise without-span (false, false)
+
+read-completion is fn (attempt : DirectoryAttempt) -> Record (span : Optional Int, advanced : Boolean, ended : Boolean, short : Boolean)
+  attempt
+    Advanced data then attempt-result (data, true)
+    Retained data then attempt-result (data, false)
+
+pub directory-completion is fn (transition : DirectoryTransition) -> Record (span : Optional Int, advanced : Boolean, ended : Boolean, short : Boolean)
+  directory-reply transition
+    DirectoryRead attempt then read-completion attempt
+    otherwise without-span (false, false)
