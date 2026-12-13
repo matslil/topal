@@ -113,6 +113,12 @@ also check that a real dedent still ends the body. Compare those
 results with the [two affected modules](../../../step-4-source-namespace.md#keeping-comments-in-scope)
 before investigating file operations. No filesystem image is needed.
 
+If a duplicate sees the wrong bytes, use the [descriptor cases](../../../tools/device-tree/README.md#check-process-descriptors).
+In `test_file_owners` the duplicate should read `c` after the first
+reference reads `ab`. The independent open should still read `a`.
+For unexpected replacement, compare the flags and next serial in
+`test_stale`. Neither case needs a live process's descriptor table.
+
 For a working directory discrepancy, use the [fixed path cases](../../../tools/device-tree/README.md#check-a-working-directory).
 Check `test_change` first. After a failed change to a regular file,
 lookup must still find `busybox` under `/bin`. If selection is right

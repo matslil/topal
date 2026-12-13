@@ -57,8 +57,12 @@ the forward and backward distances. The [metadata comparisons](step-4-source-nam
 now check all 144 bytes by pathname and through an open description
 after a seek, duplicate and close. The [working directory cases](step-4-source-namespace.md#selecting-a-working-directory)
 now check selection, retained directory aliases, parent names and
-simulated delivery of the terminated path. The procfs link, live sysfs and
-credentials remain open. The compiler checks do not establish a
+simulated delivery of the terminated path. The [descriptor comparisons](step-4-source-descriptors.md)
+now check slot reuse, exec filtering and release through both owners.
+An independent next check can combine [access intent](design/readonly-open-access.md)
+and copied paths with the slot proposal before opening a file.
+The procfs link, live sysfs and credentials remain open.
+The compiler checks do not establish a
 callable library or a stack bound. Guest publication, access and delivery
 remain unverified.
 
