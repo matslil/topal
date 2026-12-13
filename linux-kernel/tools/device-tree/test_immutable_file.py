@@ -26,6 +26,8 @@ start is vfs immutable-file file-seek-start
 current is vfs immutable-file file-seek-current
 end is vfs immutable-file file-seek-end
 unsupported is vfs immutable-file file-unsupported-seek
+seek-data is vfs immutable-file file-seek-data
+seek-hole is vfs immutable-file file-seek-hole
 """
 
 OPEN = f"""
@@ -45,6 +47,43 @@ def replies(*items):
 
 
 class ImmutableFile(PublishedComparison):
+    def test_dense_extent(self):
+        # TK-VFS-IMMUTABLE-EXTENT-001. A zero byte is still data.
+        self.compare_text(SERVICE + SEEK + f"""
+zeros : List Int is {display(bytes(3))}
+opened is begin ((11, maximum, 256), (Some (103, false, 3, 292, 1), Some zeros))
+shared is share (state opened, (11, 1))
+a is start (state shared, ((11, 1), maximum))
+b is seek-data (state a, ((11, 2), 1))
+c is seek-hole (state b, ((11, 1), 3))
+d is seek-data (state c, ((11, 1), -1))
+e is read (state d, ((11, 2), none, 1, Some 1))
+f is seek-hole (state e, ((11, 1), 0))
+g is read (state f, ((11, 2), none, 1, none))
+h is seek-data (state g, ((11, 1), 2))
+i is drop (state h, (11, 2))
+j is seek-hole (state i, ((11, 2), -1))
+k is current (state j, ((11, 1), 0))
+(reply a, reply b, reply c, reply d, reply e, reply f, reply g, reply h, reply i, reply j, reply k)
+""", VFS_LIBRARY, [FILE], replies(
+            f"FilePosition {MAX}", "FilePosition 1", "NoFileExtent", "NoFileExtent",
+            data(1, bytes(1), 2), "FilePosition 3", data(3, b"", 3), "FilePosition 2",
+            "FileClosed", "NoFileReference", "FilePosition 2",
+        ))
+
+    def test_empty_extent(self):
+        self.compare_text(SERVICE + SEEK + """
+payload : List Int is Empty
+opened is begin ((11, maximum, 256), (Some (103, false, 0, 292, 1), Some payload))
+a is start (state opened, ((11, 1), 1))
+b is seek-data (state a, ((11, 1), 0))
+c is seek-hole (state b, ((11, 1), 0))
+d is current (state c, ((11, 1), 0))
+(reply a, reply b, reply c, reply d)
+""", VFS_LIBRARY, [FILE], replies(
+            "FilePosition 1", "NoFileExtent", "NoFileExtent", "FilePosition 1",
+        ))
+
     def test_seek(self):
         self.compare_text(SERVICE + SEEK + OPEN + """
 a is end (state shared, ((11, 2), -1))

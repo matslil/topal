@@ -20,6 +20,7 @@ pub FileReply is Union
   InvalidFileInterval
   InvalidFileSeek
   TransferRefused
+  NoFileExtent
 
 pub FileTransition is Union
   FileResult : (FileDescription, FileReply)
@@ -66,6 +67,8 @@ FileAction is Union
   SeekStart : Int
   SeekCurrent : Int
   SeekEnd : Int
+  SeekData : Int
+  SeekHole : Int
   UnsupportedSeek
 
 release is fn ((id : Int, facts : (Int, Boolean, Int, Int, Int), bytes : List Int, position : Int, next : Int, live : List Int, maximum : Int, quantum : Int), serial : Int) -> FileTransition
@@ -141,6 +144,22 @@ seek-to is fn ((id : Int, facts : (Int, Boolean, Int, Int, Int), bytes : List In
     true then FileResult (LiveFile (id, facts, bytes, target, next, live, maximum, quantum), FilePosition target)
     false then FileResult (LiveFile (id, facts, bytes, position, next, live, maximum, quantum), InvalidFileSeek)
 
+# TK-VFS-IMMUTABLE-EXTENT-001. Every retained byte is data.
+pub file-extent-present? is fn ((offset : Int, length : Int)) -> Boolean
+  offset >= 0
+    true then offset < length
+    false then false
+
+extent-target is fn ((offset : Int, length : Int, hole : Boolean)) -> Int
+  hole
+    true then length
+    false then offset
+
+seek-extent is fn (row : (Int, (Int, Boolean, Int, Int, Int), List Int, Int, Int, List Int, Int, Int), (offset : Int, length : Int, hole : Boolean)) -> FileTransition
+  file-extent-present? (offset, length)
+    false then FileResult (LiveFile row, NoFileExtent)
+    true then seek-to (row, (0, extent-target (offset, length, hole)))
+
 # Validate the full interval even when a short read or EOF will follow.
 read-bytes is fn ((id : Int, facts : (Int, Boolean, Int, Int, Int), bytes : List Int, position : Int, next : Int, live : List Int, maximum : Int, quantum : Int), (sequential : Boolean, offset : Int, count : Int, confirmation : Optional Int)) -> FileTransition
   row is (id, facts, bytes, position, next, live, maximum, quantum)
@@ -163,6 +182,8 @@ apply-live is fn ((id : Int, facts : (Int, Boolean, Int, Int, Int), bytes : List
     SeekStart delta then seek-to (row, (0, delta))
     SeekCurrent delta then seek-to (row, (position, delta))
     SeekEnd delta then seek-to (row, (entry-count bytes, delta))
+    SeekData offset then seek-extent (row, (offset, entry-count bytes, false))
+    SeekHole offset then seek-extent (row, (offset, entry-count bytes, true))
     UnsupportedSeek then FileResult (LiveFile row, InvalidFileSeek)
 
 live-reference? is fn ((id : Int, live : List Int, owner : Int, serial : Int)) -> Boolean
@@ -198,7 +219,7 @@ pub file-duplicate is fn (state : FileDescription, reference : (Int, Int)) -> Fi
 pub file-close is fn (state : FileDescription, reference : (Int, Int)) -> FileTransition
   apply-action ((state, ReleaseFile), reference)
 
-# The target selects an origin. All four routes check the reference first.
+# The target selects an origin. All routes check the reference first.
 pub file-seek-start is fn (state : FileDescription, (reference : (Int, Int), delta : Int)) -> FileTransition
   apply-action ((state, SeekStart delta), reference)
 
@@ -207,6 +228,12 @@ pub file-seek-current is fn (state : FileDescription, (reference : (Int, Int), d
 
 pub file-seek-end is fn (state : FileDescription, (reference : (Int, Int), delta : Int)) -> FileTransition
   apply-action ((state, SeekEnd delta), reference)
+
+pub file-seek-data is fn (state : FileDescription, (reference : (Int, Int), offset : Int)) -> FileTransition
+  apply-action ((state, SeekData offset), reference)
+
+pub file-seek-hole is fn (state : FileDescription, (reference : (Int, Int), offset : Int)) -> FileTransition
+  apply-action ((state, SeekHole offset), reference)
 
 pub file-unsupported-seek is fn (state : FileDescription, reference : (Int, Int)) -> FileTransition
   apply-action ((state, UnsupportedSeek), reference)
