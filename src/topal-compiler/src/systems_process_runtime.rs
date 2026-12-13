@@ -52,7 +52,11 @@ const OWNED_STAGING_SIZE: i32 = shell_input::INPUT_OFFSET - STAGING;
 pub(super) mod environment;
 #[path = "systems_shell_input.rs"]
 pub(super) mod shell_input;
-const _: () = assert!(environment::STAGING_END <= OWNED_STAGING_SIZE);
+const _: () = {
+    assert!(environment::STAGING_END <= OWNED_STAGING_SIZE);
+    assert!(OWNED_STAGING_SIZE <= STAGING_SIZE);
+    assert!(OWNED_STAGING_SIZE % 8 == 0 && STAGING_SIZE % 8 == 0);
+};
 pub(super) const ENTRY: u64 = 0x007f_f800;
 pub(super) const ARGUMENT_BASE: u64 = 0x007f_fa20;
 pub(super) const ENVIRONMENT_BASE: u64 = 0x007f_fb20;
@@ -193,15 +197,15 @@ pub(super) fn emit_exec_arguments(code: &mut X86FunctionEncoder) -> Result<(), C
     e.load(B, R13, 0);
     e.cmp(B, 0);
     e.0.jump_if(0x84, "runtime-exec-vector-copied");
-    e.cmp(R14, 8);
+    e.cmp(R14, environment::MAX_ARGUMENTS);
     e.0.jump_if(0x83, "runtime-exec-e2big");
     // Save offset without retaining any old user pointer in the aggregate.
     e.mov(Di, R14);
     e.0.bytes(&[0x48, 0xc1, 0xe7, 3]);
     e.rr(0x01, Di, R12);
-    e.store(Di, 256, R15);
+    e.store(Di, environment::ARG_OFFSETS, R15);
     e.0.bind("runtime-exec-argument-byte")?;
-    e.cmp(R15, 256);
+    e.cmp(R15, environment::MAX_ARG_BYTES);
     e.0.jump_if(0x83, "runtime-exec-e2big");
     e.mov(R8, B);
     e.imm(R9, 1);
@@ -222,8 +226,8 @@ pub(super) fn emit_exec_arguments(code: &mut X86FunctionEncoder) -> Result<(), C
     e.0.bind("runtime-exec-vector-copied")?;
     e.cmp(R14, 0);
     e.0.jump_if(0x84, "runtime-exec-einval");
-    e.store(R12, 320, R14);
-    e.store(R12, 328, R15);
+    e.store(R12, environment::ARG_COUNT, R14);
+    e.store(R12, environment::ARG_SIZE, R15);
     e.0.call("runtime-exec-copy-environment");
     e.0.jump("runtime-exec-arguments-ready");
     for (label, errno) in [
