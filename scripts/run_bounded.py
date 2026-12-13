@@ -79,7 +79,7 @@ def main() -> int:
         print(
             "bounded validation: "
             f"limit={limit // 1024**2}MiB swap=0MiB "
-            f"host-reserve={retained // 1024**2}MiB",
+            f"host-reserve={retained // 1024**2}MiB scope={unit}.scope",
             file=sys.stderr,
             flush=True,
         )

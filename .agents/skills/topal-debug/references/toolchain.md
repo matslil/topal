@@ -279,6 +279,35 @@ the [resource baseline procedure](../../../../se/test-strategy.md) and use
 appropriate `--domain` (`rust`, `topal`, `interpreter` or `compiler`). These are
 domain-wide measurements. Preserve existing baselines during diagnosis.
 
+## Check one validation scope
+
+The [bounded runner](../../../../scripts/run_bounded.py) prints the
+effective budget and `scope=` on stderr before requesting a scope.
+Keep this line with the last completed stage. It identifies the request.
+It cannot establish that the command started or explain an exit code.
+
+If budget exhaustion is in question, check only the named scope in
+the current user's journal. Substitute the exact printed value,
+including `.scope`, for `SCOPE`.
+
+```sh
+rtk proxy journalctl --user --unit=SCOPE --no-pager -n 5 --grep 'memory peak|oom-kill'
+```
+
+Stop after reading the resource summary or learning it is unavailable.
+A reported `oom-kill` fails validation. A peak alone does not establish
+why execution stopped. If the scope name or record is missing, leave the
+reason open. Keep local identifiers and raw logs out of the PR.
+Preserve any separate safety notice and its pause.
+
+Check the runner's call order before attributing the result to a tool.
+For example, the hosted directory comparison writes the compiler input
+only after checking the interpreter reply. If a surviving private test
+directory has the application but no compiler input, neither compiler
+profile has been verified. Inspect the size of immutable data copied
+by each declaration or call before changing a fixture. After correcting
+a resource problem, compare the same permitted case under the same cap.
+
 ## Interpreter stack failures
 
 When a hosted comparison reports `has overflowed its stack`, identify

@@ -4,10 +4,13 @@
 from __future__ import annotations
 
 import importlib.util
+import io
+import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 
 MODULE_PATH = Path(__file__).with_name("run_bounded.py")
@@ -20,6 +23,31 @@ SPEC.loader.exec_module(RUN_BOUNDED)
 
 
 class MemoryBudgetTests(unittest.TestCase):
+    def test_budget_message_identifies_only_the_selected_scope(self) -> None:
+        # Exercise the wrapper with a private lock directory and no child process.
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.dict(os.environ, {"XDG_RUNTIME_DIR": directory}),
+            patch.object(
+                sys, "argv", ["run_bounded.py", "--memory-limit", "512M", "--", "fixture"]
+            ),
+            patch.object(
+                RUN_BOUNDED, "memory_information",
+                return_value=(8 * RUN_BOUNDED.GIB, 4 * RUN_BOUNDED.GIB),
+            ),
+            patch.object(RUN_BOUNDED.subprocess, "run") as launch,
+            patch.object(sys, "stderr", new_callable=io.StringIO) as log,
+        ):
+            launch.return_value.returncode = 17
+            self.assertEqual(RUN_BOUNDED.main(), 17)
+        launch.assert_called_once()
+        command = launch.call_args.args[0]
+        (unit,) = [arg.removeprefix("--unit=") for arg in command if arg.startswith("--unit=")]
+        self.assertIn(f"scope={unit}.scope", log.getvalue())
+        self.assertNotIn("fixture", log.getvalue())
+        self.assertIn("--property=MemoryMax=536870912", command)
+        self.assertIn("--property=MemorySwapMax=0", command)
+
     def test_requested_limit_is_retained_when_host_has_headroom(self) -> None:
         self.assertEqual(
             RUN_BOUNDED.bounded_memory(
