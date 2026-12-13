@@ -89,3 +89,36 @@ lifetime separate from target reset/entry mechanisms. General executable
 selection and mapping, null/empty argv normalization, dynamic ELF, process
 creation/waiting, writable filesystems, networking, distribution boot,
 containers and VM-host compatibility remain required work in the initial plan.
+
+## Checking successive copies before commit
+
+The executed results above belong to the earlier linked image. For
+[TK-DEC-371](design/repeated-static-exec.md#tk-vfs-exec-copy-001)
+I checked the proposed descriptor changes using only fixed Topal data.
+The [x86-64 adapter](kernel/arch/x86_64/linux/exec-layout.t) distinguishes a
+complete startup layout, a definite copy error and an unavailable decision.
+The [descriptor owner](kernel/vfs/descriptors.t) pairs the result with
+the supplied generation and the original table. It proposes releases
+privately and checks the current generation, table and exact report again
+before returning a candidate.
+
+| Case | Expected and observed |
+| --- | --- |
+| Copy error and retry | The marked slot survived the error. A complete copy and confirmed final release removed it. |
+| Missing or changed owner | Changing just the generation or just the flag prevented adoption. Missing evidence and a different operation produced no decision. |
+| Release receipts | An extra acquisition, partial or reversed releases, incorrect finality and an unexpected release on failure left the table intact. The ordered pair succeeded. |
+| Three replacements | The filter removed slot 0 twice with different serials, then slot 1. A failed copy before the second change preserved the new mark. The surviving aliases read `abcd` one byte at a time. Only retirement released the final reference. |
+
+The [four cases](tools/device-tree/README.md#check-descriptors-after-each-copy)
+passed in directory and file interpreter modes and at hosted `-O0` and
+`-O2`. Five [descriptor controls](tools/device-tree/test_descriptors.py)
+and three [startup layout comparisons](tools/device-tree/test_exec_vectors.py)
+also passed. Each batch used the bounded runner with a 512 MiB limit.
+
+I treated stale releases and lost shared positions as high risk. I checked
+the outcomes against the [descriptor lifetime](../spec/systems-profile.md#topal-systems-static-process-fd-close-001--release-exec-filtering-and-reclamation)
+and [successive image](../spec/systems-profile.md#topal-systems-static-process-exec-repeat-001--successive-image-generations)
+rules. These tests assume the caller supplies unique generations and
+serializes changes. They cannot establish live authority, atomic adoption
+of all owners, image replacement, erasure or terminal rollback. The
+[current boot](step-4-status.md#diagnostic-handoff) remains unverified.

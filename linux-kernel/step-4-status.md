@@ -70,9 +70,12 @@ copy, retry and second wait. The [Linux comparison](knowledge/x86_64/abi-and-ent
 records where the approved retry differs. [Argument and environment
 checks](step-4-runtime-environments.md#checking-the-hosted-vector-copy)
 now cover the copied bytes, failure order and relative startup layout.
-The next independent check can follow [successive images](step-4-repeated-static-exec.md#generation-and-process-lifetimes)
-through failed and successful copies with synthetic descriptor tables.
-Keep live image replacement, access checks and erasure unverified.
+The [copy and descriptor checks](step-4-repeated-static-exec.md#checking-successive-copies-before-commit)
+now follow one shared offset through three proposed replacements and
+a successful retry after a copy error. The next check can use a synthetic
+[inherited table](step-4-source-descriptors.md#inheriting-the-initial-descriptors)
+to compare which aliases survive filtering. Keep live image replacement,
+access checks and erasure unverified.
 
 ## Hosted comparisons
 
