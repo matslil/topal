@@ -894,3 +894,25 @@ pub namespace-stat-values is fn (result : StatObservation) -> Optional (Int, Boo
   result
     StatValues fields then Some fields
     otherwise absent
+
+# TK-VFS-STAT-RESULT-001. fstat always asks for a slot. A missing
+# normalized input cannot select the working directory.
+pub namespace-begin-fstat is fn (state : WorkingDirectory, selected : Optional Int) -> StatRequest
+  selected
+    None then StatStopped StatUnavailable
+    Some fd then stat-descriptor (state, fd)
+
+stat-descriptor is fn (state : WorkingDirectory, fd : Int) -> StatRequest
+  empty : List Int is Empty
+  fd < 0
+    true then StatStopped StatUnavailable
+    false then stat-route (state, (Some fd, empty))
+
+# Pair this decision with namespace-stat-values of the same observation.
+pub namespace-stat-error is fn (result : StatObservation, (codes : Record (inaccessible : Int, too-long : Int, missing : Int, invalid-base : Int, not-directory : Int, directory-write : Int, read-only : Int), invalid-flags : Int)) -> Optional Int
+  absent : Optional Int is None
+  result
+    StatRejectedFlags then Some invalid-flags
+    StatCopyFailure path then copy-error (path, codes)
+    StatLookup found then walk-error (found, codes)
+    otherwise absent
