@@ -506,6 +506,7 @@ impl Analyzer {
                     if matches!(element.as_ref(), CompilerType::Int | CompilerType::Nat)
                         || compiler_integer_pair(element.as_ref())
                         || compiler_int_triple(element.as_ref())
+                        || element.is_inline_list_product()
                         || compiler_int_int_list_triple(element.as_ref()) =>
                 {
                     (CompilerType::Int, element.as_ref().clone())
@@ -550,7 +551,8 @@ impl Analyzer {
                             && payload.as_ref() == &int_list_type())
                         || (element.is_inline_list_product()
                             && matches!(payload.as_ref(), CompilerType::List(entry) if compiler_integer_pair(entry)))
-                        || (compiler_int_triple(element) && payload.as_ref() == &CompilerType::Int)
+                        || (compiler_int_triple(element)
+                            && payload.as_ref() == &CompilerType::Int)
                         || (element.as_ref() == &CompilerType::Int
                             && matches!(payload.as_ref(), CompilerType::List(entry) if compiler_int_triple(entry))) =>
                 {
@@ -577,8 +579,10 @@ impl Analyzer {
                     (CompilerType::Rational, CompilerType::Rational)
                 }
                 (CompilerType::List(element), state @ CompilerType::Sum(_))
-                    if (matches!(element.as_ref(), CompilerType::String | CompilerType::Int | CompilerType::Nat)
-                        || element.is_inline_list_product()
+                    if (matches!(
+                        element.as_ref(),
+                        CompilerType::String | CompilerType::Int | CompilerType::Nat
+                    ) || element.is_inline_list_product()
                         || compiler_nested_int_list_element(element))
                         && compiler_environment_capture_supported(state) =>
                 {
@@ -759,7 +763,11 @@ impl Analyzer {
                 self.static_context,
                 *function_span,
             )?;
-            if state_type == CompilerType::Int {
+            // TOPAL-COLLECTION-FOLD-001. A row can update an Int accumulator.
+            // TraversalControl Int is a separate List Int specialization.
+            if state_type == CompilerType::Int
+                && !matches!(&list.value_type, CompilerType::List(entry) if entry.is_inline_list_product())
+            {
                 require_int_fold_result(&self.source, &body.result)?;
             } else {
                 require_type(

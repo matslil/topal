@@ -107,6 +107,7 @@ mod tests {
     include!("compiler_model/tests/models_custom_generator_explicit_string_return_before_yield.rs");
     include!("compiler_model/tests/models_exact_rationals_across_custom_generator_directions.rs");
     include!("compiler_model/tests/models_rational_lists_across_private_boundaries.rs");
+    include!("compiler_model/tests/fold_product_rows_into_int.rs");
     include!(
         "compiler_model/tests/models_named_constraint_validation_and_refined_base_operations.rs"
     );
