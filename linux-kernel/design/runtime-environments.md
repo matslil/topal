@@ -119,3 +119,46 @@ each observation. Supplying an unavailable string in a data test can
 check decision order. It cannot prove the binding skipped a memory read.
 The owner retains responsibility for staging erasure, preserving the
 old image on failure and deriving fresh storage on success.
+
+## TK-LINUX-EXEC-NAME-001
+
+TK-DEC-388 joins the [bounded argument rule](../../spec/systems-profile.md#topal-systems-static-process-exec-arguments-001--runtime-exec-argument-transfer)
+to the [boot namespace](source-namespace.md#tk-vfs-namespace-001).
+The Linux boot binding supplies one spelling derived from its component
+names and a 256-byte search bound. Reuse the VFS copy decision. A
+present prefix ends at the first unreadable byte unless the terminator
+or bound was reached first. An absent prefix means no copy observation.
+A null pathname supplies a known unreadable first byte.
+
+| Observation | Outcome before vector copy |
+| --- | --- |
+| Missing observation or nonbyte before termination | Withhold the result |
+| End of readable input before termination and before the bound | `EFAULT` |
+| No terminator within the bound | `ENAMETOOLONG` |
+| Terminated empty or different name, including an alternate spelling | `ENOENT` |
+| Exact name but no matching local file in the retained tree | Withhold the result |
+| Exact name and local regular file | Return its object, size and copied bytes for the image check |
+
+The exact spelling is a limit of this profile. [Linux](../knowledge/x86_64/abi-and-entry.md#lk-x64-exec-002--executable-pathname)
+resolves a wider set of names. The namespace comparison grants no
+permission to execute a file.
+
+## TK-X64-EXEC-REQUEST-001
+
+TK-DEC-389 selects the native operation and requires the [running
+image](repeated-static-exec.md#tk-vfs-process-image-001). Accept a
+single name outcome for that observation. Check the selected file and
+length against the retained executable before [copying the vectors](#tk-linux-exec-vectors-001).
+A missing or inconsistent report cannot supply an application error
+or a replacement proposal. A confirmed name error precedes vector
+errors. In either error case retain the current image and slots.
+
+On success keep the copied name independent of the argument strings
+for [the startup payload](../../spec/systems-profile.md#topal-systems-static-process-exec-payload-001--startup-payload-isolation).
+The x86-64 binding supplies its own relative offset and sixteen-byte
+reservation. Include the terminator and zero fill the remainder. Other
+targets choose their own layout. Carry the complete running identity
+into descriptor preparation even when the file is unchanged. Check
+it again there. Only the serialized owner can confirm admission,
+backing, erasure and commit. Keep these obligations open until exercised
+by the live binding.
