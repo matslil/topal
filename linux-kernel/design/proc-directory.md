@@ -161,3 +161,18 @@ them. Other tasks, alternate spellings, unlinked or changing files,
 independent thread IDs, owner error publication and empty names remain
 separate obligations. Preserve the [native startup fallback](bounded-static-elf-initial-readlinkat-fallback.md)
 until the replacement has been qualified.
+
+## TK-LINUX-PROC-IMAGE-001
+
+TK-DEC-387 connects [the process image](repeated-static-exec.md#tk-vfs-process-image-001)
+to [the task link](#tk-linux-proc-task-link-001). For each read, the
+access owner names the process lifetime, image generation, mount,
+mount generation, visible process and thread. Match the first two
+and both IDs against the running image. Only the image supplies
+the file identity and length. Require approval and compare the
+mount and both IDs with the current caller as before. Neither a
+reused PID nor a matching filename supplies the missing observation.
+
+Serialize selection, access, rendering and delivery together. Do not
+cache the intermediate answer for a later read. The live owner must
+establish this serialization and the provenance of each observation.

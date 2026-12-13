@@ -90,3 +90,26 @@ On a baseline change recheck the two ID mappings, file reference,
 access, traversal, formatting and failure order. The [initial Topal
 mapping](../../design/proc-directory.md#tk-linux-proc-task-link-001)
 requires an attached, accessible image in the retained tree.
+
+## LK-PROC-IMAGE-001 — Executable lifetime
+
+For Linux 7.2.9 the [task lookup](https://github.com/gregkh/linux/blob/v7.2.9/kernel/fork.c#L1344-L1365)
+takes the executable reference from the current memory context. The
+[procfs link](#lk-proc-link-001--links-for-the-calling-task) depends on
+this reference. A [forked copy](https://github.com/gregkh/linux/blob/v7.2.9/kernel/fork.c#L565-L576)
+can retain the same file. The two processes can subsequently replace
+their images independently. See [fork](https://man7.org/linux/man-pages/man2/fork.2.html).
+
+A successful [execve](https://man7.org/linux/man-pages/man2/execve.2.html)
+retains the process ID. The [replacement path](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L1185-L1205)
+handles [marked descriptors](https://github.com/gregkh/linux/blob/v7.2.9/fs/file.c#L890-L911)
+separately from recording the new executable file and installing the
+memory context. The file can still be identified without a descriptor
+or an argument naming it. The [commit boundary](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L1138-L1146)
+precedes these actions. A [late failure](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L1813-L1821)
+cannot return control to the old program.
+
+Recheck file selection, inheritance, descriptor filtering, publication
+and late failure together on baseline changes. The [Topal owner](../../design/repeated-static-exec.md#tk-vfs-process-image-001)
+covers the approved single immutable executable. Linux also supports
+different executables and interpreters.
