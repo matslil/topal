@@ -150,6 +150,29 @@ mod tests {
     }
 
     #[test]
+    fn descriptor_predicates_account_for_each_normalized_word() {
+        // TOPAL-SYSTEMS-NUMERIC-RUNTIME-001, TK-X64-DESCRIPTOR-ARGUMENTS-001
+        const ARGUMENTS: &str =
+            include_str!("../../../linux-kernel/kernel/arch/x86_64/vfs/descriptor-arguments.t");
+        let flags = emit_systems_word_predicate_component(ARGUMENTS, "dup3-flags?", 1).unwrap();
+        let valid = emit_systems_word_predicate_component(ARGUMENTS, "dup3-valid?", 3).unwrap();
+        check_predicate(&flags, ARGUMENTS);
+        check_predicate(&valid, ARGUMENTS);
+        assert_ne!(flags.checked_client_sha256, valid.checked_client_sha256);
+        assert_ne!(flags.llvm_sha256, valid.llvm_sha256);
+        // Each low-word conversion takes a remainder of a full 64-bit input.
+        // The validity check can reach both descriptors after checking flags.
+        let conversion = (5 * 65 + 24) * 32;
+        for (component, words) in [(&flags, 1), (&valid, 3)] {
+            let bound = &component.allocation;
+            assert_eq!(bound.maximum_operand_bits, 64);
+            assert_eq!(bound.source_evaluation_bytes, words * conversion);
+            assert_eq!(bound.bridge_bytes, words * 24);
+            assert_eq!(bound.maximum_bytes, words * (conversion + 24) + 32);
+        }
+    }
+
+    #[test]
     fn file_position_predicates_bound_the_sum_and_unsigned_distance() {
         // TOPAL-SYSTEMS-NUMERIC-RUNTIME-001, TK-VFS-IMMUTABLE-SEEK-001
         const FILE: &str = include_str!("../../../linux-kernel/kernel/vfs/immutable-file.t");
