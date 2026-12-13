@@ -102,6 +102,28 @@ status and errors. If only O2 differs, inspect the optimization plan with
 If both differ, check shared lowering, runtime and target assumptions first.
 Agreement still needs a rule-derived expectation.
 
+### Check compiler options without running a workload
+
+To check which profiles `topalc test` accepts, first read `Arguments::parse`
+and its [unit test](../../../../src/topal-compiler/src/test_runner.rs).
+This test passes strings directly to the parser. The adjacent `execute`
+function compiles and runs an application. The parser test never calls it.
+Check the [binary target](../../../../src/topal-compiler/Cargo.toml) and
+[module declaration](../../../../src/topal-compiler/src/main.rs) on the
+current revision. Cargo can build dependencies and the test harness before
+the harness applies `--exact`.
+
+```sh
+rtk scripts/run_bounded.py -- cargo test --locked -j1 -p topal-compiler --bin topalc -- --exact \
+  test_runner::tests::profile_selection_defaults_to_both_and_accepts_focused_runs
+```
+
+Expect exactly that one test. It checks the default, each supported
+profile and rejection of `O3`. Stop there for an option parsing question.
+If the test is missing, inspect the target and module path in source.
+Dropping the filter would select unrelated tests. This check provides no
+evidence about the generated program or guest behavior.
+
 ### Isolate a systems compiler decision
 
 If a pure function passes hosted tests but a systems profile rejects it,
