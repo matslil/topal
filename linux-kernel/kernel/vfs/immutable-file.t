@@ -833,3 +833,124 @@ pub file-publish-snapshot is fn (
   accepted is matches and (snapshot-accepted? (expected amount, value, expected untouched))
   pending
     SnapshotResult data then publish-snapshot (data, (accepted, value))
+
+# TK-VFS-RETAINED-FILE-001. A private regular file owned by one
+# serialized operation. No slot or application read is granted.
+pub FileRetention is Union
+  NoRetention
+  HoldingFile : ((Int, Int, List Int, Int, Int, Int, Int), FileDescription, (Int, Int))
+  RetentionReleased
+
+retained-state is fn (
+  selection : (Int, Int, List Int, Int, Int, Int, Int), result : FileTransition
+) -> FileRetention
+  file-acquired result
+    None then NoRetention
+    Some ref then HoldingFile (selection, file-state result, ref)
+
+# Within one immutable namespace, two opens of one object must agree.
+consistent-object? is fn (
+  (original : (Int, Boolean, Int, Int, Int), before : List Int),
+  (selected : Int, facts : (Int, Boolean, Int, Int, Int), data : List Int)
+) -> Boolean
+  (file-object original) = (Some selected)
+    true then (original = facts) and (before = data)
+    false then true
+
+retain-choice is fn (
+  (object : Int, version : Int, name : List Int, selected : Int, size : Int, mode : Int, description : Int),
+  (original : (Int, Boolean, Int, Int, Int), before : List Int, facts : (Int, Boolean, Int, Int, Int), data : List Int, maximum : Int, quantum : Int)
+) -> FileRetention
+  origin is ((file-object original) = (Some object)) and (not (description = version))
+  target is facts = (selected, false, size, mode, 1)
+  valid is name fold (not (empty? name)) { ok, b } ok and ((b > 0) and (b <= 255))
+  same is consistent-object? ((original, before), (selected, facts, data))
+  (origin and target) and (valid and same)
+    false then NoRetention
+    true then retained-state ((object, version, name, selected, size, mode, description), start-file ((description, maximum, quantum, data, false), facts))
+
+retain-bytes is fn (
+  (selection : (Int, Int, List Int, Int, Int, Int, Int), original : (Int, Boolean, Int, Int, Int), before : List Int, facts : (Int, Boolean, Int, Int, Int)),
+  (contents : Optional List Int, maximum : Int, quantum : Int)
+) -> FileRetention
+  contents
+    None then NoRetention
+    Some data then retain-choice (selection, (original, before, facts, data, maximum, quantum))
+
+retain-metadata is fn (
+  (selection : (Int, Int, List Int, Int, Int, Int, Int), original : (Int, Boolean, Int, Int, Int), before : List Int),
+  source : Record (reference : (Int, Int), selection : Optional (Int, Int, List Int, Int, Int, Int, Int), metadata : Optional (Int, Boolean, Int, Int, Int), bytes : Optional List Int, maximum : Int, quantum : Int)
+) -> FileRetention
+  source metadata
+    None then NoRetention
+    Some facts then retain-bytes ((selection, original, before, facts), (source bytes, source maximum, source quantum))
+
+origin-version? is fn (
+  (object : Int, version : Int, name : List Int, selected : Int, size : Int, mode : Int, description : Int),
+  id : Int
+) -> Boolean
+  version = id
+
+retain-live is fn (
+  (id : Int, original : (Int, Boolean, Int, Int, Int), before : List Int, position : Int, next : Int, live : List Int, maximum : Int, quantum : Int),
+  (selection : (Int, Int, List Int, Int, Int, Int, Int), source : Record (reference : (Int, Int), selection : Optional (Int, Int, List Int, Int, Int, Int, Int), metadata : Optional (Int, Boolean, Int, Int, Int), bytes : Optional List Int, maximum : Int, quantum : Int))
+) -> FileRetention
+  current is (origin-version? (selection, id)) and (window-reference? ((id, live), source reference))
+  current and ((file-size original) = (entry-count before))
+    false then NoRetention
+    true then retain-metadata ((selection, original, before), source)
+
+retain-origin is fn (
+  origin : FileDescription,
+  (selection : (Int, Int, List Int, Int, Int, Int, Int), source : Record (reference : (Int, Int), selection : Optional (Int, Int, List Int, Int, Int, Int, Int), metadata : Optional (Int, Boolean, Int, Int, Int), bytes : Optional List Int, maximum : Int, quantum : Int))
+) -> FileRetention
+  origin
+    InactiveFile then NoRetention
+    LiveFile row then retain-live (row, (selection, source))
+
+# The owner provides the authorized selection and backing from one view.
+pub file-retain is fn (
+  origin : FileDescription,
+  source : Record (reference : (Int, Int), selection : Optional (Int, Int, List Int, Int, Int, Int, Int), metadata : Optional (Int, Boolean, Int, Int, Int), bytes : Optional List Int, maximum : Int, quantum : Int)
+) -> FileRetention
+  source selection
+    None then NoRetention
+    Some key then retain-origin (origin, (key, source))
+
+held-key is fn (
+  (key : (Int, Int, List Int, Int, Int, Int, Int), state : FileDescription, reference : (Int, Int))
+) -> Optional (Int, Int, List Int, Int, Int, Int, Int)
+  Some key
+
+pub file-retained-key is fn (hold : FileRetention) -> Optional (Int, Int, List Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, List Int, Int, Int, Int, Int) is None
+  hold
+    HoldingFile data then held-key data
+    otherwise absent
+
+held-window is fn (
+  (key : (Int, Int, List Int, Int, Int, Int, Int), state : FileDescription, reference : (Int, Int)),
+  (limit : Int, ticket : Optional (Int, Int, Int, Int, Int))
+) -> Record (selection : Optional (Int, Int, List Int, Int, Int, Int, Int), ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+  answer is file-window (state, (reference, limit, ticket))
+  (selection is Some key, ticket is answer ticket, bytes is answer bytes)
+
+pub file-retained-window is fn (
+  hold : FileRetention, (limit : Int, ticket : Optional (Int, Int, Int, Int, Int))
+) -> Record (selection : Optional (Int, Int, List Int, Int, Int, Int, Int), ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+  absent : Optional List Int is None
+  hold
+    HoldingFile data then held-window (data, (limit, ticket))
+    otherwise (selection is file-retained-key hold, ticket is ticket, bytes is absent)
+
+release-held is fn (
+  (key : (Int, Int, List Int, Int, Int, Int, Int), state : FileDescription, reference : (Int, Int))
+) -> FileRetention
+  file-reply (file-close (state, reference))
+    FileReleased then RetentionReleased
+    otherwise HoldingFile (key, state, reference)
+
+pub file-release-retained is fn (hold : FileRetention) -> FileRetention
+  hold
+    HoldingFile data then release-held data
+    otherwise NoRetention
