@@ -1,6 +1,9 @@
 //! Immutable object selection and independent descriptions (TK-DEC-242).
 //! Native pointers exist only inside this closed x86 provider implementation.
 use super::R::_Bp as Bp;
+#[path = "systems_namespace_acquisition.rs"]
+mod acquisition;
+pub(super) use acquisition::copy_name;
 #[path = "systems_namespace_named.rs"]
 mod named;
 #[path = "systems_namespace_transactions_native.rs"]
@@ -174,7 +177,7 @@ fn emit_open(e: &mut E<'_>, source_bound: bool, file_open_plan: bool) -> Result<
         table(e);
         e.store(R12, STAGING + 248, R9);
     }
-    e.0.call("namespace-copy-name");
+    copy_name(e);
     if file_open_plan {
         e.imm(A, 1);
         e.store(R12, MODE, A);
@@ -281,44 +284,17 @@ fn emit_metadata(e: &mut E<'_>) -> Result<(), CompileError> {
     e.mov(Bp, R10);
     e.0.bytes(&[0x89, 0xed]);
     table(e);
-    // AT_EMPTY_PATH admits a null pointer, and turns a copied empty name into
-    // descriptor observation before the vfs_statx flag checks for nonnegative fd.
-    e.mov(A, Bp);
-    e.arith(4, A, 0x1000);
-    e.cmp(A, 0);
-    e.0.jump_if(0x84, "namespace-stat-copy");
-    e.cmp(R8, 0);
-    e.0.jump_if(0x84, "namespace-stat-empty");
-    e.0.bind("namespace-stat-copy")?;
-    e.0.call("namespace-copy-name");
-    e.cmp(R13, 0);
-    e.0.jump_if(0x85, "namespace-stat-flags");
-    e.mov(A, Bp);
-    e.arith(4, A, 0x1000);
-    e.cmp(A, 0);
-    e.0.jump_if(0x84, "namespace-enoent");
-    e.0.bind("namespace-stat-empty")?;
-    e.0.bytes(&[0x89, 0xdb]);
-    e.cmp(B, 0x7fffffff);
-    e.0.jump_if(0x87, "namespace-stat-empty-cwd");
+    acquisition::select_stat(e)?;
     wipe_name(e);
     e.mov(Di, B);
     e.gs(0x8b, Si, 328);
     e.0.jump("fd-stat");
     e.0.bind("namespace-stat-empty-cwd")?;
-    e.0.bytes(&[0x81, 0xfb, 0x9c, 0xff, 0xff, 0xff]);
-    e.0.jump_if(0x85, "namespace-ebadf");
-    e.mov(A, Bp);
-    e.arith(4, A, !0x7900);
-    e.cmp(A, 0);
-    e.0.jump_if(0x85, "namespace-einval");
+    acquisition::check_negative_base(e);
     e.load(R15, R12, CWD);
     e.0.jump("namespace-stat-object");
     e.0.bind("namespace-stat-flags")?;
-    e.mov(A, Bp);
-    e.arith(4, A, !0x7900);
-    e.cmp(A, 0);
-    e.0.jump_if(0x85, "namespace-einval");
+    acquisition::check_stat_path(e);
     e.0.call("namespace-walk");
     e.0.bind("namespace-stat-object")?;
     wipe_name(e);
@@ -384,7 +360,7 @@ fn emit_cwd(e: &mut E<'_>) -> Result<(), CompileError> {
     e.0.bind("namespace-chdir")?;
     e.mov(R8, Di);
     e.imm(B, 0xffff_ff9c);
-    e.0.call("namespace-copy-name");
+    copy_name(e);
     e.0.call("namespace-walk");
     e.cmp(R15, 5);
     e.0.jump_if(0x84, "namespace-enotdir");

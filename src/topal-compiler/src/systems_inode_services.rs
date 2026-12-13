@@ -52,7 +52,7 @@ pub(in super::super) fn emit_services(code: &mut X86FunctionEncoder) -> Result<(
     e.arith(4, Bp, 0o7777); // umode_t then S_IALLUGO, no creation umask
     e.gs(0x8b, R12, TABLE_CONTEXT);
     wipe_staging(&mut e);
-    e.0.call("namespace-copy-name");
+    super::namespace::copy_name(&mut e);
     e.cmp(R13, 0);
     e.0.jump_if(0x84, "inode-empty-path");
     e.imm(A, 0);
