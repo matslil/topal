@@ -81,3 +81,70 @@ admit the interpreter and provide mappings and startup state for both.
 No live file, guest boot or dynamic program execution was checked here.
 The [private diagnostic](step-4-status.md#diagnostic-handoff) remains
 paused.
+
+## Resolving the interpreter name
+
+[TK-DEC-405](design/interpreter-lookup.md#tk-vfs-local-search-001)
+adds a local [file search](kernel/vfs/namespace.t) over the existing
+working directory. The caller supplies a closed set of symbolic names
+and directory search results. The [path comparisons](tools/device-tree/test_path_search.py)
+start in `/lib`. They distinguish a relative name from a path through
+two links.
+
+| Path | Result |
+| --- | --- |
+| `ld` | Object 6 under the current directory, 31 bytes |
+| `/lib64/alias` | Follow `lib64` to `usr/lib` and `alias` to `ld`, yielding object 5, 64 bytes |
+| `/lib64/alias/` | The trailing slash requires a directory |
+| `missing/../ld` | The missing component stops the walk before the parent step |
+
+An absent inventory, a duplicate key or a link under a delegated
+directory invalidates the view. A refused directory search takes
+priority over a missing or overlong name. The walk returns a delegated
+suffix intact with the remaining budget. The interpreter adapter cannot
+complete that handoff yet.
+
+[TK-DEC-406](design/interpreter-lookup.md#tk-x64-elf-search-001)
+connects the [three reads](#reading-through-the-owner) to this walk.
+The [integrated case](tools/device-tree/test_interpreter_lookup.py)
+keeps the original spelling `/lib64/alias` alongside main object 8
+and description 41. The selected file has object number 5, length 64
+and permission bits 365 in decimal. Only an execution answer for all
+six fields can finish the decision. A reported writer conflict returns
+`-26`. A stale answer leaves the result unknown.
+
+The [Linux baseline](knowledge/x86_64/abi-and-entry.md#lk-x64-elf-002--opening-the-selected-interpreter)
+allows 40 follows. Five links named `a` through `e` return to the same
+directory in 1, 3, 7, 15 and 31 follows respectively. The path
+`e/c/a/a/ld` reaches object 6. The equally long `e/c/b///ld` needs
+41 follows and returns `-40`. An empty interpreter spelling gives
+`-13` in the model. The interpretation of the empty case still needs
+comparison against Linux.
+
+### Review and limits
+
+All [seven path cases and seven interpreter lookup cases](tools/device-tree/README.md#check-local-paths-and-interpreter-lookup)
+passed as directory and file applications in the interpreter and at
+both hosted compiler levels. Three [namespace controls](tools/device-tree/test_namespace.py)
+covered components, delegation and errors. Eight [reader controls](tools/device-tree/test_elf_interpreter.py)
+covered the table, geometry, errors, request binding, evidence, lookup,
+alias reads and file windows. All eleven controls passed. Each batch
+used the bounded runner at 512 MiB with swap disabled.
+
+The interpreter required individually typed fields for a parameter
+containing the namespace. The name `root` selected the session root
+in a test, so the fixture uses `at-root` for the working directory.
+The compiler rejected an optional decision with nested tuples at
+`-O0`. The current request keeps all six fields in one flat tuple and
+carries the optional status separately. The first overlong component
+fixture supplied twelve bytes for an eleven-byte read. The reader
+correctly withheld the result. The fixture now checks its own length.
+
+I self-reviewed component order, directory search, link accounting
+and admission as high risk. The owner must retain the same tree,
+credentials and access observations throughout. Nothing here enforces
+that lifetime across live operations. Link expansion costs for large
+inputs, other filesystem owners, mount policy, writer exclusion,
+pinning the interpreter, file verification and dynamic loading remain
+open. All inputs were synthetic. The [private diagnostic](step-4-status.md#diagnostic-handoff)
+remains paused.

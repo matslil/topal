@@ -185,6 +185,45 @@ the file keeps the same name through replacement. The old access
 decision must cease to work. A matching decision after confirmed
 startup must return all twelve bytes.
 
+## Check local paths and interpreter lookup
+
+Read the [search cases](test_path_search.py), [interpreter cases](test_interpreter_lookup.py)
+and [comparison helper](published_directory.py) first. Use only the
+invented tree, byte strings and access reports. No name in these
+examples refers to a host file. The second check adds the [interpreter
+reader](../../kernel/arch/x86_64/linux/elf64-programs.t) and [selection
+policy](../../kernel/policy/elf-interpreter.t) to the [namespace](../../kernel/vfs/namespace.t).
+Its first case uses the [immutable owner](../../kernel/vfs/immutable-file.t)
+with filler, table metadata and a name. The sample contains no program.
+Both checks build ordinary hosted Topal comparisons.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_path_search.py -f -v \
+  PathSearch.test_follow PathSearch.test_components PathSearch.test_order \
+  PathSearch.test_search_right PathSearch.test_inventory PathSearch.test_loop \
+  PathSearch.test_delegation
+```
+
+Check all seven results before continuing. From `/lib`, the name `ld`
+selects object 6. The name `/lib64/alias` selects object 5 after two
+links. With only one follow available it fails. A delegated path keeps
+the remaining budget and the unseen suffix. A missing search decision
+must withhold the result.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_interpreter_lookup.py -f -v \
+  InterpreterLookup.test_reader InterpreterLookup.test_decision \
+  InterpreterLookup.test_binding InterpreterLookup.test_terminal \
+  InterpreterLookup.test_empty InterpreterLookup.test_errors InterpreterLookup.test_link_limit
+```
+
+Expect seven more results. The [lookup](../../design/interpreter-lookup.md)
+must preserve the main file, its version and the original name through
+both links. A reported success for a different file must leave the
+decision open. The final case returns the local file at 40 follows and
+a loop error at 41. Stop at the first discrepancy. These examples
+cannot establish live access rights, file retention or program startup.
+
 ## Check the interpreter name in program metadata
 
 Review the [fixed records](test_elf_interpreter.py) and the [hosted comparison](published_directory.py).
