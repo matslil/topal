@@ -418,3 +418,43 @@ I self-reviewed branch refinement, resource bounds and conversion as
 high risk. The isolated check does not link, publish or execute the
 freestanding code. No bound on a full read, proof of stack usage or
 evidence of live copy, ownership or cleanup follows from this calculation.
+
+## Publishing the read result and position
+
+[TK-DEC-401](design/immutable-file-description.md#tk-vfs-snapshot-publication-001)
+closes a gap found by tracing the two consumers of a byte receipt.
+The [owner](kernel/vfs/immutable-file.t) could expose the next position
+before the [adapter](kernel/arch/x86_64/vfs/descriptor-arguments.t)
+accepted the result. For example, a portable owner can offer `abcdef`
+in three two-byte pieces. Even with an exact receipt, x86-64 must
+reject this split because each piece before the last must contain
+256 bytes. Advancing by six would make the next reader see EOF.
+
+The owner now keeps both positions pending. The adapter returns its
+decision with the fields it checked. The owner checks that report and
+publishes the transition and signed result together. In the
+[synthetic case](tools/device-tree/test_snapshot_read.py), a rejected
+split and then a refused transfer leave `ab` available. Accepting
+those two bytes makes `cd` the next offer. Ten missing or mismatched
+approvals also withheld the result. An exact approval returned six.
+A separate check distinguishes a refusal from an accepted zero at EOF.
+
+The first directory comparison rejected a pair containing a typed
+record and an optional result with `E-FUNCTION-RESULT-TYPE`. The
+adapter now returns a single record including the decision. The
+owner also packages three inputs as one tuple to respect Topal's
+two-operand limit. The nested record result remains unqualified.
+This change leaves the core language rules intact.
+
+All [fourteen cases](tools/device-tree/README.md#check-one-snapshot-read-across-pieces)
+passed with both interpreter entry points and both compiler profiles
+under 512 MiB. Fifteen controls passed under the same limit, covering
+four snapshot cases, four descriptor reads, six ordinary file cases
+and the two-call descriptor case. All 21 selected compiler tests passed
+again against the updated sources under 1,455 MiB. Swap remained disabled.
+
+I self-reviewed the state change and result binding as high risk.
+Identical reports alone cannot establish that they came from the
+same invocation. Live serialization, copy, fault handling and cleanup
+remain open. The [private diagnostic](step-4-status.md#diagnostic-handoff)
+remains paused.
