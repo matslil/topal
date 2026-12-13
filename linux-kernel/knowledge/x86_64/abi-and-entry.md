@@ -530,6 +530,32 @@ a differential check. Keep it separate from an empty application
 pathname passed to `execve`. The [Topal mapping](../../design/interpreter-lookup.md)
 must preserve the main file's name and identity throughout.
 
+## LK-X64-ELF-003 — Reading the interpreter header
+
+On Linux 7.2.9, [opening the interpreter](#lk-x64-elf-002--opening-the-selected-interpreter)
+gives the loader a separate file reference. Before consulting its
+program table, the [loader reads one whole header from offset zero](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L907-L931).
+For the [native x86-64 ABI](https://github.com/gregkh/linux/blob/v7.2.9/arch/x86/include/asm/elf.h#L67-L74)
+the [header type](https://github.com/gregkh/linux/blob/v7.2.9/include/linux/elf.h#L50-L55)
+has [64 bytes](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/linux/elf.h#L234-L249).
+Use that fixed count even when the file is shorter. The contents of
+the header cannot determine the size of this read.
+
+A [short read](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L480-L489)
+including EOF gives [`EIO`](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/asm-generic/errno-base.h#L9).
+A reported I/O failure retains its own error. A complete header still
+needs [format, architecture and program table checks](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L957-L972).
+These can give [`ELIBBAD`](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/asm-generic/errno.h#L64).
+See also [execve(2)](https://man7.org/linux/man-pages/man2/execve.2.html).
+
+The interpreter reference and writer exclusion last beyond this
+first read. Linux releases them on [failure](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L1386-L1392)
+or [after using the interpreter](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L1254-L1276).
+The [Topal design](../../design/interpreter-file.md) separates
+retention and read completion from format acceptance and live policy.
+Recheck read ordering, error precedence and both release paths when
+updating the baseline.
+
 ## LK-X64-AUXV-001 — ELF startup information
 
 For Linux 7.2.9 on native x86-64, the auxiliary vector follows the
