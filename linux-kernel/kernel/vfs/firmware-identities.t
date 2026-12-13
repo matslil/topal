@@ -121,28 +121,38 @@ pub firmware-subtree is fn (index : FirmwareIndex, view : (List Int, Int, Int)) 
     NoIndex then absent
     Indexed data then subtree (data, view)
 
-property-data is fn ((owner : Int, name : List Int, inode : Int, bytes : List Int), size : Int) -> Optional List Int
-  absent : Optional List Int is None
+property-data is fn ((owner : Int, name : List Int, inode : Int, bytes : List Int), size : Int) -> Optional (Int, List Int)
+  absent : Optional (Int, List Int) is None
   size = (entry-count bytes)
-    true then Some bytes
+    true then Some (inode, bytes)
     false then absent
 
-observed-file is fn ((external : Int, dirs : List (Int, Int, List Int, Int), files : List (Int, List Int, Int, List Int)), (inode : Int, directory : Boolean, size : Int, mode : Int, links : Int)) -> Optional List Int
-  absent : Optional List Int is None
+observed-file is fn ((external : Int, dirs : List (Int, Int, List Int, Int), files : List (Int, List Int, Int, List Int)), (inode : Int, directory : Boolean, size : Int, mode : Int, links : Int)) -> Optional (Int, List Int)
+  absent : Optional (Int, List Int) is None
   matches is files select { (owner, name, number, bytes) } ((number = inode) and (not directory)) and (links = 1)
   first matches
     Some row then property-data (row, size)
     None then absent
 
-property-for is fn (index : FirmwareIndex, facts : (Int, Boolean, Int, Int, Int)) -> Optional List Int
-  absent : Optional List Int is None
+property-for is fn (index : FirmwareIndex, facts : (Int, Boolean, Int, Int, Int)) -> Optional (Int, List Int)
+  absent : Optional (Int, List Int) is None
   index
     NoIndex then absent
     Indexed data then observed-file (data, facts)
 
 # The owner supplies authorized metadata from this exact retained view.
-pub indexed-property is fn (index : FirmwareIndex, metadata : Optional (Int, Boolean, Int, Int, Int)) -> Optional List Int
-  absent : Optional List Int is None
+pub indexed-member is fn (index : FirmwareIndex, metadata : Optional (Int, Boolean, Int, Int, Int)) -> Optional (Int, List Int)
+  absent : Optional (Int, List Int) is None
   metadata
     None then absent
     Some facts then property-for (index, facts)
+
+# The direct property reader and the file owner use the same validated row.
+member-data is fn ((inode : Int, bytes : List Int)) -> Optional List Int
+  Some bytes
+
+pub indexed-property is fn (index : FirmwareIndex, metadata : Optional (Int, Boolean, Int, Int, Int)) -> Optional List Int
+  absent : Optional List Int is None
+  indexed-member (index, metadata)
+    None then absent
+    Some member then member-data member

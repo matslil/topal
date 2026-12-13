@@ -2,11 +2,12 @@
 
 import unittest
 
-from published_directory import LINUX_LIBRARY, VFS_LIBRARY, PublishedComparison
+from published_directory import FIRMWARE_LIBRARY, LINUX_LIBRARY, VFS_LIBRARY, PublishedComparison
 from test_compiled_policy import KERNEL
 from test_descriptors import DIRECTORIES, SLOTS, TABLE, answers
 from test_device_tree import Some, display
 from test_dirent64 import CURSOR, SOURCE as ENCODER
+from test_firmware_namespace import FIRMWARE, IDENTITIES, MOUNT
 from test_immutable_file import FILE, MAX, data
 from test_namespace import BIN_ROWS, BOOT, PREPARE, TREE
 
@@ -28,25 +29,29 @@ offered? is fn (input : Optional (Boolean, Boolean, Boolean, Boolean, Boolean, B
     None then false
     Some facts then allows? facts
 """
-OPEN = PREPARE + SLOTS + COPY + """
+REQUEST = SLOTS + COPY + """
 plan is vfs descriptors slots-open-path
 resolve is vfs namespace namespace-open
 inputs is vfs namespace namespace-open-facts
 access is vfs namespace namespace-access
 selected-id is vfs namespace namespace-opening
+metadata is vfs namespace namespace-file-metadata
 backing is vfs namespace namespace-backing
 listing is vfs namespace namespace-listing
 base is empty-table 1
 """
+OPEN = PREPARE + REQUEST
 LIBRARIES = LINUX_LIBRARY + POLICY_LIBRARY + VFS_LIBRARY
 BIN = "OpenDirectoryTarget " + display((1, (4, 3, [(5, False, b"busybox")])))
-FILES = f"""
+FILE_OWNER = f"""
 open-file is vfs immutable-file file-open-slot
 read-file is vfs immutable-file file-read-slot
 owner is vfs immutable-file file-state
 reply is vfs immutable-file file-reply
 acquired is vfs immutable-file file-acquired
 maximum : Int is {MAX}
+"""
+FILES = FILE_OWNER + f"""
 bytes : List Int is {display(b"abcd")}
 member is Some (5, bytes)
 tree is make-tree (objects (4, false), 255)
@@ -237,11 +242,11 @@ live is table after
 a is read-dir (dir-state opened, (ref (live, 0), (48, 48, true)))
 b is read-dir (dir-state a, (ref (live, 0), (32, 32, true)))
 (
-  result, rows, backing (result, Some (4, name)), dir-reply opened,
+  result, rows, metadata result, backing (result, Some (4, name)), dir-reply opened,
   answer after, entry (live, 0), dir-reply a, dir-reply b
 )
 """, LIBRARIES, [BOOT, POLICY, TABLE, CURSOR, ENCODER, TREE], answers(
-            BIN, display(Some(BIN_ROWS)), "(None, None)", "DirectoryReference (1, 1)",
+            BIN, display(Some(BIN_ROWS)), "None", "(None, None)", "DirectoryReference (1, 1)",
             "Assigned (0, 1, 1)", display(Some((0, 1, 1, False))),
             "DirectoryRead Advanced (RecordSpan (0, 2, 48), 2)",
             "DirectoryRead Advanced (RecordSpan (2, 3, 32), 3)",
@@ -272,14 +277,41 @@ result is access (retry, offered? (inputs retry))
 opened is open-file ((selected-id result, maximum, 256), backing (result, member))
 c is commit (table b, (r, report (acquired opened)))
 (
-  denied, selected-id denied, reply bad, answer a, ref (table a, 1),
+  denied, selected-id denied, metadata denied, reply bad, answer a, ref (table a, 1),
   other, backing (allowed, missing), reply wrong, answer b, ref (table b, 1),
   answer c, entry (table c, 0), entry (table c, 1)
 )
 """, LIBRARIES, [BOOT, POLICY, TABLE, FILE, TREE], answers(
-            "RejectReadOnly", "None", "NoFileReference", "OwnerMismatch", "None",
+            "RejectReadOnly", "None", "None", "NoFileReference", "OwnerMismatch", "None",
             "(None, None)", "(None, None)", "InvalidBacking", "OwnerMismatch", "None",
             "Assigned (1, 2, 1)", display(Some((0, 1, 1, True))), display(Some((1, 2, 1, False))),
+        ))
+
+    def test_property(self):
+        # The retained firmware index supplies both inode and data. A
+        # rejected reservation cannot supply a member for the same facts.
+        source = self.snapshot_source() + MOUNT + REQUEST + DECIDE + FILE_OWNER
+        modules = [FIRMWARE, BOOT, POLICY, TABLE, IDENTITIES, FILE, TREE]
+        self.compare_text(source + f"""
+indexed is vfs firmware-identities indexed-member
+suffix : List Int is {display(b"/zero")}
+path is copy-name ((base-path concat suffix) append 0, 4096)
+slot is plan (base, (ready? path, false))
+target is resolve ((attached, absent, path), (opening slot, false, false))
+result is access (target, offered? (inputs target))
+row is metadata result
+member is indexed (index, row)
+opened is open-file ((selected-id result, maximum, 256), backing (result, member))
+after is commit (base, (slot, report (acquired opened)))
+selected is ref (table after, 0)
+a is read-file (owner opened, (selected, 2, Some 1))
+b is read-file (owner a, (selected, 2, Some 0))
+(
+  row, member, indexed (short, row), answer after, reply a, reply b
+)
+""", FIRMWARE_LIBRARY + LIBRARIES, modules, answers(
+            display(Some((104, False, 1, 292, 1))), display(Some((104, bytes(1)))),
+            "None", "Assigned (0, 1, 1)", data(0, bytes(1), 1), data(1, b"", 1),
         ))
 
 
