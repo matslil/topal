@@ -432,6 +432,23 @@ rtk scripts/run_bounded.py --memory-limit 1455M -- env RUST_MIN_STACK=16777216 C
 The compiler inputs are unsigned magnitudes. Native decoding of signed
 offsets and execution of these functions by a guest remain open.
 
+## Check boot stat records
+
+Review the [six cases](test_boot_stat.py) and [hosted module setup](#check-the-published-directory-modules).
+The inputs are metadata and byte lists, including a four-byte stand-in
+for an archive member. The Python comparison uses an explicit
+little-endian layout independent of Topal's encoder.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_boot_stat.py -v BootStat.test_record BootStat.test_paths BootStat.test_description BootStat.test_sizes BootStat.test_unrepresentable BootStat.test_retained_facts
+```
+
+Compare [retained facts](../../step-4-source-namespace.md#observing-an-immutable-file)
+before the packed bytes. In `test_record` every supplied field has
+a distinct value. Inspect offsets 16 and 24 first for a link count
+or mode discrepancy. Check the reserved bytes too. These checks
+cannot establish live access checks or publication into user memory.
+
 ## Check a fixed clock
 
 On the provider board, follow either reference to `/oscillator` and

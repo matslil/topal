@@ -53,10 +53,10 @@ including invalid mounts, reads and a directory transfer. The [file checks](step
 now compare sequential and positional reads through two aliases,
 including simulated refusals. [Shared seeks](step-4-source-namespace.md#seeking-through-an-alias)
 now cover all three immutable origins, with isolated LLVM checks of
-the forward and backward distances. The next hosted check can compare
-descriptor metadata with the original pathname facts after a seek,
-duplicate and close. The procfs link,
-live sysfs and credentials remain open. The compiler checks do not establish a
+the forward and backward distances. The [metadata comparisons](step-4-source-namespace.md#observing-an-immutable-file)
+now check all 144 bytes by pathname and through an open description
+after a seek, duplicate and close. The procfs link, live sysfs and
+credentials remain open. The compiler checks do not establish a
 callable library or a stack bound. Guest publication, access and delivery
 remain unverified.
 
