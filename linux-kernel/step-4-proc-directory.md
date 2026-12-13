@@ -319,3 +319,68 @@ These cases do not establish native installation, credential checks,
 live concurrency, partial delivery during an unexpected fault or
 physical cleanup. No guest or host process data was used. The
 [diagnostic pause](step-4-status.md#diagnostic-handoff) remains in force.
+
+## One read of the saved vector
+
+[TK-DEC-396](design/immutable-file-description.md#tk-vfs-snapshot-transfer-001)
+lets a single read of a generated file span several bounded pieces.
+The [owner](kernel/vfs/immutable-file.t) prepares one position change.
+It requires the receipt for the complete offered prefix before applying
+that change. [TK-DEC-397](design/immutable-file-description.md#tk-x64-snapshot-read-001)
+binds the [target result](kernel/arch/x86_64/vfs/descriptor-arguments.t)
+to the original reference, position and request. The caller must retain
+the prior state until the result is accepted.
+
+[TK-DEC-398](design/proc-directory.md#tk-linux-proc-auxv-001) exercises
+the same [synthetic startup and open](tools/device-tree/test_proc_auxv.py)
+as the earlier two-call case. The [new comparisons](tools/device-tree/test_snapshot_read.py)
+use independently packed expected bytes.
+
+| Input | Observed result |
+| --- | --- |
+| Read 304 bytes from slot 4 | Two pieces at displacements 0 and 256. The single return value is 304. The next read returns zero. |
+| Positional read at one | 303 bytes. The next sequential read starts at zero. |
+| Writable prefix of 257 | A full piece and one byte. The remaining 47 bytes follow on the next call. |
+| Missing second receipt | No return value. The next complete read still starts at zero. |
+| Six-byte file, two-byte limit | Short, reordered, changed, extra and differently divided receipts fail. The exact receipt advances both aliases together. |
+| Wrong reference, offset, count, status or piece sizes | No x86-64 result. Confirmed errors retain the ordinary result rules. |
+
+### Compiler and runner evidence
+
+The initial hosted compiler rejected the captured increment and the
+inferred optional natural count. The owner now iterates over indices
+and names the integer count before wrapping it. Nested fixture bytes
+also need their own declared list types.
+
+Both interpreter calls then agreed on the first piece test. The
+first hosted program returned `-11` after its metadata check. The
+runner stopped before `-O2`. I followed the [runner](tools/device-tree/test_compiled_policy.py)
+and [compiler source](../src/topal-compiler/src/codegen/generator_emit_optional_payload_pointer.rs).
+The compiler selected string equality for a pair's list payload.
+[Structural equality](../spec/containers.md#topal-type-list-equality-001--structural-list-equality)
+requires comparing corresponding entries. The compiler now uses
+the declared types for both list payloads admitted by
+[the pattern engine](../spec/compiler.md#topal-compiler-regex-001--source-defined-pattern-and-regex-execution).
+The [compiler test](../src/topal-compiler/src/codegen/tests/embeds_and_validates_canonical_native_serialization.rs)
+checks both payloads and the string control. The original exit code
+alone cannot identify a cause.
+
+All five [runner checks](tools/device-tree/test_hosted_comparison.py)
+passed with simulated process results. A failed application with
+matching output stopped the comparison before the second build.
+Two targeted compiler tests passed and the compiler rebuilt under
+the approved 1,455 MiB cap with 20 warnings. Compiler formatting
+and the Rust file size check passed.
+
+The [ten single-call cases](tools/device-tree/README.md#check-one-snapshot-read-across-pieces)
+passed in both interpreter modes and both compiled profiles after
+the correction. Fifteen controls passed in directory mode and both
+compiled profiles. They covered the two-call descriptor case, four
+snapshot checks, four descriptor read checks and six ordinary file
+checks. Hosted runs used 512 MiB. Both budgets kept swap disabled.
+
+I self-reviewed compiler selection, position changes and transfer
+consistency as high risk. The cases use only synthetic data. They
+leave live permissions, physical transfer, fault handling, concurrency
+and cleanup open. The [private diagnostic](step-4-status.md#diagnostic-handoff)
+remains paused.

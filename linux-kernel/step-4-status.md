@@ -170,6 +170,13 @@ The [file owner](design/immutable-file-description.md#tk-vfs-snapshot-file-001)
 keeps reported size separate from readable content. Live access decisions,
 retention and native delivery remain unverified.
 
+The [single-call cases](step-4-proc-directory.md#one-read-of-the-saved-vector)
+now return all 304 bytes in one logical read. The [fixed comparisons](tools/device-tree/README.md#check-one-snapshot-read-across-pieces)
+use a corrected compiler comparison for lists of pairs. A missing
+piece leaves the original position intact. Native transfer, actual
+permissions and serialization remain open. The private diagnostic
+above remains paused.
+
 ## Hosted comparisons
 
 Work can continue independently on the [hosted Device Tree comparisons](tools/device-tree/README.md#compare-the-hosted-compiler-and-interpreter).
