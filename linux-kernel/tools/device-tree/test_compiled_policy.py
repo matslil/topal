@@ -1,6 +1,7 @@
 """Compare Topal wire checks and driver decisions on hosted x86-64."""
 
 import hashlib
+import json
 from pathlib import Path
 import re
 import subprocess
@@ -23,6 +24,7 @@ POLICY = KERNEL / "kernel/firmware/provider-policy.t"
 CACHE = KERNEL / ".cache/x86_64"
 TOPAL = ROOT / "target/debug/topal"
 TOPALC = ROOT / "target/debug/topalc"
+TARGET = "x86_64-unknown-linux-gnu"
 STATES = "unchecked disabled waiting ready failed retiring cycle expired".split()
 RESOLVED = (
     "ObserveProvider", "DisabledProvider", "Defer", "AcquisitionCandidate",
@@ -56,14 +58,39 @@ class HostedComparison(unittest.TestCase):
         CACHE.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=CACHE, prefix="hosted-policy-") as work:
             app = Path(work) / module.name
-            app.write_text(source, encoding="utf-8")
-            for level in ("-O0", "-O2"):
-                with self.subTest(level=level):
-                    output = Path(work) / f"{module.stem}{level}"
-                    self.assertEqual(self.output([
-                        TOPALC, level, "--target", "x86_64-unknown-linux-gnu", "-o", output, app,
-                    ]), b"")
-                    self.assertEqual(self.output([output]), expected)
+            self.run_profiles(app, source, [], expected)
+
+    def compiler_command(self, level, output, source):
+        return [TOPALC, f"-O{level}", "--target", TARGET, "-o", output, source]
+
+    def run_profiles(self, source, text, dependencies, expected):
+        data = text.encode("utf-8")
+        source_digest = hashlib.sha256(data).hexdigest()
+        source.write_bytes(data)
+        for level in (0, 2):
+            # A subTest can continue to the next build after a failure.
+            try:
+                output = source.with_name(f"{source.stem}-O{level}")
+                self.assertEqual(self.output(self.compiler_command(level, output, source)), b"")
+                self.check_output(output, source_digest, dependencies, level, expected)
+            except Exception as error:
+                error.add_note(f"hosted comparison stopped at -O{level}")
+                raise
+
+    def check_output(self, output, source_digest, dependencies, level, expected):
+        # TOPAL-COMPILER-ARTIFACT-001. The local compiler validates its
+        # manifest on emission. Bind that fresh record to this comparison.
+        metadata = json.loads(Path(f"{output}.topal.json").read_bytes())
+        self.assertEqual(metadata["schema"], "topal.native-artifact/1")
+        self.assertEqual(metadata["target_triple"], TARGET)
+        self.assertIs(type(metadata["optimization"]), int)
+        self.assertEqual(metadata["optimization"], level)
+        self.assertEqual(metadata["source_sha256"], source_digest)
+        self.assertEqual(metadata["dependencies"], dependencies)
+        with output.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        self.assertEqual(metadata["native_slices"], [{"kind": "executable", "sha256": digest}])
+        self.assertEqual(self.output([output]), expected)
 
     def check_row(self, inputs, decisions):
         calls = ",\n  ".join(example_call(text) for text in inputs)

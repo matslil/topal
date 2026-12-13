@@ -59,8 +59,12 @@ now has complete byte comparisons in the compiler and hosted Topal.
 The [V6 selector](step-4-reusable-process-observations.md#following-the-selector-through-its-dependencies)
 now agrees in both interpreter modes and both hosted compiler profiles.
 The [mock checks](tools/device-tree/README.md#check-when-the-comparison-stops)
-stop at unexpected application inputs, a wrong interpreter result or
-missing metadata. [Retained process identity](step-4-reusable-process-observations.md#observing-the-current-process)
+cover unexpected inputs and interpreter disagreements. In both single-file
+and published module comparisons, missing metadata or a mismatched
+executable digest stopped the comparison before launch or another build.
+The [directory cursor examples](labs/qemu/x86_64/debugging.md#check-a-directory-position-with-ordinary-topal-values)
+passed with the shared checks on fixed values.
+[Retained process identity](step-4-reusable-process-observations.md#observing-the-current-process)
 now covers fixed parent and child views, cursor wrap, missing observations
 and x86-64 selector width. The compiler shares the four named operation
 codes between its source bridge and provider. Keep authority, live handoff,
