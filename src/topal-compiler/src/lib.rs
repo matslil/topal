@@ -14,6 +14,7 @@ mod standard_library;
 mod systems_artifact;
 mod systems_boot_image;
 mod systems_boot_resource;
+mod systems_console_stat;
 mod systems_file_region_boot;
 mod systems_frame_controller;
 mod systems_frame_ownership;
