@@ -295,6 +295,33 @@ to bytes. Filesystem ordering, object identity, access, partial transfers
 and descriptor behavior belong to [the VFS](../common/kernel-design.md#lk-core-vfs-001--vfs-and-filesystem-model).
 This record excludes legacy `getdents`, x32 and compatibility mode.
 
+## LK-X64-EXEC-001 — Argument and environment vectors
+
+Reviewed against [Linux 7.2.9](../../baseline.md#lk-baseline-001--pinned-upstream-release)
+for native x86-64. The [pinned table](../../inventory/7.2.9/x86_64/syscalls.json)
+selects [59](https://github.com/gregkh/linux/blob/v7.2.9/arch/x86/entry/syscalls/syscall_64.tbl#L71)
+for [`execve`](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L1848-L1855).
+The [three arguments](#lk-x64-syscall-001--native-syscall-register-contract)
+name the executable, the argument vector and the environment vector.
+Each vector ends at a null pointer. An entry pointing to a single zero
+byte represents one empty string.
+
+Linux [counts entries](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L314-L335)
+before copying the strings. A null vector counts as zero. The
+[copy sequence](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L1744-L1780)
+handles the environment strings before argument strings and inserts
+an empty first argument when there were none. The [ELF startup tables](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L308-L341)
+preserve the supplied order within each vector. The
+[execution filename](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L259-L261)
+is independent of the caller's first argument.
+
+The [Topal refinement](../../design/runtime-environments.md#tk-linux-exec-vectors-001)
+requires at least one argument and admits an empty first string.
+Its separate byte and count ceilings and its argument-first error order
+are specific to this profile. In particular, do not infer Linux error
+priority when both vectors have faults. Linux uses [stack-dependent limits](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L374-L424).
+Track these differences alongside the [process contract](#lk-x64-process-001--elf-initial-process-state-and-tls).
+
 ## LK-X64-PROCESS-001 — ELF, initial process state, and TLS
 
 The first profile accepts native little-endian `ELFCLASS64` objects with

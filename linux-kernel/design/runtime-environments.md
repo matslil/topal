@@ -86,3 +86,36 @@ contract is payload isolation, not that register name or one address order.
 Primary reference is pinned Linux `fs/exec.c` (vector counting, copied strings,
 exec failure/commit ordering) and x86 ELF startup. Existing bounded argument
 and exec-lifetime rules remain the predecessor contract for this refinement.
+
+## TK-LINUX-EXEC-VECTORS-001
+
+TK-DEC-370 moves the copy decision in TK-DEC-245 into a portable
+operation over immutable observations. It follows the [environment
+rule](../../spec/systems-profile.md#topal-systems-static-process-exec-environment-001--caller-owned-environment-bytes)
+and retains the [earlier argument bounds and failures](../../spec/systems-profile.md#topal-systems-static-process-exec-arguments-001--runtime-exec-argument-transfer).
+The environment refinement replaces the earlier fixed strings and
+pathname comparison for argument zero. See [LK-X64-EXEC-001](../knowledge/x86_64/abi-and-entry.md#lk-x64-exec-001--argument-and-environment-vectors)
+for the remaining Linux compatibility limits.
+
+A vector is null or has a sequence of non-null slots and an observation
+of the next slot. Each non-null slot has a byte prefix and an observation
+of the next byte. At either boundary the observation distinguishes
+a terminator, an inaccessible input and a missing report. A missing
+report supplies no application error or commit candidate. Empty strings
+consume a byte and a slot. Null and empty environments produce the same
+owned empty aggregate.
+
+Check the argument vector first. For each non-null slot, check the
+remaining count before considering the string. Reserve space for its
+terminator before accepting any bytes. At a full count, a reported null
+slot still succeeds, an inaccessible slot still faults and another
+non-null slot is already too many. Only a complete pair of vectors can
+return offsets, lengths including terminators and copied bytes. Failure
+returns no prefix. Retrying starts with the original owner.
+
+No address, access right or executable identity comes from a byte
+sequence. A native binding must still check access before obtaining
+each observation. Supplying an unavailable string in a data test can
+check decision order. It cannot prove the binding skipped a memory read.
+The owner retains responsibility for staging erasure, preserving the
+old image on failure and deriving fresh storage on success.
