@@ -3476,6 +3476,13 @@ and unqualified x86-64 LLVM component. Verify input order, a sum requiring
 65 bits, result conversion and rejected declarations. The component shall
 have no path to artifact selection or publication.
 
+For `TK-DEC-399` the compiler shall also check an isolated numeric count
+under `TOPAL-SYSTEMS-NUMERIC-RUNTIME-001`. Prove an unsigned result
+over full-width inputs, check zero and nonzero conversion, and retain
+source, client, runtime, target, allocation and output identities.
+Verify signed differences, branch-local bounds and rejection of negative
+or excessive results. Keep predicate and published profiles unchanged.
+
 For `TK-DEC-337` the isolated directory computation shall check an ordinary
 ordered fold under `TOPAL-SYSTEMS-NUMERIC-ARRAYS-001`. Use the same source
 as the VFS planner, account for every length from zero through 64, and

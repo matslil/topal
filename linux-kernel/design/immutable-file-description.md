@@ -234,3 +234,22 @@ position together only after these checks.
 The quantum belongs to the target binding. Another architecture supplies
 its own word and transfer bounds. No ordinary file, console, directory or
 other owner gains a new result path through this adapter.
+
+## TK-VFS-READ-COUNT-001
+
+TK-DEC-399 makes the size calculation shared by ordinary files and
+[snapshots](#tk-vfs-snapshot-transfer-001) available to the isolated
+[numeric compiler check](../../spec/systems-profile.md#topal-systems-numeric-runtime-001--owned-temporary-numeric-runtime).
+Given nonnegative length, offset, count and limit, return zero if
+`length - offset` is nonpositive. Otherwise return the smallest of
+the positive difference, count and limit. Keep the arithmetic exact
+even when the offset is the largest unsigned word and the file is empty.
+
+TK-DEC-400 uses the same public Topal function inside the read owner.
+It supplies the transfer quantum for an ordinary read and the actual
+backing length for one snapshot read. Selection still follows the
+complete interval and reference checks. Writable extent, transfer
+confirmation and the shared position remain separate decisions.
+A target with a different word width needs its own range proof and
+private conversions. The compiler check builds no runnable kernel,
+takes no file or address and supplies no stack or cleanup evidence.

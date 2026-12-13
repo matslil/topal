@@ -1607,6 +1607,11 @@ compiler output and temporary allocation bound. It shall cover the full
 declared input domain and identify the source and selected function. This
 check shall remain separate from library admission and artifact publication.
 
+For an unsigned count result, the intermediate check shall preserve signed
+intermediate arithmetic and prove a representable result on every path.
+Require checked conversion of the actual result even when a bound is known.
+The count shall confer no authority to read, transfer or commit a position.
+
 For a bounded traversal this check shall account for every possible input
 length, the cost of constructing the ordered input, each evaluation of the
 step and the final result conversion. It shall reject an unsupported extent
