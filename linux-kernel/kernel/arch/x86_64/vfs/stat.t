@@ -1,7 +1,7 @@
 use language (version is v0.1)
 
 # LK-X64-STAT-LAYOUT-001, TK-X64-BOOT-STAT-001. Only the console
-# has a special device number. No profile here has time payloads.
+# has a special device number. Mounted owners supply their times.
 unsigned-wide? is fn (value : Int) -> Boolean
   (value >= 0) and (value < 18446744073709551616)
 
@@ -22,7 +22,7 @@ field is fn (bytes : List Int, (value : Int, width : Int)) -> List Int
   result is places fold (bytes, value) { (output, rest), i } append-low (output, rest /% 256)
   written result
 
-pack is fn ((device : Int, inode : Int, mode : Int, links : Int, uid : Int, gid : Int, size : Int, preferred : Int, blocks : Int), rdev : Int) -> List Int
+stat-header is fn ((device : Int, inode : Int, mode : Int, links : Int, uid : Int, gid : Int, size : Int, preferred : Int, blocks : Int), rdev : Int) -> List Int
   empty : List Int is Empty
   identity is field (field (empty, (device, 8)), (inode, 8))
   kind is field (field (identity, (links, 8)), (mode, 4))
@@ -30,18 +30,20 @@ pack is fn ((device : Int, inode : Int, mode : Int, links : Int, uid : Int, gid 
   padding is field (ownership, (0, 4))
   special is field (padding, (rdev, 8))
   length is field (special, (size, 8))
-  storage is field (field (length, (preferred, 8)), (blocks, 8))
-  # The final 72 bytes hold six zero timestamp fields and three reserved words.
-  field (storage, (0, 72))
+  field (field (length, (preferred, 8)), (blocks, 8))
 
-checked-stat is fn ((device : Int, inode : Int, mode : Int, links : Int, uid : Int, gid : Int, size : Int, preferred : Int, blocks : Int), rdev : Int) -> Optional List Int
-  absent : Optional List Int is None
+stat-fields? is fn ((device : Int, inode : Int, mode : Int, links : Int, uid : Int, gid : Int, size : Int, preferred : Int, blocks : Int), rdev : Int) -> Boolean
   identity is (unsigned-wide? device) and ((unsigned-wide? inode) and (unsigned-wide? links))
   ownership is (unsigned-narrow? mode) and ((unsigned-narrow? uid) and (unsigned-narrow? gid))
   block-size is (preferred > 0) and (nonnegative-signed? preferred)
   storage is block-size and ((nonnegative-signed? size) and (nonnegative-signed? blocks))
   (identity and ownership) and (storage and (unsigned-narrow? rdev))
-    true then Some (pack ((device, inode, mode, links, uid, gid, size, preferred, blocks), rdev))
+
+checked-stat is fn (fields : (Int, Int, Int, Int, Int, Int, Int, Int, Int), rdev : Int) -> Optional List Int
+  absent : Optional List Int is None
+  # The boot and console profiles keep zero times and reserved words.
+  stat-fields? (fields, rdev)
+    true then Some (field (stat-header (fields, rdev), (0, 72)))
     false then absent
 
 pub encode-boot-stat is fn (attributes : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int)) -> Optional List Int
@@ -145,6 +147,70 @@ prepare-attributes is fn (fields : (Int, Int, Int, Int, Int, Int, Int, Int, Int)
   writable
     None then NoStatRecord
     Some size then stat-capacity (fields, 0, size)
+
+# TK-X64-MOUNT-STAT-001. A normalized time has signed seconds and
+# a nonnegative subsecond fraction even before the epoch.
+stat-time? is fn (seconds : Int, nanos : Int) -> Boolean
+  signed is (seconds >= -9223372036854775808) and (seconds < 9223372036854775808)
+  signed and ((nanos >= 0) and (nanos < 1000000000))
+
+stat-times? is fn ((access : Int, a-ns : Int, modified : Int, m-ns : Int, changed : Int, c-ns : Int)) -> Boolean
+  (stat-time? (access, a-ns)) and ((stat-time? (modified, m-ns)) and (stat-time? (changed, c-ns)))
+
+seconds-bits is fn (seconds : Int) -> Int
+  seconds < 0
+    true then seconds + 18446744073709551616
+    false then seconds
+
+append-time is fn (bytes : List Int, (seconds : Int, nanos : Int)) -> List Int
+  field (field (bytes, (seconds-bits seconds, 8)), (nanos, 8))
+
+with-times is fn (header : List Int, (access : Int, a-ns : Int, modified : Int, m-ns : Int, changed : Int, c-ns : Int)) -> List Int
+  first is append-time (header, (access, a-ns))
+  second is append-time (first, (modified, m-ns))
+  third is append-time (second, (changed, c-ns))
+  field (third, (0, 24))
+
+mounted-header? is fn ((device : Int, inode : Int, mode : Int, links : Int, uid : Int, gid : Int, size : Int, preferred : Int, blocks : Int)) -> Boolean
+  visible is (unsigned-narrow? device) and ((inode > 0) and (links > 0))
+  visible and (stat-fields? ((device, inode, mode, links, uid, gid, size, preferred, blocks), 0))
+
+mounted-capacity is fn ((fields : (Int, Int, Int, Int, Int, Int, Int, Int, Int), times : (Int, Int, Int, Int, Int, Int)), size : Int) -> StatPreparation
+  size
+    < 0 then NoStatRecord
+    < 144 then StatFailure (-14)
+    >= 18446744073709551616 then NoStatRecord
+    otherwise complete-stat (with-times (stat-header (fields, 0), times))
+
+prepare-mounted is fn ((fields : (Int, Int, Int, Int, Int, Int, Int, Int, Int), times : (Int, Int, Int, Int, Int, Int)), writable : Optional Int) -> StatPreparation
+  writable
+    None then NoStatRecord
+    Some size then check-mounted ((fields, times), size)
+
+check-mounted is fn ((fields : (Int, Int, Int, Int, Int, Int, Int, Int, Int), times : (Int, Int, Int, Int, Int, Int)), size : Int) -> StatPreparation
+  (mounted-header? fields) and (stat-times? times)
+    false then NoStatRecord
+    true then mounted-capacity ((fields, times), size)
+
+mount-failure is fn (failure : Optional Int) -> StatPreparation
+  failure
+    None then NoStatRecord
+    Some code then mount-error code
+
+mount-error is fn (code : Int) -> StatPreparation
+  code = -40
+    true then StatFailure code
+    false then checked-failure code
+
+mount-selection is fn ((failure : Optional Int, writable : Optional Int), attributes : ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))) -> StatPreparation
+  failure
+    Some code then NoStatRecord
+    None then prepare-mounted (attributes, writable)
+
+pub boot-prepare-mounted-stat is fn ((failure : Optional Int, attributes : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))), writable : Optional Int) -> StatPreparation
+  attributes
+    None then mount-failure failure
+    Some data then mount-selection ((failure, writable), data)
 
 # TK-X64-CONSOLE-STAT-001, LK-X64-STAT-DEVICE-001. ttyS0 is 4:64.
 console-capacity is fn (writable : Optional Int) -> StatPreparation
