@@ -35,6 +35,7 @@ mod systems_inode_region_boot;
 mod systems_library;
 mod systems_namespace_region_boot;
 mod systems_numeric_library;
+mod systems_observation_dispatch;
 mod systems_policy_inputs;
 mod systems_ram_page_region_boot;
 mod systems_region_library;
