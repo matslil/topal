@@ -917,6 +917,38 @@ An absent first build record must stop before any application or second
 build. A complete matching record reaches the launch mock once. Stop on
 the first discrepancy and report later stages as unrun.
 
+## Check process identity on fixed snapshots
+
+Review the [caller](test_process_observations.py) and the [staging
+rules](../../../.agents/skills/topal-debug/references/toolchain.md#review-the-selected-source-files)
+first. Each case gets an empty application directory. The first two use
+only the [portable projection](../../kernel/policy/process-observations.t).
+The third adds the [allocator](../../kernel/policy/structured-process-identity.t)
+and both of its helpers, [cursor](../../kernel/support/process-identity.t)
+and [history](../../kernel/support/identity-history.t). The final three
+use the projection, [x86-64 adapter](../../kernel/arch/x86_64/linux/process-query.t),
+[selector](../../kernel/arch/x86_64/policy/static-linux-dispatch-v6.t)
+and [predicate](../../kernel/support/syscall.t).
+
+Use the matching hosted tools at the repository root.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_process_observations.py -f -v \
+  ProcessObservations.test_selected_process \
+  ProcessObservations.test_incomplete_or_inconsistent \
+  ProcessObservations.test_creation_cursor_is_not_the_active_pid \
+  ProcessObservations.test_select_fields \
+  ProcessObservations.test_native_width \
+  ProcessObservations.test_unavailable_identity
+```
+
+Expect six cases. In each, compare the directory and file interpreter
+results with the fixed expectation before the O0 and O2 comparisons.
+For example, PID 42 with live child 42 gives `(42, 42, 1)`. Changing
+only the live ID to 43 leaves a selected query without a number.
+The [report](../../step-4-reusable-process-observations.md#observing-the-current-process)
+separates this arithmetic from evidence about a live child.
+
 ## Check a fixed clock
 
 On the provider board, follow either reference to `/oscillator` and
