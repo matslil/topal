@@ -45,3 +45,60 @@ The caller retains the original error for disposition. An absent value
 cannot stand for a zero-filled success. Lookup order, credentials,
 native writable extent checks, private staging, transfer, erasure and
 acceptance in the guest remain separate obligations.
+
+## TK-X64-STAT-AT-001
+
+TK-DEC-355 reuses the [base selector](x86_64-openat-base.md)
+and the [immutable record](#tk-x64-boot-stat-001) for `newfstatat`.
+Take the low 32 bits of each native `int`. A value outside the unsigned
+64-bit register domain is an invalid test input. Keep the optional
+descriptor, permission to observe an empty name and two separate flag
+decisions for named and empty queries. This separation matters when
+more than one argument is wrong.
+
+The [Linux 7.2.9 source record](../knowledge/x86_64/newfstatat-research.json)
+identifies the pinned `fs/stat.c`. Follow these calls in order.
+
+1. `vfs_fstatat` (365–375) acquires the name. The helper
+   `getname_maybe_null` in `include/linux/fs.h` (2541–2549) and
+   `__getname_maybe_null` in `fs/namei.c` (240–255) map a null input and
+   a copied empty name to the same selection when `AT_EMPTY_PATH` is
+   set. A missing first byte from a non-null input remains a copy error.
+2. That selection with a nonnegative signed descriptor goes straight to
+   `vfs_fstat`. Even an extra unknown flag cannot route it to pathname
+   lookup. An absent slot still gives `EBADF`.
+3. Otherwise `vfs_statx` (341–359) checks flags before `filename_lookup`
+   in `fs/namei.c` (2834–2841) returns a saved acquisition error.
+   Unknown bits give `EINVAL` before `EFAULT`, `ENOENT`, `ENAMETOOLONG`
+   or a bad relative base. The mask `0x7900` includes no-follow (`0x100`),
+   no-automount (`0x800`), empty path (`0x1000`) and the sync field
+   (`0x6000`) from `include/uapi/linux/fcntl.h` (132–145).
+   The immutable local tree has no symlink, automount or remote I/O.
+   This observation does not qualify the separate `statx` syscall.
+
+The [existing emitter](../../src/topal-compiler/src/systems_process_namespace.rs)
+returns some copy, empty-name and negative-base errors before checking
+unknown flags. Keep the combined-error cases open for native comparison.
+The source model follows the pinned ordering.
+
+## TK-VFS-STAT-AT-001
+
+Use a synthetic optional byte prefix. Absence represents a null name.
+Keep it distinct from a present prefix with no readable byte and from
+a zero terminator. Use the [bounded copy](source-boot-open.md#tk-vfs-open-001)
+and the two flag decisions above. An invalid test input cannot give an
+application result. A rejected flag set or copy failure requests no slot.
+
+For a nonempty name use root, cwd or a confirmed directory as for
+[relative opens](x86_64-openat-base.md#tk-vfs-openat-base-001). There
+is no free-slot requirement. For an admitted empty name observe the
+current directory itself or the live slot, including a regular file.
+Preserve the retained snapshot, owner, position and cwd. Require the
+[original table's confirmation](x86_64-openat-base.md#tk-vfs-openat-base-001)
+and a matching object. Use the checked listing for a directory. Require
+all five [live file facts](#tk-vfs-immutable-metadata-001) to agree
+with the same tree for a direct file observation. Inconsistent evidence
+withholds the result. Preserve lookup errors and delegation separately.
+
+Only a local observation supplies values for encoding. Console owners,
+other mounted filesystems, native delivery and erasure remain separate.
