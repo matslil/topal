@@ -76,10 +76,9 @@ identifies the pinned `fs/stat.c`. Follow these calls in order.
    The immutable local tree has no symlink, automount or remote I/O.
    This observation does not qualify the separate `statx` syscall.
 
-The [existing emitter](../../src/topal-compiler/src/systems_process_namespace.rs)
-returns some copy, empty-name and negative-base errors before checking
-unknown flags. Keep the combined-error cases open for native comparison.
-The source model follows the pinned ordering.
+The [source comparison at TK-DEC-355](../step-4-source-namespace.md#observing-metadata-with-newfstatat)
+identified early copy, empty-name and negative-base errors in the compiler.
+Keep the combined-error cases open for native comparison.
 
 ## TK-VFS-STAT-AT-001
 
@@ -102,3 +101,29 @@ withholds the result. Preserve lookup errors and delegation separately.
 
 Only a local observation supplies values for encoding. Console owners,
 other mounted filesystems, native delivery and erasure remain separate.
+
+## TK-X64-NAME-ACQUISITION-001
+
+TK-DEC-356 applies the [pinned ordering](#tk-x64-stat-at-001) to
+the compiler's private namespace provider. Keep one bounded copy
+loop. Its internal result is either a successful length from zero
+through 4095 or a saved acquisition failure. A fault at byte zero
+must remain distinct from a copied zero byte. Partial bytes never
+enter lookup or the direct descriptor path.
+
+* Open, chdir, unlink, the two names of a transaction and inode mode
+  changes must consume a failure immediately, before any use of length
+  or content. Their existing empty-name rules remain with the caller.
+* For `newfstatat`, only a null input or a successfully copied empty
+  string with `AT_EMPTY_PATH` selects the empty route. Only a
+  nonnegative descriptor on that route goes directly to its owner.
+  For a negative descriptor check the flags before selecting cwd or
+  reporting a bad descriptor. For all other inputs check the flags
+  before consuming a saved failure, rejecting an empty string or
+  walking a name.
+
+Preserve the checks on each byte, the name limit, private storage,
+error cleanup and complete destination validation. Introduce no
+extra name copy, stack frame, memory access or user-visible status
+field. A check of the compiler's ordered decisions cannot establish
+native control flow, storage erasure or boot compatibility.
