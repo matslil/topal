@@ -177,3 +177,45 @@ back. A native owner still has to hold the validated mapping throughout
 the transfer, copy the complete record once and erase private storage.
 Other targets may supply different layouts and sizes. The namespace
 need not know either.
+
+## TK-VFS-INHERITED-OBSERVATION-001
+
+TK-DEC-360 connects the [initial table](source-descriptors.md#tk-vfs-descriptor-handoff-001)
+to [descriptor observation](#tk-vfs-stat-result-001). At successful
+handoff record the ordered identities and statuses of the installed
+descriptions. Keep no predecessor references or live slot snapshots
+in that list. A failed handoff or a capacity mismatch yields no list.
+The serialized process owner supplies the same lifetime's current
+table and initial identities. The table never recycles description
+numbers in that lifetime.
+
+For a normalized descriptor, compare the reported description and
+serial with the live slot before observing its identity and status.
+An absent slot with no report confirms absence. A stale report,
+undecoded request, retired table or capacity mismatch cannot confirm
+either presence or absence. An alias can keep a description alive
+after the original slot closes. A later open in that slot has a new
+identity even when its status matches. Neither slot number nor status
+alone can identify a stream.
+
+## TK-X64-CONSOLE-STAT-001
+
+Require the [complete x86-64 profile](source-descriptors.md#tk-x64-descriptor-handoff-001).
+Select a console only for an exact match to one of the first three
+inherited descriptions. The fourth and subsequent descriptions remain
+with their own providers. A confirmed missing slot gives `EBADF`.
+Insufficient or contradictory observations withhold the result.
+
+For a console use the [corrected console record](initial-descriptor-fstat.md)
+and [complete delivery](#tk-x64-stat-delivery-001). All three streams
+share device zero, inode one and special device 1088. Flags and
+read/write status do not change the character mode. Both direct
+`fstat` and a descriptor selected by the admitted empty path can use
+this observation. Preserve the existing name and flag decisions.
+File and directory records retain zero in the special-device field.
+Other targets supply their own layout and device encoding.
+
+The hosted values model the lookup and publication decision. The
+native owner must still establish liveness, destination authority,
+complete transfer and erasure. No part of the comparison requires a
+serial port or terminal operation.
