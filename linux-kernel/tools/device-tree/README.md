@@ -157,6 +157,33 @@ A second file directly below the root has a non-UTF-8 byte in its
 name. Keep the final byte intact. These tests do not establish which
 image a live process owns or replace the native startup fallback.
 
+## Check the executable across replacement
+
+Read the [fixed inputs](test_process_image.py), [descriptor copy cases](test_exec_descriptors.py),
+[task fixtures](test_proc_links.py) and [hosted comparison](published_directory.py).
+The first five cases use the descriptor owner, with the startup vector
+policy and adapter for copy decisions. Three link cases use the retained
+[namespace](../../kernel/vfs/namespace.t), caller observations and
+link argument decoder. The fallback check needs just the caller and
+Linux binding. These cases never load the named executable. Keep the
+paths, sizes, process IDs and permissions as values. No guest or host
+process information is needed.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_process_image.py -f -v \
+  ProcessImage.test_selection ProcessImage.test_copy_and_retry ProcessImage.test_owner_decision \
+  ProcessImage.test_startup ProcessImage.test_three_generations ProcessImage.test_image_read \
+  ProcessImage.test_access_identity ProcessImage.test_no_identity_fallback \
+  ProcessImage.test_replacement_read
+```
+
+Look for nine named results. Each comparison checks directory and
+file interpretation before the hosted compiler profiles. Stop at
+the first discrepancy. In the [combined read](../../step-4-proc-directory.md#executable-lifetime),
+the file keeps the same name through replacement. The old access
+decision must cease to work. A matching decision after confirmed
+startup must return all twelve bytes.
+
 ## Check the procfs link
 
 The [link cases](test_device_tree_link.py) pass every name as a byte
