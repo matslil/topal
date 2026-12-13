@@ -450,3 +450,101 @@ pub descriptor-directory-read-result is fn (plan : DescriptorRead, confirmed : O
     ImmediateRead number then unclaimed-error (number, not (no-read-pair? confirmed))
     OwnerRead request then directory-byte-result (request, confirmed)
     otherwise absent
+
+# LK-X64-DIRECTORY-IO-001. Both getdents64 arguments here are unsigned int.
+pub ListingArguments is Union
+  InvalidListingWords
+  ListingWords : (Int, Int)
+
+pub decode-listing is fn (descriptor : Int, count : Int) -> ListingArguments
+  (word? descriptor) and (word? count)
+    false then InvalidListingWords
+    true then ListingWords (low-word descriptor, low-word count)
+
+listing-slot is fn ((descriptor : Int, count : Int)) -> Optional Int
+  Some descriptor
+
+pub listing-descriptor is fn (args : ListingArguments) -> Optional Int
+  absent : Optional Int is None
+  args
+    InvalidListingWords then absent
+    ListingWords words then listing-slot words
+
+pub ListingSelection is Union
+  ListingFailure : Int
+  ListingOwner : ((Int, Int), Int)
+  UnknownListing
+
+live-listing is fn ((reference : (Int, Int), status : Int, stream : Boolean), count : Int) -> ListingSelection
+  inherited-pair? reference
+    true then ListingFailure -20
+    false then ListingOwner (reference, count)
+
+endpoint-listing is fn (endpoint : DescriptorEndpoint, count : Int) -> ListingSelection
+  endpoint
+    UnknownEndpoint then UnknownListing
+    MissingEndpoint then ListingFailure -9
+    LiveEndpoint data then live-listing (data, count)
+
+selected-listing is fn ((fd : Int, count : Int), (initial : List (Int, Int), source : Record (descriptor : Optional Int, missing : Boolean, owner : Optional (Int, Int), reference : Optional (Int, Int)))) -> ListingSelection
+  observation is (missing is source missing, owner is source owner, reference is source reference)
+  matches-observation? (fd, source descriptor)
+    false then UnknownListing
+    true then endpoint-listing (descriptor-endpoint (initial, observation), count)
+
+pub descriptor-listing is fn (args : ListingArguments, (initial : List (Int, Int), source : Record (descriptor : Optional Int, missing : Boolean, owner : Optional (Int, Int), reference : Optional (Int, Int)))) -> ListingSelection
+  args
+    InvalidListingWords then UnknownListing
+    ListingWords words then selected-listing (words, (initial, source))
+
+listing-pair is fn ((reference : (Int, Int), count : Int)) -> Optional (Int, Int)
+  Some reference
+
+pub listing-reference is fn (plan : ListingSelection) -> Optional (Int, Int)
+  missing : Optional (Int, Int) is None
+  plan
+    ListingOwner data then listing-pair data
+    otherwise missing
+
+pub ListingCall is Union
+  ListingError : Int
+  ListingReady : ((Int, Int), Int)
+  ListingUnavailable
+
+measured-listing is fn (data : ((Int, Int), Int), measured : Boolean) -> ListingCall
+  measured
+    true then ListingReady data
+    false then ListingUnavailable
+
+resolve-listing is fn ((reference : (Int, Int), count : Int), (file : Optional (Int, Int), directory : Optional (Int, Int))) -> ListingCall
+  regular is (matches-read-pair? (reference, file)) and (no-read-pair? directory)
+  measured is (matches-read-pair? (reference, directory)) and (no-read-pair? file)
+  regular
+    true then ListingError -20
+    false then measured-listing ((reference, count), measured)
+
+early-listing is fn (code : Int, (file : Optional (Int, Int), directory : Optional (Int, Int))) -> ListingCall
+  (no-read-pair? file) and (no-read-pair? directory)
+    true then ListingError code
+    false then ListingUnavailable
+
+pub confirm-listing is fn (plan : ListingSelection, observations : (Optional (Int, Int), Optional (Int, Int))) -> ListingCall
+  plan
+    ListingFailure code then early-listing (code, observations)
+    ListingOwner data then resolve-listing (data, observations)
+    UnknownListing then ListingUnavailable
+
+listing-command is fn ((reference : (Int, Int), count : Int)) -> Record (reference : Optional (Int, Int), count : Int)
+  (reference is Some reference, count is count)
+
+pub listing-request is fn (plan : ListingCall) -> Record (reference : Optional (Int, Int), count : Int)
+  missing : Optional (Int, Int) is None
+  plan
+    ListingReady data then listing-command data
+    otherwise (reference is missing, count is 0)
+
+pub descriptor-listing-error is fn (plan : ListingCall) -> Optional Int
+  absent : Optional Int is None
+  plan
+    ListingError code then Some code
+    otherwise absent
