@@ -142,3 +142,74 @@ limit and swap disabled. The controls passed for [local directory
 metadata](tools/device-tree/test_stat_delivery.py), [empty names](tools/device-tree/test_stat_link.py),
 [link metadata](tools/device-tree/test_proc_open.py) and [directory
 positions](tools/device-tree/test_proc_directory.py).
+
+## An optional file reference
+
+[TK-DEC-384](design/proc-directory.md#tk-vfs-link-reply-001) keeps
+the mount, suffix, allowance and capacity together with the original
+namespace. The mounted owner may return text or a checked reference
+to a local file. The reference contains three integers, the object,
+the expected size and the internal path limit including the terminator.
+
+The first interpreter comparisons agreed. At `-O0` the compiler
+rejected the optional reference inside the reply with
+`E-COMPILER-UNSUPPORTED`. The [row classifier](design/topal-gap-analysis.md#hosted-compiler-results)
+now accepts the existing representation for this field. No language
+rule, public ABI or compiled equality operation changed.
+
+In the [shared example](../examples/language/optional-row-coordinates.t),
+the first row contains `(-2, 0, 18446744073709551616)`. The second row
+has no coordinates. A third observation is an absent row. Both compiled
+profiles matched the interpreter and the expected projections. The
+first rejection test expected a type mismatch for a wrong function
+argument. The [call resolver](../src/topal-language/src/compiler_model/analyzer_analyze_resolved_call_from.rs)
+reported `E-NO-APPLICABLE-OVERLOAD` before entering the function.
+The corrected test checks that rejection.
+
+Five targeted Rust tests passed under the approved 1,455 MiB budget.
+They cover new and neighboring classifier and LLVM cases and verify
+the manifest of 321 shared examples. Only the new example ran in that
+suite. Both tools rebuilt. The compiler build still reported 20 warnings.
+Formatting for both changed crates and the Rust file size check passed.
+
+## Calling task links
+
+[TK-DEC-385](design/proc-directory.md#tk-linux-proc-task-link-001) uses
+the [active caller](kernel/policy/process-observations.t) and
+[Linux binding](kernel/linux/boot-namespace.t) to answer the pending
+read. The [fixtures](tools/device-tree/README.md#check-calling-task-links)
+supply all names, sizes, identifiers and access decisions. The first
+combined case reused an existing fixture name, `stale`. The interpreter
+rejected it. Giving the wrong receipt a distinct name resolved the clash.
+
+| Case | Hosted observation |
+| --- | --- |
+| Read `self` with no expansion left | The parent receives `1`, the child `42`. |
+| Read `thread-self` | The corresponding texts are `1/task/1` and `42/task/42`. |
+| Read `self/exe` with no expansion left | With no image observation the traversal reports −40. |
+| Read `thread-self/exe` with one expansion, or `42/exe` with none | With room for four bytes the child receives `/bin`. |
+| Read `/proc/self/exe` with room for 4096 bytes | Object 5 returns all twelve bytes of `/bin/busybox`. No NUL is appended. |
+| Change the confirmed image object to 55 | Its root-level name yields `/app-` followed by byte 255. A receipt for the old name supplies no count. |
+| Report a copy fault after access approval | The target adapter returns −14. |
+
+Missing, stale, denied and contradictory reports withheld results.
+The VFS rejected changes to every field of the original request,
+a file of the wrong length, a directory, invalid text after the
+requested prefix and ambiguous replies with both text and a file.
+A path buffer of length 12 could not represent a twelve-byte name
+and its terminator. Length 13 sufficed even for a four-byte read.
+
+All ten new cases passed in directory and file interpretation and at
+`-O0` and `-O2`. Six controls passed for [directory names](tools/device-tree/test_working_directory.py),
+[active tasks](tools/device-tree/test_process_observations.py),
+[Device Tree link reads](tools/device-tree/test_device_tree_link.py)
+and [lookup errors](tools/device-tree/test_readlink.py). All hosted
+comparisons used 512 MiB with swap disabled.
+
+I self-reviewed image and task identity, access, link allowance,
+receipt matching and compiler storage as high risk. The examples
+assume a serialized observation from trusted owners. They cannot
+establish the lifetime of an image, permissions, PID translation
+or the result of a native copy. The [startup fallback](design/bounded-static-elf-initial-readlinkat-fallback.md)
+is unchanged. Live dispatch and the [current boot](step-4-status.md#diagnostic-handoff)
+remain unverified.
