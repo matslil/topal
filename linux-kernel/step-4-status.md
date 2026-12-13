@@ -54,10 +54,15 @@ uses numerical inputs only. The [working directory calls](step-4-source-namespac
 now check selection, slot reuse, permission failures and terminated
 names. The [hosted Device Tree case](step-4-source-namespace.md#resource-failure-and-verification)
 passed under the original 512 MiB cap after sharing immutable source
-buffers. The next independent comparison can encode the [immutable
-system view](../spec/systems-profile.md#topal-systems-static-process-uname-001--reusable-immutable-system-view)
-from fixed guest values, including all terminators and padding.
-Keep live handoff, native delivery and erasure open.
+buffers. The [immutable system view](step-4-reusable-process-observations.md#checking-the-sealed-guest-view)
+now has complete byte comparisons in the compiler and hosted Topal.
+The directory interpreter rejected the V6 selector's `support` dependency.
+Both hosted compiler profiles selected the expected record. The
+[mock regression](tools/device-tree/README.md#check-when-the-comparison-stops)
+stops later builds after missing metadata. The next independent check
+can compare [retained process identity](../spec/systems-profile.md#topal-systems-static-process-identity-001--retained-process-observations)
+on fixed parent and child observations. Keep authority, live handoff,
+native delivery and erasure open.
 
 ## Hosted comparisons
 

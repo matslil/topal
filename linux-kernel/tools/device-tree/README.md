@@ -851,6 +851,66 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
 Expect 128 bytes and a final index of five. Compare the property names
 and inode numbers before investigating any mismatch in the packed bytes.
 
+## Check guest identity as data
+
+Follow the [record comparison](../../../.agents/skills/topal-debug/references/toolchain.md#check-a-guest-record-as-data).
+Read the [source adapter](../../kernel/arch/x86_64/linux/utsname.t),
+[fixed fixtures](test_utsname.py) and [hosted comparison](published_directory.py)
+first. Run from the repository root with matching `topal` and `topalc`
+builds. Inputs are ordinary values. No host identity, guest build,
+guest address or live copy is needed.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_utsname.py -f -v \
+  UtsName.test_six_fields \
+  UtsName.test_malformed_field \
+  UtsName.test_capacity \
+  UtsName.test_receipt \
+  UtsName.test_invalid_view_has_no_result
+```
+
+Expect five named cases in the interpreter and both hosted profiles.
+Compare all 390 bytes with six consecutive 65-byte strings. The
+receipt case verifies that changing only byte 64 or 389 preserves
+the length and prevents success. The capacity case distinguishes
+an unknown measurement from a measured short destination.
+
+For the [V6 selector](../../kernel/arch/x86_64/policy/static-linux-dispatch-v6.t)
+and [its dependency](../../kernel/support/syscall.t), the following
+separate check covers only hosted compilation and execution. Both use
+ordinary data. The directory interpreter cannot resolve the selector's
+declared `support` library on this revision.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_utsname.py -f -v \
+  UtsName.test_compiled_operation
+```
+
+Check the three ordered source identities and hashes before each
+application runs. Expect records only for both selections of 63.
+See the [report](../../step-4-reusable-process-observations.md#checking-the-sealed-guest-view)
+for the failed interpreter comparison and remaining native obligations.
+
+### Check when the comparison stops
+
+Review these [mock cases](test_published_directory.py) first. They
+stage synthetic files in disposable directories and replace tool
+and application calls. Expect five cases and no tool launch.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_published_directory.py -f -v \
+  PublishedDirectory.test_module_declaration \
+  PublishedDirectory.test_fixture_order \
+  PublishedDirectory.test_interpreter_disagreement_stops_comparison \
+  PublishedDirectory.test_missing_metadata_stops_later_profiles \
+  PublishedDirectory.test_metadata_before_execution
+```
+
+A wrong interpreter result must stop before writing the compiler input.
+An absent first build record must stop before any application or second
+build. A complete matching record reaches the launch mock once. Stop on
+the first discrepancy and report later stages as unrun.
+
 ## Check a fixed clock
 
 On the provider board, follow either reference to `/oscillator` and
