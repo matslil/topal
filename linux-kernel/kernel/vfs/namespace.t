@@ -386,6 +386,72 @@ pub namespace-link-result is fn (resolution : LinkResolution) -> NameResult
   resolution
     ResolvedName pair then resolved-name pair
 
+# TK-VFS-DIRECTORY-LINK-001. A read observes the final link itself.
+# Return the exact lookup for an error or a handoff to another owner.
+pub LinkRead is Union
+  InvalidLinkCapacity
+  NotSymbolic
+  LinkReadLookup : LinkResolution
+  LinkSource : (Int, List Int, List Int)
+
+link-prefix is fn ((owner : Int, key : List Int, text : List Int), capacity : Int) -> LinkRead
+  capacity < (entry-count text)
+    true then LinkSource (owner, key, text select-index (0 .. capacity))
+    false then LinkSource (owner, key, text)
+
+select-link-source is fn ((result : NameResult, remaining : Int), capacity : Int) -> LinkRead
+  result
+    FinalLink link then link-prefix (link, capacity)
+    LocalObject id then NotSymbolic
+    ExternalDirectory id then NotSymbolic
+    otherwise LinkReadLookup (ResolvedName (result, remaining))
+
+resolve-link-read is fn (resolution : LinkResolution, capacity : Int) -> LinkRead
+  resolution
+    ResolvedName pair then select-link-source (pair, capacity)
+
+pub namespace-readlink is fn ((view : LinkView, input : (Optional Int, List Int)), (capacity : Int, remaining : Int)) -> LinkRead
+  capacity <= 0
+    true then InvalidLinkCapacity
+    false then resolve-link-read (namespace-lookup-linked (view, (input, (false, remaining))), capacity)
+
+checked-link-source is fn ((owner : Int, key : List Int, bytes : List Int), access : (Int, List Int, Boolean)) -> Optional List Int
+  absent : Optional List Int is None
+  access = (owner, key, true)
+    true then Some bytes
+    false then absent
+
+authorize-link-source is fn (source : (Int, List Int, List Int), access : Optional (Int, List Int, Boolean)) -> Optional List Int
+  absent : Optional List Int is None
+  access
+    None then absent
+    Some decision then checked-link-source (source, decision)
+
+pub namespace-link-payload is fn (request : LinkRead, access : Optional (Int, List Int, Boolean)) -> Optional List Int
+  absent : Optional List Int is None
+  request
+    LinkSource source then authorize-link-source (source, access)
+    otherwise absent
+
+link-receipt is fn (expected : List Int, delivered : List Int) -> Optional Int
+  absent : Optional Int is None
+  length : Int is entry-count expected
+  (length > 0) and (delivered = expected)
+    true then Some length
+    false then absent
+
+confirm-link-bytes is fn (expected : List Int, receipt : Optional List Int) -> Optional Int
+  absent : Optional Int is None
+  receipt
+    None then absent
+    Some bytes then link-receipt (expected, bytes)
+
+pub namespace-link-count is fn (request : LinkRead, (access : Optional (Int, List Int, Boolean), receipt : Optional List Int)) -> Optional Int
+  absent : Optional Int is None
+  namespace-link-payload (request, access)
+    None then absent
+    Some expected then confirm-link-bytes (expected, receipt)
+
 # TK-VFS-CWD-001. A working directory retains both the object identity
 # and the admitted tree. Only the process owner keeps the next state.
 pub WorkingDirectory is Union

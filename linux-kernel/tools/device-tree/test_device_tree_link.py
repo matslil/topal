@@ -29,6 +29,18 @@ slash : List Int is {display(b"/")}
 """
 
 
+READ = """
+prepare is vfs namespace namespace-readlink
+payload is vfs namespace namespace-link-payload
+confirmed is vfs namespace namespace-link-count
+allow is Some (7, key, true)
+allowance is fn ((follow-final : Boolean, remaining : Int)) -> Int
+  remaining
+
+budget is allowance select-link
+"""
+
+
 class DeviceTreeLink(PublishedComparison):
     def compare_link(self, bindings, cases):
         calls, answers = zip(*cases, strict=True)
@@ -96,6 +108,24 @@ relative is bind (system, Some (7, key, key, 101, base-path))
               for view in ("missing", "other", "wrong", "as-file", "bad-key", "relative")),
         ])
 
+    def test_raw_only(self):
+        # A regular raw file can have metadata without any system subtree.
+        self.compare_output(f"""
+sysfs is linux boot-namespace boot-with-sysfs
+attach is linux boot-namespace boot-with-fdt
+raw-path : List Int is {display(b"/sys/firmware/fdt")}
+parents is Some (sysfs (prefix, 18, 19))
+only is validate (attach (parents, (18, 19, Some (11, 546))), 255)
+no-link is bind (only, publish (7, absent))
+unconfirmed is bind (only, binding)
+(
+  lookup (only, (absent, raw-path)),
+  found (walk (no-link, ((absent, path), follow))),
+  found (walk (no-link, ((absent, base-path), follow))),
+  found (walk (unconfirmed, ((absent, path), follow)))
+)
+""", f"(LocalObject 11, ExternalPath (7, {display(KEY)}), MissingName, UnavailableTree)")
+
     def test_delegation(self):
         unknown = b"device-tree2/../device-tree"
         suffix = b"other//../device-tree"
@@ -148,6 +178,63 @@ huge is eight concat eight
             ("walk (mounted, ((absent, path), (true, -1)))", "(UnavailableTree, 0)"),
             ("walk (mounted, ((absent, path concat slash), (false, 0)))", "(LinkLimit, 0)"),
         ])
+
+    def test_readlink(self):
+        self.compare_output(READ + """
+one is prepare ((mounted, (absent, path)), (1, budget))
+four is prepare ((mounted, (Some 7, key)), (4, budget))
+exact is prepare ((mounted, (absent, path)), (29, budget))
+more is prepare ((mounted, (absent, path)), (4096, budget))
+(
+  payload (one, allow),
+  payload (four, allow),
+  payload (exact, allow),
+  payload (more, allow),
+  confirmed (one, (allow, Some slash)),
+  confirmed (exact, (allow, Some base-path)),
+  confirmed (more, (allow, Some (base-path append 0)))
+)
+""", display((Some(BASE[:1]), Some(BASE[:4]), Some(BASE), Some(BASE), Some(1), Some(29), None)))
+
+    def test_receipts(self):
+        self.compare_output(READ + f"""
+none : Optional (Int, List Int, Boolean) is None
+missing : Optional List Int is None
+denied is Some (7, key, false)
+wrong is Some (6, key, true)
+other is Some (7, slash, true)
+first : List Int is {display(BASE[:4])}
+changed : List Int is {display(b"/sYs")}
+request is prepare ((mounted, (absent, path)), (4, budget))
+(
+  payload (request, none),
+  payload (request, denied),
+  payload (request, wrong),
+  payload (request, other),
+  confirmed (request, (denied, Some first)),
+  confirmed (request, (allow, missing)),
+  confirmed (request, (allow, Some slash)),
+  confirmed (request, (allow, Some changed)),
+  confirmed (request, (allow, Some first))
+)
+""", display((None,) * 8 + (Some(4),)))
+
+    def test_readlink_errors(self):
+        self.compare_output(READ + f"""
+bad is bind (attached, binding)
+suffix : List Int is {display(b"/zero")}
+unknown : List Int is {display(b"/missing")}
+(
+  prepare ((bad, (absent, path)), (0, budget)),
+  prepare ((mounted, (absent, key)), (-1, budget)),
+  prepare ((mounted, (absent, path concat slash)), (20, budget)),
+  prepare ((mounted, (absent, path concat suffix)), (20, budget)),
+  prepare ((mounted, (absent, path concat unknown)), (20, budget)),
+  prepare ((mounted, (absent, path concat slash)), (20, 0)),
+  payload (prepare ((bad, (absent, path)), (20, budget)), allow)
+)
+""", "(InvalidLinkCapacity, InvalidLinkCapacity, NotSymbolic, NotSymbolic, "
+             "LinkReadLookup ResolvedName (MissingName, 39), LinkReadLookup ResolvedName (LinkLimit, 0), None)")
 
 
 if __name__ == "__main__":
