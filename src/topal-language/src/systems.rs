@@ -1411,7 +1411,7 @@ fn analyze_user_syscall_handler(
         || field_natural(source, &fields[52], "console-inode")? != 1
         || field_natural(source, &fields[53], "console-mode")? != 8576
         || field_natural(source, &fields[54], "console-special-device")?
-            != topal_semantics::LINUX_X86_64_TTYS0_RDEV
+            != u64::from(topal_semantics::LINUX_X86_64_TTYS0_RDEV)
         || field_natural(source, &fields[55], "console-block-size")? != 4096
         || field_natural(source, &fields[56], "terminal-layout-bytes")? != 36
         || field_natural(source, &fields[57], "terminal-get-attributes-request")? != 21505
@@ -1463,7 +1463,7 @@ fn analyze_user_syscall_handler(
         console_device: 0,
         console_inode: 1,
         console_mode: 8576,
-        console_special_device: topal_semantics::LINUX_X86_64_TTYS0_RDEV,
+        console_special_device: u64::from(topal_semantics::LINUX_X86_64_TTYS0_RDEV),
         console_block_size: 4096,
         terminal_layout_bytes: 36,
         terminal_get_attributes_request: 21505,

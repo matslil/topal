@@ -1628,7 +1628,7 @@ fn validate_user_syscall_handler(handler: &SystemsHandler) -> Result<(), Systems
                 console_device: 0,
                 console_inode: 1,
                 console_mode: 8576,
-                console_special_device: crate::LINUX_X86_64_TTYS0_RDEV,
+                console_special_device: u64::from(crate::LINUX_X86_64_TTYS0_RDEV),
                 console_block_size: 4096,
                 terminal_layout_bytes: 36,
                 terminal_get_attributes_request: 21505,

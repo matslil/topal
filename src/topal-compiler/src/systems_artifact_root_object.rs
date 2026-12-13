@@ -865,7 +865,7 @@ fn generate_root_object_selected(
                 console_device: 0,
                 console_inode: 1,
                 console_mode: 8576,
-                console_special_device: topal_semantics::LINUX_X86_64_TTYS0_RDEV,
+                console_special_device: u64::from(topal_semantics::LINUX_X86_64_TTYS0_RDEV),
                 console_block_size: 4096,
                 terminal_layout_bytes: 36,
                 terminal_get_attributes_request: 21505,
