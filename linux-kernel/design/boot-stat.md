@@ -102,6 +102,67 @@ withholds the result. Preserve lookup errors and delegation separately.
 Only a local observation supplies values for encoding. Console owners,
 other mounted filesystems, native delivery and erasure remain separate.
 
+## TK-VFS-STAT-LINK-001
+
+TK-DEC-376 extends the [immutable observation](#tk-vfs-stat-at-001)
+to a [checked directory link](source-namespace.md#tk-vfs-directory-link-001).
+Supply the final follow choice with the already normalized base and
+flag decisions. Keep that choice across a descriptor observation.
+Do not reserve a slot or move the base's cursor.
+
+1. Use the original flag, copy and empty-name ordering. A direct
+   observation needs no link binding. A confirmed external directory
+   may start a relative walk. Its owner still has to verify the
+   descriptor and directory. An empty name on that directory belongs
+   to its owner. No external object can supply local metadata.
+2. Before walking a nonempty name, match the entire namespace as for
+   [linked opens](source-boot-open.md#tk-vfs-open-link-001). Keep the
+   first failure, delegated suffix and remaining expansion allowance.
+   The mount supplies the same generation for both paths.
+3. Use the existing object observation when following the link. For a
+   selected final link retain its parent, exact component and target
+   text together. Return no local values for that selection. Only a
+   matching link owner can supply its metadata.
+
+## TK-X64-STAT-LINK-001
+
+Use the [pinned calls](../knowledge/x86_64/abi-and-entry.md#lk-x64-stat-link-001--link-and-target-observations).
+Give `stat` and `lstat` the current directory and their respective
+follow choices. For `newfstatat` keep bit 8 from the same validated
+word that produced the [two flag decisions](#tk-x64-stat-at-001).
+Charge only traversed links. Only exhaustion gives −40 here. Other
+targets supply their own selectors, bit positions and errors.
+
+## TK-LINUX-MOUNT-STAT-001
+
+TK-DEC-377 binds the [system tree link](device-tree-files.md#tk-linux-device-tree-link-001)
+and immutable sysfs observations to the [stat record](#tk-x64-stat-delivery-001).
+Require the owner to confirm access and the exact selected object
+in the serialized mount generation. For the procfs link, compare
+the parent, name and stored bytes. Supply its own positive inode,
+symbolic link type with `0777` permissions, link count one and
+the byte length excluding NUL. For a sysfs file or directory,
+match all five local facts and preserve its type and permissions.
+The object number agrees with the inode used in the directory listing.
+
+Both owners supply the encoded filesystem device, mapped user and
+group, preferred block size, allocated units and three timestamps.
+Do not infer allocated blocks from length or substitute boot defaults.
+Withhold an unconfirmed, denied or inconsistent observation. Actual
+identity mapping, access denials and mutable attributes require live
+owners. A matching tuple alone cannot establish provenance.
+
+## TK-X64-MOUNT-STAT-001
+
+Encode confirmed fields in the [LP64 layout](../knowledge/x86_64/abi-and-entry.md#lk-x64-stat-layout-001--native-stat-records).
+Require a 32-bit encoded filesystem device, no special device,
+signed 64-bit seconds and nanoseconds from zero through 999,999,999.
+Preserve the seconds' low 64 bits. Keep the final 24 reserved bytes
+zero. Require a complete representable record before offering bytes.
+Use the existing capacity and exact receipt rules. A recognized lookup
+error, including exhausted traversals, precludes a record. Retain the
+original boot and console contracts.
+
 ## TK-X64-NAME-ACQUISITION-001
 
 TK-DEC-356 applies the [pinned ordering](#tk-x64-stat-at-001) to

@@ -80,6 +80,43 @@ the number of allocated blocks for a sparse object. Follow the
 [lookup and publication order](user-memory.md) separately. The
 [boot record design](../../design/boot-stat.md) consumes these facts.
 
+## LK-X64-STAT-LINK-001 — Link and target observations
+
+The [Linux 7.2.9 inventory](../../inventory/7.2.9/x86_64/syscalls.json)
+maps native `stat`, `lstat` and `newfstatat` to 4, 6 and 262.
+The [first two calls](https://github.com/gregkh/linux/blob/v7.2.9/fs/stat.c#L505-L541)
+use the [current directory](https://github.com/gregkh/linux/blob/v7.2.9/include/linux/fs.h#L3215-L3222)
+with zero flags and `AT_SYMLINK_NOFOLLOW` respectively.
+[ARM64](https://github.com/gregkh/linux/blob/v7.2.9/arch/arm64/tools/syscall_64.tbl#L102)
+uses 79 for `newfstatat`. The portable operation needs a base and
+a choice about the final component. See also [stat(2)](https://man7.org/linux/man-pages/man2/stat.2.html).
+
+For [flag admission](https://github.com/gregkh/linux/blob/v7.2.9/fs/stat.c#L341-L375)
+preserve the empty-name shortcut before rejecting unknown flags on
+the pathname route. [Bit 8](https://github.com/gregkh/linux/blob/v7.2.9/fs/stat.c#L284-L294)
+suppresses following the last link. Intermediate links and a
+[trailing slash](../common/device-tree.md#lk-dt-007--the-procfs-system-tree-link)
+still require traversal. Exhaustion gives `ELOOP`. Selecting the link
+itself can succeed here.
+
+The [procfs entry](https://github.com/gregkh/linux/blob/v7.2.9/fs/proc/generic.c#L489-L510)
+and [its inode](https://github.com/gregkh/linux/blob/v7.2.9/fs/proc/inode.c#L628-L654)
+supply the identity and attributes of `/proc/device-tree` itself.
+Expect mode `0120777`, one link and size 29. The owner initializes
+timestamps and supplies an inode distinct in meaning from the target.
+The [kernfs observation](https://github.com/gregkh/linux/blob/v7.2.9/fs/kernfs/inode.c#L158-L221)
+for the target refreshes attributes and counts subdirectories for an
+active directory. Keep filesystem allocation and ownership with the
+selected owner.
+
+The [native conversion](https://github.com/gregkh/linux/blob/v7.2.9/fs/stat.c#L466-L502)
+copies [three times](https://github.com/gregkh/linux/blob/v7.2.9/include/linux/stat.h#L47-L49)
+in access, modification and change order. Preserve the bits of the
+[signed seconds](https://github.com/gregkh/linux/blob/v7.2.9/include/linux/time64.h#L8-L16)
+and each nanosecond fraction in the [LP64 fields](https://github.com/gregkh/linux/blob/v7.2.9/arch/x86/include/uapi/asm/stat.h#L83-L111).
+Check selection, owner semantics, field widths and padding again on
+baseline changes. This excludes `statx` and compatibility ABIs.
+
 ## LK-X64-STAT-DEVICE-001 — Native special device identity
 
 Reviewed for Linux 7.2.9 and native x86-64. The

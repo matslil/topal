@@ -47,6 +47,7 @@ in the linked record has been examined. None means implemented or qualified.
 | `LK-X64-OPEN-LINK-001` | final link and directory checks for open | Linux 7.2.9/x86-64 | reviewed | [directory link](x86_64/abi-and-entry.md#lk-x64-open-link-001--opening-a-directory-link) |
 | `LK-X64-STAT-ORDER-001` | stat pathname lookup before metadata copy | Linux 7.2.9/x86-64 | source-reviewed | [exact source identities and ordering](x86_64/newfstatat-research.json); runtime qualification remains separate |
 | `LK-X64-STAT-LAYOUT-001` | native stat field offsets and widths | Linux 7.2.9/x86-64 | reviewed | [stat records](x86_64/abi-and-entry.md#lk-x64-stat-layout-001--native-stat-records) |
+| `LK-X64-STAT-LINK-001` | link selection and mounted metadata | Linux 7.2.9/x86-64 | reviewed | [link and target observations](x86_64/abi-and-entry.md#lk-x64-stat-link-001--link-and-target-observations) |
 | `LK-X64-STAT-DEVICE-001` | native device fields and ttyS0 identity | Linux 7.2.9/x86-64 | reviewed | [device numbers](x86_64/abi-and-entry.md#lk-x64-stat-device-001--native-special-device-identity) |
 | `LK-X64-DIRENT-EOF-001`, `LK-X64-READ-RANGE-001` through `004` | directory record copy, EOF and four-level numeric read range | Linux 7.2.9/x86-64 | source-reviewed | [source identities and ordering](x86_64/file-transfer-research.json) |
 | `LK-X64-READ-001` | read and pread64 position ownership and error order | Linux 7.2.9/x86-64 | reviewed | [read positions](x86_64/abi-and-entry.md#lk-x64-read-001--shared-and-positional-reads) |
