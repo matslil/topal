@@ -128,3 +128,43 @@ name copying, actual descriptor lifetime and permissions, preflight of
 the entire output, exec inheritance and reclamation remain obligations
 of the live process services. The portable code performs no host lookup
 and requires no architecture-specific path representation.
+
+## TK-VFS-CWD-CALL-001
+
+TK-DEC-365 connects the [working directory owner](#tk-vfs-cwd-001) to
+[Linux calls](../knowledge/x86_64/abi-and-entry.md#lk-x64-cwd-001--working-directory-calls).
+Keep the original working directory until both resolution and permission
+succeed in the same serialized operation. A pathname uses the ordinary
+[copy and lookup](source-namespace.md#tk-vfs-namespace-001) rules.
+A descriptor starts with a current table observation. Use the same
+snapshot for the listing, directory identity and permission decision.
+Represent permission by a reply bound to the selected object. A confirmed
+denial in this profile gives `EACCES`. A missing or unrelated decision
+leaves the result unknown. Preserve the old directory in both cases.
+Only the object survives a successful change. Closing the original
+descriptor or iterating an alias cannot change the selection.
+
+For a descriptor, decode the low unsigned word even when it resembles
+a special relative lookup base. Check the slot and inherited profile as
+for [directory enumeration](directory-description.md#tk-x64-directory-io-001).
+A confirmed non-directory is a type error. For a directory, match the
+live description and serial and check the full measured listing against
+the canonical rows. Keep the pair with the verified dot identity. A
+missing, stale or conflicting report cannot authorize a change or
+establish an application error. The caller must ensure serialization
+and common namespace ownership. Matching integers cannot prove either.
+
+## TK-LINUX-CWD-DELIVERY-001
+
+TK-DEC-366 extends [current name delivery](#tk-linux-boot-cwd-001).
+Use the selected x86-64 size width, the Linux path limit and the same
+[complete transfer contract](../../spec/systems-profile.md#topal-systems-static-process-cwd-001--process-current-directory-identity).
+Keep three sizes distinct. The path limit includes the terminator.
+The application supplies the buffer size. The delivery owner confirms
+the available writable prefix. An insufficient size gives `ERANGE`
+before checking that prefix. An insufficient measured prefix gives
+`EFAULT`. Missing evidence withholds a result. Offer the exact name
+only on admission. Require the complete byte sequence, including the
+terminator, before returning its length. A receipt without an offer
+invalidates the reply. The hosted comparison cannot prove live copying,
+permissions, unlink behavior, exec lifetime or erasure.

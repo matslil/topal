@@ -146,6 +146,32 @@ the result is `EINVAL`. End of listing requires no destination access.
 See the [layout](#lk-x64-dirent-layout-001--native-directory-records)
 and the [limits on partial copies](../../design/reusable-readonly-namespace.md#resolution-and-operations).
 
+## LK-X64-CWD-001 — Working directory calls
+
+Reviewed against Linux 7.2.9 for native x86-64. The
+[syscall table](https://github.com/gregkh/linux/blob/v7.2.9/arch/x86/entry/syscalls/syscall_64.tbl#L91-L93)
+assigns 79 to `getcwd`, 80 to `chdir` and 81 to `fchdir`.
+
+* [Chdir](https://github.com/gregkh/linux/blob/v7.2.9/fs/open.c#L550-L569)
+  looks up a directory from the process cwd. It requires permission
+  before replacing cwd. The [Topal namespace](../../design/source-namespace.md#tk-vfs-cwd-call-001)
+  covers immutable names. Link following and mount revalidation
+  require separate support.
+* [Fchdir](https://github.com/gregkh/linux/blob/v7.2.9/fs/open.c#L571-L586)
+  takes an unsigned 32-bit descriptor. A missing slot gives `EBADF`.
+  An object without directory lookup gives `ENOTDIR`. Check permission
+  on the directory before committing it. This call has no `AT_FDCWD`
+  shortcut and consumes no directory entries.
+* [Getcwd](https://github.com/gregkh/linux/blob/v7.2.9/fs/d_path.c#L413-L449)
+  takes an unsigned long size, 64 bits here. For a reachable, linked
+  directory count the final zero. Check the [4096-byte path limit](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/linux/limits.h#L13)
+  before size and size before delivery. The errors in order are
+  [`ENAMETOOLONG`](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/asm-generic/errno.h#L8),
+  [`ERANGE` and `EFAULT`](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/asm-generic/errno-base.h#L6-L38).
+  The raw return value on success is the byte count. Allocation failures,
+  unlinked directories and roots outside the visible tree remain outside
+  this source comparison.
+
 ## LK-X64-LSEEK-001 — Dense file positions
 
 Reviewed for native x86-64 on Linux 7.2.9. The
