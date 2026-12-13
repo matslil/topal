@@ -1,45 +1,73 @@
 # Debug with Topal's own tools
 
-Run from the repository root with binaries built from the revision under test.
-The examples assume Cargo's default debug output. Build only the missing tools
-through the bounded runner, for example
-`rtk scripts/run_bounded.py -- cargo build -p topal-interpreter -p topal-debugger`.
-The other packages are `topal-linter`, `topal-build` and `topal-compiler`.
-Check the source and selected library root before comparing runs.
+[Choose the evidence](../SKILL.md#choose-the-evidence-first) before building
+or running a tool. For a saved trace, read its fields directly. A missing
+field leaves that observation open. For a new run, review the selected
+inputs and use binaries from the revision under test. The examples assume
+the repository root and Cargo's default debug output. Build only the tool
+needed for the reviewed check through the [bounded runner](../../../../scripts/run_bounded.py).
+The packages are `topal-interpreter`, `topal-debugger`, `topal-linter`,
+`topal-build` and `topal-compiler`.
 
 ## Source behavior
 
-Start with a known result. The first command prints `42` on stdout. On stderr,
+The [debugger](../../../../src/topal-debugger/src/main.rs) creates a fresh
+session in `prepare_debuggee`. It can load a module tree before reading
+the first script command. At the end of recorded history, `live_source_step`
+can evaluate more source. A script containing only `quit` still runs setup.
+Review the [source and library root](#review-the-selected-source-files)
+as well as the script. Never use a fresh session to replay a paused workload.
+
+Choose one observation at a time. Stop on an unexpected result or safety
+notice. These examples use fixed, self-contained Topal programs.
+
+For an interpreter trace, expect `42` on stdout. On stderr,
 look for `binding.bind` and `evaluation.add` with rules `TOPAL-SYN-BIND-001` and
 `TOPAL-NUM-ADD-001`. Compare the event, rule and detail fields in
 `topal.test-trace/1` JSON Lines. Preserve any diagnostics separately.
 
 ```sh
 rtk proxy target/debug/topal --test examples/debugger/basic-history.t
+```
+
+For navigation, check the [debugger tests](../../../../src/topal-debugger/tests/cli/language_example.rs)
+first. The basic script steps back to `context.selected` and later
+reaches line 8.
+
+```sh
 rtk proxy target/debug/topal-debug --script examples/debugger/basic-history.debug examples/debugger/basic-history.t
 ```
 
 `topal --test` traces one program. [`topal test`](../../topal-verify/SKILL.md)
-discovers and runs source tests. For interactive inspection, omit `--script`
-and its argument. Use `source-step`, `where` and `bindings` to locate a change,
-`history` and `why` for the decision, and `reverse-step` to revisit it. For
-repeatability, reuse the debug variant declaration from the
+discovers and runs source tests. For interactive inspection, use a terminal
+and omit `--script` and its argument. With redirected input, the debugger
+can read commands from stdin. Use `source-step`, `where` and `bindings`
+to locate a change, `history` and `why` for the decision, and `reverse-step`
+to revisit it. Reuse the debug variant declaration from the
 [example script](../../../../examples/debugger/basic-history.debug)
-and use full command names. Keep the application
-source unchanged. Reverse navigation revisits Topal state. It cannot undo
+and use full command names. Keep the application source unchanged.
+Reverse navigation revisits Topal state. It cannot undo
 external effects, reverse compiled code or rewind a VM.
 
-Use the retained failure history to distinguish a program error from a broken
-debugger session.
+The [failure fixture](../../../../examples/debugger/failing-history.t)
+deliberately uses the unbound name `missing`. Expect the interpreter to
+fail with `E-UNBOUND-NAME`. Stop there for a diagnostic question.
 
 ```sh
 rtk proxy target/debug/topal --test examples/debugger/failing-history.t
+```
+
+To check whether the debugger retains the earlier binding after that
+specific language error, review the [failure script](../../../../examples/debugger/failing-history.debug).
+It evaluates the fixture again. If the interpreter stopped for a different
+reason, leave this comparison unrun.
+
+```sh
 rtk proxy target/debug/topal-debug --script examples/debugger/failing-history.debug examples/debugger/failing-history.t
 ```
 
-The interpreter should fail with `E-UNBOUND-NAME` on `missing`. The debugger
-should report that diagnostic and still show `answer = 40`. A successful
-command session alone says nothing about the program's success.
+The debugger should report `E-UNBOUND-NAME` and still show `answer = 40`.
+The debugger session can succeed even when the program fails.
 
 For ordering questions, follow the transaction through `message.sent`,
 `task.state.replaced` and `message.completed`. The example ends with `3`.
@@ -228,8 +256,8 @@ checks separately and preserve any [existing pause](../SKILL.md#resume-from-evid
 
 ### Review the selected source files
 
-Before using `topal` or `topalc`, read the caller and follow its library
-declarations through the modules they reference. Check the [directory
+Before using `topal`, `topal-debug` or `topalc`, read the caller and follow
+its library declarations through the modules they reference. Check the [directory
 loader](../../../../src/topal-language/src/modules.rs) as well. Directory
 evaluation can include sibling modules even when the caller never names
 them. Module initialization can run before the expression under study.
