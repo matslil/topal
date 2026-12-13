@@ -1,0 +1,52 @@
+use language (version is v0.1)
+
+# TK-X64-DESCRIPTOR-ARGUMENTS-001. A model input is a register image.
+word? is fn (value : Int) -> Boolean
+  (value >= 0) and (value < 18446744073709551616)
+
+low-word is fn (value : Int) -> Int
+  value % 4294967296
+
+pub decode-descriptor is fn (word : Int) -> Optional Int
+  absent : Optional Int is None
+  word? word
+    true then Some (low-word word)
+    false then absent
+
+# These predicates operate on words after the register-domain check.
+pub dup3-flags? is fn (flags : Int) -> Boolean
+  low is low-word flags
+  low = 0
+    true then true
+    false then low = 524288
+
+different? is fn (source : Int, target : Int) -> Boolean
+  (low-word source) = (low-word target)
+    true then false
+    false then true
+
+pub dup3-valid? is fn ((source : Int, target : Int, flags : Int)) -> Boolean
+  dup3-flags? flags
+    true then different? (source, target)
+    false then false
+
+invalid-words is fn () -> Record (source : Optional Int, target : Int, distinct : Boolean, close : Optional Boolean)
+  no-source : Optional Int is None
+  no-flag : Optional Boolean is None
+  (source is no-source, target is 0, distinct is false, close is no-flag)
+
+pub decode-dup2 is fn (source : Int, target : Int) -> Record (source : Optional Int, target : Int, distinct : Boolean, close : Optional Boolean)
+  (word? source) and (word? target)
+    false then invalid-words ()
+    true then (source is Some (low-word source), target is low-word target, distinct is false, close is Some false)
+
+dup3-flag is fn ((source : Int, target : Int, flags : Int)) -> Optional Boolean
+  absent : Optional Boolean is None
+  dup3-valid? (source, target, flags)
+    false then absent
+    true then Some ((low-word flags) = 524288)
+
+pub decode-dup3 is fn ((source : Int, target : Int, flags : Int)) -> Record (source : Optional Int, target : Int, distinct : Boolean, close : Optional Boolean)
+  ((word? source) and (word? target)) and (word? flags)
+    false then invalid-words ()
+    true then (source is Some (low-word source), target is low-word target, distinct is true, close is dup3-flag (source, target, flags))
