@@ -344,6 +344,27 @@ the [resource baseline procedure](../../../../se/test-strategy.md) and use
 appropriate `--domain` (`rust`, `topal`, `interpreter` or `compiler`). These are
 domain-wide measurements. Preserve existing baselines during diagnosis.
 
+## Check a refusal without starting a command
+
+To check whether a low memory budget stops validation, inspect the
+[runner](../../../../scripts/run_bounded.py) and its [tests](../../../../scripts/run_bounded_test.py).
+In `main`, budget calculation precedes the scope message and the only
+launch through `subprocess.run`. The test replaces that call and the
+memory reading before entering `main`. Only a temporary lock file is
+needed. Check that this is still true before selecting the two methods.
+
+```sh
+rtk proxy python3 -B scripts/run_bounded_test.py -f -v \
+  MemoryBudgetTests.test_refused_budget_stops_before_launch \
+  MemoryBudgetTests.test_budget_message_identifies_only_the_selected_scope
+```
+
+With 8 GiB total and 1 GiB available, expect a refusal, no scope
+identifier and zero mock calls. With 4 GiB available, expect one mock
+call and the same scope in the diagnostic and the request. Stop here.
+These synthetic observations check the runner's decision. They cannot
+explain a prior interruption or authorize retrying the original workload.
+
 ## Check one validation scope
 
 The [bounded runner](../../../../scripts/run_bounded.py) prints the

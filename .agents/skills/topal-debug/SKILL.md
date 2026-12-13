@@ -1,9 +1,13 @@
 ---
 name: topal-debug
-description: Choose safe diagnostics before building a reproducer or retrying a failed check. Isolate wrong results, unexpected diagnostics, timeouts and resource failures in Topal programs, tools, compiler output and the Linux or Topal kernel QEMU lab.
+description: Choose evidence before reproducing a Topal failure or resuming after a safety interruption. Diagnose unexpected results, timeouts and resource failures in programs, compiler output, tools and the Linux or Topal kernel QEMU lab.
 ---
 
 # Diagnose Topal failures
+
+After a reported safety interruption, [check the handoff](#resume-from-evidence)
+before picking a tool. Design approval and changes to a resource budget
+leave that safety pause in force.
 
 ## Choose the evidence first
 
@@ -82,6 +86,7 @@ starts a new experiment.
    | A systems profile rejects ordinary Topal code | [Isolate the compiler decision](references/toolchain.md#isolate-a-systems-compiler-decision) |
    | A descriptor range, byte count or cursor disagrees | [Check arithmetic and delivery with data](references/toolchain.md#check-arithmetic-and-delivery-with-data) |
    | Native-only difference, optimization or resource regression | [Compiler and resource comparisons](references/toolchain.md#compiled-behavior-and-cost) |
+   | Whether a refused budget prevents a launch | [Check the runner with mocks](references/toolchain.md#check-a-refusal-without-starting-a-command) |
    | A bounded command stops without a test result | [Check one validation scope](references/toolchain.md#check-one-validation-scope) |
    | Interpreter reports a stack overflow | [Check the call chain and the last completed stage](references/toolchain.md#interpreter-stack-failures) |
    | Timeout in an ordinary hosted test | [Identify which stage timed out](references/toolchain.md#hosted-test-timeouts) |
