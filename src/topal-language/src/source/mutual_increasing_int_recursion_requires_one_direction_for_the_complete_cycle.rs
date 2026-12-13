@@ -268,6 +268,7 @@ fn structured_error_fields_retain_code_type_and_domain_identity() {
             Value::Enum {
                 type_name: "lang arithmetic ArithmeticErrorCode".into(),
                 alternative: "division-by-zero".into(),
+                declaration: None,
             },
             Value::ErrorDomain("root./(Rational,Rational)".into()),
         ])

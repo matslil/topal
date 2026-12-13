@@ -1377,12 +1377,16 @@ fn values_equal(left: Value, right: Value, trace: &mut impl TraceSink) -> Option
             Value::Enum {
                 type_name: left_type,
                 alternative: left,
+                declaration: left_declaration,
             },
             Value::Enum {
                 type_name: right_type,
                 alternative: right,
+                declaration: right_declaration,
             },
-        ) if left_type == right_type => Some(left == right),
+        ) if left_type == right_type && left_declaration == right_declaration => {
+            Some(left == right)
+        }
         (Value::Union(left), Value::Union(right))
             if left.type_name == right.type_name
                 && Rc::ptr_eq(&left.declaration, &right.declaration)

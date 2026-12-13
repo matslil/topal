@@ -144,6 +144,7 @@ impl Session {
                         Value::Enum {
                             type_name: "LayoutEncoding".into(),
                             alternative: "Empty".into(),
+                            declaration: None,
                         },
                     ),
                 ]
@@ -761,7 +762,7 @@ impl Session {
             generic_types: self.generic_types.clone(),
             call_stack: vec![ActiveCall {
                 name: definition.name.clone(),
-                signature: function_signature(&definition.name, function),
+                body: Rc::clone(&function.body),
                 termination_rule: None,
                 recursion_target: None,
             }],
@@ -1348,18 +1349,22 @@ impl Session {
         input: &str,
         trace: &mut impl TraceSink,
     ) -> Result<Value, Diagnostic> {
-        if self.declared_names.contains(name) {
-            let source = SourceText::new(input).expect("module input was accepted as UTF-8");
-            return Err(diagnostic(
-                &source,
-                "E-DUPLICATE-MODULE",
-                Span::new(0, 0),
-                format!("module `{name}` is already declared"),
-            ));
-        }
+        self.check_module_name(name)?;
         let mut module = Self::new();
         module.evaluate_source_file(input, trace)?;
         self.attach_module(name, module, trace)
+    }
+
+    pub(crate) fn check_module_name(&self, name: &str) -> Result<(), Diagnostic> {
+        if self.declared_names.contains(name) {
+            return Err(Diagnostic::error(
+                "E-DUPLICATE-MODULE",
+                1,
+                1,
+                format!("module `{name}` is already declared"),
+            ));
+        }
+        Ok(())
     }
 
     /// Attach an already evaluated child scope under one canonical component.
@@ -1373,14 +1378,7 @@ impl Session {
         module: Self,
         trace: &mut impl TraceSink,
     ) -> Result<Value, Diagnostic> {
-        if self.declared_names.contains(name) {
-            return Err(Diagnostic::error(
-                "E-DUPLICATE-MODULE",
-                1,
-                1,
-                format!("module `{name}` is already declared"),
-            ));
-        }
+        self.check_module_name(name)?;
         let namespace = module.into_published_namespace(name);
         self.bindings.insert(name.to_owned(), namespace.clone());
         self.declared_names.insert(name.to_owned());
@@ -1398,6 +1396,7 @@ impl Session {
         // point back to the completed declarations, so there is no Rc cycle.
         let module = Rc::new(ModuleDeclarations {
             functions: *self.functions,
+            declared_libraries: self.declared_libraries,
             enum_types: self.enum_types,
             union_types: *self.union_types,
         });
@@ -1492,7 +1491,55 @@ impl Session {
         input: &str,
         trace: &mut impl TraceSink,
     ) -> Result<Value, Diagnostic> {
-        let mut execution = self.prepare_source_file(input, trace)?;
+        let execution = self.prepare_source_file(input, trace)?;
+        self.finish_file(execution, trace)
+    }
+
+    // TOPAL-SYN-LIBRARY-001. Imported namespaces belong to this file.
+    // Functions capture the bindings they use. Never publish an import as
+    // a child module or leave it in a persistent session on either outcome.
+    pub(crate) fn evaluate_importing(
+        &mut self,
+        input: &str,
+        libraries: BTreeMap<String, Session>,
+        trace: &mut impl TraceSink,
+    ) -> Result<Value, Diagnostic> {
+        let execution = self.prepare_source_file(input, trace)?;
+        for name in libraries.keys() {
+            if self.declared_names.contains(name) || self.bindings.contains_key(name) {
+                return Err(diagnostic(
+                    &execution.source,
+                    "E-DUPLICATE-MODULE",
+                    Span::new(0, 0),
+                    format!("module `{name}` is already declared"),
+                ));
+            }
+        }
+        let names = libraries.keys().cloned().collect::<Vec<_>>();
+        for (name, library) in libraries {
+            self.declared_libraries.insert(name.clone());
+            self.declared_names.insert(name.clone());
+            self.bindings
+                .insert(name.clone(), library.into_published_namespace(&name));
+        }
+        let result = self.finish_file(execution, trace);
+        for name in names {
+            self.bindings.remove(&name);
+            self.declared_names.remove(&name);
+            // A published function needs its file's built-in selection.
+            // File preparation clears selections before the next request.
+            if !matches!(name.as_str(), "std" | "advent-of-code") {
+                self.declared_libraries.remove(&name);
+            }
+        }
+        result
+    }
+
+    fn finish_file(
+        &mut self,
+        mut execution: Execution,
+        trace: &mut impl TraceSink,
+    ) -> Result<Value, Diagnostic> {
         loop {
             match execution.step(self, trace)? {
                 ExecutionStep::Complete(value) => return Ok(value),
