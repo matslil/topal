@@ -87,6 +87,7 @@ pub file-open-snapshot is fn (limits : (Int, Int), selected : Optional (Int, Int
 ReadCheck is Union
   ConfirmLength : Optional Int
   CheckCapacity : Optional Int
+  SnapshotCapacity : Optional Int
 
 FileAction is Union
   ShareFile
@@ -129,6 +130,7 @@ confirmed? is fn (amount : Int, check : ReadCheck) -> Boolean
   check
     ConfirmLength length then confirmed-length? (amount, length)
     CheckCapacity capacity then fits-capacity? (amount, capacity)
+    SnapshotCapacity capacity then fits-capacity? (amount, capacity)
 
 capacity-refusal is fn (capacity : Optional Int) -> FileReply
   capacity
@@ -144,6 +146,7 @@ read-refusal is fn (check : ReadCheck) -> FileReply
   check
     ConfirmLength length then TransferRefused
     CheckCapacity capacity then capacity-refusal capacity
+    SnapshotCapacity capacity then capacity-refusal capacity
 
 # A positional operation never installs an offset into the description.
 after-read is fn ((sequential : Boolean, position : Int, amount : Int)) -> Int
@@ -235,14 +238,22 @@ offered-size is fn ((size : Int, amount : Int), check : ReadCheck) -> Int
 snapshot-amount is fn (amount : Int, check : ReadCheck) -> Int
   check
     CheckCapacity capacity then snapshot-prefix (amount, capacity)
+    SnapshotCapacity capacity then snapshot-prefix (amount, capacity)
     ConfirmLength length then amount
+
+# TK-VFS-SNAPSHOT-TRANSFER-001. A generated file can supply several
+# bounded pieces to one call. Its logical count still ends at EOF.
+read-amount is fn ((length : Int, offset : Int, count : Int, quantum : Int), check : ReadCheck) -> Int
+  check
+    SnapshotCapacity capacity then selected-size (length, offset, count, length)
+    otherwise selected-size (length, offset, count, quantum)
 
 # Validate the full interval even when a short read or EOF will follow.
 read-bytes is fn ((id : Int, facts : (Int, Boolean, Int, Int, Int), bytes : List Int, position : Int, next : Int, live : List Int, maximum : Int, quantum : Int), (sequential : Boolean, offset : Int, count : Int, confirmation : ReadCheck)) -> FileTransition
   row is (id, facts, bytes, position, next, live, maximum, quantum)
   file-advance-fits? (offset, count, maximum)
     false then FileResult (LiveFile row, InvalidFileInterval)
-    true then complete (row, (sequential, offset, selected-size (entry-count bytes, offset, count, quantum), confirmation))
+    true then complete (row, (sequential, offset, read-amount ((entry-count bytes, offset, count, quantum), confirmation), confirmation))
 
 choose-position is fn ((id : Int, facts : (Int, Boolean, Int, Int, Int), bytes : List Int, position : Int, next : Int, live : List Int, maximum : Int, quantum : Int), (supplied : Optional Int, count : Int, confirmation : ReadCheck)) -> FileTransition
   row is (id, facts, bytes, position, next, live, maximum, quantum)
@@ -582,3 +593,119 @@ pub file-io-reference is fn (state : FileDescription, selected : Optional (Int, 
   file-slot-metadata (state, selected)
     None then missing
     Some facts then selected
+
+# TK-VFS-SNAPSHOT-TRANSFER-001. A generated snapshot is the only
+# description with a nonempty backing and a zero reported length.
+# The transfer owner sees pieces. The private proposal is for one call.
+pub SnapshotReadStage is Union
+  SnapshotOffer : (FileReadStage, List (Int, List Int))
+
+pub SnapshotReadCompletion is Union
+  SnapshotResult : (FileReadCompletion, List (Int, Int))
+
+snapshot-quantum is fn (
+  (id : Int, facts : (Int, Boolean, Int, Int, Int), bytes : List Int, position : Int, next : Int, live : List Int, maximum : Int, quantum : Int)
+) -> Int
+  ((file-size facts) = 0) and (not (empty? bytes))
+    true then quantum
+    false then 0
+
+snapshot-limit is fn (state : FileDescription) -> Int
+  state
+    InactiveFile then 0
+    LiveFile row then snapshot-quantum row
+
+snapshot-read is fn (
+  (state : FileDescription, quantum : Int),
+  (request : Record (reference : Optional (Int, Int), offset : Optional Int, count : Int), capacity : Optional Int)
+) -> FileTransition
+  quantum > 0
+    false then FileResult (state, NoFileReference)
+    true then snapshot-request (state, (request reference, request offset, request count, capacity))
+
+snapshot-request is fn (
+  state : FileDescription,
+  (reference : Optional (Int, Int), offset : Optional Int, count : Int, capacity : Optional Int)
+) -> FileTransition
+  reference
+    None then FileResult (state, NoFileReference)
+    Some pair then checked-read (state, (pair, offset, count, SnapshotCapacity capacity))
+
+snapshot-piece is fn (data : List Int, (at : Int, quantum : Int, size : Int)) -> (Int, List Int)
+  (at, data select-index (at .. (smaller (at + quantum, size))))
+
+snapshot-pieces is fn (data : List Int, quantum : Int) -> List (Int, List Int)
+  empty : List (Int, List Int) is Empty
+  size : Int is entry-count data
+  indices is collect (0 iterate ({ i } i + 1) take-while ({ i } (i * quantum) < size))
+  indices fold empty { result, i } result append (snapshot-piece (data, (i * quantum, quantum, size)))
+
+snapshot-offer is fn (data : Optional List Int, quantum : Int) -> List (Int, List Int)
+  empty : List (Int, List Int) is Empty
+  data
+    None then empty
+    Some bytes then snapshot-pieces (bytes, quantum)
+
+pub file-prepare-snapshot is fn (
+  state : FileDescription,
+  (request : Record (reference : Optional (Int, Int), offset : Optional Int, count : Int), capacity : Optional Int)
+) -> SnapshotReadStage
+  quantum is snapshot-limit state
+  proposed is snapshot-read ((state, quantum), (request, capacity))
+  staged is StagedRead (state, proposed, request reference, request offset, request count)
+  SnapshotOffer (staged, snapshot-offer (read-bytes-of proposed, quantum))
+
+offered-pieces is fn ((stage : FileReadStage, pieces : List (Int, List Int))) -> List (Int, List Int)
+  pieces
+
+pub file-snapshot-transfer is fn (stage : SnapshotReadStage) -> List (Int, List Int)
+  stage
+    SnapshotOffer data then offered-pieces data
+
+snapshot-result is fn (stage : FileReadStage, confirmed : Boolean) -> FileReadCompletion
+  stage
+    StagedRead data then finish-read (data, confirmed)
+
+snapshot-sizes is fn (pieces : List (Int, List Int), confirmed : Boolean) -> List (Int, Int)
+  empty : List (Int, Int) is Empty
+  confirmed
+    false then empty
+    true then pieces fold empty { result, (at, bytes) } result append (at, entry-count bytes)
+
+finish-snapshot is fn (
+  (stage : FileReadStage, offered : List (Int, List Int)),
+  receipt : List (Int, List Int)
+) -> SnapshotReadCompletion
+  confirmed is offered = receipt
+  SnapshotResult (snapshot-result (stage, confirmed), snapshot-sizes (offered, confirmed))
+
+pub file-finish-snapshot is fn (stage : SnapshotReadStage, receipt : List (Int, List Int)) -> SnapshotReadCompletion
+  stage
+    SnapshotOffer data then finish-snapshot (data, receipt)
+
+completed-snapshot is fn ((completion : FileReadCompletion, lengths : List (Int, Int))) -> FileTransition
+  file-completed-read completion
+
+pub file-completed-snapshot is fn (result : SnapshotReadCompletion) -> FileTransition
+  result
+    SnapshotResult data then completed-snapshot data
+
+snapshot-count is fn (bytes : List Int) -> Optional Int
+  size : Int is entry-count bytes
+  Some size
+
+snapshot-length is fn (data : Optional List Int) -> Optional Int
+  absent : Optional Int is None
+  data
+    None then absent
+    Some bytes then snapshot-count bytes
+
+snapshot-outcome is fn (
+  (completion : FileReadCompletion, lengths : List (Int, Int))
+) -> Record (reference : Optional (Int, Int), offset : Optional Int, count : Int, amount : Optional Int, pieces : List (Int, Int), invalid : Boolean, refused : Boolean, untouched : Boolean)
+  result is file-read-outcome completion
+  (reference is result reference, offset is result offset, count is result count, amount is snapshot-length (result bytes), pieces is lengths, invalid is result invalid, refused is result refused, untouched is result untouched)
+
+pub file-snapshot-outcome is fn (result : SnapshotReadCompletion) -> Record (reference : Optional (Int, Int), offset : Optional Int, count : Int, amount : Optional Int, pieces : List (Int, Int), invalid : Boolean, refused : Boolean, untouched : Boolean)
+  result
+    SnapshotResult data then snapshot-outcome data
