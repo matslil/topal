@@ -155,6 +155,35 @@ case receives the already computed magnitude. Neither check covers
 native signed decoding, choosing the origin, the complete state
 transition, stack use, publication or execution of the generated LLVM.
 
+## Observing an immutable file
+
+[TK-DEC-344](design/boot-stat.md) keeps the original permission bits
+with the object, kind, size and link count at open. The [Linux binding](kernel/linux/boot-namespace.t)
+supplies ownership, mode and storage information for the immutable
+boot view. The [target encoder](kernel/arch/x86_64/vfs/stat.t) checks
+the widths and writes the [144-byte layout](knowledge/x86_64/abi-and-entry.md#lk-x64-stat-layout-001--native-stat-records).
+The [six hosted cases](tools/device-tree/README.md#check-boot-stat-records)
+matched independent expectations in the interpreter and both builds.
+
+| Selection | Inode | Mode | Links | Size | Units of 512 bytes |
+| --- | ---: | --- | ---: | ---: | ---: |
+| Original root | 3 | `040755` | 3 | 0 | 0 |
+| Root with `tmp` | 3 | `040755` | 4 | 0 | 0 |
+| `bin` | 4 | `040755` | 2 | 0 | 0 |
+| Boot member by name | 5 | `0100755` | 1 | 2,024,544 | 3,955 |
+| Four-byte stand-in by name and through both references | 5 | `0100755` | 1 | 4 | 1 |
+
+The four-byte case seeks through one alias, observes both, reads to
+EOF and closes the first reference. The second keeps the same record.
+Closed, foreign and released references yield no record. A different
+file with permission bits `0440` retains them through a read of `bc`.
+Missing and delegated names give no local record. The encoder also
+rejects 20 absent or invalid inputs without returning a prefix.
+
+Only the fixture's dense storage policy derives blocks from file size.
+No live sysfs, sparse allocation, timestamp update or guest copy follows
+from these comparisons.
+
 ## Verification and limits
 
 The [focused comparisons](tools/device-tree/README.md#check-the-boot-namespace)

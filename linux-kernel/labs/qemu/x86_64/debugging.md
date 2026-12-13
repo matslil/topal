@@ -98,6 +98,12 @@ one byte makes the requested interval too large. A positional read
 at an earlier offset should still return data. Use the fixed cases
 to check that the shared position survives all three observations.
 
+For a metadata mismatch use the [hosted stat checks](../../../tools/device-tree/README.md#check-boot-stat-records).
+Compare the retained object, size and mode through both aliases.
+If those agree, compare the ABI record against the independent
+layout. The four-byte fixture should still report size four after
+the position moves to two. No live descriptor inspection is needed.
+
 For a directory read that returns the wrong name or cookie, compare the
 [retained rows](../../../tools/device-tree/README.md#check-the-retained-listing)
 before looking at the byte layout. For example, `bin` and `lib` both fit
