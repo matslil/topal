@@ -495,3 +495,35 @@ pub slots-control is fn (table : DescriptorTable, request : Record (descriptor :
   request descriptor
     None then no-releases (table, InvalidControlWords)
     Some fd then control-slot ((table, fd), (request read-flag, request read-status, request capacity, request write-flag, request duplicate))
+
+# A missing decoded number represents an invalid input word. A live
+# source and replacement target still need the ordinary owner checks.
+pub slots-close-selected is fn (table : DescriptorTable, selected : Optional Int) -> SlotPlan
+  selected
+    None then no-releases (table, InvalidControlWords)
+    Some fd then slots-close (table, fd)
+
+pub slots-copy-selected is fn (table : DescriptorTable, selected : Optional Int) -> SlotPlan
+  selected
+    None then no-releases (table, InvalidControlWords)
+    Some fd then slots-duplicate (table, (fd, 0, false))
+
+replace-ordinary is fn ((table : DescriptorTable, source : Int, target : Int), flag : Boolean) -> SlotPlan
+  flag
+    true then no-releases (table, BadArgument)
+    false then slots-replace (table, (source, target))
+
+replace-with-flag is fn ((table : DescriptorTable, source : Int, target : Int), (distinct : Boolean, flag : Boolean)) -> SlotPlan
+  distinct
+    true then slots-replace-distinct (table, (source, target, flag))
+    false then replace-ordinary ((table, source, target), flag)
+
+replace-selected is fn ((table : DescriptorTable, source : Int, target : Int), (distinct : Boolean, close : Optional Boolean)) -> SlotPlan
+  close
+    None then no-releases (table, BadArgument)
+    Some flag then replace-with-flag ((table, source, target), (distinct, flag))
+
+pub slots-replace-selected is fn (table : DescriptorTable, request : Record (source : Optional Int, target : Int, distinct : Boolean, close : Optional Boolean)) -> SlotPlan
+  request source
+    None then no-releases (table, InvalidControlWords)
+    Some fd then replace-selected ((table, fd, request target), (request distinct, request close))
