@@ -15,14 +15,9 @@ pub(in super::super) fn emit_dispatch(code: &mut X86FunctionEncoder) -> Result<(
         e.cmp(R11, 11);
         e.0.jump_if(0x82, "process-observations-dispatch-end");
     }
-    for (number, label) in [
-        (39, "process-observations-self"),
-        (186, "process-observations-self"),
-        (110, "process-observations-parent"),
-        (63, "process-observations-uname"),
-    ] {
-        e.cmp(A, number);
-        e.0.jump_if(0x84, label);
+    for route in crate::systems_observation_dispatch::ROUTES {
+        e.cmp(A, i32::from(route.code));
+        e.0.jump_if(0x84, route.service);
     }
     e.0.bind("process-observations-dispatch-end")?;
     Ok(())
