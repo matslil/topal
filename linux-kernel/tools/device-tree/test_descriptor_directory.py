@@ -8,7 +8,7 @@ from test_descriptor_read import ARGUMENTS, END
 from test_descriptor_seek import TABLE_ONLY
 from test_descriptors import DIRECTORIES, TABLE, answers
 from test_dirent64 import CURSOR, SOURCE as ENCODER
-from test_immutable_file import MAX
+from test_immutable_file import FILE, MAX
 from test_namespace import BIN_ROWS
 
 
@@ -23,6 +23,16 @@ current is ref (installed, 4)
 source is check ((installed, limit), (decode 4, current))
 selected is (initial-owners, source)
 directory is dir-state opened
+"""
+LISTING = """
+listing is vfs descriptor-arguments decode-listing
+slot is vfs descriptor-arguments listing-descriptor
+choose is vfs descriptor-arguments descriptor-listing
+identify is vfs descriptor-arguments listing-reference
+resolve is vfs descriptor-arguments confirm-listing
+iteration is vfs descriptor-arguments listing-request
+error is vfs descriptor-arguments descriptor-listing-error
+unknown is (no-ref, no-ref)
 """
 
 
@@ -70,3 +80,52 @@ plain is by-width (5, widths)
   byte-result (a, Some (6, 1)), byte-result (b, ref (installed, 3))
 )
 """, VFS_LIBRARY, MODULES, answers(*(["None"] * 6)))
+
+    def test_select(self):
+        self.compare_text(self.base + LISTING + f"""
+args is listing ({HIGH + 4}, {HIGH + 48})
+plan is choose (args, selected)
+pair is verified (directory, identify plan)
+call is resolve (plan, (no-ref, pair))
+query is iteration call
+stale is check ((installed, limit), (decode 4, Some (5, 2)))
+bad is choose (args, (initial-owners, stale))
+(
+  slot args, query reference, query count, error call,
+  resolve (plan, (pair, pair)), resolve (plan, (no-ref, Some (5, 2))),
+  resolve (plan, unknown), resolve (bad, unknown),
+  choose (listing (5, 24), selected), choose (listing (4, {WORD + 1}), selected),
+  choose (listing (-1, 0), selected), choose (args, (empty, source))
+)
+""", VFS_LIBRARY, MODULES, answers(
+            "Some 4", "Some (5, 1)", "48", "None", *(["ListingUnavailable"] * 4),
+            *(["UnknownListing"] * 4),
+        ))
+
+    def test_types(self):
+        self.compare_text(TABLE_ONLY + ARGUMENTS + LISTING + f"""
+file-type is vfs immutable-file file-io-reference
+begin is vfs immutable-file file-open-slot
+state is vfs immutable-file file-state
+acquired is vfs immutable-file file-acquired
+first is allocate (live, (false, 0))
+bytes : List Int is Empty
+file is begin ((opening first, {MAX}, 256), (Some (5, false, 0, 292, 1), Some bytes))
+installed is table (commit (live, (first, report (acquired file))))
+stream is check ((installed, limit), (decode 0, ref (installed, 0)))
+original-file is check ((installed, limit), (decode 3, ref (installed, 3)))
+regular is check ((installed, limit), (decode 4, ref (installed, 4)))
+missing is check ((installed, limit), (decode 5, no-ref))
+a is choose (listing (0, 0), (initial-owners, stream))
+b is choose (listing (3, 0), (initial-owners, original-file))
+c is choose (listing (4, 0), (initial-owners, regular))
+d is choose (listing (5, 0), (initial-owners, missing))
+pair is file-type (state file, identify c)
+(
+  error (resolve (a, unknown)), error (resolve (b, unknown)),
+  error (resolve (c, (pair, no-ref))), error (resolve (d, unknown)),
+  error (resolve (d, (pair, no-ref))), file-type (state file, Some (5, 2))
+)
+""", VFS_LIBRARY, [ADAPTER, TABLE, FILE], answers(
+            "Some -20", "Some -20", "Some -20", "Some -9", "None", "None",
+        ))

@@ -527,3 +527,11 @@ bound-read is fn ((transition : FileTransition, reference : Optional (Int, Int),
 pub file-read-outcome is fn (completion : FileReadCompletion) -> Record (reference : Optional (Int, Int), offset : Optional Int, count : Int, bytes : Optional List Int, invalid : Boolean, refused : Boolean, untouched : Boolean)
   completion
     CompletedRead values then bound-read values
+
+# TK-X64-DIRECTORY-IO-001. Confirm regular-file identity before
+# rejecting a directory iteration request.
+pub file-io-reference is fn (state : FileDescription, selected : Optional (Int, Int)) -> Optional (Int, Int)
+  missing : Optional (Int, Int) is None
+  file-slot-metadata (state, selected)
+    None then missing
+    Some facts then selected
