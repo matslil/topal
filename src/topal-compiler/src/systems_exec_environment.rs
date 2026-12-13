@@ -3,12 +3,59 @@ use super::{
     ARGUMENT_BASE, AUX_CONTEXT, CompileError, E, ENTRY, ENVIRONMENT_BASE, EXECUTION_NAME,
     PLATFORM_BASE, R::*, RANDOM_BASE, X86FunctionEncoder,
 };
-const ENV_COUNT: i32 = 336;
-const ENV_SIZE: i32 = 344;
-const ENV_OFFSETS: i32 = 352;
-const ENV_BYTES: i32 = 480;
+
+// TK-DEC-245 and TK-DEC-370. The two copies use independent bounds.
+// Keep their byte counts and offset tables inside the transient area.
+pub(super) const MAX_ARGUMENTS: i32 = 8;
+pub(super) const MAX_ARG_BYTES: i32 = 256;
+const MAX_ENVIRONMENT: i32 = 16;
 const MAX_ENV_BYTES: i32 = 1024;
+const WORD: i32 = 8;
+
+pub(super) const ARG_OFFSETS: i32 = MAX_ARG_BYTES;
+pub(super) const ARG_COUNT: i32 = ARG_OFFSETS + WORD * MAX_ARGUMENTS;
+pub(super) const ARG_SIZE: i32 = ARG_COUNT + WORD;
+const ENV_COUNT: i32 = ARG_SIZE + WORD;
+const ENV_SIZE: i32 = ENV_COUNT + WORD;
+const ENV_OFFSETS: i32 = ENV_SIZE + WORD;
+const ENV_BYTES: i32 = ENV_OFFSETS + WORD * MAX_ENVIRONMENT;
 pub(super) const STAGING_END: i32 = ENV_BYTES + MAX_ENV_BYTES;
+
+const AUXILIARY: [(u64, u64); 19] = [
+    (6, 4096),
+    (9, 0x004a_6580),
+    (3, 0x0040_0040),
+    (4, 56),
+    (5, 11),
+    (31, EXECUTION_NAME),
+    (11, 0),
+    (12, 0),
+    (13, 0),
+    (14, 0),
+    (23, 0),
+    (17, 100),
+    (15, PLATFORM_BASE),
+    (16, 0x178b_fbfd),
+    (26, 0),
+    (7, 0),
+    (8, 0),
+    (25, RANDOM_BASE),
+    (0, 0),
+];
+
+// argc, two terminated vectors and all complete auxiliary pairs.
+// Retain the native end check as a separate observation of actual counts.
+const VECTOR_BYTES: u64 = ((3 + MAX_ARGUMENTS + MAX_ENVIRONMENT) * WORD) as u64;
+const AUX_BYTES: u64 = (AUXILIARY.len() as u64) * 16;
+const _: () = {
+    assert!(ENTRY.is_multiple_of(16));
+    assert!(ENTRY + VECTOR_BYTES + AUX_BYTES <= ARGUMENT_BASE);
+    assert!(ARGUMENT_BASE + MAX_ARG_BYTES as u64 <= ENVIRONMENT_BASE);
+    assert!(ENVIRONMENT_BASE + MAX_ENV_BYTES as u64 <= PLATFORM_BASE);
+    assert!(PLATFORM_BASE + 8 <= RANDOM_BASE);
+    assert!(RANDOM_BASE + 16 <= EXECUTION_NAME);
+    assert!(EXECUTION_NAME + 16 <= 0x0080_0000);
+};
 
 pub(in super::super) fn emit_copy(code: &mut X86FunctionEncoder) -> Result<(), CompileError> {
     let mut e = E(code);
@@ -27,7 +74,7 @@ pub(in super::super) fn emit_copy(code: &mut X86FunctionEncoder) -> Result<(), C
     e.load(B, R13, 0);
     e.cmp(B, 0);
     e.0.jump_if(0x84, "runtime-environment-copied");
-    e.cmp(R14, 16);
+    e.cmp(R14, MAX_ENVIRONMENT);
     e.0.jump_if(0x83, "runtime-exec-e2big");
     e.mov(Di, R14);
     e.0.bytes(&[0x48, 0xc1, 0xe7, 3]);
@@ -63,8 +110,8 @@ pub(in super::super) fn emit_copy(code: &mut X86FunctionEncoder) -> Result<(), C
 pub(super) fn emit_stack(code: &mut X86FunctionEncoder) -> Result<(), CompileError> {
     let mut e = E(code);
     e.staging();
-    e.load(R14, R12, 320);
-    e.load(C, R12, 328);
+    e.load(R14, R12, ARG_COUNT);
+    e.load(C, R12, ARG_SIZE);
     e.mov(Si, R12);
     e.imm(Di, ARGUMENT_BASE);
     e.0.bytes(&[0xfc, 0xf3, 0xa4]);
@@ -83,7 +130,7 @@ pub(super) fn emit_stack(code: &mut X86FunctionEncoder) -> Result<(), CompileErr
     e.store(Di, 0, R14);
     e.add(Di, 8);
     e.mov(B, R12);
-    e.add(B, 256);
+    e.add(B, ARG_OFFSETS);
     e.mov(C, R14);
     e.0.bind("runtime-exec-stack-argv")?;
     e.load(A, B, 0);
@@ -110,27 +157,7 @@ pub(super) fn emit_stack(code: &mut X86FunctionEncoder) -> Result<(), CompileErr
     e.0.bind("runtime-exec-stack-env-done")?;
     e.add(Di, 8);
     e.gs(0x89, Di, AUX_CONTEXT);
-    for (tag, value) in [
-        (6, 4096),
-        (9, 0x4a6580),
-        (3, 0x400040),
-        (4, 56),
-        (5, 11),
-        (31, EXECUTION_NAME),
-        (11, 0),
-        (12, 0),
-        (13, 0),
-        (14, 0),
-        (23, 0),
-        (17, 100),
-        (15, PLATFORM_BASE),
-        (16, 0x178bfbfd),
-        (26, 0),
-        (7, 0),
-        (8, 0),
-        (25, RANDOM_BASE),
-        (0, 0),
-    ] {
+    for (tag, value) in AUXILIARY {
         e.imm(A, tag);
         e.store(Di, 0, A);
         e.imm(A, value);
@@ -142,4 +169,39 @@ pub(super) fn emit_stack(code: &mut X86FunctionEncoder) -> Result<(), CompileErr
     e.0.jump_if(0x87, "fatal");
     e.wipe();
     Ok(())
+}
+
+// TOPAL-SYSTEMS-STATIC-PROCESS-EXEC-ENVIRONMENT-001. Check the
+// layout data directly, without invoking the native provider.
+#[test]
+fn vector_staging_fits_both_process_owners() {
+    assert_eq!((MAX_ARGUMENTS, MAX_ARG_BYTES), (8, 256));
+    assert_eq!((MAX_ENVIRONMENT, MAX_ENV_BYTES), (16, 1024));
+    assert_eq!((ARG_OFFSETS, ARG_COUNT, ARG_SIZE), (256, 320, 328));
+    assert_eq!(
+        (ENV_COUNT, ENV_SIZE, ENV_OFFSETS, ENV_BYTES),
+        (336, 344, 352, 480)
+    );
+    assert_eq!(STAGING_END, 1504);
+    assert_eq!(super::OWNED_STAGING_SIZE - STAGING_END, 32);
+    assert_eq!(super::STAGING_SIZE - super::OWNED_STAGING_SIZE, 512);
+}
+
+// TOPAL-SYSTEMS-STATIC-PROCESS-EXEC-PAYLOAD-001. Use the same
+// entry-relative convention as the hosted Topal comparison.
+#[test]
+fn startup_vectors_fit_below_disjoint_payloads() {
+    assert_eq!((VECTOR_BYTES, AUX_BYTES), (216, 304));
+    assert_eq!(ARGUMENT_BASE - ENTRY, 544);
+    assert_eq!(ENVIRONMENT_BASE - ENTRY, 800);
+    assert_eq!(PLATFORM_BASE - ENTRY, 1824);
+    let (terminator, entries) = AUXILIARY.split_last().unwrap();
+    assert_eq!(*terminator, (0, 0));
+    for (index, (tag, _)) in entries.iter().enumerate() {
+        assert_ne!(*tag, 0);
+        assert!(entries[..index].iter().all(|(prior, _)| prior != tag));
+    }
+    for entry in [(31, EXECUTION_NAME), (15, PLATFORM_BASE), (25, RANDOM_BASE)] {
+        assert!(entries.contains(&entry));
+    }
 }
