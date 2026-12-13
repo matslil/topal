@@ -61,6 +61,12 @@ or a pure encoder test. A helper that links a guest image or prepares
 a live target goes beyond that question even if execution is disabled.
 See [checking a guest record](references/toolchain.md#check-a-guest-record-as-data).
 
+Review how the test computes the expected answer too. For a synthetic
+[filesystem comparison](references/toolchain.md#check-arithmetic-and-delivery-with-data),
+derive it from the documented interface and fixed inputs. If the test
+consults the host to fill in missing guest state, stop at the missing
+observation. Keep guest paths, process IDs and handles as data throughout.
+
 For a question about a saved result, read the fields directly first.
 Trace what happens if an input is absent, stale or invalid. If the
 helper can rebuild, fetch or run a workload on that path, or its
