@@ -55,6 +55,24 @@ pub boot-metadata is fn (facts : Optional (Int, Boolean, Int, Int, Int)) -> Opti
     None then absent
     Some data then local-metadata data
 
+# TK-LINUX-BOOT-STAT-001. Count allocated 512-byte units only for
+# this dense immutable boot profile. A sparse owner supplies its own.
+units is fn (whole : Int, remainder : Int) -> Int
+  whole
+
+boot-storage is fn ((device : Int, inode : Int, mode : Int, links : Int, uid : Int, gid : Int, size : Int), preferred : Int) -> Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int) is None
+  blocks is units ((size + 511) /% 512)
+  (size >= 0) and (preferred > 0)
+    true then Some (device, inode, mode, links, uid, gid, size, preferred, blocks)
+    false then absent
+
+pub boot-stat is fn (facts : Optional (Int, Boolean, Int, Int, Int), preferred : Int) -> Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int) is None
+  boot-metadata facts
+    None then absent
+    Some fields then boot-storage (fields, preferred)
+
 file-kind is fn (directory : Boolean) -> Int
   directory
     true then 4
