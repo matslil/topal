@@ -41,3 +41,26 @@ order, configured limit and [native layout](../x86_64/abi-and-entry.md#lk-x64-di
 The [Topal owner](../../design/proc-directory.md#tk-linux-proc-directory-001)
 needs separate evidence for changing process sets, failed instantiation,
 restricted mounts and live access.
+
+## LK-PROC-ROOT-002 — Root attributes
+
+In Linux 7.2.9 the [root entry](https://github.com/gregkh/linux/blob/v7.2.9/fs/proc/root.c#L457-L466)
+starts with two links and directory permissions `0555`. Registering
+a [subdirectory](https://github.com/gregkh/linux/blob/v7.2.9/fs/proc/generic.c#L112-L117)
+adds a link. A file or symbolic link adds none.
+[Root getattr](https://github.com/gregkh/linux/blob/v7.2.9/fs/proc/root.c#L405-L413)
+replaces the generic count with the registration count plus
+[the sum of process counts across CPUs](https://github.com/gregkh/linux/blob/v7.2.9/kernel/fork.c#L169-L178).
+[Creating a group](https://github.com/gregkh/linux/blob/v7.2.9/kernel/fork.c#L2520-L2529)
+increases this count. The listing's visible group count cannot supply
+the system count. A change to either count can invalidate the observation.
+
+[Mount setup](https://github.com/gregkh/linux/blob/v7.2.9/fs/proc/root.c#L269-L273)
+uses a preferred block size of 1024. The [new inode](https://github.com/gregkh/linux/blob/v7.2.9/fs/inode.c#L228-L249)
+inherits the block size and starts with size and blocks zero.
+[Procfs inode initialization](https://github.com/gregkh/linux/blob/v7.2.9/fs/proc/inode.c#L628-L654)
+takes the root's inode number and mode and leaves the zero size intact.
+[Generic attributes](https://github.com/gregkh/linux/blob/v7.2.9/fs/stat.c#L87-L106)
+include these values and the inode times. Keep the device, mapped
+ownership and timestamps from the same observation. See the [retained
+profile](../../design/proc-directory.md#tk-linux-proc-root-stat-001).

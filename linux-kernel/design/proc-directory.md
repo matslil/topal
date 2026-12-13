@@ -82,3 +82,30 @@ text, generation, permission decision and reported procfs inode to
 agree. Never substitute the system tree directory number for the
 link inode. As with other mounts, the caller retains this generation
 through final delivery.
+
+## TK-LINUX-PROC-ROOT-STAT-001
+
+TK-DEC-383 applies the [root attributes](../knowledge/common/procfs.md#lk-proc-root-002--root-attributes)
+to the [terminal mount selection](boot-stat.md#tk-vfs-stat-link-001).
+Extract only a confirmed external directory. A pending child, final
+link, local object or failed lookup supplies no mount selection.
+On a direct `fstat` use the same normalized descriptor request and
+confirmed slot observation as for [descriptor metadata](boot-stat.md#tk-vfs-stat-result-001).
+Use the mount-aware resolution already used for `AT_EMPTY_PATH`. Neither
+route walks a name or consumes a directory entry.
+
+Require a positive report from the selected owner for this retained
+generation. Match inode 1, preferred block size 1024 and zero allocated
+blocks. The owner supplies the device, mapped IDs, times and separate
+system process count in one report. Require a nonnegative signed
+32-bit count at least as large as the stable visible group set.
+An incomplete, stale, denied or contradictory report leaves the
+attributes unavailable.
+
+Count directory rows up to and including cookie 256. These include both
+dot entries and each registered subdirectory. Later directory rows
+count visible groups for the consistency check only. Add the owner's
+system process count to the first count, then offer directory mode
+`040555` and zero size to the [mounted record encoder](boot-stat.md#tk-x64-mount-stat-001).
+The stable view excludes concurrent changes and failed registration.
+It requires a live owner for each of those observations before native use.
