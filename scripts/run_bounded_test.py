@@ -9,6 +9,7 @@ import os
 import sys
 import tempfile
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
@@ -23,8 +24,9 @@ SPEC.loader.exec_module(RUN_BOUNDED)
 
 
 class MemoryBudgetTests(unittest.TestCase):
-    def test_budget_message_identifies_only_the_selected_scope(self) -> None:
-        # Exercise the wrapper with a private lock directory and no child process.
+    @contextmanager
+    def simulated_run(self, available: int):
+        # A private lock directory, fixed memory figures and no child process.
         with (
             tempfile.TemporaryDirectory() as directory,
             patch.dict(os.environ, {"XDG_RUNTIME_DIR": directory}),
@@ -33,11 +35,22 @@ class MemoryBudgetTests(unittest.TestCase):
             ),
             patch.object(
                 RUN_BOUNDED, "memory_information",
-                return_value=(8 * RUN_BOUNDED.GIB, 4 * RUN_BOUNDED.GIB),
+                return_value=(8 * RUN_BOUNDED.GIB, available),
             ),
             patch.object(RUN_BOUNDED.subprocess, "run") as launch,
             patch.object(sys, "stderr", new_callable=io.StringIO) as log,
         ):
+            yield launch, log
+
+    def test_refused_budget_stops_before_launch(self) -> None:
+        with self.simulated_run(RUN_BOUNDED.GIB) as (launch, log):
+            with self.assertRaisesRegex(RuntimeError, "insufficient available memory"):
+                RUN_BOUNDED.main()
+            launch.assert_not_called()
+            self.assertNotIn("scope=", log.getvalue())
+
+    def test_budget_message_identifies_only_the_selected_scope(self) -> None:
+        with self.simulated_run(4 * RUN_BOUNDED.GIB) as (launch, log):
             launch.return_value.returncode = 17
             self.assertEqual(RUN_BOUNDED.main(), 17)
         launch.assert_called_once()

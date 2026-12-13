@@ -39,6 +39,12 @@ intact. If testing a consumer with a mock, check that it reports the
 missing evidence without calling the producer. Leave regeneration to
 a separately assessed operation.
 
+For a mock, follow the selected method to each call that could launch a
+tool. Check where it looks up the function and when the mock takes effect.
+A mock of a helper cannot intercept a direct call in another method or
+an earlier import. If any path is uncertain, stay with source review.
+See the [bounded runner example](../topal-debug/references/toolchain.md#check-a-refusal-without-starting-a-command).
+
 Check loops, queued jobs and test framework behavior. For example,
 [`topalc test --exact`](../topal-debug/references/toolchain.md#compiled-behavior-and-cost)
 still runs two profiles by default, even if the first fails. In Python,
