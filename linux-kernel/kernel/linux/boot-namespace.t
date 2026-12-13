@@ -2,10 +2,23 @@ use language (version is v0.1)
 
 # TK-LINUX-BOOT-NAMESPACE-001. Only this binding declares the starting
 # names. The backing owner supplies the complete immutable member size.
+bin-name is fn () -> List Int
+  system-label "bin"
+
+member-name is fn () -> List Int
+  system-label "busybox"
+
+# TK-LINUX-EXEC-NAME-001. Derive the admitted spelling from the same
+# components used for lookup. The limit includes the terminator.
+pub boot-exec-name is fn () -> (List Int, Int)
+  slash is system-label "/"
+  absolute is (slash concat (bin-name ())) concat (slash concat (member-name ()))
+  (absolute, 256)
+
 pub boot-objects is fn (member-size : Int, temporary : Boolean) -> List (Int, Int, List Int, Boolean, Boolean, Int, Int)
   empty : List Int is Empty
-  bin : List Int is Entry (98, Entry (105, Entry (110, Empty)))
-  busybox : List Int is Entry (98, Entry (117, Entry (115, Entry (121, Entry (98, Entry (111, Entry (120, Empty)))))))
+  bin is bin-name ()
+  busybox is member-name ()
   tmp : List Int is Entry (116, Entry (109, Entry (112, Empty)))
   none : List (Int, Int, List Int, Boolean, Boolean, Int, Int) is Empty
   root-row is none append (3, 3, empty, true, false, 0, 493)
