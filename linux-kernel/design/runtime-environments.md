@@ -148,7 +148,8 @@ permission to execute a file.
 TK-DEC-389 selects the native operation and requires the [running
 image](repeated-static-exec.md#tk-vfs-process-image-001). Accept a
 single name outcome for that observation. Check the selected file and
-length against the retained executable before [copying the vectors](#tk-linux-exec-vectors-001).
+length against the retained executable and the reported name against
+the boot binding before [copying the vectors](#tk-linux-exec-vectors-001).
 A missing or inconsistent report cannot supply an application error
 or a replacement proposal. A confirmed name error precedes vector
 errors. In either error case retain the current image and slots.
