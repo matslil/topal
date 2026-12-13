@@ -87,17 +87,32 @@ metadata. Keep validation intact. See the [linker example](../../../../linux-ker
 Use the executable comparison below only for ordinary hosted programs.
 Keep freestanding guest code in the [kernel lab](../../../../linux-kernel/labs/qemu/x86_64/debugging.md).
 
-Check target qualification with `rtk proxy target/debug/topalc --list-targets`.
-Use an admitted hosted example with the required LLVM tools installed.
+For a selection question, read the [compiler runner](../../../../src/topal-compiler/src/test_runner.rs).
+Its `--list` path returns before evaluating, building or running a program.
+This example should print exactly the named identity. Stop here for selection
+alone or if the result differs.
 
 ```sh
-rtk proxy target/debug/topalc test --list
-rtk scripts/run_bounded.py -- target/debug/topalc test --exact examples/language/exact-arithmetic.t --profile both
+rtk proxy target/debug/topalc test --list --exact examples/language/exact-arithmetic.t
 ```
 
-The [compiler runner](../../../../src/topal-compiler/src/test_runner.rs)
-compares each executable's stdout against the interpreter. Check each profile's
-status and errors. If only O2 differs, inspect the optimization plan with
+For a hosted execution comparison, review [the arithmetic example](../../../../examples/language/exact-arithmetic.t)
+and check target qualification with `rtk proxy target/debug/topalc --list-targets`.
+Use the qualified hosted target with the required LLVM tools installed.
+The runner evaluates the source, builds under `target/topalc-regressions`
+and runs the executable. `--exact` selects a case. Without an explicit
+profile the runner tries both levels and continues after a failure.
+Select one level when the next decision depends on its result.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- target/debug/topalc test --exact examples/language/exact-arithmetic.t --profile O0
+```
+
+Expect one `PASS O0::examples/language/exact-arithmetic.t` and zero failures.
+Stop on a missing result, failure or safety notice. If the check passed and
+the question requires an optimized comparison, select `--profile O2` separately.
+Each pass establishes agreement with the interpreter on that example.
+If only O2 differs, inspect the optimization plan with
 `--explain-optimizations` on a bounded `topalc` compilation to a fresh output.
 If both differ, check shared lowering, runtime and target assumptions first.
 Agreement still needs a rule-derived expectation.

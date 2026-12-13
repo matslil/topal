@@ -39,7 +39,9 @@ intact. If testing a consumer with a mock, check that it reports the
 missing evidence without calling the producer. Leave regeneration to
 a separately assessed operation.
 
-Check loops, queued jobs and test framework behavior. In Python,
+Check loops, queued jobs and test framework behavior. For example,
+[`topalc test --exact`](../topal-debug/references/toolchain.md#compiled-behavior-and-cost)
+still runs two profiles by default, even if the first fails. In Python,
 `unittest.TestCase.subTest` can record a failure and let the next iteration
 start. To check a sequence of dependent profiles, replace the tool
 and application calls with mocks. Let the first compiler mock report
