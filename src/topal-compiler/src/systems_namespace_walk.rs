@@ -133,8 +133,9 @@ pub(super) fn emit(
 }
 
 fn emit_copy(e: &mut E<'_>, named: bool) -> Result<(), CompileError> {
-    // R8 candidate; B dirfd and BP flags survive. R13 is copied length.
-    e.0.bind("namespace-copy-name")?;
+    // R8 candidate. B dirfd and BP flags survive. Only a terminator
+    // returns a length. Never return the partial length on failure.
+    e.0.bind("namespace-acquire-name")?;
     table(e);
     wipe_name(e);
     if named {
@@ -149,21 +150,26 @@ fn emit_copy(e: &mut E<'_>, named: bool) -> Result<(), CompileError> {
     e.0.bind("namespace-copy-byte")?;
     e.imm(R9, 1);
     e.0.call("runtime-readable-extent");
-    e.0.jump_if(0x82, "namespace-efault");
+    e.0.jump_if(0x82, "namespace-copy-fault");
     byte(e, A, R8, 0);
     e.mem(0x88, A, Si, 0);
     e.cmp(A, 0);
     e.0.jump_if(0x84, "namespace-copy-complete");
     e.add(R13, 1);
-    e.cmp(R13, 4096);
-    e.0.jump_if(0x84, "namespace-enametoolong");
+    e.cmp(R13, acquisition::NAME_LIMIT);
+    e.0.jump_if(0x84, "namespace-copy-too-long");
     e.add(R8, 1);
-    e.0.jump_if(0x82, "namespace-efault");
+    e.0.jump_if(0x82, "namespace-copy-fault");
     e.add(Si, 1);
     e.0.jump("namespace-copy-byte");
+    e.0.bind("namespace-copy-fault")?;
+    e.imm(R13, i64::from(acquisition::NAME_FAULT).cast_unsigned());
+    e.0.jump("namespace-copy-complete");
+    e.0.bind("namespace-copy-too-long")?;
+    e.imm(R13, i64::from(acquisition::NAME_TOO_LONG).cast_unsigned());
     e.0.bind("namespace-copy-complete")?;
     e.0.bytes(&[0xc3]);
-    Ok(())
+    acquisition::emit_failures(e)
 }
 
 fn emit_walk(e: &mut E<'_>, named: bool, namespace_entries: bool) -> Result<(), CompileError> {

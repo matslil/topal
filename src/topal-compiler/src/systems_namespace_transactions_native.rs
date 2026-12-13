@@ -96,7 +96,7 @@ pub(super) fn emit(e: &mut E<'_>) -> Result<(), CompileError> {
     e.0.jump_if(0x85, "namespace-einval");
     e.0.bind("namespace-transaction-flags-ready")?;
     named::wipe_directory(e);
-    e.0.call("namespace-copy-name");
+    copy_name(e);
     e.load(A, R12, LINK_OPERATION);
     e.cmp(A, 1);
     e.0.jump_if(0x84, "namespace-transaction-link-source");
@@ -127,7 +127,7 @@ pub(super) fn emit(e: &mut E<'_>) -> Result<(), CompileError> {
     e.0.bind("namespace-transaction-new-path")?;
     e.load(R8, R12, NEW_POINTER);
     e.load(B, R12, NEW_DIRECTORY);
-    e.0.call("namespace-copy-name");
+    copy_name(e);
     e.imm(A, 3);
     e.store(R12, MODE, A);
     e.0.call("namespace-walk");

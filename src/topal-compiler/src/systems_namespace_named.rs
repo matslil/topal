@@ -195,7 +195,7 @@ fn unlink(e: &mut E<'_>, namespace_entries: bool) -> Result<(), CompileError> {
     e.cmp(Bp, 0);
     e.0.jump_if(0x85, "namespace-enosys");
     e.0.bind("named-unlink-copy")?;
-    e.0.call("namespace-copy-name");
+    copy_name(e);
     e.imm(A, 2);
     e.store(R12, MODE, A);
     e.0.call("namespace-walk");
