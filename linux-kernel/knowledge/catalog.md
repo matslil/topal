@@ -49,6 +49,7 @@ in the linked record has been examined. None means implemented or qualified.
 | `LK-X64-LSEEK-001` | descriptor and mode ordering, dense file data and hole positions | Linux 7.2.9/x86-64 | reviewed | [file positions](x86_64/abi-and-entry.md#lk-x64-lseek-001--dense-file-positions) |
 | `LK-X64-DIRECTORY-IO-001` | byte-read and enumeration error order, argument widths and position | Linux 7.2.9/x86-64 | reviewed | [directory operations](x86_64/abi-and-entry.md#lk-x64-directory-io-001--byte-reads-and-directory-iteration) |
 | `LK-X64-CWD-001` | working directory selection, permission order and returned name length | Linux 7.2.9/x86-64 | reviewed | [working directory calls](x86_64/abi-and-entry.md#lk-x64-cwd-001--working-directory-calls) |
+| `LK-X64-UNAME-001` | six system identity fields, native order and result | Linux 7.2.9/x86-64 | reviewed | [system identity](x86_64/abi-and-entry.md#lk-x64-uname-001--system-identity) |
 | `LK-X64-DIRENT-LAYOUT-001` | native getdents64 field sizes, alignment and cookie interpretation | Linux 7.2.9/x86-64 | reviewed | [directory records](x86_64/abi-and-entry.md#lk-x64-dirent-layout-001--native-directory-records) |
 | `LK-X64-CHDIR-PATH-001`, `LK-X64-SIGACTION-COPY-001`, `LK-X64-POLL-COPY-001`, `LK-X64-IOCTL-UNUSED-001` | shell pathname, signal action, poll record and unused terminal argument | Linux 7.2.9/x86-64 | source-reviewed | [source identities and ordering](x86_64/shell-io-research.json) |
 | `LK-X64-PROCESS-001` | ELF/process/TLS contract | x86-64 | reviewed | [x86-64 ABI](x86_64/abi-and-entry.md) |
