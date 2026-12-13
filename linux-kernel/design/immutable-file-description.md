@@ -253,3 +253,30 @@ confirmation and the shared position remain separate decisions.
 A target with a different word width needs its own range proof and
 private conversions. The compiler check builds no runnable kernel,
 takes no file or address and supplies no stack or cleanup evidence.
+
+## TK-VFS-SNAPSHOT-PUBLICATION-001
+
+TK-DEC-401 makes [joint publication](#tk-x64-snapshot-read-001)
+an explicit owner operation. Keep the original file and the proposed
+change through the target decision. Exact byte confirmation is
+necessary but insufficient. For example, six bytes transferred in
+three two-byte pieces pass the portable receipt check. The x86-64
+adapter must withhold that result because the first two pieces are
+short. Taking the proposed position at receipt time would lose data
+for the next reader.
+
+Pass the target's decision back with the report it checked. Require
+the same reference, offset choice, count, amount, piece boundaries
+and outcome flags. A data reply also requires the identical returned
+count, including zero. Otherwise retain the original state and publish
+no result. Preserve the portable failure for a matched error report.
+The target supplies the signed Linux result before register encoding.
+A refusal or invalid interval cannot justify a nonnegative result.
+Only a report for an untouched owner permits an early zero without
+file data. An unconfirmed receipt can never publish a number.
+Return the resulting transition and target value together.
+
+The binding must serialize the complete call and use the target
+decision for this invocation. These data comparisons cannot distinguish
+identical observations from separate calls or undo bytes already
+transferred. Other targets can apply their own piece and error rules.

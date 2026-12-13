@@ -18,11 +18,16 @@ TRANSFER = """
 propose-read is vfs immutable-file file-prepare-snapshot
 pieces is vfs immutable-file file-snapshot-transfer
 finish-read is vfs immutable-file file-finish-snapshot
+publish-read is vfs immutable-file file-publish-snapshot
 transition-read is vfs immutable-file file-completed-snapshot
+value-for is vfs immutable-file file-snapshot-value
 report-read is vfs immutable-file file-snapshot-outcome
 no-pieces : List (Int, List Int) is Empty
 """
 SMALL = READ + TRANSFER + """
+approval is fn (result : Record (reference : Optional (Int, Int), offset : Optional Int, count : Int, amount : Optional Int, pieces : List (Int, Int), invalid : Boolean, refused : Boolean, untouched : Boolean), value : Optional Int) -> Record (reference : Optional (Int, Int), offset : Optional Int, count : Int, amount : Optional Int, pieces : List (Int, Int), invalid : Boolean, refused : Boolean, untouched : Boolean, value : Optional Int)
+  (reference is result reference, offset is result offset, count is result count, amount is result amount, pieces is result pieces, invalid is result invalid, refused is result refused, untouched is result untouched, value is value)
+
 unit is snapshot ((maximum, 2), selection)
 aliases is share (state unit, (11, 1))
 live is state aliases
@@ -31,6 +36,7 @@ live is state aliases
 
 RESULT = """
 result-for is vfs descriptor-arguments descriptor-snapshot-result
+decide is vfs descriptor-arguments descriptor-snapshot-return
 """
 VECTOR_READ = OPEN + READ_WORDS + TRANSFER + RESULT + """
 args is words (4, 0, 304, absent)
@@ -89,11 +95,13 @@ class SnapshotRead(PublishedComparison):
 a is propose-read (live, (call, Some 9))
 x is finish-read (a, pieces a)
 report is report-read x
-b is propose-read (state (transition-read x), (alias, none))
+first-read is publish-read (x, approval (report, Some 6))
+b is propose-read (state (transition-read first-read), (alias, none))
 y is finish-read (b, no-pieces)
+last-read is publish-read (y, approval (report-read y, Some 0))
 (
   pieces a, report reference, report offset, report count, report amount, report pieces,
-  reply (transition-read x), pieces b, reply (transition-read y)
+  reply (transition-read first-read), pieces b, reply (transition-read last-read)
 )
 """, display([(0, b"ab"), (2, b"cd"), (4, b"ef")]), "Some (11, 1)", "None", "8",
                           "Some 6", display([(0, 2), (2, 2), (4, 2)]),
@@ -103,18 +111,50 @@ y is finish-read (b, no-pieces)
         self.compare_read("""
 a is propose-read (live, (call, Some 3))
 x is finish-read (a, pieces a)
+first-read is publish-read (x, approval (report-read x, Some 3))
 positional is alias with (offset is Some 1)
-b is propose-read (state (transition-read x), (positional, Some 4))
+b is propose-read (state (transition-read first-read), (positional, Some 4))
 y is finish-read (b, pieces b)
-c is propose-read (state (transition-read y), (alias, Some 3))
+second-read is publish-read (y, approval (report-read y, Some 4))
+c is propose-read (state (transition-read second-read), (alias, Some 3))
 z is finish-read (c, pieces c)
+last-read is publish-read (z, approval (report-read z, Some 3))
 (
-  pieces a, reply (transition-read x), pieces b, reply (transition-read y),
-  pieces c, reply (transition-read z)
+  pieces a, reply (transition-read first-read), pieces b, reply (transition-read second-read),
+  pieces c, reply (transition-read last-read)
 )
 """, display([(0, b"ab"), (2, b"c")]), data(0, b"abc", 3),
                           display([(0, b"bc"), (2, b"de")]), data(1, b"bcde", 3),
                           display([(0, b"de"), (2, b"f")]), data(3, b"def", 6))
+
+    def test_commit(self):
+        # Even a correct byte receipt cannot publish a different call.
+        mismatches = [
+            ("out", "none"), ("out", "Some 5"),
+            ("out with (reference is Some (11, 2))", "Some 6"),
+            ("out with (offset is Some 0)", "Some 6"),
+            ("out with (count is 7)", "Some 6"),
+            ("out with (amount is Some 5)", "Some 6"),
+            ("out with (pieces is short)", "Some 6"),
+            ("out with (invalid is true)", "Some 6"),
+            ("out with (refused is true)", "Some 6"),
+            ("out with (untouched is true)", "Some 6"),
+        ]
+        lines, observed = [], []
+        for i, (report, number) in enumerate(mismatches):
+            lines.append(f"p{i} is publish-read (x, approval ({report}, {number}))")
+            observed.extend([f"value-for p{i}", f"reply (transition-read p{i})"])
+        self.compare_read(f"""
+a is propose-read (live, (call, Some 6))
+x is finish-read (a, pieces a)
+out is report-read x
+short : List (Int, Int) is Empty
+{chr(10).join(lines)}
+accepted is publish-read (x, approval (out, Some 6))
+(
+  {", ".join(observed)}, value-for accepted, reply (transition-read accepted)
+)
+""", *(["None", "UnconfirmedFileRead"] * len(mismatches)), "Some 6", data(0, b"abcdef", 6))
 
     def test_receipts(self):
         full = [(0, b"ab"), (2, b"cd"), (4, b"ef")]
@@ -128,19 +168,21 @@ z is finish-read (c, pieces c)
         for i, rows in enumerate(rejected):
             lines.append(receipt(f"rows{i}", rows))
             lines.append(f"r{i} is finish-read (a, rows{i})")
-            outcomes.append(f"reply (transition-read r{i})")
+            lines.append(f"p{i} is publish-read (r{i}, approval (report-read r{i}, Some 6))")
+            outcomes.append(f"reply (transition-read p{i})")
         # Use the state after the last mismatch. Only the exact receipt
         # can move either alias, including after several correct pieces.
         last = len(rejected) - 1
         self.compare_read("\n".join(lines) + f"""
 failed is report-read r{last}
-b is propose-read (state (transition-read r{last}), (alias, Some 6))
+b is propose-read (state (transition-read p{last}), (alias, Some 6))
 {receipt("all-rows", full)}
 x is finish-read (b, all-rows)
 (
-  {", ".join(outcomes)}, failed amount, failed pieces, reply (transition-read x)
+  {", ".join(outcomes)}, failed amount, failed pieces, value-for p{last},
+  reply (transition-read (publish-read (x, approval (report-read x, Some 6))))
 )
-""", *(["UnconfirmedFileRead"] * len(rejected)), "None", "Empty", data(0, b"abcdef", 6))
+""", *(["UnconfirmedFileRead"] * len(rejected)), "None", "Empty", "None", data(0, b"abcdef", 6))
 
     def test_bounds(self):
         self.compare_read(f"""
@@ -153,19 +195,49 @@ f is propose-read (live, (call with (offset is Some 6), none))
 g is propose-read (live, (call with (count is {MAX}), Some {MAX}))
 {receipt("extra", [(0, b"x")])}
 unexpected is finish-read (f, extra)
+ra is finish-read (a, no-pieces)
+rb is finish-read (b, no-pieces)
+rc is finish-read (c, no-pieces)
+rd is finish-read (d, no-pieces)
+re is finish-read (e, no-pieces)
+rf is finish-read (f, no-pieces)
 (
-  pieces a, reply (transition-read (finish-read (a, no-pieces))),
-  pieces b, reply (transition-read (finish-read (b, no-pieces))),
-  pieces c, reply (transition-read (finish-read (c, no-pieces))),
-  reply (transition-read (finish-read (d, no-pieces))),
-  reply (transition-read (finish-read (e, no-pieces))),
-  reply (transition-read (finish-read (f, no-pieces))),
-  reply (transition-read unexpected), pieces g
+  pieces a, reply (transition-read (publish-read (ra, approval (report-read ra, none)))),
+  pieces b, reply (transition-read (publish-read (rb, approval (report-read rb, none)))),
+  pieces c, reply (transition-read (publish-read (rc, approval (report-read rc, Some -14)))),
+  reply (transition-read (publish-read (rd, approval (report-read rd, Some 0)))),
+  reply (transition-read (publish-read (re, approval (report-read re, Some -22)))),
+  reply (transition-read (publish-read (rf, approval (report-read rf, Some 0)))),
+  reply (transition-read (publish-read (unexpected, approval (report-read unexpected, Some 0)))), pieces g
 )
 """, "Empty", "UnconfirmedFileRead", "Empty", "UnconfirmedFileRead", "Empty",
                           "TransferRefused", data(0, b"", 0), "InvalidFileInterval",
                           data(6, b"", 0), "UnconfirmedFileRead",
                           display([(0, b"ab"), (2, b"cd"), (4, b"ef")]))
+
+    def test_status(self):
+        self.compare_read("""
+missing : Optional (Int, Int) is None
+a is propose-read (live, (call, Some 0))
+b is propose-read (live, (call with (offset is Some 6), none))
+c is propose-read (live, (call with (reference is missing), none))
+x is finish-read (a, no-pieces)
+y is finish-read (b, no-pieces)
+z is finish-read (c, no-pieces)
+bad is publish-read (x, approval (report-read x, Some 0))
+wrong is publish-read (x, approval (report-read x, Some 1))
+failed is publish-read (x, approval (report-read x, Some -14))
+unknown is publish-read (y, approval (report-read y, none))
+eof is publish-read (y, approval (report-read y, Some 0))
+idle is publish-read (z, approval (report-read z, Some 0))
+stale is publish-read (z, approval (report-read x, Some -14))
+(
+  value-for bad, value-for wrong, value-for failed, reply (transition-read failed),
+  value-for unknown, reply (transition-read unknown),
+  value-for eof, reply (transition-read eof), value-for idle, value-for stale
+)
+""", "None", "None", "Some -14", "TransferRefused", "None", "UnconfirmedFileRead",
+                          "Some 0", data(6, b"", 0), "Some 0", "None")
 
     def test_selection(self):
         self.compare_read("""
@@ -177,10 +249,13 @@ b is propose-read (state last, (alias, Some 6))
 c is propose-read (state ordinary, (call, Some 6))
 d is stage-read (state ordinary, (call, Some 1))
 e is stage-read (state ordinary, (call, Some 6))
+ra is finish-read (a, no-pieces)
+rb is finish-read (b, no-pieces)
+rc is finish-read (c, no-pieces)
 (
-  reply (transition-read (finish-read (a, no-pieces))),
-  reply (transition-read (finish-read (b, no-pieces))),
-  reply (transition-read (finish-read (c, no-pieces))),
+  reply (transition-read (publish-read (ra, approval (report-read ra, none)))),
+  reply (transition-read (publish-read (rb, approval (report-read rb, none)))),
+  reply (transition-read (publish-read (rc, approval (report-read rc, none)))),
   reply (completed (complete-read (d, no-receipt))),
   reply (completed (complete-read (e, transfer e)))
 )
@@ -237,6 +312,34 @@ idle is (reference is no-ref, offset is nothing, count is 0, amount is nothing, 
 )
 """, Some(-14), Some(-22), Some(-9), *([None] * 12))
 
+    def test_target(self):
+        # Portable delivery accepts two-byte pieces. The x86-64 result
+        # requires 256 bytes for any piece before the last.
+        self.compare_text(REPORT + TRANSFER + f"""
+owner is vfs immutable-file file-state
+snapshot is vfs immutable-file file-open-snapshot
+payload : List Int is {display(b"abcdef")}
+opened is snapshot (({MAX}, 2), Some (5, 72, payload))
+a is propose-read (owner opened, (command plan, Some 6))
+x is finish-read (a, pieces a)
+out is report-read x
+rejected is publish-read (x, decide (plan, out))
+b is propose-read (owner (transition-read rejected), (command plan, Some 0))
+y is finish-read (b, no-pieces)
+refused is publish-read (y, decide (plan, report-read y))
+c is propose-read (owner (transition-read refused), (command plan, Some 2))
+z is finish-read (c, pieces c)
+accepted is publish-read (z, decide (plan, report-read z))
+d is propose-read (owner (transition-read accepted), (command plan, Some 2))
+(
+  out amount, out pieces, value-for rejected, value-for refused,
+  pieces c, value-for accepted, pieces d
+)
+""", VFS_LIBRARY, [ADAPTER, TABLE, FILE], display((
+            Some(6), [(0, 2), (2, 2), (4, 2)], None, Some(-14),
+            [(0, b"ab")], Some(2), [(0, b"cd")],
+        )), check_file=True)
+
     def compare_vector(self, body, *results):
         self.compare_text(VECTOR_READ + body, LIBRARIES, OPEN_MODULES,
                           display(results), check_file=True)
@@ -247,11 +350,13 @@ idle is (reference is no-ref, offset is nothing, count is 0, amount is nothing, 
 a is propose-read (description, (command plan-read, Some 304))
 x is finish-read (a, pieces a)
 out is report-read x
-b is propose-read (owner (transition-read x), (command plan-read, absent))
+first-read is publish-read (x, decide (plan-read, out))
+b is propose-read (owner (transition-read first-read), (command plan-read, absent))
 y is finish-read (b, no-pieces)
+last-read is publish-read (y, decide (plan-read, report-read y))
 (
   returned installed, pair, pieces a, out pieces,
-  result-for (plan-read, out), pieces b, result-for (plan-read, report-read y)
+  value-for first-read, pieces b, value-for last-read
 )
 """, Some(4), Some((5, 1)), [(0, VECTOR[:256]), (256, VECTOR[256:])],
                             [(0, 256), (256, 48)], Some(304), [], Some(0))
@@ -262,14 +367,15 @@ at-one is words (4, 0, 304, Some 1)
 positional is read-plan (at-one, (origins, source))
 a is propose-read (description, (command positional, Some 304))
 x is finish-read (a, pieces a)
-b is propose-read (owner (transition-read x), (command plan-read, Some 257))
+first-read is publish-read (x, decide (positional, report-read x))
+b is propose-read (owner (transition-read first-read), (command plan-read, Some 257))
 y is finish-read (b, pieces b)
-c is propose-read (owner (transition-read y), (command plan-read, Some 304))
+second-read is publish-read (y, decide (plan-read, report-read y))
+c is propose-read (owner (transition-read second-read), (command plan-read, Some 304))
 z is finish-read (c, pieces c)
+last-read is publish-read (z, decide (plan-read, report-read z))
 (
-  result-for (positional, report-read x), pieces a,
-  result-for (plan-read, report-read y), pieces b,
-  result-for (plan-read, report-read z), pieces c
+  value-for first-read, pieces a, value-for second-read, pieces b, value-for last-read, pieces c
 )
 """, Some(303), [(0, VECTOR[1:257]), (256, VECTOR[257:])],
                             Some(257), [(0, VECTOR[:256]), (256, VECTOR[256:257])],
@@ -280,11 +386,12 @@ z is finish-read (c, pieces c)
 a is propose-read (description, (command plan-read, Some 304))
 first-only is (pieces a) select-index (0 .. 1)
 x is finish-read (a, first-only)
-b is propose-read (owner (transition-read x), (command plan-read, Some 304))
+first-read is publish-read (x, decide (plan-read, report-read x))
+b is propose-read (owner (transition-read first-read), (command plan-read, Some 304))
 y is finish-read (b, pieces b)
+last-read is publish-read (y, decide (plan-read, report-read y))
 (
-  first-only, result-for (plan-read, report-read x),
-  result-for (plan-read, report-read y), pieces b
+  first-only, value-for first-read, value-for last-read, pieces b
 )
 """, [(0, VECTOR[:256])], None, Some(304), [(0, VECTOR[:256]), (256, VECTOR[256:])])
 

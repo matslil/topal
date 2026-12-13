@@ -468,6 +468,14 @@ pub descriptor-snapshot-result is fn (
     None then snapshot-error (plan, (allowed, result invalid, result refused, result untouched))
     Some amount then snapshot-amount ((amount, request count), (result pieces, (owner and matches) and (not failed)))
 
+# Return the exact report used for the target decision to the file owner.
+pub descriptor-snapshot-return is fn (
+  plan : DescriptorRead,
+  result : Record (reference : Optional (Int, Int), offset : Optional Int, count : Int, amount : Optional Int, pieces : List (Int, Int), invalid : Boolean, refused : Boolean, untouched : Boolean)
+) -> Record (reference : Optional (Int, Int), offset : Optional Int, count : Int, amount : Optional Int, pieces : List (Int, Int), invalid : Boolean, refused : Boolean, untouched : Boolean, value : Optional Int)
+  value is descriptor-snapshot-result (plan, result)
+  (reference is result reference, offset is result offset, count is result count, amount is result amount, pieces is result pieces, invalid is result invalid, refused is result refused, untouched is result untouched, value is value)
+
 # TK-X64-DIRECTORY-IO-001. A byte read never enumerates entries.
 # Both words have already passed numerical admission. The supplied
 # positional interval must also fit the signed file-offset domain.
