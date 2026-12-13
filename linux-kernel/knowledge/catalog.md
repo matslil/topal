@@ -50,6 +50,7 @@ in the linked record has been examined. None means implemented or qualified.
 | `LK-X64-SYSCALL-001` | syscall register/error contract | x86-64 | reviewed | [x86-64 ABI](x86_64/abi-and-entry.md) |
 | `LK-X64-EXEC-001` | argument and environment vectors | Linux 7.2.9/x86-64 | reviewed | [vectors](x86_64/abi-and-entry.md#lk-x64-exec-001--argument-and-environment-vectors) |
 | `LK-X64-EXEC-002` | copied executable name and AT_EXECFN | Linux 7.2.9/x86-64 | reviewed | [pathname](x86_64/abi-and-entry.md#lk-x64-exec-002--executable-pathname) |
+| `LK-X64-ELF-001` | main ELF program table and interpreter name | Linux 7.2.9/x86-64 | reviewed | [Interpreter selection](x86_64/abi-and-entry.md#lk-x64-elf-001--selecting-an-elf-interpreter) |
 | `LK-X64-AUXV-001` | ELF auxiliary vector and referenced startup data | Linux 7.2.9/x86-64 | reviewed | [auxiliary vector](x86_64/abi-and-entry.md#lk-x64-auxv-001--elf-startup-information) |
 | `LK-X64-READLINK-001` | link read size, order and native result | Linux 7.2.9/x86-64 | reviewed | [link reads](x86_64/abi-and-entry.md#lk-x64-readlink-001--link-read-arguments-and-results) |
 | `LK-X64-OPEN-LINK-001` | final link and directory checks for open | Linux 7.2.9/x86-64 | reviewed | [directory link](x86_64/abi-and-entry.md#lk-x64-open-link-001--opening-a-directory-link) |
