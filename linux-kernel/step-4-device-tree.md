@@ -349,6 +349,68 @@ live mount provenance, credentials, search permission, concurrent
 updates, native dispatch or guest delivery. The static native profile
 remains unchanged.
 
+### Observing the link and its target
+
+[TK-DEC-376](design/boot-stat.md#tk-vfs-stat-link-001) keeps the
+[x86-64 final component choice](knowledge/x86_64/abi-and-entry.md#lk-x64-stat-link-001--link-and-target-observations)
+through the [VFS observation](kernel/vfs/namespace.t). In the
+[synthetic system tree](tools/device-tree/test_stat_link.py),
+`stat` and `lstat` of `/proc/device-tree` selected different owners.
+The [Linux binding](kernel/linux/boot-namespace.t) under
+[TK-DEC-377](design/boot-stat.md#tk-linux-mount-stat-001) requires
+an affirmative response matching the selected object. Each mount
+supplies its own device, inode, ownership, block accounting and times.
+
+| Selection | Observed result |
+| --- | --- |
+| `lstat` on the link | Parent 7, exact component and target, mode `0120777`, size 29, one link |
+| `stat` on the same name | Directory 101, mode `040555`, size zero, three links |
+| `newfstatat` with `AT_SYMLINK_NOFOLLOW` on the slash form | Directory 101, one traversal charged |
+| Same flags on the `zero` property below the link | File 104, mode `0100444`, size one |
+| No traversals left | The link itself remains observable. Following it returns −40. |
+| Stale relative base or mismatched mount | No confirmed record or error |
+| Direct descriptor with `AT_EMPTY_PATH` | Observe the retained object without traversing the mount |
+
+Review found that a suffix handed to another filesystem kept its
+remaining count but lost the final follow choice. The VFS now returns
+the owner, exact suffix, follow choice and remaining count together.
+When the link was unpublished, procfs received `device-tree` with
+following enabled and the full supplied allowance of one. After one
+traversal and four parent components, the temporary directory owner
+received `item//../device-tree` with following disabled and 39 left.
+Neither local success nor exhaustion produced a delegated request.
+
+The [record comparisons](tools/device-tree/test_mounted_stat.py)
+checked all 144 bytes against a separately packed little-endian
+layout. The [encoder](kernel/arch/x86_64/vfs/stat.t) preserved signed
+seconds at both 64-bit limits, a pre-epoch time and 999,999,999
+nanoseconds. Sixteen missing, conflicting or denied owner replies
+and 22 invalid field combinations gave no record. Changing one byte
+in the synthetic time receipt withheld both success and output.
+The property opened through the link returned identical records by
+name and descriptor after a read. Its next read remained at offset
+one with no more bytes.
+
+The first directory comparison needed explicit parameter fields for
+the working directory tuple. A generated binding called `v0` was
+rejected and was renamed. The first record test script lacked its
+test entry point. The named-case check caught the empty run. Two
+callers also needed typed byte lists and separate names for open and
+stat preparation. No run that skipped cases established a result.
+
+The [selection and record checks](tools/device-tree/README.md#check-metadata-through-the-procfs-link)
+cover seven cases each with the directory interpreter, explicit file
+interpreter and hosted builds at `-O0` and `-O2`. The 15 adjacent
+controls cover boot fields and sizes, the console record, capacity,
+receipts, existing `newfstatat` behavior, link reads and the property
+open. The bounded command limit remained 512 MiB with swap disabled.
+
+I reviewed selection, owner matching, field bounds, receipt integrity
+and the shared header for boot and console records as high risk.
+All inputs and receipts here are ordinary hosted values. Live mounts,
+generation and credential checks, native dispatch, writable memory,
+transfer and erasure remain open.
+
 ## Reading the system tree as files
 
 [LK-DT-005](knowledge/common/device-tree.md#lk-dt-005--reading-the-system-tree-through-files)

@@ -103,6 +103,13 @@ The [fixed inputs](tools/device-tree/README.md#check-opens-through-the-procfs-li
 exercise the VFS and descriptor owners. Live publication, permissions,
 native calls and guest observations remain open.
 
+The [link metadata comparisons](step-4-device-tree.md#observing-the-link-and-its-target)
+now distinguish `stat`, `lstat` and `newfstatat`, including direct
+descriptor observations. The hosted encoder accepts owner-supplied
+times. The current [record checks](tools/device-tree/README.md#check-metadata-through-the-procfs-link)
+use synthetic mount facts. Keep generation, identity mapping,
+credential checks and native delivery unverified.
+
 ## Hosted comparisons
 
 Work can continue independently on the [hosted Device Tree comparisons](tools/device-tree/README.md#compare-the-hosted-compiler-and-interpreter).
