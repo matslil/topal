@@ -2181,3 +2181,34 @@ pub namespace-search-file is fn (view : SearchView, (path : List Int, budget : I
   view
     UnknownView then UnknownSearch
     SearchHere data then search-all (data, (path, budget))
+
+# The caller supplies its error numbers and the two identities that
+# qualify the name. Keep the original spelling even after link expansion.
+search-origin is fn (
+  (view : SearchView, budget : Int), (object : Int, version : Int, name : List Int)
+) -> FileSearch
+  namespace-search-file (view, (name, budget))
+
+search-request is fn (
+  view : SearchView, (origin : Optional (Int, Int, List Int), budget : Int)
+) -> FileSearch
+  origin
+    None then UnknownSearch
+    Some key then search-origin ((view, budget), key)
+
+pub namespace-search-report is fn (
+  view : SearchView,
+  request : Record (origin : Optional (Int, Int, List Int), budget : Int, denied : Int, missing : Int, not-directory : Int, too-long : Int, loop-code : Int, directory : Int)
+) -> Record (origin : Optional (Int, Int, List Int), selected : Optional (Int, Int, Int), error : Optional Int)
+  unselected : Optional (Int, Int, Int) is None
+  absent : Optional Int is None
+  report is (origin is request origin, selected is unselected, error is absent)
+  search-request (view, (request origin, request budget))
+    DirectoryDenied then report with (error is Some (request denied))
+    NameAbsent then report with (error is Some (request missing))
+    LongComponent then report with (error is Some (request too-long))
+    DirectoryRequired then report with (error is Some (request not-directory))
+    TooManyLinks then report with (error is Some (request loop-code))
+    FoundDirectory then report with (error is Some (request directory))
+    FoundFile facts then report with (selected is Some facts)
+    otherwise report

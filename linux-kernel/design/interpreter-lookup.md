@@ -65,3 +65,19 @@ Keep search policy and link traversal portable. Other process ABI
 adapters can supply their own pathname limits, error values and
 file admission decisions without changing the walker. No part of
 this operation changes the executable name in the auxiliary vector.
+
+The [ABI adapter](../kernel/arch/x86_64/linux/elf64-programs.t)
+supplies the spelling, budget and error numbers in `interpreter-search`.
+Pass this request unchanged to [`namespace-search-report`](../kernel/vfs/namespace.t).
+Keep the original program step for `interpreter-resolve`. The empty
+name case translates ordinary absence only when this walk returned
+that answer. A missing view still leaves the result unknown.
+
+When `interpreter-check` returns a request, its six fields are the
+main object, main description, original path, selected object, length
+and mode. The execution owner returns that request with either zero
+for success or the observed negative Linux error. It must keep the
+namespace and caller context fixed throughout. The request identifies
+a choice within that snapshot. It cannot authenticate a different
+snapshot or replace a retained file reference. `interpreter-authorize`
+accepts an answer only while that same check is pending.

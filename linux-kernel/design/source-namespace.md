@@ -21,6 +21,8 @@ Check the entire table before exposing a result.
   row reachable from the root and excludes cycles and children of regular
   files. The local rows have no hard links or symbolic links. A delegated
   owner can supply a [directory link](#tk-vfs-directory-link-001) separately.
+  The [local file search](interpreter-lookup.md#tk-vfs-local-search-001)
+  accepts an additional inventory of links without changing these rows.
 - Sizes are nonnegative. Directories have size zero in this profile.
   Only directories can delegate their contents to another service.
   Permissions use the low twelve bits. The caller binds the regular file
