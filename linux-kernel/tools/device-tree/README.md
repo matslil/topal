@@ -388,6 +388,25 @@ but the property key cannot contain `@`. The conflict fixture uses
 `clock` for both entries. None of these checks exercises live sysfs,
 the procfs link, permissions or a guest application.
 
+## Check reads through file aliases
+
+Review the [fixed read sequences](test_immutable_file.py) and the
+[hosted runner](#check-the-published-directory-modules). The receiver
+is a supplied count or a refusal. The cases pass ordinary Topal values
+and never open the named system tree on the host. For a position
+discrepancy start with `ImmutableFile.test_positions` alone.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_immutable_file.py -v ImmutableFile.test_positions ImmutableFile.test_intervals ImmutableFile.test_quantum ImmutableFile.test_lifetime ImmutableFile.test_confirmation ImmutableFile.test_open ImmutableFile.test_system_tree ImmutableFile.test_small_profile
+```
+
+Expect eight tests. In `FileData` compare the starting offset, bytes
+and resulting shared position separately. The [two-reference example](../../step-4-source-namespace.md#reading-through-two-file-references)
+shows why the starting offset of a positional read can differ from
+the current shared position. A mismatch in `test_system_tree` alone
+calls for checking [path and backing selection](#check-the-system-tree-by-path)
+before the read. Keep actual guest delivery unverified.
+
 ## Check a fixed clock
 
 On the provider board, follow either reference to `/oscillator` and

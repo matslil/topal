@@ -53,6 +53,8 @@ the initial root from the later root with `/tmp`.
 With a [synthetic Device Tree](step-4-source-namespace.md#reading-the-system-tree),
 the same lookup also resolves `/sys/firmware/devicetree/base`, lists
 its children and selects the original property bytes.
+The [immutable file owner](step-4-source-namespace.md#reading-through-two-file-references)
+uses those bytes for sequential and positional reads through two aliases.
 The kernel does not yet call these functions.
 The [hosted clock session](tools/drivers/README.md#exercise-a-compiled-board)
 uses those descriptions to acquire and release clocks and to check

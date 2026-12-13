@@ -49,10 +49,11 @@ distinguishes names, inodes, types and cookies even when every width
 matches. The [boot namespace](step-4-source-namespace.md) now feeds the
 same tree to lookup, metadata and directory reads. The [system tree](step-4-source-namespace.md#reading-the-system-tree)
 checks now exercise synthetic paths below `/sys/firmware/devicetree/base`,
-including invalid mounts, reads and a directory transfer. The next hosted
-check can compare sequential and positional reads of an open property
-across two aliases, including a refused transfer. The procfs link, live
-sysfs and credentials remain open. The compiler checks do not establish a
+including invalid mounts, reads and a directory transfer. The [file checks](step-4-source-namespace.md#reading-through-two-file-references)
+now compare sequential and positional reads through two aliases,
+including simulated refusals. An independent next check can exercise
+shared seek positions using the same fixed contents. The procfs link,
+live sysfs and credentials remain open. The compiler checks do not establish a
 callable library or a stack bound. Guest publication, access and delivery
 remain unverified.
 

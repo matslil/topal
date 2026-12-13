@@ -77,6 +77,45 @@ index or inconsistent file kind, length or link count yields no bytes.
 Matching metadata cannot prove snapshot identity or grant access.
 The owner must keep the original index, tree and authorizations together.
 
+## Reading through two file references
+
+[TK-DEC-342](design/immutable-file-description.md) adds a [Topal file description](kernel/vfs/immutable-file.t)
+to the hosted path. The owner checks the reference and the full signed
+interval before selecting bytes. The caller supplies the observation of
+how many bytes were delivered. Only the exact positive selection can
+advance a sequential position.
+
+The [eight comparisons](tools/device-tree/README.md#check-reads-through-file-aliases)
+passed in the interpreter and both hosted x86-64 builds. With `abcd` and
+two references to description 11, the following operations share one
+position.
+
+| Reference | Operation | Observed reply | Shared position |
+| ---: | --- | --- | ---: |
+| 1 | Read two | `ab` | 2 |
+| 2 | Read two at offset one | `bc` | 2 |
+| 2 | Read three, receiver refuses | `TransferRefused` | 2 |
+| 1 | Read three, receiver accepts two | `cd` | 4 |
+| 2 | Read one | Empty | 4 |
+| 2 | Read one at offset zero | `a` | 4 |
+
+Another open starts independently at zero. Closing a reference removes
+it permanently from that description. A new duplicate gets serial three
+after serial two closes. The final close returns `InactiveFile`. The
+checks also reject 11 invalid openings, an overflowing full interval
+even at EOF and incorrect confirmations including a positive short count.
+A 258-byte fixture returns 256 bytes then two. A second profile limits
+each read to two bytes and the offset to five.
+
+The integration case resolves `/sys/firmware/devicetree/base/port@2/../zero`
+through the same namespace and opens the retained one-byte property.
+After a refusal, a successful sequential read reaches EOF for both
+aliases. A positional read still gets the zero byte. The empty flag
+opens at EOF. The unrelated boot member has no firmware backing and
+fails this opening. This models serialized transitions with trusted
+inputs. Live file identity, ordering of native access checks, staging
+and copying need their own evidence.
+
 ## Verification and limits
 
 The [focused comparisons](tools/device-tree/README.md#check-the-boot-namespace)
