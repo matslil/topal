@@ -174,6 +174,46 @@ should start at object 101 with a fresh allowance. Reading the property
 must leave the directory at entry 2. Leave mount publication, access
 rights and guest delivery to their owners.
 
+### Check metadata through the procfs link
+
+Review the [selection tests](test_stat_link.py) and [mounted records](test_mounted_stat.py)
+with the [published module setup](#check-the-published-directory-modules).
+The programs reuse the [synthetic mount](#check-the-procfs-link),
+[open owners](#check-opens-through-the-procfs-link) and
+[stat delivery](#check-stat-delivery). They supply fixed directory
+entries, descriptor responses, filesystem identities and times.
+The host filesystem and clock cannot provide expected answers.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_stat_link.py -f -v \
+  LinkStat.test_selectors LinkStat.test_names LinkStat.test_components \
+  LinkStat.test_limits LinkStat.test_delegation LinkStat.test_relative LinkStat.test_empty
+```
+
+Check that all seven names appear in the report. Compare the selected
+owner and remaining traversals before interpreting the error. A
+selected link keeps all 40 traversals. Both `stat` of the link
+and `lstat` with a trailing slash reach object 101 with 39 left.
+A descriptor base needs a slot for a relative or admitted empty
+name. Absolute paths and cwd selection skip that request. For a suffix
+delegated after traversal, check the exact separators, final follow
+choice and remaining allowance in the same response.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_mounted_stat.py -f -v \
+  MountedStat.test_owners MountedStat.test_times MountedStat.test_owner_rejections \
+  MountedStat.test_invalid_fields MountedStat.test_delivery \
+  MountedStat.test_records MountedStat.test_path_and_description
+```
+
+Check all seven cases. Compare the [LP64 fields](../../knowledge/x86_64/abi-and-entry.md#lk-x64-stat-layout-001--native-stat-records)
+with the independent little-endian layout, including both words of
+each time. The differing receipt in `test_delivery` changes only the
+modification time's nanoseconds at offset 96. It must yield no result.
+For `test_path_and_description` compare both records and check the
+second read still starts at EOF. These are [hosted observations](../../step-4-device-tree.md#observing-the-link-and-its-target).
+They cannot establish a live mount or writable guest storage.
+
 ## Check the raw boot file
 
 The [raw file tests](test_boot_fdt.py) use invented bytes and the
