@@ -56,6 +56,30 @@ preconditions; otherwise the fully general interrupt return path is required.
 This distinction belongs to verified backend lowering, not source-visible
 assembly or a handler-selected instruction.
 
+## LK-X64-STAT-LAYOUT-001 — Native stat records
+
+The [pinned x86-64 header](newfstatat-research.json) at
+`arch/x86/include/uapi/asm/stat.h` defines the native `struct stat`
+used by `fstat` and `newfstatat`. The cached Linux 7.2.9 header matches
+the recorded SHA-256. With [native LP64 widths](#lk-x64-abi-001--native-processor-and-linux-userspace-abi),
+the little-endian record occupies 144 bytes. Offsets below are in bytes.
+
+| Offset | Width per field | Meaning |
+| --- | ---: | --- |
+| 0, 8, 16 | 8 | Device, inode and link count |
+| 24, 28, 32 | 4 | Mode including type, user ID and group ID |
+| 36 | 4 | Padding |
+| 40 | 8 | Device number for special files |
+| 48, 56, 64 | 8 | Signed size, preferred I/O block size and allocated 512-byte blocks |
+| 72, 80, 88, 96, 104, 112 | 8 | Access, modification and change time, each as seconds then nanoseconds |
+| 120, 128, 136 | 8 | Reserved words |
+
+This reviewed layout excludes x32, i386 and `statx`. Allocation
+accounting belongs to the filesystem. File size alone cannot determine
+the number of allocated blocks for a sparse object. Follow the
+[lookup and publication order](user-memory.md) separately. The
+[boot record design](../../design/boot-stat.md) consumes these facts.
+
 ## LK-X64-DIRENT-LAYOUT-001 — Native directory records
 
 Reviewed for Linux 7.2.9 and native x86-64. [Syscall 217](https://github.com/gregkh/linux/blob/v7.2.9/arch/x86/entry/syscalls/syscall_64.tbl#L229)
