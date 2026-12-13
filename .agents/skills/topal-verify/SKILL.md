@@ -32,6 +32,13 @@ for each tool before the first run. Verify that every supported entry
 point uses the intended fixture. Compiler metadata checked after a build
 cannot establish which files the interpreter already evaluated.
 
+Before running a test, check what the runner reports if an assertion fails.
+For example, a Python test can include compiler diagnostics in its
+failure message or display both byte sequences. Use [invented values](../topal-debug/references/toolchain.md#check-arithmetic-and-delivery-with-data)
+even for the expected answer. If a failure would reveal private
+state, stay with source review or isolate the comparison on fixed data.
+Report the case, field and difference without copying private output.
+
 For Cargo, review the package, target, enabled features and build steps
 separately from the test body. Even a list request can compile a target
 and run build scripts. A successful exit with zero matching cases leaves
