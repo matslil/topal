@@ -60,11 +60,40 @@ release several aliases of different descriptions in interleaved order.
 
 A regression first reproduced a stale proposal overwriting a changed
 flag. Confirmation now compares the complete original slot rows, limit,
-fresh description number and serial counters. Even an identical set of
+fresh description number, serial counters and status. Even an identical set of
 live pairs can conceal an intervening open or duplicate followed by close.
 The tests also reject incorrect acquisition, slot, reference, release
 order, cardinality and finality. A failed backing check consumes no slot
 or identity. The next valid attempt receives the expected number.
+
+## Status through aliases
+
+[TK-DEC-349](design/source-descriptors.md#tk-vfs-description-status-001)
+retains status once per description. The four [hosted comparisons](tools/device-tree/README.md#check-shared-description-status)
+passed with the interpreter and both x86-64 optimization levels.
+The [flag case](tools/device-tree/test_open_flags.py) now observes the
+word through the confirmed slot. The adapter supplies the native
+value. The portable table treats it as opaque.
+
+* With capacity available and no eligible status, `CheckOnly` allows
+  lookup. Confirmation rejects both an empty receipt and a positive
+  acquisition. Status zero on an eligible open remains observable.
+* Two tables contain identical slot rows and serials but differ in
+  status. A proposal from one fails against the other. The matching
+  table accepts it and both aliases read the same status.
+* Replacing a target changes the status observed through that number.
+  An alias of the old target keeps its own description's status.
+* A read of `ab` advances the shared position. Interchanging the
+  close bits preserves status 165888 on both slots. Failed exec retains
+  both references. Successful exec removes only the marked alias.
+  The survivor still reports 165888 and reads `cd`. The last close
+  removes the row. Reusing the slot starts a new description with
+  status 32768.
+
+The first lookup selected a list of three-integer rows. The interpreter
+accepted it and both compiler profiles rejected that `select` subject
+with `E-COMPILER-UNSUPPORTED`. A single ordered fold now carries the
+optional status and avoids allocating a filtered list.
 
 ## Compiler coverage
 

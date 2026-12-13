@@ -129,8 +129,9 @@ native copy, erasure and resource publication open.
 
 For differing slot flags, use [fixed x86-64 words](../../../tools/device-tree/README.md#check-x86-64-open-flags).
 In `OpenFlags.test_read` all high bits are set. Check the decoded
-intent, then compare the slot flag with the status candidate. If the
-decoder agrees, examine the owner's retained values separately. The
+intent, then compare the slot flag with the status in the description.
+If the decoder agrees, check the [two aliases](../../../tools/device-tree/README.md#check-shared-description-status)
+before and after switching their close-on-exec flags. The
 application passes the flag words only to Topal functions.
 
 For a working directory discrepancy, use the [fixed path cases](../../../tools/device-tree/README.md#check-a-working-directory).
