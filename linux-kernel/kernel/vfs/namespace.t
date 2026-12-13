@@ -1922,3 +1922,262 @@ pub cwd-after is fn (completion : CwdCompletion) -> WorkingDirectory
 pub cwd-number is fn (completion : CwdCompletion) -> Optional Int
   completion
     CwdReturned data then cwd-return data
+
+# TK-VFS-LOCAL-SEARCH-001. Freeze the caller's tree, working directory,
+# extra symbolic names and directory search decisions for this lookup.
+pub SearchView is Union
+  UnknownView
+  SearchHere : (Namespace, Int, List (Int, List Int, List Int), List Int, List Int)
+
+pub FileSearch is Union
+  UnknownSearch
+  DirectoryDenied
+  NameAbsent
+  LongComponent
+  DirectoryRequired
+  TooManyLinks
+  FoundDirectory
+  OtherOwner : (Int, List Int, Int)
+  FoundFile : (Int, Int, Int)
+
+local-parent? is fn ((id : Int, parent : Int, name : List Int, directory : Boolean, external : Boolean, size : Int, mode : Int)) -> Boolean
+  directory and (not external)
+
+valid-parent? is fn (rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int), parent : Int) -> Boolean
+  object-row (rows, parent)
+    None then false
+    Some row then local-parent? row
+
+valid-symbol? is fn (
+  (rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int), limit : Int, links : List (Int, List Int, List Int)),
+  (parent : Int, key : List Int, target : List Int)
+) -> Boolean
+  unique is (entry-count (links select { (p, k, t) } (parent = p) and (key = k))) = 1
+  collision is rows fold false { used, (i, p, k, d, x, s, m) } used or ((p = parent) and (key = k))
+  named is (component-ok? (key, limit)) and ((not (empty? target)) and (valid-name-bytes? target))
+  (unique and (not collision)) and (named and (valid-parent? (rows, parent)))
+
+search-index is fn (
+  (root-id : Int, limit : Int, rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int)),
+  (current : Int, links : List (Int, List Int, List Int), allowed : List Int, denied : List Int)
+) -> SearchView
+  valid is links fold true { ok, entry } ok and (valid-symbol? ((rows, limit, links), entry))
+  valid
+    false then UnknownView
+    true then SearchHere (Tree (root-id, limit, rows), current, links, allowed, denied)
+
+search-base is fn (
+  (tree : Namespace, current : Int), (links : List (Int, List Int, List Int), allowed : List Int, denied : List Int)
+) -> SearchView
+  tree
+    InvalidTree then UnknownView
+    Tree data then search-index (data, (current, links, allowed, denied))
+
+search-state is fn (
+  state : WorkingDirectory, reports : (List (Int, List Int, List Int), List Int, List Int)
+) -> SearchView
+  state
+    NoDirectory then UnknownView
+    AtDirectory data then search-base (data, reports)
+
+pub namespace-search-view is fn (
+  (state : WorkingDirectory, links : Optional List (Int, List Int, List Int)),
+  (allowed : List Int, denied : List Int)
+) -> SearchView
+  links
+    None then UnknownView
+    Some entries then search-state (state, (entries, allowed, denied))
+
+# One pass stops at the first link. Keep only the length of the
+# untouched suffix. In particular its leading slash must survive.
+SearchStep is Union
+  Visiting : Walk
+  Following : (Int, List Int, Int)
+  Concluded : FileSearch
+
+SearchPass is Union
+  SearchFrom : (Int, List Int, Int)
+  SearchDone : FileSearch
+
+follow-entry is fn ((parent : Int, key : List Int, text : List Int), suffix : Int) -> SearchStep
+  Following (parent, text, suffix)
+
+missing-child is fn (
+  links : List (Int, List Int, List Int), (id : Int, key : List Int, suffix : Int)
+) -> SearchStep
+  choices is links select { (p, k, t) } (id = p) and (key = k)
+  first choices
+    None then Concluded NameAbsent
+    Some row then follow-entry (row, suffix)
+
+finish-component is fn (
+  (rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int), links : List (Int, List Int, List Int)),
+  (id : Int, key : List Int, suffix : Int)
+) -> SearchStep
+  result is finish-key (rows, (id, key))
+  result
+    MissingName then missing-child (links, (id, key, suffix))
+    otherwise continue-component (rows, (result, suffix))
+
+continue-component is fn (
+  rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int), (result : NameResult, suffix : Int)
+) -> SearchStep
+  suffix = 0
+    true then Visiting (Stopped result)
+    false then Visiting (separator (rows, result))
+
+search-right is fn ((allowed : Boolean, denied : Boolean), next : Walk) -> SearchStep
+  allowed = denied
+    true then Concluded UnknownSearch
+    false then search-allowed (allowed, next)
+
+search-allowed is fn (allowed : Boolean, next : Walk) -> SearchStep
+  allowed
+    true then Visiting next
+    false then Concluded DirectoryDenied
+
+search-key is fn (
+  (id : Int, key : List Int),
+  (rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int), limit : Int, links : List (Int, List Int, List Int), allowed : List Int, denied : List Int, byte : Int)
+) -> SearchStep
+  byte = 47
+    true then finish-component ((rows, links), (id, key, 1))
+    false then search-extend ((allowed, denied, limit), (id, key, byte))
+
+search-extend is fn (
+  (allowed : List Int, denied : List Int, limit : Int), (id : Int, key : List Int, byte : Int)
+) -> SearchStep
+  next is extend-key ((id, key), (byte, limit))
+  empty? key
+    true then search-right ((allowed contains-entry id, denied contains-entry id), next)
+    false then Visiting next
+
+search-byte is fn (
+  (walk : Walk, byte : Int),
+  (rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int), limit : Int, links : List (Int, List Int, List Int), allowed : List Int, denied : List Int)
+) -> SearchStep
+  walk
+    Reading key then search-key (key, (rows, limit, links, allowed, denied, byte))
+    Stopped result then Visiting (keep-result (result, byte))
+
+skip-suffix is fn ((parent : Int, text : List Int, count : Int)) -> SearchStep
+  Following (parent, text, count + 1)
+
+search-next is fn (
+  (step : SearchStep, byte : Int),
+  index : (List (Int, Int, List Int, Boolean, Boolean, Int, Int), Int, List (Int, List Int, List Int), List Int, List Int)
+) -> SearchStep
+  step
+    Concluded result then step
+    Following pending then skip-suffix pending
+    Visiting walk then search-byte ((walk, byte), index)
+
+search-kind is fn ((id : Int, directory : Boolean, size : Int, mode : Int, links : Int)) -> FileSearch
+  directory
+    true then FoundDirectory
+    false then FoundFile (id, size, mode)
+
+search-local is fn (tree : Namespace, result : NameResult) -> FileSearch
+  namespace-metadata (tree, result)
+    None then UnknownSearch
+    Some facts then search-kind facts
+
+search-elsewhere is fn ((owner : Int, suffix : List Int), remaining : Int) -> FileSearch
+  OtherOwner (owner, suffix, remaining)
+
+search-result is fn ((tree : Namespace, remaining : Int), result : NameResult) -> FileSearch
+  result
+    LocalObject id then search-local (tree, result)
+    ExternalDirectory id then FoundDirectory
+    ExternalPath pair then search-elsewhere (pair, remaining)
+    ComponentTooLong then LongComponent
+    MissingName then NameAbsent
+    NotDirectory then DirectoryRequired
+    otherwise UnknownSearch
+
+search-end is fn (
+  (rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int), links : List (Int, List Int, List Int)),
+  (id : Int, key : List Int)
+) -> SearchStep
+  finish-component ((rows, links), (id, key, 0))
+
+search-last is fn (
+  walk : Walk,
+  index : (List (Int, Int, List Int, Boolean, Boolean, Int, Int), List (Int, List Int, List Int))
+) -> SearchStep
+  walk
+    Reading key then search-end (index, key)
+    Stopped result then Visiting walk
+
+end-pass is fn (
+  step : SearchStep,
+  index : (List (Int, Int, List Int, Boolean, Boolean, Int, Int), List (Int, List Int, List Int))
+) -> SearchStep
+  step
+    Visiting walk then search-last (walk, index)
+    otherwise step
+
+search-resume is fn (
+  (parent : Int, text : List Int, count : Int), (bytes : List Int, remaining : Int)
+) -> SearchPass
+  size : Int is entry-count bytes
+  suffix is bytes select-index ((size - count) .. size)
+  remaining > 0
+    true then SearchFrom (parent, text concat suffix, remaining - 1)
+    false then SearchDone TooManyLinks
+
+search-finish is fn (walk : Walk, (tree : Namespace, remaining : Int)) -> SearchPass
+  walk
+    Stopped result then SearchDone (search-result ((tree, remaining), result))
+    otherwise SearchDone UnknownSearch
+
+search-outcome is fn (
+  step : SearchStep, (tree : Namespace, bytes : List Int, remaining : Int)
+) -> SearchPass
+  step
+    Concluded result then SearchDone result
+    Following pending then search-resume (pending, (bytes, remaining))
+    Visiting walk then search-finish (walk, (tree, remaining))
+
+search-one is fn (
+  (root-id : Int, limit : Int, rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int)),
+  (current : Int, path : List Int, remaining : Int, links : List (Int, List Int, List Int), allowed : List Int, denied : List Int)
+) -> SearchPass
+  start is checked-start ((rows, root-id), (Some current, path))
+  index is (rows, limit, links, allowed, denied)
+  final is path fold (Visiting start) { step, byte } search-next ((step, byte), index)
+  search-outcome (end-pass (final, (rows, links)), (Tree (root-id, limit, rows), path, remaining))
+
+search-at is fn (
+  (current : Int, path : List Int, remaining : Int),
+  (tree : Namespace, links : List (Int, List Int, List Int), allowed : List Int, denied : List Int)
+) -> SearchPass
+  tree
+    InvalidTree then SearchDone UnknownSearch
+    Tree data then search-one (data, (current, path, remaining, links, allowed, denied))
+
+search-pass is fn (
+  pass : SearchPass,
+  (tree : Namespace, links : List (Int, List Int, List Int), allowed : List Int, denied : List Int)
+) -> SearchPass
+  pass
+    SearchDone result then pass
+    SearchFrom input then search-at (input, (tree, links, allowed, denied))
+
+# Each restart consumes a link. One final pass can still find the file
+# when the last unit has just been used.
+search-all is fn (
+  (tree : Namespace, current : Int, links : List (Int, List Int, List Int), allowed : List Int, denied : List Int),
+  (path : List Int, budget : Int)
+) -> FileSearch
+  passes is collect (0 iterate ({ i } i + 1) take-while ({ i } i <= budget))
+  initial is SearchFrom (current, path, budget)
+  final is passes fold initial { state, n } search-pass (state, (tree, links, allowed, denied))
+  final
+    SearchDone result then result
+    otherwise UnknownSearch
+
+pub namespace-search-file is fn (view : SearchView, (path : List Int, budget : Int)) -> FileSearch
+  view
+    UnknownView then UnknownSearch
+    SearchHere data then search-all (data, (path, budget))
