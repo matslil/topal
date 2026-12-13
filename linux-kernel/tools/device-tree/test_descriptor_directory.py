@@ -263,6 +263,39 @@ empty-result is finish (end, (final, amount eof))
             "Some 32", "DirectoryRead Retained (DirectoryEnd, 3)", "Some 0",
         ))
 
+    def test_independent(self):
+        # A second open of the same rows starts at zero. Its first
+        # serial has the same number but belongs to a different owner.
+        self.compare_text(self.base + DELIVERY + """
+out is transfer (offer (page, Some 48))
+sent is deliver ((page, Some 48), out)
+prefix is finish (directory, (prepared, amount sent))
+again is allocate (installed, (false, 0))
+second is open-dir (opening again, measure rows)
+other is dir-state second
+both is table (commit (installed, (again, report (dir-acquired second))))
+args is listing (5, 48)
+pair is ref (both, 5)
+seen is check ((both, limit), (slot args, pair))
+chosen is choose (args, (initial-owners, seen))
+selected-pair is identify chosen
+later is dir-state prefix
+wrong is verified (later, selected-pair)
+right is verified (other, selected-pair)
+new-query is iteration (resolve (chosen, (no-ref, right)))
+new-plan is prepare-page (other, (new-query, 48))
+new-page is stage (other, new-plan)
+next-plan is prepare-page (later, (query, 48))
+next-page is stage (later, next-plan)
+(
+  current, pair, wrong, stage (other, prepared), stage (later, new-plan),
+  transfer (offer (new-page, Some 48)), transfer (offer (next-page, Some 48))
+)
+""", VFS_LIBRARY, MODULES, answers(
+            "Some (5, 1)", "Some (6, 1)", "None", "None", "None",
+            display(Some(PREFIX)), display(Some(LAST)),
+        ))
+
     def test_device_tree(self):
         source = self.snapshot_source() + MOUNT + COPY + DECIDE + INITIAL
         modules = [FIRMWARE, BOOT, POLICY, *MODULES, IDENTITIES, TREE]
