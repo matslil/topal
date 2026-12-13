@@ -171,6 +171,12 @@ In `test_equal`, both numbers select slot zero after narrowing.
 numbers differ, check the displaced owner's release in `test_owners`
 before comparing the new position.
 
+For a return value discrepancy, compare the [synthetic receipts](../../../tools/device-tree/README.md#check-descriptor-results).
+In `test_replacement`, the proposed target is 1 throughout. A missing
+release or wrong finality must leave the target on description 2 with
+no return value. Only a complete report moves the target to description
+1 and returns `Some 1`. A proposed number alone cannot confirm success.
+
 For a working directory discrepancy, use the [fixed path cases](../../../tools/device-tree/README.md#check-a-working-directory).
 Check `test_change` first. After a failed change to a regular file,
 lookup must still find `busybox` under `/bin`. If selection is right

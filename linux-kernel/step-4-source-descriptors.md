@@ -117,8 +117,8 @@ slot's flag leaves the original flag set. The original slot reads
 
 `F_GETPIPE_SZ` selects a live pair for the pipe owner. The comparison
 checks the pair and leaves endpoint validation and capacity open.
-The results here are semantic replies. Actual native error translation
-and return to a running application require separate evidence.
+These command cases check semantic replies. See the [return values](#return-values)
+for the separate numeric comparison. Delivery to an application remains open.
 
 ## Close and duplication
 
@@ -146,9 +146,57 @@ bytes for the argument bridge. Adding 32 bytes once gives allocation
 bounds of 11,224 and 33,608 bytes for one and three words respectively.
 These bounds cover only the two predicates.
 
-The combined regression run passed all 36 selected cases under a
+At TK-DEC-351 the combined regression run passed all 36 selected cases under a
 512 MiB limit. It included 12 table, seven pathname, two open flag,
 four status, six command and five close and duplication cases.
+
+## Return values
+
+[TK-DEC-352](design/x86_64-descriptor-results.md) uses the current
+sixteen-slot table, a plan and its receipt. `slots-return` checks the
+profile and calls `slots-finish` before selecting any number. The
+[x86-64 adapter](kernel/arch/x86_64/vfs/descriptor-arguments.t) supplies
+the status limit, flag and error numbers. Read `slots-return-state` and
+`slots-return-value` from the **same** completion.
+
+| Fixed input | Value | Table observation |
+| --- | --- | --- |
+| First assignment without a receipt | `None` | Slot 0 remains absent |
+| Same assignment with the expected pair | `Some 0` | Slot 0 is live with its close bit set |
+| Clear the bit, then query it | `Some 0` twice | Status remains 34816 |
+| Duplicate at minimum 15, then repeat | `Some 15`, `Some -24` | Slot 15 retains its first alias |
+| Minimum 16 on live and absent sources | `Some -22`, `Some -9` | The source check comes first |
+| Equal absent slots for `dup3` | `Some -22` | Equality precedes lookup |
+| Invalid source replacing slot 15 | `Some -9` | Slot 15 still holds description 1, serial 2 |
+| Replace slot 1 without the correct final release | `None` | Description 2 remains live there |
+| Confirm the same replacement | `Some 1` | Slot 1 now shares description 1 and status 34816 |
+
+The [owner case](tools/device-tree/README.md#check-descriptor-results)
+checks actual replies from the immutable Topal file model. A wrong
+serial and a stale plan both withhold the number. After the new alias
+reads `a`, a close missing its release retains that alias. A confirmed
+close returns zero, a second close returns −9 and the survivor reads
+`bc` starting at offset one.
+
+The width case observes 4294967295 as a positive status. A synthetic
+status one larger prevents assignment and cannot be returned by an
+observation. A delegated capacity query, a missing open request,
+invalid input words and a table with the wrong capacity also produce
+no number. Even a matching report for exec or retirement leaves the
+original table intact through this interface.
+
+The interpreter rejected a result record containing the table union and
+an optional integer with `E-UNSUPPORTED-RESULT-CLASSIFIER`. A dedicated
+`SlotCompletion` union now carries either the table and a number or the
+unchanged table alone. This preserves the distinction between no result
+and success on slot zero.
+
+All six result cases and 15 earlier comparisons passed in the
+interpreter and both hosted x86-64 profiles in one 512 MiB run.
+The earlier cases covered all five argument and six command checks,
+capacity, stale status, sixteen slots and refused ownership. The five
+isolated compiler checks passed again after adding the target encoding.
+No guest received these results.
 
 ## Compiler coverage
 
