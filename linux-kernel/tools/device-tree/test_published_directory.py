@@ -77,6 +77,14 @@ class PublishedDirectory(PublishedComparison):
                     self.assertFalse(any(self.app.iterdir()))
             run.assert_not_called()
 
+    def test_interpreter_disagreement_stops_comparison(self):
+        # A combined check must never fall back to a compiler-only comparison.
+        with patch.object(self, "output", return_value=b"41\n") as run:
+            with self.assertRaises(AssertionError):
+                self.compare_text("42\n", "", [], "42")
+            run.assert_called_once_with([TOPAL, self.app])
+            self.assertFalse((self.work / "records.t").exists())
+
     def test_metadata_before_execution(self):
         # Synthetic metadata and a mock. No tool or application is started.
         source = self.app / "application.t"
