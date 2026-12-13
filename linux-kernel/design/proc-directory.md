@@ -202,8 +202,9 @@ against the mounted [caller](#tk-linux-proc-task-link-001). Accept
 `thread-self/auxv` and the explicit `task` route under the group or
 `self` for the caller's thread. Spend one link for either special name.
 A final no-follow flag applies to the regular file. Report exhaustion
-before a directory requirement. Leave other names and writes to the
-responsible owner.
+before a directory requirement. TK-DEC-395 preserves these errors
+through slot completion only with no access response or acquisition.
+Leave other names and writes to the responsible owner.
 
 Match a positive access report to the mount, generation, group, thread,
 description proposal and choice of group or thread entry. Require the
