@@ -147,3 +147,45 @@ description can model progress, but cannot supply records for this path.
    confirm only the bytes actually delivered. Equal rows cannot prove
    fresh identity or authority. Dropping a value establishes no physical
    erasure.
+
+## TK-X64-DIRECTORY-IO-001
+
+TK-DEC-364 distinguishes [byte reads and directory iteration](../knowledge/x86_64/abi-and-entry.md#lk-x64-directory-io-001--byte-reads-and-directory-iteration).
+Use the same [slot and owner observation](immutable-file-description.md#tk-x64-descriptor-read-001)
+for both. An open flag can constrain lookup but cannot establish what
+object was opened. Require a live description and serial. A model that
+only retains widths cannot serve as a measured directory.
+
+* `read` and `pread64` keep their existing ordering up to the owner.
+  On a confirmed directory, test the full supplied positional interval
+  before returning `EISDIR`. Count zero also gives `EISDIR`. Neither
+  call prepares records, tests writable capacity or changes a cookie.
+* `getdents64` uses the low 32 bits of the descriptor and count. Missing
+  slots give `EBADF`. The inherited stream and executable descriptions
+  and confirmed live regular files give `ENOTDIR`. Only a matching
+  directory observation permits iteration. A stale, contradictory or
+  missing observation gives no answer. Resolve type before checking
+  record width. EOF and short requests require no destination.
+* Use the [measured listing](#tk-vfs-directory-listing-001) and the
+  private staging limit for selection. A short user count gives `EINVAL`.
+  Insufficient private storage is an internal limit. Do not expose it
+  as a short user count. The caller must report this gap.
+
+## TK-VFS-DIRECTORY-DELIVERY-001
+
+Keep selection, encoding, delivery and completion within one serialized
+operation on the same live slot. The [encoder](x86_64-directory-records.md)
+checks the retained page before offering bytes. Known writable capacity
+below the selected size gives `EFAULT` for the bounded complete-copy
+profile. An unknown capacity for a positive transfer withholds the
+result. Neither advances the shared index. Partial copies and terminal
+erasure still require separate evidence.
+
+For a positive transfer compare the entire reported byte sequence with
+the freshly encoded current page. Give the [owner](#tk-vfs-directory-transfer-001)
+a count only after a match. The owner rechecks its reference, listing,
+start and plan before advancing. Report success only when that advance
+agrees with the transfer. Withhold the result on a missing or altered
+receipt, or a receipt for a request without a page. An equal length
+cannot identify the records. These checks do not authenticate an external
+copy or distinguish identical replies from different calls.

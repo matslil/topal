@@ -511,3 +511,28 @@ pub directory-observe-slot is fn (state : DirectoryDescription, (selected : Opti
   selected
     None then absent
     Some reference then directory-observe (state, (reference, expected))
+
+# TK-X64-DIRECTORY-IO-001. A live measured description can confirm
+# its type without changing the shared index.
+measured-directory? is fn (listing : DirectoryListing) -> Boolean
+  listing
+    WidthsOnly widths then false
+    MeasuredEntries entries then true
+
+directory-pair is fn ((identity : Int, listing : DirectoryListing, index : Int, next : Int, active : List Int), (owner : Int, serial : Int)) -> Optional (Int, Int)
+  missing : Optional (Int, Int) is None
+  (measured-directory? listing) and (live-reference? (identity, active, owner, serial))
+    false then missing
+    true then Some (owner, serial)
+
+confirm-directory is fn (state : DirectoryDescription, pair : (Int, Int)) -> Optional (Int, Int)
+  missing : Optional (Int, Int) is None
+  state
+    InactiveDirectory then missing
+    LiveDirectory row then directory-pair (row, pair)
+
+pub directory-io-reference is fn (state : DirectoryDescription, selected : Optional (Int, Int)) -> Optional (Int, Int)
+  missing : Optional (Int, Int) is None
+  selected
+    None then missing
+    Some pair then confirm-directory (state, pair)
