@@ -456,6 +456,34 @@ headers, entry address, random data, platform information, and the vDSO through
 native clone and `arch_prctl` contracts; `%fs`-base semantics must be preserved
 without exposing a physical register as a general Topal language primitive.
 
+## LK-X64-AUXV-001 — ELF startup information
+
+For Linux 7.2.9 on native x86-64, the auxiliary vector follows the
+[terminated argument and environment vectors](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L327-L362).
+Each pair contains a [type number](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/linux/auxvec.h#L9-L38)
+and a value, each one native word. A zero type marks the end. Values
+can be zero on earlier records. Linux [clears the final pair](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L293-L300).
+
+[Load and process entries](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L245-L291)
+include page size, clock rate, entry and program header facts, credentials,
+execution mode and machine features. Three values in the retained profile
+refer to other startup data.
+
+| Key | Object named by the value |
+| --- | --- |
+| `AT_EXECFN` | The [execution filename](#lk-x64-exec-002--executable-pathname), independently of the first argument |
+| `AT_PLATFORM` | The [native platform](https://github.com/gregkh/linux/blob/v7.2.9/arch/x86/include/asm/elf.h#L219) string with its terminator |
+| `AT_RANDOM` | [Sixteen newly supplied bytes](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L223-L230) |
+
+Applications can query these entries through [getauxval](https://man7.org/linux/man-pages/man3/getauxval.3.html).
+Key presence depends on the image, architecture and configuration.
+For example, [additional x86 entries](https://github.com/gregkh/linux/blob/v7.2.9/arch/x86/include/asm/elf.h#L329-L335)
+include the minimum signal stack size and, when enabled, the vDSO.
+The [bounded Topal layout](../../design/runtime-environments.md#tk-x64-exec-auxiliary-001)
+does not provide either. Its pair count and order are local choices.
+When updating the baseline, recheck required and conditional tags,
+word widths, pointer targets, payload lifetimes and termination.
+
 ## LK-X64-SIGNAL-001 — Signal frame and restart boundary
 
 Signal delivery changes a running user context. It selects the normal or
