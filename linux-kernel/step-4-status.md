@@ -56,10 +56,11 @@ names. The [hosted Device Tree case](step-4-source-namespace.md#resource-failure
 passed under the original 512 MiB cap after sharing immutable source
 buffers. The [immutable system view](step-4-reusable-process-observations.md#checking-the-sealed-guest-view)
 now has complete byte comparisons in the compiler and hosted Topal.
-The directory interpreter rejected the V6 selector's `support` dependency.
-Both hosted compiler profiles selected the expected record. The
-[mock regression](tools/device-tree/README.md#check-when-the-comparison-stops)
-stops later builds after missing metadata. The next independent check
+The [V6 selector](step-4-reusable-process-observations.md#following-the-selector-through-its-dependencies)
+now agrees in both interpreter modes and both hosted compiler profiles.
+The [mock checks](tools/device-tree/README.md#check-when-the-comparison-stops)
+stop at unexpected application inputs, a wrong interpreter result or
+missing metadata. The next independent check
 can compare [retained process identity](../spec/systems-profile.md#topal-systems-static-process-identity-001--retained-process-observations)
 on fixed parent and child observations. Keep authority, live handoff,
 native delivery and erasure open.
