@@ -8,7 +8,7 @@ from input through publication. It retains only the resulting state.
 ## TK-VFS-DESCRIPTOR-001
 
 A live table has a positive slot limit, a fresh description number, an
-ordered set of occupied slots and a next serial per open description.
+ordered set of occupied slots and a next serial and status per open description.
 Each slot holds its number, description, serial and close-on-exec bit.
 Slot numbers start at zero. A missing row denotes a free slot and holds
 no reference or flag. Description numbers and serials are positive.
@@ -37,7 +37,7 @@ no reference or flag. Description numbers and serials are positive.
   survives. Remove the serial counter on that release.
 
 The proposal retains its original table until confirmation. Compare the
-current capacity, fresh identity, ordered slots, flags and next serials
+current capacity, fresh identity, ordered slots, flags, next serials and status
 with that snapshot. Closing and reusing a slot can restore the same set
 of occupied numbers while changing an owner's next serial.
 
@@ -80,3 +80,30 @@ See the [table](../../spec/systems-profile.md#topal-systems-static-process-fd-ta
 [flags](../../spec/systems-profile.md#topal-systems-static-process-fd-flags-001--slot-flags-and-description-status)
 and [release](../../spec/systems-profile.md#topal-systems-static-process-fd-close-001--release-exec-filtering-and-reclamation)
 rules.
+
+## TK-VFS-DESCRIPTION-STATUS-001
+
+TK-DEC-349 binds the [decoded status](x86_64-immutable-open-flags.md)
+to an open description. Store the nonnegative status word once, next to
+that description's next serial. The table treats this word as opaque.
+The adapter supplies it from the admitted request and controls its
+encoding. It conveys no rights. A slot lookup first establishes the
+live description. `F_GETFL` observes its status. `F_GETFD` and `F_SETFD`
+observe or change only that slot's close-on-exec bit.
+
+For an [immutable pathname](source-boot-open.md), a write request has
+no status eligible for publication. It must still check capacity and
+walk the name before the access decision. Return a check-only proposal
+with the fresh identity for lookup when space exists. It has no new
+slot or description. It cannot accept an acquisition receipt. An
+absent status cannot silently select status zero.
+
+An eligible open proposes the selected slot, description, initial serial
+and status together. Publication still needs the exact owner reply.
+Duplication changes the next serial and preserves status. Replacement
+selects the source description's status. Close and successful exec
+drop the status only with the last alias. A failed operation preserves
+the entire previous table. A proposal from a table with a different
+status must fail confirmation even if the slot and reference numbers
+match. The lifetime here is one serialized process. A fork needs a
+shared owner across process tables.
