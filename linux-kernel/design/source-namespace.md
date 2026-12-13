@@ -73,3 +73,41 @@ order, descriptor lifetime, access checks, resource bounds, publication
 and cleanup remain obligations of the live services. See the
 [lookup rule](../../spec/systems-profile.md#topal-systems-static-process-path-lookup-001--immutable-component-resolution)
 and [temporary-file profile](../../spec/systems-profile.md#topal-systems-volatile-file-personality-001--temporary-files-and-native-evidence).
+
+## TK-VFS-CWD-001
+
+TK-DEC-345 implements the portable part of [current-directory selection](../../spec/systems-profile.md#topal-systems-static-process-cwd-001--process-current-directory-identity).
+The process owner retains an admitted immutable tree and the selected
+directory identity. Start at its root. Resolve absolute and relative
+names with `namespace-lookup` on that tree. For a descriptor selection
+the caller must first resolve a live description in the same namespace
+and check access. A missing reference has no object. A regular file
+is a different error. Neither a number nor a saved result grants access.
+
+Only a directory replaces the selection. Return the original state and
+the first error on failure. The mount point `/tmp` itself can be selected.
+An unresolved suffix under it belongs to its owner. Leave the selection
+unchanged until that owner resolves the request. The stored directory
+does not depend on the input spelling or an open descriptor's position.
+
+Derive the absolute name from the selected identity when requested.
+Parents precede children, so one reverse walk can prepend each matching
+directory component and slash. Ignore siblings. Stop at the root and
+represent root itself by one slash. Preserve the component bytes exactly.
+This construction relies on the single-parent immutable tree. Mutable
+mounts, renames and unlinked directories require their own owner.
+
+## TK-LINUX-BOOT-CWD-001
+
+For the [read-only profile](reusable-readonly-namespace.md), Linux adds
+one zero byte to the absolute name and counts it in the return value.
+Check the supplied native capacity before considering delivery. A short
+buffer gives `ERANGE` even when the caller could not write the output.
+Only exact confirmation of the complete transfer yields a length and
+bytes. A refused or inconsistent transfer yields no bytes.
+
+The hosted comparison uses supplied counts. Native width conversion,
+name copying, actual descriptor lifetime and permissions, preflight of
+the entire output, exec inheritance and reclamation remain obligations
+of the live process services. The portable code performs no host lookup
+and requires no architecture-specific path representation.
