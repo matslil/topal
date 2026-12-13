@@ -173,6 +173,11 @@ the file identity and length. Require approval and compare the
 mount and both IDs with the current caller as before. Neither a
 reused PID nor a matching filename supplies the missing observation.
 
+The image-specific entry point requires a positive report. On missing
+or inconsistent evidence, withhold the reply. A request to read `self`
+or to report a traversal limit before image selection belongs to the
+ordinary task link path.
+
 Serialize selection, access, rendering and delivery together. Do not
 cache the intermediate answer for a later read. The live owner must
 establish this serialization and the provenance of each observation.

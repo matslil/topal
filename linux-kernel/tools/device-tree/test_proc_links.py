@@ -53,11 +53,11 @@ retained is make-proc (source, (static, 40, 41, groups))
 first-task is caller (retained, (9, observe parked))
 selected is caller (retained, (9, observe child))
 no-image : Optional (Int, Int, Int, Int, Int, Int, Boolean) is None
-executable is Some (7, 9, 42, 42, 5, {SIZE}, true)
 self-key : List Int is {display(b"self")}
 thread-key : List Int is {display(b"thread-self")}
 exe-key : List Int is {display(b"self/exe")}
 """
+EXAMPLE_IMAGE = f"executable is Some (7, 9, 42, 42, 5, {SIZE}, true)\n"
 TASK = VIEW + CALLER + f"""
 attach is linux boot-namespace boot-proc-attach
 publish is linux boot-namespace boot-proc-binding
@@ -149,7 +149,7 @@ missing is resume (request, no-reply)
 """, (Some(-40), None, None, Some((6, KEY, 1, 4)), None))
 
     def compare_task(self, body, expected):
-        self.compare_text(TASK + body, LINUX_LIBRARY + POLICY + VFS_LIBRARY,
+        self.compare_text(TASK + EXAMPLE_IMAGE + body, LINUX_LIBRARY + POLICY + VFS_LIBRARY,
                           [BOOT, PROJECTION, WORDS, TREE], display(expected), check_file=True)
 
     def test_executable(self):
@@ -217,7 +217,7 @@ done is finish (through, (allow-thread, Some prefix, false))
 """, (Some(-40), None, Some(EXE[:4]), Some(4), Some(EXE[:4]), None))
 
     def compare_caller(self, body, expected):
-        self.compare_text(CALLER + body, LINUX_LIBRARY + POLICY, [BOOT, PROJECTION],
+        self.compare_text(CALLER + EXAMPLE_IMAGE + body, LINUX_LIBRARY + POLICY, [BOOT, PROJECTION],
                           display(expected), check_file=True)
 
     def test_caller(self):
