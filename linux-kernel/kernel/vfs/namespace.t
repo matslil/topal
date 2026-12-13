@@ -1543,6 +1543,65 @@ pub cwd-by-path is fn (original : WorkingDirectory, (path : CopiedPath, codes : 
     PathBytes bytes then cwd-walked ((original, cwd-result (cwd-change (original, bytes))), codes)
     otherwise CwdStopped (original, copy-error (path, codes))
 
+# TK-VFS-CWD-LINK-001. A link can change the lookup base, never the
+# retained directory. Only cwd-finish may commit the selected target.
+pub LinkedCwd is Union
+  CwdCopyFailure : (WorkingDirectory, CopiedPath)
+  CwdLookup : (WorkingDirectory, LinkResolution)
+
+cwd-walk-linked is fn ((tree : Namespace, current : Int), (bytes : List Int, view : LinkView, budget : Int)) -> LinkResolution
+  same-tree? (tree, view-tree view)
+    true then start-linked ((view, (Some current, bytes)), (true, budget))
+    false then ResolvedName (UnavailableTree, budget)
+
+cwd-linked-name is fn (original : WorkingDirectory, (bytes : List Int, view : LinkView, budget : Int)) -> LinkResolution
+  original
+    NoDirectory then ResolvedName (UnavailableTree, budget)
+    AtDirectory data then cwd-walk-linked (data, (bytes, view, budget))
+
+pub cwd-lookup-linked is fn ((original : WorkingDirectory, path : CopiedPath), (view : LinkView, budget : Int)) -> LinkedCwd
+  path
+    PathBytes bytes then CwdLookup (original, cwd-linked-name (original, (bytes, view, budget)))
+    otherwise CwdCopyFailure (original, path)
+
+cwd-link-selected is fn (original : WorkingDirectory, found : NameResult) -> NameResult
+  original
+    NoDirectory then UnavailableTree
+    AtDirectory data then cwd-result (choose-name (data, found))
+
+cwd-link-result is fn ((original : WorkingDirectory, result : LinkResolution), (codes : Record (inaccessible : Int, too-long : Int, missing : Int, invalid-base : Int, not-directory : Int, directory-write : Int, read-only : Int), exhausted : Int)) -> CwdPlan
+  found is namespace-link-result result
+  found
+    LinkLimit then CwdStopped (original, Some exhausted)
+    otherwise cwd-walked ((original, cwd-link-selected (original, found)), codes)
+
+cwd-copy-failed is fn ((original : WorkingDirectory, path : CopiedPath), codes : Record (inaccessible : Int, too-long : Int, missing : Int, invalid-base : Int, not-directory : Int, directory-write : Int, read-only : Int)) -> CwdPlan
+  CwdStopped (original, copy-error (path, codes))
+
+pub cwd-linked-plan is fn (lookup : LinkedCwd, (codes : Record (inaccessible : Int, too-long : Int, missing : Int, invalid-base : Int, not-directory : Int, directory-write : Int, read-only : Int), exhausted : Int)) -> CwdPlan
+  lookup
+    CwdCopyFailure data then cwd-copy-failed (data, codes)
+    CwdLookup data then cwd-link-result (data, (codes, exhausted))
+
+cwd-forward is fn ((owner : Int, suffix : List Int), remaining : Int) -> Optional (Int, List Int, Int)
+  Some (owner, suffix, remaining)
+
+cwd-delegated-name is fn ((found : NameResult, remaining : Int)) -> Optional (Int, List Int, Int)
+  absent : Optional (Int, List Int, Int) is None
+  found
+    ExternalPath pair then cwd-forward (pair, remaining)
+    otherwise absent
+
+cwd-delegated is fn ((original : WorkingDirectory, result : LinkResolution)) -> Optional (Int, List Int, Int)
+  result
+    ResolvedName data then cwd-delegated-name data
+
+pub cwd-link-delegation is fn (lookup : LinkedCwd) -> Optional (Int, List Int, Int)
+  absent : Optional (Int, List Int, Int) is None
+  lookup
+    CwdCopyFailure data then absent
+    CwdLookup data then cwd-delegated data
+
 # The descriptor adapter has already established the target type.
 # A different type or missing identity here contradicts its report.
 cwd-directory is fn (original : WorkingDirectory, found : NameResult) -> CwdPlan
