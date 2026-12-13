@@ -188,3 +188,49 @@ serialized call.
 Values cannot authenticate delivery or identify identical replies from
 different calls. A real binding still owes the [live transfer rules](../../spec/systems-profile.md#topal-systems-static-process-fd-read-001--position-derived-immutable-file-reads)
 and [positional obligations](../../spec/systems-profile.md#topal-systems-positional-file-transfer-001--invocation-owned-regular-position).
+
+## TK-VFS-SNAPSHOT-TRANSFER-001
+
+TK-DEC-396 selects a [generated file](#tk-vfs-snapshot-file-001) for
+a single [procfs read](../knowledge/common/procfs.md#lk-proc-auxv-001--saved-auxiliary-vector).
+Keep the [ordinary boot member](reusable-static-file-descriptions.md#shared-operations)
+on its one-quantum path. Only the snapshot owner admits a nonempty
+backing with reported size zero. Its read must still select the live
+reference and validate the full signed interval before clipping,
+including at EOF. Use the actual backing end and known writable prefix
+for the logical result. Missing capacity cannot authorize a positive
+offer. A confirmed zero capacity refuses a nonempty transfer.
+
+Split that result into consecutive pieces of the description's quantum
+with a possibly shorter last piece. Each piece carries a displacement
+from the start of this transfer and the selected bytes. Bound work by
+the retained content, never the untrusted requested count. Zero or EOF
+requires no pieces. Validate the entire receipt against this one offer,
+including order, boundaries and every byte. A mismatch or unsolicited
+receipt withholds the result and preserves the original state. A known
+partial extent limits the offer in advance. Missing evidence for a
+later piece cannot establish successful delivery of an earlier one.
+
+Keep the proposal private. Confirm all pieces together. Commit a
+sequential position once for the total. A supplied offset leaves the
+shared position unchanged. Retain the same owner and backing through
+completion. The live owner must establish binding, access, serialization,
+the exact writable prefix, actual copy and cleanup on every path.
+Inconsistent reports cannot undo a physical transfer. The source checks
+do not establish fault handling during a live transfer.
+
+## TK-X64-SNAPSHOT-READ-001
+
+TK-DEC-397 reuses [descriptor admission](#tk-x64-descriptor-read-001).
+Match the completed reference, requested count and optional position.
+For data, require contiguous pieces starting at displacement zero. Each
+nonfinal piece must contain 256 bytes and the final one must contain
+one to 256 bytes. Require the exact sum, at most the requested count.
+Zero requires an empty sequence. Errors require no claimed data or
+pieces and follow the existing result rules. A stale report, inconsistent
+flags or malformed sequence yields no result. Publish the result and
+position together only after these checks.
+
+The quantum belongs to the target binding. Another architecture supplies
+its own word and transfer bounds. No ordinary file, console, directory or
+other owner gains a new result path through this adapter.

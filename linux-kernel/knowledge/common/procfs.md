@@ -133,6 +133,10 @@ uses eight little-endian bytes per word. A reference contributes its
 numerical value only. [Byte reads](https://github.com/gregkh/linux/blob/v7.2.9/fs/libfs.c#L1143-L1161)
 may cross a word boundary. A positive delivered prefix counts as success.
 Failure before any byte of a positive transfer gives `EFAULT`.
+For a fully writable destination with sufficient count, the pinned
+reader can return the whole remaining vector in one call. The [general
+read contract](https://man7.org/linux/man-pages/man2/read.2.html)
+also permits short results. A caller advances by the reported count.
 
 The [new inode](https://github.com/gregkh/linux/blob/v7.2.9/fs/inode.c#L242-L250)
 starts with zero size. [Task inode creation](https://github.com/gregkh/linux/blob/v7.2.9/fs/proc/base.c#L1923-L1942)

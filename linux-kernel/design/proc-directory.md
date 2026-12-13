@@ -221,3 +221,10 @@ the matching fresh acquisition. Once acquired, retain these bytes until
 the final reference is released. A subsequent exec can affect which
 slots remain open and which vector a new open selects. It cannot change
 the bytes or shared position of a surviving description.
+
+TK-DEC-398 connects this open to [one application read](immutable-file-description.md#tk-vfs-snapshot-transfer-001).
+The caller can request the complete vector from zero. On the retained
+x86-64 profile an offer of 256 bytes and a second of 48 belong to the
+same request. The [adapter](immutable-file-description.md#tk-x64-snapshot-read-001)
+reports 304 only after both are confirmed. Keep the two-call case as
+an independent short-read control.
