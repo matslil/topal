@@ -846,6 +846,7 @@ impl CompilerType {
                         // The triple uses its own three-pointer box. Only
                         // the Optional header pointer lives in this row.
                         || compiler_int_triple(inner)
+                        || compiler_int_int_list_triple(inner)
                         || matches!(inner.as_ref(), Self::Tuple(fields)
                             if fields.as_slice() == [Self::Int, Self::String])
                         || matches!(inner.as_ref(), Self::List(element)
@@ -1521,6 +1522,7 @@ fn compiler_abi_type_supported(value_type: &CompilerType) -> bool {
                 || compiler_list_integer_pair(payload)
                 || compiler_list_string_rational_pair(payload)
                 || compiler_int_triple(payload)
+                || compiler_int_int_list_triple(payload)
                 || compiler_string_string_rational_triple(payload)
                 || compiler_string_rational_string_list_triple(payload)
                 || compiler_string_string_list_int_triple(payload)

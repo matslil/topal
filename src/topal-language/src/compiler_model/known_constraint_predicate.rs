@@ -313,6 +313,7 @@ fn require_optional_payload(
     ) || value_type.is_boxed_optional_product()
         || compiler_integer_pair(value_type)
         || compiler_int_triple(value_type)
+        || compiler_int_int_list_triple(value_type)
         || compiler_string_string_list_int_triple(value_type)
         || compiler_int_int_string_int_tuple(value_type)
         || compiler_int_list_pair(value_type)
