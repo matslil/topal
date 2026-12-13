@@ -3,6 +3,10 @@
 import unittest
 
 from published_directory import PublishedComparison, VFS_LIBRARY
+from test_descriptor_arguments import ADAPTER
+from test_descriptor_read import ARGUMENTS
+from test_descriptor_seek import TABLE_ONLY
+from test_descriptors import TABLE
 from test_device_tree import Some, display
 from test_immutable_file import FILE, MAX, data, replies
 from test_snapshot_file import READ
@@ -20,6 +24,20 @@ SMALL = READ + TRANSFER + """
 unit is snapshot ((maximum, 2), selection)
 aliases is share (state unit, (11, 1))
 live is state aliases
+"""
+
+
+RESULT = """
+result-for is vfs descriptor-arguments descriptor-snapshot-result
+"""
+REPORT = TABLE_ONLY + ARGUMENTS + RESULT + """
+fresh is allocate (live, (false, 0))
+installed is table (commit (live, (fresh, report (Some (5, 1)))))
+handle is ref (installed, 4)
+selected is check ((installed, limit), (decode 4, handle))
+plan is route (words (4, 0, 304, nothing), (initial-owners, selected))
+parts is empty append (0, 256) append (256, 48)
+complete is (reference is handle, offset is nothing, count is 304, amount is Some 304, pieces is parts, invalid is false, refused is false, untouched is false)
 """
 
 
@@ -138,6 +156,56 @@ e is stage-read (state ordinary, (call, Some 6))
 )
 """, "NoFileReference", "NoFileReference", "NoFileReference",
                           "TransferRefused", data(0, b"ab", 2))
+
+    def compare_result(self, body, *results):
+        self.compare_text(REPORT + body, VFS_LIBRARY, [ADAPTER, TABLE],
+                          display(results), check_file=True)
+
+    def test_sizes(self):
+        self.compare_result("""
+short is empty append (0, 255) append (255, 49)
+large is empty append (0, 304)
+gap is empty append (0, 256) append (257, 48)
+over is empty append (0, 256) append (256, 49)
+extra is parts append (304, 0)
+wrong-order is empty append (256, 48) append (0, 256)
+(
+  handle, result-for (plan, complete),
+  result-for (plan, complete with (amount is Some 0, pieces is empty)),
+  result-for (plan, complete with (amount is Some 256, pieces is empty append (0, 256))),
+  result-for (plan, complete with (pieces is short)),
+  result-for (plan, complete with (pieces is large)),
+  result-for (plan, complete with (pieces is gap)),
+  result-for (plan, complete with (pieces is over, amount is Some 305)),
+  result-for (plan, complete with (pieces is extra)),
+  result-for (plan, complete with (pieces is wrong-order)),
+  result-for (plan, complete with (amount is Some 303)),
+  result-for (plan, complete with (pieces is empty))
+)
+""", Some((5, 1)), Some(304), Some(0), Some(256), *([None] * 8))
+
+    def test_binding(self):
+        self.compare_result("""
+fault is complete with (amount is nothing, pieces is empty, refused is true)
+invalid is fault with (refused is false, invalid is true)
+early is route (words (6, 0, 304, nothing), (initial-owners, check ((installed, limit), (decode 6, no-ref))))
+idle is (reference is no-ref, offset is nothing, count is 0, amount is nothing, pieces is empty, invalid is false, refused is false, untouched is true)
+(
+  result-for (plan, fault), result-for (plan, invalid), result-for (early, idle),
+  result-for (early, idle with (amount is Some 0, untouched is false)),
+  result-for (plan, fault with (pieces is parts)),
+  result-for (plan, fault with (invalid is true)),
+  result-for (plan, fault with (refused is false)),
+  result-for (plan, invalid with (untouched is true)),
+  result-for (plan, complete with (invalid is true)),
+  result-for (plan, complete with (untouched is true)),
+  result-for (plan, complete with (refused is true)),
+  result-for (plan, complete with (reference is Some (5, 2))),
+  result-for (plan, complete with (count is 305)),
+  result-for (plan, complete with (offset is Some 0)),
+  result-for (plan, fault with (count is 305))
+)
+""", Some(-14), Some(-22), Some(-9), *([None] * 12))
 
 
 if __name__ == "__main__":
