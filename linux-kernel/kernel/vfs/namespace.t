@@ -631,6 +631,66 @@ pub namespace-copied? is fn (path : CopiedPath) -> Boolean
     PathBytes bytes then true
     otherwise false
 
+# TK-LINUX-EXEC-NAME-001. An exact spelling selects a local file.
+# Retain its identity and copied name together. Invalid observations
+# cannot be reported as application errors.
+pub ExecName is Union
+  UnknownExecName
+  UnreadableExecName
+  LongExecName
+  UnsupportedExecName
+  ExecMember : (Int, Int, List Int)
+
+exec-file is fn (name : List Int, (object : Int, directory : Boolean, size : Int, mode : Int, links : Int)) -> ExecName
+  (not directory) and (size > 0)
+    true then ExecMember (object, size, name)
+    false then UnknownExecName
+
+exec-local is fn (tree : Namespace, name : List Int) -> ExecName
+  absent : Optional Int is None
+  found is namespace-lookup (tree, (absent, name))
+  namespace-metadata (tree, found)
+    None then UnknownExecName
+    Some row then exec-file (name, row)
+
+exec-spelling is fn ((tree : Namespace, expected : List Int), bytes : List Int) -> ExecName
+  bytes = expected
+    true then exec-local (tree, bytes)
+    false then UnsupportedExecName
+
+exec-copied is fn ((tree : Namespace, expected : List Int), path : CopiedPath) -> ExecName
+  path
+    PathBytes bytes then exec-spelling ((tree, expected), bytes)
+    EmptyPath then UnsupportedExecName
+    IncompletePath then UnreadableExecName
+    PathTooLong then LongExecName
+    InvalidPathInput then UnknownExecName
+
+exec-prefix is fn ((tree : Namespace, prefix : List Int), (expected : List Int, limit : Int)) -> ExecName
+  complete is ((entry-count expected) > 0) and ((entry-count expected) < limit)
+  (complete and (valid-name-bytes? expected)) and (not (relative-name? expected))
+    false then UnknownExecName
+    true then exec-copied ((tree, expected), namespace-copy (prefix, limit))
+
+pub namespace-exec-name is fn ((tree : Namespace, binding : (List Int, Int)), prefix : Optional List Int) -> ExecName
+  prefix
+    None then UnknownExecName
+    Some bytes then exec-prefix ((tree, bytes), binding)
+
+pub namespace-exec-member is fn (name : ExecName) -> Optional (Int, Int, List Int)
+  absent : Optional (Int, Int, List Int) is None
+  name
+    ExecMember member then Some member
+    otherwise absent
+
+pub namespace-exec-error is fn (name : ExecName, codes : Record (inaccessible : Int, too-long : Int, missing : Int)) -> Optional Int
+  absent : Optional Int is None
+  name
+    UnreadableExecName then Some (codes inaccessible)
+    LongExecName then Some (codes too-long)
+    UnsupportedExecName then Some (codes missing)
+    otherwise absent
+
 # TK-X64-READLINK-001. The adapter supplies a signed capacity, a
 # checked base and a path bound. Empty-name descriptor reads need
 # another owner. Keep them out of the nonempty pathname operation.
