@@ -49,13 +49,21 @@ class PublishedComparison(BytesComparison):
     def compare_application(self, body, libraries, modules, answer):
         self.compare_text(body, libraries, modules, display(answer))
 
-    def compare_text(self, body, libraries, modules, answer):
+    def compare_text(self, body, libraries, modules, answer, *, check_file=False):
         # TOPAL-INTP-SUBSET-244 uses a directory application. The compiler
         # selects an explicit library under TOPAL-COMPILER-LIBRARY-SOURCE-001.
         expected = (answer + "\n").encode()
+        # A directory application evaluates siblings, including modules the
+        # caller never names. Never reuse a previous comparison's inputs.
+        self.assertEqual(list(self.app.iterdir()), [], "unexpected application inputs")
         dependencies = self.stage_modules(modules)
         (self.app / "application.t").write_text(PREAMBLE + body, encoding="utf-8")
-        self.assertEqual(self.output([TOPAL, self.app]), expected)
+        command = [TOPAL, "--library-root", self.app]
+        self.assertEqual(self.output([*command, self.app]), expected)
+        if check_file:
+            script = self.work / "caller.t"
+            script.write_text(PREAMBLE + libraries + body, encoding="utf-8")
+            self.assertEqual(self.output([*command, script]), expected)
         self.compare_profiles(body, libraries, dependencies, expected)
 
     def stage_modules(self, modules):

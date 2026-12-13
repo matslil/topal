@@ -41,9 +41,8 @@ class UtsName(PublishedComparison):
         self.check_fields(lines, ["encode guest", "encode edge", "encode guest"],
                           [Some(RECORD), Some(LAYOUT.pack(*edge)), Some(RECORD)])
 
-    def test_compiled_operation(self):
-        # The directory interpreter cannot resolve a declared support library.
-        # Check both hosted compiler profiles against independent values.
+    def test_select_operation(self):
+        # TOPAL-SYN-LIBRARY-001. The selector imports support in its own file.
         policy = KERNEL / "kernel/arch/x86_64/policy/static-linux-dispatch-v6.t"
         support = KERNEL / "kernel/support/syscall.t"
         lines = []
@@ -68,9 +67,8 @@ same is support syscall matches-selector?
         libraries = (LINUX_LIBRARY + "use library policy (version is v0.1)\n"
                      "use library support (version is v0.1)\n")
         expected = (False, True, Some(RECORD), None, None, None, None, Some(RECORD))
-        dependencies = self.stage_modules([MODULE, policy, support])
-        self.compare_profiles("\n".join(lines), libraries, dependencies,
-                              (display(expected) + "\n").encode())
+        self.compare_text("\n".join(lines), libraries, [MODULE, policy, support],
+                          display(expected), check_file=True)
 
     def test_malformed_field(self):
         lines = ["encode is linux utsname encode-utsname"]
