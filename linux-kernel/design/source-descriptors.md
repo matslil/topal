@@ -107,3 +107,46 @@ the entire previous table. A proposal from a table with a different
 status must fail confirmation even if the slot and reference numbers
 match. The lifetime here is one serialized process. A fork needs a
 shared owner across process tables.
+
+## TK-VFS-DESCRIPTOR-HANDOFF-001
+
+TK-DEC-358 applies the [process table rule](../../spec/systems-profile.md#topal-systems-static-process-fd-table-001--owned-descriptor-and-description-state)
+at the [transfer from the prelude](reusable-static-file-descriptions.md#construction-and-executable-backing).
+The serialized process owner holds the source descriptions, the fresh
+table and all candidate states privately until the entire handoff agrees.
+
+* Require a fresh table at the configured capacity. Reject a retired
+  table, active slots or a previously used table whose last slot was
+  closed. A second handoff cannot reset the next description number.
+* Take one initial status and one owner receipt for each inherited
+  description, in order. Use the ordinary lowest-slot proposal and
+  [owner confirmation](#tk-vfs-descriptor-001) for each. Only an
+  assigned slot can advance the preparation. Reject empty, mismatched
+  and oversized lists. A failed step discards the entire prefix and
+  retains the original table. Supply references for owner adoption
+  only from a successfully installed table.
+* The reopened file already has a position. Require the exact live
+  predecessor reference, one initial serial, a matching immutable
+  object, size, mode, kind and link count, and a positive proposed
+  description. Keep the existing backing, position, transfer quantum
+  and offset limit. Change only the description identity when the
+  committed reference matches. A refused offer or failed table
+  construction leaves the original owner in place. Never reopen the
+  member to perform this transfer.
+
+The outer owner must consume predecessor authority on success and
+discard all uncommitted values on failure. Equality of supplied values
+cannot prove ownership, backing identity or single use. Native handoff,
+archive validation, register preservation and erasure remain mandatory.
+
+## TK-X64-DESCRIPTOR-HANDOFF-001
+
+The [x86-64 initializer](../../src/topal-compiler/src/systems_file_descriptions.rs)
+uses sixteen slots. In order, serial input has status 0, console output
+and error each have status 1, and the reopened immutable member has
+status 32768. The four slots have independent descriptions and clear
+close-on-exec flags. Initial serials are one. Slot three selects the
+fourth description and its file object is inode five. The next open
+can use slot four. Require three separate standard owner replies and
+the file owner's offer. These numbers alone grant no stream or file
+rights. Other targets can supply their own status words and capacity.
