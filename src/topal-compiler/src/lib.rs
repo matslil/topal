@@ -47,6 +47,7 @@ mod systems_tail_model;
 mod systems_tail_owner;
 mod systems_tail_publication;
 mod systems_user_extent;
+mod systems_utsname;
 pub use systems_tail_linked::{
     Placement as SystemsTailInputPlacement, Section as SystemsTailInputSection,
 };

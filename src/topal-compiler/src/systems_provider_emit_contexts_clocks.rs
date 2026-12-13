@@ -1,22 +1,3 @@
-fn initial_utsname_bytes() -> [u8; 390] {
-    let mut bytes = [0_u8; 390];
-    for (index, value) in [
-        "Linux",
-        "topal",
-        "7.2.9-topal",
-        "#1 Topal",
-        "x86_64",
-        "(none)",
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let start = index * 65;
-        bytes[start..start + value.len()].copy_from_slice(value.as_bytes());
-    }
-    bytes
-}
-
 fn user_copy_page_fault_entry() -> Result<Vec<u8>, CompileError> {
     let mut code = X86FunctionEncoder::default();
     code.bytes(&[0x65, 0x80, 0x3c, 0x25, 0x18, 0x00, 0x00, 0x00, 0x01]);

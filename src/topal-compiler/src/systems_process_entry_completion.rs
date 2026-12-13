@@ -1713,7 +1713,7 @@ fn emit_static_process_completion(
         process_runtime::shell_input::emit_data_and_return(code)?;
     }
     code.bind("static-process-shell-uts-data")?;
-    code.bytes(&initial_utsname_bytes());
+    code.bytes(&crate::systems_utsname::initial_bytes()?);
     code.bind("static-process-getrandom-extract")?;
     code.bytes(&entropy_extract_chacha20_generator()?);
     process_runtime::emit_console_write(code)?;

@@ -58,11 +58,11 @@ pub(in super::super) fn emit_services(code: &mut X86FunctionEncoder) -> Result<(
 
     e.0.bind("process-observations-uname")?;
     e.mov(R8, Di);
-    e.imm(R9, 390);
+    e.imm(R9, topal_semantics::LINUX_NEW_UTSNAME_BYTES);
     e.0.call("runtime-writable-extent");
     e.0.jump_if(0x82, "process-observations-efault");
     e.0.rip_lea(&[0x48, 0x8d, 0x35], "static-process-shell-uts-data");
-    e.imm(C, 390);
+    e.imm(C, topal_semantics::LINUX_NEW_UTSNAME_BYTES);
     e.0.bytes(&[0xfc, 0xf3, 0xa4]);
     e.imm(A, 0);
     emit_static_process_sysret(e.0);

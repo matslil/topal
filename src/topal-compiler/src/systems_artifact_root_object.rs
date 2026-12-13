@@ -825,6 +825,7 @@ fn generate_root_object_selected(
     )?;
     symbols.terminal_thread_entry = Some(terminal_thread_entry);
 
+    let uts = topal_semantics::LinuxUtsName::initial();
     if program.user_syscall.handler.operations
         != [
             CompilerSystemsOperation::CopyInitialUnameToUser,
@@ -833,12 +834,12 @@ fn generate_root_object_selected(
         || program.user_syscall.handler.disposition
             != (CompilerSystemsDisposition::DispatchInitialUserSyscall {
                 getpid_result: 1,
-                uname_sysname: "Linux".into(),
-                uname_nodename: "topal".into(),
-                uname_release: "7.2.9-topal".into(),
-                uname_version: "#1 Topal".into(),
-                uname_machine: "x86_64".into(),
-                uname_domainname: "(none)".into(),
+                uname_sysname: uts.sysname,
+                uname_nodename: uts.nodename,
+                uname_release: uts.release,
+                uname_version: uts.version,
+                uname_machine: uts.machine,
+                uname_domainname: uts.domainname,
                 nanosleep_seconds: 0,
                 nanosleep_nanoseconds: 0,
                 nanosleep_remainder_candidate: 0,
