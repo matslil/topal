@@ -524,6 +524,16 @@ pub namespace-access is fn (target : OpenTarget, offered : Boolean) -> OpenAcces
 file-opening is fn ((id : Int, row : (Int, Boolean, Int, Int, Int))) -> Optional Int
   Some id
 
+file-row is fn ((id : Int, row : (Int, Boolean, Int, Int, Int))) -> Optional (Int, Boolean, Int, Int, Int)
+  Some row
+
+# Select backing by the resolved object in the retained snapshot.
+pub namespace-file-metadata is fn (result : OpenAccess) -> Optional (Int, Boolean, Int, Int, Int)
+  absent : Optional (Int, Boolean, Int, Int, Int) is None
+  result
+    OpenFileTarget data then file-row data
+    otherwise absent
+
 directory-opening is fn ((id : Int, rows : (Int, Int, List (Int, Boolean, List Int)))) -> Optional Int
   Some id
 
