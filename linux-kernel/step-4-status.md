@@ -34,10 +34,12 @@ observations and flag priority. [The compiler decisions](step-4-source-namespace
 now defer saved errors for `newfstatat`. The [scalar checks](labs/qemu/x86_64/debugging.md#check-compiler-name-decisions)
 leave native ordering and code size unverified. The [stat delivery
 checks](step-4-source-namespace.md#completing-a-stat-request) cover
-short destinations, early errors and mismatched receipts. The next
-independent comparison can start from the [inherited descriptions](design/reusable-static-file-descriptions.md#construction-and-executable-backing)
-and verify that the reopened file keeps its offset across handoff.
-Keep native delivery and erasure open.
+short destinations, early errors and mismatched receipts. The
+[inherited descriptor checks](step-4-source-descriptors.md#inheriting-the-initial-descriptors)
+preserve the reopened file offset and discard incomplete assignments.
+The next independent check can compare [standard stream metadata](design/initial-descriptor-fstat.md)
+through inherited and duplicated references using synthetic values.
+Keep live handoff, native delivery and erasure open.
 
 ## Hosted comparisons
 

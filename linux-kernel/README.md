@@ -62,6 +62,9 @@ The [working directory checks](step-4-source-namespace.md#selecting-a-working-di
 also follow relative names, alias closure and complete name delivery.
 The [process table](step-4-source-descriptors.md) now connects descriptor
 numbers to the file and directory owners in the hosted comparisons.
+The [handoff cases](step-4-source-descriptors.md#inheriting-the-initial-descriptors)
+check all four inherited slots and preserve the reopened file offset
+through a rejected handoff, retry and duplication.
 The [pathname checks](step-4-source-open.md) follow a copied name through
 lookup, policy and the first read, including a failed open and retry.
 The [x86-64 flag decoder](step-4-source-open.md#x86-64-open-flags) supplies

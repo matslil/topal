@@ -679,6 +679,25 @@ generates the confirmation. A changed last byte must withhold the
 result even when the size is correct. The [report](../../step-4-source-namespace.md#completing-a-stat-request)
 separates this comparison from native delivery.
 
+## Check inherited descriptors
+
+Review the [handoff inputs](test_descriptor_handoff.py) and the
+[published module setup](#check-the-published-directory-modules).
+The stream replies are pairs of integers. The reopened file has four
+synthetic bytes. No program opens a host stream or uses an archive.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_descriptor_handoff.py -v DescriptorHandoff.test_table DescriptorHandoff.test_transfer DescriptorHandoff.test_rejection DescriptorHandoff.test_used DescriptorHandoff.test_file_rejection DescriptorHandoff.test_limits DescriptorHandoff.test_rollback
+```
+
+In `test_transfer` the file owner reads `ab` before the handoff.
+Compare its metadata with object five from the boot namespace.
+Check the former reference and then read `cd` through slot three.
+In `test_rollback` two standard replies arrive out of order. Expect
+no table confirmation and the old owner at the same offset. A
+successful second attempt lets an alias read `c` and slot three read
+`d`. See the [evidence limits](../../step-4-source-descriptors.md#inheriting-the-initial-descriptors).
+
 ## Check a fixed clock
 
 On the provider board, follow either reference to `/oscillator` and
