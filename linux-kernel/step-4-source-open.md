@@ -102,14 +102,13 @@ All five cases passed in the interpreter and both hosted x86-64 profiles.
   still wins over write denial.
 * The successful relative read includes `O_NOCTTY`, `O_NONBLOCK`,
   `O_NOFOLLOW` and `O_CLOEXEC`. The slot carries the close bit and
-  the status candidate contains only `O_LARGEFILE`, `O_NONBLOCK` and
-  `O_NOFOLLOW`. The read returns `ab`.
+  the [shared description](step-4-source-descriptors.md#status-through-aliases)
+  retains only `O_LARGEFILE`, `O_NONBLOCK` and `O_NOFOLLOW`. The read returns `ab`.
 
 ## Limits
 
 These comparisons cover ordering and ordinary Topal transitions.
-They do not establish native argument capture, retained status through
-aliases or `F_GETFL`, readable memory, erasure,
+They do not establish native argument capture, live `F_GETFL`, readable memory, erasure,
 credential checks, publication of a live slot, trusted backing provenance
 or runtime use of these modules by the kernel. The [diagnostic handoff](step-4-status.md#diagnostic-handoff)
 still applies.

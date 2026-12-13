@@ -486,6 +486,22 @@ For a positional mismatch compare the returned reference before looking
 at the bytes. A duplicate keeps the description number and gets a new
 serial. Another open gets a new description number and starts at zero.
 
+## Check shared description status
+
+Review the [fixed inputs](test_descriptor_status.py), the [descriptor cases](test_descriptors.py)
+and the [published module setup](#check-the-published-directory-modules).
+The word and serials in each case belong to a synthetic process table.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_descriptor_status.py -v DescriptionStatus.test_capacity DescriptionStatus.test_stale_status DescriptionStatus.test_replacement DescriptionStatus.test_shared_position
+```
+
+In the [shared position case](../../step-4-source-descriptors.md#status-through-aliases),
+switch the two close bits and check the same status through both slots.
+The position must also survive. A read after the marked alias closes
+must return `cd`. Check the original table in the stale proposal case
+even if the slot numbers, serials and close bits all agree.
+
 ## Check immutable opens
 
 Read the [fixed cases](test_open_path.py), the [module comparison](published_directory.py)
@@ -524,7 +540,7 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
 Compare the [normalized mode and status](../../step-4-source-open.md#x86-64-open-flags)
 first. A modifier in the high half must leave the low word alone.
 With `O_CLOEXEC` the new slot must carry the bit. The shared status
-candidate must omit it. In `test_priority` an unsupported mode must
+must omit it. In `test_priority` an unsupported mode must
 produce no slot, policy input or local identity even on a complete name.
 
 ## Check a fixed clock
