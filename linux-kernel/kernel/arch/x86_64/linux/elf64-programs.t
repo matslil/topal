@@ -513,3 +513,91 @@ pub interpreter-header-read is fn (
   step
     ReadInterpreterHeader key then header-window (key, (report, error))
     otherwise UnknownHeader
+
+# TK-X64-ELF-INTERPRETER-TABLE-001. The main and interpreter tables
+# share geometry. Only the main table supplies an interpreter name.
+pub InterpreterTable is Union
+  UnknownInterpreterTable
+  InterpreterTableFailure : Int
+  ReadInterpreterTable : ((Int, Int, List Int, Int, Int, Int, Int), List Int, Int, Int)
+  InterpreterTableData : ((Int, Int, List Int, Int, Int, Int, Int), List Int, List Int)
+
+interpreter-image is fn (
+  (object : Int, version : Int, path : List Int, selected : Int, size : Int, mode : Int, description : Int)
+) -> (Int, Int)
+  (selected, description)
+
+interpreter-span is fn (
+  (key : (Int, Int, List Int, Int, Int, Int, Int), bytes : List Int),
+  (image : (Int, Int), offset : Int, count : Int)
+) -> InterpreterTable
+  ReadInterpreterTable (key, bytes, offset, count)
+
+interpreter-geometry is fn (
+  key : (Int, Int, List Int, Int, Int, Int, Int), bytes : List Int
+) -> InterpreterTable
+  layout is (little (bytes, 32, 8), little (bytes, 54, 2), little (bytes, 56, 2))
+  program-table (interpreter-image key, layout)
+    ReadProgramTable range then interpreter-span ((key, bytes), range)
+    ProgramError code then InterpreterTableFailure (-80)
+    otherwise UnknownInterpreterTable
+
+interpreter-format is fn (key : (Int, Int, List Int, Int, Int, Int, Int), bytes : List Int) -> InterpreterTable
+  empty : List Int is Empty
+  signature is (((empty append 127) append 69) append 76) append 70
+  identified is (bytes select-index (0 .. 4)) = signature
+  identified and ((little (bytes, 18, 2)) = 62)
+    true then interpreter-geometry (key, bytes)
+    false then InterpreterTableFailure (-80)
+
+main-status is fn (
+  (key : (Int, Int, List Int, Int, Int, Int, Int), bytes : List Int), code : Int
+) -> InterpreterTable
+  code = 0
+    true then interpreter-format (key, bytes)
+    false then main-failed code
+
+main-failed is fn (code : Int) -> InterpreterTable
+  (code < 0) and (code >= -4095)
+    true then InterpreterTableFailure code
+    false then UnknownInterpreterTable
+
+main-matches? is fn (
+  (object : Int, version : Int, path : List Int, selected : Int, size : Int, mode : Int, description : Int),
+  reported : (Int, Int)
+) -> Boolean
+  (object, version) = reported
+
+check-main is fn (
+  (key : (Int, Int, List Int, Int, Int, Int, Int), bytes : List Int),
+  (object : Int, version : Int, code : Int)
+) -> InterpreterTable
+  main-matches? (key, (object, version))
+    false then UnknownInterpreterTable
+    true then main-status ((key, bytes), code)
+
+main-completion is fn (
+  data : ((Int, Int, List Int, Int, Int, Int, Int), List Int), main : Optional (Int, Int, Int)
+) -> InterpreterTable
+  main
+    None then UnknownInterpreterTable
+    Some result then check-main (data, result)
+
+pub interpreter-table-start is fn (
+  step : InterpreterHeader, main : Optional (Int, Int, Int)
+) -> InterpreterTable
+  step
+    InterpreterHeaderData data then main-completion (data, main)
+    HeaderReadFailure code then InterpreterTableFailure code
+    otherwise UnknownInterpreterTable
+
+interpreter-ticket is fn (
+  (key : (Int, Int, List Int, Int, Int, Int, Int), bytes : List Int, offset : Int, count : Int)
+) -> Optional (Int, Int, Int, Int, Int)
+  ticket ((5, offset, count), interpreter-image key)
+
+pub interpreter-table-request is fn (step : InterpreterTable) -> Optional (Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  step
+    ReadInterpreterTable data then interpreter-ticket data
+    otherwise absent
