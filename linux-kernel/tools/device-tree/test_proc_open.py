@@ -6,9 +6,11 @@ from published_directory import FIRMWARE_LIBRARY, LINUX_LIBRARY, PublishedCompar
 from test_cwd_calls import ADAPTER, CURSOR, DIRECTORIES, ENCODER, FLAGS, SLOTS, TABLE, answers, path
 from test_device_tree import Some, display
 from test_dirent64 import record
-from test_firmware_namespace import BOOT, FIRMWARE, IDENTITIES, MOUNT, TREE
+from test_firmware_namespace import BOOT, FIRMWARE, IDENTITIES, LIBRARIES, MODULES as TREE_MODULES, MOUNT, TREE
+from test_mounted_stat import ENCODE, PROC, TIMES, attrs, packed
 from test_open_flags import CLOEXEC, DIRECTORY, NOFOLLOW
-from test_proc_directory import INVENTORY, ROWS
+from test_proc_directory import INVENTORY, KEY, LIMIT, ROWS
+from test_stat_link import MODULES as STAT_MODULES, QUERY
 
 
 OWNER = INVENTORY + """
@@ -23,13 +25,16 @@ no-report : Optional (Int, Int, Int, Boolean, Boolean) is None
 read is Some (7, no-suffix, 5, false, true, true, 40)
 permit is Some (7, 9, 5, false, true)
 """
-MOUNTED = MOUNT + OWNER + SLOTS + DIRECTORIES + f"""
-mount is linux boot-namespace boot-with-procfs
-publish is linux boot-namespace boot-device-tree-link
+PUBLICATION = """
+mount is linux boot-namespace boot-proc-attach
+publish is linux boot-namespace boot-proc-binding
 bind is vfs namespace namespace-link-view
-proc is mount (boot, 7)
-system is validate (combine ((proc, 18, 19), subtree), 255)
-mounted is bind (system, publish (7, Some 101))
+with-proc is mount (proc-view, (9, candidate))
+system is validate (with-proc, 255)
+publication is publish proc-view
+mounted is bind (system, publication)
+"""
+MOUNTED = MOUNT + OWNER + PUBLICATION + SLOTS + DIRECTORIES + f"""
 home is start system
 intent is vfs open-flags boot-linked-intent
 status is vfs open-flags boot-open-status
@@ -268,6 +273,67 @@ final is advance (last, (at-end, amount no-data))
 )
 """, "Some 4", display(Some(head)), "Some 128", display(Some(tail)), "None",
             "DirectoryRead Retained (RecordSpan (5, 10, 128), 5)", "Some 128", "Some 0")
+
+    def test_attachment(self):
+        source = self.snapshot_source() + MOUNT + INVENTORY + PUBLICATION
+        self.compare_text(source + f"""
+walk is vfs namespace namespace-lookup-linked
+found is vfs namespace namespace-link-result
+options is linux boot-namespace boot-link-options
+path : List Int is {display(b"/proc/device-tree")}
+start is ((absent, path), options true)
+stale is validate (mount (proc-view, (10, candidate)), 255)
+invalid is make-proc (mounted-proc, (registered, 40, 40, visible))
+missing is validate (mount (invalid, (9, candidate)), 255)
+bare is make-proc ((7, 9, {LIMIT}, no-publication), (static, 40, 41, visible))
+plain is validate (mount (bare, (9, candidate)), 255)
+wrong is make-proc ((7, 9, {LIMIT}, Some (65001, 102)), inventory)
+bad is validate (mount (wrong, (9, candidate)), 255)
+unpublished is bind (plain, publish bare)
+mismatch is bind (bad, publish wrong)
+ok is walk (mounted, start)
+delegated is walk (unpublished, start)
+refused is walk (mismatch, start)
+(
+  found ok, lookup (stale, (absent, base-path)),
+  lookup (missing, (absent, base-path)), found delegated, found refused
+)
+""", LIBRARIES, TREE_MODULES, answers(
+            "LocalObject 101", "UnavailableTree", "UnavailableTree",
+            f"ExternalPath (7, {display(KEY)})", "UnavailableTree",
+        ), check_file=True)
+
+    def test_stat(self):
+        # The supplied inode agrees with the directory record. An
+        # otherwise correct report with the target's inode is stale.
+        self.assertEqual(PROC[1], ROWS[4][0])
+        alternate = (PROC[0], 101, *PROC[2:])
+        expected = packed(attrs(PROC, 0o120777, 1, 29), TIMES)
+        setup = f"path : List Int is {display(b'/proc/device-tree')}\n"
+        source = self.snapshot_source() + MOUNT + INVENTORY + PUBLICATION + setup + QUERY + ENCODE
+        self.compare_text(source + f"""
+check-link is linux boot-namespace boot-proc-link-stat
+q is begin ((home, Some terminated, 4096), lstat-name ())
+plan is prepare (q, local)
+observed is observation (complete (plan, budget))
+chosen is link observed
+claim is (7, dt-key, base-path)
+no-link : Optional (Int, List Int, List Int) is None
+times is {display(TIMES)}
+reply is Some (claim, true, {display(PROC)}, times)
+wrong is Some (claim, true, {display(alternate)}, times)
+refused is Some (claim, false, {display(PROC)}, times)
+bare is make-proc ((7, 9, {LIMIT}, no-publication), (static, 40, 41, visible))
+current is check-link (proc-view, (9, chosen, reply))
+record is stage ((no-error, current), Some 144)
+(
+  offer record, check-link (proc-view, (9, chosen, wrong)),
+  check-link (proc-view, (9, chosen, refused)), check-link (proc-view, (10, chosen, reply)),
+  check-link (bare, (9, chosen, reply)),
+  check-link (proc-view, (9, no-link, reply)),
+  check-link (proc-view, (9, Some (6, dt-key, base-path), reply))
+)
+""", LIBRARIES, STAT_MODULES, display((Some(expected), *([None] * 6))), check_file=True)
 
 
 if __name__ == "__main__":

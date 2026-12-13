@@ -377,7 +377,7 @@ pub boot-cwd-result is fn (offer : CwdOffer, receipt : Optional List Int) -> Opt
 # namespace object is independent of every inode visible in this mount.
 pub ProcRoot is Union
   NoProcRoot
-  ProcRows : (Int, Int, List (Int, Int, Int, List Int))
+  ProcRows : (Int, Int, List (Int, Int, Int, List Int), Optional (Int, Int))
 
 proc-order-step is fn ((pending : List Int, order : Int), byte : Int) -> (List Int, Int)
   pending
@@ -426,6 +426,17 @@ proc-registration is fn ((rows : List (Int, Int, Int, List Int), used : List Int
     true then (next, used append inode, name, checked, last, Some inode)
     false then (next, used append inode, name, checked, last, observed)
 
+# TK-LINUX-PROC-PUBLICATION-001. A link has a visible procfs inode
+# and a separately verified object at the target of the link.
+proc-published? is fn ((inode : Int, target : Int), observed : Optional Int) -> Boolean
+  (target > 0) and (observed = (Some inode))
+
+proc-link-valid? is fn (link : Optional (Int, Int), observed : Optional Int) -> Boolean
+  absent : Optional Int is None
+  link
+    None then observed = absent
+    Some pair then proc-published? (pair, observed)
+
 proc-digits is fn (pid : Int) -> List Int
   empty : List Int is Empty
   parts is collect (pid iterate ({ i } units (i /% 10)) take-while ({ i } i > 0))
@@ -443,18 +454,18 @@ proc-process is fn ((rows : List (Int, Int, Int, List Int), used : List Int, pre
     false then (rows, used, previous, pending, limit, false)
     true then (rows append (proc-pending ((previous, pending), pid)), used append inode, pid, inode, limit, true)
 
-proc-end is fn ((owner : Int, generation : Int), (rows : List (Int, Int, Int, List Int), used : List Int, previous : Int, pending : Int, limit : Int, valid : Boolean)) -> ProcRoot
+proc-end is fn ((owner : Int, generation : Int, link : Optional (Int, Int)), (rows : List (Int, Int, Int, List Int), used : List Int, previous : Int, pending : Int, limit : Int, valid : Boolean)) -> ProcRoot
   valid
     false then NoProcRoot
-    true then ProcRows (owner, generation, rows append (proc-pending ((previous, pending), limit)))
+    true then ProcRows (owner, generation, rows append (proc-pending ((previous, pending), limit)), link)
 
-proc-groups is fn ((owner : Int, generation : Int, limit : Int, link : Optional Int, process-link : Int, thread-link : Int, groups : List (Int, Int)), (rows : List (Int, Int, Int, List Int), used : List Int, previous : List Int, valid : Boolean, last : Int, observed : Optional Int)) -> ProcRoot
+proc-groups is fn ((owner : Int, generation : Int, limit : Int, link : Optional (Int, Int), process-link : Int, thread-link : Int, groups : List (Int, Int)), (rows : List (Int, Int, Int, List Int), used : List Int, previous : List Int, valid : Boolean, last : Int, observed : Optional Int)) -> ProcRoot
   prefix is rows append (process-link, 257, 10, system-label "self")
-  initial is (prefix, used, 0, thread-link, limit, valid and (link = observed))
+  initial is (prefix, used, 0, thread-link, limit, valid and (proc-link-valid? (link, observed)))
   result is groups fold initial { state, pair } proc-process (state, pair)
-  proc-end ((owner, generation), result)
+  proc-end ((owner, generation, link), result)
 
-proc-prefix is fn ((owner : Int, generation : Int, limit : Int, link : Optional Int), (fixed : List (Int, Int, List Int), process-link : Int, thread-link : Int, groups : List (Int, Int))) -> ProcRoot
+proc-prefix is fn ((owner : Int, generation : Int, limit : Int, link : Optional (Int, Int)), (fixed : List (Int, Int, List Int), process-link : Int, thread-link : Int, groups : List (Int, Int))) -> ProcRoot
   empty : List (Int, Int, Int, List Int) is Empty
   none : List Int is Empty
   absent : Optional Int is None
@@ -467,14 +478,14 @@ proc-prefix is fn ((owner : Int, generation : Int, limit : Int, link : Optional 
   result is fixed fold initial { state, row } proc-registration (state, row)
   proc-groups ((owner, generation, limit, link, process-link, thread-link, groups), result)
 
-pub boot-proc-root is fn ((owner : Int, generation : Int, limit : Int, link : Optional Int), (fixed : List (Int, Int, List Int), process-link : Int, thread-link : Int, groups : List (Int, Int))) -> ProcRoot
+pub boot-proc-root is fn ((owner : Int, generation : Int, limit : Int, link : Optional (Int, Int)), (fixed : List (Int, Int, List Int), process-link : Int, thread-link : Int, groups : List (Int, Int))) -> ProcRoot
   identity is (owner > 0) and (generation > 0)
   counts is (not (empty? fixed)) and ((entry-count fixed) <= 254)
   identity and (counts and ((limit > 1) and (limit <= 4194304)))
     true then proc-prefix ((owner, generation, limit, link), (fixed, process-link, thread-link, groups))
     false then NoProcRoot
 
-proc-entries is fn ((owner : Int, generation : Int, rows : List (Int, Int, Int, List Int))) -> Optional List (Int, Int, Int, List Int)
+proc-entries is fn ((owner : Int, generation : Int, rows : List (Int, Int, Int, List Int), link : Optional (Int, Int))) -> Optional List (Int, Int, Int, List Int)
   Some rows
 
 pub boot-proc-rows is fn (view : ProcRoot) -> Optional List (Int, Int, Int, List Int)
@@ -482,6 +493,75 @@ pub boot-proc-rows is fn (view : ProcRoot) -> Optional List (Int, Int, Int, List
   view
     NoProcRoot then absent
     ProcRows data then proc-entries data
+
+# TK-LINUX-PROC-PUBLICATION-001. Use the same retained view for
+# mount attachment, VFS link binding and stat of the link itself.
+proc-attach is fn ((owner : Int, generation : Int, rows : List (Int, Int, Int, List Int), link : Optional (Int, Int)), (current : Int, candidate : Optional List (Int, Int, List Int, Boolean, Boolean, Int, Int))) -> Optional List (Int, Int, List Int, Boolean, Boolean, Int, Int)
+  absent : Optional List (Int, Int, List Int, Boolean, Boolean, Int, Int) is None
+  current = generation
+    true then proc-append (owner, candidate)
+    false then absent
+
+proc-append is fn (owner : Int, candidate : Optional List (Int, Int, List Int, Boolean, Boolean, Int, Int)) -> Optional List (Int, Int, List Int, Boolean, Boolean, Int, Int)
+  candidate
+    Some rows then Some (boot-with-procfs (rows, owner))
+    None then candidate
+
+pub boot-proc-attach is fn (view : ProcRoot, input : (Int, Optional List (Int, Int, List Int, Boolean, Boolean, Int, Int))) -> Optional List (Int, Int, List Int, Boolean, Boolean, Int, Int)
+  absent : Optional List (Int, Int, List Int, Boolean, Boolean, Int, Int) is None
+  view
+    NoProcRoot then absent
+    ProcRows data then proc-attach (data, input)
+
+proc-target is fn (owner : Int, (inode : Int, target : Int)) -> Optional (Int, List Int, List Int, Int, List Int)
+  boot-device-tree-link (owner, Some target)
+
+proc-binding is fn ((owner : Int, generation : Int, rows : List (Int, Int, Int, List Int), link : Optional (Int, Int))) -> Optional (Int, List Int, List Int, Int, List Int)
+  absent : Optional (Int, List Int, List Int, Int, List Int) is None
+  link
+    None then absent
+    Some pair then proc-target (owner, pair)
+
+pub boot-proc-binding is fn (view : ProcRoot) -> Optional (Int, List Int, List Int, Int, List Int)
+  absent : Optional (Int, List Int, List Int, Int, List Int) is None
+  view
+    NoProcRoot then absent
+    ProcRows data then proc-binding data
+
+proc-link-fields is fn ((owner : Int, pair : (Int, Int)), (claim : (Int, List Int, List Int), allowed : Boolean, fields : (Int, Int, Int, Int, Int, Int), times : (Int, Int, Int, Int, Int, Int))) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  proc-published? (pair, Some (reported-inode fields))
+    true then proc-stat-match ((owner, proc-link-name (), proc-link-text ()), (claim, allowed, fields, times))
+    false then absent
+
+proc-link-reply is fn ((owner : Int, link : Optional (Int, Int)), report : ((Int, List Int, List Int), Boolean, (Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  link
+    None then absent
+    Some pair then proc-link-fields ((owner, pair), report)
+
+proc-link-selection is fn ((owner : Int, generation : Int, rows : List (Int, Int, Int, List Int), link : Optional (Int, Int)), (current : Int, selected : Optional (Int, List Int, List Int), report : ((Int, List Int, List Int), Boolean, (Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)))) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  (current = generation) and (proc-link-selected? (owner, selected))
+    true then proc-link-reply ((owner, link), report)
+    false then absent
+
+proc-link-selected? is fn (owner : Int, selected : Optional (Int, List Int, List Int)) -> Boolean
+  selected
+    None then false
+    Some link then link = (owner, proc-link-name (), proc-link-text ())
+
+proc-link-observation is fn (data : (Int, Int, List (Int, Int, Int, List Int), Optional (Int, Int)), (current : Int, selected : Optional (Int, List Int, List Int), report : Optional ((Int, List Int, List Int), Boolean, (Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)))) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  report
+    None then absent
+    Some reply then proc-link-selection (data, (current, selected, reply))
+
+pub boot-proc-link-stat is fn (view : ProcRoot, input : (Int, Optional (Int, List Int, List Int), Optional ((Int, List Int, List Int), Boolean, (Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)))) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  view
+    NoProcRoot then absent
+    ProcRows data then proc-link-observation (data, input)
 
 # TK-LINUX-PROC-OPEN-001. A positive reply confirms the exact mount,
 # generation, description proposal and access intent for this lookup.
@@ -519,7 +599,7 @@ proc-reported is fn (data : (Int, Int, Int, List (Int, Int, Int, List Int), Bool
     None then UnconfirmedProc
     Some reply then proc-admit (data, reply)
 
-proc-delegated is fn ((owner : Int, generation : Int, rows : List (Int, Int, Int, List Int)), (request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), report : Optional (Int, Int, Int, Boolean, Boolean))) -> ProcOpen
+proc-delegated is fn ((owner : Int, generation : Int, rows : List (Int, Int, Int, List Int), link : Optional (Int, Int)), (request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), report : Optional (Int, Int, Int, Boolean, Boolean))) -> ProcOpen
   request
     None then UnconfirmedProc
     Some data then proc-request ((owner, generation, rows, report), data)

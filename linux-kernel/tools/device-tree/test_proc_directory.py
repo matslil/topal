@@ -19,7 +19,7 @@ ROWS = [
 INVENTORY = f"""
 make-proc is linux boot-namespace boot-proc-root
 proc-rows is linux boot-namespace boot-proc-rows
-no-inode : Optional Int is None
+no-publication : Optional (Int, Int) is None
 sys : List Int is {display(b"sys")}
 stat-key : List Int is {display(b"stat")}
 dt-key : List Int is {display(KEY)}
@@ -29,7 +29,7 @@ static is no-fixed append (31, 4, sys) append (32, 8, stat-key)
 registered is static append (65001, 10, dt-key)
 visible is no-groups append (1, 51) append (72, 52) append (1003, 53)
 inventory is (registered, 40, 41, visible)
-mounted-proc is (7, 9, {LIMIT}, Some 65001)
+mounted-proc is (7, 9, {LIMIT}, Some (65001, 101))
 proc-view is make-proc (mounted-proc, inventory)
 """
 
@@ -49,7 +49,7 @@ class ProcDirectory(PublishedComparison):
             (40, 257, 10, b"self"), (41, END, 10, b"thread-self"),
         ]
         self.compare_rows(f"""
-bare is make-proc ((7, 9, {LIMIT}, no-inode), (static, 40, 41, no-groups))
+bare is make-proc ((7, 9, {LIMIT}, no-publication), (static, 40, 41, no-groups))
 proc-rows bare
 """, Some(rows))
 
@@ -60,7 +60,7 @@ proc-rows bare
         ]
         self.compare_rows("""
 groups is no-groups append (32767, 51)
-view is make-proc ((7, 9, 32768, Some 65001), (registered, 40, 41, groups))
+view is make-proc ((7, 9, 32768, Some (65001, 101)), (registered, 40, 41, groups))
 proc-rows view
 """, Some(rows))
 
@@ -70,8 +70,9 @@ proc-rows view
 
     def test_publication(self):
         self.reject([
-            f"(7, 9, {LIMIT}, no-inode), inventory",
-            f"(7, 9, {LIMIT}, Some 65002), inventory",
+            f"(7, 9, {LIMIT}, no-publication), inventory",
+            f"(7, 9, {LIMIT}, Some (65002, 101)), inventory",
+            f"(7, 9, {LIMIT}, Some (65001, 0)), inventory",
             "mounted-proc, (static, 40, 41, visible)",
             "mounted-proc, (wrong-kind, 40, 41, visible)",
             "mounted-proc, (no-fixed, 40, 41, visible)",
@@ -93,8 +94,8 @@ proc-rows view
             "mounted-proc, (registered, 40, 41, visible append (1003, 54))",
             "mounted-proc, (registered, 40, 41, visible append (1002, 54))",
             f"mounted-proc, (registered, 40, 41, visible append ({LIMIT}, 54))",
-            f"(7, 9, {LIMIT + 1}, Some 65001), inventory",
-            "(7, 9, 1, Some 65001), inventory",
+            f"(7, 9, {LIMIT + 1}, Some (65001, 101)), inventory",
+            "(7, 9, 1, Some (65001, 101)), inventory",
         ])
 
     def test_names(self):
@@ -127,7 +128,7 @@ middle : List Int is {display(names[1])}
 right : List Int is {display(names[2])}
 names is no-fixed append (11, 8, left) append (12, 8, middle) append (13, 8, right)
 groups is no-groups append (1, 51) append (4194303, 52)
-view is make-proc ((7, 9, {LIMIT}, no-inode), (names, 40, 41, groups))
+view is make-proc ((7, 9, {LIMIT}, no-publication), (names, 40, 41, groups))
 proc-rows view
 """, Some(expected))
 
@@ -152,9 +153,9 @@ large is eight concat eight
 
     def test_identity(self):
         self.reject([
-            f"(0, 9, {LIMIT}, Some 65001), inventory",
-            f"(7, 0, {LIMIT}, Some 65001), inventory",
-            f"(7, 9, {LIMIT}, Some 65001), (registered append extra, 40, 41, visible)",
+            f"(0, 9, {LIMIT}, Some (65001, 101)), inventory",
+            f"(7, 0, {LIMIT}, Some (65001, 101)), inventory",
+            f"(7, 9, {LIMIT}, Some (65001, 101)), (registered append extra, 40, 41, visible)",
         ], f"""
 name : List Int is {display(b"z" * 12)}
 extra is (0, 8, name)
