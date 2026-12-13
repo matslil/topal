@@ -22,6 +22,10 @@ pub SlotReply is Union
   NoTable
   NoOpenRequest
   CheckOnly : Int
+  SlotFlag : Boolean
+  DescriptionStatus : Int
+  CapacityRequest : (Int, Int)
+  InvalidControlWords
 
 # Keep both the proposed and original tables until confirmation.
 # Each release is (slot, description, serial, final reference).
@@ -421,3 +425,73 @@ pub slots-finish is fn (original : DescriptorTable, (plan : SlotPlan, report : S
   report
     InvalidReport then no-releases (original, OwnerMismatch)
     Recorded data then finish-report ((original, plan), (current-plan? (original, plan)) and (confirmed? (plan, data)))
+
+# TK-VFS-DESCRIPTOR-CONTROL-001. A valid request selects exactly one
+# action. Inspect the live row before interpreting the action fields.
+count-choice is fn (selected : Boolean) -> Int
+  selected
+    true then 1
+    false then 0
+
+flag-count is fn (change : Optional Boolean) -> Int
+  change
+    None then 0
+    Some flag then 1
+
+alias-count is fn (duplicate : Optional (Int, Boolean)) -> Int
+  duplicate
+    None then 0
+    Some pair then 1
+
+control-alias is fn ((table : DescriptorTable, fd : Int), (minimum : Int, flag : Boolean)) -> SlotPlan
+  slots-duplicate (table, (fd, minimum, flag))
+
+control-change is fn ((table : DescriptorTable, fd : Int), change : Optional Boolean) -> SlotPlan
+  change
+    None then no-releases (table, BadArgument)
+    Some flag then slots-set-flag (table, (fd, flag))
+
+control-update is fn ((table : DescriptorTable, fd : Int), (change : Optional Boolean, duplicate : Optional (Int, Boolean))) -> SlotPlan
+  duplicate
+    None then control-change ((table, fd), change)
+    Some pair then control-alias ((table, fd), pair)
+
+control-status is fn (table : DescriptorTable, fd : Int) -> SlotPlan
+  slots-status (table, fd)
+    None then no-releases (table, OwnerMismatch)
+    Some value then no-releases (table, DescriptionStatus value)
+
+control-read is fn ((table : DescriptorTable, fd : Int, id : Int, serial : Int), status : Boolean) -> SlotPlan
+  status
+    true then control-status (table, fd)
+    false then no-releases (table, CapacityRequest (id, serial))
+
+control-observe is fn ((table : DescriptorTable, fd : Int, id : Int, serial : Int, flag : Boolean), (read : Boolean, status : Boolean)) -> SlotPlan
+  read
+    true then no-releases (table, SlotFlag flag)
+    false then control-read ((table, fd, id, serial), status)
+
+control-action is fn ((table : DescriptorTable, fd : Int, id : Int, serial : Int, flag : Boolean), (read : Boolean, status : Boolean, capacity : Boolean, change : Optional Boolean, duplicate : Optional (Int, Boolean))) -> SlotPlan
+  reads is ((count-choice read) + (count-choice status)) + (count-choice capacity)
+  writes is (flag-count change) + (alias-count duplicate)
+  (reads + writes) = 1
+    false then no-releases (table, BadArgument)
+    true then control-selected ((table, fd, id, serial, flag), (reads, read, status, change, duplicate))
+
+control-selected is fn ((table : DescriptorTable, fd : Int, id : Int, serial : Int, flag : Boolean), (reads : Int, read : Boolean, status : Boolean, change : Optional Boolean, duplicate : Optional (Int, Boolean))) -> SlotPlan
+  reads = 1
+    true then control-observe ((table, fd, id, serial, flag), (read, status))
+    false then control-update ((table, fd), (change, duplicate))
+
+control-live is fn ((table : DescriptorTable, actions : (Boolean, Boolean, Boolean, Optional Boolean, Optional (Int, Boolean))), (fd : Int, id : Int, serial : Int, flag : Boolean)) -> SlotPlan
+  control-action ((table, fd, id, serial, flag), actions)
+
+control-slot is fn ((table : DescriptorTable, fd : Int), actions : (Boolean, Boolean, Boolean, Optional Boolean, Optional (Int, Boolean))) -> SlotPlan
+  slots-entry (table, fd)
+    None then no-releases (table, BadDescriptor)
+    Some row then control-live ((table, actions), row)
+
+pub slots-control is fn (table : DescriptorTable, request : Record (descriptor : Optional Int, read-flag : Boolean, write-flag : Optional Boolean, read-status : Boolean, duplicate : Optional (Int, Boolean), capacity : Boolean)) -> SlotPlan
+  request descriptor
+    None then no-releases (table, InvalidControlWords)
+    Some fd then control-slot ((table, fd), (request read-flag, request read-status, request capacity, request write-flag, request duplicate))
