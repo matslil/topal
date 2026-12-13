@@ -145,6 +145,35 @@ short read check the count 4 and confirm that changing one byte
 withholds the result. A reported copy failure after permission gives
 −14. A missing receipt alone cannot establish that error.
 
+### Check opens through the procfs link
+
+Review the [fixed callers](test_link_open.py), the [open modules](#check-immutable-open-results)
+and the [procfs fixture](#check-the-procfs-link). These cases build
+the mount from a synthetic tree containing an empty property, a
+single zero byte and a child directory. The supplied names are lists
+of bytes. No file in the host's procfs or sysfs supplies the answer.
+Use the [published module checks](#check-the-published-directory-modules)
+for source review, directory isolation and output verification.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_link_open.py -f -v \
+  LinkOpen.test_final LinkOpen.test_property LinkOpen.test_order LinkOpen.test_budget \
+  LinkOpen.test_views LinkOpen.test_priority LinkOpen.test_relative LinkOpen.test_directory \
+  LinkOpen.test_openat_property
+```
+
+For [the final component](../../design/source-boot-open.md#tk-vfs-open-link-001),
+check the normalized mode first. A selected link cannot yield a slot.
+With a trailing slash, check the remaining allowance and compare
+the listing with the expected rows for the canonical path. Below the
+link, check the metadata before reading the backing. A missing index
+must leave slot 1 available. For a relative lookup verify which slot
+was queried in the original table. In `test_openat_property` check
+the dot row against the retained directory listing. The relative open
+should start at object 101 with a fresh allowance. Reading the property
+must leave the directory at entry 2. Leave mount publication, access
+rights and guest delivery to their owners.
+
 ## Check the raw boot file
 
 The [raw file tests](test_boot_fdt.py) use invented bytes and the
@@ -754,8 +783,9 @@ These cases compare values supplied to pure functions. The constants
 come from the pinned UAPI and are independent of the host.
 
 ```sh
-rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_open_flags.py -v OpenFlags.test_width OpenFlags.test_modes OpenFlags.test_unknown_bits
-rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_open_flags.py -v OpenFlags.test_priority OpenFlags.test_read
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_open_flags.py -f -v \
+  OpenFlags.test_batch_isolation OpenFlags.test_width OpenFlags.test_modes OpenFlags.test_unknown_bits \
+  OpenFlags.test_priority OpenFlags.test_read OpenFlags.test_linked_intent
 ```
 
 Compare the [normalized mode and status](../../step-4-source-open.md#x86-64-open-flags)
@@ -763,6 +793,13 @@ first. A modifier in the high half must leave the low word alone.
 With `O_CLOEXEC` the new slot must carry the bit. The shared status
 must omit it. In `test_priority` an unsupported mode must
 produce no slot, policy input or local identity even on a complete name.
+In `test_linked_intent` check that both write modes preserve the
+decision to follow the final link.
+`test_batch_isolation` mocks the interpreter and compiler stages.
+It expects two distinct directories and stops after the second
+interpreter disagrees. Unexpected files in any application directory
+must stop that comparison before staging. Keep the directory check
+in place when splitting cases into batches.
 
 ## Check immutable open results
 
