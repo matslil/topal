@@ -419,6 +419,55 @@ pub descriptor-read-result is fn (plan : DescriptorRead, result : Record (refere
     false then absent
     true then read-result (plan, reply)
 
+# TK-X64-SNAPSHOT-READ-001. A short piece can only end a transfer.
+# The owner already checked the bytes against the original proposal.
+snapshot-step is fn (
+  (next : Int, full : Boolean, valid : Boolean), (at : Int, length : Int)
+) -> (Int, Boolean, Boolean)
+  ordered is (at = next) and (full and valid)
+  fits is (length > 0) and (length <= 256)
+  (next + length, length = 256, ordered and fits)
+
+snapshot-total is fn (
+  (next : Int, full : Boolean, valid : Boolean), (amount : Int, count : Int)
+) -> Optional Int
+  absent : Optional Int is None
+  valid and ((next = amount) and (amount <= count))
+    true then Some amount
+    false then absent
+
+snapshot-amount is fn (
+  (amount : Int, count : Int), (pieces : List (Int, Int), claimed : Boolean)
+) -> Optional Int
+  progress is pieces fold (0, true, claimed) { state, piece } snapshot-step (state, piece)
+  snapshot-total (progress, (amount, count))
+
+snapshot-error is fn (
+  plan : DescriptorRead,
+  (allowed : Boolean, invalid : Boolean, refused : Boolean, untouched : Boolean)
+) -> Optional Int
+  absent : Optional Int is None
+  missing : Optional List Int is None
+  reply is (bytes is missing, invalid is invalid, refused is refused, untouched is untouched)
+  allowed
+    true then read-result (plan, reply)
+    false then absent
+
+pub descriptor-snapshot-result is fn (
+  plan : DescriptorRead,
+  result : Record (reference : Optional (Int, Int), offset : Optional Int, count : Int, amount : Optional Int, pieces : List (Int, Int), invalid : Boolean, refused : Boolean, untouched : Boolean)
+) -> Optional Int
+  request is descriptor-read-request plan
+  referenced is same-read-pair? (request reference, result reference)
+  positioned is same-read-offset? (request offset, result offset)
+  matches is (referenced and positioned) and ((request count) = (result count))
+  owner is not (no-read-pair? (request reference))
+  failed is (result untouched) or ((result invalid) or (result refused))
+  allowed is matches and (empty? (result pieces))
+  result amount
+    None then snapshot-error (plan, (allowed, result invalid, result refused, result untouched))
+    Some amount then snapshot-amount ((amount, request count), (result pieces, (owner and matches) and (not failed)))
+
 # TK-X64-DIRECTORY-IO-001. A byte read never enumerates entries.
 # Both words have already passed numerical admission. The supplied
 # positional interval must also fit the signed file-offset domain.
