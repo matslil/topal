@@ -4,7 +4,7 @@ import hashlib
 import json
 import subprocess
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 from published_directory import (
     FIRMWARE_LIBRARY, LINUX_LIBRARY, TARGET, VFS_LIBRARY, PublishedComparison,
@@ -77,12 +77,31 @@ class PublishedDirectory(PublishedComparison):
                     self.assertFalse(any(self.app.iterdir()))
             run.assert_not_called()
 
+    def test_unexpected_sibling_stops_before_staging(self):
+        extra = self.app / "sibling.t"
+        extra.write_text(PREAMBLE + "1\n", encoding="utf-8")
+        with patch.object(self, "output") as run:
+            with self.assertRaisesRegex(AssertionError, "unexpected application inputs"):
+                self.compare_text("42\n", "", [], "42", check_file=True)
+            run.assert_not_called()
+            self.assertEqual(list(self.app.iterdir()), [extra])
+
     def test_interpreter_disagreement_stops_comparison(self):
         # A combined check must never fall back to a compiler-only comparison.
         with patch.object(self, "output", return_value=b"41\n") as run:
             with self.assertRaises(AssertionError):
                 self.compare_text("42\n", "", [], "42")
-            run.assert_called_once_with([TOPAL, self.app])
+            run.assert_called_once_with([TOPAL, "--library-root", self.app, self.app])
+            self.assertFalse((self.work / "records.t").exists())
+
+    def test_file_disagreement_stops_before_compilation(self):
+        with patch.object(self, "output", side_effect=[b"42\n", b"41\n"]) as run:
+            with self.assertRaises(AssertionError):
+                self.compare_text("42\n", "", [], "42", check_file=True)
+            command = [TOPAL, "--library-root", self.app]
+            self.assertEqual(run.call_args_list, [
+                call([*command, self.app]), call([*command, self.work / "caller.t"]),
+            ])
             self.assertFalse((self.work / "records.t").exists())
 
     def test_missing_metadata_stops_later_profiles(self):
