@@ -492,6 +492,96 @@ limits and a confirmed immutable backing. They cannot authenticate
 identical reports from separate calls. They do not exercise live
 memory, stream input, pipes, directories, mutable files or erasure.
 
+## Four-level range correction
+
+[TK-DEC-363](design/immutable-file-description.md#tk-x64-descriptor-read-001)
+corrects the earlier boundary for a variable-size transfer. The
+[pinned x86-64 sources](knowledge/x86_64/file-transfer-research.json)
+reserve the last page of the four-level range. The largest admitted
+sum is 140737488351232. An empty interval there fits. One byte
+starting there exceeds the limit.
+
+The [arithmetic check](tools/device-tree/test_descriptor_read.py) uses
+subtraction on twelve pairs of nonnegative integers. Four results
+disagreed before the correction. The [Topal predicate](kernel/arch/x86_64/vfs/descriptor-arguments.t)
+and [shared compiler provider](../src/topal-compiler/src/systems_file_descriptions.rs)
+now use the same end limit. The [128-byte case](../src/topal-compiler/src/systems_process_entry_files.rs)
+already used that boundary and now derives it from the shared constant.
+The native wrap and permission checks remain in place. The hosted
+numbers are data throughout the comparison.
+
+## Reading a directory
+
+[TK-DEC-364](design/directory-description.md#tk-x64-directory-io-001)
+uses the [Linux 7.2.9 directory contracts](knowledge/x86_64/abi-and-entry.md#lk-x64-directory-io-001--byte-reads-and-directory-iteration).
+The [descriptor adapter](kernel/arch/x86_64/vfs/descriptor-arguments.t)
+and [directory owner](kernel/vfs/directory.t) distinguish three
+questions in a single serialized call.
+
+1. A byte read resolves the current slot. The owner must confirm a
+   measured directory and live serial. After range and positional
+   checks it gives `EISDIR`, including at count zero. A missing
+   confirmation cannot establish the type. The cursor stays put.
+2. `decode-listing` takes the low 32 bits of both `getdents64` words.
+   `descriptor-listing` checks the slot observation. Missing slots
+   give `EBADF`. The inherited descriptions and a confirmed regular
+   file give `ENOTDIR`. `confirm-listing` withholds the request on
+   conflicting, incomplete or stale reports.
+3. `directory-prepare-slot` retains the plan. The
+   [encoder](kernel/arch/x86_64/vfs/dirent64.t) checks the selected
+   entries and capacity. Pass the current `directory-staging` result
+   and reported bytes to `dirent64-delivery`. Only its confirmation
+   supplies the count to `directory-finish`. Check the transition
+   with `directory-completion` and `dirent64-result`.
+
+The [directory comparisons](tools/device-tree/README.md#check-directory-descriptors)
+install a synthetic `/bin` listing without a directory-only open flag.
+The owner has three entries.
+
+| Observation | Result | Next index |
+| --- | --- | --- |
+| First request allows only 23 bytes | `EINVAL` | 0 |
+| Private staging holds only 23 bytes | No result | 0 |
+| Writable capacity is 47 for a selected 48 | `EFAULT` | 0 |
+| Missing capacity or exchanged dot records | No result | 0 |
+| Exact `.` and `..` records | 48 | 2 |
+| Reuse the earlier plan | No result | 2 |
+| Read `busybox` through the duplicate | 32 | 3 |
+| Read through the original at EOF | 0 | 3 |
+
+These are separate branches from the indicated starting states.
+The comparison packs expected bytes independently using the pinned
+layout. Matching bytes alone cannot identify another call that
+produced the same records. The owner must remain serialized.
+
+### Directory verification boundary
+
+All ten [named comparisons](tools/device-tree/README.md#check-directory-descriptors)
+passed under 512 MiB in the interpreter and hosted x86-64 builds at
+`-O0` and `-O2`. A second open of the same listing got owner 6.
+Both first serials were one. Neither owner could stage the other's
+plan. The second open offered the dot entries while owner 5 still
+offered `busybox`.
+
+The Device Tree case starts with a synthetic flattened tree, opens
+`/sys/firmware/devicetree/base` through the namespace and access policy
+and installs owner 5 at descriptor 4. The listing contains `.`, `..`,
+`flag`, `zero` and `port@2`. All 128 bytes matched the independent
+records, including padding and next cookies. The index advanced to five.
+
+The [compiler comparison](../src/topal-compiler/src/systems_word_predicate.rs)
+checks generated LLVM for `directory-interval-fits?`. Its two unsigned
+inputs require a 65-bit sum. The predicate alone has the same 400-byte
+allocation bound as the range comparison. All 22 selected compiler
+checks passed. The compiler rebuilt with 20 warnings. Formatting and
+Rust source sizes passed. Clippy completed with 1,120 compiler library
+warnings. The thirteen read comparisons passed again.
+
+These results cover source decisions and synthetic receipts. They
+leave live permission checks, actual copying, concurrent access,
+partial transfers, terminal erasure and a fresh kernel boot open.
+No guest was built or run for these checks.
+
 ## Limits
 
 The examples start from explicit values. The caller supplies an admitted

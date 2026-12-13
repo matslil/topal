@@ -46,9 +46,13 @@ follow all five modes through inherited, duplicated and reused slots.
 The [read comparisons](step-4-source-descriptors.md#reading-through-a-descriptor)
 check sequential and positional reads, including stale observations
 and receipt mismatches. Native size, linking and execution remain open.
-The next independent check can follow directory reads through the
-same slot selection and compare the error order with immutable reads
-using existing synthetic directory owners.
+The [directory checks](step-4-source-descriptors.md#reading-a-directory)
+now follow slot selection, shared positions and complete receipts through
+synthetic listings, including the Device Tree base. The [four-level
+range correction](step-4-source-descriptors.md#four-level-range-correction)
+uses numerical inputs only. The next independent check can connect
+the current descriptor observation to [working directory selection](step-4-source-namespace.md#selecting-a-working-directory)
+and verify that a failed `fchdir` leaves the old directory selected.
 Keep live handoff, native delivery and erasure open.
 
 ## Hosted comparisons

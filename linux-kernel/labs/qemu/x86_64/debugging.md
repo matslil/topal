@@ -211,6 +211,14 @@ actual mapping permissions or erasure.
 
 ### Check descriptors and directories
 
+For an unexpected range result, use the [arithmetic check](../../../../.agents/skills/topal-debug/references/toolchain.md#check-arithmetic-and-delivery-with-data)
+and `DescriptorRead.test_arithmetic`. Check the [four-level limit](../../../knowledge/x86_64/file-transfer-research.json)
+and compare the twelve Boolean results. The inputs are numbers only.
+For a skipped directory record, compare the [directory receipts](../../../tools/device-tree/README.md#check-directory-descriptors).
+In `test_delivery`, exchanging two 24-byte records leaves the index
+at zero. The exact prefix moves it to two. Stop after comparing the
+bytes, index and result. This leaves real destination access untested.
+
 For an unexpected read position, start with the
 [fixed read cases](../../../tools/device-tree/README.md#check-descriptor-reads).
 At the signed maximum a one-byte shared read fails. A positional read
