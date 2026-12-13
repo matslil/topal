@@ -93,44 +93,51 @@ mod tests {
         assert!(verifier.wait().unwrap().success());
     }
 
+    fn check_predicate(component: &SystemsWordPredicateComponent, source: &str) {
+        assert!(
+            component
+                .qualification
+                .contains("execution and publication unqualified")
+        );
+        assert_eq!(component.source_sha256, sha256(source.as_bytes()));
+        assert_eq!(component.llvm_sha256, sha256(component.llvm.as_bytes()));
+        assert!(
+            component
+                .llvm
+                .contains("target triple = \"x86_64-unknown-none\"")
+        );
+        let bridge = component
+            .llvm
+            .split_once("define i64 @topal_word_predicate_component_v1(")
+            .unwrap()
+            .1;
+        let arguments = (0..component.arity)
+            .map(|index| {
+                let conversion = format!(
+                    "%value{index} = call ptr @topal.word.runtime.int.from.u64(i64 %word{index})"
+                );
+                assert!(bridge.contains(&conversion));
+                format!("ptr %value{index}")
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        let call = bridge
+            .lines()
+            .find(|line| line.contains("call fastcc i1 @topal.predicate."))
+            .unwrap();
+        assert!(call.ends_with(&format!("({arguments})")));
+        assert!(bridge.contains("%answer = zext i1 %result to i64\n  ret i64 %answer"));
+        verify_ir(component);
+    }
+
     #[test]
     fn directory_predicates_use_the_full_domain_and_ordered_arguments() {
         // TOPAL-SYSTEMS-NUMERIC-RUNTIME-001, TK-VFS-DIRECTORY-PREDICATES-001
         let fit = emit_systems_word_predicate_component(DIRECTORY, "directory-fits?", 4).unwrap();
         let complete =
             emit_systems_word_predicate_component(DIRECTORY, "directory-complete?", 2).unwrap();
-        for component in [&fit, &complete] {
-            assert!(
-                component
-                    .qualification
-                    .contains("execution and publication unqualified")
-            );
-            assert_eq!(component.source_sha256, sha256(DIRECTORY.as_bytes()));
-            assert_eq!(component.llvm_sha256, sha256(component.llvm.as_bytes()));
-            assert!(
-                component
-                    .llvm
-                    .contains("target triple = \"x86_64-unknown-none\"")
-            );
-            let bridge = component
-                .llvm
-                .split_once("define i64 @topal_word_predicate_component_v1(")
-                .unwrap()
-                .1;
-            let arguments = (0..component.arity)
-                .map(|index| {
-                    assert!(bridge.contains(&format!("%value{index} = call ptr @topal.word.runtime.int.from.u64(i64 %word{index})")));
-                    format!("ptr %value{index}")
-                })
-                .collect::<Vec<_>>().join(", ");
-            let call = bridge
-                .lines()
-                .find(|line| line.contains("call fastcc i1 @topal.predicate."))
-                .unwrap();
-            assert!(call.ends_with(&format!("({arguments})")));
-            assert!(bridge.contains("%answer = zext i1 %result to i64\n  ret i64 %answer"));
-            verify_ir(component);
-        }
+        check_predicate(&fit, DIRECTORY);
+        check_predicate(&complete, DIRECTORY);
         assert_ne!(fit.checked_client_sha256, complete.checked_client_sha256);
         assert_ne!(fit.llvm_sha256, complete.llvm_sha256);
         assert_eq!(fit.allocation.maximum_operand_bits, 65);
@@ -140,6 +147,26 @@ mod tests {
         assert_eq!(complete.allocation.maximum_operand_bits, 64);
         assert_eq!(complete.allocation.bridge_bytes, 48);
         assert_eq!(complete.allocation.maximum_bytes, 80);
+    }
+
+    #[test]
+    fn file_position_predicates_bound_the_sum_and_unsigned_distance() {
+        // TOPAL-SYSTEMS-NUMERIC-RUNTIME-001, TK-VFS-IMMUTABLE-SEEK-001
+        const FILE: &str = include_str!("../../../linux-kernel/kernel/vfs/immutable-file.t");
+        let advance = emit_systems_word_predicate_component(FILE, "file-advance-fits?", 3).unwrap();
+        let retreat = emit_systems_word_predicate_component(FILE, "file-retreat-fits?", 2).unwrap();
+        check_predicate(&advance, FILE);
+        check_predicate(&retreat, FILE);
+        assert_ne!(advance.checked_client_sha256, retreat.checked_client_sha256);
+        assert_ne!(advance.llvm_sha256, retreat.llvm_sha256);
+        assert_eq!(advance.allocation.maximum_operand_bits, 65);
+        assert_eq!(advance.allocation.bridge_bytes, 72);
+        assert_eq!(advance.allocation.source_evaluation_bytes, 320);
+        assert_eq!(advance.allocation.maximum_bytes, 424);
+        assert_eq!(retreat.allocation.maximum_operand_bits, 64);
+        assert_eq!(retreat.allocation.bridge_bytes, 48);
+        assert_eq!(retreat.allocation.source_evaluation_bytes, 0);
+        assert_eq!(retreat.allocation.maximum_bytes, 80);
     }
 
     #[test]
