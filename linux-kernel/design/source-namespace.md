@@ -97,6 +97,23 @@ represent root itself by one slash. Preserve the component bytes exactly.
 This construction relies on the single-parent immutable tree. Mutable
 mounts, renames and unlinked directories require their own owner.
 
+### Checking a directory reference
+
+For a local directory, the owner can cross-check a resolved reference
+against the [retained listing](directory-description.md#tk-vfs-directory-listing-001).
+Use the same tree and object to produce the expected measured rows.
+Require a live description and serial, and compare every row and width.
+The directory position has no bearing on this observation. A closed
+reference, a missing listing or a description with only record widths
+cannot support it.
+
+Linux takes the directory identity from the first row of the verified
+listing. That row must describe `.` with directory type and cookie one.
+An observation leaves the listing and position unchanged. Selecting
+the object retains it independently of later closes. This check assumes
+the namespace owner supplied the canonical listing. Matching rows alone
+cannot establish live descriptor rights or snapshot ownership.
+
 ## TK-LINUX-BOOT-CWD-001
 
 For the [read-only profile](reusable-readonly-namespace.md), Linux adds

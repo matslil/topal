@@ -242,6 +242,32 @@ change-position is fn ((identity : Int, listing : DirectoryListing, index : Int,
 live-reference? is fn ((identity : Int, active : List Int, owner : Int, serial : Int)) -> Boolean
   (owner = identity) and (active contains-entry serial)
 
+# TK-VFS-CWD-001. Observe a reference against the complete measured
+# listing for the same object. The index does not affect its identity.
+verified-rows is fn (listing : DirectoryListing, (rows : List (Int, Int, Int, List Int), widths : List Int)) -> Optional List (Int, Int, Int, List Int)
+  missing : Optional List (Int, Int, Int, List Int) is None
+  matches-entries? (listing, (rows, widths))
+    true then Some rows
+    false then missing
+
+observe-listing is fn ((identity : Int, listing : DirectoryListing, index : Int, next : Int, active : List Int), (owner : Int, serial : Int, expected : (List (Int, Int, Int, List Int), List Int))) -> Optional List (Int, Int, Int, List Int)
+  missing : Optional List (Int, Int, Int, List Int) is None
+  live-reference? (identity, active, owner, serial)
+    true then verified-rows (listing, expected)
+    false then missing
+
+check-listing is fn ((state : DirectoryDescription, expected : (List (Int, Int, Int, List Int), List Int)), (owner : Int, serial : Int)) -> Optional List (Int, Int, Int, List Int)
+  missing : Optional List (Int, Int, Int, List Int) is None
+  state
+    InactiveDirectory then missing
+    LiveDirectory data then observe-listing (data, (owner, serial, expected))
+
+pub directory-observe is fn (state : DirectoryDescription, (reference : (Int, Int), expected : Optional (List (Int, Int, Int, List Int), List Int))) -> Optional List (Int, Int, Int, List Int)
+  missing : Optional List (Int, Int, Int, List Int) is None
+  expected
+    None then missing
+    Some listing then check-listing ((state, listing), reference)
+
 check-reference is fn ((identity : Int, listing : DirectoryListing, index : Int, next : Int, active : List Int), (owner : Int, serial : Int, action : DirectoryAction)) -> DirectoryTransition
   row is (identity, listing, index, next, active)
   live-reference? (identity, active, owner, serial)
