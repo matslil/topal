@@ -526,6 +526,32 @@ pub slots-prepare-replacement is fn (image : ProcessImage, (table : DescriptorTa
     RunningImage identity then prepare-running (identity, (table, copy))
     otherwise NoReplacement
 
+# TK-X64-EXEC-REQUEST-001. Recheck the whole owner observation before
+# the first proposed release. An earlier copy cannot be rebound.
+matching-copy is fn (
+  (current : (Int, Int, Int, Int, Int, Int), table : DescriptorTable),
+  (saved : (Int, Int, Int, Int, Int, Int), replace : Boolean)
+) -> Replacement
+  current = saved
+    true then prepare-running (current, (table, Some replace))
+    false then NoReplacement
+
+active-replacement is fn (
+  (current : (Int, Int, Int, Int, Int, Int), table : DescriptorTable),
+  decision : Optional ((Int, Int, Int, Int, Int, Int), Boolean)
+) -> Replacement
+  decision
+    None then NoReplacement
+    Some copy then matching-copy ((current, table), copy)
+
+pub slots-prepare-exec is fn (
+  (image : ProcessImage, table : DescriptorTable),
+  decision : Optional ((Int, Int, Int, Int, Int, Int), Boolean)
+) -> Replacement
+  image
+    RunningImage current then active-replacement ((current, table), decision)
+    otherwise NoReplacement
+
 replacement-drops is fn ((saved : (Int, Int, Int, Int, Int, Int), prepared : ImagePreparation)) -> List (Int, Int, Int, Boolean)
   slots-image-releases prepared
 
