@@ -92,7 +92,28 @@ pub boot-dirents is fn (children : Optional (Int, Int, List (Int, Boolean, List 
     None then absent
     Some data then boot-rows data
 
-# TK-LINUX-BOOT-CWD-001. The VFS supplies the absolute name without NUL.
+# TK-LINUX-BOOT-CWD-001. Linux puts the directory's own entry first.
+dot-object is fn ((inode : Int, cookie : Int, kind : Int, name : List Int)) -> Optional Int
+  missing : Optional Int is None
+  dot : List Int is Entry (46, Empty)
+  ((inode > 0) and (cookie = 1)) and ((kind = 4) and (name = dot))
+    true then Some inode
+    false then missing
+
+first-object is fn (rows : List (Int, Int, Int, List Int)) -> Optional Int
+  missing : Optional Int is None
+  first rows
+    None then missing
+    Some row then dot-object row
+
+# Accept only the directory owner's checked listing for this reference.
+pub boot-directory-object is fn (observed : Optional List (Int, Int, Int, List Int)) -> Optional Int
+  missing : Optional Int is None
+  observed
+    None then missing
+    Some rows then first-object rows
+
+# The VFS supplies the absolute name without NUL.
 pub CwdReply is Union
   CurrentName : (Int, List Int)
   NameTooLarge
