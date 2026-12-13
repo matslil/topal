@@ -1049,6 +1049,160 @@ pub namespace-finish-open is fn (start : OpenBase, response : Record (descriptor
     ReadyOpen data then walk-ready data
     RelativeOpen data then NoLocalTarget UnavailableTree
 
+# TK-VFS-OPEN-LINK-001. A three-fact request lacks the final follow
+# choice. Keep this route distinct until the lookup has consumed it.
+pub LinkedRequest is Union
+  LinkIntent : (OpenRequest, Boolean)
+
+linked-copy is fn (source : (List Int, Int), (write : Boolean, required : Boolean, close : Boolean, follow : Boolean)) -> LinkedRequest
+  LinkIntent (copy-request (source, (write, required, close)), follow)
+
+pub namespace-linked-request is fn (source : (List Int, Int), intent : Optional (Boolean, Boolean, Boolean, Boolean)) -> LinkedRequest
+  intent
+    None then LinkIntent (NoAdmittedOpen, false)
+    Some facts then linked-copy (source, facts)
+
+linked-slot is fn ((request : OpenRequest, follow : Boolean)) -> (Boolean, Boolean)
+  namespace-slot-request request
+
+pub namespace-linked-slot is fn (input : LinkedRequest) -> (Boolean, Boolean)
+  input
+    LinkIntent data then linked-slot data
+
+pub LinkedBase is Union
+  LinkBase : (OpenBase, Boolean)
+
+begin-linked is fn ((state : WorkingDirectory, proposed : Optional Int, base : Record (current : Boolean, descriptor : Optional Int)), (request : OpenRequest, follow : Boolean)) -> LinkedBase
+  LinkBase (namespace-begin-open ((state, request), (proposed, base)), follow)
+
+pub namespace-begin-linked is fn ((state : WorkingDirectory, input : LinkedRequest), (proposed : Optional Int, base : Record (current : Boolean, descriptor : Optional Int))) -> LinkedBase
+  input
+    LinkIntent data then begin-linked ((state, proposed, base), data)
+
+linked-base-slot is fn ((start : OpenBase, follow : Boolean)) -> Optional Int
+  namespace-base-slot start
+
+pub namespace-linked-base-slot is fn (start : LinkedBase) -> Optional Int
+  start
+    LinkBase data then linked-base-slot data
+
+# Check the prevalidated view against the complete retained tree.
+# Object numbers alone can agree across different snapshots.
+directory-link-tree is fn ((root-id : Int, limit : Int, rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int), link : (Int, List Int, Int, List Int))) -> Namespace
+  Tree (root-id, limit, rows)
+
+view-tree is fn (view : LinkView) -> Namespace
+  view
+    InvalidLinkView then InvalidTree
+    WithoutLink tree then tree
+    DirectoryLink data then directory-link-tree data
+
+compare-tree-row is fn ((remaining : List (Int, Int, List Int, Boolean, Boolean, Int, Int), same : Boolean), row : (Int, Int, List Int, Boolean, Boolean, Int, Int)) -> (List (Int, Int, List Int, Boolean, Boolean, Int, Int), Boolean)
+  remaining
+    Empty then (remaining, false)
+    Entry (first, rest) then (rest, same and (first = row))
+
+complete-tree? is fn ((remaining : List (Int, Int, List Int, Boolean, Boolean, Int, Int), same : Boolean)) -> Boolean
+  same and (empty? remaining)
+
+same-rows? is fn ((root-id : Int, limit : Int, rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int)), (other : Int, bound : Int, saved : List (Int, Int, List Int, Boolean, Boolean, Int, Int))) -> Boolean
+  matching is (root-id = other) and (limit = bound)
+  checked is rows fold (saved, matching) { state, row } compare-tree-row (state, row)
+  complete-tree? checked
+
+same-snapshot? is fn (data : (Int, Int, List (Int, Int, List Int, Boolean, Boolean, Int, Int)), candidate : Namespace) -> Boolean
+  candidate
+    InvalidTree then false
+    Tree other then same-rows? (data, other)
+
+same-tree? is fn (tree : Namespace, candidate : Namespace) -> Boolean
+  tree
+    InvalidTree then false
+    Tree data then same-snapshot? (data, candidate)
+
+pub LinkedWalk is Union
+  SkippedWalk : OpenTarget
+  BoundWalk : (Namespace, LinkView, Optional Int, List Int, Int, Boolean, Boolean, Boolean)
+
+bind-ready is fn ((tree : Namespace, base : Optional Int, bytes : List Int, id : Int, write : Boolean, required : Boolean), (view : LinkView, follow : Boolean)) -> LinkedWalk
+  id > 0
+    false then SkippedWalk NoProposal
+    true then check-view ((tree, base, bytes, id, write, required), (view, follow))
+
+check-view is fn ((tree : Namespace, base : Optional Int, bytes : List Int, id : Int, write : Boolean, required : Boolean), (view : LinkView, follow : Boolean)) -> LinkedWalk
+  same-tree? (tree, view-tree view)
+    true then BoundWalk (tree, view, base, bytes, id, write, required, follow)
+    false then SkippedWalk (NoLocalTarget UnavailableTree)
+
+prepare-linked is fn ((start : OpenBase, follow : Boolean), (response : Record (descriptor : Optional Int, object : Optional Int), view : LinkView)) -> LinkedWalk
+  resolve-base (start, response)
+    StoppedOpen target then SkippedWalk target
+    ReadyOpen data then bind-ready (data, (view, follow))
+    RelativeOpen data then SkippedWalk (NoLocalTarget UnavailableTree)
+
+pub namespace-prepare-linked is fn (start : LinkedBase, (response : Record (descriptor : Optional Int, object : Optional Int), view : LinkView)) -> LinkedWalk
+  start
+    LinkBase data then prepare-linked (data, (response, view))
+
+pub LinkedOpen is Union
+  LinkOpening : (OpenTarget, Int)
+
+# A selected final link is never a directory. The directory check
+# precedes the ordinary refusal to open that link.
+selected-link-kind is fn (found : NameResult, required : Boolean) -> NameResult
+  required
+    true then NotDirectory
+    false then found
+
+open-link-kind is fn (found : NameResult, required : Boolean) -> NameResult
+  found
+    FinalLink link then selected-link-kind (found, required)
+    otherwise found
+
+finish-linked is fn ((tree : Namespace, id : Int, write : Boolean, required : Boolean), (found : NameResult, remaining : Int)) -> LinkedOpen
+  target is resolve-open ((tree, id, write, required), open-link-kind (found, required))
+  LinkOpening (target, remaining)
+
+walk-linked is fn ((tree : Namespace, view : LinkView, base : Optional Int, bytes : List Int, id : Int, write : Boolean, required : Boolean, follow : Boolean), budget : Int) -> LinkedOpen
+  start-linked ((view, (base, bytes)), (follow, budget))
+    ResolvedName data then finish-linked ((tree, id, write, required), data)
+
+pub namespace-finish-linked is fn (plan : LinkedWalk, budget : Int) -> LinkedOpen
+  plan
+    SkippedWalk target then LinkOpening (target, budget)
+    BoundWalk data then walk-linked (data, budget)
+
+linked-target is fn ((target : OpenTarget, remaining : Int)) -> OpenTarget
+  target
+
+pub namespace-linked-target is fn (result : LinkedOpen) -> OpenTarget
+  result
+    LinkOpening data then linked-target data
+
+remaining-links is fn ((target : OpenTarget, remaining : Int)) -> Int
+  remaining
+
+pub namespace-linked-remaining is fn (result : LinkedOpen) -> Int
+  result
+    LinkOpening data then remaining-links data
+
+link-error? is fn (result : NameResult) -> Boolean
+  result
+    FinalLink link then true
+    LinkLimit then true
+    otherwise false
+
+open-loop? is fn (result : OpenAccess) -> Boolean
+  result
+    WalkResult found then link-error? found
+    otherwise false
+
+pub namespace-linked-outcome is fn (result : OpenAccess, (codes : Record (inaccessible : Int, too-long : Int, missing : Int, invalid-base : Int, not-directory : Int, directory-write : Int, read-only : Int), loop-code : Int)) -> Record (copy-error : Optional Int, no-slot : Boolean, lookup-error : Optional Int, selected : Optional Int)
+  outcome is namespace-open-outcome (result, codes)
+  open-loop? result
+    true then outcome with (lookup-error is Some loop-code)
+    false then outcome
+
 # TK-VFS-STAT-AT-001. Copying produces an observation, never a slot
 # proposal. Retain the namespace while waiting for the original owner.
 pub StatObservation is Union
