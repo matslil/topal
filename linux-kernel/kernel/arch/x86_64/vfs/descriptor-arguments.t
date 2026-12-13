@@ -608,3 +608,10 @@ pub descriptor-cwd is fn ((word : Int, initial : List (Int, Int), source : Recor
   decode-descriptor word
     None then unknown-cwd ()
     Some fd then resolved-cwd (directory-slot (fd, (initial, source)), reports)
+
+# LK-X64-CWD-001. Native getcwd takes unsigned long, unlike getdents64.
+pub decode-cwd-size is fn (word : Int) -> Optional Int
+  missing : Optional Int is None
+  word? word
+    false then missing
+    true then Some word
