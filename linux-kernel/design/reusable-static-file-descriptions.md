@@ -69,9 +69,10 @@ return EOF when their complete native position/count interval is admissible.
 The [volatile-file refinement](owned-volatile-files.md) also corrects borrowed
 file read admission: signed interval overflow returns `EINVAL` before transfer
 clipping or EOF disposition. Negative or overflowing resulting seek positions fail unchanged.
-Nonseekable endpoints report `ESPIPE`. Additional native seek selectors require
-their own explicit disposition; they must not be inferred from the set/current/
-end evidence.
+TK-DEC-361 adds [dense data and hole searches](immutable-file-description.md#tk-vfs-immutable-extent-001)
+for the immutable member. An invalid descriptor takes precedence over an
+invalid mode. Only admitted modes reach the nonseekable `ESPIPE` case.
+Directory offsets and volatile file page searches remain separate.
 
 `fstat` publishes a complete native value from the backing object's stable
 identity, size, mode, ownership and declared attributes. Descriptor aliases
