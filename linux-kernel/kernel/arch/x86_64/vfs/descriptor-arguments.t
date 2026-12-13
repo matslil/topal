@@ -57,13 +57,29 @@ pub descriptor-results is fn () -> Record (limit : Int, last-status : Int, close
 
 # TK-X64-DESCRIPTOR-HANDOFF-001. Input, output, error and the
 # already reopened executable. The capacity comes from descriptor-results.
+standard-streams is fn () -> List (Int, Int)
+  empty : List (Int, Int) is Empty
+  empty append (1, 0) append (2, 1) append (3, 1)
+
+initial-descriptions is fn () -> List (Int, Int)
+  (standard-streams ()) append (4, 32768)
+
 pub descriptor-inheritance is fn () -> Record (file-slot : Int, file-owner : Int, statuses : List Int)
   empty : List Int is Empty
-  streams is empty append 0 append 1 append 1
-  (file-slot is 3, file-owner is 4, statuses is streams append 32768)
+  words is (initial-descriptions ()) fold empty { result, (id, status) } result append status
+  (file-slot is 3, file-owner is 4, statuses is words)
 
 pub descriptor-inherited-owners is fn (streams : List (Int, Int), member : Optional (Int, Int)) -> List (Int, Int)
   empty : List (Int, Int) is Empty
   member
     None then empty
     Some pair then streams append pair
+
+# TK-X64-CONSOLE-STAT-001. A number reused by another owner grants
+# no console identity. Unknown and non-console owners stay unselected.
+pub descriptor-console is fn (initial : List (Int, Int), observed : Record (missing : Boolean, owner : Optional (Int, Int))) -> Record (missing : Boolean, console : Boolean)
+  ready is initial = (initial-descriptions ())
+  valid is ready and (not (observed missing))
+  observed owner
+    None then (missing is ready and (observed missing), console is false)
+    Some pair then (missing is false, console is valid and ((standard-streams ()) contains-entry pair))

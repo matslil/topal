@@ -211,7 +211,11 @@ and [complete delivery](#tk-x64-stat-delivery-001). All three streams
 share device zero, inode one and special device 1088. Flags and
 read/write status do not change the character mode. Both direct
 `fstat` and a descriptor selected by the admitted empty path can use
-this observation. Preserve the existing name and flag decisions.
+this observation. Preserve the existing name and flag decisions. A
+nonempty relative name instead uses the slot as a directory base.
+A confirmed console there gives `ENOTDIR` before checking the stat
+destination. A missing base still gives `EBADF`. Absolute names and
+early errors supply no descriptor request to the console owner.
 File and directory records retain zero in the special-device field.
 Other targets supply their own layout and device encoding.
 
