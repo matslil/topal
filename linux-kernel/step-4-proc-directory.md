@@ -384,3 +384,37 @@ consistency as high risk. The cases use only synthetic data. They
 leave live permissions, physical transfer, fault handling, concurrency
 and cleanup open. The [private diagnostic](step-4-status.md#diagnostic-handoff)
 remains paused.
+
+## Compiling the shared read count
+
+[TK-DEC-399 and 400](design/immutable-file-description.md#tk-vfs-read-count-001)
+move the calculation shared by the two read paths through the
+[isolated compiler check](../src/topal-compiler/src/systems_word_count.rs).
+The checked function comes from the complete [file owner](kernel/vfs/immutable-file.t).
+At or beyond EOF, the signed difference can be zero or negative.
+Only the positive branch uses it as a length. The proof checks both
+branches with a lower bound of one for that local on the true branch.
+A check of another local cannot establish this fact.
+
+The [six count checks](tools/device-tree/README.md#check-the-freestanding-read-count)
+and fifteen neighboring compiler checks passed. LLVM verified the
+fresh module before and after dead code removal. All four unsigned
+arguments retain their order. Conversion costs at most 96 bytes and
+signed subtraction costs at most 256. Adding the 32-byte header gives
+a 384-byte temporary bound for the count. The proof rejects a negative
+result, a result that could exceed a word and an excessive allocation.
+The predicate profile still rejects subtraction.
+
+The compiler rebuilt with 20 warnings. The compiler tests and rebuild
+used the approved 1,455 MiB cap. The [eleven hosted comparisons](tools/device-tree/README.md#check-one-snapshot-read-across-pieces)
+passed under 512 MiB with both interpreter entry points and both compiler
+profiles. Fourteen count examples use a separate intersection of end
+positions. The largest numbers are scalar inputs. No storage proportional
+to the request is needed. Fifteen controls also passed for the two-call
+descriptor case, four snapshot cases, four ordinary descriptor reads
+and six immutable file operations. Both budgets kept swap disabled.
+
+I self-reviewed branch refinement, resource bounds and conversion as
+high risk. The isolated check does not link, publish or execute the
+freestanding code. No bound on a full read, proof of stack usage or
+evidence of live copy, ownership or cleanup follows from this calculation.
