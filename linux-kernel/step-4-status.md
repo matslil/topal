@@ -60,10 +60,13 @@ The [V6 selector](step-4-reusable-process-observations.md#following-the-selector
 now agrees in both interpreter modes and both hosted compiler profiles.
 The [mock checks](tools/device-tree/README.md#check-when-the-comparison-stops)
 stop at unexpected application inputs, a wrong interpreter result or
-missing metadata. The next independent check
-can compare [retained process identity](../spec/systems-profile.md#topal-systems-static-process-identity-001--retained-process-observations)
-on fixed parent and child observations. Keep authority, live handoff,
-native delivery and erasure open.
+missing metadata. [Retained process identity](step-4-reusable-process-observations.md#observing-the-current-process)
+now covers fixed parent and child views, cursor wrap, missing observations
+and x86-64 selector width. The compiler shares the four named operation
+codes between its source bridge and provider. Keep authority, live handoff,
+native delivery and erasure open. The next independent check can follow
+the [wait result](../spec/systems-profile.md#topal-systems-static-process-child-wait-001--once-only-child-reaping)
+on fixed child states and synthetic status receipts.
 
 ## Hosted comparisons
 
