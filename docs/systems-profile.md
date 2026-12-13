@@ -435,6 +435,15 @@ turn a refusal into success. The compiler can report the storage bound and
 emit freestanding LLVM for review. The result grants no kernel entry point,
 address access or publication rights. See [TK-DEC-336](../linux-kernel/design/directory-cursor.md#tk-vfs-directory-predicates-001).
 
+The same isolated check can return a count. For instance, an immutable
+file read needs the smaller of the remaining bytes, request and owner
+limit. Subtracting an offset beyond the end can produce a negative
+intermediate. The source selects zero in that case. The compiler must
+prove that every returned integer fits the target word and check the
+conversion. It cannot infer a bound from the example used to select the
+function. [TK-DEC-399](../linux-kernel/design/immutable-file-description.md#tk-vfs-read-count-001)
+keeps the count independent of the file, destination and position update.
+
 Checking a whole traversal also requires knowing how often its step runs.
 For a bounded directory listing the compiler can check each possible length
 and carry the previous step's numeric bounds into the next. The owner

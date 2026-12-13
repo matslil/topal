@@ -3736,6 +3736,23 @@ runtime, target and emitted LLVM. It SHALL report the allocation bound
 and mark execution and publication unqualified. It SHALL NOT constitute
 a source-library interface, stack proof or input to the artifact publisher.
 
+An isolated count component MAY use the same input and evidence rules
+with an unrestricted `Int` result. For x86-64 the compiler SHALL prove
+the result lies in `[0, 2^64 - 1]` over all input words. It SHALL retain
+exact signed subtraction. For operand intervals `[a,b]` and `[c,d]`
+the difference lies in `[a-d,b-c]`. Charge both operands and the
+complete signed operation including temporary sign conversion.
+
+On the true branch of a direct test of a local integer against zero,
+`x > 0` or `x >= 0`, the proof MAY raise that binding's lower bound
+to one or zero respectively. Scope the fact to that binding and branch.
+Check both branches, join their result bounds and charge the subject
+plus the maximum branch cost. Reject unproven results and excessive
+proof cost. The adapter SHALL validate sign and magnitude, handle
+canonical zero without reading a limb and reject an unrepresentable
+value before returning a word. The count component SHALL remain
+ineligible for execution qualification and artifact publication.
+
 ### TOPAL-SYSTEMS-SLEEP-DEADLINE-LIBRARY-001 — Source-defined relative deadline
 
 The initial numeric interface SHALL select a public ordinary function with
