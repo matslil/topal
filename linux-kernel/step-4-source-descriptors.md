@@ -215,6 +215,47 @@ covering file, directory and descriptor sources also passed. Their LLVM
 checks cover [individual predicates](step-4-device-tree.md#checking-two-decisions-before-kernel-integration).
 They give no freestanding evidence for the complete table.
 
+## Inheriting the initial descriptors
+
+[TK-DEC-358](design/source-descriptors.md#tk-vfs-descriptor-handoff-001)
+models the transfer after the final serial refill. The [x86-64 binding](kernel/arch/x86_64/vfs/descriptor-arguments.t)
+supplies the four initial statuses. The serialized owner keeps the
+originals until all four assignments agree. Each provisional open
+uses the ordinary table and owner checks. Read the resulting reference
+with `slots-handoff-reference`. Looking up the slot directly could find
+an earlier reference after a rejected second handoff.
+
+The seven [hosted comparisons](tools/device-tree/README.md#check-inherited-descriptors)
+passed in the interpreter and both x86-64 builds under 512 MiB.
+All twelve table comparisons, five descriptor argument comparisons
+and four related immutable file cases also passed. Fourteen selected
+compiler tests passed under the approved 1,455 MiB limit. They cover
+name acquisition, predicates and bounded windows, including predicates
+from the amended modules. They do not execute the handoff.
+
+* Standard input, output and error occupy slots zero through two.
+  The read-only member occupies slot three. All close flags are clear.
+  The next open receives slot four and description five.
+* Missing, extra, repeated or stale replies and a rejected final
+  status leave slot zero available. The next open still receives
+  description one. Closing the last slot of a previously used table
+  does not make it fresh again.
+* The member owner compares the retained facts with object five from
+  the [boot namespace](kernel/linux/boot-namespace.t). With `ab` already
+  read, slot three reads `cd`. The previous description number in the
+  example no longer resolves. A smaller profile also preserves its
+  two-byte transfer quantum and five-byte offset limit.
+* A wrong predecessor, previous alias, missing or different metadata,
+  or a wrong confirmation cannot transfer the file. Swapping the
+  middle stream replies leaves the previous owner in place. After a
+  successful retry a duplicate reads `c` and slot three reads `d`.
+
+The three stream replies are synthetic. The test owns four bytes
+of ordinary data. A successful comparison cannot establish authority
+over an actual stream, validate a reserved archive or demonstrate
+consumption of the predecessor. Those are obligations of the
+[native owner](design/reusable-static-file-descriptions.md#construction-and-executable-backing).
+
 ## Limits
 
 The examples start from explicit values. The caller supplies an admitted
@@ -222,7 +263,7 @@ table and descriptors for a single serialized process. A matching report
 alone cannot verify access rights or distinguish identical values from
 another process. The source checks use repeated scans of a bounded set
 of rows. They establish no freestanding storage or stack bound. Native
-argument decoding, initial console handoff, user transfers, simultaneous
+argument decoding, live console handoff, user transfers, simultaneous
 publication, process replacement and physical erasure remain unverified
 for these modules. The [native profile](step-4-reusable-static-file-descriptions.md)
 has separate evidence.

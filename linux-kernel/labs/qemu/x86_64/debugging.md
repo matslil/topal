@@ -211,6 +211,14 @@ actual mapping permissions or erasure.
 
 ### Check descriptors and directories
 
+For an unexpected first offset, check the [handoff values](../../../tools/device-tree/README.md#check-inherited-descriptors).
+In `DescriptorHandoff.test_rejection` the first three receipts match
+and the fourth has a stale serial. Check that slot zero is still
+absent and the next open receives description one. In `test_used`
+the table already has a slot three. Its existing reference is visible,
+but a second handoff must supply no confirmation. These cases use
+ordinary Topal values and require no live console.
+
 For differing slot flags, use [fixed x86-64 words](../../../tools/device-tree/README.md#check-x86-64-open-flags).
 In `OpenFlags.test_read` all high bits are set. Check the decoded
 intent, then compare the slot flag with the status in the description.
