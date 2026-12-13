@@ -131,6 +131,32 @@ Expect 15 even though only three process entries appear in the listing.
 The direct descriptor and empty name should select object 7, with the
 next read resuming at entry 2. Live counts and native transfers remain open.
 
+## Check calling task links
+
+Read the [fixed inputs and expectations](test_proc_links.py) and the
+[published module setup](#check-the-published-directory-modules).
+All names are byte lists, all task IDs are invented and the owner
+reports are values in the example. No process enumeration, host path
+resolution or image loading is involved. The first four cases need
+the namespace, the Linux binding and the argument decoder. The
+identity and image cases use [retained process observations](../../kernel/policy/process-observations.t).
+The harness writes temporary hosted builds in the repository cache.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_proc_links.py -f -v \
+  ProcLinks.test_request ProcLinks.test_reply ProcLinks.test_file ProcLinks.test_exhaustion \
+  ProcLinks.test_caller ProcLinks.test_claim ProcLinks.test_identity ProcLinks.test_budget \
+  ProcLinks.test_executable ProcLinks.test_initial
+```
+
+Check the [calling task and executable cases](../../step-4-proc-directory.md#calling-task-links)
+against the fixture. The child reads `42/task/42` for `thread-self`.
+Reading `self/exe` with an allowance of zero reaches the traversal
+limit. A complete authorized read of file 5 returns twelve bytes.
+A second file directly below the root has a non-UTF-8 byte in its
+name. Keep the final byte intact. These tests do not establish which
+image a live process owns or replace the native startup fallback.
+
 ## Check the procfs link
 
 The [link cases](test_device_tree_link.py) pass every name as a byte

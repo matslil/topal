@@ -134,6 +134,13 @@ The [hosted checks](tools/device-tree/README.md#check-procfs-root-metadata)
 compare the mount, direct descriptor and empty name on one stable view.
 Live counts, credentials and native metadata calls remain unverified.
 
+The [calling task link checks](step-4-proc-directory.md#calling-task-links)
+cover the text of `self` and `thread-self` and a read of `self/exe`
+from an owner-confirmed local file. All paths and identities in
+the [comparison](tools/device-tree/README.md#check-calling-task-links)
+are synthetic. This leaves the [native startup fallback](design/bounded-static-elf-initial-readlinkat-fallback.md),
+access checks and actual image lifetime unqualified for replacement.
+
 ## Hosted comparisons
 
 Work can continue independently on the [hosted Device Tree comparisons](tools/device-tree/README.md#compare-the-hosted-compiler-and-interpreter).
