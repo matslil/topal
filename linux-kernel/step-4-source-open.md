@@ -105,6 +105,57 @@ All five cases passed in the interpreter and both hosted x86-64 profiles.
   the [shared description](step-4-source-descriptors.md#status-through-aliases)
   retains only `O_LARGEFILE`, `O_NONBLOCK` and `O_NOFOLLOW`. The read returns `ab`.
 
+## Returning an open result
+
+[TK-DEC-353](design/source-boot-open.md#tk-vfs-open-result-001) connects
+the [namespace outcome](kernel/vfs/namespace.t) to the [descriptor result](step-4-source-descriptors.md#return-values).
+The [target binding](kernel/arch/x86_64/vfs/open-flags.t) supplies the
+error encoding. Keep the table, plan and owner receipt together until
+`slots-open-return` has checked all three.
+
+| Fixed request | Result | Observation |
+| --- | --- | --- |
+| Full table, first byte zero | −2 | The empty name stops before capacity |
+| Full table, unterminated short prefix | −14 | The next byte was unavailable |
+| First zero in byte 4097 | −36 | No slot requested |
+| Full table, complete missing name or invalid relative base | −24 | No lookup |
+| Absent relative descriptor, valid name | −9 | No local target |
+| Missing child of root with 255 or 256 name bytes | −2, −36 | Only the latter exceeds the component limit |
+| Require a directory for a regular file, even on a write | −20 | Type precedes access |
+| Write to `/bin` or `/bin/busybox` | −21, −30 | Neither grants a writable handle |
+
+In the [stages case](tools/device-tree/README.md#check-immutable-open-results)
+an empty name and a missing component both return −2. The former
+requires `NoOpenRequest`. The latter discards a fresh proposal.
+Exchanging them yields no result in either direction. A retired
+table cannot report exhaustion. A delegated path keeps its original
+walk result and has no local number.
+
+The receipt comparison tries an acquisition matching the provisional
+pair on a failed lookup. It also tries an extra release, a stale plan,
+conflicting outcomes and a positive error value. All must withhold the
+number. The inherited slot remains live and the next open can still use
+slot 1, description 2, serial 1.
+
+The file case observes the same free slot after an unconfirmed open.
+With a matching receipt, the first two bytes there are `ab`. Opening
+`/bin/` as a directory retains status 98304 and reads the two dot
+records in 48 bytes. Both cases use the actual Topal owner functions
+on fixed inputs.
+
+The [firmware case](tools/device-tree/test_open_results.py) starts
+from the synthetic Device Tree. A reservation one inode short supplies
+no backing and the open has no number. Using the retained complete
+index with the same lookup returns slot 1 with status 32768. Reading
+through that slot returns the property's single zero byte. The first
+test application bound two functions to `decode` and stopped with
+`E-DUPLICATE-BINDING`. The corrected caller names the flag decoder
+by its full module path and preserves the firmware decoder.
+
+All eleven open result cases and nine existing flag, path and
+descriptor comparisons passed in the interpreter and both hosted
+x86-64 profiles in one run under a 512 MiB limit.
+
 ## Limits
 
 These comparisons cover ordering and ordinary Topal transitions.
