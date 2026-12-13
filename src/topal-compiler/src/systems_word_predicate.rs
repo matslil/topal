@@ -193,6 +193,19 @@ mod tests {
     }
 
     #[test]
+    fn dense_extent_predicate_compares_two_whole_words() {
+        // TOPAL-SYSTEMS-NUMERIC-RUNTIME-001, TK-VFS-IMMUTABLE-EXTENT-001
+        const FILE: &str = include_str!("../../../linux-kernel/kernel/vfs/immutable-file.t");
+        let extent =
+            emit_systems_word_predicate_component(FILE, "file-extent-present?", 2).unwrap();
+        check_predicate(&extent, FILE);
+        assert_eq!(extent.allocation.maximum_operand_bits, 64);
+        assert_eq!(extent.allocation.bridge_bytes, 48);
+        assert_eq!(extent.allocation.source_evaluation_bytes, 0);
+        assert_eq!(extent.allocation.maximum_bytes, 80);
+    }
+
+    #[test]
     fn uses_declared_types_and_the_whole_reachable_closure() {
         let single = emit_systems_word_predicate_component(SINGLE, "positive?", 1).unwrap();
         assert_eq!(single.allocation.maximum_bytes, 56);
