@@ -175,6 +175,28 @@ available helper also starts a guest or performs real I/O on the test
 values, stay with source and saved results. Record what remains open,
 including actual access permissions, copy behavior and native execution.
 
+### Check a guest record as data
+
+For a reported `uname` discrepancy, separate the following claims.
+
+| Claim | Smallest useful check | Stop when |
+| --- | --- | --- |
+| The checkout declares the expected guest identity | Read the six `uname-` fields of the [guest handler](../../../../linux-kernel/kernel/arch/x86_64/toolchain-gate.t) as text. | All six agree, one differs, or the declaration is missing or ambiguous. |
+| A data encoder preserves the layout | Compare its result on fixed values with an independent byte fixture. A pure Topal function can use the interpreter. Review any [hosted comparison](#published-functions-and-build-inputs) separately. | One byte differs, the complete records agree, or the encoder cannot be checked in isolation. |
+| A guest application received those bytes | Read a matching saved observation with the same revision, inputs and profile. | The observation agrees, differs or is unavailable. A printed subset leaves the other fields open. |
+
+For the x86-64 six-field profile each slot is 65 bytes. With `Linux`
+first and `topal` second, expect five letters and 60 zero bytes before
+`topal` at offset 65. In a synthetic copy, changing only byte 64 must
+fail comparison even though both displayed names still look right.
+Check all 390 bytes. A missing declaration on an earlier branch leaves
+the source comparison unavailable. Never fill it from host identity.
+
+Keep the input as data. Reading a handler does not require passing its
+source to a compiler. Checking padding does not require an address, a
+copy into another process or a guest build. Record delivery and access
+checks separately and preserve any [existing pause](../SKILL.md#resume-from-evidence).
+
 ### Published functions and build inputs
 
 When a function works in one source file but fails as a library call,
