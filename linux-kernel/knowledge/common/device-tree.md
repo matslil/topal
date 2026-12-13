@@ -211,3 +211,34 @@ The [Topal binding](../../design/device-tree-files.md#tk-linux-boot-fdt-001)
 uses the admitted publication image without reconstructing the file
 from the property index.
 
+## LK-DT-007 — The procfs system tree link
+
+Reviewed for Linux 7.2.9 across architectures. This refines
+[LK-DT-005](#lk-dt-005--reading-the-system-tree-through-files).
+
+* With procfs available, [OF initialization](https://github.com/gregkh/linux/blob/v7.2.9/drivers/of/base.c#L192-L216)
+  requests a root-level `device-tree` symlink after registering the
+  system hierarchy if there is an OF root. The stored absolute target
+  is `/sys/firmware/devicetree/base`. [procfs](https://github.com/gregkh/linux/blob/v7.2.9/fs/proc/generic.c#L489-L510)
+  sets the link count to one, permissions to `0777` and size to 29, the byte
+  length of that target. Registration can fail. The application's
+  mount view determines whether either name is reachable.
+* Follow intermediate links and resolve later components from their
+  targets, including `..`. A [trailing slash](https://github.com/gregkh/linux/blob/v7.2.9/fs/namei.c#L2784-L2790)
+  requires directory traversal even for an operation that would
+  otherwise select the final link. Linux [counts](https://github.com/gregkh/linux/blob/v7.2.9/fs/namei.c#L1979-L1985)
+  each expansion toward a [limit of 40](https://github.com/gregkh/linux/blob/v7.2.9/include/linux/namei.h#L14)
+  per lookup. A further expansion fails with `ELOOP`. See also
+  [path resolution](https://man7.org/linux/man-pages/man7/path_resolution.7.html).
+* For a positive capacity and a permitted final link, [readlinkat](https://github.com/gregkh/linux/blob/v7.2.9/fs/stat.c#L559-L594)
+  returns the [copied prefix length](https://github.com/gregkh/linux/blob/v7.2.9/fs/namei.c#L6239-L6249)
+  with no terminator. A nonpositive capacity fails with `EINVAL` before
+  path lookup. A nonempty path resolving to an ordinary directory or
+  regular file in this profile also gives `EINVAL`. Copy failure gives
+  `EFAULT`. See [readlink(2)](https://man7.org/linux/man-pages/man2/readlink.2.html).
+
+Recheck the creation condition and link text separately from the VFS
+rules on each version change. The [Topal binding](../../design/device-tree-files.md#tk-linux-device-tree-link-001)
+requires both an admitted target and the procfs owner's publication
+decision. A raw file alone gives no such evidence.
+

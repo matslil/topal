@@ -19,7 +19,8 @@ Check the entire table before exposing a result.
   outside UTF-8. Require unique object numbers and unique names per parent.
 - A parent must already exist and be a local directory. This makes every
   row reachable from the root and excludes cycles and children of regular
-  files. The profile has no hard links or symbolic links.
+  files. The local rows have no hard links or symbolic links. A delegated
+  owner can supply a [directory link](#tk-vfs-directory-link-001) separately.
 - Sizes are nonnegative. Directories have size zero in this profile.
   Only directories can delegate their contents to another service.
   Permissions use the low twelve bits. The caller binds the regular file
@@ -46,6 +47,40 @@ directory, and one for a regular file. Enumerate direct children in
 declaration order. A delegated directory has its own live metadata and
 enumeration service. Returning no local observation must never synthesize
 an empty directory, missing name or success.
+
+## TK-VFS-DIRECTORY-LINK-001
+
+TK-DEC-373 adds an opt-in walk for an immutable absolute directory
+link in a delegated filesystem. Its [first owner](device-tree-files.md#tk-linux-device-tree-link-001)
+is procfs. Existing local lookup and the native static profile retain
+their original contracts.
+
+1. Retain one admitted tree, the delegated directory's absolute path
+   and expected object, the link component, its absolute text and the
+   expected local directory. Check both paths from the root using
+   ordinary lookup without a relative base. Require the exact owners,
+   kinds and a legal component. An unresolved binding gives no view.
+   The admitted destination cannot itself require link traversal.
+2. Walk copied bytes in order. Only at a component boundary can an
+   exact delegated owner and key identify the link. At a slash follow
+   it and continue from the pinned directory. Preserve the first error
+   and leave every other delegated suffix unaltered. Never normalize
+   a path past a missing component or an unresolved delegation.
+3. If the last component is the link, the operation chooses between
+   following and selecting the link itself. Charge once per expansion,
+   even when the same link is visited again. Selection alone costs
+   nothing. Return the remaining allowance for downstream owners.
+   Stop on exhaustion. The adapter supplies the initial allowance once.
+4. A followed result feeds existing object metadata, directory and
+   property readers. An unfollowed link has its own identity within
+   its owner's generation. It cannot provide local file metadata.
+   Require a separate matching access decision before preparing any
+   target bytes for delivery to an application.
+
+The mount owner must retain the whole generation and check search
+permission along both routes. A cached directory number grants no
+access. Arbitrary relative, dangling or mutable targets need a richer
+owner protocol. This path does not reinterpret any native flag.
 
 ## TK-LINUX-BOOT-NAMESPACE-001
 
