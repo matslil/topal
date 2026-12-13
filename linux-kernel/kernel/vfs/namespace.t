@@ -364,3 +364,201 @@ pub cwd-name is fn (state : WorkingDirectory) -> Optional List Int
   state
     NoDirectory then missing
     AtDirectory data then name-here data
+
+# TK-VFS-OPEN-001. The input is a synthetic readable prefix. Its end
+# before the bound represents a missing next byte. No address is involved.
+pub CopiedPath is Union
+  PathBytes : List Int
+  EmptyPath
+  IncompletePath
+  PathTooLong
+  InvalidPathInput
+
+copy-byte is fn ((length : Int, terminated : Boolean, valid : Boolean), byte : Int) -> (Int, Boolean, Boolean)
+  terminated or (not valid)
+    true then (length, terminated, valid)
+    false then consume-byte (length, byte)
+
+consume-byte is fn (length : Int, byte : Int) -> (Int, Boolean, Boolean)
+  byte = 0
+    true then (length, true, true)
+    false then (length + 1, false, (byte > 0) and (byte <= 255))
+
+copy-terminated is fn (prefix : List Int, length : Int) -> CopiedPath
+  length = 0
+    true then EmptyPath
+    false then PathBytes (prefix select-index (0 .. length))
+
+copy-ended is fn (length : Int, limit : Int) -> CopiedPath
+  length = limit
+    true then PathTooLong
+    false then IncompletePath
+
+copy-result is fn ((prefix : List Int, limit : Int), (length : Int, terminated : Boolean, valid : Boolean)) -> CopiedPath
+  valid
+    false then InvalidPathInput
+    true then copy-valid ((prefix, limit), (length, terminated))
+
+copy-valid is fn ((prefix : List Int, limit : Int), (length : Int, terminated : Boolean)) -> CopiedPath
+  terminated
+    true then copy-terminated (prefix, length)
+    false then copy-ended (length, limit)
+
+copy-prefix is fn (prefix : List Int, limit : Int) -> CopiedPath
+  zero : Int is 0
+  final is prefix fold (zero, false, true) { state, b } copy-byte (state, b)
+  copy-result ((prefix, limit), final)
+
+pub namespace-copy is fn (bytes : List Int, limit : Int) -> CopiedPath
+  limit
+    <= 0 then InvalidPathInput
+    otherwise copy-prefix (bytes select-index (0 .. limit), limit)
+
+pub namespace-copied? is fn (path : CopiedPath) -> Boolean
+  path
+    PathBytes bytes then true
+    otherwise false
+
+# Resolve only after copy and slot selection. A local target retains
+# its snapshot, proposed description, metadata and original access intent.
+pub OpenAccess is Union
+  CopyFailure : CopiedPath
+  NoOpening
+  WalkResult : NameResult
+  RequireDirectory
+  RejectDirectoryWrite
+  RejectReadOnly
+  InconsistentOpen
+  OpenFileTarget : (Int, (Int, Boolean, Int, Int, Int))
+  OpenDirectoryTarget : (Int, (Int, Int, List (Int, Boolean, List Int)))
+
+pub OpenTarget is Union
+  LocalTarget : (Namespace, Int, (Int, Boolean, Int, Int, Int), Boolean, Boolean)
+  NoName : CopiedPath
+  NoProposal
+  NoLocalTarget : NameResult
+
+resolve-open is fn ((tree : Namespace, id : Int, write : Boolean, required : Boolean), found : NameResult) -> OpenTarget
+  namespace-metadata (tree, found)
+    None then NoLocalTarget found
+    Some row then LocalTarget (tree, id, row, write, required)
+
+walk-proposed is fn ((tree : Namespace, base : Optional Int, bytes : List Int), (id : Int, write : Boolean, required : Boolean)) -> OpenTarget
+  id > 0
+    false then NoProposal
+    true then resolve-open ((tree, id, write, required), namespace-lookup (tree, (base, bytes)))
+
+walk-open is fn ((tree : Namespace, base : Optional Int, bytes : List Int), (proposed : Optional Int, write : Boolean, required : Boolean)) -> OpenTarget
+  proposed
+    None then NoProposal
+    Some id then walk-proposed ((tree, base, bytes), (id, write, required))
+
+pub namespace-open is fn ((tree : Namespace, base : Optional Int, path : CopiedPath), request : (Optional Int, Boolean, Boolean)) -> OpenTarget
+  path
+    PathBytes bytes then walk-open ((tree, base, bytes), request)
+    otherwise NoName path
+
+open-here is fn ((tree : Namespace, current : Int), (path : CopiedPath, request : (Optional Int, Boolean, Boolean))) -> OpenTarget
+  namespace-open ((tree, Some current, path), request)
+
+pub cwd-open is fn ((state : WorkingDirectory, path : CopiedPath), request : (Optional Int, Boolean, Boolean)) -> OpenTarget
+  absent : Optional Int is None
+  state
+    NoDirectory then namespace-open ((InvalidTree, absent, path), request)
+    AtDirectory data then open-here (data, (path, request))
+
+# TK-DEC-266. Only existing local targets in this immutable view.
+directory-kind? is fn ((object : Int, directory : Boolean, size : Int, mode : Int, links : Int)) -> Boolean
+  directory
+
+target-facts is fn ((tree : Namespace, id : Int, row : (Int, Boolean, Int, Int, Int), write : Boolean, required : Boolean)) -> Optional (Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean)
+  Some (write, directory-kind? row, required, false, true, false, false, false)
+
+pub namespace-open-facts is fn (target : OpenTarget) -> Optional (Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean)
+  absent : Optional (Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean) is None
+  target
+    LocalTarget data then target-facts data
+    otherwise absent
+
+open-directory is fn ((tree : Namespace, id : Int), (object : Int, directory : Boolean, size : Int, mode : Int, links : Int)) -> OpenAccess
+  namespace-children (tree, LocalObject object)
+    Some rows then OpenDirectoryTarget (id, rows)
+    None then InconsistentOpen
+
+open-read is fn ((tree : Namespace, id : Int, row : (Int, Boolean, Int, Int, Int)), offered : Boolean) -> OpenAccess
+  offered
+    true then read-owner ((tree, id), row)
+    false then InconsistentOpen
+
+read-owner is fn ((tree : Namespace, id : Int), row : (Int, Boolean, Int, Int, Int)) -> OpenAccess
+  directory-kind? row
+    true then open-directory ((tree, id), row)
+    false then OpenFileTarget (id, row)
+
+# A policy offer cannot authorize a different kind or a write.
+check-target is fn ((tree : Namespace, id : Int, row : (Int, Boolean, Int, Int, Int), write : Boolean, required : Boolean), offered : Boolean) -> OpenAccess
+  directory is directory-kind? row
+  required and (not directory)
+    true then RequireDirectory
+    false then check-intent ((tree, id, row), (write, directory, offered))
+
+check-intent is fn ((tree : Namespace, id : Int, row : (Int, Boolean, Int, Int, Int)), (write : Boolean, directory : Boolean, offered : Boolean)) -> OpenAccess
+  write
+    true then reject-write directory
+    false then open-read ((tree, id, row), offered)
+
+reject-write is fn (directory : Boolean) -> OpenAccess
+  directory
+    true then RejectDirectoryWrite
+    false then RejectReadOnly
+
+pub namespace-access is fn (target : OpenTarget, offered : Boolean) -> OpenAccess
+  target
+    NoName failure then CopyFailure failure
+    NoProposal then NoOpening
+    NoLocalTarget result then WalkResult result
+    LocalTarget data then check-target (data, offered)
+
+# Supply an identity only after access and kind agree. Missing or
+# mismatched backing cannot produce an owner receipt.
+file-opening is fn ((id : Int, row : (Int, Boolean, Int, Int, Int))) -> Optional Int
+  Some id
+
+directory-opening is fn ((id : Int, rows : (Int, Int, List (Int, Boolean, List Int)))) -> Optional Int
+  Some id
+
+pub namespace-opening is fn (result : OpenAccess) -> Optional Int
+  absent : Optional Int is None
+  result
+    OpenFileTarget data then file-opening data
+    OpenDirectoryTarget data then directory-opening data
+    otherwise absent
+
+checked-backing is fn ((object : Int, directory : Boolean, size : Int, mode : Int, links : Int), (source : Int, bytes : List Int)) -> (Optional (Int, Boolean, Int, Int, Int), Optional List Int)
+  (object = source) and (not directory)
+    true then (Some (object, directory, size, mode, links), Some bytes)
+    false then no-backing ()
+
+no-backing is fn () -> (Optional (Int, Boolean, Int, Int, Int), Optional List Int)
+  metadata : Optional (Int, Boolean, Int, Int, Int) is None
+  contents : Optional List Int is None
+  (metadata, contents)
+
+file-backing is fn ((id : Int, row : (Int, Boolean, Int, Int, Int)), member : Optional (Int, List Int)) -> (Optional (Int, Boolean, Int, Int, Int), Optional List Int)
+  member
+    None then no-backing ()
+    Some data then checked-backing (row, data)
+
+pub namespace-backing is fn (result : OpenAccess, member : Optional (Int, List Int)) -> (Optional (Int, Boolean, Int, Int, Int), Optional List Int)
+  result
+    OpenFileTarget data then file-backing (data, member)
+    otherwise no-backing ()
+
+directory-rows is fn ((id : Int, rows : (Int, Int, List (Int, Boolean, List Int)))) -> Optional (Int, Int, List (Int, Boolean, List Int))
+  Some rows
+
+pub namespace-listing is fn (result : OpenAccess) -> Optional (Int, Int, List (Int, Boolean, List Int))
+  absent : Optional (Int, Int, List (Int, Boolean, List Int)) is None
+  result
+    OpenDirectoryTarget data then directory-rows data
+    otherwise absent

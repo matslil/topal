@@ -20,6 +20,7 @@ pub SlotReply is Union
   NoFreeSlot
   OwnerMismatch
   NoTable
+  NoOpenRequest
 
 # Keep both the proposed and original tables until confirmation.
 # Each release is (slot, description, serial, final reference).
@@ -132,6 +133,12 @@ pub slots-open is fn (table : DescriptorTable, flag : Boolean) -> SlotPlan
   table
     RetiredTable then no-releases (table, NoTable)
     Slots data then new-description (data, flag)
+
+# TK-VFS-OPEN-001. A copy failure cannot request a slot, even if available.
+pub slots-open-path is fn (table : DescriptorTable, (copied : Boolean, flag : Boolean)) -> SlotPlan
+  copied
+    true then slots-open (table, flag)
+    false then no-releases (table, NoOpenRequest)
 
 close-slot is fn ((limit : Int, next : Int, rows : List (Int, Int, Int, Boolean), counters : List (Int, Int)), fd : Int) -> SlotPlan
   removed is rows select { (f, i, s, c) } f = fd
