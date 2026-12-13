@@ -272,6 +272,42 @@ No guest ran. Native linking, code size, guest error precedence,
 destination checks, publication and erasure still require separate
 verification.
 
+## Completing a stat request
+
+[TK-DEC-357](design/boot-stat.md#tk-vfs-stat-result-001) takes a
+[descriptor or pathname observation](kernel/vfs/namespace.t) through
+[boot attributes](kernel/linux/boot-namespace.t) and the [x86-64
+record owner](kernel/arch/x86_64/vfs/stat.t). A caller retains the
+observation while the same serialized owner handles the transfer.
+The low word for `AT_FDCWD` selects cwd only for `newfstatat`.
+For `fstat` it requests slot 4,294,967,196 and the empty table
+confirms `EBADF` even with a zero-byte destination.
+
+| Input | Private candidate | Application result |
+| --- | --- | --- |
+| Missing component, zero writable bytes | None | −2, no bytes |
+| Valid local object, 143 writable bytes | None | −14, no bytes |
+| Valid local object, 144 or more writable bytes and matching receipt | All 144 bytes | Zero and all 144 bytes |
+| Receipt missing, short, long or wrong at the last byte | All 144 bytes | Withheld |
+| Delegated name, stale owner or incompatible facts | None | Withheld |
+
+The [comparisons](tools/device-tree/README.md#check-stat-delivery)
+use the independent [LP64 record](tools/device-tree/test_boot_stat.py)
+for both successful and conflicting receipts. The expected file size
+is four. A 143-byte destination failed after reading `ab`. A complete
+request through the alias then matched the record by absolute name.
+Both references retained status 32768 and the next read returned `cd`.
+For the directory, `fstat` and an empty-name observation agreed on
+the record for inode 4. The next listing started at index 2.
+
+All seven delivery cases and fifteen related cases passed in the
+interpreter and hosted x86-64 builds at `-O0` and `-O2`. These included
+the seven selection cases, six earlier encoder checks and two
+comparisons of open failures. Matching bytes cannot establish the
+origin or freshness of a transfer. The service must keep the original
+request and owner together. No live user mapping, guest copy or
+erasure was exercised.
+
 ## Selecting a working directory
 
 [TK-DEC-345](design/source-namespace.md#tk-vfs-cwd-001) keeps the selected
