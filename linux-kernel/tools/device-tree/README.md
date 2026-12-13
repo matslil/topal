@@ -727,6 +727,27 @@ In `test_paths` compare a direct selection with a nonempty relative
 name at the same slot. See [the report](../../step-4-source-descriptors.md#console-device-identity)
 for the boundary between the hosted comparison and native delivery.
 
+## Check descriptor seeks
+
+The [seek comparison](test_descriptor_seek.py) uses register images,
+synthetic table entries and four retained bytes. Inspect the selected
+methods and [comparison helper](published_directory.py) first. It
+stages separate modules and runs a hosted application after checking
+the compiler's recorded inputs. No application descriptor or device
+is used as the model's target.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_descriptor_seek.py -v \
+  DescriptorSeek.test_precedence DescriptorSeek.test_alias DescriptorSeek.test_errors \
+  DescriptorSeek.test_unavailable DescriptorSeek.test_reuse DescriptorSeek.test_inconsistent
+```
+
+In `test_errors` compare the last position with the two bytes already
+read before handoff. In `test_reuse` the new file reference can seek
+through descriptor zero. The former reference must yield no result.
+See [the report](../../step-4-source-descriptors.md#seeking-through-a-descriptor)
+for the separate provider obligations.
+
 ## Check a fixed clock
 
 On the provider board, follow either reference to `/oscillator` and

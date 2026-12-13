@@ -1,5 +1,7 @@
 """TK-X64-DESCRIPTOR-SEEK-001 on synthetic register images and owners."""
 
+import unittest
+
 from published_directory import PublishedComparison, VFS_LIBRARY
 from test_descriptor_arguments import ADAPTER, HIGH, MAX as WORD
 from test_descriptor_handoff import FILE_OWNER, INITIAL, MODULES
@@ -182,3 +184,7 @@ both is (position is Some 1, invalid is false, no-extent is true)
 """, VFS_LIBRARY, MODULES, answers(
             "NoFileReference", "NoFileReference", "Some 2", *(["None"] * 7), "Some 1",
         ))
+
+
+if __name__ == "__main__":
+    unittest.main()

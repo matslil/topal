@@ -334,6 +334,74 @@ The [earlier measurements](step-4-initial-descriptor-fstat.md)
 predate this correction. Guest linking, the full native record, transfer
 and staging erasure remain unverified on this revision.
 
+## Seeking through a descriptor
+
+[TK-DEC-361](design/immutable-file-description.md#tk-vfs-immutable-extent-001)
+adds the two absolute searches in the [Linux 7.2.9 contract](knowledge/x86_64/abi-and-entry.md#lk-x64-lseek-001--dense-file-positions).
+The [table](kernel/vfs/descriptors.t) compares the observed pair with
+the current slot before forwarding its serial. The [x86-64 adapter](kernel/arch/x86_64/vfs/descriptor-arguments.t)
+checks the inherited profile and the register images. A closed slot
+gives `EBADF` even with selector five. That selector on a live stream
+gives `EINVAL`. Every valid mode on the stream gives `ESPIPE`.
+
+The [immutable owner](kernel/vfs/immutable-file.t) requires a single
+named choice and a current reference. After inheriting a four-byte
+member at position two the [alias case](tools/device-tree/test_descriptor_seek.py)
+shares the description with a new slot.
+
+| Request | Result | Observation |
+| --- | ---: | --- |
+| Search for data from byte one | 1 | The original slot reports position one |
+| Search for a hole from zero | 4 | Position is at EOF |
+| Seek from the end by minus one | 3 | The original slot reads `d` |
+
+Failed searches at the signed minimum, minus one, EOF or beyond return
+`ENXIO`. Two failing arithmetic seeks and an unsupported mode follow.
+A final position query still gives two. The [owner cases](tools/device-tree/test_immutable_file.py)
+also search an empty file and three zero bytes. Replacing descriptor
+zero with a file alias permits a seek through zero. The old input
+reference cannot authorize a second seek. Absent or contradictory
+owner results withhold the application result.
+
+### Provider and evidence
+
+The [reusable provider](../src/topal-compiler/src/systems_file_descriptions.rs)
+already accepted all five native selectors before dispatch. It then
+rejected both searches for the immutable kind. The [new decision](../src/topal-compiler/src/systems_dense_seek.rs)
+rejects directories first and compares the absolute word with the
+retained length. Data uses the existing checked start path. A hole
+publishes the retained size. Both share the arithmetic position store.
+The volatile owner keeps its own resident-page search.
+
+Twenty named compiler cases passed under the approved 1,455 MiB
+limit. Two check the provider's branch destinations on scalar inputs.
+One [predicate case](../src/topal-compiler/src/systems_word_predicate.rs)
+verifies LLVM for `file-extent-present?` with two unsigned words and
+an 80-byte allocation bound. Its negative-input case belongs to the
+hosted source comparisons. The provider does not yet invoke that Topal
+predicate. The other seventeen cases check adjacent console, name,
+numeric predicate and window behavior.
+
+The first hosted versions used a nested tuple parameter, a list of
+union actions, an optional record result and a field access directly
+on a call. At least one tool rejected each form. The current modules
+use a pair check, a union tracking the selected action, a record with
+an optional reference and named intermediate values. No core language
+change was needed.
+
+After rebuilding the hosted compiler, the 23 selected comparisons
+passed in the interpreter and both x86-64 optimization profiles with
+a 512 MiB limit. They include six [descriptor seeks](tools/device-tree/README.md#check-descriptor-seeks),
+eight file cases and three each for handoff, descriptor arguments
+and console identity. The selection matched the report exactly.
+After adding a compile-time signed length check, all 20 compiler cases
+and the six documented seek cases passed again with the rebuilt tools.
+Rust formatting and source size checks passed. Clippy completed with
+warnings elsewhere in the compiler. The dense seek module had none.
+
+These are source and compiler checks. They leave native control flow,
+code size, final linking, guest execution and physical ownership open.
+
 ## Limits
 
 The examples start from explicit values. The caller supplies an admitted

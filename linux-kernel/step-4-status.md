@@ -41,8 +41,11 @@ preserve the reopened file offset and discard incomplete assignments.
 The [console comparisons](step-4-source-descriptors.md#console-device-identity)
 cover inherited streams, aliases, closed slots and reuse. Earlier
 physical checks of the console used an incorrect device number.
-The next independent check can follow [seek decisions](design/reusable-static-file-descriptions.md)
-through inherited and duplicated slots with synthetic offsets.
+The [seek comparisons](step-4-source-descriptors.md#seeking-through-a-descriptor)
+follow all five modes through inherited, duplicated and reused slots.
+Native size, linking and execution remain open. The next independent
+check can compare sequential and positional read decisions at the
+same shared position using synthetic counts and delivery reports.
 Keep live handoff, native delivery and erasure open.
 
 ## Hosted comparisons
