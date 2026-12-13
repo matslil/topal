@@ -40,26 +40,49 @@ pub file-reply is fn (result : FileTransition) -> FileReply
   result
     FileResult data then extract-reply data
 
-start-file is fn ((id : Int, maximum : Int, quantum : Int, bytes : List Int), (object : Int, directory : Boolean, size : Int, mode : Int, links : Int)) -> FileTransition
+# TK-VFS-SNAPSHOT-FILE-001. Validate the entire backing before selecting
+# the reported length. Only the snapshot entry point can request zero
+# for a nonempty backing.
+reported-size is fn (snapshot : Boolean, length : Int) -> Int
+  snapshot
+    true then 0
+    false then length
+
+file-size is fn ((object : Int, directory : Boolean, size : Int, mode : Int, links : Int)) -> Int
+  size
+
+start-file is fn ((id : Int, maximum : Int, quantum : Int, bytes : List Int, snapshot : Boolean), (object : Int, directory : Boolean, size : Int, mode : Int, links : Int)) -> FileTransition
   empty : List Int is Empty
   regular is ((object > 0) and (not directory)) and (links = 1)
   mode-fits is (mode >= 0) and (mode < 4096)
   valid is bytes fold (regular and mode-fits) { ok, b } ok and ((b >= 0) and (b <= 255))
   length is (size = (entry-count bytes)) and (size <= maximum)
+  facts is (object, directory, reported-size (snapshot, size), mode, links)
   (valid and length) and ((id > 0) and (quantum > 0))
-    true then FileResult (LiveFile (id, (object, directory, size, mode, links), bytes, 0, 2, empty append 1, maximum, quantum), FileReference (id, 1))
+    true then FileResult (LiveFile (id, facts, bytes, 0, 2, empty append 1, maximum, quantum), FileReference (id, 1))
     false then FileResult (InactiveFile, InvalidBacking)
 
 open-backing is fn ((id : Int, maximum : Int, quantum : Int), (facts : (Int, Boolean, Int, Int, Int), contents : Optional List Int)) -> FileTransition
   contents
     None then FileResult (InactiveFile, InvalidBacking)
-    Some bytes then start-file ((id, maximum, quantum, bytes), facts)
+    Some bytes then start-file ((id, maximum, quantum, bytes, false), facts)
 
 # Caller has checked read access and pinned both inputs to the same view.
 pub file-open is fn ((id : Int, maximum : Int, quantum : Int), (metadata : Optional (Int, Boolean, Int, Int, Int), contents : Optional List Int)) -> FileTransition
   metadata
     None then FileResult (InactiveFile, InvalidBacking)
     Some facts then open-backing ((id, maximum, quantum), (facts, contents))
+
+start-snapshot is fn ((maximum : Int, quantum : Int), (id : Int, object : Int, bytes : List Int)) -> FileTransition
+  empty? bytes
+    true then FileResult (InactiveFile, InvalidBacking)
+    false then start-file ((id, maximum, quantum, bytes, true), (object, false, entry-count bytes, 256, 1))
+
+# The authorizing owner supplies one description, object and payload.
+pub file-open-snapshot is fn (limits : (Int, Int), selected : Optional (Int, Int, List Int)) -> FileTransition
+  selected
+    None then FileResult (InactiveFile, NoFileReference)
+    Some data then start-snapshot (limits, data)
 
 ReadCheck is Union
   ConfirmLength : Optional Int
@@ -142,9 +165,10 @@ nonempty is fn (row : (Int, (Int, Boolean, Int, Int, Int), List Int, Int, Int, L
 complete is fn ((id : Int, facts : (Int, Boolean, Int, Int, Int), bytes : List Int, position : Int, next : Int, live : List Int, maximum : Int, quantum : Int), (sequential : Boolean, offset : Int, amount : Int, confirmation : ReadCheck)) -> FileTransition
   empty : List Int is Empty
   row is (id, facts, bytes, position, next, live, maximum, quantum)
+  offered is offered-size ((file-size facts, amount), confirmation)
   amount = 0
     true then FileResult (LiveFile row, FileData (offset, empty, position))
-    false then nonempty (row, (sequential, offset, amount, confirmation))
+    false then nonempty (row, (sequential, offset, offered, confirmation))
 
 # TK-VFS-IMMUTABLE-SEEK-001. The addition can require one more bit
 # than either argument. The same predicate admits a full read interval.
@@ -190,6 +214,29 @@ seek-extent is fn (row : (Int, (Int, Boolean, Int, Int, Int), List Int, Int, Int
     false then FileResult (LiveFile row, NoFileExtent)
     true then seek-to (row, (0, extent-target (offset, length, hole)))
 
+# Only a nonempty snapshot can offer data at reported size zero.
+# Preserve the positive amount at zero capacity so the existing check
+# reports refusal. A shorter offer still needs an exact byte receipt.
+snapshot-prefix is fn (amount : Int, capacity : Optional Int) -> Int
+  capacity
+    None then amount
+    Some limit then positive-prefix (amount, limit)
+
+positive-prefix is fn (amount : Int, limit : Int) -> Int
+  limit > 0
+    true then smaller (amount, limit)
+    false then amount
+
+offered-size is fn ((size : Int, amount : Int), check : ReadCheck) -> Int
+  size = 0
+    true then snapshot-amount (amount, check)
+    false then amount
+
+snapshot-amount is fn (amount : Int, check : ReadCheck) -> Int
+  check
+    CheckCapacity capacity then snapshot-prefix (amount, capacity)
+    ConfirmLength length then amount
+
 # Validate the full interval even when a short read or EOF will follow.
 read-bytes is fn ((id : Int, facts : (Int, Boolean, Int, Int, Int), bytes : List Int, position : Int, next : Int, live : List Int, maximum : Int, quantum : Int), (sequential : Boolean, offset : Int, count : Int, confirmation : ReadCheck)) -> FileTransition
   row is (id, facts, bytes, position, next, live, maximum, quantum)
@@ -211,9 +258,9 @@ apply-live is fn ((id : Int, facts : (Int, Boolean, Int, Int, Int), bytes : List
     ReadFile request then choose-position (row, request)
     SeekStart delta then seek-to (row, (0, delta))
     SeekCurrent delta then seek-to (row, (position, delta))
-    SeekEnd delta then seek-to (row, (entry-count bytes, delta))
-    SeekData offset then seek-extent (row, (offset, entry-count bytes, false))
-    SeekHole offset then seek-extent (row, (offset, entry-count bytes, true))
+    SeekEnd delta then seek-to (row, (file-size facts, delta))
+    SeekData offset then seek-extent (row, (offset, file-size facts, false))
+    SeekHole offset then seek-extent (row, (offset, file-size facts, true))
     UnsupportedSeek then FileResult (LiveFile row, InvalidFileSeek)
 
 live-reference? is fn ((id : Int, live : List Int, owner : Int, serial : Int)) -> Boolean
