@@ -411,18 +411,6 @@ end is prepare (state blank, (12, 1, 24, 24))
             + f"None, None, {display(Some(record(*rows[0])))})"
         ))
 
-    def bind_rows(self, label, rows):
-        # Only the fixed examples in this test become caller literals.
-        previous = f"{label}-empty"
-        bindings = [f"{previous} : List (Int, Int, Int, List Int) is Empty"]
-        for i, (inode, cookie, kind, name) in enumerate(rows):
-            key = self.bind_bytes(f"{label}x{i}", name, bindings)
-            current = f"{label}-row{i}"
-            bindings.append(f"{current} is {previous} append ({inode}, {cookie}, {kind}, {key})")
-            previous = current
-        bindings.append(f"{label} is {previous}")
-        return "\n".join(bindings)
-
     def check_pages(self, tree, path, rows):
         # TOPAL-SYSTEMS-STATIC-PROCESS-DIRECTORY-READ-001.
         body = PREPARE + OBSERVE + f"""
