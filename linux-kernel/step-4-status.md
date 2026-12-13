@@ -67,8 +67,11 @@ now decode fixed flag words. The [description table](step-4-source-descriptors.m
 retains status through shared references, flag changes and exec filtering
 until final release. The [descriptor command checks](step-4-source-descriptors.md#descriptor-commands)
 now follow `fcntl` requests from fixed integer arguments to a live slot
-and a confirmed alias. The next independent check can compare `dup2` and
-`dup3` on equal numbers after native width normalization.
+and a confirmed alias. The [replacement cases](step-4-source-descriptors.md#close-and-duplication)
+distinguish `dup2` from `dup3` on equal normalized numbers and check
+the target position before and after confirmation. The next independent
+check can compare Linux return values for confirmed changes and errors
+while keeping provisional numbers and owner mismatches private.
 The procfs link, live sysfs and credentials remain open.
 The compiler checks do not establish a
 callable library or a stack bound. Guest publication, access and delivery
