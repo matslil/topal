@@ -469,3 +469,38 @@ pub directory-finish is fn (state : DirectoryDescription, (prepared : DirectoryP
     StaleDirectoryRequest then DirectoryResult (state, StaleDirectoryPlan)
     RejectedDirectoryWindow then DirectoryResult (state, InvalidDirectoryWindow)
     PreparedDirectory data then finish-prepared ((state, confirmation), data)
+
+# TK-VFS-DESCRIPTOR-OWNERS-001. Only a measured listing can be opened
+# through this interface. The reference remains independent of the slot.
+pub directory-open-slot is fn (proposed : Optional Int, listing : Optional (List (Int, Int, Int, List Int), List Int)) -> DirectoryTransition
+  proposed
+    None then DirectoryResult (InactiveDirectory, NoDirectoryReference)
+    Some id then directory-open-listing (id, listing)
+
+pub directory-copy-slot is fn (state : DirectoryDescription, selected : Optional (Int, Int)) -> DirectoryTransition
+  selected
+    None then DirectoryResult (state, NoDirectoryReference)
+    Some pair then directory-duplicate (state, pair)
+
+pub directory-close-slot is fn (state : DirectoryDescription, selected : Optional (Int, Int)) -> DirectoryTransition
+  selected
+    None then DirectoryResult (state, NoDirectoryReference)
+    Some pair then directory-close (state, pair)
+
+pub directory-read-slot is fn (state : DirectoryDescription, (selected : Optional (Int, Int), request : (Int, Int, Boolean))) -> DirectoryTransition
+  selected
+    None then DirectoryResult (state, NoDirectoryReference)
+    Some pair then directory-read (state, (pair, request))
+
+pub directory-acquired is fn (transition : DirectoryTransition) -> Optional (Int, Int)
+  missing : Optional (Int, Int) is None
+  directory-reply transition
+    DirectoryReference pair then Some pair
+    otherwise missing
+
+pub directory-release-outcome is fn (transition : DirectoryTransition) -> Optional Boolean
+  missing : Optional Boolean is None
+  directory-reply transition
+    ReferenceClosed then Some false
+    DirectoryReleased then Some true
+    otherwise missing

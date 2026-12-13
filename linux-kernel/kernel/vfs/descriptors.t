@@ -284,6 +284,19 @@ pub slots-note is fn (report : SlotReport, (fd : Int, previous : Optional (Int, 
 assigned-pair is fn ((fd : Int, owner : Int, serial : Int)) -> Optional (Int, Int)
   Some (owner, serial)
 
+# Only a fresh description starts with serial one.
+opening is fn ((fd : Int, owner : Int, serial : Int)) -> Optional Int
+  absent : Optional Int is None
+  serial = 1
+    true then Some owner
+    false then absent
+
+pub slots-opening is fn (plan : SlotPlan) -> Optional Int
+  absent : Optional Int is None
+  slots-reply plan
+    Assigned data then opening data
+    otherwise absent
+
 expected-reference is fn (reply : SlotReply) -> Optional (Int, Int)
   absent : Optional (Int, Int) is None
   reply
