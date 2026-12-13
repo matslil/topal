@@ -61,7 +61,9 @@ pub(crate) fn emit_numeric_kernel_library(
         module.push('\n');
     }
     let bridge = match unit.policy {
-        NumericPolicy::WordPredicate(arity) => emit_word_predicate_bridge(unit, arity),
+        NumericPolicy::WordPredicate(arity) | NumericPolicy::WordCount(arity) => {
+            emit_word_component_bridge(unit, arity)
+        }
         NumericPolicy::DirectoryWindow => emit_directory_window_bridge(unit),
         NumericPolicy::Elf64Header => emit_owned_header_bridge(unit),
         NumericPolicy::LinuxDispatch
@@ -102,7 +104,7 @@ fn emit_deadline_bridge(unit: &crate::systems_numeric_library::CheckedNumericLib
     module
 }
 
-fn emit_word_predicate_bridge(
+fn emit_word_component_bridge(
     unit: &crate::systems_numeric_library::CheckedNumericLibrary,
     arity: usize,
 ) -> String {
@@ -122,13 +124,20 @@ fn emit_word_predicate_bridge(
         );
         arguments.push(format!("ptr %value{index}"));
     }
+    let count = matches!(unit.policy, crate::systems_numeric_library::NumericPolicy::WordCount(_));
+    let result_type = if count { "ptr" } else { "i1" };
     let _ = writeln!(
         bridge,
-        "  %result = call fastcc i1 @{}{}({})",
+        "  %result = call fastcc {result_type} @{}{}({})",
         unit.policy.function_prefix(),
         unit.entry_symbol,
         arguments.join(", ")
     );
-    bridge.push_str("  %answer = zext i1 %result to i64\n  ret i64 %answer\n}\n\n");
+    if count {
+        bridge.push_str("  %answer = call i64 @topal.count.word(ptr %result)\n  ret i64 %answer\n}\n");
+        emit_unsigned_word_reader(&mut bridge, "topal.count.word");
+    } else {
+        bridge.push_str("  %answer = zext i1 %result to i64\n  ret i64 %answer\n}\n\n");
+    }
     bridge
 }

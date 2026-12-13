@@ -86,8 +86,14 @@ fn emit_directory_window_bridge(
         previous = format!("%out{index}");
     }
     let _ = writeln!(bridge, "  ret {output} {previous}\n}}\n");
+    emit_unsigned_word_reader(&mut bridge, "topal.directory.word");
+    bridge
+}
+
+fn emit_unsigned_word_reader(bridge: &mut String, symbol: &str) {
     // The existing scalar reader covers nonzero magnitudes. Zero has no limb.
-    bridge.push_str(r#"define internal i64 @topal.directory.word(ptr %count.object) nounwind noinline noredzone noimplicitfloat "disable-tail-calls"="true" {
+    let _ = write!(bridge, "define internal i64 @{symbol}");
+    bridge.push_str(r#"(ptr %count.object) nounwind noinline noredzone noimplicitfloat "disable-tail-calls"="true" {
 entry:
   %length.address = getelementptr %topal.IntStorage, ptr %count.object, i32 0, i32 1
   %length = load i64, ptr %length.address, align 8
@@ -101,7 +107,6 @@ return.zero:
   ret i64 0
 number:
 "#);
-    emit_structured_number_result(&mut bridge, "count", 1, u64::MAX);
+    emit_structured_number_result(bridge, "count", 1, u64::MAX);
     bridge.push_str("  ret i64 %count.value\ninvalid:\n  call void @topal_kernel_numeric_abort_v1()\n  unreachable\n}\n\n");
-    bridge
 }

@@ -272,13 +272,9 @@ pub(super) fn evaluate<'a>(
                 .iter()
                 .map(|f| (f.symbol.clone(), f))
                 .collect(),
-            cache: BTreeMap::new(),
-            active: BTreeSet::new(),
-            maximum_bits: 0,
             regions: true,
             tail: true,
-            tail_visits: 0,
-            window: None,
+            ..Bounds::default()
         },
         entry,
         plan,
