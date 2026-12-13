@@ -148,6 +148,14 @@ withholds the name during startup and requires a new access decision.
 The [synthetic comparison](tools/device-tree/README.md#check-the-executable-across-replacement)
 leaves live generation, admission, erasure and native entry open.
 
+The [pathname cases](step-4-runtime-environments.md#binding-the-executable-name)
+now carry one exact copied name through the boot namespace, startup
+layout and descriptor proposal. An error retains the current slots.
+The [comparison](tools/device-tree/README.md#check-the-executable-name-before-vector-copy)
+checks the sixteen-byte execution name separately from argument zero and
+rejects an old copy after replacement. Live access and native delivery
+remain unverified.
+
 ## Hosted comparisons
 
 Work can continue independently on the [hosted Device Tree comparisons](tools/device-tree/README.md#compare-the-hosted-compiler-and-interpreter).

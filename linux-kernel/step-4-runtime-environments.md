@@ -158,3 +158,73 @@ The new Topal policy has no native caller yet. Pointer provenance,
 live access checks, staging erasure, protected image replacement,
 generation-specific auxiliary values and stack isolation still need
 native evidence for that path. The earlier VM results cannot qualify it.
+
+## Binding the executable name
+
+[TK-DEC-388](design/runtime-environments.md#tk-linux-exec-name-001)
+derives the exact spelling from the [boot components](kernel/linux/boot-namespace.t)
+and uses the [VFS](kernel/vfs/namespace.t) to copy and resolve the name.
+[TK-DEC-389](design/runtime-environments.md#tk-x64-exec-request-001)
+connects the [target adapter](kernel/arch/x86_64/linux/exec-layout.t)
+to the [running owner](kernel/vfs/descriptors.t). The
+[Linux comparison](knowledge/x86_64/abi-and-entry.md#lk-x64-exec-002--executable-pathname)
+keeps the fixed profile separate from the general interface. Rechecking
+the pinned sources also corrected the line references for syscall entry,
+counting, copy order, stack limits and ELF startup.
+
+| Fixed observation | Expected result |
+| --- | --- |
+| `/bin//busybox` | Ordinary lookup reaches object 5. The bounded exec request reports −2. |
+| 255 nonzero bytes followed by a zero | A complete unsupported spelling, −2 |
+| Same prefix ending before the next byte | An inaccessible input, −14 |
+| 256 nonzero bytes followed by a zero | The terminator is beyond the bound, −36 |
+| Byte outside 0 through 255 before termination | Missing evidence |
+| Boot member moved to object 14 with size 77 | The VFS reports those two values with the name |
+| Empty argument zero or `sh` | Unchanged name at offset 1856, followed by a terminator and three padding zeros |
+| Failed name copy, then a confirmed replacement | The failure retains the marked slot. The replacement drops it once. |
+
+The expected offset comes from the [existing reservations](#native-stack-layout).
+The hosted caller compares the full sixteen bytes and the separately
+calculated vectors. A completed file selection still needs a matching
+running owner, exact name and length. The proposal must name that same
+lifetime and generation when presented to the descriptor owner.
+
+### Earlier failures
+
+The first comparison passed both interpreters. Compilation at `-O0`
+rejected the optional file, size and byte list with
+`E-COMPILER-UNSUPPORTED`. The [classifier correction](design/topal-gap-analysis.md#hosted-compiler-results)
+uses the existing three-pointer storage. The new [shared sample](../examples/language/optional-row-samples.t)
+retains a negative integer and one above the unsigned 64-bit range.
+An empty list remains distinguishable from an absent report.
+
+The first combined request exhausted the directory interpreter stack
+before compilation. The original source entered the vector copy while
+still inside the selector, owner and pathname helpers. Selection now
+returns first. The same combined inputs passed under the original limits.
+This does not establish a general interpreter stack bound.
+
+### Verification and limits
+
+The [eight new cases](tools/device-tree/README.md#check-the-executable-name-before-vector-copy)
+passed in directory and file interpreter modes and both hosted compiler
+profiles. Eight controls passed for namespace components and metadata,
+selector errors, replacement vectors, maximum layout, copy retry,
+three generations and procfs reads across replacement. The two
+namespace controls used directory mode and both compilers. All hosted
+comparisons ran with a 512 MiB limit and swap disabled.
+
+Both tools rebuilt with 20 compiler warnings. Five focused Rust tests
+passed under the approved 1,455 MiB budget with swap disabled. They
+cover the new and adjacent classifiers and generated storage plus the
+manifest of 322 language examples. Only the new example ran in that
+suite, separately at `-O0` and `-O2`. Formatting passed for both changed
+crates and the repository Rust line limit passed.
+
+I self-reviewed copy limits, image and descriptor lifetime, error
+ordering and compiler representation as high risk. The cases assume
+a trusted binding and serialized evidence. They do not prove live
+access checks, the source of each byte, skipping later reads on a
+failure, private staging erasure, native startup or atomic commit.
+The [diagnostic pause](step-4-status.md#diagnostic-handoff) remains
+in force.

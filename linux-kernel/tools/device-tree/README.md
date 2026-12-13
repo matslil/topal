@@ -1371,6 +1371,32 @@ string adds offset 800 before the final zero. These are positions in
 a [layout calculation](../../step-4-runtime-environments.md#checking-the-hosted-vector-copy),
 with no image replacement or address access.
 
+## Check the executable name before vector copy
+
+Review [the eight cases](test_exec_path.py) and [hosted comparison](published_directory.py).
+The first three stage the [boot binding](../../kernel/linux/boot-namespace.t)
+and [namespace](../../kernel/vfs/namespace.t). The others add the
+[vector modules](#check-argument-and-environment-vectors) and [descriptor
+owner](../../kernel/vfs/descriptors.t). Names, process IDs, vector contents
+and receipts are fixed values. Neither the file named in the input nor
+the host's argument or environment vectors are test inputs.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_exec_path.py -f -v \
+  ExecPath.test_exact_name ExecPath.test_copy_bound ExecPath.test_namespace \
+  ExecPath.test_execution_filename ExecPath.test_error_order ExecPath.test_inconsistent_target \
+  ExecPath.test_selector ExecPath.test_copy_and_commit
+```
+
+Check the reported names and count. The first comparison distinguishes
+an alias accepted for lookup from the exact executable name. The last
+one checks an inaccessible pathname, a new copy on the original owner,
+release of a marked slot and rejection of the old copy after startup.
+The [startup record](../../step-4-runtime-environments.md#binding-the-executable-name)
+uses an empty argument and an unrelated first argument as controls.
+These are checks of values in both interpreter modes and two hosted
+profiles. They leave native execution and cleanup unverified.
+
 ## Check descriptors after each copy
 
 The [copy and descriptor tests](test_exec_descriptors.py) use the
