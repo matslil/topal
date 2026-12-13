@@ -114,3 +114,111 @@ pub stage-listing64 is fn (page : Optional (List (Int, Int, Int, List Int), List
   page
     None then absent
     Some data then stage-measured data
+
+# TK-VFS-DIRECTORY-DELIVERY-001. A page is an offer, never a receipt.
+pub DirentOffer is Union
+  NoPage
+  UnknownCapacity
+  RefusedPage : Int
+  OfferedPage : List Int
+
+measured-page is fn (bytes : List Int, available : Int) -> DirentOffer
+  amount : Int is entry-count bytes
+  amount <= available
+    true then OfferedPage bytes
+    false then RefusedPage amount
+
+checked-page is fn (bytes : List Int, available : Int) -> DirentOffer
+  (available >= 0) and (available < 18446744073709551616)
+    true then measured-page (bytes, available)
+    false then UnknownCapacity
+
+page-offer is fn (page : Optional (List (Int, Int, Int, List Int), List Int, Int, Int, Int), available : Int) -> DirentOffer
+  stage-listing64 page
+    None then UnknownCapacity
+    Some bytes then checked-page (bytes, available)
+
+known-page is fn (page : Optional (List (Int, Int, Int, List Int), List Int, Int, Int, Int), capacity : Optional Int) -> DirentOffer
+  capacity
+    None then UnknownCapacity
+    Some available then page-offer (page, available)
+
+pub prepare-dirents64 is fn (page : Optional (List (Int, Int, Int, List Int), List Int, Int, Int, Int), capacity : Optional Int) -> DirentOffer
+  page
+    None then NoPage
+    Some data then known-page (page, capacity)
+
+pub dirent64-transfer is fn (offer : DirentOffer) -> Optional List Int
+  absent : Optional List Int is None
+  offer
+    OfferedPage bytes then Some bytes
+    otherwise absent
+
+pub DirentReceipt is Union
+  NoDelivery
+  RefusedDelivery : Int
+  ConfirmedDelivery : Int
+  UnconfirmedDelivery
+
+without-receipt is fn (offer : DirentOffer) -> DirentReceipt
+  offer
+    NoPage then NoDelivery
+    RefusedPage size then RefusedDelivery size
+    otherwise UnconfirmedDelivery
+
+compare-receipt is fn (expected : List Int, copied : List Int) -> DirentReceipt
+  amount : Int is entry-count expected
+  (amount > 0) and (expected = copied)
+    true then ConfirmedDelivery amount
+    false then UnconfirmedDelivery
+
+with-receipt is fn (offer : DirentOffer, copied : List Int) -> DirentReceipt
+  offer
+    OfferedPage bytes then compare-receipt (bytes, copied)
+    otherwise UnconfirmedDelivery
+
+# Re-encode the owner's current page before confirming the count.
+pub dirent64-delivery is fn ((page : Optional (List (Int, Int, Int, List Int), List Int, Int, Int, Int), capacity : Optional Int), receipt : Optional List Int) -> DirentReceipt
+  offer is prepare-dirents64 (page, capacity)
+  receipt
+    None then without-receipt offer
+    Some copied then with-receipt (offer, copied)
+
+pub dirent64-confirmation is fn (receipt : DirentReceipt) -> Optional Int
+  absent : Optional Int is None
+  receipt
+    ConfirmedDelivery amount then Some amount
+    otherwise absent
+
+terminal-result is fn (ended : Boolean) -> Optional Int
+  ended
+    true then Some 0
+    false then Some -22
+
+no-data-result is fn (outcome : Record (span : Optional Int, advanced : Boolean, ended : Boolean, short : Boolean)) -> Optional Int
+  absent : Optional Int is None
+  (outcome advanced) or ((outcome ended) = (outcome short))
+    true then absent
+    false then terminal-result (outcome ended)
+
+empty-result is fn (outcome : Record (span : Optional Int, advanced : Boolean, ended : Boolean, short : Boolean)) -> Optional Int
+  absent : Optional Int is None
+  outcome span
+    None then no-data-result outcome
+    Some size then absent
+
+page-result is fn ((amount : Int, expected : Boolean, result : Int), outcome : Record (span : Optional Int, advanced : Boolean, ended : Boolean, short : Boolean)) -> Optional Int
+  absent : Optional Int is None
+  matched is ((outcome span) = (Some amount)) and ((outcome advanced) = expected)
+  valid is (amount > 0) and (not ((outcome ended) or (outcome short)))
+  matched and valid
+    true then Some result
+    false then absent
+
+pub dirent64-result is fn (receipt : DirentReceipt, outcome : Record (span : Optional Int, advanced : Boolean, ended : Boolean, short : Boolean)) -> Optional Int
+  absent : Optional Int is None
+  receipt
+    NoDelivery then empty-result outcome
+    RefusedDelivery size then page-result ((size, false, -14), outcome)
+    ConfirmedDelivery size then page-result ((size, true, size), outcome)
+    UnconfirmedDelivery then absent
