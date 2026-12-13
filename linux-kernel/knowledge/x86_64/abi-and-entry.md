@@ -242,10 +242,11 @@ Reviewed against Linux 7.2.9 for native x86-64. The
 assigns 79 to `getcwd`, 80 to `chdir` and 81 to `fchdir`.
 
 * [Chdir](https://github.com/gregkh/linux/blob/v7.2.9/fs/open.c#L550-L569)
-  looks up a directory from the process cwd. It requires permission
-  before replacing cwd. The [Topal namespace](../../design/source-namespace.md#tk-vfs-cwd-call-001)
-  covers immutable names. Link following and mount revalidation
-  require separate support.
+  starts relative names at cwd, follows the final symbolic link and
+  requires a directory. Permission on the resolved directory precedes
+  replacement of cwd. For the [procfs link](../common/device-tree.md#lk-dt-007--the-procfs-system-tree-link),
+  the [immutable mapping](../../design/source-namespace.md#tk-vfs-cwd-link-001)
+  assumes a stable mount. Live revalidation remains open.
 * [Fchdir](https://github.com/gregkh/linux/blob/v7.2.9/fs/open.c#L571-L586)
   takes an unsigned 32-bit descriptor. A missing slot gives `EBADF`.
   An object without directory lookup gives `ENOTDIR`. Check permission
@@ -253,7 +254,9 @@ assigns 79 to `getcwd`, 80 to `chdir` and 81 to `fchdir`.
   shortcut and consumes no directory entries.
 * [Getcwd](https://github.com/gregkh/linux/blob/v7.2.9/fs/d_path.c#L413-L449)
   takes an unsigned long size, 64 bits here. For a reachable, linked
-  directory count the final zero. Check the [4096-byte path limit](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/linux/limits.h#L13)
+  directory reconstruct the path from the current directory and root.
+  The spelling used to enter through a link is irrelevant. Count the
+  final zero. Check the [4096-byte path limit](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/linux/limits.h#L13)
   before size and size before delivery. The errors in order are
   [`ENAMETOOLONG`](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/asm-generic/errno.h#L8),
   [`ERANGE` and `EFAULT`](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/asm-generic/errno-base.h#L6-L38).

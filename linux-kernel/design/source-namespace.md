@@ -189,6 +189,29 @@ missing, stale or conflicting report cannot authorize a change or
 establish an application error. The caller must ensure serialization
 and common namespace ownership. Matching integers cannot prove either.
 
+## TK-VFS-CWD-LINK-001
+
+TK-DEC-378 applies the [working directory calls](../knowledge/x86_64/abi-and-entry.md#lk-x64-cwd-001--working-directory-calls)
+to the [mounted link](device-tree-files.md#tk-linux-device-tree-link-001).
+Keep a copy failure even if mount evidence is missing. For a copied name,
+require the same admitted namespace in cwd and the link view. Compare
+the root, component limit and all rows even for absolute names. The
+owner must still establish a shared live generation.
+
+Follow the final link and require a directory. A spent allowance prevents
+another expansion. Hand a delegated suffix to its owner with the remaining
+allowance and the same directory requirement. Until resolved, it supplies
+neither a permission target nor a numeric result. Reuse the
+[permission decision](#tk-vfs-cwd-call-001) for a resolved directory.
+Keep the old state on every outcome except confirmed success.
+
+In the fixed tree, entering `/proc/device-tree` selects the same object
+as `/sys/firmware/devicetree/base`. A subsequent `..` reaches
+`/sys/firmware/devicetree`. Derive [the returned name](#tk-linux-cwd-delivery-001)
+from parent identities. Neither the spelling nor a directory cursor
+becomes part of cwd. This leaves shell handling of a logical `PWD`
+outside the kernel.
+
 ## TK-LINUX-CWD-DELIVERY-001
 
 TK-DEC-366 extends [current name delivery](#tk-linux-boot-cwd-001).
