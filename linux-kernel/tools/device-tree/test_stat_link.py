@@ -121,16 +121,41 @@ trailing is (path concat slash) append 0
     def test_limits(self):
         self.compare_paths("""
 trailing is (path concat slash) append 0
-unpublished is (ignored, no-file, bind (system, publish (7, absent)))
 mismatch is (ignored, no-file, bind (attached, publish (7, absent)))
 """, [
             ("Some terminated", "stat-name ()", "local", "0", "StatLookup LinkLimit", 0, 40),
             ("Some terminated", "lstat-name ()", "local", "0", f"StatLookup FinalLink {display(LINK)}", 0, None),
             ("Some trailing", "lstat-name ()", "local", "0", "StatLookup LinkLimit", 0, 40),
-            ("Some terminated", "stat-name ()", "unpublished", "1",
-             f"StatLookup ExternalPath (7, {display(KEY)})", 1, None),
             ("Some terminated", "stat-name ()", "mismatch", "1", "StatUnavailable", 1, None),
         ])
+
+    def test_delegation(self):
+        # A suffix belongs to the next owner. Do not normalize its dots,
+        # reset the traversal budget or silently follow its final link.
+        suffix = b"item//../device-tree"
+        self.compare_stat(f"""
+handoff is vfs namespace namespace-stat-delegation
+unpublished is (ignored, no-file, bind (system, publish (7, absent)))
+end : List Int is {display(b"/../../../../tmp/" + suffix)}
+other is (path concat end) append 0
+a is begin ((home, Some terminated, 4096), stat-name ())
+b is begin ((home, Some other, 4096), lstat-name ())
+first is prepare (a, unpublished)
+second is prepare (b, local)
+third is prepare (a, local)
+missing is complete (first, 1)
+external is complete (second, budget)
+resolved is complete (third, budget)
+exhausted is complete (second, 0)
+seen is observation external
+(
+  handoff missing, observation missing, handoff external, seen,
+  failure (seen, path-errors), link seen, values seen,
+  handoff resolved, handoff exhausted
+)
+""", [display(Some((7, KEY, True, 1))), f"StatLookup ExternalPath (7, {display(KEY)})",
+      display(Some((6, suffix, False, 39))), f"StatLookup ExternalPath (6, {display(suffix)})",
+      "None", "None", "None", "None", "None"])
 
     def test_relative(self):
         # The external directory supplies object 7 after checking its slot.
