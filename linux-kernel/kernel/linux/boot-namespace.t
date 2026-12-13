@@ -23,12 +23,17 @@ system-label is fn (text : String) -> List Int
 pub system-tree-view is fn (directory-mode : Int, file-mode : Int) -> (List Int, Int, Int)
   (system-label "base", directory-mode, file-mode)
 
-# These are synthetic read-only ancestors. The firmware index supplies
-# the last parent's identity. The VFS must validate the entire result.
+# TK-LINUX-BOOT-FDT-001. A flat boot image can exist without any
+# devicetree directory. Use the same read-only ancestors in both views.
+pub boot-with-sysfs is fn ((boot : List (Int, Int, List Int, Boolean, Boolean, Int, Int), sys : Int, firmware : Int)) -> List (Int, Int, List Int, Boolean, Boolean, Int, Int)
+  system is boot append (sys, 3, system-label "sys", true, false, 0, 365)
+  system append (firmware, sys, system-label "firmware", true, false, 0, 365)
+
+# The firmware index supplies the last parent's identity.
+# The VFS must validate the entire result.
 join-system-tree is fn ((boot : List (Int, Int, List Int, Boolean, Boolean, Int, Int), sys : Int, firmware : Int), (parent : Int, rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int))) -> Optional List (Int, Int, List Int, Boolean, Boolean, Int, Int)
   absent : Optional List (Int, Int, List Int, Boolean, Boolean, Int, Int) is None
-  system is boot append (sys, 3, system-label "sys", true, false, 0, 365)
-  devices is system append (firmware, sys, system-label "firmware", true, false, 0, 365)
+  devices is boot-with-sysfs (boot, sys, firmware)
   prefix is devices append (parent, firmware, system-label "devicetree", true, false, 0, 365)
   empty? rows
     true then absent
@@ -39,6 +44,37 @@ pub boot-with-firmware is fn (prefix : (List (Int, Int, List Int, Boolean, Boole
   subtree
     None then absent
     Some data then join-system-tree (prefix, data)
+
+# Attach under the two reserved directories only. The namespace owner
+# must reject collisions in the complete candidate before publication.
+join-fdt is fn (
+  (rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int), sys : Int, firmware : Int),
+  (id : Int, size : Int)
+) -> Optional List (Int, Int, List Int, Boolean, Boolean, Int, Int)
+  absent : Optional List (Int, Int, List Int, Boolean, Boolean, Int, Int) is None
+  system is (sys, 3, system-label "sys", true, false, 0, 365)
+  parent is (firmware, sys, system-label "firmware", true, false, 0, 365)
+  has-system is rows fold false { found, row } found or (row = system)
+  has-parent is rows fold false { found, row } found or (row = parent)
+  (has-system and has-parent) and ((id > 0) and (size > 0))
+    false then absent
+    true then Some (rows append (id, firmware, system-label "fdt", false, false, size, 256))
+
+pub boot-with-fdt is fn (
+  candidate : Optional List (Int, Int, List Int, Boolean, Boolean, Int, Int),
+  (sys : Int, firmware : Int, file : Optional (Int, Int))
+) -> Optional List (Int, Int, List Int, Boolean, Boolean, Int, Int)
+  file
+    None then candidate
+    Some data then attach-fdt (candidate, (sys, firmware, data))
+
+attach-fdt is fn (
+  candidate : Optional List (Int, Int, List Int, Boolean, Boolean, Int, Int),
+  (sys : Int, firmware : Int, file : (Int, Int))
+) -> Optional List (Int, Int, List Int, Boolean, Boolean, Int, Int)
+  candidate
+    None then candidate
+    Some rows then join-fdt ((rows, sys, firmware), file)
 
 # Local objects in this boot view belong to root on device 1.
 mode-bits is fn (directory : Boolean, permissions : Int) -> Int
