@@ -235,6 +235,22 @@ the helper, expect 42. A missing helper should end the comparison with
 a dependency diagnostic. Inspect the declaration and configured root.
 Do not widen the root to the whole checkout to make the name resolve.
 
+For `E-UNSUPPORTED-LIBRARY`, compare which source owns each reference.
+On revisions with `resolve_source_file`, the interpreter can follow a
+module's declared dependencies. Earlier file loaders may only support
+built-in libraries. Check the revision before assuming either behavior.
+The [compiler frontend](../../../../src/topal-compiler/src/frontend.rs)
+selects ordinary modules by their [complete path in the application](../../../../spec/compiler.md#topal-compiler-library-module-selection-001--selective-source-graph).
+A library declaration alone cannot select a helper used only by another
+module.
+
+For example, a boot file binding can call a firmware decoder. To check
+both functions, give the caller a direct decoder case with a fixed input
+and an independent expected result. Check the original binding too.
+Report the two direct calls separately from the original question of
+whether an indirect dependency alone loads. If the task is to verify
+indirect loading, keep that original caller unchanged.
+
 If a file is unexpected, a path leads outside the reviewed inputs, or
 the loader's behavior is unclear, stop before evaluation. Record the
 unresolved input and what source inspection established. A fixture
