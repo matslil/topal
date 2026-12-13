@@ -154,6 +154,32 @@ error order and empty-name handling on a baseline update. The
 [Topal mapping](../../design/device-tree-files.md#tk-x64-readlink-001)
 currently covers copied nonempty names in an immutable mount view.
 
+## LK-X64-OPEN-LINK-001 — Opening a directory link
+
+For Linux 7.2.9 native x86-64 `open` and `openat`, consider an existing
+directory link such as [the system tree link](../common/device-tree.md#lk-dt-007--the-procfs-system-tree-link).
+Assume successful prefix lookup, adequate permissions, ordinary access
+modes, no creation and no `O_PATH`. The [flag conversion](https://github.com/gregkh/linux/blob/v7.2.9/fs/open.c#L1279-L1284)
+sets the directory requirement independently of final link following.
+`O_NOFOLLOW` leaves an intermediate link traversable, including before
+a [trailing slash](https://github.com/gregkh/linux/blob/v7.2.9/fs/namei.c#L4524-L4547).
+See also [open(2)](https://man7.org/linux/man-pages/man2/open.2.html).
+
+| Last component with `O_NOFOLLOW` | Result |
+| --- | --- |
+| Link without a slash, `O_DIRECTORY` set | `ENOTDIR` |
+| Link without a slash, no directory requirement | `ELOOP` |
+| Link followed by a slash | Follow and require a directory |
+| Ordinary object below the link | Check the object itself |
+
+The [directory test](https://github.com/gregkh/linux/blob/v7.2.9/fs/namei.c#L4680-L4699)
+precedes [the access check](https://github.com/gregkh/linux/blob/v7.2.9/fs/namei.c#L4236-L4254)
+even for a write. Running out of [link traversals](../common/device-tree.md#lk-dt-007--the-procfs-system-tree-link)
+during the walk also gives `ELOOP`. Recheck these stages, the
+[flag bits](../../design/x86_64-immutable-open-flags.md#tk-x64-open-flags-001)
+and [error numbers](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/asm-generic/errno.h#L8-L21)
+when refreshing the baseline.
+
 ## LK-X64-DIRECTORY-IO-001 — Byte reads and directory iteration
 
 Reviewed for native x86-64 on Linux 7.2.9. The [generic directory read](https://github.com/gregkh/linux/blob/v7.2.9/fs/libfs.c#L223-L233)

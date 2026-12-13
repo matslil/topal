@@ -105,3 +105,28 @@ See the [pinned sources](../baseline.md) at
 `include/uapi/asm-generic/errno-base.h` and `include/uapi/asm-generic/errno.h`,
 the [access order](readonly-open-access.md) and the [result convention](../knowledge/x86_64/abi-and-entry.md#lk-x64-syscall-001--native-syscall-register-contract).
 A different target can supply its own error numbers and limits.
+
+## TK-VFS-OPEN-LINK-001
+
+TK-DEC-375 applies the [four decoded facts](x86_64-immutable-open-flags.md#tk-x64-open-link-001)
+to the [directory link view](source-namespace.md#tk-vfs-directory-link-001).
+Keep the final follow choice with the copied request across slot
+selection and [base confirmation](x86_64-openat-base.md#tk-vfs-openat-base-001).
+The original unlinked API has no such choice and cannot start this walk.
+
+1. Stop on the same admission, copy, slot and base failures as an
+   ordinary open. Validate the binding against the retained namespace.
+   An inconsistent binding withholds a result. An absent binding
+   preserves delegation to the original owner.
+2. Follow every intermediate link, including before a trailing slash.
+   Charge each traversal once and retain the remaining count with
+   the target, including an unresolved suffix. Only the last component
+   can select a link without spending a traversal.
+3. If the selected link itself must be a directory, return the
+   non-directory error. Otherwise reject opening the link itself with
+   the loop error. Exhaustion during traversal takes priority over
+   any later kind or access check. Neither case can acquire an owner.
+4. For a resolved local object use the original metadata, access policy,
+   backing check and descriptor receipt. A link grants no access.
+   The caller still owns serialization, mount consistency, credentials
+   and search permissions. Hosted tests cover only the immutable model.
