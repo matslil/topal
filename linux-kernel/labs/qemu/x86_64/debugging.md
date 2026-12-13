@@ -116,12 +116,15 @@ rejected transfer of the second must retain index 1. Its successful
 retry should advance to 2.
 
 On revisions with `linux-kernel/tools/device-tree/test_directory_cursor.py`,
-review the two methods below and the hosted comparison helper. They use the
-interpreter and both hosted compiler profiles on fixed values. With the
-matching tools already built, run only these cases.
+review the two methods below and `HostedComparison.compare`. They use the
+interpreter and both hosted compiler profiles on fixed values. Check that
+the helper [stops before launch](../../../../.agents/skills/topal-verify/SKILL.md#check-where-a-run-stops)
+on missing or inconsistent build evidence. If it does not, stay with
+the calculation above and test the helper using mocks. With the matching
+tools already built and the checks in place, run only these cases.
 
 ```sh
-rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_directory_cursor.py -v DirectoryCursor.test_complete_records DirectoryCursor.test_resume_after_rejection
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_directory_cursor.py -f -v DirectoryCursor.test_complete_records DirectoryCursor.test_resume_after_rejection
 ```
 
 These tests never open a guest directory or perform the transfer. They
