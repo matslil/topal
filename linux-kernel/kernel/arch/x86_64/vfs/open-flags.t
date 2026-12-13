@@ -70,3 +70,19 @@ pub boot-open-status is fn (flags : BootFlags) -> Optional Int
 # TK-X64-OPEN-RESULT-001. Reuse the descriptor binding's EBADF.
 pub boot-open-errors is fn (bad-descriptor : Int) -> Record (inaccessible : Int, too-long : Int, missing : Int, invalid-base : Int, not-directory : Int, directory-write : Int, read-only : Int)
   (inaccessible is -14, too-long is -36, missing is -2, invalid-base is bad-descriptor, not-directory is -20, directory-write is -21, read-only is -30)
+
+# TK-X64-OPENAT-BASE-001. Only AT_FDCWD chooses the current directory.
+pub boot-open-base is fn () -> Record (current : Boolean, descriptor : Optional Int)
+  absent : Optional Int is None
+  (current is true, descriptor is absent)
+
+open-base-word is fn (low : Int) -> Record (current : Boolean, descriptor : Optional Int)
+  low = 4294967196
+    true then boot-open-base ()
+    false then (current is false, descriptor is Some low)
+
+pub boot-openat-base is fn (word : Int) -> Record (current : Boolean, descriptor : Optional Int)
+  absent : Optional Int is None
+  (word >= 0) and (word < 18446744073709551616)
+    true then open-base-word (word % 4294967296)
+    false then (current is false, descriptor is absent)
