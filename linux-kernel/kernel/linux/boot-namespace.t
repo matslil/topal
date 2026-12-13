@@ -131,11 +131,14 @@ delivered-name is fn (name : List Int, confirmation : Optional Int) -> CwdReply
     true then CurrentName (length, name)
     false then NameRefused
 
+# TK-LINUX-CWD-DELIVERY-001. Count the terminator in the exact sum.
+pub boot-cwd-fits? is fn ((length : Int, size : Int)) -> Boolean
+  (length + 1) <= size
+
 checked-name is fn (path : List Int, (capacity : Int, confirmation : Optional Int)) -> CwdReply
-  name is path append 0
-  capacity < (entry-count name)
-    true then NameTooLarge
-    false then delivered-name (name, confirmation)
+  boot-cwd-fits? (entry-count path, capacity)
+    false then NameTooLarge
+    true then delivered-name (path append 0, confirmation)
 
 pub boot-getcwd is fn (path : Optional List Int, transfer : (Int, Optional Int)) -> CwdReply
   path
@@ -158,3 +161,97 @@ pub boot-cwd-identity is fn (observed : Optional (Int, Int, List (Int, Int, Int,
   observed
     None then absent
     Some data then cwd-identity data
+
+# TK-LINUX-CWD-DELIVERY-001. Select the requested name before asking
+# the delivery owner about writable capacity. Both counts are decoded.
+pub CwdNamePlan is Union
+  NameFailure : Int
+  NamePending : List Int
+  NameUnknown
+
+pub CwdOffer is Union
+  CwdError : Int
+  CwdBytes : List Int
+  CwdUnconfirmed
+
+cwd-size-check is fn (length : Int, size : Int) -> Optional Int
+  absent : Optional Int is None
+  boot-cwd-fits? (length, size)
+    true then absent
+    false then Some -34
+
+pub boot-cwd-size-error is fn (length : Int, size : Int) -> Optional Int
+  boot-cwd-fits? (length, 4096)
+    false then Some -36
+    true then cwd-size-check (length, size)
+
+requested-name is fn (path : List Int, size : Int) -> CwdNamePlan
+  boot-cwd-size-error (entry-count path, size)
+    Some code then NameFailure code
+    None then NamePending (path append 0)
+
+select-name is fn (path : List Int, size : Optional Int) -> CwdNamePlan
+  size
+    None then NameUnknown
+    Some count then requested-name (path, count)
+
+# Only a derived absolute cwd name enters here.
+pub boot-cwd-plan is fn (path : Optional List Int, size : Optional Int) -> CwdNamePlan
+  path
+    None then NameUnknown
+    Some bytes then select-name (bytes, size)
+
+cwd-length is fn (bytes : List Int) -> Optional Int
+  length : Int is entry-count bytes
+  Some length
+
+pub boot-cwd-required is fn (plan : CwdNamePlan) -> Optional Int
+  absent : Optional Int is None
+  plan
+    NamePending bytes then cwd-length bytes
+    otherwise absent
+
+checked-writable is fn (bytes : List Int, capacity : Int) -> CwdOffer
+  capacity < (entry-count bytes)
+    true then CwdError -14
+    false then CwdBytes bytes
+
+writable-name is fn (bytes : List Int, available : Optional Int) -> CwdOffer
+  available
+    None then CwdUnconfirmed
+    Some capacity then checked-writable (bytes, capacity)
+
+pub boot-cwd-offer is fn (plan : CwdNamePlan, available : Optional Int) -> CwdOffer
+  plan
+    NameFailure code then CwdError code
+    NamePending bytes then writable-name (bytes, available)
+    NameUnknown then CwdUnconfirmed
+
+pub boot-cwd-transfer is fn (offer : CwdOffer) -> Optional List Int
+  absent : Optional List Int is None
+  offer
+    CwdBytes bytes then Some bytes
+    otherwise absent
+
+cwd-failed is fn (offer : CwdOffer) -> Optional Int
+  absent : Optional Int is None
+  offer
+    CwdError code then Some code
+    otherwise absent
+
+cwd-copied is fn (expected : List Int, copied : List Int) -> Optional Int
+  absent : Optional Int is None
+  expected = copied
+    true then cwd-length expected
+    false then absent
+
+cwd-delivered is fn (offer : CwdOffer, copied : List Int) -> Optional Int
+  absent : Optional Int is None
+  offer
+    CwdBytes expected then cwd-copied (expected, copied)
+    otherwise absent
+
+pub boot-cwd-result is fn (offer : CwdOffer, receipt : Optional List Int) -> Optional Int
+  receipt
+    None then cwd-failed offer
+    Some copied then cwd-delivered (offer, copied)

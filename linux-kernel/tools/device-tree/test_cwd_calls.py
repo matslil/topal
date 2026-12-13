@@ -2,7 +2,7 @@
 
 import unittest
 
-from published_directory import PublishedComparison
+from published_directory import LINUX_LIBRARY, PublishedComparison
 from test_descriptor_arguments import ADAPTER, HIGH, MAX as WORD
 from test_descriptor_handoff import INITIAL
 from test_descriptors import DIRECTORIES, TABLE
@@ -65,6 +65,15 @@ checked is identity (observed (directory, (current, listing)))
 home is start initial
 """
 FD_MODULES = [BOOT, ADAPTER, TABLE, CURSOR, ENCODER, TREE]
+DELIVERY = """
+size is vfs descriptor-arguments decode-cwd-size
+plan-name is linux boot-namespace boot-cwd-plan
+needed is linux boot-namespace boot-cwd-required
+offer is linux boot-namespace boot-cwd-offer
+transfer is linux boot-namespace boot-cwd-transfer
+returned is linux boot-namespace boot-cwd-result
+none : Optional List Int is None
+"""
 
 
 class CwdCalls(PublishedComparison):
@@ -273,3 +282,83 @@ e is finish-cwd (failed, (Some (4, true), denied))
 """, LIBRARIES, FD_MODULES, answers(
             "Some -9", "None", "None", "None", "None", path(b"/"), path(b"/"),
         ))
+
+    def test_sizes(self):
+        # The independent oracle uses strict inequality on the length
+        # without its terminator. All values are plain integers.
+        pairs = [
+            (0, 0), (1, 1), (1, 2), (4, 4), (4, 5), (4, 1 << 32),
+            (4095, 4095), (4095, 4096), (4096, 0), (4096, WORD),
+            (WORD - 1, WORD), (WORD, WORD),
+        ]
+        lines = [
+            "fits is linux boot-namespace boot-cwd-fits?",
+            "error is linux boot-namespace boot-cwd-size-error",
+        ]
+        fields, expected = [], []
+        for length, available in pairs:
+            fields += [f"fits ({length}, {available})", f"error ({length}, {available})"]
+            expected += [
+                display(length < available),
+                "Some -36" if length >= 4096 else "Some -34" if length >= available else "None",
+            ]
+        self.compare_text("\n".join(lines + [answers(*fields), ""]), LINUX_LIBRARY, [BOOT],
+                          answers(*expected))
+
+    def test_getcwd(self):
+        self.compare_text(PATH + DELIVERY + f"""
+name is here position
+short is plan-name (name, size 4)
+ok is plan-name (name, size 5)
+large is plan-name (name, size 4294967296)
+first is offer (short, absent)
+second is offer (ok, size 4)
+third is offer (ok, size 5)
+full is offer (large, size {WORD})
+slash is offer (plan-name (here home, size 2), size 2)
+(
+  needed short, transfer first, returned (first, none),
+  needed ok, transfer second, returned (second, none),
+  transfer third, returned (third, transfer third),
+  needed large, returned (full, transfer full),
+  transfer slash, returned (slash, transfer slash)
+)
+""", LIBRARIES, PATH_MODULES, answers(
+            "None", "None", "Some -34", "Some 5", "None", "Some -14",
+            path(b"/bin\0"), "Some 5", "Some 5", "Some 5", path(b"/\0"), "Some 2",
+        ))
+
+    def test_receipt(self):
+        altered, truncated, extra = b"/tmp\0", b"/bin", b"/bin\0\0"
+        self.compare_text(PATH + DELIVERY + f"""
+name is here position
+pending is plan-name (name, size 5)
+ok is offer (pending, size 5)
+short is offer (pending, size 3)
+refused is offer (plan-name (name, size 4), size 0)
+wrong : List Int is {display(altered)}
+prefix : List Int is {display(truncated)}
+long : List Int is {display(extra)}
+(
+  returned (ok, none), returned (ok, Some wrong), returned (ok, Some prefix),
+  returned (ok, Some long), returned (short, transfer ok), returned (refused, transfer ok),
+  returned (refused, none), returned (ok, transfer ok), here position
+)
+""", LIBRARIES, PATH_MODULES, answers(
+            *(["None"] * 6), "Some -34", "Some 5", path(b"/bin"),
+        ))
+
+    def test_unavailable(self):
+        self.compare_text(PATH + DELIVERY + f"""
+name is here position
+pending is plan-name (name, size 5)
+a is offer (pending, absent)
+b is offer (pending, size -1)
+c is offer (pending, size {WORD + 1})
+d is offer (plan-name (name, size {WORD + 1}), size 5)
+e is offer (plan-name (none, size 0), size 0)
+(
+  transfer a, returned (a, none), returned (b, none),
+  returned (c, none), returned (d, none), returned (e, none)
+)
+""", LIBRARIES, PATH_MODULES, answers(*(["None"] * 6)))
