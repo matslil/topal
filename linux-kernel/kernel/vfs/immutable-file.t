@@ -111,10 +111,13 @@ smaller is fn (a : Int, b : Int) -> Int
     true then a
     false then b
 
-selected-size is fn ((size : Int, offset : Int, count : Int, quantum : Int)) -> Int
-  offset >= size
-    true then 0
-    false then smaller (smaller (count, quantum), size - offset)
+# TK-VFS-READ-COUNT-001. The owner checks the complete interval first.
+# Each input here is nonnegative. Subtraction is exact, even past EOF.
+pub file-read-size is fn ((size : Int, offset : Int, count : Int, limit : Int)) -> Int
+  remaining is size - offset
+  remaining > 0
+    true then smaller (smaller (count, limit), remaining)
+    false then 0
 
 confirmed-length? is fn (amount : Int, confirmation : Optional Int) -> Boolean
   confirmation
@@ -245,8 +248,8 @@ snapshot-amount is fn (amount : Int, check : ReadCheck) -> Int
 # bounded pieces to one call. Its logical count still ends at EOF.
 read-amount is fn ((length : Int, offset : Int, count : Int, quantum : Int), check : ReadCheck) -> Int
   check
-    SnapshotCapacity capacity then selected-size (length, offset, count, length)
-    otherwise selected-size (length, offset, count, quantum)
+    SnapshotCapacity capacity then file-read-size (length, offset, count, length)
+    otherwise file-read-size (length, offset, count, quantum)
 
 # Validate the full interval even when a short read or EOF will follow.
 read-bytes is fn ((id : Int, facts : (Int, Boolean, Int, Int, Int), bytes : List Int, position : Int, next : Int, live : List Int, maximum : Int, quantum : Int), (sequential : Boolean, offset : Int, count : Int, confirmation : ReadCheck)) -> FileTransition

@@ -1,5 +1,14 @@
 # Traceability
 
+[TK-DEC-399 and 400](../linux-kernel/design/immutable-file-description.md#tk-vfs-read-count-001)
+connect `TOPAL-REQ-SYSTEMS-ARTIFACT-001` and `TOPAL-COMP-SYSTEMS-ARTIFACT-001`
+to [TOPAL-SYSTEMS-NUMERIC-RUNTIME-001](../spec/systems-profile.md#topal-systems-numeric-runtime-001--owned-temporary-numeric-runtime).
+The [compiler checks](../src/topal-compiler/src/systems_word_count.rs)
+cover the exact [read count](../linux-kernel/kernel/vfs/immutable-file.t)
+over four unsigned words. The [source checks](../linux-kernel/tools/device-tree/test_snapshot_read.py)
+compare values against independent end positions. The bound covers
+one count calculation. Publication and execution remain open.
+
 [TK-DEC-337](../linux-kernel/design/directory-cursor.md#tk-vfs-directory-window-001)
 connects `TOPAL-REQ-SYSTEMS-ARTIFACT-001` and `TOPAL-COMP-SYSTEMS-ARTIFACT-001`
 to [bounded numeric sequences](../spec/systems-profile.md#topal-systems-numeric-arrays-001--bounded-immutable-integer-sequences)

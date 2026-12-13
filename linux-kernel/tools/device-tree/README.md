@@ -242,7 +242,7 @@ requirement](../../design/immutable-file-description.md#tk-vfs-immutable-deliver
 ## Check one snapshot read across pieces
 
 Review the [fixed inputs](test_snapshot_read.py) and [hosted runner](published_directory.py)
-first. Use only synthetic records and expected bytes. The first five cases
+first. Use only synthetic records and expected bytes. The first six cases
 load the [file owner](../../kernel/vfs/immutable-file.t). The next two
 use the [slot table](../../kernel/vfs/descriptors.t) and [x86-64 adapter](../../kernel/arch/x86_64/vfs/descriptor-arguments.t).
 The last three use the same eleven modules and synthetic open as the
@@ -251,18 +251,43 @@ Keep the [failure checks](#check-when-the-comparison-stops) separate.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_snapshot_read.py -f -v \
+  SnapshotRead.test_read_size \
   SnapshotRead.test_pieces SnapshotRead.test_prefix \
   SnapshotRead.test_receipts SnapshotRead.test_bounds SnapshotRead.test_selection \
   SnapshotRead.test_sizes SnapshotRead.test_binding \
   SnapshotRead.test_one_call SnapshotRead.test_positional SnapshotRead.test_missing_piece
 ```
 
-Check all ten names. Compare the offsets, bytes and single result.
+Check all eleven names. Compare the offsets, bytes and single result.
 One request should return all 304 bytes in two pieces. A positional
 read from one returns 303 and leaves the sequential position at zero.
 A missing second receipt must withhold the result. The next complete
 request must still start at zero. These checks cover source decisions
 and leave actual transfer unverified.
+
+## Check the freestanding read count
+
+The [source comparison](test_snapshot_read.py) above computes fourteen
+expected answers by intersecting end positions. The largest numbers
+are inputs to arithmetic only. The [file owner](../../kernel/vfs/immutable-file.t)
+supplies the same function to the [compiler tests](../../../src/topal-compiler/src/systems_word_count.rs).
+Use the approved compiler budget and LLVM tools. The tests verify
+the emitted module with output disabled. They do not execute it,
+build a guest, or access any process files.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 1455M -- env RUST_MIN_STACK=16777216 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_DEV_CODEGEN_UNITS=1024 CARGO_INCREMENTAL=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_PROFILE_TEST_CODEGEN_UNITS=1024 cargo test --locked -j1 -p topal-compiler --lib -- --exact \
+  systems_numeric_library::count::tests::file_read_size_uses_the_complete_owner_source \
+  systems_numeric_library::count::tests::exact_difference_and_checked_result \
+  systems_numeric_library::count::tests::positive_fact_is_local_to_one_binding_and_branch \
+  systems_numeric_library::count::tests::signed_paths_charge_each_operation_and_reject_unproven_lower_bounds \
+  systems_numeric_library::count::tests::proof_budget_is_separate_from_runtime_storage \
+  systems_numeric_library::count::tests::rejects_wrong_inputs_and_retains_predicate_limits
+```
+
+Expect six cases. Check the 384-byte bound for the [read count](../../design/immutable-file-description.md#tk-vfs-read-count-001).
+It covers the count alone. Buffer access and all position changes
+remain the caller's responsibility.
 
 ## Check the procfs link
 

@@ -103,6 +103,34 @@ mod tests {
     }
 
     #[test]
+    fn file_read_size_uses_the_complete_owner_source() {
+        // TK-VFS-READ-COUNT-001, TOPAL-SYSTEMS-NUMERIC-RUNTIME-001
+        let file = include_str!("../../../linux-kernel/kernel/vfs/immutable-file.t");
+        let checked = emit_systems_word_count_component(file, "file-read-size", 4).unwrap();
+        assert_eq!(checked.source_sha256, sha256(file.as_bytes()));
+        assert_eq!(checked.source_export, "file-read-size");
+        assert_eq!(checked.arity, 4);
+        assert_eq!(checked.target, "x86_64-unknown-none");
+        assert_eq!(checked.allocation.bridge_bytes, 96);
+        assert_eq!(checked.allocation.maximum_operand_bits, 64);
+        assert_eq!(checked.allocation.source_evaluation_bytes, 256);
+        assert_eq!(checked.allocation.header_bytes, 32);
+        assert_eq!(checked.allocation.maximum_bytes, 384);
+        let bridge = checked
+            .llvm
+            .split_once("define i64 @topal_word_count_component_v1(")
+            .unwrap()
+            .1;
+        for i in 0..4 {
+            assert!(bridge.contains(&format!(
+                "%value{i} = call ptr @topal.count.runtime.int.from.u64(i64 %word{i})"
+            )));
+        }
+        assert!(bridge.contains("(ptr %value0, ptr %value1, ptr %value2, ptr %value3)"));
+        verify_word_ir(&checked.llvm);
+    }
+
+    #[test]
     fn exact_difference_and_checked_result() {
         // TOPAL-SYSTEMS-NUMERIC-RUNTIME-001, TK-DEC-399
         let result = compile(DIFFERENCE).unwrap();

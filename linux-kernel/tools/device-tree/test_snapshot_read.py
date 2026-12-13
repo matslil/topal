@@ -62,6 +62,28 @@ class SnapshotRead(PublishedComparison):
     def compare_read(self, body, *results):
         self.compare_text(SMALL + body, VFS_LIBRARY, [FILE], replies(*results), check_file=True)
 
+    def test_read_size(self):
+        # TK-VFS-READ-COUNT-001. Intersect the three independent end
+        # positions in Python. Never allocate a file of the modeled size.
+        word = 2**64 - 1
+        cases = [
+            (0, word, word, word), (word, word, word, word),
+            (word, 0, word, word), (word, word - 1, word, word),
+            (word, 0, 0, word), (word, 0, word, 0),
+            (304, 0, 304, 256), (304, 0, 304, 304), (304, 1, 304, 304),
+            (304, 256, 304, 256), (304, 256, 47, 256), (304, 305, 1, 256),
+            (word, MAX, MAX + 1, word), (word, 2**32, 2**32 + 1, 2**32),
+        ]
+        calls = ",\n  ".join("size-for " + display(case) for case in cases)
+        expected = tuple(
+            max(0, min(size, offset + count, offset + limit) - offset)
+            for size, offset, count, limit in cases
+        )
+        self.compare_text(
+            f"size-for is vfs immutable-file file-read-size\n(\n  {calls}\n)\n",
+            VFS_LIBRARY, [FILE], display(expected), check_file=True,
+        )
+
     def test_pieces(self):
         self.compare_read("""
 a is propose-read (live, (call, Some 9))
