@@ -85,6 +85,16 @@ class PublishedDirectory(PublishedComparison):
             run.assert_called_once_with([TOPAL, self.app])
             self.assertFalse((self.work / "records.t").exists())
 
+    def test_missing_metadata_stops_later_profiles(self):
+        # A compiler mock reports success but never supplies its build record.
+        source = self.work / "records.t"
+        output = self.work / "records-O0"
+        with patch.object(self, "output", return_value=b"") as run:
+            with self.assertRaises(FileNotFoundError) as failure:
+                self.compare_profiles("42\n", "", [], b"42\n")
+            run.assert_called_once_with(self.compiler_command(0, output, source))
+            self.assertIn("hosted comparison stopped at -O0", failure.exception.__notes__)
+
     def test_metadata_before_execution(self):
         # Synthetic metadata and a mock. No tool or application is started.
         source = self.app / "application.t"

@@ -69,10 +69,14 @@ class PublishedComparison(BytesComparison):
         source = self.work / "records.t"
         source.write_text(PREAMBLE + libraries + body, encoding="utf-8")
         for level in (0, 2):
-            with self.subTest(level=level):
+            # A subTest would continue with the next build after a failure.
+            try:
                 output = self.work / f"records-O{level}"
                 self.assertEqual(self.output(self.compiler_command(level, output, source)), b"")
                 self.check_output(output, source, dependencies, level, expected)
+            except Exception as error:
+                error.add_note(f"hosted comparison stopped at -O{level}")
+                raise
 
     def check_output(self, output, source, dependencies, level, expected):
         metadata = json.loads(output.with_suffix(".topal.json").read_bytes())
