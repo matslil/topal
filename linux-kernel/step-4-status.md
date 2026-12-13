@@ -141,6 +141,13 @@ the [comparison](tools/device-tree/README.md#check-calling-task-links)
 are synthetic. This leaves the [native startup fallback](design/bounded-static-elf-initial-readlinkat-fallback.md),
 access checks and actual image lifetime unqualified for replacement.
 
+The [executable lifetime cases](step-4-proc-directory.md#executable-lifetime)
+now use the file selected by the running owner. A failed copy preserves
+the current image and descriptors. Replacement consumes the old image,
+withholds the name during startup and requires a new access decision.
+The [synthetic comparison](tools/device-tree/README.md#check-the-executable-across-replacement)
+leaves live generation, admission, erasure and native entry open.
+
 ## Hosted comparisons
 
 Work can continue independently on the [hosted Device Tree comparisons](tools/device-tree/README.md#compare-the-hosted-compiler-and-interpreter).

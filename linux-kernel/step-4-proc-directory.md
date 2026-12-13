@@ -213,3 +213,47 @@ establish the lifetime of an image, permissions, PID translation
 or the result of a native copy. The [startup fallback](design/bounded-static-elf-initial-readlinkat-fallback.md)
 is unchanged. Live dispatch and the [current boot](step-4-status.md#diagnostic-handoff)
 remain unverified.
+
+## Executable lifetime
+
+[TK-DEC-386](design/repeated-static-exec.md#tk-vfs-process-image-001)
+pairs the [descriptor proposal](kernel/vfs/descriptors.t) with the
+running image. [TK-DEC-387](design/proc-directory.md#tk-linux-proc-image-001)
+uses that observation in the [procfs binding](kernel/linux/boot-namespace.t).
+Compare the [Linux reference](knowledge/common/procfs.md#lk-proc-image-001--executable-lifetime)
+and the [fixed cases](tools/device-tree/test_process_image.py).
+The hosted caller supplies invented observations. In the combined
+read, it finds object 5 through namespace lookup. The access decision
+contains no object number or file length.
+
+| Fixed case | Expected result |
+| --- | --- |
+| Missing file, directory, different object or length | No running executable |
+| Copy error followed by a new proposal | Keep the marked slot on error and release it once on success |
+| Missing authority, different target or incorrect release list | Reject the proposal and keep the current table |
+| Startup for an earlier generation or a different lifetime | Withhold the executable until the matching decision |
+| Confirmed late failure followed by a success report | No image can reappear |
+| Three replacements, with an old proposal against an identical table | Reject the stale proposal. Fresh decisions reach generation 10. |
+| Same PID, mount and executable before and after a replacement | Only the new access decision can return the twelve bytes of `/bin/busybox` after startup |
+
+The first version passed the new image reads but treated a missing
+image as a request to try the ordinary task link handler. Source review
+identified the ambiguity. The new fallback case reproduced it in the
+directory interpreter, which returned a `self` result for the first
+input. The comparison stopped before compilation. The image entry
+point now requires a positive report before delegating. The ordinary
+`self` control can still return `42` without an executable.
+
+The [nine new comparisons](tools/device-tree/README.md#check-the-executable-across-replacement)
+passed with both interpreter entry points and hosted x86-64 compilation
+at `-O0` and `-O2`. Six existing [caller checks](tools/device-tree/test_proc_links.py)
+and four [copy controls](tools/device-tree/test_exec_descriptors.py)
+also passed, including the shared position across three replacements.
+All ran under the bounded runner at 512 MiB with swap disabled.
+
+I self-reviewed process lifetime, generation changes, access and joint
+publication as high risk. The cases assume trusted, serialized owner
+observations. They cannot establish live admission or generation
+freshness, physical startup, cleanup, permission checks or delivery
+to userspace. The native startup fallback and the [paused diagnostic](step-4-status.md#diagnostic-handoff)
+remain unchanged.
