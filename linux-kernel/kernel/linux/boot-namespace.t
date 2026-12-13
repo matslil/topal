@@ -720,3 +720,125 @@ pub boot-proc-root-stat is fn (view : ProcRoot, input : (Int, Optional Int, Opti
   view
     NoProcRoot then absent
     ProcRows data then proc-root-selection (data, input)
+
+# TK-LINUX-PROC-TASK-LINK-001. A visible directory name and the
+# active process observation must agree within one retained generation.
+pub ProcCaller is Union
+  UnknownCaller
+  ActiveCaller : (Int, Int, Int, Int)
+
+proc-visible? is fn (name : List Int, (inode : Int, cookie : Int, kind : Int, bytes : List Int)) -> Boolean
+  (kind = 4) and ((cookie > 258) and (name = bytes))
+
+proc-caller is fn ((owner : Int, generation : Int, rows : List (Int, Int, Int, List Int)), (pid : Int, thread : Int, parent : Int)) -> ProcCaller
+  initial is (pid = 1) and (parent = 0)
+  child is ((pid > 1) and (pid < 4194304)) and (parent = 1)
+  (pid = thread) and (initial or child)
+    false then UnknownCaller
+    true then proc-active ((owner, generation, pid, thread), rows)
+
+proc-active is fn ((owner : Int, generation : Int, pid : Int, thread : Int), rows : List (Int, Int, Int, List Int)) -> ProcCaller
+  name is proc-digits pid
+  visible is rows fold false { found, row } found or (proc-visible? (name, row))
+  visible
+    true then ActiveCaller (owner, generation, pid, thread)
+    false then UnknownCaller
+
+proc-current is fn ((owner : Int, generation : Int, rows : List (Int, Int, Int, List Int), link : Optional (Int, Int)), (current : Int, ids : Optional (Int, Int, Int))) -> ProcCaller
+  current = generation
+    false then UnknownCaller
+    true then proc-ids ((owner, generation, rows), ids)
+
+proc-ids is fn (data : (Int, Int, List (Int, Int, Int, List Int)), ids : Optional (Int, Int, Int)) -> ProcCaller
+  ids
+    None then UnknownCaller
+    Some active then proc-caller (data, active)
+
+pub boot-proc-caller is fn (view : ProcRoot, input : (Int, Optional (Int, Int, Int))) -> ProcCaller
+  view
+    NoProcRoot then UnknownCaller
+    ProcRows data then proc-current (data, input)
+
+proc-link-bytes is fn (request : (Int, List Int, Int, Int), bytes : List Int) -> Optional ((Int, List Int, Int, Int), Int, Optional List Int, Optional (Int, Int, Int))
+  absent : Optional (Int, Int, Int) is None
+  Some (request, 0, Some bytes, absent)
+
+proc-identity-link is fn ((request : (Int, List Int, Int, Int), suffix : List Int), (pid : Int, thread : Int)) -> Optional ((Int, List Int, Int, Int), Int, Optional List Int, Optional (Int, Int, Int))
+  suffix = (system-label "self")
+    true then proc-link-bytes (request, proc-digits pid)
+    false then proc-thread-link ((request, suffix), (pid, thread))
+
+proc-thread-link is fn ((request : (Int, List Int, Int, Int), suffix : List Int), (pid : Int, thread : Int)) -> Optional ((Int, List Int, Int, Int), Int, Optional List Int, Optional (Int, Int, Int))
+  absent : Optional ((Int, List Int, Int, Int), Int, Optional List Int, Optional (Int, Int, Int)) is None
+  suffix = (system-label "thread-self")
+    true then proc-link-bytes (request, ((proc-digits pid) concat (system-label "/task/")) concat (proc-digits thread))
+    false then absent
+
+# An intermediate self link spends one expansion. The final exe
+# link names a file from the original namespace, never caller text.
+proc-exe is fn ((active : (Int, Int, Int, Int), request : (Int, List Int, Int, Int), spent : Int), (owner : Int, generation : Int, pid : Int, thread : Int, object : Int, size : Int, allowed : Boolean)) -> Optional ((Int, List Int, Int, Int), Int, Optional List Int, Optional (Int, Int, Int))
+  absent : Optional ((Int, List Int, Int, Int), Int, Optional List Int, Optional (Int, Int, Int)) is None
+  no-text : Optional List Int is None
+  same is active = (owner, generation, pid, thread)
+  (same and allowed) and ((object > 0) and (size > 0))
+    true then Some (request, spent, no-text, Some (object, size, 4096))
+    false then absent
+
+proc-exe-reply is fn ((active : (Int, Int, Int, Int), request : (Int, List Int, Int, Int), spent : Int), (remaining : Int, image : Optional (Int, Int, Int, Int, Int, Int, Boolean))) -> Optional ((Int, List Int, Int, Int), Int, Optional List Int, Optional (Int, Int, Int))
+  image
+    None then proc-exe-limit (request, (spent, remaining))
+    Some report then proc-confirm-exe ((active, request, spent), (remaining, report))
+
+proc-exe-limit is fn (request : (Int, List Int, Int, Int), (spent : Int, remaining : Int)) -> Optional ((Int, List Int, Int, Int), Int, Optional List Int, Optional (Int, Int, Int))
+  absent : Optional ((Int, List Int, Int, Int), Int, Optional List Int, Optional (Int, Int, Int)) is None
+  no-text : Optional List Int is None
+  no-file : Optional (Int, Int, Int) is None
+  spent > remaining
+    true then Some (request, spent, no-text, no-file)
+    false then absent
+
+proc-confirm-exe is fn ((active : (Int, Int, Int, Int), request : (Int, List Int, Int, Int), spent : Int), (remaining : Int, report : (Int, Int, Int, Int, Int, Int, Boolean))) -> Optional ((Int, List Int, Int, Int), Int, Optional List Int, Optional (Int, Int, Int))
+  absent : Optional ((Int, List Int, Int, Int), Int, Optional List Int, Optional (Int, Int, Int)) is None
+  spent <= remaining
+    true then proc-exe ((active, request, spent), report)
+    false then absent
+
+proc-link-name-choice is fn ((owner : Int, generation : Int, pid : Int, thread : Int), (request : (Int, List Int, Int, Int), suffix : List Int, remaining : Int, image : Optional (Int, Int, Int, Int, Int, Int, Boolean))) -> Optional ((Int, List Int, Int, Int), Int, Optional List Int, Optional (Int, Int, Int))
+  via-self is (suffix = (system-label "self/exe")) or (suffix = (system-label "thread-self/exe"))
+  active is (owner, generation, pid, thread)
+  via-self
+    true then proc-exe-reply ((active, request, 1), (remaining, image))
+    false then proc-direct-name ((active, pid, thread), (request, suffix, remaining, image))
+
+proc-direct-name is fn ((active : (Int, Int, Int, Int), pid : Int, thread : Int), (request : (Int, List Int, Int, Int), suffix : List Int, remaining : Int, image : Optional (Int, Int, Int, Int, Int, Int, Boolean))) -> Optional ((Int, List Int, Int, Int), Int, Optional List Int, Optional (Int, Int, Int))
+  suffix = ((proc-digits pid) concat (system-label "/exe"))
+    true then proc-exe-reply ((active, request, 0), (remaining, image))
+    false then proc-special-name ((request, suffix, pid, thread), image)
+
+proc-special-name is fn ((request : (Int, List Int, Int, Int), suffix : List Int, pid : Int, thread : Int), image : Optional (Int, Int, Int, Int, Int, Int, Boolean)) -> Optional ((Int, List Int, Int, Int), Int, Optional List Int, Optional (Int, Int, Int))
+  absent : Optional ((Int, List Int, Int, Int), Int, Optional List Int, Optional (Int, Int, Int)) is None
+  image
+    None then proc-identity-link ((request, suffix), (pid, thread))
+    Some report then absent
+
+proc-task-request is fn ((active : (Int, Int, Int, Int), image : Optional (Int, Int, Int, Int, Int, Int, Boolean)), (mount : Int, suffix : List Int, remaining : Int, capacity : Int)) -> Optional ((Int, List Int, Int, Int), Int, Optional List Int, Optional (Int, Int, Int))
+  absent : Optional ((Int, List Int, Int, Int), Int, Optional List Int, Optional (Int, Int, Int)) is None
+  bounded is (remaining >= 0) and (remaining <= (boot-link-budget ()))
+  bounded and ((capacity > 0) and (proc-task-owner (active, mount)))
+    true then proc-link-name-choice (active, ((mount, suffix, remaining, capacity), suffix, remaining, image))
+    false then absent
+
+proc-task-owner is fn ((owner : Int, generation : Int, pid : Int, thread : Int), mount : Int) -> Boolean
+  owner = mount
+
+proc-task-selection is fn (active : (Int, Int, Int, Int), (request : Optional (Int, List Int, Int, Int), image : Optional (Int, Int, Int, Int, Int, Int, Boolean))) -> Optional ((Int, List Int, Int, Int), Int, Optional List Int, Optional (Int, Int, Int))
+  absent : Optional ((Int, List Int, Int, Int), Int, Optional List Int, Optional (Int, Int, Int)) is None
+  request
+    None then absent
+    Some pending then proc-task-request ((active, image), pending)
+
+pub boot-proc-task-link is fn (caller : ProcCaller, input : (Optional (Int, List Int, Int, Int), Optional (Int, Int, Int, Int, Int, Int, Boolean))) -> Optional ((Int, List Int, Int, Int), Int, Optional List Int, Optional (Int, Int, Int))
+  absent : Optional ((Int, List Int, Int, Int), Int, Optional List Int, Optional (Int, Int, Int)) is None
+  caller
+    UnknownCaller then absent
+    ActiveCaller active then proc-task-selection (active, input)
