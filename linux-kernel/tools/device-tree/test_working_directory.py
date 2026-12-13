@@ -4,8 +4,9 @@ import unittest
 
 from published_directory import PublishedComparison
 from test_device_tree import Some, display
+from test_dirent64 import CURSOR, SOURCE as ENCODER
 from test_firmware_namespace import BASE, LIBRARIES as FIRMWARE_LIBRARIES, MODULES, MOUNT
-from test_namespace import BOOT, LIBRARIES, PREPARE, TREE
+from test_namespace import BIN_ROWS, BOOT, LIBRARIES, OBSERVE, PREPARE, TREE
 
 
 CWD = """
@@ -17,6 +18,21 @@ result is vfs namespace cwd-result
 here is vfs namespace cwd-name
 find is vfs namespace cwd-lookup
 send is linux boot-namespace boot-getcwd
+"""
+
+
+REFERENCES = """
+measure is vfs dirent64 measure-listing64
+open-listing is vfs directory directory-open-listing
+opened is vfs directory directory-state
+duplicate is vfs directory directory-duplicate
+close is vfs directory directory-close
+read is vfs directory directory-read
+reply is vfs directory directory-reply
+check is vfs directory directory-observe
+identity is linux boot-namespace boot-directory-object
+listing is measure (entries (children (initial, observe (initial, Some 4))))
+first-open is opened (open-listing (11, listing))
 """
 
 
@@ -145,6 +161,68 @@ name is here (state flag)
             "LocalObject 101", "LocalObject 102", "NotDirectory", "LocalObject 103",
             delivered(nested), path(BASE),
         ))
+
+    def compare_references(self, body, *expected):
+        self.compare_text(PREPARE + OBSERVE + CWD + REFERENCES + body,
+                          LIBRARIES, [BOOT, CURSOR, ENCODER, TREE], answers(*expected))
+
+    def test_aliases(self):
+        # Inspect the directory identity after the two dot entries have
+        # already been consumed. The other alias must still see busybox.
+        self.compare_references("""
+base is start initial
+shared is opened (duplicate (first-open, (11, 1)))
+prefix is read (shared, ((11, 2), (48, 48, true)))
+remaining is opened (close (opened prefix, (11, 1)))
+old is resolve (base, identity (check (remaining, ((11, 1), listing))))
+chosen is resolve (state old, identity (check (remaining, ((11, 2), listing))))
+suffix is read (remaining, ((11, 2), (32, 32, true)))
+at-end is identity (check (opened suffix, ((11, 2), listing)))
+closed is opened (close (opened suffix, (11, 2)))
+rejected is resolve (state chosen, identity (check (closed, ((11, 2), listing))))
+(
+  reply prefix, result old, here (state old),
+  result chosen, reply suffix, at-end, result rejected, here (state rejected)
+)
+""", "DirectoryRead Advanced (RecordSpan (0, 2, 48), 2)", "InvalidBase", path(b"/"),
+            "LocalObject 4", "DirectoryRead Advanced (RecordSpan (2, 3, 32), 3)",
+            "Some 4", "InvalidBase", path(b"/bin"))
+
+    def test_listing(self):
+        sibling = [*BIN_ROWS[:2], (5, 3, 8, b"another")]
+        self.compare_references(f"""
+widths-only is vfs directory directory-open
+{self.bind_rows("rows", BIN_ROWS)}
+{self.bind_rows("other", sibling)}
+widths : List Int is {display([24, 24, 32])}
+wrong : List Int is {display([24, 24, 40])}
+only is opened (widths-only (11, widths))
+blank : Optional (List (Int, Int, Int, List Int), List Int) is None
+(
+  identity (check (first-open, ((11, 1), listing))),
+  identity (check (first-open, ((12, 1), listing))),
+  identity (check (first-open, ((11, 2), listing))),
+  identity (check (first-open, ((11, 1), measure (Some other)))),
+  identity (check (first-open, ((11, 1), Some (rows, wrong)))),
+  identity (check (first-open, ((11, 1), blank))),
+  identity (check (only, ((11, 1), listing)))
+)
+""", "Some 4", *(["None"] * 6))
+
+    def test_self_entry(self):
+        # A caller of the Linux binding must not substitute a sibling,
+        # a non-directory, or an arbitrary first cookie for the self row.
+        rows = [
+            [], [(4, 1, 4, b".")], [(0, 1, 4, b".")], [(4, 2, 4, b".")],
+            [(4, 1, 8, b".")], [(4, 1, 4, b"..")], [(4, 1, 4, b"x")],
+        ]
+        lines, calls = ["identity is linux boot-namespace boot-directory-object"], []
+        for i, entries in enumerate(rows):
+            name = f"sample{i}"
+            lines.append(self.bind_rows(name, entries))
+            calls.append(f"identity (Some {name})")
+        self.compare("\n".join(lines + [answers(*calls), ""]),
+                     "None", "Some 4", *(["None"] * 5))
 
     def test_delivery(self):
         self.compare("""

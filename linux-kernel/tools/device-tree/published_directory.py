@@ -69,6 +69,18 @@ class PublishedComparison(BytesComparison):
         self.assertEqual(metadata["dependencies"], dependencies)
         self.assertEqual(self.output([output]), expected)
 
+    def bind_rows(self, label, rows):
+        # Only fixed examples in the tests become caller literals.
+        previous = f"{label}-empty"
+        bindings = [f"{previous} : List (Int, Int, Int, List Int) is Empty"]
+        for i, (inode, cookie, kind, name) in enumerate(rows):
+            key = self.bind_bytes(f"{label}x{i}", name, bindings)
+            current = f"{label}-row{i}"
+            bindings.append(f"{current} is {previous} append ({inode}, {cookie}, {kind}, {key})")
+            previous = current
+        bindings.append(f"{label} is {previous}")
+        return "\n".join(bindings)
+
     def snapshot_source(self):
         block = NOP + node() + prop(b"") + prop(b"\0", 5)
         tree = blob(block + node(b"port@2") + CLOSE + CLOSE + END, b"flag\0zero\0")
