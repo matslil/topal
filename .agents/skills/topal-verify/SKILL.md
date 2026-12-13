@@ -20,6 +20,13 @@ even in discovery or list mode. Select the reviewed methods by full name
 and confirm the runner reported exactly those cases. If a name changed,
 inspect the replacement before using it. See the [lab example](../../../linux-kernel/labs/qemu/x86_64/debugging.md#check-the-records-first).
 
+Before running a Python test file directly, follow the script entry
+point to the runner. For example, check that `unittest.main()` receives
+the selected names and fail-fast option. A file that only declares test
+classes can run imports and exit successfully with no tests. If the
+runner is missing or replaces the arguments, inspect the intended
+invocation in source. Keep the selection narrow and verify the report.
+
 For a hosted comparison, [review the selected source files](../topal-debug/references/toolchain.md#review-the-selected-source-files)
 for each tool before the first run. Verify that every supported entry
 point uses the intended fixture. Compiler metadata checked after a build
