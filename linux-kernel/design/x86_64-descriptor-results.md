@@ -43,8 +43,10 @@ The portable table contains no target error numbers.
 | Invalid argument | −22 (`EINVAL`) |
 | No eligible free slot | −24 (`EMFILE`) |
 
-An unrepresentable synthetic status has no result. Width alone cannot
-admit a new open mode. See the [pinned sources](../baseline.md),
+Check status width both on assignment and observation. A missing
+or unrepresentable status withholds the result and leaves the current
+table intact. Width alone cannot admit a new open mode.
+See the [pinned sources](../baseline.md),
 `include/uapi/asm-generic/errno-base.h`, `include/uapi/asm-generic/fcntl.h`,
 `include/linux/fs.h` (`file.f_flags`) and `fs/fcntl.c` (`do_fcntl`).
 The [descriptor rules](../../spec/systems-profile.md#topal-systems-static-process-fd-table-001--owned-descriptor-and-description-state)
