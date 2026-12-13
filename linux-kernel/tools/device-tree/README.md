@@ -185,6 +185,31 @@ the file keeps the same name through replacement. The old access
 decision must cease to work. A matching decision after confirmed
 startup must return all twelve bytes.
 
+## Check the interpreter table
+
+Review the [table cases](test_interpreter_table.py) and the [shared
+file preparation](test_interpreter_header.py). Each case stages the
+[reader](../../kernel/arch/x86_64/linux/elf64-programs.t), [selection
+policy](../../kernel/policy/elf-interpreter.t) and [file owner](../../kernel/vfs/immutable-file.t)
+in the [hosted comparison](published_directory.py). The names and
+metadata are fixed values. Only the fields for this decision are set.
+The samples have no image type, code or loadable segments. They stay
+as data inside the comparison. No guest or executable input is needed.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_interpreter_table.py -f -v \
+  InterpreterTable.test_table InterpreterTable.test_truncated InterpreterTable.test_io \
+  InterpreterTable.test_binding InterpreterTable.test_request InterpreterTable.test_order \
+  InterpreterTable.test_header_failure InterpreterTable.test_machine InterpreterTable.test_entries \
+  InterpreterTable.test_width InterpreterTable.test_empty InterpreterTable.test_maximum
+```
+
+Check all twelve names. The [first example](../../design/interpreter-file.md#tk-x64-elf-interpreter-table-001)
+returns two rows from offset 72 on description 42. A failed table read
+must give `-80`. A stale observation must leave the decision open.
+The maximum case checks request arithmetic only. Stop at the first
+difference. Success here leaves later process and mapping policy open.
+
 ## Check the retained interpreter file
 
 Use only the [fixed file examples](test_retained_file.py) and
