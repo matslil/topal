@@ -128,6 +128,12 @@ separate. Live process visibility, changing mounts and native directory
 delivery remain open. No host process enumeration is needed for these
 comparisons.
 
+The [root attributes](step-4-proc-directory.md#root-attributes) combine
+registered directory links with a separately supplied process count.
+The [hosted checks](tools/device-tree/README.md#check-procfs-root-metadata)
+compare the mount, direct descriptor and empty name on one stable view.
+Live counts, credentials and native metadata calls remain unverified.
+
 ## Hosted comparisons
 
 Work can continue independently on the [hosted Device Tree comparisons](tools/device-tree/README.md#compare-the-hosted-compiler-and-interpreter).

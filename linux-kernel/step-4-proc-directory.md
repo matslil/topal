@@ -106,3 +106,39 @@ through a native syscall. Inode uniqueness uses a growing list, so
 these tests also leave large process populations unqualified. The
 [paused build and current boot gap](step-4-status.md#diagnostic-handoff)
 remain open.
+
+## Root attributes
+
+[TK-DEC-383](design/proc-directory.md#tk-linux-proc-root-stat-001)
+takes the [system process count](knowledge/common/procfs.md#lk-proc-root-002--root-attributes)
+from the owner. In the example above the link count is 15. Two dot
+entries and `sys` supply three links. The owner reports twelve processes
+although the listing contains only three visible groups. The last
+registered entry contributes a link when it is a directory, even at
+cookie 256. File and symlink rows do not contribute.
+
+The [four root metadata cases](tools/device-tree/README.md#check-procfs-root-metadata)
+passed both interpreter forms and both hosted compiler profiles. The
+owner accepted a system count equal to the visible count. Smaller,
+negative and out-of-range counts withheld the result. The cases also
+rejected missing, denied, stale and inconsistent observations, including
+an inode copied from the mount identity and a wrong block size.
+
+Both `stat` and `lstat` selected mount 7. The `stat` comparison matched
+all 144 bytes packed independently with inode 1, mode `040555`, 15 links,
+block size 1024, zero size and zero blocks. A child delegated to procfs,
+the final link itself and a local directory supplied no root selection.
+Mount 6 selected its own owner and could not obtain the procfs record.
+
+Direct `fstat` and `newfstatat` with `AT_EMPTY_PATH` both requested slot 4.
+The original reference and complete listing yielded the same fields.
+A stale reference or contradictory file facts yielded no selection.
+The following directory read resumed at index 2 after both dot entries.
+No live process count, mount generation or native transfer was observed.
+
+I self-reviewed selection and count consistency as high risk. The
+four new checks and four controls ran with the same 512 MiB command
+limit and swap disabled. The controls passed for [local directory
+metadata](tools/device-tree/test_stat_delivery.py), [empty names](tools/device-tree/test_stat_link.py),
+[link metadata](tools/device-tree/test_proc_open.py) and [directory
+positions](tools/device-tree/test_proc_directory.py).
