@@ -195,6 +195,34 @@ Keep the operations distinct for later thread groups. The profile only
 covers PID one and its single additional child. Namespace visibility
 changes, reparenting and additional threads require separate evidence.
 
+## LK-X64-WAIT4-001 — Waiting for a child
+
+Reviewed for native x86-64 on [Linux 7.2.9](../../baseline.md#lk-baseline-001--pinned-upstream-release).
+The [pinned table](../../inventory/7.2.9/x86_64/syscalls.json) assigns
+[61](https://github.com/gregkh/linux/blob/v7.2.9/arch/x86/entry/syscalls/syscall_64.tbl#L73)
+to `wait4`. In [argument order](#lk-x64-syscall-001--native-syscall-register-contract)
+it takes a signed 32-bit selector, an optional status destination,
+32-bit options and an optional usage destination. Both destinations are
+full native words. See [argument handling and output](https://github.com/gregkh/linux/blob/v7.2.9/kernel/exit.c#L1781-L1848).
+
+Positive selectors name a child. Zero selects the caller's process group
+and −1 selects any child. Linux also handles other negative group selectors
+and returns `ESRCH` for the most negative 32-bit integer. With
+[`WNOHANG`](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/linux/wait.h#L5),
+a matching child with no reportable event gives zero. With no eligible
+child the [wait decision](https://github.com/gregkh/linux/blob/v7.2.9/kernel/exit.c#L1609-L1651)
+gives `ECHILD`. A normal [exit](https://github.com/gregkh/linux/blob/v7.2.9/kernel/exit.c#L1063-L1066)
+places its low byte in bits 8–15 of the status integer. Successful
+collection returns the child PID.
+
+**Compatibility limit.** For an ordinary exited child Linux can
+[release the child](https://github.com/gregkh/linux/blob/v7.2.9/kernel/exit.c#L1233-L1249)
+before the [status copy](https://github.com/gregkh/linux/blob/v7.2.9/kernel/exit.c#L1814-L1819)
+reports `EFAULT`. The [Topal profile](../../design/serialized-static-process-children.md#tk-linux-child-wait-001)
+requires retention for retry. Its selector, option and accounting
+restrictions also limit compatibility. Compare these cases explicitly
+when updating the baseline.
+
 ## LK-X64-UNAME-001 — System identity
 
 Reviewed for native x86-64 on Linux 7.2.9. The [syscall table](https://github.com/gregkh/linux/blob/v7.2.9/arch/x86/entry/syscalls/syscall_64.tbl#L75)
