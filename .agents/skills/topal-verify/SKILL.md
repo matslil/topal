@@ -52,8 +52,11 @@ still runs two profiles by default, even if the first fails. In Python,
 start. To check a sequence of dependent profiles, replace the tool
 and application calls with mocks. Let the first compiler mock report
 success but supply no metadata. Expect one compiler call, no launch,
-no second build and an error identifying the first profile. Then check
-a complete synthetic record with the launch still mocked.
+no second build and an error identifying the first profile. Repeat with
+a mismatched [output digest](../topal-debug/references/toolchain.md#published-functions-and-build-inputs).
+Use plain text as the output and vary the synthetic record. Keep the
+launch mocked even for the matching control. Check every helper the
+example uses. Single-file and directory tests can have different loops.
 
 Keep dependent steps in one comparison that propagates the first
 failure. Select fail-fast mode for a diagnostic batch when later cases
