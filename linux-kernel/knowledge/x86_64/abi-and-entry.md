@@ -490,6 +490,46 @@ all widths and limits, string handling and the distinction between
 handler failure and final executable selection. The [Topal decision](../../design/elf-interpreter.md)
 ends before lookup.
 
+## LK-X64-ELF-002 — Opening the selected interpreter
+
+For native x86-64 on Linux 7.2.9 the [name selected from the main file](#lk-x64-elf-001--selecting-an-elf-interpreter)
+goes to [open_exec](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L769-L823).
+The [open flags](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L771-L790)
+request execution and final link following. The following observations
+assume stable ordinary files and directories.
+
+* Start at the [process root or current directory](https://github.com/gregkh/linux/blob/v7.2.9/fs/namei.c#L2718-L2743).
+  Check [search permission](https://github.com/gregkh/linux/blob/v7.2.9/fs/namei.c#L2597-L2609)
+  before each component. A missing child gives `ENOENT`. A prefix
+  that is a regular file gives [`ENOTDIR`](https://github.com/gregkh/linux/blob/v7.2.9/fs/namei.c#L2665-L2673).
+  [Trailing slashes](https://github.com/gregkh/linux/blob/v7.2.9/fs/namei.c#L4539-L4546)
+  also [require a directory](https://github.com/gregkh/linux/blob/v7.2.9/fs/namei.c#L4681-L4685).
+* Resolve a relative link from the containing directory and an
+  [absolute link from root](https://github.com/gregkh/linux/blob/v7.2.9/fs/namei.c#L2075-L2086).
+  Continue with the remaining components in order. The
+  [link count](https://github.com/gregkh/linux/blob/v7.2.9/fs/namei.c#L1979-L1983)
+  permits [40](https://github.com/gregkh/linux/blob/v7.2.9/include/linux/namei.h#L14)
+  follows across the lookup. The next one fails with `ELOOP`.
+  See [pathname resolution](https://man7.org/linux/man-pages/man7/path_resolution.7.html).
+* A selected directory gives [`EACCES`](https://github.com/gregkh/linux/blob/v7.2.9/fs/namei.c#L4247-L4275)
+  for execution. A regular file still needs an executable mount,
+  permission, successful open and [writer exclusion](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L790-L805).
+  Recheck [base](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/asm-generic/errno-base.h#L6-L24)
+  and [additional](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/asm-generic/errno.h#L8-L21)
+  error numbers when updating the baseline.
+
+An empty prefix before the first NUL is a special case. The internal
+[filename constructor](https://github.com/gregkh/linux/blob/v7.2.9/include/linux/fs.h#L2565)
+[retains an empty string](https://github.com/gregkh/linux/blob/v7.2.9/fs/namei.c#L257-L290).
+The [walk with no components](https://github.com/gregkh/linux/blob/v7.2.9/fs/namei.c#L2578-L2597)
+and [last-component handling](https://github.com/gregkh/linux/blob/v7.2.9/fs/namei.c#L4560-L4576)
+leave the starting directory selected. Under these assumptions the
+[open check](https://github.com/gregkh/linux/blob/v7.2.9/fs/namei.c#L4697-L4700)
+therefore gives `EACCES`. This is a source-derived expectation awaiting
+a differential check. Keep it separate from an empty application
+pathname passed to `execve`. The [Topal mapping](../../design/interpreter-lookup.md)
+must preserve the main file's name and identity throughout.
+
 ## LK-X64-AUXV-001 — ELF startup information
 
 For Linux 7.2.9 on native x86-64, the auxiliary vector follows the
