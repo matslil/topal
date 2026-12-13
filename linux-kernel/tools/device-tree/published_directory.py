@@ -16,6 +16,10 @@ FIRMWARE_LIBRARY = "use library firmware (version is v0.1)\n"
 LINUX_LIBRARY = "use library linux (version is v0.1)\n"
 
 
+def module_identity(module):
+    return f"{module.parent.name}.{module.stem}"
+
+
 class PublishedComparison(BytesComparison):
     def setUp(self):
         CACHE.mkdir(parents=True, exist_ok=True)
@@ -38,7 +42,7 @@ class PublishedComparison(BytesComparison):
         (self.app / relative.parent).mkdir(exist_ok=True)
         (self.app / relative).write_bytes(data)
         return {
-            "identity": ".".join(relative.with_suffix("").parts),
+            "identity": module_identity(module),
             "sha256": hashlib.sha256(data).hexdigest(),
         }
 
@@ -49,6 +53,10 @@ class PublishedComparison(BytesComparison):
         # TOPAL-INTP-SUBSET-244 uses a directory application. The compiler
         # selects an explicit library under TOPAL-COMPILER-LIBRARY-SOURCE-001.
         expected = (answer + "\n").encode()
+        modules = list(modules)
+        identities = [module_identity(module) for module in modules]
+        self.assertEqual(identities, sorted(set(identities)),
+                         "expected modules must appear once in identity order")
         dependencies = [self.stage_module(module) for module in modules]
         (self.app / "application.t").write_text(PREAMBLE + body, encoding="utf-8")
         self.assertEqual(self.output([TOPAL, self.app]), expected)

@@ -197,19 +197,29 @@ comparison says nothing about authorization or a live mount.
 
 Review the [selected methods](test_published_directory.py),
 [module setup and input checks](published_directory.py) and
-the [hosted runner](test_compiled_policy.py). Use the
-[hosted tools](#compare-the-hosted-compiler-and-interpreter) built for this
-revision. The fixture copies unchanged Topal source modules into temporary
-directories. It uses fixed application data and needs no guest or DTB file.
+the [hosted runner](test_compiled_policy.py). For a question about input
+selection, these three methods use temporary source, synthetic metadata
+and mocks. They require no compiler or application execution.
 
 ```sh
-rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_published_directory.py -v PublishedDirectory.test_module_declaration PublishedDirectory.test_metadata_before_execution PublishedDirectory.test_record_module PublishedDirectory.test_private_helper PublishedDirectory.test_snapshot_modules PublishedDirectory.test_published_page
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_published_directory.py -v PublishedDirectory.test_module_declaration PublishedDirectory.test_fixture_order PublishedDirectory.test_metadata_before_execution
 ```
 
-The first two methods use mocks. A changed language declaration must
-stop staging before copying the file. A missing or inconsistent compiler
-record must stop execution. These checks cover input selection only.
-For a real comparison, follow
+An unexpected declaration must stop the copy. A duplicate or reversed
+fixture list must stop before staging. Missing or inconsistent compiler
+metadata must leave the launch mock untouched. The ordered control calls
+the mock once.
+
+For comparison with tool output, use the
+[hosted tools](#compare-the-hosted-compiler-and-interpreter) built for
+this revision. The fixture stages unchanged source modules and uses
+fixed application data. It needs no guest or DTB file.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_published_directory.py -v PublishedDirectory.test_record_module PublishedDirectory.test_private_helper PublishedDirectory.test_snapshot_modules PublishedDirectory.test_published_page
+```
+
+Follow
 [published functions and build inputs](../../../.agents/skills/topal-debug/references/toolchain.md#published-functions-and-build-inputs).
 Check the target, optimization level, caller digest and ordered dependency
 names and digests before interpreting a byte difference. If the private
