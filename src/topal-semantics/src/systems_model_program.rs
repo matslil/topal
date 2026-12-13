@@ -1588,6 +1588,7 @@ fn validate_deadline_handler(handler: &SystemsHandler) -> Result<(), SystemsMode
 }
 
 fn validate_user_syscall_handler(handler: &SystemsHandler) -> Result<(), SystemsModelError> {
+    let uts = LinuxUtsName::initial();
     if handler.operations
         != [
             SystemsOperation::CopyInitialUnameToUser,
@@ -1596,12 +1597,12 @@ fn validate_user_syscall_handler(handler: &SystemsHandler) -> Result<(), Systems
         || handler.disposition
             != (SystemsDisposition::DispatchInitialUserSyscall {
                 getpid_result: 1,
-                uname_sysname: "Linux".into(),
-                uname_nodename: "topal".into(),
-                uname_release: "7.2.9-topal".into(),
-                uname_version: "#1 Topal".into(),
-                uname_machine: "x86_64".into(),
-                uname_domainname: "(none)".into(),
+                uname_sysname: uts.sysname,
+                uname_nodename: uts.nodename,
+                uname_release: uts.release,
+                uname_version: uts.version,
+                uname_machine: uts.machine,
+                uname_domainname: uts.domainname,
                 nanosleep_seconds: 0,
                 nanosleep_nanoseconds: 0,
                 nanosleep_remainder_candidate: 0,

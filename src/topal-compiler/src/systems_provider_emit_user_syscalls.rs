@@ -828,7 +828,7 @@ fn user_dispatch_initial_syscall() -> Result<Vec<u8>, CompileError> {
     code.bytes(&[0x43, 0x88, 0x04, 0x10]); // user candidate[index]
     code.bytes(&[0x49, 0xff, 0xc2]);
     code.bytes(&[0x49, 0x81, 0xfa]);
-    code.bytes(&390_u32.to_le_bytes());
+    code.bytes(&crate::systems_utsname::COUNT_LE);
     code.jump_if(0x85, "copy-loop");
     code.bytes(&[0x65, 0xc6, 0x04, 0x25, 0x18, 0x00, 0x00, 0x00, 0x00]);
     code.bytes(&[0x31, 0xc0]);
@@ -1475,7 +1475,7 @@ fn user_dispatch_initial_syscall() -> Result<Vec<u8>, CompileError> {
     code.bind("fail")?;
     code.bytes(&[0xfa, 0xf4, 0xeb, 0xfd]);
     code.bind("uts-data")?;
-    code.bytes(&initial_utsname_bytes());
+    code.bytes(&crate::systems_utsname::initial_bytes()?);
     code.bind("rlimit-data")?;
     code.bytes(&0x0080_0000_u64.to_le_bytes());
     code.bytes(&u64::MAX.to_le_bytes());

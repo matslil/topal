@@ -1351,18 +1351,19 @@ fn analyze_user_syscall_handler(
             "user syscall dispatch requires the sealed implemented-call fields and unsupported-syscall error",
         ));
     };
+    let uts = topal_semantics::LinuxUtsName::initial();
     if !identifier_is(source, receiver, context_name)
         || !identifier_is(source, linux, "linux")
         || !identifier_is(source, syscall, "syscall")
         || !identifier_is(source, dispatch, "dispatch")
         || fields.len() != 65
         || field_natural(source, &fields[0], "getpid-result")? != 1
-        || field_static_string(source, &fields[1], "uname-sysname")? != "Linux"
-        || field_static_string(source, &fields[2], "uname-nodename")? != "topal"
-        || field_static_string(source, &fields[3], "uname-release")? != "7.2.9-topal"
-        || field_static_string(source, &fields[4], "uname-version")? != "#1 Topal"
-        || field_static_string(source, &fields[5], "uname-machine")? != "x86_64"
-        || field_static_string(source, &fields[6], "uname-domainname")? != "(none)"
+        || field_static_string(source, &fields[1], "uname-sysname")? != uts.sysname
+        || field_static_string(source, &fields[2], "uname-nodename")? != uts.nodename
+        || field_static_string(source, &fields[3], "uname-release")? != uts.release
+        || field_static_string(source, &fields[4], "uname-version")? != uts.version
+        || field_static_string(source, &fields[5], "uname-machine")? != uts.machine
+        || field_static_string(source, &fields[6], "uname-domainname")? != uts.domainname
         || field_natural(source, &fields[7], "nanosleep-seconds")? != 0
         || field_natural(source, &fields[8], "nanosleep-nanoseconds")? != 0
         || field_natural(source, &fields[9], "nanosleep-remainder-candidate")? != 0
@@ -1431,12 +1432,12 @@ fn analyze_user_syscall_handler(
     }
     let disposition = CompilerSystemsDisposition::DispatchInitialUserSyscall {
         getpid_result: 1,
-        uname_sysname: "Linux".into(),
-        uname_nodename: "topal".into(),
-        uname_release: "7.2.9-topal".into(),
-        uname_version: "#1 Topal".into(),
-        uname_machine: "x86_64".into(),
-        uname_domainname: "(none)".into(),
+        uname_sysname: uts.sysname,
+        uname_nodename: uts.nodename,
+        uname_release: uts.release,
+        uname_version: uts.version,
+        uname_machine: uts.machine,
+        uname_domainname: uts.domainname,
         nanosleep_seconds: 0,
         nanosleep_nanoseconds: 0,
         nanosleep_remainder_candidate: 0,

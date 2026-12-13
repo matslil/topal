@@ -84,7 +84,7 @@ fn emit_static_process_read_exec(
     code.jump_if(0x85, "fatal");
     if !code.owned_user_extents {
         code.bytes(&[0x49, 0x89, 0xf8, 0x49, 0x81, 0xc0]);
-        code.bytes(&390_u32.to_le_bytes());
+        code.bytes(&crate::systems_utsname::COUNT_LE);
         code.jump_if(0x82, "fatal");
         code.bytes(&[0x48, 0x81, 0xff]);
         code.bytes(&0x007f_e000_u32.to_le_bytes());
@@ -101,7 +101,7 @@ fn emit_static_process_read_exec(
         process_runtime::emit_owned_user_output(
             code,
             x86_function::R::Di,
-            process_runtime::UserExtentLength::Bytes(390),
+            process_runtime::UserExtentLength::Bytes(topal_semantics::LINUX_NEW_UTSNAME_BYTES),
             "owned-user-buffer-efault",
         );
     }
@@ -110,7 +110,7 @@ fn emit_static_process_read_exec(
     code.bind("static-process-shell-uname-copy")?;
     code.bytes(&[0x43, 0x8a, 0x04, 0x08, 0x42, 0x88, 0x04, 0x0f]);
     code.bytes(&[0x49, 0xff, 0xc1, 0x49, 0x81, 0xf9]);
-    code.bytes(&390_u32.to_le_bytes());
+    code.bytes(&crate::systems_utsname::COUNT_LE);
     code.jump_if(0x85, "static-process-shell-uname-copy");
     code.bytes(&[0x0f, 0xae, 0xf0]);
     code.bytes(&[0x65, 0xc6, 0x04, 0x25, 0x68, 0, 0, 0, 20]);
