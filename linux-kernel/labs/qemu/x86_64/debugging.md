@@ -158,6 +158,12 @@ empty receipt, the caller gets −2. Even a matching acquisition for
 that slot contradicts the failed lookup. The result must be withheld
 and the next allocation must still get slot 1, description 2, serial 1.
 
+For a relative `openat` discrepancy, use [the base cases](../../../tools/device-tree/README.md#check-the-base-of-an-openat-request).
+In `test_closed` the old reference is (1, 1). A confirmed close
+leaves no base and the lookup returns −9. After reuse, slot 0
+contains (2, 1). A stale reply for (1, 1) must leave the observation
+unconfirmed. Compare both fields even when the serial is unchanged.
+
 For differing slot flags, use [fixed x86-64 words](../../../tools/device-tree/README.md#check-x86-64-open-flags).
 In `OpenFlags.test_read` all high bits are set. Check the decoded
 intent, then compare the slot flag with the status in the description.

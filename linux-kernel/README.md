@@ -68,6 +68,9 @@ The [x86-64 flag decoder](step-4-source-open.md#x86-64-open-flags) supplies
 the access request and separates close-on-exec from shared status.
 The [open result checks](step-4-source-open.md#returning-an-open-result)
 pair copy, lookup and access errors with the original descriptor table.
+The [`openat` comparisons](step-4-source-open.md#choosing-an-openat-base)
+resolve relative names from the working directory or a confirmed
+directory reference without advancing its position.
 The [descriptor control cases](step-4-source-descriptors.md#descriptor-commands)
 now observe that status through aliases and check flag changes and reuse.
 The [close and duplication checks](step-4-source-descriptors.md#close-and-duplication)
