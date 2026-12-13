@@ -225,3 +225,161 @@ matched is fn (
   same
     true then window-result (step, observation)
     false then MissingProgramEvidence
+
+# TK-X64-ELF-SEARCH-001. A regular file still needs an independent
+# execution decision. Neither a name nor its mode proves admission.
+pub InterpreterResolution is Union
+  UnknownResolution
+  InterpreterFailure : Int
+  DirectImage : (Int, Int)
+  CheckInterpreter : (Int, Int, List Int, Int, Int, Int)
+  ResolvedInterpreter : (Int, Int, List Int, Int, Int, Int)
+
+pub interpreter-search is fn (step : ProgramStep) -> Record (origin : Optional (Int, Int, List Int), budget : Int, denied : Int, missing : Int, not-directory : Int, too-long : Int, loop-code : Int, directory : Int)
+  (origin is interpreter-lookup step, budget is 40, denied is -13, missing is -2, not-directory is -20, too-long is -36, loop-code is -40, directory is -13)
+
+valid-origin? is fn ((object : Int, version : Int, path : List Int)) -> Boolean
+  valid is path fold true { ok, byte } ok and ((byte > 0) and (byte <= 255))
+  ((object > 0) and (version > 0)) and (valid and ((entry-count path) < 4096))
+
+check-file is fn (
+  (object : Int, version : Int, path : List Int), (id : Int, size : Int, mode : Int)
+) -> InterpreterResolution
+  ((id > 0) and (size >= 0)) and ((mode >= 0) and (mode < 4096))
+    true then CheckInterpreter (object, version, path, id, size, mode)
+    false then UnknownResolution
+
+# An empty kernel name retains the starting directory. The ordinary
+# walker reports absence for an empty name. Translate only this case.
+empty-interpreter is fn (error : Int) -> InterpreterResolution
+  error = -2
+    true then InterpreterFailure (-13)
+    false then UnknownResolution
+
+search-error is fn ((object : Int, version : Int, path : List Int), error : Int) -> InterpreterResolution
+  empty? path
+    true then empty-interpreter error
+    false then name-error error
+
+name-error is fn (error : Int) -> InterpreterResolution
+  ((error = -2) or (error = -13)) or (((error = -20) or (error = -36)) or (error = -40))
+    true then InterpreterFailure error
+    false then UnknownResolution
+
+selected-file is fn (
+  (object : Int, version : Int, path : List Int), selected : Optional (Int, Int, Int)
+) -> InterpreterResolution
+  empty? path
+    true then UnknownResolution
+    false then regular ((object, version, path), selected)
+
+regular is fn (
+  origin : (Int, Int, List Int), selected : Optional (Int, Int, Int)
+) -> InterpreterResolution
+  selected
+    None then UnknownResolution
+    Some facts then check-file (origin, facts)
+
+search-answer is fn (
+  origin : (Int, Int, List Int), (selected : Optional (Int, Int, Int), error : Optional Int)
+) -> InterpreterResolution
+  error
+    None then selected-file (origin, selected)
+    Some code then failed-search ((origin, code), selected)
+
+failed-search is fn (
+  (origin : (Int, Int, List Int), code : Int), selected : Optional (Int, Int, Int)
+) -> InterpreterResolution
+  selected
+    None then search-error (origin, code)
+    Some facts then UnknownResolution
+
+confirm-origin is fn (
+  (expected : (Int, Int, List Int), observed : (Int, Int, List Int)),
+  result : (Optional (Int, Int, Int), Optional Int)
+) -> InterpreterResolution
+  (expected = observed) and (valid-origin? observed)
+    true then search-answer (expected, result)
+    false then UnknownResolution
+
+confirm-search is fn (
+  (step : ProgramStep, observed : (Int, Int, List Int)),
+  result : (Optional (Int, Int, Int), Optional Int)
+) -> InterpreterResolution
+  interpreter-lookup step
+    None then UnknownResolution
+    Some expected then confirm-origin ((expected, observed), result)
+
+no-search is fn (step : ProgramStep, (selected : Optional (Int, Int, Int), error : Optional Int)) -> InterpreterResolution
+  selected
+    None then no-selection (step, error)
+    Some facts then UnknownResolution
+
+no-selection is fn (step : ProgramStep, error : Optional Int) -> InterpreterResolution
+  error
+    None then terminal step
+    Some code then UnknownResolution
+
+terminal is fn (step : ProgramStep) -> InterpreterResolution
+  step
+    ProgramError code then InterpreterFailure code
+    NoInterpreterRequested image then DirectImage image
+    otherwise UnknownResolution
+
+pub interpreter-resolve is fn (
+  step : ProgramStep,
+  report : Record (origin : Optional (Int, Int, List Int), selected : Optional (Int, Int, Int), error : Optional Int)
+) -> InterpreterResolution
+  report origin
+    Some observed then confirm-search ((step, observed), (report selected, report error))
+    None then no-search (step, (report selected, report error))
+
+pub interpreter-check is fn (step : InterpreterResolution) -> Optional (Int, Int, List Int, Int, Int, Int)
+  absent : Optional (Int, Int, List Int, Int, Int, Int) is None
+  step
+    CheckInterpreter pending then Some pending
+    otherwise absent
+
+admit is fn (
+  pending : (Int, Int, List Int, Int, Int, Int), code : Int
+) -> InterpreterResolution
+  code = 0
+    true then ResolvedInterpreter pending
+    false then admission-error code
+
+admission-error is fn (code : Int) -> InterpreterResolution
+  (code < 0) and (code >= -4095)
+    true then InterpreterFailure code
+    false then UnknownResolution
+
+admission is fn (
+  pending : (Int, Int, List Int, Int, Int, Int),
+  (observed : (Int, Int, List Int, Int, Int, Int), status : Int)
+) -> InterpreterResolution
+  pending = observed
+    true then admit (pending, status)
+    false then UnknownResolution
+
+pub interpreter-authorize is fn (
+  step : InterpreterResolution,
+  decision : (Optional (Int, Int, List Int, Int, Int, Int), Optional Int)
+) -> InterpreterResolution
+  step
+    CheckInterpreter pending then submitted (pending, decision)
+    otherwise UnknownResolution
+
+submitted is fn (
+  pending : (Int, Int, List Int, Int, Int, Int),
+  (observed : Optional (Int, Int, List Int, Int, Int, Int), status : Optional Int)
+) -> InterpreterResolution
+  observed
+    None then UnknownResolution
+    Some key then decided ((pending, key), status)
+
+decided is fn (
+  (pending : (Int, Int, List Int, Int, Int, Int), key : (Int, Int, List Int, Int, Int, Int)),
+  status : Optional Int
+) -> InterpreterResolution
+  status
+    None then UnknownResolution
+    Some code then admission (pending, (key, code))

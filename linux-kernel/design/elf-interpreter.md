@@ -90,6 +90,8 @@ Only `InterpreterPath` supplies a lookup input. Retain the main object
 and description with the spelling, even when its first byte was NUL.
 Keep the full result alongside that input. `NoInterpreterRequested`
 requires different work from a format error or an incomplete read.
+The [next decision](interpreter-lookup.md#tk-x64-elf-search-001)
+checks the selected name in the process namespace.
 
 This route selects no executable code, base or mapping. It neither
 changes the shared position nor makes a user-visible read.
