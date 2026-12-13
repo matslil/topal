@@ -69,6 +69,57 @@ comparing the provider's cell count with the remaining bytes. Reference
 resolution covers the three [supported lists](../../step-4-device-tree.md#provider-references).
 The reader also preserves raw property bytes.
 
+## Check the procfs link
+
+The [link cases](test_device_tree_link.py) pass every name as a byte
+list. Do not query host paths. Review the [caller](published_directory.py),
+[profile checks](test_compiled_policy.py) and [fixture](test_firmware_namespace.py).
+The empty application directory receives only the caller,
+[decoder](../../kernel/firmware/device-tree.t), [Linux binding](../../kernel/linux/boot-namespace.t),
+[property index](../../kernel/vfs/firmware-identities.t) and
+[namespace](../../kernel/vfs/namespace.t). Both interpreters must agree
+with the expected values before the first hosted build. Verify the
+[stop conditions](#check-when-the-comparison-stops) before execution.
+
+Start with `DeviceTreeLink.test_follow` alone. Expect object 101 for
+the directory with 39 expansions left. Selecting the link itself keeps
+all 40. For the boundary tests, each full walk has its own test method
+and process deadline. A method that times out leaves its later profiles
+and the rest of the batch unverified.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_device_tree_link.py -f -v \
+  DeviceTreeLink.test_follow \
+  DeviceTreeLink.test_raw_only \
+  DeviceTreeLink.test_fortieth_link \
+  DeviceTreeLink.test_forty_first_link \
+  DeviceTreeLink.test_select_after_forty \
+  DeviceTreeLink.test_bindings \
+  DeviceTreeLink.test_delegation \
+  DeviceTreeLink.test_contents \
+  DeviceTreeLink.test_errors
+```
+
+The boundary cases return through four parents of the target and
+select the link again. The 41st follow must fail, while selecting
+its final component without following must work. Confirm the
+[individual observations](../../step-4-device-tree.md#following-the-procfs-directory-link)
+before interpreting the results as evidence about name resolution.
+
+For a link read, keep all inputs and receipts synthetic.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_device_tree_link.py -f -v \
+  DeviceTreeLink.test_readlink \
+  DeviceTreeLink.test_receipts \
+  DeviceTreeLink.test_readlink_errors
+```
+
+The short read should return `/sys` without a trailing zero. Require a
+matching access decision for the same owner and component. A confirmed
+four-byte copy reports four. The same length with different contents
+must give no count. The tests perform no guest transfer.
+
 ## Check the raw boot file
 
 The [raw file tests](test_boot_fdt.py) use invented bytes and the
