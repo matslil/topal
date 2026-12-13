@@ -82,7 +82,7 @@ pub(super) fn install(image: &mut [u8]) -> (Vec<u64>, u64, [u64; 4]) {
             _ => 0x41ed,
         };
         if index == 0 {
-            words[5] = 0x4400;
+            words[5] = 0x0440;
         }
         words[7] = 4096;
         for word in words {
