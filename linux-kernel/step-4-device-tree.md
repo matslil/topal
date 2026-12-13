@@ -411,6 +411,56 @@ All inputs and receipts here are ordinary hosted values. Live mounts,
 generation and credential checks, native dispatch, writable memory,
 transfer and erasure remain open.
 
+### Entering the directory through the link
+
+TK-DEC-378 connects the [mounted lookup](design/source-namespace.md#tk-vfs-cwd-link-001)
+to the existing directory and permission checks. The [fixed cases](tools/device-tree/README.md#check-the-working-directory-through-the-procfs-link)
+used the following independent observations.
+
+| Operation | Observation |
+| --- | --- |
+| Enter the procfs link from root | Only permission for directory 101 commits the change. A reply for 7 cannot substitute. |
+| Read back the name | `/sys/firmware/devicetree/base` needs 30 bytes with its terminator. Capacity 29 gives `ERANGE`. A receipt for the link spelling cannot confirm delivery. |
+| Enter `/proc`, `device-tree`, `./port@2//`, then `../..` | The identities are 7, 101, 102 and 20. Only the second walk spends a traversal. |
+| Open the link, read two entries and use `fchdir` | Slot 4 refers to description 5. The canonical listing confirms 101. The next 24 bytes begin at entry 2. |
+
+The old directory survives an invalid view, an exhausted allowance,
+a missing child and a regular property. A copied name cannot select
+an object under another tree even with the same object numbers.
+An incomplete, empty or overlong copy kept its own error when the
+view was invalid. A delegated path retained its bytes and remaining
+allowance without requesting permission locally.
+
+### Forwarding an open request
+
+TK-DEC-379 closes a gap in [the open result](design/source-boot-open.md#tk-vfs-open-delegation-001).
+A delegated name and a count did not tell the next owner which final
+link choice, access intent, directory requirement or proposal to use.
+The result now preserves those fields together. The original slot plan
+remains with the caller.
+
+* Opening `/proc/` as a directory selected owner 7 with no suffix.
+  Without publication of the link, `/proc/device-tree` gave owner 7
+  the key `device-tree` and the original allowance of 40.
+* Following the link and returning through the four parents to
+  `/tmp/item//../device-tree` selected owner 6. The suffix retained
+  both slashes and `..`. With an allowance of one, the owner received
+  zero. Starting with zero failed before delegation.
+* Both a missing reply and an unsolicited receipt left slot 1 free.
+  A local directory had no delegation and installed its own reference.
+
+All eight working directory cases and ten [linked open cases](tools/device-tree/README.md#check-opens-through-the-procfs-link)
+passed in the directory and explicit file interpreters and in hosted
+x86-64 builds at `-O0` and `-O2`. The descriptor case passed again
+after the open result changed. Each command used the bounded runner
+at 512 MiB with swap disabled.
+
+I self-reviewed both changes as high risk because a wrong directory
+identity or a lost choice could affect access. The comparisons use
+immutable data, fixed byte lists and supplied replies. They leave live
+mount authority, permissions, external filesystem completion, process
+updates and native delivery unverified.
+
 ## Reading the system tree as files
 
 [LK-DT-005](knowledge/common/device-tree.md#lk-dt-005--reading-the-system-tree-through-files)

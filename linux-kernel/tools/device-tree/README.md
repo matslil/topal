@@ -158,8 +158,8 @@ for source review, directory isolation and output verification.
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_link_open.py -f -v \
   LinkOpen.test_final LinkOpen.test_property LinkOpen.test_order LinkOpen.test_budget \
-  LinkOpen.test_views LinkOpen.test_priority LinkOpen.test_relative LinkOpen.test_directory \
-  LinkOpen.test_openat_property
+  LinkOpen.test_views LinkOpen.test_delegation LinkOpen.test_priority LinkOpen.test_relative \
+  LinkOpen.test_directory LinkOpen.test_openat_property
 ```
 
 For [the final component](../../design/source-boot-open.md#tk-vfs-open-link-001),
@@ -173,6 +173,13 @@ the dot row against the retained directory listing. The relative open
 should start at object 101 with a fresh allowance. Reading the property
 must leave the directory at entry 2. Leave mount publication, access
 rights and guest delivery to their owners.
+
+For [delegated names](../../design/source-boot-open.md#tk-vfs-open-delegation-001),
+check the proposed description separately from the directory object.
+`/proc/` gives owner 7 with no suffix. After one link expansion, the
+other example gives owner 6 with `item//../device-tree` unchanged.
+Check the three decisions in order (write, directory, follow), then
+the remaining count. Neither result can commit a slot here.
 
 ### Check metadata through the procfs link
 
@@ -213,6 +220,28 @@ modification time's nanoseconds at offset 96. It must yield no result.
 For `test_path_and_description` compare both records and check the
 second read still starts at EOF. These are [hosted observations](../../step-4-device-tree.md#observing-the-link-and-its-target).
 They cannot establish a live mount or writable guest storage.
+
+### Check the working directory through the procfs link
+
+Read [the eight cases](test_link_cwd.py), the [working directory calls](#check-working-directory-calls)
+and the [published module setup](#check-the-published-directory-modules).
+The descriptor case adds the existing open policy, descriptor,
+directory and record modules. All pathnames are lists of bytes.
+The callers use a synthetic tree, supplied decisions and fixed sizes.
+The programs never use those bytes as host paths. The harness writes
+its own temporary sources and hosted outputs in the repository cache.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_link_cwd.py -f -v \
+  LinkCwd.test_physical LinkCwd.test_permission LinkCwd.test_relative LinkCwd.test_errors \
+  LinkCwd.test_views LinkCwd.test_copy_priority LinkCwd.test_delegation LinkCwd.test_descriptor
+```
+
+Compare the permission target with the observed dot entry. Both must
+identify directory 101. Check the [physical name](../../design/source-namespace.md#tk-vfs-cwd-link-001)
+before its length. It takes 30 bytes with the terminator. Returning the
+shorter procfs name cannot confirm delivery. A mismatched view must
+give no target even when it contains the same directory number.
 
 ## Check the raw boot file
 
