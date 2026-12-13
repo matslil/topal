@@ -348,3 +348,22 @@ pub exec-startup is fn (
   report
     None then NoStartupRecord
     Some data then startup-report ((request, transition), data)
+
+# TK-X64-AUXV-FILE-001. Retain the successor and encoded pairs only.
+# Do not retain the stack payloads or derive a vector from a later image.
+saved-auxv is fn ((life : Int, generation : Int), bytes : Optional List Int) -> Optional (Int, Int, List Int)
+  absent : Optional (Int, Int, List Int) is None
+  bytes
+    None then absent
+    Some data then Some (life, generation, data)
+
+startup-auxv is fn (
+  (successor : (Int, Int), words : List Int, pairs : List (Int, Int), payloads : List (Int, List Int))
+) -> Optional (Int, Int, List Int)
+  saved-auxv (successor, policy exec-auxiliary encode-auxv pairs)
+
+pub exec-auxv is fn (record : StartupRecord) -> Optional (Int, Int, List Int)
+  absent : Optional (Int, Int, List Int) is None
+  record
+    NoStartupRecord then absent
+    StartupData data then startup-auxv data

@@ -27,3 +27,35 @@ pub auxiliary is fn () -> List (Int, Int)
 
 pub auxiliary-size is fn () -> Int
   (entry-count (auxiliary ())) * 16
+
+# TK-X64-AUXV-FILE-001. Validate before encoding. A zero value with
+# a nonzero tag is ordinary data. Only the last tag may be zero.
+word? is fn (value : Int) -> Boolean
+  (value >= 0) and (value < 18446744073709551616)
+
+check-pair is fn ((valid : Boolean, ended : Boolean), (tag : Int, value : Int)) -> (Boolean, Boolean)
+  admitted is (valid and (not ended)) and ((word? tag) and (word? value))
+  final is tag = 0
+  (admitted and ((not final) or (value = 0)), final)
+
+terminated? is fn ((valid : Boolean, ended : Boolean)) -> Boolean
+  valid and ended
+
+low-octet is fn (bytes : List Int, (rest : Int, low : Int)) -> (List Int, Int)
+  (bytes append low, rest)
+
+written is fn (bytes : List Int, rest : Int) -> List Int
+  bytes
+
+append-word is fn (bytes : List Int, value : Int) -> List Int
+  places is collect (0 iterate ({ i } i + 1) take-while ({ i } i < 8))
+  result is places fold (bytes, value) { (output, rest), i } low-octet (output, rest /% 256)
+  written result
+
+pub encode-auxv is fn (pairs : List (Int, Int)) -> Optional List Int
+  absent : Optional List Int is None
+  empty : List Int is Empty
+  checked is pairs fold (true, false) { state, pair } check-pair (state, pair)
+  terminated? checked
+    false then absent
+    true then Some (pairs fold empty { result, (tag, value) } append-word (append-word (result, tag), value))
