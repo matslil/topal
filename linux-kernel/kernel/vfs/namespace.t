@@ -250,3 +250,117 @@ pub namespace-children is fn (tree : Namespace, result : NameResult) -> Optional
   tree
     InvalidTree then absent
     Tree data then listing (data, result)
+
+# TK-VFS-CWD-001. A working directory retains both the object identity
+# and the admitted tree. Only the process owner keeps the next state.
+pub WorkingDirectory is Union
+  AtDirectory : (Namespace, Int)
+  NoDirectory
+
+pub DirectoryChange is Union
+  Selection : (WorkingDirectory, NameResult)
+
+initial-directory is fn ((root-id : Int, limit : Int, rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int))) -> WorkingDirectory
+  AtDirectory (Tree (root-id, limit, rows), root-id)
+
+pub cwd-root is fn (tree : Namespace) -> WorkingDirectory
+  tree
+    InvalidTree then NoDirectory
+    Tree data then initial-directory data
+
+lookup-here is fn ((tree : Namespace, current : Int), path : List Int) -> NameResult
+  namespace-lookup (tree, (Some current, path))
+
+pub cwd-lookup is fn (state : WorkingDirectory, path : List Int) -> NameResult
+  state
+    NoDirectory then UnavailableTree
+    AtDirectory data then lookup-here (data, path)
+
+select-directory is fn ((tree : Namespace, current : Int), (id : Int, parent : Int, name : List Int, directory : Boolean, external : Boolean, size : Int, mode : Int)) -> DirectoryChange
+  directory
+    true then Selection (AtDirectory (tree, id), location (id, parent, name, directory, external, size, mode))
+    false then Selection (AtDirectory (tree, current), NotDirectory)
+
+select-object is fn ((root-id : Int, limit : Int, rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int)), (current : Int, id : Int)) -> DirectoryChange
+  state is (Tree (root-id, limit, rows), current)
+  object-row (rows, id)
+    Some row then select-directory (state, row)
+    None then Selection (AtDirectory state, InvalidBase)
+
+choose-object is fn ((tree : Namespace, current : Int), id : Int) -> DirectoryChange
+  tree
+    InvalidTree then Selection (NoDirectory, UnavailableTree)
+    Tree data then select-object (data, (current, id))
+
+choose-name is fn ((tree : Namespace, current : Int), found : NameResult) -> DirectoryChange
+  state is (tree, current)
+  found
+    LocalObject id then choose-object (state, id)
+    ExternalDirectory id then choose-object (state, id)
+    otherwise Selection (AtDirectory state, found)
+
+pub cwd-change is fn (state : WorkingDirectory, path : List Int) -> DirectoryChange
+  state
+    NoDirectory then Selection (state, UnavailableTree)
+    AtDirectory data then choose-name (data, lookup-here (data, path))
+
+# The caller has already checked the live reference in this snapshot.
+change-resolved is fn ((tree : Namespace, current : Int), object : Optional Int) -> DirectoryChange
+  object
+    None then Selection (AtDirectory (tree, current), InvalidBase)
+    Some id then choose-object ((tree, current), id)
+
+pub cwd-resolved is fn (state : WorkingDirectory, object : Optional Int) -> DirectoryChange
+  state
+    NoDirectory then Selection (state, UnavailableTree)
+    AtDirectory data then change-resolved (data, object)
+
+selected is fn ((state : WorkingDirectory, result : NameResult)) -> WorkingDirectory
+  state
+
+selection-result is fn ((state : WorkingDirectory, result : NameResult)) -> NameResult
+  result
+
+pub cwd-state is fn (change : DirectoryChange) -> WorkingDirectory
+  change
+    Selection pair then selected pair
+
+pub cwd-result is fn (change : DirectoryChange) -> NameResult
+  change
+    Selection pair then selection-result pair
+
+# Visit children before parents. Only a matching directory extends the path.
+prepend-parent is fn ((wanted : Int, suffix : List Int), (id : Int, parent : Int, name : List Int, directory : Boolean, external : Boolean, size : Int, mode : Int)) -> (Int, List Int)
+  ((wanted = id) and directory) and (not (parent = id))
+    true then (parent, (name concat suffix) prepend 47)
+    false then (wanted, suffix)
+
+root-or-path is fn (suffix : List Int) -> List Int
+  empty? suffix
+    true then suffix append 47
+    false then suffix
+
+absolute-name is fn (root-id : Int, (wanted : Int, suffix : List Int)) -> Optional List Int
+  missing : Optional List Int is None
+  root-id = wanted
+    true then Some (root-or-path suffix)
+    false then missing
+
+walk-parents is fn ((root-id : Int, limit : Int, rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int)), current : Int) -> Optional List Int
+  empty : List Int is Empty
+  none : List (Int, Int, List Int, Boolean, Boolean, Int, Int) is Empty
+  backwards is rows fold none { result, row } result prepend row
+  path is backwards fold (current, empty) { state, row } prepend-parent (state, row)
+  absolute-name (root-id, path)
+
+name-here is fn ((tree : Namespace, current : Int)) -> Optional List Int
+  missing : Optional List Int is None
+  tree
+    InvalidTree then missing
+    Tree data then walk-parents (data, current)
+
+pub cwd-name is fn (state : WorkingDirectory) -> Optional List Int
+  missing : Optional List Int is None
+  state
+    NoDirectory then missing
+    AtDirectory data then name-here data
