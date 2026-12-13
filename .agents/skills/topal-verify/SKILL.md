@@ -85,6 +85,12 @@ depend on earlier results. It cannot stop work that already started.
 For a safety notice, [stop affected work](../topal-debug/SKILL.md#when-execution-is-unavailable)
 regardless of the runner's exit status.
 
+If the hosted program itself [exits unexpectedly](../topal-debug/references/toolchain.md#unexpected-hosted-exit),
+check the runner with a simulated unsuccessful return after a matching
+manifest. Verify one application call, no later profile and a failure
+that names the stage. Keep all launches mocked. This checks the runner
+without reproducing the termination.
+
 If a later comparison reports unexpected application inputs, stop
 before staging or running it. Check the fixture setup for files left
 by an earlier batch. Give each batch a fresh temporary directory for

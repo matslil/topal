@@ -432,6 +432,27 @@ profile has been verified. Inspect the size of immutable data copied
 by each declaration or call before changing a fixture. After correcting
 a resource problem, compare the same permitted case under the same cap.
 
+## Unexpected hosted exit
+
+Start with the existing assertion and runner source. Identify the last
+successful comparison and the first missing answer. For example, if
+`check_output` checked the manifest and then reported a negative return
+code for the `-O0` program, the build finished. The application failed
+and `-O2` remains unverified. The code alone cannot explain the cause.
+
+Leave the failed executable and any memory dumps alone. Keep the report
+to the case name, stage, return code and expected observation. If a
+[safety interruption](../SKILL.md#resume-from-evidence) was reported,
+keep the affected operation paused even if a separate bug is found.
+
+For an ordinary data comparison, follow the value from the Topal source
+through the compiler's type selection. For example, compare the declared
+type of a list element with the type used for equality. Use a fixed pair
+of equal rows and one changed field to specify the intended result.
+An interpreter answer can settle the source question. It leaves compiled
+behavior open. After a source correction, review the changed comparison
+and its inputs before validating it under the original limits.
+
 ## Interpreter stack failures
 
 When a hosted comparison reports `has overflowed its stack`, identify

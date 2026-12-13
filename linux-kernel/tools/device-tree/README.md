@@ -1294,7 +1294,7 @@ The [single-file](test_compiled_policy.py) and [published module](published_dire
 helpers share `run_profiles`. Check the [single-file mocks](test_hosted_comparison.py)
 and [published module mocks](test_published_directory.py) first.
 They stage inert text in disposable directories and replace tool
-and application calls. Run each group separately. Expect four cases
+and application calls. Run each group separately. Expect five cases
 and then seven cases with no tool launch.
 
 ```sh
@@ -1302,14 +1302,17 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   HostedChecks.test_missing_record \
   HostedChecks.test_wrong_record \
   HostedChecks.test_wrong_reply \
+  HostedChecks.test_application_exit \
   HostedChecks.test_both_profiles
 ```
 
 The original single-file helper requested both builds and both launches
 when the compiler mock supplied no record. The corrected helper stops
 after the first compiler call. A wrong digest or unexpected dependency
-has the same result. A wrong application reply stops before the next
-build. Only the matching control requests all five calls, including
+has the same result. A wrong application reply or a simulated nonzero
+exit stops before the next build. The exit case checks the reported
+profile even when the reply bytes match. Only the matching control
+requests all five calls, including
 the interpreter.
 
 ```sh
