@@ -64,6 +64,15 @@ depend on earlier results. It cannot stop work that already started.
 For a safety notice, [stop affected work](../topal-debug/SKILL.md#when-execution-is-unavailable)
 regardless of the runner's exit status.
 
+If a later comparison reports unexpected application inputs, stop
+before staging or running it. Check the fixture setup for files left
+by an earlier batch. Give each batch a fresh temporary directory for
+the application, libraries and outputs. Keep the empty-directory check
+and leave unfamiliar files alone. To test isolation, mock both the
+interpreter and compiler stages. Make the first batch agree and the
+second disagree in the interpreter. Verify distinct directories, one
+compiler stage and no third batch. See [source selection](../topal-debug/references/toolchain.md#review-the-selected-source-files).
+
 Use an independent source or model check only when its effects are
 known and it leaves any denied behavior out. Record which integration
 checks remain open. Never count an omitted or blocked run as a pass.
