@@ -21,6 +21,7 @@ pub FileReply is Union
   InvalidFileSeek
   TransferRefused
   NoFileExtent
+  UnconfirmedFileRead
 
 pub FileTransition is Union
   FileResult : (FileDescription, FileReply)
@@ -60,10 +61,14 @@ pub file-open is fn ((id : Int, maximum : Int, quantum : Int), (metadata : Optio
     None then FileResult (InactiveFile, InvalidBacking)
     Some facts then open-backing ((id, maximum, quantum), (facts, contents))
 
+ReadCheck is Union
+  ConfirmLength : Optional Int
+  CheckCapacity : Optional Int
+
 FileAction is Union
   ShareFile
   ReleaseFile
-  ReadFile : (Optional Int, Int, Optional Int)
+  ReadFile : (Optional Int, Int, ReadCheck)
   SeekStart : Int
   SeekCurrent : Int
   SeekEnd : Int
@@ -87,10 +92,20 @@ selected-size is fn ((size : Int, offset : Int, count : Int, quantum : Int)) -> 
     true then 0
     false then smaller (smaller (count, quantum), size - offset)
 
-confirmed? is fn (amount : Int, confirmation : Optional Int) -> Boolean
+confirmed-length? is fn (amount : Int, confirmation : Optional Int) -> Boolean
   confirmation
     None then false
     Some delivered then delivered = amount
+
+fits-capacity? is fn (amount : Int, capacity : Optional Int) -> Boolean
+  capacity
+    None then false
+    Some available then available >= amount
+
+confirmed? is fn (amount : Int, check : ReadCheck) -> Boolean
+  check
+    ConfirmLength length then confirmed-length? (amount, length)
+    CheckCapacity capacity then fits-capacity? (amount, capacity)
 
 # A positional operation never installs an offset into the description.
 after-read is fn ((sequential : Boolean, position : Int, amount : Int)) -> Int
@@ -104,12 +119,12 @@ delivered is fn ((id : Int, facts : (Int, Boolean, Int, Int, Int), bytes : List 
   state is LiveFile (id, facts, bytes, changed, next, live, maximum, quantum)
   FileResult (state, FileData (offset, data, changed))
 
-nonempty is fn (row : (Int, (Int, Boolean, Int, Int, Int), List Int, Int, Int, List Int, Int, Int), (sequential : Boolean, offset : Int, amount : Int, confirmation : Optional Int)) -> FileTransition
+nonempty is fn (row : (Int, (Int, Boolean, Int, Int, Int), List Int, Int, Int, List Int, Int, Int), (sequential : Boolean, offset : Int, amount : Int, confirmation : ReadCheck)) -> FileTransition
   confirmed? (amount, confirmation)
     false then FileResult (LiveFile row, TransferRefused)
     true then delivered (row, (sequential, offset, amount))
 
-complete is fn ((id : Int, facts : (Int, Boolean, Int, Int, Int), bytes : List Int, position : Int, next : Int, live : List Int, maximum : Int, quantum : Int), (sequential : Boolean, offset : Int, amount : Int, confirmation : Optional Int)) -> FileTransition
+complete is fn ((id : Int, facts : (Int, Boolean, Int, Int, Int), bytes : List Int, position : Int, next : Int, live : List Int, maximum : Int, quantum : Int), (sequential : Boolean, offset : Int, amount : Int, confirmation : ReadCheck)) -> FileTransition
   empty : List Int is Empty
   row is (id, facts, bytes, position, next, live, maximum, quantum)
   amount = 0
@@ -161,13 +176,13 @@ seek-extent is fn (row : (Int, (Int, Boolean, Int, Int, Int), List Int, Int, Int
     true then seek-to (row, (0, extent-target (offset, length, hole)))
 
 # Validate the full interval even when a short read or EOF will follow.
-read-bytes is fn ((id : Int, facts : (Int, Boolean, Int, Int, Int), bytes : List Int, position : Int, next : Int, live : List Int, maximum : Int, quantum : Int), (sequential : Boolean, offset : Int, count : Int, confirmation : Optional Int)) -> FileTransition
+read-bytes is fn ((id : Int, facts : (Int, Boolean, Int, Int, Int), bytes : List Int, position : Int, next : Int, live : List Int, maximum : Int, quantum : Int), (sequential : Boolean, offset : Int, count : Int, confirmation : ReadCheck)) -> FileTransition
   row is (id, facts, bytes, position, next, live, maximum, quantum)
   file-advance-fits? (offset, count, maximum)
     false then FileResult (LiveFile row, InvalidFileInterval)
     true then complete (row, (sequential, offset, selected-size (entry-count bytes, offset, count, quantum), confirmation))
 
-choose-position is fn ((id : Int, facts : (Int, Boolean, Int, Int, Int), bytes : List Int, position : Int, next : Int, live : List Int, maximum : Int, quantum : Int), (supplied : Optional Int, count : Int, confirmation : Optional Int)) -> FileTransition
+choose-position is fn ((id : Int, facts : (Int, Boolean, Int, Int, Int), bytes : List Int, position : Int, next : Int, live : List Int, maximum : Int, quantum : Int), (supplied : Optional Int, count : Int, confirmation : ReadCheck)) -> FileTransition
   row is (id, facts, bytes, position, next, live, maximum, quantum)
   supplied
     None then read-bytes (row, (true, position, count, confirmation))
@@ -243,11 +258,14 @@ negative-offset? is fn (supplied : Optional Int) -> Boolean
     None then false
     Some offset then offset < 0
 
-# No supplied offset means a sequential read. Confirmation models delivery.
-pub file-read is fn (state : FileDescription, (reference : (Int, Int), supplied : Optional Int, count : Int, confirmation : Optional Int)) -> FileTransition
+checked-read is fn (state : FileDescription, (reference : (Int, Int), supplied : Optional Int, count : Int, check : ReadCheck)) -> FileTransition
   negative-offset? supplied
     true then FileResult (state, InvalidFileInterval)
-    false then apply-action ((state, ReadFile (supplied, count, confirmation)), reference)
+    false then apply-action ((state, ReadFile (supplied, count, check)), reference)
+
+# No supplied offset means a sequential read. Confirmation models delivery.
+pub file-read is fn (state : FileDescription, (reference : (Int, Int), supplied : Optional Int, count : Int, confirmation : Optional Int)) -> FileTransition
+  checked-read (state, (reference, supplied, count, ConfirmLength confirmation))
 
 # TK-VFS-DESCRIPTOR-OWNERS-001. A missing slot never selects a default
 # reference. Resolve before checking a sequential request or delivering data.
@@ -404,3 +422,71 @@ pub file-seek-outcome is fn (transition : FileTransition) -> Record (position : 
     InvalidFileSeek then (position is missing, invalid is true, no-extent is false)
     NoFileExtent then (position is missing, invalid is false, no-extent is true)
     otherwise (position is missing, invalid is false, no-extent is false)
+
+# TK-VFS-IMMUTABLE-DELIVERY-001. A prepared transition is private to
+# one serialized call. Only file-finish-read returns its committed state.
+pub FileReadStage is Union
+  StagedRead : (FileDescription, FileTransition)
+
+pub file-prepare-read is fn (state : FileDescription, (request : Record (reference : Optional (Int, Int), offset : Optional Int, count : Int), capacity : Optional Int)) -> FileReadStage
+  request reference
+    None then StagedRead (state, FileResult (state, NoFileReference))
+    Some pair then StagedRead (state, checked-read (state, (pair, request offset, request count, CheckCapacity capacity)))
+
+read-payload is fn ((offset : Int, data : List Int, position : Int)) -> Optional List Int
+  Some data
+
+read-bytes-of is fn (transition : FileTransition) -> Optional List Int
+  absent : Optional List Int is None
+  file-reply transition
+    FileData result then read-payload result
+    otherwise absent
+
+nonempty-transfer is fn (data : List Int) -> Optional List Int
+  absent : Optional List Int is None
+  empty? data
+    true then absent
+    false then Some data
+
+read-transfer is fn ((original : FileDescription, proposed : FileTransition)) -> Optional List Int
+  absent : Optional List Int is None
+  read-bytes-of proposed
+    None then absent
+    Some data then nonempty-transfer data
+
+pub file-read-transfer is fn (stage : FileReadStage) -> Optional List Int
+  stage
+    StagedRead pair then read-transfer pair
+
+same-bytes? is fn (data : List Int, receipt : Optional List Int) -> Boolean
+  receipt
+    None then false
+    Some copied then copied = data
+
+no-transfer? is fn (receipt : Optional List Int) -> Boolean
+  receipt
+    None then true
+    Some copied then false
+
+read-confirmed? is fn (offered : Optional List Int, receipt : Optional List Int) -> Boolean
+  offered
+    None then no-transfer? receipt
+    Some data then same-bytes? (data, receipt)
+
+finish-read is fn ((original : FileDescription, proposed : FileTransition), confirmed : Boolean) -> FileTransition
+  confirmed
+    true then proposed
+    false then FileResult (original, UnconfirmedFileRead)
+
+pub file-finish-read is fn (stage : FileReadStage, receipt : Optional List Int) -> FileTransition
+  confirmed is read-confirmed? (file-read-transfer stage, receipt)
+  stage
+    StagedRead pair then finish-read (pair, confirmed)
+
+pub file-read-outcome is fn (transition : FileTransition) -> Record (bytes : Optional List Int, invalid : Boolean, refused : Boolean, untouched : Boolean)
+  absent : Optional List Int is None
+  file-reply transition
+    InvalidFileInterval then (bytes is absent, invalid is true, refused is false, untouched is false)
+    TransferRefused then (bytes is absent, invalid is false, refused is true, untouched is false)
+    NoFileReference then (bytes is absent, invalid is false, refused is false, untouched is true)
+    otherwise (bytes is read-bytes-of transition, invalid is false, refused is false, untouched is false)
