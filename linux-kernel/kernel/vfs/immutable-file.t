@@ -8,9 +8,9 @@ pub FileDescription is Union
   LiveFile : (Int, (Int, Boolean, Int, Int, Int), List Int, Int, Int, List Int, Int, Int)
   InactiveFile
 
-# FileData reports the read offset, returned bytes and shared position.
 pub FileReply is Union
   FileReference : (Int, Int)
+  # FileData reports the read offset, returned bytes and shared position.
   FileData : (Int, List Int, Int)
   FilePosition : Int
   FileClosed

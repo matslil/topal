@@ -22,7 +22,6 @@ field is fn (bytes : List Int, (value : Int, width : Int)) -> List Int
   result is places fold (bytes, value) { (output, rest), i } append-low (output, rest /% 256)
   written result
 
-# The final 72 bytes hold six zero timestamp fields and three reserved words.
 pack is fn ((device : Int, inode : Int, mode : Int, links : Int, uid : Int, gid : Int, size : Int, preferred : Int, blocks : Int)) -> List Int
   empty : List Int is Empty
   identity is field (field (empty, (device, 8)), (inode, 8))
@@ -32,6 +31,7 @@ pack is fn ((device : Int, inode : Int, mode : Int, links : Int, uid : Int, gid 
   special is field (padding, (0, 8))
   length is field (special, (size, 8))
   storage is field (field (length, (preferred, 8)), (blocks, 8))
+  # The final 72 bytes hold six zero timestamp fields and three reserved words.
   field (storage, (0, 72))
 
 checked-stat is fn ((device : Int, inode : Int, mode : Int, links : Int, uid : Int, gid : Int, size : Int, preferred : Int, blocks : Int)) -> Optional List Int
