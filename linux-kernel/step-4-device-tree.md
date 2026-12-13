@@ -291,6 +291,64 @@ an already selected operation and base. They leave live descriptors,
 empty-name handling, denial codes from the credential owner and guest
 delivery open. The existing native fallback remains in place.
 
+### Opening through the procfs link
+
+[TK-DEC-375](design/source-boot-open.md#tk-vfs-open-link-001) connects
+the [x86-64 arguments](design/x86_64-immutable-open-flags.md#tk-x64-open-link-001)
+to a [checked mount](kernel/linux/boot-namespace.t) and the existing
+slot, access and file owners. The [pinned result order](knowledge/x86_64/abi-and-entry.md#lk-x64-open-link-001--opening-a-directory-link)
+matters for both write modes. Neither produces shared status for a new
+description. The final follow choice must therefore travel with the
+request independently of status.
+
+The [comparisons](tools/device-tree/test_link_open.py) supply fixed
+arguments, synthetic mount rows and owner observations. The directory
+interpreter first rejected a nested argument type at the preparation
+call. Naming the two fields separately got past that diagnostic. The
+interpreter then exhausted its stack before the file and compiler
+checks. I moved link validation to mount preparation and reduced the
+call depth entering the component walk. Both interpreter modes passed.
+The first hosted build then reported unsupported equality on the whole
+namespace. The [VFS](kernel/vfs/namespace.t) now compares both root
+and component limit and consumes the two lists of rows in lockstep.
+The remaining list must be empty and every field must match. This
+leaves the general stack bound and live generation check open.
+
+| Synthetic request | Observed outcome |
+| --- | --- |
+| Select the link with `O_NOFOLLOW` | −40, no slot or description consumed |
+| Also require a directory | −20, including with read/write intent |
+| Follow the link for writing | −21 at the directory, −30 at the property |
+| Follow with zero traversals left | −40 even before a directory check |
+| Change the executable size elsewhere in the tree or change the component limit | Withhold the result |
+| Keep procfs mounted without publishing the link | Preserve the delegated component and allowance |
+| Open the `zero` property below the link | Keep `O_NOFOLLOW` in status, `O_CLOEXEC` on the slot and read one zero byte |
+
+The [flag controls](tools/device-tree/test_open_flags.py) first stopped
+before staging the second unknown-bit group. The earlier group had
+already populated that application directory. Giving each batch an
+independent temporary workspace preserved the input check. A mocked
+disagreement in batch two stopped before a second compilation or a
+third batch. All 256 combinations, both groups of 24 unknown bits
+and the 19 examples for final link selection passed.
+
+All nine linked-open cases passed in the directory and file interpreter
+and in hosted builds at `-O0` and `-O2` under the 512 MiB command
+limit. With a trailing slash the measured listing matched all five
+expected directory rows. The [relative open](tools/device-tree/README.md#check-opens-through-the-procfs-link)
+confirmed slot 1, description 2, serial 1 and object 101 after reading
+both dot entries. It opened the child using a fresh allowance of 40,
+obtained slot 2 and read its byte. The next directory read advanced
+from entry 2 to 3. A stale base report in a separate comparison
+withheld the result. A confirmed missing slot returned −9.
+
+I reviewed binding consistency, the selection of the last component,
+error priority and descriptor receipts as high risk. The tests use
+prepared views and explicit owner responses. They do not establish
+live mount provenance, credentials, search permission, concurrent
+updates, native dispatch or guest delivery. The static native profile
+remains unchanged.
+
 ## Reading the system tree as files
 
 [LK-DT-005](knowledge/common/device-tree.md#lk-dt-005--reading-the-system-tree-through-files)

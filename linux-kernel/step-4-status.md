@@ -96,6 +96,13 @@ The [x86-64 result checks](step-4-device-tree.md#returning-a-link-read-on-x86-64
 include capacity before copying, lookup failures and contradictory
 receipts. Keep the existing native fallback separate from these results.
 
+The [linked open checks](step-4-device-tree.md#opening-through-the-procfs-link)
+cover final link selection, directory requirements, immutable writes,
+slot priority and a relative property read through the acquired directory.
+The [fixed inputs](tools/device-tree/README.md#check-opens-through-the-procfs-link)
+exercise the VFS and descriptor owners. Live publication, permissions,
+native calls and guest observations remain open.
+
 ## Hosted comparisons
 
 Work can continue independently on the [hosted Device Tree comparisons](tools/device-tree/README.md#compare-the-hosted-compiler-and-interpreter).
