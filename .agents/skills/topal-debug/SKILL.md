@@ -21,6 +21,12 @@ or unavailable. All three outcomes leave a fresh boot unverified. If
 you cannot establish the effects from the source, stay with existing
 records. Do not start a helper to discover whether it is safe.
 
+Separate a question about **what data to produce** from one about **how
+it reaches a caller**. For a layout question, stop at the declaration
+or a pure encoder test. A helper that links a guest image or prepares
+a live target goes beyond that question even if execution is disabled.
+See [checking a guest record](references/toolchain.md#check-a-guest-record-as-data).
+
 For a question about a saved result, read the fields directly first.
 Trace what happens if an input is absent, stale or invalid. If the
 helper can rebuild, fetch or run a workload on that path, or its
