@@ -812,3 +812,11 @@ pub slots-observe-description is fn ((table : DescriptorTable, limit : Int), (se
   (profile-table? (table, limit)) and matches
     false then unobserved false
     true then selected-owner (table, (selected, seen))
+
+# TK-X64-DESCRIPTOR-SEEK-001. Forward only a confirmed live serial.
+pub slots-seek-source is fn ((table : DescriptorTable, limit : Int), (selected : Optional Int, seen : Optional (Int, Int))) -> Record (missing : Boolean, owner : Optional (Int, Int), reference : Optional (Int, Int))
+  absent : Optional (Int, Int) is None
+  result is slots-observe-description ((table, limit), (selected, seen))
+  result owner
+    None then (missing is result missing, owner is absent, reference is absent)
+    Some pair then (missing is false, owner is Some pair, reference is seen)

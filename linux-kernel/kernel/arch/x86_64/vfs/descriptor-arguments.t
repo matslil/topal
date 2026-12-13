@@ -83,3 +83,119 @@ pub descriptor-console is fn (initial : List (Int, Int), observed : Record (miss
   observed owner
     None then (missing is ready and (observed missing), console is false)
     Some pair then (missing is false, console is valid and ((standard-streams ()) contains-entry pair))
+
+# TK-X64-DESCRIPTOR-SEEK-001. Descriptor and selector are unsigned
+# native ints. Only the displacement uses every bit of its register.
+pub DescriptorSeek is Union
+  SeekError : Int
+  SeekOwner : ((Int, Int), Int, Int)
+  SeekUnavailable
+
+signed-offset is fn (word : Int) -> Int
+  word > 9223372036854775807
+    true then word - 18446744073709551616
+    false then word
+
+admitted-seek is fn ((stream : Boolean, reference : (Int, Int)), (offset : Int, mode : Int)) -> DescriptorSeek
+  stream
+    true then SeekError -29
+    false then SeekOwner (reference, signed-offset offset, mode)
+
+select-seek-mode is fn (target : (Boolean, (Int, Int)), (offset : Int, mode : Int)) -> DescriptorSeek
+  mode > 4
+    true then SeekError -22
+    false then admitted-seek (target, (offset, mode))
+
+seek-owner? is fn ((id : Int, status : Int), (owner : Int, serial : Int)) -> Boolean
+  valid is (id > 4) or ((initial-descriptions ()) contains-entry (id, status))
+  valid and ((owner = id) and (serial > 0))
+
+live-seek is fn ((missing : Boolean, owner : (Int, Int), reference : (Int, Int)), words : (Int, Int)) -> DescriptorSeek
+  stream is (standard-streams ()) contains-entry owner
+  (not missing) and (seek-owner? (owner, reference))
+    false then SeekUnavailable
+    true then select-seek-mode ((stream, reference), words)
+
+absent-seek is fn (missing : Boolean) -> DescriptorSeek
+  missing
+    true then SeekError -9
+    false then SeekUnavailable
+
+missing-seek is fn (missing : Boolean, owner : Optional (Int, Int)) -> DescriptorSeek
+  owner
+    Some pair then SeekUnavailable
+    None then absent-seek missing
+
+referenced-seek is fn ((missing : Boolean, owner : Optional (Int, Int), reference : (Int, Int)), words : (Int, Int)) -> DescriptorSeek
+  owner
+    None then SeekUnavailable
+    Some pair then live-seek ((missing, pair, reference), words)
+
+observed-seek is fn (source : Record (missing : Boolean, owner : Optional (Int, Int), reference : Optional (Int, Int)), words : (Int, Int)) -> DescriptorSeek
+  source reference
+    None then missing-seek (source missing, source owner)
+    Some pair then referenced-seek ((source missing, source owner, pair), words)
+
+pub descriptor-seek is fn ((initial : List (Int, Int), source : Record (missing : Boolean, owner : Optional (Int, Int), reference : Optional (Int, Int))), (offset : Int, mode : Int)) -> DescriptorSeek
+  valid is (word? offset) and (word? mode)
+  valid and (initial = (initial-descriptions ()))
+    false then SeekUnavailable
+    true then observed-seek (source, (offset, low-word mode))
+
+seek-request is fn ((reference : (Int, Int), offset : Int, mode : Int)) -> Record (reference : Optional (Int, Int), offset : Int, start : Boolean, current : Boolean, end : Boolean, data : Boolean, hole : Boolean)
+  (reference is Some reference, offset is offset, start is mode = 0, current is mode = 1, end is mode = 2, data is mode = 3, hole is mode = 4)
+
+pub descriptor-seek-request is fn (plan : DescriptorSeek) -> Record (reference : Optional (Int, Int), offset : Int, start : Boolean, current : Boolean, end : Boolean, data : Boolean, hole : Boolean)
+  absent : Optional (Int, Int) is None
+  plan
+    SeekOwner values then seek-request values
+    otherwise (reference is absent, offset is 0, start is false, current is false, end is false, data is false, hole is false)
+
+seek-position is fn ((reference : (Int, Int), offset : Int, mode : Int), position : Int) -> Boolean
+  fits is (position >= 0) and (position <= 9223372036854775807)
+  direct is (mode = 0) or (mode = 3)
+  absolute is (not direct) or (position = offset)
+  hole is (not (mode = 4)) or ((offset >= 0) and (position > offset))
+  (fits and absolute) and hole
+
+checked-position is fn (request : ((Int, Int), Int, Int), (value : Int, failed : Boolean)) -> Optional Int
+  absent : Optional Int is None
+  (not failed) and (seek-position (request, value))
+    true then Some value
+    false then absent
+
+seek-errno is fn (extent : Boolean) -> Optional Int
+  extent
+    true then Some -6
+    false then Some -22
+
+seek-failure is fn (extent : Boolean, (invalid : Boolean, missing : Boolean)) -> Optional Int
+  absent : Optional Int is None
+  (extent = missing) and (not (invalid = missing))
+    true then seek-errno extent
+    false then absent
+
+owner-seek-result is fn ((reference : (Int, Int), offset : Int, mode : Int), result : Record (position : Optional Int, invalid : Boolean, no-extent : Boolean)) -> Optional Int
+  extent is mode >= 3
+  result position
+    Some position then checked-position ((reference, offset, mode), (position, (result invalid) or (result no-extent)))
+    None then seek-failure (extent, (result invalid, result no-extent))
+
+unclaimed-error is fn (error : Int, claimed : Boolean) -> Optional Int
+  absent : Optional Int is None
+  claimed
+    true then absent
+    false then Some error
+
+early-seek-result is fn (error : Int, result : Record (position : Optional Int, invalid : Boolean, no-extent : Boolean)) -> Optional Int
+  absent : Optional Int is None
+  result position
+    Some value then absent
+    None then unclaimed-error (error, (result invalid) or (result no-extent))
+
+pub descriptor-seek-result is fn (plan : DescriptorSeek, result : Record (position : Optional Int, invalid : Boolean, no-extent : Boolean)) -> Optional Int
+  absent : Optional Int is None
+  plan
+    SeekUnavailable then absent
+    SeekError error then early-seek-result (error, result)
+    SeekOwner request then owner-seek-result (request, result)
