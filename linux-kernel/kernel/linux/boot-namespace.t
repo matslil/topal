@@ -842,3 +842,43 @@ pub boot-proc-task-link is fn (caller : ProcCaller, input : (Optional (Int, List
   caller
     UnknownCaller then absent
     ActiveCaller active then proc-task-selection (active, input)
+
+# TK-LINUX-PROC-IMAGE-001. The access decision identifies a single
+# observation. Only the running image supplies the file and length.
+proc-image-decision is fn (
+  (life : Int, generation : Int, pid : Int, thread : Int, object : Int, size : Int),
+  (owner : Int, current : Int, mount : Int, epoch : Int, group : Int, tid : Int, allowed : Boolean)
+) -> Optional (Int, Int, Int, Int, Int, Int, Boolean)
+  absent : Optional (Int, Int, Int, Int, Int, Int, Boolean) is None
+  same is (life, generation, pid, thread) = (owner, current, group, tid)
+  same and allowed
+    true then Some (mount, epoch, pid, thread, object, size, allowed)
+    false then absent
+
+proc-image-access is fn (
+  identity : (Int, Int, Int, Int, Int, Int),
+  access : Optional (Int, Int, Int, Int, Int, Int, Boolean)
+) -> Optional (Int, Int, Int, Int, Int, Int, Boolean)
+  absent : Optional (Int, Int, Int, Int, Int, Int, Boolean) is None
+  access
+    None then absent
+    Some decision then proc-image-decision (identity, decision)
+
+# Missing observations must not select an unrelated task link.
+proc-authorized-link is fn (
+  (caller : ProcCaller, request : Optional (Int, List Int, Int, Int)),
+  report : Optional (Int, Int, Int, Int, Int, Int, Boolean)
+) -> Optional ((Int, List Int, Int, Int), Int, Optional List Int, Optional (Int, Int, Int))
+  absent : Optional ((Int, List Int, Int, Int), Int, Optional List Int, Optional (Int, Int, Int)) is None
+  report
+    None then absent
+    Some confirmed then boot-proc-task-link (caller, (request, Some confirmed))
+
+pub boot-proc-image-link is fn (
+  (caller : ProcCaller, request : Optional (Int, List Int, Int, Int)),
+  (running : Optional (Int, Int, Int, Int, Int, Int), access : Optional (Int, Int, Int, Int, Int, Int, Boolean))
+) -> Optional ((Int, List Int, Int, Int), Int, Optional List Int, Optional (Int, Int, Int))
+  absent : Optional ((Int, List Int, Int, Int), Int, Optional List Int, Optional (Int, Int, Int)) is None
+  running
+    None then absent
+    Some identity then proc-authorized-link ((caller, request), proc-image-access (identity, access))
