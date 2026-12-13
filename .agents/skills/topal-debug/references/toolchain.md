@@ -184,6 +184,13 @@ the experiment. Keep these cases in pure functions.
   receipt, then a different list of the same length from the same
   starting state. Check both the reported count and the next index.
   An unconfirmed transfer must leave the index unchanged.
+* For a procfs lookup, supply the bytes of `/proc`, a mount with object
+  7 and a listing whose dot entry has inode 1. Expect the path to select
+  object 7. In a second fixture omit the mount and check that the same
+  selection is unavailable. Use an explicit empty process list to test
+  an empty set. A missing list leaves process visibility unknown. Do
+  not resolve the path on the host or read host processes to compute
+  either the inputs or the expected result.
 
 Stop once the values agree, diverge or cannot be obtained. If the
 available helper also starts a guest or performs real I/O on the test
