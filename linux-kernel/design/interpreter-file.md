@@ -59,3 +59,31 @@ the header for later checks. It does not establish that the file is
 a suitable interpreter. Keep the second file alive for those checks
 and release it on every exit. The caller retains the main file
 independently throughout.
+
+## TK-X64-ELF-INTERPRETER-TABLE-001
+
+TK-DEC-409 applies the [next checks](../knowledge/x86_64/abi-and-entry.md#lk-x64-elf-004--checking-the-interpreter-program-table)
+only to a complete first read. Preserve a header read error even if a
+later report also fails. Once the header is available, require the main
+file's intervening checks to report completion against the same object
+and description. Zero permits the next decision. Preserve a negative
+Linux error. A missing, unrelated or invalid result cannot advance.
+
+Check the identification bytes and native machine. Decode the fields
+at offsets 32, 54 and 56 using the [existing table geometry](elf-interpreter.md#tk-x64-elf-table-001).
+Use `-80` when the interpreter fails these checks. A successful result
+requests exactly the interpreter table with tag 5 on the held file.
+Keep the full unsigned offset. A representable field can still describe
+an interval that the owner cannot read.
+
+TK-DEC-410 consumes the [retained file window](#tk-vfs-retained-file-001).
+Require an exact selection, tag, object, description, offset and count.
+Keep missing evidence distinct from a failed read. A confirmed short
+read or a reported read failure gives `-80`. An answer with both data
+and an error, a non-byte, an oversized transfer or bytes beyond the
+retained extent is inconsistent. Leave the result unresolved.
+
+Return the original header and complete table with the selection.
+Do not start a recursive interpreter lookup. Later stages still need
+to check the property records, architecture policy, file type and
+mapping requirements. No result here can authorize a program launch.

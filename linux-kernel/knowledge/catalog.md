@@ -53,6 +53,7 @@ in the linked record has been examined. None means implemented or qualified.
 | `LK-X64-ELF-001` | main ELF program table and interpreter name | Linux 7.2.9/x86-64 | reviewed | [Interpreter selection](x86_64/abi-and-entry.md#lk-x64-elf-001--selecting-an-elf-interpreter) |
 | `LK-X64-ELF-002` | interpreter pathname and execution checks | Linux 7.2.9/x86-64 | reviewed | [Interpreter lookup](x86_64/abi-and-entry.md#lk-x64-elf-002--opening-the-selected-interpreter) |
 | `LK-X64-ELF-003` | interpreter file lifetime and first read | Linux 7.2.9/x86-64 | reviewed | [Interpreter header](x86_64/abi-and-entry.md#lk-x64-elf-003--reading-the-interpreter-header) |
+| `LK-X64-ELF-004` | interpreter format and program table read | Linux 7.2.9/x86-64 | reviewed | [Interpreter table](x86_64/abi-and-entry.md#lk-x64-elf-004--checking-the-interpreter-program-table) |
 | `LK-X64-AUXV-001` | ELF auxiliary vector and referenced startup data | Linux 7.2.9/x86-64 | reviewed | [auxiliary vector](x86_64/abi-and-entry.md#lk-x64-auxv-001--elf-startup-information) |
 | `LK-X64-READLINK-001` | link read size, order and native result | Linux 7.2.9/x86-64 | reviewed | [link reads](x86_64/abi-and-entry.md#lk-x64-readlink-001--link-read-arguments-and-results) |
 | `LK-X64-OPEN-LINK-001` | final link and directory checks for open | Linux 7.2.9/x86-64 | reviewed | [directory link](x86_64/abi-and-entry.md#lk-x64-open-link-001--opening-a-directory-link) |
