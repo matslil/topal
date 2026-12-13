@@ -143,6 +143,46 @@ fn decisions_use_the_published_results_declaration() {
     }
 }
 
+// TOPAL-TYPE-UNION-001, TOPAL-DECISION-UNION-001, TOPAL-INTP-SUBSET-190.
+#[test]
+fn payload_free_matchers_follow_the_returned_union() {
+    let fixture = Fixture::new();
+    fixture.write(
+        "parts/item.t",
+        "pub Item is Union
+  Unavailable
+  Found : Int
+pub lookup is fn (x : Int) -> Item
+  x > 0
+    true then Found x
+    false then Unavailable
+",
+    );
+    let decision = "read is fn (x : Int) -> Int
+  parts item lookup x
+    Unavailable then 0
+    Found n then n + 1
+(read 0, read 41)";
+    for local in ["", "Local is Enum (Unavailable, Other)\n"] {
+        let body = format!("{DEPENDENCY}{local}{decision}");
+        let result = fixture.run(&mut Interpreter::new(), &body).unwrap();
+        assert_eq!(result.to_string(), "(0, 42)");
+    }
+    // A caller binding cannot add a label. A payload constructor cannot
+    // be used as a payload-free matcher. No constructor enters scope.
+    for body in [
+        format!(
+            "{DEPENDENCY}Local is Enum (Other, Extra)\n{}",
+            decision.replace("Unavailable", "Other")
+        ),
+        format!("{DEPENDENCY}{}", decision.replace("Unavailable", "Found")),
+        format!("{DEPENDENCY}item is parts item lookup 0\nUnavailable"),
+    ] {
+        let error = fixture.run(&mut Interpreter::new(), &body).unwrap_err();
+        assert!(error.to_string().contains("E-UNBOUND-NAME"), "{error}");
+    }
+}
+
 #[test]
 fn equal_labels_do_not_merge_module_declarations() {
     let fixture = Fixture::new();
