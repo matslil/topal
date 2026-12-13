@@ -101,33 +101,62 @@ filesystem. Its value is a separate choice in the
 
 ## LK-X64-READ-001 — Shared and positional reads
 
-Reviewed for Linux 7.2.9 and native x86-64. [Read](https://github.com/gregkh/linux/blob/v7.2.9/fs/read_write.c#L662-L682)
+Reviewed for Linux 7.2.9 and native x86-64. [Read](https://github.com/gregkh/linux/blob/v7.2.9/fs/read_write.c#L705-L726)
 looks up an unsigned 32-bit descriptor. A successful regular read
 publishes the resulting position on the shared description.
-[Pread64](https://github.com/gregkh/linux/blob/v7.2.9/fs/read_write.c#L708-L727)
+[Pread64](https://github.com/gregkh/linux/blob/v7.2.9/fs/read_write.c#L753-L773)
 first rejects a negative signed offset with `EINVAL`. Then a missing
 descriptor gives `EBADF` and an endpoint without positional reads gives
 `ESPIPE`. Its position belongs to the call.
 
-The [read path](https://github.com/gregkh/linux/blob/v7.2.9/fs/read_write.c#L521-L544)
+The [read path](https://github.com/gregkh/linux/blob/v7.2.9/fs/read_write.c#L554-L582)
 checks read authority before numerical range admission. The
-[interval check](https://github.com/gregkh/linux/blob/v7.2.9/fs/read_write.c#L426-L447)
+[interval check](https://github.com/gregkh/linux/blob/v7.2.9/fs/read_write.c#L453-L480)
 uses the full count before clipping. On a regular file with signed
 positions an unrepresentable count or end gives `EINVAL`. The
 [Topal profile](../../design/immutable-file-description.md#tk-x64-descriptor-read-001)
-separately sets its numerical limit, transfer quantum and delivery rules.
+uses the variable-count check below. Its transfer quantum and complete
+delivery rule are bounded profile choices.
+
+The [pinned source record](file-transfer-research.json) traces the
+variable-size [unsigned sum and wrap check](https://github.com/gregkh/linux/blob/v7.2.9/arch/x86/include/asm/uaccess_64.h#L98-L107)
+to the [inclusive maximum](https://github.com/gregkh/linux/blob/v7.2.9/arch/x86/include/asm/uaccess_64.h#L55-L58)
+set at [boot](https://github.com/gregkh/linux/blob/v7.2.9/arch/x86/kernel/cpu/common.c#L2642-L2650).
+For [four-level paging](https://github.com/gregkh/linux/blob/v7.2.9/arch/x86/include/asm/page_64.h#L138-L149)
+the maximum is 2^47 minus one 4096-byte page. A sum of 140737488351232
+passes this arithmetic check. One more fails even when the file is
+at EOF. Admission says nothing about mapping permissions. This rule
+does not describe five-level paging or the constant-size shortcut.
+
+## LK-X64-DIRECTORY-IO-001 — Byte reads and directory iteration
+
+Reviewed for native x86-64 on Linux 7.2.9. The [generic directory read](https://github.com/gregkh/linux/blob/v7.2.9/fs/libfs.c#L223-L233)
+returns `EISDIR` even for count zero once the [read checks](#lk-x64-read-001--shared-and-positional-reads)
+admit the request. This describes the generic read operation on a
+directory supporting positional reads. Filesystem-specific operations
+can differ.
+
+[Getdents64](https://github.com/gregkh/linux/blob/v7.2.9/fs/readdir.c#L384-L415)
+uses unsigned 32-bit descriptor and count arguments. A missing slot
+gives `EBADF`. [Iteration](https://github.com/gregkh/linux/blob/v7.2.9/fs/readdir.c#L87-L114)
+requires directory operations or returns `ENOTDIR`. It uses the shared
+position. [Record production](https://github.com/gregkh/linux/blob/v7.2.9/fs/readdir.c#L341-L382)
+checks space before writing a record. If the first record cannot fit,
+the result is `EINVAL`. End of listing requires no destination access.
+See the [layout](#lk-x64-dirent-layout-001--native-directory-records)
+and the [limits on partial copies](../../design/reusable-readonly-namespace.md#resolution-and-operations).
 
 ## LK-X64-LSEEK-001 — Dense file positions
 
 Reviewed for native x86-64 on Linux 7.2.9. The
-[syscall and VFS entry](https://github.com/gregkh/linux/blob/v7.2.9/fs/read_write.c#L364-L390)
+[syscall and VFS entry](https://github.com/gregkh/linux/blob/v7.2.9/fs/read_write.c#L387-L415)
 take an unsigned 32-bit descriptor, signed 64-bit offset and unsigned
 32-bit selector. A missing descriptor yields `EBADF` even for a bad
-selector. A selector outside the [five UAPI values](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/linux/fs.h#L47-L52)
+selector. A selector outside the [five UAPI values](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/linux/fs.h#L52-L57)
 yields `EINVAL` before dispatch. A live stream without seek support
 yields `ESPIPE` for each valid selector.
 
-The [generic dense file convention](https://github.com/gregkh/linux/blob/v7.2.9/fs/read_write.c#L115-L133)
+The [generic dense file convention](https://github.com/gregkh/linux/blob/v7.2.9/fs/read_write.c#L122-L138)
 allows every byte before EOF to count as data, including zero bytes.
 For selectors 3 (`SEEK_DATA`) and 4 (`SEEK_HOLE`) the supplied offset
 is absolute. At a byte within the file the results are that offset and

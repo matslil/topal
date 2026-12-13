@@ -136,8 +136,10 @@ readable immutable descriptions. It gives no file authority to a
 directory, pipe or mutable object.
 
 For the bounded x86-64 profile check the exact sum of the numerical
-candidate and full count against 2^47, inclusive, as in the
-[provider](../../src/topal-compiler/src/systems_file_descriptions.rs).
+candidate and full count against 2^47 minus 4096, inclusive. TK-DEC-363
+corrects the earlier 2^47 limit in both source and the shared
+[provider](../../src/topal-compiler/src/systems_file_descriptions.rs)
+using [the four-level range checks](../knowledge/x86_64/file-transfer-research.json).
 An excessive end gives `EFAULT` even at EOF. Never retain the candidate
 in the portable request. Complete the signed interval check with the
 chosen position before clipping. Only the resulting prefix needs
