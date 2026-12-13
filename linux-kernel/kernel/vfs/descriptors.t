@@ -700,3 +700,70 @@ pub slots-base-response is fn ((table : DescriptorTable, requested : Optional In
   same and (base-observation? (reference, object))
     true then (descriptor is requested, object is object)
     false then (descriptor is absent, object is absent)
+
+# TK-VFS-DESCRIPTOR-HANDOFF-001. Discard every provisional assignment
+# on the first failure. Never expose the prefix as a completed table.
+pub SlotHandoff is Union
+  InstalledSlots : DescriptorTable
+  OriginalSlots : DescriptorTable
+
+PendingSlots is Union
+  Installing : (DescriptorTable, List (Int, Int))
+  InstallFailed
+
+pristine? is fn ((limit : Int, next : Int, rows : List (Int, Int, Int, Boolean), descriptions : List (Int, Int, Int)), expected : Int) -> Boolean
+  fresh is (next = 1) and ((empty? rows) and (empty? descriptions))
+  fresh and (limit = expected)
+
+handoff-ready? is fn (original : DescriptorTable, limit : Int) -> Boolean
+  original
+    RetiredTable then false
+    Slots data then pristine? (data, limit)
+
+adopt-reference is fn ((table : DescriptorTable, status : Int), (pair : (Int, Int), rest : List (Int, Int))) -> PendingSlots
+  plan is slots-open (table, (false, status))
+  checked is slots-finish (table, (plan, slots-report (Some pair)))
+  slots-reply checked
+    Assigned row then Installing (slots-state checked, rest)
+    otherwise InstallFailed
+
+adopt-next is fn ((table : DescriptorTable, receipts : List (Int, Int)), status : Int) -> PendingSlots
+  receipts
+    Empty then InstallFailed
+    Entry (pair, rest) then adopt-reference ((table, status), (pair, rest))
+
+adopt-status is fn (pending : PendingSlots, status : Int) -> PendingSlots
+  pending
+    InstallFailed then InstallFailed
+    Installing data then adopt-next (data, status)
+
+adopt-all is fn (original : DescriptorTable, (statuses : List Int, receipts : List (Int, Int))) -> SlotHandoff
+  start is Installing (original, receipts)
+  final is statuses fold start { pending, word } adopt-status (pending, word)
+  final
+    InstallFailed then OriginalSlots original
+    Installing data then install-complete (original, data)
+
+install-complete is fn (original : DescriptorTable, (table : DescriptorTable, rest : List (Int, Int))) -> SlotHandoff
+  empty? rest
+    true then InstalledSlots table
+    false then OriginalSlots original
+
+pub slots-handoff is fn ((original : DescriptorTable, limit : Int), (statuses : List Int, receipts : List (Int, Int))) -> SlotHandoff
+  count is entry-count statuses
+  enough is (count > 0) and (count <= limit)
+  valid is enough and (count = (entry-count receipts))
+  valid and (handoff-ready? (original, limit))
+    true then adopt-all (original, (statuses, receipts))
+    false then OriginalSlots original
+
+pub slots-after-handoff is fn (result : SlotHandoff) -> DescriptorTable
+  result
+    OriginalSlots original then original
+    InstalledSlots table then table
+
+pub slots-handoff-reference is fn (result : SlotHandoff, fd : Int) -> Optional (Int, Int)
+  absent : Optional (Int, Int) is None
+  result
+    OriginalSlots original then absent
+    InstalledSlots table then slots-reference (table, fd)

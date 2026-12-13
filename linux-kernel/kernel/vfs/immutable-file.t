@@ -277,3 +277,61 @@ pub file-slot-metadata is fn (state : FileDescription, selected : Optional (Int,
 
 pub file-object-slot is fn (state : FileDescription, selected : Optional (Int, Int)) -> Optional Int
   observed-object (file-slot-metadata (state, selected))
+
+# TK-VFS-DESCRIPTOR-HANDOFF-001. The sole prelude owner offers its
+# existing description. Only the table's matching confirmation moves it.
+pub FileHandoff is Union
+  RetainedFile : FileDescription
+  OfferedFile : (FileDescription, Int)
+
+handoff-object? is fn (actual : (Int, Boolean, Int, Int, Int), expected : Optional (Int, Boolean, Int, Int, Int)) -> Boolean
+  expected
+    None then false
+    Some row then row = actual
+
+handoff-file? is fn ((id : Int, facts : (Int, Boolean, Int, Int, Int), bytes : List Int, position : Int, next : Int, live : List Int, maximum : Int, quantum : Int), (owner : Int, serial : Int, expected : Optional (Int, Boolean, Int, Int, Int))) -> Boolean
+  initial is ((next = 2) and (serial = 1)) and ((entry-count live) = 1)
+  current is live-reference? (id, live, owner, serial)
+  (initial and current) and (handoff-object? (facts, expected))
+
+sole-file? is fn ((state : FileDescription, expected : Optional (Int, Boolean, Int, Int, Int)), (owner : Int, serial : Int)) -> Boolean
+  state
+    InactiveFile then false
+    LiveFile row then handoff-file? (row, (owner, serial, expected))
+
+pub file-prepare-handoff is fn ((state : FileDescription, reference : (Int, Int)), (target : Int, expected : Optional (Int, Boolean, Int, Int, Int))) -> FileHandoff
+  (target > 0) and (sole-file? ((state, expected), reference))
+    true then OfferedFile (state, target)
+    false then RetainedFile state
+
+offered-reference is fn ((state : FileDescription, target : Int)) -> Optional (Int, Int)
+  Some (target, 1)
+
+pub file-handoff-reference is fn (handoff : FileHandoff) -> Optional (Int, Int)
+  absent : Optional (Int, Int) is None
+  handoff
+    RetainedFile state then absent
+    OfferedFile data then offered-reference data
+
+move-description is fn ((id : Int, facts : (Int, Boolean, Int, Int, Int), bytes : List Int, position : Int, next : Int, live : List Int, maximum : Int, quantum : Int), target : Int) -> FileDescription
+  LiveFile (target, facts, bytes, position, next, live, maximum, quantum)
+
+move-file is fn (state : FileDescription, target : Int) -> FileDescription
+  state
+    InactiveFile then state
+    LiveFile row then move-description (row, target)
+
+match-offer is fn ((state : FileDescription, target : Int), pair : (Int, Int)) -> FileDescription
+  pair = (target, 1)
+    true then move-file (state, target)
+    false then state
+
+finish-offer is fn ((state : FileDescription, target : Int), confirmed : Optional (Int, Int)) -> FileDescription
+  confirmed
+    None then state
+    Some pair then match-offer ((state, target), pair)
+
+pub file-finish-handoff is fn (handoff : FileHandoff, confirmed : Optional (Int, Int)) -> FileDescription
+  handoff
+    RetainedFile state then state
+    OfferedFile data then finish-offer (data, confirmed)

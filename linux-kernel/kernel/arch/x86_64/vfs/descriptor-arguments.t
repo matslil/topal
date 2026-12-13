@@ -54,3 +54,16 @@ pub decode-dup3 is fn ((source : Int, target : Int, flags : Int)) -> Record (sou
 # TK-X64-DESCRIPTOR-RESULT-001. Native signed results for the bounded profile.
 pub descriptor-results is fn () -> Record (limit : Int, last-status : Int, close-bit : Int, bad-descriptor : Int, bad-argument : Int, exhausted : Int)
   (limit is 16, last-status is 4294967295, close-bit is 1, bad-descriptor is -9, bad-argument is -22, exhausted is -24)
+
+# TK-X64-DESCRIPTOR-HANDOFF-001. Input, output, error and the
+# already reopened executable. The capacity comes from descriptor-results.
+pub descriptor-inheritance is fn () -> Record (file-slot : Int, file-owner : Int, statuses : List Int)
+  empty : List Int is Empty
+  streams is empty append 0 append 1 append 1
+  (file-slot is 3, file-owner is 4, statuses is streams append 32768)
+
+pub descriptor-inherited-owners is fn (streams : List (Int, Int), member : Optional (Int, Int)) -> List (Int, Int)
+  empty : List (Int, Int) is Empty
+  member
+    None then empty
+    Some pair then streams append pair
