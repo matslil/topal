@@ -149,6 +149,32 @@ check leaves linking, execution and live storage ownership open. If the
 only available helper builds a sensitive workload, use the independent
 source check and record the missing evidence.
 
+### Check arithmetic and delivery with data
+
+Separate the questions a kernel call raises. Does a range fit? Which
+bytes did the owner select? Did the caller confirm the transfer? Check
+the first disputed answer with ordinary Topal values. Review the entire
+path from input to output. A helper that turns a number into a pointer,
+uses it as a real descriptor or allocates the requested length changes
+the experiment. Keep these cases in pure functions.
+
+* For nonnegative inputs and a documented end limit `L`, calculate the
+  expected result independently. First check `start <= L`, then compare
+  `count` with `L - start`. At a toy limit of 8, the pairs `(7, 1)` and
+  `(8, 0)` fit. The pairs `(8, 1)` and `(9, 0)` fail. Compare only the
+  Booleans with the interpreter or the reviewed hosted comparison. No
+  mapping, allocation of the range or system call is needed.
+* For a directory cursor, use a small list of invented entries. Compare
+  the selected bytes with a separate expected list. Supply an exact
+  receipt, then a different list of the same length from the same
+  starting state. Check both the reported count and the next index.
+  An unconfirmed transfer must leave the index unchanged.
+
+Stop once the values agree, diverge or cannot be obtained. If the
+available helper also starts a guest or performs real I/O on the test
+values, stay with source and saved results. Record what remains open,
+including actual access permissions, copy behavior and native execution.
+
 ### Published functions and build inputs
 
 When a function works in one source file but fails as a library call,
