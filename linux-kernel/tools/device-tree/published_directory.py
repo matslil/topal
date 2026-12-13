@@ -20,6 +20,11 @@ def module_identity(module):
 
 class PublishedComparison(BytesComparison):
     def setUp(self):
+        self.new_workspace()
+
+    def new_workspace(self):
+        # A later batch needs fresh application, library and output paths.
+        # Keep each workspace registered for cleanup through the test case.
         CACHE.mkdir(parents=True, exist_ok=True)
         self.work = Path(self.enterContext(tempfile.TemporaryDirectory(
             dir=CACHE, prefix="published-directory-",
