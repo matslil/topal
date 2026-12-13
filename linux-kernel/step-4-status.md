@@ -65,8 +65,10 @@ also follow a synthetic Device Tree property through two reads.
 The [x86-64 open checks](step-4-source-open.md#x86-64-open-flags)
 now decode fixed flag words. The [description table](step-4-source-descriptors.md#status-through-aliases)
 retains status through shared references, flag changes and exec filtering
-until final release. A next independent check can exercise `fcntl` commands
-and their error precedence with integer inputs.
+until final release. The [descriptor command checks](step-4-source-descriptors.md#descriptor-commands)
+now follow `fcntl` requests from fixed integer arguments to a live slot
+and a confirmed alias. The next independent check can compare `dup2` and
+`dup3` on equal numbers after native width normalization.
 The procfs link, live sysfs and credentials remain open.
 The compiler checks do not establish a
 callable library or a stack bound. Guest publication, access and delivery

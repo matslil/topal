@@ -134,6 +134,12 @@ If the decoder agrees, check the [two aliases](../../../tools/device-tree/README
 before and after switching their close-on-exec flags. The
 application passes the flag words only to Topal functions.
 
+For a descriptor command error, use the [fixed control requests](../../../tools/device-tree/README.md#check-descriptor-commands).
+`test_precedence` supplies the same unsupported command on a live
+and a closed slot. Check for `BadArgument` followed by `BadDescriptor`.
+For a wrong duplication result, compare the signed minimum with the
+first eligible free slot before checking the owner's receipt.
+
 For a working directory discrepancy, use the [fixed path cases](../../../tools/device-tree/README.md#check-a-working-directory).
 Check `test_change` first. After a failed change to a regular file,
 lookup must still find `busybox` under `/bin`. If selection is right

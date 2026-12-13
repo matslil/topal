@@ -95,6 +95,31 @@ accepted it and both compiler profiles rejected that `select` subject
 with `E-COMPILER-UNSUPPORTED`. A single ordered fold now carries the
 optional status and avoids allocating a filtered list.
 
+## Descriptor commands
+
+[TK-DEC-350](design/x86_64-descriptor-control.md) separates the
+[x86-64 argument decoder](kernel/arch/x86_64/vfs/fcntl.t) from the
+[live table](kernel/vfs/descriptors.t). Six [command cases](tools/device-tree/README.md#check-descriptor-commands)
+passed with the interpreter and both hosted x86-64 profiles.
+
+The low word `0xffffffff` selects descriptor 4294967295. As a
+duplication minimum the same word means −1. The checks include both
+sides of the signed 32-bit boundary, upper register bits, invalid
+model inputs and conflicting decoded actions. A dead descriptor
+precedes an unsupported action or invalid minimum. A live descriptor
+can distinguish a bad minimum from exhaustion above a valid minimum.
+
+The owner comparison requests a close-on-exec alias at slot two.
+Without an acquisition the slot remains absent. After confirmation,
+reading `a` there advances the shared position. Clearing the new
+slot's flag leaves the original flag set. The original slot reads
+`bc`. Both retain status zero in this synthetic example.
+
+`F_GETPIPE_SZ` selects a live pair for the pipe owner. The comparison
+checks the pair and leaves endpoint validation and capacity open.
+The results here are semantic replies. Actual native error translation
+and return to a running application require separate evidence.
+
 ## Compiler coverage
 
 Finding the lowest available number exposed a compiler rejection of an
