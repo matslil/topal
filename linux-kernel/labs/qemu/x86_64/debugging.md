@@ -152,6 +152,12 @@ a slot. Represent a missing byte by ending the input list. The
 checks kind and write intent with Boolean values. These checks leave
 native copy, erasure and resource publication open.
 
+If lookup agrees but the numeric result differs, use the [open result cases](../../../tools/device-tree/README.md#check-immutable-open-results).
+In `test_receipt` a missing name has a provisional slot. With an
+empty receipt, the caller gets −2. Even a matching acquisition for
+that slot contradicts the failed lookup. The result must be withheld
+and the next allocation must still get slot 1, description 2, serial 1.
+
 For differing slot flags, use [fixed x86-64 words](../../../tools/device-tree/README.md#check-x86-64-open-flags).
 In `OpenFlags.test_read` all high bits are set. Check the decoded
 intent, then compare the slot flag with the status in the description.

@@ -23,11 +23,11 @@ changed at `b1a2273d0fa9`. The [direct digest comparison](labs/qemu/x86_64/debug
 also found a mismatch without importing the runner. Preserve the record
 and the comparison. Booting this revision remains unverified.
 
-The [descriptor results](step-4-source-descriptors.md#return-values)
-now distinguish Linux errors, success on slot zero and a withheld
-result. The next independent check can follow [immutable open failures](design/source-boot-open.md)
-through pathname lookup and access checks to their numeric results.
-Use fixed values, keeping the table unchanged on failure.
+The [open results](step-4-source-open.md#returning-an-open-result)
+now check copy, capacity, lookup and access failures against the
+original table. The next independent check can resolve the native
+`openat` base on a synthetic table. Compare an absolute path, the
+working directory and live, closed and non-directory descriptors.
 
 ## Hosted comparisons
 
@@ -79,6 +79,8 @@ now follow `fcntl` requests from fixed integer arguments to a live slot
 and a confirmed alias. The [replacement cases](step-4-source-descriptors.md#close-and-duplication)
 distinguish `dup2` from `dup3` on equal normalized numbers and check
 the target position before and after confirmation.
+The [descriptor results](step-4-source-descriptors.md#return-values)
+distinguish Linux errors, success on slot zero and a withheld result.
 The procfs link, live sysfs and credentials remain open.
 The compiler checks do not establish a
 callable library or a stack bound. Guest publication, access and delivery

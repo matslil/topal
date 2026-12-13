@@ -600,6 +600,26 @@ With `O_CLOEXEC` the new slot must carry the bit. The shared status
 must omit it. In `test_priority` an unsupported mode must
 produce no slot, policy input or local identity even on a complete name.
 
+## Check immutable open results
+
+Read [the cases](test_open_results.py), [the shared table](../../kernel/vfs/descriptors.t)
+and [the published module setup](#check-the-published-directory-modules).
+The programs supply integer flags and byte lists to ordinary functions.
+The [source mapping](../../design/source-boot-open.md#tk-vfs-open-result-001)
+gives the expected failure stage. The profile uses sixteen slots.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_open_results.py -v OpenResults.test_limit OpenResults.test_component OpenResults.test_lookup OpenResults.test_full OpenResults.test_unavailable OpenResults.test_access
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_open_results.py -v OpenResults.test_receipt OpenResults.test_stages OpenResults.test_file OpenResults.test_directory OpenResults.test_property
+```
+
+In [the failure comparisons](../../step-4-source-open.md#returning-an-open-result),
+check the original slot, status and next available pair along with
+the number. For `test_stages` both the empty name and the missing
+component should return −2. Interchanging the proposals must withhold
+both numbers. For `test_property` compare the firmware index entry and
+the file owner's receipt before interpreting the first byte.
+
 ## Check a fixed clock
 
 On the provider board, follow either reference to `/oscillator` and
