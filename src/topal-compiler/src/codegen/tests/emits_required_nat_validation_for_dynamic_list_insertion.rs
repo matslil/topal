@@ -147,6 +147,32 @@ fn emits_explicit_measure_recursion_with_one_complete_signature() {
 }
 
 #[test]
+fn selects_word_remainder_only_for_direct_hosted_modulo() {
+    // TOPAL-COMPILER-EXACT-001, TOPAL-NUM-INT-MODULO-001
+    let source = "use language (version is v0.1)\nlow is fn (n : Int) -> Int\n  n % 256\nlow 257\n";
+    let program = analyze_for_compiler(source).unwrap();
+    let hosted = Generator::new(&program, "low.t").emit();
+    assert!(hosted.contains("define internal ptr @topal.hosted.int.modulo("));
+    assert!(hosted.contains("call ptr @topal.hosted.int.modulo("));
+
+    // Inspect a single function's arithmetic lowering in isolation.
+    let mut component = Generator::new(&program, "low.t");
+    component.kernel_library_mode = true;
+    component.emit_function(&program.functions[0]);
+    assert!(!component.needs_hosted_modulo);
+    assert!(component.functions[0].contains("call ptr @topal.runtime.int.modulo("));
+    assert!(!component.functions[0].contains("@topal.hosted."));
+
+    let checked = analyze_for_compiler(
+        "use language (version is v0.1)\nchecked is fn (x : Int, y : Int) -> Result (Int, lang arithmetic ArithmeticErrorCode)\n  x % y\nchecked (9, 0)\n",
+    )
+    .unwrap();
+    let dynamic = Generator::new(&checked, "checked.t").emit();
+    assert!(dynamic.contains("call ptr @topal.runtime.int.try.modulo("));
+    assert!(!dynamic.contains("@topal.hosted."));
+}
+
+#[test]
 fn emits_euclidean_recursion_without_dynamic_arithmetic_checks() {
     // TOPAL-FUNCTION-RECURSION-EUCLIDEAN-001, TOPAL-NUM-INT-MODULO-001
     let program = analyze_for_compiler(include_str!(

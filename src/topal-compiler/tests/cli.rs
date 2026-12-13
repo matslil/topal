@@ -13,6 +13,7 @@ use topal_language::interpreter::Session;
 use topal_language::modules::{declared_libraries, load_module_tree, select_source_modules};
 
 include!("cli/next_test.rs");
+include!("cli/hosted_modulo.rs");
 include!("cli/lexical_block_return_is_freestanding_and_debuggable.rs");
 include!("cli/infix_collect_source_block_exits_are_freestanding_and_debuggable.rs");
 include!("cli/ordered_comparison_action_exits_are_joined_freestanding_and_debuggable.rs");
