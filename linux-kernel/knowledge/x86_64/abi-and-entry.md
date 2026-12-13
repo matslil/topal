@@ -556,6 +556,34 @@ retention and read completion from format acceptance and live policy.
 Recheck read ordering, error precedence and both release paths when
 updating the baseline.
 
+## LK-X64-ELF-004 — Checking the interpreter program table
+
+After the [first read](#lk-x64-elf-003--reading-the-interpreter-header),
+Linux 7.2.9 processes [the main file's stack and architecture records](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L940-L956)
+before [checking the interpreter and obtaining its table](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L957-L972).
+On native x86-64, check the [four identification bytes](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/linux/elf.h#L362-L367)
+and the [machine field](https://github.com/gregkh/linux/blob/v7.2.9/arch/x86/include/asm/elf.h#L142-L147)
+against [62](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/linux/elf-em.h#L31).
+The [default FDPIC predicate](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L66-L68)
+adds no rejection on this target.
+
+Read the [ELF64 fields](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/linux/elf.h#L234-L249)
+for the file offset, entry width and count. The [same table limits](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L514-L550)
+apply to both files. Each [native entry](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/linux/elf.h#L268-L277)
+has 56 bytes. Require 1 through 1,170 entries. Failure of an
+interpreter check or table acquisition at this stage yields
+[`ELIBBAD`](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/asm-generic/errno.h#L64),
+including a short table or an underlying read error. The corresponding
+[main file failure](#lk-x64-elf-001--selecting-an-elf-interpreter)
+has a different result.
+
+A complete interpreter table still needs [architecture and property processing](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L974-L1010).
+The [file type and mapping checks](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L657-L672)
+also belong to later work. The [Topal mapping](../../design/interpreter-file.md#tk-x64-elf-interpreter-table-001)
+keeps the original header and table together for these consumers.
+Recheck ordering and the set of early rejections when changing ABI or
+baseline.
+
 ## LK-X64-AUXV-001 — ELF startup information
 
 For Linux 7.2.9 on native x86-64, the auxiliary vector follows the
