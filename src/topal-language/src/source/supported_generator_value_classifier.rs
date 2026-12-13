@@ -1,7 +1,4 @@
-fn supported_generator_value_classifier(
-    classifier: &str,
-    enum_types: &BTreeMap<String, BTreeSet<String>>,
-) -> bool {
+fn supported_generator_value_classifier(classifier: &str, enum_types: &EnumTypes) -> bool {
     matches!(
         classifier,
         "Unit"
@@ -142,8 +139,18 @@ fn function_accepts(parameters: &[(String, String)], argument: &Value) -> bool {
     }
 }
 
-fn matches_union_declaration(value: &Value, classifier: &str, unions: &UnionTypes) -> bool {
+fn matches_sum_declaration(
+    value: &Value,
+    classifier: &str,
+    enums: &EnumTypes,
+    unions: &UnionTypes,
+) -> bool {
     // Generic parameters have no local declaration to compare against.
+    if let Value::Enum { declaration, .. } = value
+        && let Some(expected) = enums.get(classifier)
+    {
+        return declaration.as_ref() == Some(expected);
+    }
     if let Value::Union(sum) = value
         && let Some(declaration) = unions.get(classifier)
     {
@@ -152,16 +159,14 @@ fn matches_union_declaration(value: &Value, classifier: &str, unions: &UnionType
     true
 }
 
-fn user_function_accepts(
-    function: &UserFunction,
-    argument: &Value,
-    caller_unions: &UnionTypes,
-) -> bool {
-    let unions = function
+fn user_function_accepts(function: &UserFunction, argument: &Value, caller: &Session) -> bool {
+    let (enums, unions) = function
         .metadata
         .module
         .as_ref()
-        .map_or(caller_unions, |module| &module.union_types);
+        .map_or((&caller.enum_types, &*caller.union_types), |module| {
+            (&module.enum_types, &module.union_types)
+        });
     let arguments = match function.parameters.as_slice() {
         [] => return matches!(argument, Value::Unit),
         [_] => std::slice::from_ref(argument),
@@ -179,9 +184,9 @@ fn user_function_accepts(
     function.parameters.iter().enumerate().zip(arguments).all(
         |((index, (_, classifier)), argument)| {
             if let Some(fields) = function.parameter_packages.get(&index) {
-                package_generic_accepts(fields, argument, &mut generic_types, unions)
+                package_generic_accepts(fields, argument, &mut generic_types, enums, unions)
             } else {
-                matches_union_declaration(argument, classifier, unions)
+                matches_sum_declaration(argument, classifier, enums, unions)
                     && (generic_parameter_accepts(argument, classifier, &mut generic_types)
                         || value_matches_substituted_classifier(
                             argument,
@@ -373,7 +378,12 @@ fn value_has_capability(value: &Value, capability: &str) -> bool {
 }
 
 fn generic_result_accepts(function: &UserFunction, scope: &Session, value: &Value) -> bool {
-    if !matches_union_declaration(value, &function.result, &scope.union_types) {
+    if !matches_sum_declaration(
+        value,
+        &function.result,
+        &scope.enum_types,
+        &scope.union_types,
+    ) {
         return false;
     }
     let mut generic_types = BTreeMap::new();
@@ -605,7 +615,7 @@ fn value_matches_substituted_classifier(
 fn supported_generic_classifier(
     classifier: &str,
     generic_names: &BTreeSet<String>,
-    enum_types: &BTreeMap<String, BTreeSet<String>>,
+    enum_types: &EnumTypes,
     modular_names: &BTreeSet<String>,
 ) -> bool {
     supported_value_classifier(classifier, enum_types)
@@ -689,7 +699,7 @@ fn function_classifier_parts(classifier: &str) -> Option<(&str, &str)> {
 
 fn collect_generic_names(
     classifier: &str,
-    enum_types: &BTreeMap<String, BTreeSet<String>>,
+    enum_types: &EnumTypes,
     modular_names: &BTreeSet<String>,
     names: &mut BTreeSet<String>,
 ) {
@@ -728,7 +738,7 @@ fn collect_generic_names(
 
 fn collect_function_result_generic_names(
     classifier: &str,
-    enum_types: &BTreeMap<String, BTreeSet<String>>,
+    enum_types: &EnumTypes,
     modular_names: &BTreeSet<String>,
     names: &mut BTreeSet<String>,
 ) {
@@ -757,6 +767,7 @@ fn package_generic_accepts(
     fields: &[UserParameterField],
     argument: &Value,
     generic_types: &mut BTreeMap<String, String>,
+    enums: &EnumTypes,
     unions: &UnionTypes,
 ) -> bool {
     match argument {
@@ -769,7 +780,7 @@ fn package_generic_accepts(
                         .iter()
                         .find(|(label, _)| *label == field.name)
                         .map_or(field.default.is_some(), |(_, value)| {
-                            matches_union_declaration(value, &field.classifier, unions)
+                            matches_sum_declaration(value, &field.classifier, enums, unions)
                                 && generic_parameter_accepts(
                                     value,
                                     &field.classifier,
@@ -781,7 +792,7 @@ fn package_generic_accepts(
         Value::Tuple(values) => {
             values.len() == fields.len()
                 && fields.iter().zip(values).all(|(field, value)| {
-                    matches_union_declaration(value, &field.classifier, unions)
+                    matches_sum_declaration(value, &field.classifier, enums, unions)
                         && generic_parameter_accepts(value, &field.classifier, generic_types)
                 })
         }

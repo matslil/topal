@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use topal_language::Diagnostic;
 use topal_language::interpreter::{Session, Value};
-use topal_language::modules::{declares_library, load_module_tree};
+use topal_language::modules::{load_application_modules, resolve_source_file};
 use topal_language::tracing::TraceSink;
 
 /// One explicit source-evaluation request.
@@ -73,10 +73,24 @@ impl Interpreter {
         directory: &Path,
         trace: &mut impl TraceSink,
     ) -> Result<(), InterpreterError> {
+        self.load_application(directory, None, trace)
+    }
+
+    /// Load a directory application with its configured library root.
+    ///
+    /// # Errors
+    /// Reports module diagnostics and dependency failures.
+    pub fn load_application(
+        &mut self,
+        directory: &Path,
+        library_root: Option<&Path>,
+        trace: &mut impl TraceSink,
+    ) -> Result<(), InterpreterError> {
         if self.loaded_module_roots.contains(directory) {
             return Ok(());
         }
-        load_module_tree(&mut self.session, directory, trace).map_err(InterpreterError::Module)?;
+        load_application_modules(&mut self.session, directory, library_root, trace)
+            .map_err(InterpreterError::Module)?;
         self.loaded_module_roots.insert(directory.to_owned());
         Ok(())
     }
@@ -84,7 +98,7 @@ impl Interpreter {
     /// Evaluate source and optionally invoke its conventional String `solve`
     /// entry point with an explicit application input.
     ///
-    /// When `library_root` is present, declared built-in libraries are loaded
+    /// When `library_root` is present, declared source libraries are resolved
     /// before source evaluation. When `application_input` is absent, the source
     /// result is returned directly. The caller owns any policy that requires an
     /// input file for a named application.
@@ -98,15 +112,10 @@ impl Interpreter {
         request: EvaluationRequest<'_>,
         trace: &mut impl TraceSink,
     ) -> Result<Value, InterpreterError> {
-        if let Some(library_root) = request.library_root
-            && (declares_library(request.source, "std")
-                || declares_library(request.source, "advent-of-code"))
-        {
-            self.load_modules(library_root, trace)?;
-        }
-        let value = self
-            .session
-            .evaluate_source_file(request.source, trace)
+        let file = resolve_source_file(request.source, request.library_root, trace)
+            .map_err(InterpreterError::Module)?;
+        let value = file
+            .evaluate(&mut self.session, trace)
             .map_err(|diagnostic| InterpreterError::Diagnostic {
                 source_name: request.source_name.to_owned(),
                 diagnostic: Box::new(diagnostic),
@@ -124,6 +133,9 @@ impl Interpreter {
         }
     }
 }
+
+#[cfg(test)]
+mod library_tests;
 
 #[cfg(test)]
 mod tests {

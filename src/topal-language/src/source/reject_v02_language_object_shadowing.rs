@@ -1213,6 +1213,7 @@ fn evaluate_arithmetic_error_code(
     Some(Value::Enum {
         type_name: "lang arithmetic ArithmeticErrorCode".to_owned(),
         alternative: code.to_owned(),
+        declaration: None,
     })
 }
 
@@ -1243,6 +1244,7 @@ fn evaluate_generator_error_code(
     Some(Value::Enum {
         type_name: "lang generator GeneratorErrorCode".to_owned(),
         alternative: "generator-closed".to_owned(),
+        declaration: None,
     })
 }
 
@@ -1272,19 +1274,22 @@ fn declare_enum(
         }
     }
     session.declared_names.insert(name_text.to_owned());
-    session.enum_types.insert(
-        name_text.to_owned(),
+    let declaration = EnumDeclaration(Rc::new(
         alternatives
             .iter()
             .map(|(alternative, _)| alternative.clone())
             .collect(),
-    );
+    ));
+    session
+        .enum_types
+        .insert(name_text.to_owned(), declaration.clone());
     for (alternative, _) in alternatives {
         session.bindings.insert(
             alternative.clone(),
             Value::Enum {
                 type_name: name_text.to_owned(),
                 alternative: alternative.clone(),
+                declaration: Some(declaration.clone()),
             },
         );
         session.declared_names.insert(alternative);

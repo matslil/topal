@@ -133,14 +133,66 @@ fn bind_anonymous_name(
     Ok(())
 }
 
-fn known_enum_alternatives(session: &Session, type_name: &str) -> Option<BTreeSet<String>> {
-    if type_name == "Comparison" {
-        return Some(
-            ["Less", "Equal", "Greater"]
-                .into_iter()
-                .map(str::to_owned)
-                .collect(),
-        );
+// TOPAL-DECISION-ENUM-001. A result can cross a module boundary without
+// introducing any of the declaring module's names in the caller.
+fn covers_enum(subject: &Value, matchers: &BTreeSet<String>) -> bool {
+    match subject {
+        Value::Enum {
+            declaration: Some(labels),
+            ..
+        } => labels.0.as_ref() == matchers,
+        Value::Enum { type_name, .. } if type_name == "Comparison" => {
+            matchers.len() == 3
+                && ["Less", "Equal", "Greater"]
+                    .iter()
+                    .all(|n| matchers.contains(*n))
+        }
+        _ => false,
     }
-    session.enum_types.get(type_name).cloned()
+}
+
+impl Session {
+    fn matches_decision_name(
+        &self,
+        source: &SourceText,
+        subject: &Value,
+        matcher: Span,
+        trace: &mut impl TraceSink,
+    ) -> Result<bool, Diagnostic> {
+        let name = source.slice(matcher);
+        let undeclared = || {
+            diagnostic(
+                source,
+                "E-UNBOUND-NAME",
+                matcher,
+                format!("enum matcher `{name}` is not declared"),
+            )
+        };
+        match subject {
+            Value::Enum {
+                declaration: Some(labels),
+                alternative,
+                ..
+            } => {
+                if !labels.0.contains(name) {
+                    return Err(undeclared());
+                }
+                Ok(alternative == name)
+            }
+            Value::Enum {
+                type_name,
+                alternative,
+                ..
+            } if type_name == "Comparison" => {
+                if !matches!(name, "Less" | "Equal" | "Greater") {
+                    return Err(undeclared());
+                }
+                Ok(alternative == name)
+            }
+            _ => {
+                let candidate = self.bindings.get(name).ok_or_else(undeclared)?;
+                Ok(values_equal(subject.clone(), candidate.clone(), trace).unwrap_or(false))
+            }
+        }
+    }
 }

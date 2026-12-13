@@ -282,7 +282,7 @@ fn evaluate_input(
     trace: &mut impl TraceSink,
 ) -> Result<(), String> {
     if let Some(path) = path.filter(|path| Path::new(path).is_dir()) {
-        return evaluate_directory(interpreter, Path::new(path), trace);
+        return evaluate_directory(interpreter, Path::new(path), library_root, trace);
     }
     let source = read_source(path)?;
     if input.is_none() && path.is_some() && declares_string_solver(&source) {
@@ -316,10 +316,11 @@ fn evaluate_input(
 fn evaluate_directory(
     interpreter: &mut Interpreter,
     directory: &Path,
+    library_root: &Path,
     trace: &mut impl TraceSink,
 ) -> Result<(), String> {
     interpreter
-        .load_modules(directory, trace)
+        .load_application(directory, Some(library_root), trace)
         .map_err(|error| error.to_string())?;
     let entry = directory.join("application.t");
     if !entry.is_file() {
@@ -331,7 +332,7 @@ fn evaluate_directory(
         interpreter,
         &source,
         &entry.display().to_string(),
-        None,
+        Some(library_root),
         None,
         trace,
     )

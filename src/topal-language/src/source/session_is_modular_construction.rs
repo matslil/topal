@@ -259,7 +259,7 @@ impl Session {
             })?;
         let value = self.evaluate_expression(source, payload, trace)?;
         if !value_has_classifier(&value, classifier)
-            || !matches_union_declaration(&value, classifier, &self.union_types)
+            || !matches_sum_declaration(&value, classifier, &self.enum_types, &self.union_types)
         {
             return Err(diagnostic(
                 source,
@@ -297,7 +297,7 @@ impl Session {
             .expect("preselected payload Union constructor");
         let value = self.evaluate_expression(source, payload, trace)?;
         if !value_has_classifier(&value, classifier)
-            || !matches_union_declaration(&value, classifier, &self.union_types)
+            || !matches_sum_declaration(&value, classifier, &self.enum_types, &self.union_types)
         {
             return Err(diagnostic(
                 source,

@@ -103,6 +103,7 @@ fn apply_binary(
         return Ok(Value::Enum {
             type_name: "Comparison".to_owned(),
             alternative: alternative.to_owned(),
+            declaration: None,
         });
     }
     if matches!(

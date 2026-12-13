@@ -921,7 +921,7 @@ impl Execution {
                     ensures: clauses.ensures.as_deref().cloned(),
                 }),
             }),
-            body: Box::new(body.to_vec()),
+            body: Rc::new(body.to_vec()),
             bindings,
             context_bindings,
             termination_rule,
@@ -1168,7 +1168,9 @@ impl Execution {
             } => {
                 let library_name = self.source.slice(*name);
                 let requested = self.source.slice(*version);
-                if !matches!(library_name, "std" | "advent-of-code") {
+                if !matches!(library_name, "std" | "advent-of-code")
+                    && !session.declared_libraries.contains(library_name)
+                {
                     return Err(diagnostic(
                         &self.source,
                         "E-UNSUPPORTED-LIBRARY",
@@ -1190,11 +1192,7 @@ impl Execution {
                 trace.record(TraceEvent {
                     event: "library.dependency.selected",
                     rule: "TOPAL-SYN-LIBRARY-001",
-                    detail: if library_name == "std" {
-                        "std@v0.1"
-                    } else {
-                        "advent-of-code@v0.1"
-                    },
+                    detail: &format!("{library_name}@{requested}"),
                 });
                 (Value::Unit, *span)
             }
@@ -1789,7 +1787,12 @@ impl Execution {
                 return Ok(BindingOutcome::Returned(evaluated, initializer.span()));
             }
             if !value_has_classifier(&evaluated, &classifier_text)
-                || !matches_union_declaration(&evaluated, &classifier_text, &session.union_types)
+                || !matches_sum_declaration(
+                    &evaluated,
+                    &classifier_text,
+                    &session.enum_types,
+                    &session.union_types,
+                )
             {
                 if classifier_text == "Character"
                     && let Value::String(text) = &evaluated
