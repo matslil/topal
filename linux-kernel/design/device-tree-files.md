@@ -154,3 +154,31 @@ Actual procfs mount and inode lifetimes, security decisions, link
 metadata, empty-path descriptor requests, native publication and guest
 checks remain open. The separate [bounded initial fallback](bounded-static-elf-initial-readlinkat-fallback.md)
 is unchanged.
+
+## TK-X64-READLINK-001
+
+TK-DEC-374 applies [LK-X64-READLINK-001](../knowledge/x86_64/abi-and-entry.md#lk-x64-readlink-001--link-read-arguments-and-results)
+to a preselected operation. Supply a checked current directory or
+descriptor object, a synthetic pathname prefix, the path limit and the
+remaining link allowance. The x86-64 adapter checks a complete unsigned
+word and sign-extends the low 32 bits of the requested capacity. A
+value outside the register domain is missing evidence.
+
+| First established outcome | Native result |
+| --- | ---: |
+| Nonpositive capacity or ordinary nonlink | `EINVAL` (−22) |
+| Missing copy byte or reported delivery fault | `EFAULT` (−14) |
+| Name without terminator at the bound or oversized component | `ENAMETOOLONG` (−36) |
+| Missing name, invalid base or non-directory | `ENOENT` (−2), `EBADF` (−9) or `ENOTDIR` (−20) |
+| Expansion beyond the allowance | `ELOOP` (−40) |
+| Positive access decision and exact delivery | Confirmed prefix length |
+
+Use the [VFS copier](source-boot-open.md#tk-vfs-open-001) only after
+size admission. Empty names, unsupported or delegated objects and
+missing owner evidence have no numeric result here. Require no access
+or delivery observation after a terminal lookup failure. Require matching
+access before accepting a reported delivery fault. A receipt and a fault
+together contradict one another. Keep the error for a denied operation
+with the credential owner. No test in this mapping induces a fault or
+uses an address. Native activation still needs the syscall selector,
+live base selection, transfer and security checks.
