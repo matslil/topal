@@ -383,3 +383,133 @@ decided is fn (
   status
     None then UnknownResolution
     Some code then admission (pending, (key, code))
+
+# TK-X64-ELF-HEADER-001. A complete first read still needs format and
+# architecture checks. Its bytes alone grant no execution authority.
+pub InterpreterHeader is Union
+  UnknownHeader
+  ReadInterpreterHeader : (Int, Int, List Int, Int, Int, Int, Int)
+  HeaderReadFailure : Int
+  InterpreterHeaderData : ((Int, Int, List Int, Int, Int, Int, Int), List Int)
+
+selection-key is fn (
+  (object : Int, version : Int, path : List Int, selected : Int, size : Int, mode : Int),
+  description : Int
+) -> Optional (Int, Int, List Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, List Int, Int, Int, Int, Int) is None
+  (description > 0) and (not (description = version))
+    true then Some (object, version, path, selected, size, mode, description)
+    false then absent
+
+pub interpreter-retention-key is fn (
+  step : InterpreterResolution, description : Int
+) -> Optional (Int, Int, List Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, List Int, Int, Int, Int, Int) is None
+  step
+    ResolvedInterpreter data then selection-key (data, description)
+    otherwise absent
+
+matching-key? is fn (
+  expected : (Int, Int, List Int, Int, Int, Int, Int),
+  observed : Optional (Int, Int, List Int, Int, Int, Int, Int)
+) -> Boolean
+  observed
+    None then false
+    Some key then key = expected
+
+start-header is fn (
+  expected : (Int, Int, List Int, Int, Int, Int, Int),
+  observed : Optional (Int, Int, List Int, Int, Int, Int, Int)
+) -> InterpreterHeader
+  matching-key? (expected, observed)
+    true then ReadInterpreterHeader expected
+    false then UnknownHeader
+
+pub interpreter-header-start is fn (
+  step : InterpreterResolution,
+  (description : Int, observed : Optional (Int, Int, List Int, Int, Int, Int, Int))
+) -> InterpreterHeader
+  interpreter-retention-key (step, description)
+    None then UnknownHeader
+    Some expected then start-header (expected, observed)
+
+header-ticket is fn (
+  (object : Int, version : Int, path : List Int, selected : Int, size : Int, mode : Int, description : Int)
+) -> (Int, Int, Int, Int, Int)
+  (4, selected, description, 0, 64)
+
+pub interpreter-header-request is fn (step : InterpreterHeader) -> Optional (Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  step
+    ReadInterpreterHeader key then Some (header-ticket key)
+    otherwise absent
+
+header-error is fn (error : Optional Int) -> InterpreterHeader
+  error
+    None then UnknownHeader
+    Some code then header-failure code
+
+header-failure is fn (code : Int) -> InterpreterHeader
+  (code < 0) and (code >= -4095)
+    true then HeaderReadFailure code
+    false then UnknownHeader
+
+header-length is fn (
+  (object : Int, version : Int, path : List Int, selected : Int, size : Int, mode : Int, description : Int),
+  count : Int
+) -> Boolean
+  (count <= size) and (count <= 64)
+
+header-complete is fn (
+  key : (Int, Int, List Int, Int, Int, Int, Int), bytes : List Int
+) -> InterpreterHeader
+  (entry-count bytes) = 64
+    true then InterpreterHeaderData (key, bytes)
+    false then HeaderReadFailure (-5)
+
+header-bytes is fn (
+  key : (Int, Int, List Int, Int, Int, Int, Int), bytes : List Int
+) -> InterpreterHeader
+  valid is bytes fold true { ok, b } ok and ((b >= 0) and (b <= 255))
+  valid and (header-length (key, entry-count bytes))
+    true then header-complete (key, bytes)
+    false then UnknownHeader
+
+header-data is fn (
+  (key : (Int, Int, List Int, Int, Int, Int, Int), bytes : List Int), error : Optional Int
+) -> InterpreterHeader
+  error
+    None then header-bytes (key, bytes)
+    Some code then UnknownHeader
+
+header-reply is fn (
+  key : (Int, Int, List Int, Int, Int, Int, Int),
+  (bytes : Optional List Int, error : Optional Int)
+) -> InterpreterHeader
+  bytes
+    None then header-error error
+    Some data then header-data ((key, data), error)
+
+header-confirm is fn (
+  (key : (Int, Int, List Int, Int, Int, Int, Int), issued : (Int, Int, Int, Int, Int)),
+  (report : Record (selection : Optional (Int, Int, List Int, Int, Int, Int, Int), ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int), error : Optional Int)
+) -> InterpreterHeader
+  (matching-key? (key, report selection)) and (issued = (header-ticket key))
+    true then header-reply (key, (report bytes, error))
+    false then UnknownHeader
+
+header-window is fn (
+  key : (Int, Int, List Int, Int, Int, Int, Int),
+  (report : Record (selection : Optional (Int, Int, List Int, Int, Int, Int, Int), ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int), error : Optional Int)
+) -> InterpreterHeader
+  report ticket
+    None then UnknownHeader
+    Some issued then header-confirm ((key, issued), (report, error))
+
+pub interpreter-header-read is fn (
+  step : InterpreterHeader,
+  (report : Record (selection : Optional (Int, Int, List Int, Int, Int, Int, Int), ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int), error : Optional Int)
+) -> InterpreterHeader
+  step
+    ReadInterpreterHeader key then header-window (key, (report, error))
+    otherwise UnknownHeader
