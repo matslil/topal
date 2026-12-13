@@ -1388,6 +1388,124 @@ pub namespace-stat-error is fn (result : StatObservation, (codes : Record (inacc
     StatLookup found then walk-error (found, codes)
     otherwise absent
 
+# TK-VFS-STAT-LINK-001. Keep the last-component choice attached to
+# the saved request while consulting the original descriptor owner.
+pub LinkedStatRequest is Union
+  StatChoice : (StatRequest, Boolean)
+
+linked-stat-input is fn ((state : WorkingDirectory, prefix : Optional List Int, limit : Int), (base : Optional Int, allow-empty : Boolean, named : Boolean, direct : Boolean, follow : Boolean)) -> LinkedStatRequest
+  StatChoice (stat-input ((state, prefix, limit), (base, allow-empty, named, direct)), follow)
+
+pub namespace-begin-linked-stat is fn ((state : WorkingDirectory, prefix : Optional List Int, limit : Int), options : Optional (Optional Int, Boolean, Boolean, Boolean, Boolean)) -> LinkedStatRequest
+  options
+    None then StatChoice (StatStopped StatUnavailable, false)
+    Some args then linked-stat-input ((state, prefix, limit), args)
+
+linked-stat-selection is fn ((request : StatRequest, follow : Boolean)) -> Record (descriptor : Optional Int, direct : Boolean)
+  namespace-stat-selection request
+
+pub namespace-linked-stat-selection is fn (start : LinkedStatRequest) -> Record (descriptor : Optional Int, direct : Boolean)
+  start
+    StatChoice data then linked-stat-selection data
+
+# An external directory may be a base. Its own metadata stays with
+# that owner. Local files and directories use the original checks.
+external-stat is fn ((tree : Namespace, key : Int, bytes : List Int), file : Optional (Int, Boolean, Int, Int, Int)) -> StatRequest
+  file
+    Some row then StatStopped StatUnavailable
+    None then StatPath (tree, Some key, bytes)
+
+stat-from-slot is fn ((tree : Namespace, bytes : List Int), (object : Optional Int, file : Optional (Int, Boolean, Int, Int, Int))) -> StatRequest
+  namespace-object (tree, object)
+    ExternalDirectory key then external-stat ((tree, key, bytes), file)
+    otherwise stat-response ((tree, bytes), (object, file))
+
+linked-stat-slot is fn ((tree : Namespace, fd : Int, bytes : List Int), (response : Record (descriptor : Optional Int, object : Optional Int), file : Optional (Int, Boolean, Int, Int, Int))) -> StatRequest
+  selected-base? (fd, response descriptor)
+    true then stat-from-slot ((tree, bytes), (response object, file))
+    false then StatStopped StatUnavailable
+
+resolve-linked-stat is fn (request : StatRequest, (response : Record (descriptor : Optional Int, object : Optional Int), file : Optional (Int, Boolean, Int, Int, Int))) -> StatRequest
+  request
+    StatSlot data then linked-stat-slot (data, (response, file))
+    otherwise request
+
+pub LinkedStatPlan is Union
+  StatWithoutWalk : StatObservation
+  StatWithWalk : (Namespace, LinkView, Optional Int, List Int, Boolean)
+
+plan-stat-path is fn ((tree : Namespace, base : Optional Int, bytes : List Int), (view : LinkView, follow : Boolean)) -> LinkedStatPlan
+  bytes
+    Empty then StatWithoutWalk (stat-found (tree, namespace-object (tree, base)))
+    otherwise check-stat-view ((tree, base, bytes), (view, follow))
+
+check-stat-view is fn ((tree : Namespace, base : Optional Int, bytes : List Int), (view : LinkView, follow : Boolean)) -> LinkedStatPlan
+  same-tree? (tree, view-tree view)
+    true then StatWithWalk (tree, view, base, bytes, follow)
+    false then StatWithoutWalk StatUnavailable
+
+plan-linked-stat is fn ((request : StatRequest, follow : Boolean), (response : Record (descriptor : Optional Int, object : Optional Int), file : Optional (Int, Boolean, Int, Int, Int), view : LinkView)) -> LinkedStatPlan
+  resolve-linked-stat (request, (response, file))
+    StatStopped outcome then StatWithoutWalk outcome
+    StatPath data then plan-stat-path (data, (view, follow))
+    StatSlot data then StatWithoutWalk StatUnavailable
+
+pub namespace-prepare-linked-stat is fn (start : LinkedStatRequest, (response : Record (descriptor : Optional Int, object : Optional Int), file : Optional (Int, Boolean, Int, Int, Int), view : LinkView)) -> LinkedStatPlan
+  start
+    StatChoice data then plan-linked-stat (data, (response, file, view))
+
+pub LinkedStat is Union
+  ObservedStat : (StatObservation, Int)
+
+observed-stat is fn (tree : Namespace, (found : NameResult, remaining : Int)) -> LinkedStat
+  ObservedStat (stat-found (tree, found), remaining)
+
+walk-linked-stat is fn ((tree : Namespace, view : LinkView, base : Optional Int, bytes : List Int, follow : Boolean), budget : Int) -> LinkedStat
+  start-linked ((view, (base, bytes)), (follow, budget))
+    ResolvedName data then observed-stat (tree, data)
+
+pub namespace-finish-linked-stat is fn (plan : LinkedStatPlan, budget : Int) -> LinkedStat
+  plan
+    StatWithoutWalk outcome then ObservedStat (outcome, budget)
+    StatWithWalk data then walk-linked-stat (data, budget)
+
+stat-result is fn ((outcome : StatObservation, remaining : Int)) -> StatObservation
+  outcome
+
+pub namespace-stat-observation is fn (result : LinkedStat) -> StatObservation
+  result
+    ObservedStat data then stat-result data
+
+stat-link is fn (found : NameResult) -> Optional (Int, List Int, List Int)
+  absent : Optional (Int, List Int, List Int) is None
+  found
+    FinalLink link then Some link
+    otherwise absent
+
+pub namespace-stat-link is fn (observation : StatObservation) -> Optional (Int, List Int, List Int)
+  absent : Optional (Int, List Int, List Int) is None
+  observation
+    StatLookup found then stat-link found
+    otherwise absent
+
+stat-link-failure is fn (found : NameResult, exhausted : Int) -> Optional Int
+  absent : Optional Int is None
+  found
+    LinkLimit then Some exhausted
+    otherwise absent
+
+pub namespace-linked-stat-error is fn (result : StatObservation, (codes : Record (inaccessible : Int, too-long : Int, missing : Int, invalid-base : Int, not-directory : Int, directory-write : Int, read-only : Int), invalid-flags : Int, exhausted : Int)) -> Optional Int
+  ordinary is namespace-stat-error (result, (codes, invalid-flags))
+  ordinary
+    Some code then ordinary
+    None then extra-stat-error (result, exhausted)
+
+extra-stat-error is fn (result : StatObservation, exhausted : Int) -> Optional Int
+  absent : Optional Int is None
+  result
+    StatLookup found then stat-link-failure (found, exhausted)
+    otherwise absent
+
 # TK-VFS-CWD-CALL-001. Keep the original cwd until permission on
 # the selected directory is confirmed. No descriptor is retained.
 pub CwdPlan is Union

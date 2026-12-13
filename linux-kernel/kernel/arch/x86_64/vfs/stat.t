@@ -74,6 +74,25 @@ pub boot-stat-at is fn (base : Record (current : Boolean, descriptor : Optional 
     false then invalid
     true then stat-options (base descriptor, flags % 4294967296)
 
+# TK-X64-STAT-LINK-001. Keep the final follow choice even when a
+# saved copy error or empty selection will decide the result.
+stat-choice is fn ((fd : Optional Int, empty : Boolean, named : Boolean, direct : Boolean), follow : Boolean) -> Optional (Optional Int, Boolean, Boolean, Boolean, Boolean)
+  Some (fd, empty, named, direct, follow)
+
+pub boot-linked-stat-at is fn (base : Record (current : Boolean, descriptor : Optional Int), flags : Int) -> Optional (Optional Int, Boolean, Boolean, Boolean, Boolean)
+  absent : Optional (Optional Int, Boolean, Boolean, Boolean, Boolean) is None
+  boot-stat-at (base, flags)
+    None then absent
+    Some data then stat-choice (data, (flags % 512) < 256)
+
+pub boot-stat-name is fn () -> Optional (Optional Int, Boolean, Boolean, Boolean, Boolean)
+  absent : Optional Int is None
+  boot-linked-stat-at ((current is true, descriptor is absent), 0)
+
+pub boot-lstat-name is fn () -> Optional (Optional Int, Boolean, Boolean, Boolean, Boolean)
+  absent : Optional Int is None
+  boot-linked-stat-at ((current is true, descriptor is absent), 256)
+
 # TK-X64-STAT-DELIVERY-001. Keep the error, unavailable observation
 # and complete private candidate distinct until the owner responds.
 pub StatPreparation is Union
