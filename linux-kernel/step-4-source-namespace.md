@@ -184,6 +184,45 @@ Only the fixture's dense storage policy derives blocks from file size.
 No live sysfs, sparse allocation, timestamp update or guest copy follows
 from these comparisons.
 
+## Selecting a working directory
+
+[TK-DEC-345](design/source-namespace.md#tk-vfs-cwd-001) keeps the selected
+directory in the admitted namespace. No host paths take part. The
+[ten comparisons](tools/device-tree/README.md#check-a-working-directory)
+passed with the interpreter and both hosted x86-64 profiles.
+
+| Input to the source modules | Observation |
+| --- | --- |
+| Start at root and enter `bin/../bin//.` | The absolute name is `/bin`. |
+| Try `busybox` and then `x/..` | A regular file and a missing name both leave `/bin` selected. Relative lookup of `busybox` still finds object 5. |
+| Enter `/tmp` and request `x//../bin` | The delegated owner gets the exact suffix. The caller stays in `/tmp`. |
+| Enter `port@2` in the synthetic Device Tree and try `../flag` | The property resolves to 103 but cannot replace directory 102. The name still ends in `/base/port@2`. |
+| Choose one of two identically named directories with bytes `ff fe` | The name includes the selected parent and preserves both bytes. |
+
+The [owner](kernel/vfs/directory.t) reads the two dot entries in 48 bytes.
+After the first reference closes it cannot select a directory. The other
+alias still selects object 4, reads the 32-byte `busybox` entry and can
+identify the same directory at end of listing. After final close neither
+reference can select it again. The process keeps `/bin`. A replacement
+name of identical width, a wrong width and a malformed self entry
+each fail their own check.
+
+The [VFS](kernel/vfs/namespace.t) uses `fold` and `prepend` to visit children
+before parents. The hosted compiler rejects `reverse` on these seven-field
+rows. The [Linux binding](kernel/linux/boot-namespace.t) includes the
+terminator in the required count. Four bytes for `/bin` give a range error
+before delivery. Five suffice with exact confirmation. Missing, short and
+excess confirmations return no bytes.
+
+With the same modules, the six directory transfer cases for retained
+rows, listing validation, absent listings, `/bin` and both root views
+passed. The eight namespace cases, six stat cases and four isolated
+compiler checks passed as well.
+
+These are source comparisons of retained values and simulated delivery.
+They establish no live descriptor authority, access checks, exec or exit
+behavior, allocation bound or transfer into user memory.
+
 ## Keeping comments in scope
 
 Two diagnostics appeared before any file operation could run.

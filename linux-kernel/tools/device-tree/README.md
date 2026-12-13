@@ -449,6 +449,25 @@ a distinct value. Inspect offsets 16 and 24 first for a link count
 or mode discrepancy. Check the reserved bytes too. These checks
 cannot establish live access checks or publication into user memory.
 
+## Check a working directory
+
+Review the [working directory cases](test_working_directory.py) and
+[hosted module setup](#check-the-published-directory-modules).
+The input consists of immutable rows, byte lists and supplied transfer
+counts. The paths belong to the fixture. The test never changes the
+host process's working directory to one of those paths.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_working_directory.py -v WorkingDirectory.test_change WorkingDirectory.test_resolved WorkingDirectory.test_delivery WorkingDirectory.test_delegation WorkingDirectory.test_unavailable WorkingDirectory.test_bytes WorkingDirectory.test_system_tree WorkingDirectory.test_aliases WorkingDirectory.test_listing WorkingDirectory.test_self_entry
+```
+
+Expect ten [working directory comparisons](../../step-4-source-namespace.md#selecting-a-working-directory).
+Compare the selected object with the reported path before checking
+the terminator and count. In `test_aliases` the closed reference fails,
+the live reference selects 4 and its next read still returns 32 bytes.
+In `test_listing` changing only the last name to another seven-byte
+value prevents selection even though the widths agree.
+
 ## Check a fixed clock
 
 On the provider board, follow either reference to `/oscillator` and
