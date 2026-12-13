@@ -1,0 +1,155 @@
+use language (version is v0.1)
+
+# TK-VFS-IMMUTABLE-READ-001. One serialized owner, one immutable backing.
+# The owner retains only the returned state. Numbers carry no authority.
+# Fields are description, object, bytes, position, next serial, live
+# serials, signed offset maximum and transfer quantum.
+pub FileDescription is Union
+  LiveFile : (Int, Int, List Int, Int, Int, List Int, Int, Int)
+  InactiveFile
+
+# FileData reports the read offset, returned bytes and shared position.
+pub FileReply is Union
+  FileReference : (Int, Int)
+  FileData : (Int, List Int, Int)
+  FileClosed
+  FileReleased
+  InvalidBacking
+  NoFileReference
+  InvalidFileInterval
+  TransferRefused
+
+pub FileTransition is Union
+  FileResult : (FileDescription, FileReply)
+
+extract-state is fn ((state : FileDescription, reply : FileReply)) -> FileDescription
+  state
+
+extract-reply is fn ((state : FileDescription, reply : FileReply)) -> FileReply
+  reply
+
+pub file-state is fn (result : FileTransition) -> FileDescription
+  result
+    FileResult data then extract-state data
+
+pub file-reply is fn (result : FileTransition) -> FileReply
+  result
+    FileResult data then extract-reply data
+
+start-file is fn ((id : Int, maximum : Int, quantum : Int, bytes : List Int), (object : Int, directory : Boolean, size : Int, mode : Int, links : Int)) -> FileTransition
+  empty : List Int is Empty
+  regular is ((object > 0) and (not directory)) and (links = 1)
+  valid is bytes fold regular { ok, b } ok and ((b >= 0) and (b <= 255))
+  length is (size = (entry-count bytes)) and (size <= maximum)
+  (valid and length) and ((id > 0) and (quantum > 0))
+    true then FileResult (LiveFile (id, object, bytes, 0, 2, empty append 1, maximum, quantum), FileReference (id, 1))
+    false then FileResult (InactiveFile, InvalidBacking)
+
+open-backing is fn ((id : Int, maximum : Int, quantum : Int), (facts : (Int, Boolean, Int, Int, Int), contents : Optional List Int)) -> FileTransition
+  contents
+    None then FileResult (InactiveFile, InvalidBacking)
+    Some bytes then start-file ((id, maximum, quantum, bytes), facts)
+
+# Caller has checked read access and pinned both inputs to the same view.
+pub file-open is fn ((id : Int, maximum : Int, quantum : Int), (metadata : Optional (Int, Boolean, Int, Int, Int), contents : Optional List Int)) -> FileTransition
+  metadata
+    None then FileResult (InactiveFile, InvalidBacking)
+    Some facts then open-backing ((id, maximum, quantum), (facts, contents))
+
+FileAction is Union
+  ShareFile
+  ReleaseFile
+  ReadFile : (Optional Int, Int, Optional Int)
+
+release is fn ((id : Int, object : Int, bytes : List Int, position : Int, next : Int, live : List Int, maximum : Int, quantum : Int), serial : Int) -> FileTransition
+  remaining is live select { item } not (item = serial)
+  empty? remaining
+    true then FileResult (InactiveFile, FileReleased)
+    false then FileResult (LiveFile (id, object, bytes, position, next, remaining, maximum, quantum), FileClosed)
+
+smaller is fn (a : Int, b : Int) -> Int
+  a < b
+    true then a
+    false then b
+
+selected-size is fn ((size : Int, offset : Int, count : Int, quantum : Int)) -> Int
+  offset >= size
+    true then 0
+    false then smaller (smaller (count, quantum), size - offset)
+
+confirmed? is fn (amount : Int, confirmation : Optional Int) -> Boolean
+  confirmation
+    None then false
+    Some delivered then delivered = amount
+
+# A positional operation never installs an offset into the description.
+after-read is fn ((sequential : Boolean, position : Int, amount : Int)) -> Int
+  sequential
+    true then position + amount
+    false then position
+
+delivered is fn ((id : Int, object : Int, bytes : List Int, position : Int, next : Int, live : List Int, maximum : Int, quantum : Int), (sequential : Boolean, offset : Int, amount : Int)) -> FileTransition
+  data is bytes select-index (offset .. (offset + amount))
+  changed is after-read (sequential, position, amount)
+  state is LiveFile (id, object, bytes, changed, next, live, maximum, quantum)
+  FileResult (state, FileData (offset, data, changed))
+
+nonempty is fn (row : (Int, Int, List Int, Int, Int, List Int, Int, Int), (sequential : Boolean, offset : Int, amount : Int, confirmation : Optional Int)) -> FileTransition
+  confirmed? (amount, confirmation)
+    false then FileResult (LiveFile row, TransferRefused)
+    true then delivered (row, (sequential, offset, amount))
+
+complete is fn ((id : Int, object : Int, bytes : List Int, position : Int, next : Int, live : List Int, maximum : Int, quantum : Int), (sequential : Boolean, offset : Int, amount : Int, confirmation : Optional Int)) -> FileTransition
+  empty : List Int is Empty
+  row is (id, object, bytes, position, next, live, maximum, quantum)
+  amount = 0
+    true then FileResult (LiveFile row, FileData (offset, empty, position))
+    false then nonempty (row, (sequential, offset, amount, confirmation))
+
+# Validate the full interval even when a short read or EOF will follow.
+read-bytes is fn ((id : Int, object : Int, bytes : List Int, position : Int, next : Int, live : List Int, maximum : Int, quantum : Int), (sequential : Boolean, offset : Int, count : Int, confirmation : Optional Int)) -> FileTransition
+  row is (id, object, bytes, position, next, live, maximum, quantum)
+  (count >= 0) and ((offset + count) <= maximum)
+    false then FileResult (LiveFile row, InvalidFileInterval)
+    true then complete (row, (sequential, offset, selected-size (entry-count bytes, offset, count, quantum), confirmation))
+
+choose-position is fn ((id : Int, object : Int, bytes : List Int, position : Int, next : Int, live : List Int, maximum : Int, quantum : Int), (supplied : Optional Int, count : Int, confirmation : Optional Int)) -> FileTransition
+  row is (id, object, bytes, position, next, live, maximum, quantum)
+  supplied
+    None then read-bytes (row, (true, position, count, confirmation))
+    Some offset then read-bytes (row, (false, offset, count, confirmation))
+
+apply-live is fn ((id : Int, object : Int, bytes : List Int, position : Int, next : Int, live : List Int, maximum : Int, quantum : Int), (serial : Int, action : FileAction)) -> FileTransition
+  row is (id, object, bytes, position, next, live, maximum, quantum)
+  action
+    ShareFile then FileResult (LiveFile (id, object, bytes, position, next + 1, live append next, maximum, quantum), FileReference (id, next))
+    ReleaseFile then release (row, serial)
+    ReadFile request then choose-position (row, request)
+
+act is fn ((id : Int, object : Int, bytes : List Int, position : Int, next : Int, live : List Int, maximum : Int, quantum : Int), (owner : Int, serial : Int, action : FileAction)) -> FileTransition
+  row is (id, object, bytes, position, next, live, maximum, quantum)
+  (owner = id) and (live contains-entry serial)
+    false then FileResult (LiveFile row, NoFileReference)
+    true then apply-live (row, (serial, action))
+
+apply-action is fn ((state : FileDescription, action : FileAction), (owner : Int, serial : Int)) -> FileTransition
+  state
+    InactiveFile then FileResult (state, NoFileReference)
+    LiveFile row then act (row, (owner, serial, action))
+
+pub file-duplicate is fn (state : FileDescription, reference : (Int, Int)) -> FileTransition
+  apply-action ((state, ShareFile), reference)
+
+pub file-close is fn (state : FileDescription, reference : (Int, Int)) -> FileTransition
+  apply-action ((state, ReleaseFile), reference)
+
+negative-offset? is fn (supplied : Optional Int) -> Boolean
+  supplied
+    None then false
+    Some offset then offset < 0
+
+# No supplied offset means a sequential read. Confirmation models delivery.
+pub file-read is fn (state : FileDescription, (reference : (Int, Int), supplied : Optional Int, count : Int, confirmation : Optional Int)) -> FileTransition
+  negative-offset? supplied
+    true then FileResult (state, InvalidFileInterval)
+    false then apply-action ((state, ReadFile (supplied, count, confirmation)), reference)

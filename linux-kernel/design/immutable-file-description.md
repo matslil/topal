@@ -14,8 +14,8 @@ offset and the transfer quantum. The x86-64 comparison uses 2^63 − 1
 and 256. Other targets can supply their own limits without changing the
 portable decisions.
 
-- Open only an observed local regular file with the exact backing
-  length, valid bytes, a representable size and a positive quantum.
+- Open only an observed local regular file with one link, the exact
+  backing length, valid bytes, a representable size and a positive quantum.
   Distinguish absent contents from a present empty file. The owner
   supplies metadata and bytes from the same authorized view. The model
   cannot establish that association from size or object number.
