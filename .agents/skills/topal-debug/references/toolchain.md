@@ -157,6 +157,17 @@ keep the output unrun and check the selected inputs. Matching hashes
 establish which inputs the compiler recorded. They cannot establish
 what a program does or authorize execution.
 
+If only the order differs, compare both lists with the
+[source dependency rule](../../../../spec/compiler.md#topal-compiler-library-source-001--qualified-source-library-functions).
+For example, `linux.boot-namespace` precedes `vfs.descriptor-arguments`
+even when the caller uses a descriptor first. Check the expected names
+before staging the fixture. A reversed expectation can be fixed from
+source alone. If the compiler record is reversed, preserve it and
+diagnose the producer. Sorting the observed record would hide the defect.
+To test the reader, swap two entries in a synthetic record and mock
+the application launch. Verify zero calls, then one mock call for
+the correctly ordered control.
+
 ### Hosted driver decisions
 
 For a driver decision that is already an ordinary pure Topal function, use
