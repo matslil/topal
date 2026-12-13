@@ -44,6 +44,7 @@ in the linked record has been examined. None means implemented or qualified.
 | `LK-X64-USER-MEMORY-001` | user-range, transfer and translation-permission boundary | Linux 7.2.9/x86-64 | source-indexed | [facts](x86_64/user-memory.md), [exact source identities](x86_64/user-memory-research.json), [owned-extent design](../design/owned-user-extents.md); native and complete syscall qualification remain |
 | `LK-X64-SYSCALL-001` | syscall register/error contract | x86-64 | reviewed | [x86-64 ABI](x86_64/abi-and-entry.md) |
 | `LK-X64-READLINK-001` | link read size, order and native result | Linux 7.2.9/x86-64 | reviewed | [link reads](x86_64/abi-and-entry.md#lk-x64-readlink-001--link-read-arguments-and-results) |
+| `LK-X64-OPEN-LINK-001` | final link and directory checks for open | Linux 7.2.9/x86-64 | reviewed | [directory link](x86_64/abi-and-entry.md#lk-x64-open-link-001--opening-a-directory-link) |
 | `LK-X64-STAT-ORDER-001` | stat pathname lookup before metadata copy | Linux 7.2.9/x86-64 | source-reviewed | [exact source identities and ordering](x86_64/newfstatat-research.json); runtime qualification remains separate |
 | `LK-X64-STAT-LAYOUT-001` | native stat field offsets and widths | Linux 7.2.9/x86-64 | reviewed | [stat records](x86_64/abi-and-entry.md#lk-x64-stat-layout-001--native-stat-records) |
 | `LK-X64-STAT-DEVICE-001` | native device fields and ttyS0 identity | Linux 7.2.9/x86-64 | reviewed | [device numbers](x86_64/abi-and-entry.md#lk-x64-stat-device-001--native-special-device-identity) |

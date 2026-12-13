@@ -19,7 +19,7 @@ unsigned 64-bit integer. Reject out-of-range model inputs. Take the low
 | `O_NONBLOCK`, bit 11 | Retain in status. |
 | `O_LARGEFILE`, bit 15 | Admitted. LP64 sets it in status even if omitted. |
 | `O_DIRECTORY`, bit 16 | Require a directory and retain in status. |
-| `O_NOFOLLOW`, bit 17 | Retain in status. This tree has no symbolic links. |
+| `O_NOFOLLOW`, bit 17 | Retain in status. In a linked view also select the final link itself. |
 | `O_CLOEXEC`, bit 19 | Set the slot flag only. |
 
 Reject any other low bit in this profile. In particular a request for
@@ -41,6 +41,17 @@ a successful read-only open. It includes neither `O_CLOEXEC` nor
 description. The [description table](source-descriptors.md#tk-vfs-description-status-001)
 retains the candidate through aliases. Native publication and observation
 still need separate evidence.
+
+## TK-X64-OPEN-LINK-001
+
+TK-DEC-375 adds a fourth fact for [opens through a directory link](source-boot-open.md#tk-vfs-open-link-001).
+Use the same validated register image for the access mode, directory
+requirement, close flag and final follow choice. Follow by default.
+Clear that choice when bit 17 is set. Both write modes need the choice
+even though neither supplies a status candidate. Keep `O_PATH` outside
+the profile. Use the [pinned result order](../knowledge/x86_64/abi-and-entry.md#lk-x64-open-link-001--opening-a-directory-link)
+and supply −40 for `ELOOP`. Other targets can bind their own flags and
+error values without changing the walker.
 
 ## Source and trace
 
