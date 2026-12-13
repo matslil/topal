@@ -20,8 +20,17 @@ The x86-64 personality shall encode this metadata in the baseline native
 mode, UID, GID, and zero padding; eight-byte special-device, size, block-size,
 block-count, six timestamp components, and three zero unused words. The Q35
 console device shall use Linux ttyS0 special-device identity major 4, minor 64,
-encoded as `0x4400`; the containing synthetic device identity is zero and the
-stable inode identity is one.
+encoded as `0x0440`. The containing synthetic device identity is zero and
+the stable inode identity is one.
+
+TK-DEC-359 corrects the [native encoding](../knowledge/x86_64/abi-and-entry.md#lk-x64-stat-device-001--native-special-device-identity)
+of the existing ttyS0 requirement. The initial adapter, the
+[shell console](bounded-static-elf-shell-console-fstat.md) and the
+[inherited descriptions](source-descriptors.md#tk-x64-descriptor-handoff-001)
+must agree on both device fields. The former literal `0x4400` cannot
+identify this port. Keep the synthetic console distinct from the
+immutable boot filesystem on device one. Recheck old results against
+their own source revision. They cannot qualify the corrected records.
 
 Linux-compatible `fstat(fd, candidate)` shall look up a live descriptor before
 user-memory access, construct the complete value in private kernel staging,

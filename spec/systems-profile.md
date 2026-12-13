@@ -2914,7 +2914,7 @@ mode SHALL remain separate and SHALL NOT alter permission bits.
 
 The x86-64 personality SHALL encode that value as the complete native 144-byte
 `struct stat`: `st_dev=0`, `st_ino=1`, `st_nlink=1`,
-`st_mode=S_IFCHR|0600`, root UID/GID, zero padding, `st_rdev=0x4400` for Linux
+`st_mode=S_IFCHR|0600`, root UID/GID, zero padding, `st_rdev=0x0440` for Linux
 ttyS0 major 4 minor 64, zero size, `st_blksize=4096`, zero blocks and timestamp
 components, and three zero unused words.
 
@@ -5541,7 +5541,7 @@ For qualified x86-64 realization, the operation SHALL bind to native syscall 5
 with descriptor one and the clean fixture's exact continuation-stack
 candidate. It SHALL publish the complete 144-byte x86-64 `struct stat` with
 `st_dev=0`, `st_ino=1`, `st_nlink=1`, `st_mode=0x2180`, root UID/GID, zero
-padding, `st_rdev=0x4400`, zero size, `st_blksize=4096`, and zero blocks,
+padding, `st_rdev=0x0440`, zero size, `st_blksize=4096`, and zero blocks,
 timestamps, and unused fields. The clean fixture SHALL validate every byte
 before its existing sealed echo-command read. The pinned external echo-command
 profile SHALL omit the observation and preserve its existing execution.
@@ -7220,7 +7220,9 @@ return `EBADF`; an inaccessible destination SHALL return `EFAULT` without
 partial output. A complete native value SHALL be constructed from the retained
 object's identity, mode, ownership, size and declared attributes in private
 staging. Aliases SHALL observe identical inode/size/attribute facts. Standard
-console/serial descriptions SHALL retain their declared character-device view.
+console/serial descriptions SHALL retain their declared character-device view
+from `TOPAL-SYSTEMS-USER-FSTAT-001`, including the containing device and the
+special device.
 Successful transfer SHALL copy the entire value, erase staging and return zero
 without changing description position or descriptor flags. The native stat
 encoding SHALL remain architecture-provider detail.
