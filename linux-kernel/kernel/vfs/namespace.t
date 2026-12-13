@@ -1418,6 +1418,11 @@ pub namespace-stat-error is fn (result : StatObservation, (codes : Record (inacc
 pub LinkedStatRequest is Union
   StatChoice : (StatRequest, Boolean)
 
+# TK-LINUX-PROC-ROOT-STAT-001. A direct slot request has no final
+# component. Resolve its owner just as for a confirmed empty name.
+pub namespace-begin-linked-fstat is fn (state : WorkingDirectory, selected : Optional Int) -> LinkedStatRequest
+  StatChoice (namespace-begin-fstat (state, selected), false)
+
 linked-stat-input is fn ((state : WorkingDirectory, prefix : Optional List Int, limit : Int), (base : Optional Int, allow-empty : Boolean, named : Boolean, direct : Boolean, follow : Boolean)) -> LinkedStatRequest
   StatChoice (stat-input ((state, prefix, limit), (base, allow-empty, named, direct)), follow)
 
@@ -1527,6 +1532,18 @@ pub namespace-stat-link is fn (observation : StatObservation) -> Optional (Int, 
   absent : Optional (Int, List Int, List Int) is None
   observation
     StatLookup found then stat-link found
+    otherwise absent
+
+stat-mount is fn (found : NameResult) -> Optional Int
+  absent : Optional Int is None
+  found
+    ExternalDirectory owner then Some owner
+    otherwise absent
+
+pub namespace-stat-mount is fn (observation : StatObservation) -> Optional Int
+  absent : Optional Int is None
+  observation
+    StatLookup found then stat-mount found
     otherwise absent
 
 stat-link-failure is fn (found : NameResult, exhausted : Int) -> Optional Int
