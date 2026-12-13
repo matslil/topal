@@ -845,7 +845,7 @@ fn emit_static_process_files(code: &mut X86FunctionEncoder) -> Result<(), Compil
         // The native read checks its numeric range before the file reports
         // EOF. With a checked count of 128, this is equivalent to checking
         // the nonwrapping sum against the four-level user address limit.
-        E(code).imm(R::A, (1_u64 << 47) - 4096 - 128);
+        E(code).imm(R::A, process_runtime::file_descriptions::FILE_RANGE_END - 128);
         E(code).rr(0x39, R::Si, R::A);
         code.jump_if(0x87, "owned-user-buffer-efault");
     }

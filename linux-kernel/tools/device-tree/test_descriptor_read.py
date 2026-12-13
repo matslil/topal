@@ -14,7 +14,8 @@ from test_namespace import BOOT, TREE
 from test_open_path import COPY, DECIDE, FILE_OWNER, LIBRARIES, POLICY
 
 
-END = 2**47
+# LK-X64-READ-RANGE-002 through 004. Four-level paging reserves the last page.
+END = 2**47 - 4096
 ARGUMENTS = """
 words is vfs descriptor-arguments decode-read
 select-slot is vfs descriptor-arguments read-descriptor
@@ -352,7 +353,8 @@ f is complete-read (e, no-receipt)
     def test_arithmetic(self):
         cases = [
             (0, 0), (0, END), (END, 0), (END - 1, 1), (END, 1),
-            (END + 1, 0), (WORD, 1), (WORD, WORD), (1, WORD),
+            (END + 1, 0), (2**47, 0), (END - 128, 128), (END - 127, 128),
+            (WORD, 1), (WORD, WORD), (1, WORD),
         ]
         expressions = [f"fits ({start}, {count})" for start, count in cases]
         expected = tuple(start <= END and count <= END - start for start, count in cases)
