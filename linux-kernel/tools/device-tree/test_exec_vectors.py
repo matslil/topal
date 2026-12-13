@@ -2,14 +2,23 @@
 
 import unittest
 
-from published_directory import PublishedComparison
+from published_directory import LINUX_LIBRARY, PublishedComparison
 from test_compiled_policy import KERNEL
 from test_device_tree import display
 
 
 ROOT = KERNEL / "kernel"
 COPY = ROOT / "policy/exec-vectors.t"
+LAYOUT = ROOT / "arch/x86_64/linux/exec-layout.t"
+SELECTOR = ROOT / "arch/x86_64/policy/static-linux-dispatch-v6.t"
+PREDICATE = ROOT / "support/syscall.t"
 POLICY = "use library policy (version is v0.1)\n"
+SUPPORT = "use library support (version is v0.1)\n"
+ROUTE = """
+route is linux exec-layout plan-vectors
+choose is policy static-linux-dispatch-v6 select-operation
+matches is support syscall matches-selector?
+"""
 VALUES = """
 copy is policy exec-vectors copy-vectors
 null : Optional (List (List Int, Optional Boolean), Optional Boolean) is None
@@ -58,6 +67,22 @@ def owned(arguments, environment):
     return "OwnedVectors " + display((packed(arguments), packed(environment)))
 
 
+def layout(arguments, environment):
+    # Derive the entire expected layout from the TK-DEC-245 reservations
+    # independently of the portable copy's spans.
+    words = [len(arguments)]
+    payloads = []
+    for entries, base in [(arguments, 0x7FFA20), (environment, 0x7FFB20)]:
+        buf = bytearray()
+        for value in entries:
+            words.append(base - 0x7FF800 + len(buf))
+            buf.extend(value + b"\0")
+        words.append(0)
+        payloads.append(bytes(buf))
+    start = (3 + len(arguments) + len(environment)) * 8
+    return "VectorLayout " + display((words, *payloads, (start, start + 304)))
+
+
 class ExecVectors(PublishedComparison):
     def compare_copy(self, bindings, cases):
         self.assertGreaterEqual(len(cases), 2)
@@ -86,7 +111,6 @@ entries is (((rows append key) append blank) append other) append key
              owned([bytes([255, 128]), b""], [b"K=\x01", b"", b"K=\x02", b"K=\x01"])),
             ("copy (single, Some (rows append name, end))", owned([b""], [bytes([255, 128])])),
         ])
-
 
     def test_incomplete_and_failed_prefixes(self):
         self.compare_copy("""
@@ -174,6 +198,55 @@ wide is (empty append 256, fault)
             ("copy (single, Some (one append negative, end))", "UnobservedInput"),
             ("copy (single, Some (one append wide, end))", "UnobservedInput"),
             ("copy (single, single)", owned([b""], [b""])),
+        ])
+
+    def compare_layout(self, bindings, cases):
+        controls = [
+            ("matches (59, 59)", "true"), ("choose 59", "Execute"),
+            ("copy (zero, null)", "EmptyArguments"),
+        ]
+        calls, replies = zip(*(controls + cases), strict=True)
+        body = VALUES + ROUTE + bindings + "(\n  " + ",\n  ".join(calls) + "\n)\n"
+        self.compare_text(body, LINUX_LIBRARY + POLICY + SUPPORT,
+                          [LAYOUT, COPY, SELECTOR, PREDICATE],
+                          "(" + ", ".join(replies) + ")", check_file=True)
+
+    def test_native_selection_and_errors(self):
+        self.compare_layout(slots(), [
+            ("route (59, (null, null))", "ExecError -14"),
+            ("route (59, (zero, null))", "ExecError -22"),
+            ("route (59, (Some (slot9, missing), null))", "ExecError -7"),
+            ("route (59, (single, Some (slot16 append blank, fault)))", "ExecError -7"),
+            ("route (59, (single, Some (one, missing)))", "MissingCopyEvidence"),
+            ("route (59, (single, Some (one, fault)))", "ExecError -14"),
+            ("route (60, (null, null))", "OtherOperation"),
+            (f"route ({(1 << 30) + 59}, (zero, null))", "OtherOperation"),
+            ("route ((-1), (zero, null))", "MissingCopyEvidence"),
+            (f"route ({(1 << 64) + 59}, (zero, null))", "MissingCopyEvidence"),
+            (f"route ({(1 << 32) + 59}, (single, null))", layout([b""], [])),
+        ])
+
+    def test_replacement_vectors(self):
+        self.compare_layout("""
+arg is (empty append 120, end)
+arglist is Some (one append arg, end)
+opaque is ((empty append 255) append 1, end)
+env is Some (((rows append opaque) append blank) append opaque, end)
+""", [
+            ("route (59, (arglist, env))", layout([b"", b"x"], [b"\xff\x01", b"", b"\xff\x01"])),
+            ("route (59, (arglist, Some (one, fault)))", "ExecError -14"),
+            ("route (59, (single, zero))", layout([b""], [])),
+            ("route (59, (arglist, single))", layout([b"", b"x"], [b""])),
+        ])
+
+    def test_maximum_layout(self):
+        self.compare_layout(LIMITS + slots() + """
+args is Some (slot7 append (repeat-byte (248, 1), end), end)
+env is Some (slot15 append (repeat-byte (1008, 254), end), end)
+""", [
+            ("route (59, (args, env))", layout([b""] * 7 + [b"\x01" * 248],
+                                              [b""] * 15 + [b"\xfe" * 1008])),
+            ("route (59, (args, Some (slot16, fault)))", "ExecError -14"),
         ])
 
 
