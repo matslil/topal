@@ -12,11 +12,13 @@ pub FileDescription is Union
 pub FileReply is Union
   FileReference : (Int, Int)
   FileData : (Int, List Int, Int)
+  FilePosition : Int
   FileClosed
   FileReleased
   InvalidBacking
   NoFileReference
   InvalidFileInterval
+  InvalidFileSeek
   TransferRefused
 
 pub FileTransition is Union
@@ -60,6 +62,10 @@ FileAction is Union
   ShareFile
   ReleaseFile
   ReadFile : (Optional Int, Int, Optional Int)
+  SeekStart : Int
+  SeekCurrent : Int
+  SeekEnd : Int
+  UnsupportedSeek
 
 release is fn ((id : Int, object : Int, bytes : List Int, position : Int, next : Int, live : List Int, maximum : Int, quantum : Int), serial : Int) -> FileTransition
   remaining is live select { item } not (item = serial)
@@ -106,10 +112,38 @@ complete is fn ((id : Int, object : Int, bytes : List Int, position : Int, next 
     true then FileResult (LiveFile row, FileData (offset, empty, position))
     false then nonempty (row, (sequential, offset, amount, confirmation))
 
+# TK-VFS-IMMUTABLE-SEEK-001. The addition can require one more bit
+# than either argument. The same predicate admits a full read interval.
+distance-fits? is fn ((origin : Int, amount : Int, maximum : Int)) -> Boolean
+  amount >= 0
+    true then (origin + amount) <= maximum
+    false then false
+
+pub file-advance-fits? is fn ((origin : Int, amount : Int, maximum : Int)) -> Boolean
+  origin >= 0
+    true then distance-fits? (origin, amount, maximum)
+    false then false
+
+pub file-retreat-fits? is fn ((origin : Int, amount : Int)) -> Boolean
+  amount >= 0
+    true then amount <= origin
+    false then false
+
+seek-fits? is fn ((origin : Int, delta : Int, maximum : Int)) -> Boolean
+  delta < 0
+    true then file-retreat-fits? (origin, 0 - delta)
+    false then file-advance-fits? (origin, delta, maximum)
+
+seek-to is fn ((id : Int, object : Int, bytes : List Int, position : Int, next : Int, live : List Int, maximum : Int, quantum : Int), (origin : Int, delta : Int)) -> FileTransition
+  target is origin + delta
+  seek-fits? (origin, delta, maximum)
+    true then FileResult (LiveFile (id, object, bytes, target, next, live, maximum, quantum), FilePosition target)
+    false then FileResult (LiveFile (id, object, bytes, position, next, live, maximum, quantum), InvalidFileSeek)
+
 # Validate the full interval even when a short read or EOF will follow.
 read-bytes is fn ((id : Int, object : Int, bytes : List Int, position : Int, next : Int, live : List Int, maximum : Int, quantum : Int), (sequential : Boolean, offset : Int, count : Int, confirmation : Optional Int)) -> FileTransition
   row is (id, object, bytes, position, next, live, maximum, quantum)
-  (count >= 0) and ((offset + count) <= maximum)
+  file-advance-fits? (offset, count, maximum)
     false then FileResult (LiveFile row, InvalidFileInterval)
     true then complete (row, (sequential, offset, selected-size (entry-count bytes, offset, count, quantum), confirmation))
 
@@ -125,6 +159,10 @@ apply-live is fn ((id : Int, object : Int, bytes : List Int, position : Int, nex
     ShareFile then FileResult (LiveFile (id, object, bytes, position, next + 1, live append next, maximum, quantum), FileReference (id, next))
     ReleaseFile then release (row, serial)
     ReadFile request then choose-position (row, request)
+    SeekStart delta then seek-to (row, (0, delta))
+    SeekCurrent delta then seek-to (row, (position, delta))
+    SeekEnd delta then seek-to (row, (entry-count bytes, delta))
+    UnsupportedSeek then FileResult (LiveFile row, InvalidFileSeek)
 
 act is fn ((id : Int, object : Int, bytes : List Int, position : Int, next : Int, live : List Int, maximum : Int, quantum : Int), (owner : Int, serial : Int, action : FileAction)) -> FileTransition
   row is (id, object, bytes, position, next, live, maximum, quantum)
@@ -142,6 +180,19 @@ pub file-duplicate is fn (state : FileDescription, reference : (Int, Int)) -> Fi
 
 pub file-close is fn (state : FileDescription, reference : (Int, Int)) -> FileTransition
   apply-action ((state, ReleaseFile), reference)
+
+# The target selects an origin. All four routes check the reference first.
+pub file-seek-start is fn (state : FileDescription, (reference : (Int, Int), delta : Int)) -> FileTransition
+  apply-action ((state, SeekStart delta), reference)
+
+pub file-seek-current is fn (state : FileDescription, (reference : (Int, Int), delta : Int)) -> FileTransition
+  apply-action ((state, SeekCurrent delta), reference)
+
+pub file-seek-end is fn (state : FileDescription, (reference : (Int, Int), delta : Int)) -> FileTransition
+  apply-action ((state, SeekEnd delta), reference)
+
+pub file-unsupported-seek is fn (state : FileDescription, reference : (Int, Int)) -> FileTransition
+  apply-action ((state, UnsupportedSeek), reference)
 
 negative-offset? is fn (supplied : Optional Int) -> Boolean
   supplied
