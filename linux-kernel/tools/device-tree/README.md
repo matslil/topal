@@ -708,6 +708,25 @@ no table confirmation and the old owner at the same offset. A
 successful second attempt lets an alias read `c` and slot three read
 `d`. See the [evidence limits](../../step-4-source-descriptors.md#inheriting-the-initial-descriptors).
 
+## Check console metadata
+
+The [console cases](test_console_stat.py) pass fixed records, descriptor
+replies and synthetic names through the [published module setup](#check-the-published-directory-modules).
+The program never opens a terminal or looks up a host path. It uses
+the same [delivery decision](#check-stat-delivery) as a regular file.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_console_stat.py -v ConsoleStat.test_inheritance ConsoleStat.test_record ConsoleStat.test_paths ConsoleStat.test_alias ConsoleStat.test_reuse ConsoleStat.test_receipts ConsoleStat.test_inconsistent
+```
+
+Compare `test_record` with the [LP64 device encoding](../../knowledge/x86_64/abi-and-entry.md#lk-x64-stat-device-001--native-special-device-identity).
+The first eight bytes are zero. Bytes 40 and 41 are 64 and 4.
+In `test_receipts` a full-length reply containing the former special
+device number or the boot filesystem identity must withhold the result.
+In `test_paths` compare a direct selection with a nonempty relative
+name at the same slot. See [the report](../../step-4-source-descriptors.md#console-device-identity)
+for the boundary between the hosted comparison and native delivery.
+
 ## Check a fixed clock
 
 On the provider board, follow either reference to `/oscillator` and

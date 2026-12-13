@@ -20,7 +20,8 @@ The [offline checks](labs/qemu/x86_64/debugging.md#check-the-records-first)
 passed the four reference checks and the Topal board check. The Topal
 evidence check failed. The [saved boot record](labs/qemu/x86_64/results/topal-toolchain-gate.json)
 matches the source at `18bcaf1a1c39`. The [current source](kernel/arch/x86_64/toolchain-gate.t)
-changed at `b1a2273d0fa9`. The [direct digest comparison](labs/qemu/x86_64/debugging.md#compare-a-saved-boot-to-one-source-file)
+changed at `b1a2273d0fa9` and again at `f67760072002` for the console device
+correction. The [direct digest comparison](labs/qemu/x86_64/debugging.md#compare-a-saved-boot-to-one-source-file)
 also found a mismatch without importing the runner. Preserve the record
 and the comparison. Booting this revision remains unverified.
 
@@ -37,8 +38,11 @@ checks](step-4-source-namespace.md#completing-a-stat-request) cover
 short destinations, early errors and mismatched receipts. The
 [inherited descriptor checks](step-4-source-descriptors.md#inheriting-the-initial-descriptors)
 preserve the reopened file offset and discard incomplete assignments.
-The next independent check can compare [standard stream metadata](design/initial-descriptor-fstat.md)
-through inherited and duplicated references using synthetic values.
+The [console comparisons](step-4-source-descriptors.md#console-device-identity)
+cover inherited streams, aliases, closed slots and reuse. Earlier
+physical checks of the console used an incorrect device number.
+The next independent check can follow [seek decisions](design/reusable-static-file-descriptions.md)
+through inherited and duplicated slots with synthetic offsets.
 Keep live handoff, native delivery and erasure open.
 
 ## Hosted comparisons

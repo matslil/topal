@@ -256,6 +256,84 @@ over an actual stream, validate a reserved archive or demonstrate
 consumption of the predecessor. Those are obligations of the
 [native owner](design/reusable-static-file-descriptions.md#construction-and-executable-backing).
 
+## Console device identity
+
+[TK-DEC-359](design/initial-descriptor-fstat.md) corrects two fields.
+The [Linux 7.2.9 encoding](knowledge/x86_64/abi-and-entry.md#lk-x64-stat-device-001--native-special-device-identity)
+gives ttyS0 major 4 and minor 64. The old value encoded major 68
+and minor zero. Also, the reusable provider filled the containing
+device with the boot filesystem identity before choosing the console.
+
+| LP64 field | Previously | Required |
+| --- | --- | --- |
+| `st_dev` at offset 0 | 0 in the initial and shell paths, 1 in the reusable table | 0 in all three |
+| `st_rdev` at offset 40 | `0x4400` | `0x0440` (1088) |
+
+The [compiler fields](../src/topal-compiler/src/systems_console_stat.rs)
+start with a cleared record. The [initial provider](../src/topal-compiler/src/systems_provider_emit_user_syscalls.rs)
+and [shell](../src/topal-compiler/src/systems_process_entry_files.rs)
+use the complete field list. The [reusable provider](../src/topal-compiler/src/systems_file_descriptions.rs)
+adds the character fields only on the stream path. Boot objects,
+volatile files and pipes continue to set their own device numbers.
+No mapping, validation or transfer policy changed.
+
+The regression reproduced 17408 in the checked source before the fix.
+The production, [pre-frame](labs/qemu/x86_64/pre-frame-kernel-root.md)
+and tail roots now yield 1088. Both the frontend and semantic validator
+reject 17408. A separate comparison checks all 144 bytes of the
+compiler field list against fixed LP64 offsets. The source change in
+each root is confined to `console-special-device`.
+
+### Following a stream after handoff
+
+[TK-DEC-360](design/boot-stat.md#tk-vfs-inherited-observation-001)
+uses the original description identities and statuses together with
+the current slot's confirmed owner and serial. These facts identify
+streams only within one serialized process lifetime. The
+[x86-64 adapter](kernel/arch/x86_64/vfs/descriptor-arguments.t)
+selects the same character device for input, output and error. The
+[encoder](kernel/arch/x86_64/vfs/stat.t) shares record preparation
+and completion with files and directories.
+
+* The [console comparisons](tools/device-tree/README.md#check-console-metadata)
+  check all three streams and a close-on-exec alias after the original
+  closes. Following successful exec, the removed slot gives `EBADF`.
+  A stale owner reply supplies no result.
+* Duplicating output onto slot zero retains the console. After it
+  closes, a new description with the old input status in slot zero
+  cannot obtain the console record.
+* Direct `fstat`, null and empty names with `AT_EMPTY_PATH` agree.
+  A relative name based on a console returns `ENOTDIR` even with
+  no writable destination. A missing base gives `EBADF`. Absolute
+  names and early name errors stay with the namespace.
+* A 143-byte destination gives `EFAULT` with no candidate. Either
+  wrong device field in a full-length receipt prevents success.
+
+### Verification boundary
+
+Seventeen selected compiler tests passed under the approved 1,455 MiB
+limit. They cover the three console checks, four name decisions and ten
+predicate and window cases. The hosted compiler rebuilt with 20
+unused-code warnings. The interpreter rebuilt under 512 MiB using the
+same updated language dependencies. The seven console, six boot stat,
+seven pathname stat, seven delivery and seven handoff cases passed
+under 512 MiB in the interpreter and both hosted x86-64 profiles.
+
+The compiler's existing shell fixture also checked the former device
+value as two separate bytes. A follow-up corrected that expectation
+and the corresponding lab data. The five changes to fixture and
+observation source were checked against their previous values without
+executing the lab. After those fixes and an explicit widening of the
+32-bit device number, all 17 compiler checks and seven console cases
+passed again with the rebuilt tools. Formatting and source size checks
+passed. Clippy completed with warnings and no remaining warning on
+the new conversion.
+
+No existing application binary or saved evidence was changed.
+The [earlier measurements](step-4-initial-descriptor-fstat.md)
+predate this correction. Guest linking, the full native record, transfer
+and staging erasure remain unverified on this revision.
+
 ## Limits
 
 The examples start from explicit values. The caller supplies an admitted

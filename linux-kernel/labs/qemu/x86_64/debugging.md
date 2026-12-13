@@ -211,6 +211,14 @@ actual mapping permissions or erasure.
 
 ### Check descriptors and directories
 
+For an unexpected ttyS0 number, read the [device encoding](../../../knowledge/x86_64/abi-and-entry.md#lk-x64-stat-device-001--native-special-device-identity)
+and the [synthetic record](../../../tools/device-tree/README.md#check-console-metadata).
+Compare the containing device at offset zero and special device at
+offset 40 separately. `ConsoleStat.test_reuse` follows a stream alias
+through slot zero, then a different owner with the original input
+status. Only the alias gets a console record. An actual terminal or
+guest trace adds no evidence about this arithmetic or table decision.
+
 For an unexpected first offset, check the [handoff values](../../../tools/device-tree/README.md#check-inherited-descriptors).
 In `DescriptorHandoff.test_rejection` the first three receipts match
 and the fourth has a stale serial. Check that slot zero is still
