@@ -1039,12 +1039,24 @@ auxv-image is fn (
     None then UnknownAuxv
     Some identity then auxv-identity (target, (identity, access, saved))
 
+# TK-LINUX-PROC-AUXV-001. A path error precedes access and acquisition.
+# Preserve it through completion only in the absence of an access reply.
+auxv-early is fn (
+  failure : ProcAuxv,
+  access : Optional ((Int, Int, Int, Int, Int, Boolean), (Int, Int, Int, Boolean))
+) -> ProcAuxv
+  access
+    None then failure
+    Some reply then UnknownAuxv
+
 pub boot-proc-auxv-open is fn (
   selection : ProcAuxv,
-  observations : (Optional (Int, Int, Int, Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Boolean), (Int, Int, Int, Boolean)), Optional (Int, Int, List Int))
+  (running : Optional (Int, Int, Int, Int, Int, Int), access : Optional ((Int, Int, Int, Int, Int, Boolean), (Int, Int, Int, Boolean)), saved : Optional (Int, Int, List Int))
 ) -> ProcAuxv
   selection
-    AuxvTarget target then auxv-image (target, observations)
+    AuxvTarget target then auxv-image (target, (running, access, saved))
+    AuxvLinkLimit then auxv-early (selection, access)
+    AuxvNotDirectory then auxv-early (selection, access)
     otherwise UnknownAuxv
 
 pub boot-proc-auxv-file is fn (selection : ProcAuxv) -> Optional (Int, Int, List Int)

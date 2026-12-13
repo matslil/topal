@@ -28,19 +28,19 @@ PAIRS = [
 
 
 SAMPLE = bytes(range(15)) + b"\xff"
-SETUP = REQUEST + f"""
+STARTUP = REQUEST + f"""
 stage is vfs descriptors slots-prepare-exec
 resolve is vfs descriptors slots-finish-replacement
 after is vfs descriptors slots-result-image
 confirm is vfs descriptors slots-confirm-startup
 transition is vfs descriptors slots-startup-transition
 start is linux exec-layout exec-startup
-table is vfs descriptors slots-empty 16
 no-ref : Optional (Int, Int) is None
 none-seen is vfs descriptors slots-report no-ref
 sample : List Int is {display(SAMPLE)}
 received is Some (31, 8, sample)
 """
+SETUP = STARTUP + "table is vfs descriptors slots-empty 16\n"
 REPLACE = """
 proposed is stage ((process, table), offer request)
 outcome is resolve ((process, table), (proposed, none-seen, Some (31, 7, 5, 2024544, 8)))
