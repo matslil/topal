@@ -7,6 +7,7 @@ from test_device_tree import SOURCE as FIRMWARE, Some, display
 from test_dirent64 import CURSOR, SOURCE as ENCODER, record
 from test_firmware_directory import SOURCE as BINDING
 from test_firmware_identities import SOURCE as IDENTITIES
+from test_firmware_namespace import BASE_ROWS, MOUNT
 from test_namespace import BIN_ROWS, BOOT, EXTENDED_ROWS, OBSERVE, PREPARE, ROOT_ROWS, TREE
 
 
@@ -527,10 +528,14 @@ unknown is entries (children (mounted, lookup (mounted, (absent, name))))
     def test_device_tree(self):
         body = self.bound_snapshot()
         modules = [FIRMWARE, BINDING, CURSOR, ENCODER, IDENTITIES]
-        self.transfer_pages(body, FIRMWARE_LIBRARY + LINUX_LIBRARY + VFS_LIBRARY, modules, [
-            (101, 1, 4, b"."), (20, 2, 4, b".."), (103, 3, 8, b"flag"),
-            (104, 4, 8, b"zero"), (102, 5, 4, b"port@2"),
-        ])
+        self.transfer_pages(body, FIRMWARE_LIBRARY + LINUX_LIBRARY + VFS_LIBRARY, modules, BASE_ROWS)
+
+    def test_mounted_device_tree(self):
+        body = self.snapshot_source() + MOUNT + """
+bound is entries (children (attached, base-object))
+"""
+        modules = [FIRMWARE, BOOT, CURSOR, ENCODER, IDENTITIES, TREE]
+        self.transfer_pages(body, FIRMWARE_LIBRARY + LINUX_LIBRARY + VFS_LIBRARY, modules, BASE_ROWS)
 
 
 if __name__ == "__main__":
