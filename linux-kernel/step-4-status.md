@@ -1,8 +1,9 @@
 # Step 4 implementation status
 
-Step 4 remains in progress. The Topal kernel boots and executes bounded static
-userspace under pinned x86-64 QEMU. It does not yet replace the reference VM's
-Linux kernel for distribution, Docker/Podman or VM-host qualification.
+Step 4 remains in progress. Earlier revisions of the Topal kernel booted
+and executed bounded static userspace under pinned x86-64 QEMU. The
+[saved evidence](#diagnostic-handoff) does not verify the current source.
+Distribution, Docker/Podman and VM-host qualification remain open.
 
 The approved implementation target remains x86-64. Other architectures inform
 systems abstractions; ARM64 implementation is outside the current focus.
@@ -27,10 +28,13 @@ The [open results](step-4-source-open.md#returning-an-open-result)
 now check copy, capacity, lookup and access failures against the
 original table. The [`openat` checks](step-4-source-open.md#choosing-an-openat-base)
 resolve working directories, directory aliases, absent slots and
-non-directory bases. The next independent check can compare
-[`newfstatat` metadata](../spec/systems-profile.md#topal-systems-static-process-path-metadata-001--coherent-object-observation)
-on the same synthetic tree. Include empty names with and without
-`AT_EMPTY_PATH`. Keep native delivery and erasure open.
+non-directory bases. [Hosted `newfstatat`](step-4-source-namespace.md#observing-metadata-with-newfstatat)
+now compares empty names with and without `AT_EMPTY_PATH`, alias
+observations and flag priority. Preserve the combined-error discrepancy
+with the existing emitter. The next independent comparison can use
+[encoded records](design/boot-stat.md#tk-x64-boot-stat-001) and a
+synthetic completion result to check that failed observations publish
+no bytes. Keep native delivery and erasure open.
 
 ## Hosted comparisons
 

@@ -640,6 +640,25 @@ read the original table. In `test_directory`, check the listing and
 serial before the object identity. The next directory read must still
 start at index 2 after the relative file open.
 
+## Check newfstatat metadata
+
+Review the [selection cases](test_stat_at.py), [two flag decisions](../../design/boot-stat.md#tk-x64-stat-at-001)
+and [published module setup](#check-the-published-directory-modules).
+The input and output are ordinary values. A missing optional input
+stands for a null name. An empty list means no byte could be copied.
+A list containing a zero byte is a readable empty name.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_stat_at.py -v StatAt.test_flags StatAt.test_empty StatAt.test_priority StatAt.test_absent StatAt.test_file StatAt.test_directory StatAt.test_delegation
+```
+
+Trace the selected slot before comparing [the record](#check-boot-stat-records).
+In `test_file` and `test_directory` the two synthetic slots are full.
+The descriptor owner checks the same scaled capacity at completion.
+The regular file contains `abcd` and the next read after observation
+must yield `cd`. The next directory page starts at index 2. Compare
+the [outcomes and gaps](../../step-4-source-namespace.md#observing-metadata-with-newfstatat).
+
 ## Check a fixed clock
 
 On the provider board, follow either reference to `/oscillator` and

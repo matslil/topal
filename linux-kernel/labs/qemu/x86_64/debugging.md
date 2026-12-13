@@ -164,6 +164,24 @@ leaves no base and the lookup returns −9. After reuse, slot 0
 contains (2, 1). A stale reply for (1, 1) must leave the observation
 unconfirmed. Compare both fields even when the serial is unchanged.
 
+For [`newfstatat`](../../../tools/device-tree/README.md#check-newfstatat-metadata),
+separate name acquisition, flag validation, slot selection and metadata.
+Start with `StatAt.test_empty`. The first zero byte differs from having
+no byte at all. For `StatAt.test_file`, if both references are absent,
+compare the table capacity with the completion profile before looking
+at the record encoder. A two-slot table paired with the sixteen-slot
+profile withheld the first assignment in an earlier fixture. If compiler
+metadata disagrees, compare the first differing module identity with
+the staged input order. Leave that build unrun.
+
+If the interpreter stops with `E-UNSUPPORTED-PARAMETER-CLASSIFIER`,
+check the parameter at the reported location before investigating
+metadata. For example, [`namespace-begin-stat`](../../../kernel/vfs/namespace.t)
+unpacks the working directory, optional bytes and limit in its
+parameter list. The interpreter rejected the original single binding
+for that tuple before reaching any lookup. Compare the same synthetic
+caller after changing the declaration.
+
 For differing slot flags, use [fixed x86-64 words](../../../tools/device-tree/README.md#check-x86-64-open-flags).
 In `OpenFlags.test_read` all high bits are set. Check the decoded
 intent, then compare the slot flag with the status in the description.

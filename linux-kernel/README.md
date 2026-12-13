@@ -71,6 +71,9 @@ pair copy, lookup and access errors with the original descriptor table.
 The [`openat` comparisons](step-4-source-open.md#choosing-an-openat-base)
 resolve relative names from the working directory or a confirmed
 directory reference without advancing its position.
+The [`newfstatat` cases](step-4-source-namespace.md#observing-metadata-with-newfstatat)
+compare name and descriptor records in a full table and check when
+an empty name selects the current directory or a live file.
 The [descriptor control cases](step-4-source-descriptors.md#descriptor-commands)
 now observe that status through aliases and check flag changes and reuse.
 The [close and duplication checks](step-4-source-descriptors.md#close-and-duplication)
