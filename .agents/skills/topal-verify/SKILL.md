@@ -36,6 +36,11 @@ For a sensitive failure, run the narrow source or model case and record
 which integration checks remain open. Never count an omitted or blocked run
 as a pass.
 
+For [guest records](../topal-debug/references/toolchain.md#check-a-guest-record-as-data),
+report source selection, byte encoding and observed delivery separately.
+Two implementations sharing the same constants can agree on the wrong
+answer. Derive the expected bytes from the pinned contract and fixture.
+
 | Claim | Useful evidence |
 | --- | --- |
 | Design or formal rule | Trace the requirement to the rule and back. Work through a valid example, rejection, boundary and interaction. Check for ambiguity and an observable diagnostic. |
