@@ -184,6 +184,28 @@ Only the fixture's dense storage policy derives blocks from file size.
 No live sysfs, sparse allocation, timestamp update or guest copy follows
 from these comparisons.
 
+## Keeping comments in scope
+
+Two diagnostics appeared before any file operation could run.
+In [the file owner](kernel/vfs/immutable-file.t) a comment just before
+`FileData` separated it from its `Union` and produced `E-STATE-FIELD-CONTEXT`.
+In [the stat encoder](kernel/arch/x86_64/vfs/stat.t) a comment before
+the last field put `storage` out of scope and produced `E-UNBOUND-NAME`.
+
+The [shared example](../examples/language/comment-layout.t) isolates both
+cases using an integer and two alternatives. The parser now compares
+lines of code and leaves the final newline of a `Union` to the enclosing
+statement list. The original tokens and source locations remain available
+to other tools. The [tests](../src/topal-syntax/src/parser/tests/comment_layout.rs)
+also check a real dedent, a missing body and an invalid comment marker
+under [the existing layout rules](../spec/syntax.md#topal-syn-lex-001--tokens).
+
+The example returned `(42, 1)` and passed both hosted compiler profiles.
+With the comments back inside the two declarations, all 12 file cases,
+six stat cases and eight namespace cases passed in the interpreter and
+both hosted builds. The four isolated compiler checks also passed.
+This tests parsing and ordinary source behavior without a guest.
+
 ## Verification and limits
 
 The [focused comparisons](tools/device-tree/README.md#check-the-boot-namespace)

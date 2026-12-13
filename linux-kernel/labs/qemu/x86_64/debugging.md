@@ -104,6 +104,15 @@ If those agree, compare the ABI record against the independent
 layout. The four-byte fixture should still report size four after
 the position moves to two. No live descriptor inspection is needed.
 
+If a comment appears to end a function or a `Union`, isolate the
+[layout example](../../../../examples/language/comment-layout.t)
+first. The two alternatives must stay together and the local binding
+must remain visible in both decision arms. The interpreter should
+return `(42, 1)`. The [parser tests](../../../../src/topal-syntax/src/parser/tests/comment_layout.rs)
+also check that a real dedent still ends the body. Compare those
+results with the [two affected modules](../../../step-4-source-namespace.md#keeping-comments-in-scope)
+before investigating file operations. No filesystem image is needed.
+
 For a directory read that returns the wrong name or cookie, compare the
 [retained rows](../../../tools/device-tree/README.md#check-the-retained-listing)
 before looking at the byte layout. For example, `bin` and `lib` both fit
