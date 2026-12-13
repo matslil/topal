@@ -163,6 +163,13 @@ cover full buffers, changed identities and successive generations.
 The compiler table agrees with the Topal policy. The tests supply
 synthetic bytes. Live entropy, installation and erasure remain open.
 
+The [auxiliary vector file](step-4-proc-directory.md#reading-the-saved-auxiliary-vector)
+connects those pairs to the mounted calling task. The [fixed cases](tools/device-tree/README.md#check-the-auxiliary-vector-file)
+exercise lookup, access, reads, seeking and a second replacement.
+The [file owner](design/immutable-file-description.md#tk-vfs-snapshot-file-001)
+keeps reported size separate from readable content. Live access decisions,
+retention and native delivery remain unverified.
+
 ## Hosted comparisons
 
 Work can continue independently on the [hosted Device Tree comparisons](tools/device-tree/README.md#compare-the-hosted-compiler-and-interpreter).
