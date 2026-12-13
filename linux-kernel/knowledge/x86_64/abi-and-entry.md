@@ -80,6 +80,25 @@ the number of allocated blocks for a sparse object. Follow the
 [lookup and publication order](user-memory.md) separately. The
 [boot record design](../../design/boot-stat.md) consumes these facts.
 
+## LK-X64-STAT-DEVICE-001 — Native special device identity
+
+Reviewed for Linux 7.2.9 and native x86-64. The
+[device registry](https://docs.kernel.org/admin-guide/devices.html)
+assigns the first UART serial port `ttyS0` character major 4, minor 64.
+The [native stat conversion](https://github.com/gregkh/linux/blob/v7.2.9/fs/stat.c#L436-L460)
+uses the [device number encoding](https://github.com/gregkh/linux/blob/v7.2.9/include/linux/kdev_t.h#L37-L42)
+for both device fields. In the low 32 bits the low eight bits of the
+minor occupy bits 0–7, the major occupies bits 8–19 and the high twelve
+bits of the minor occupy bits 20–31. The upper half of the LP64 field
+is zero.
+
+The [stat record](#lk-x64-stat-layout-001--native-stat-records) for
+`ttyS0` therefore carries `0x0440` (1088) at offset 40. In little-endian
+order the first two bytes are `40 04` in hexadecimal. `0x4400` would
+denote major 68, minor zero. Offset zero identifies the containing
+filesystem. Its value is a separate choice in the
+[Topal console contract](../../design/initial-descriptor-fstat.md).
+
 ## LK-X64-DIRENT-LAYOUT-001 — Native directory records
 
 Reviewed for Linux 7.2.9 and native x86-64. [Syscall 217](https://github.com/gregkh/linux/blob/v7.2.9/arch/x86/entry/syscalls/syscall_64.tbl#L229)

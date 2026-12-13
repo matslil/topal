@@ -39,7 +39,7 @@ The x86-64 realization binds the operation to native syscall 5 with
 `fd=1` and the clean fixture's exact continuation-stack candidate. It publishes
 the complete native 144-byte `struct stat`: `st_dev=0`, `st_ino=1`,
 `st_nlink=1`, `st_mode=S_IFCHR|0600` (`0x2180`), UID/GID zero, zero padding,
-`st_rdev=0x4400`, `st_size=0`, `st_blksize=4096`, zero blocks, zero timestamp
+`st_rdev=0x0440`, `st_size=0`, `st_blksize=4096`, zero blocks, zero timestamp
 components, and three zero unused words. Private staging and the one-byte
 observation occupy an exact extension of the existing process record and are
 included in its initial-zero, terminal-zero, and qualification-restoration
