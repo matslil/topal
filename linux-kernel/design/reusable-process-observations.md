@@ -43,3 +43,28 @@ behavior, complete writable extents, immutable source provenance, native error
 and register behavior, exec retention and terminal erasure. The pinned Linux
 `kernel/sys.c` PID and uname implementations and existing process/UTS ABI
 records are the primary comparison inputs.
+
+## TK-X64-UTSNAME-001
+
+TK-DEC-367 refines TK-DEC-247 and
+[TOPAL-SYSTEMS-STATIC-PROCESS-UNAME-001](../../spec/systems-profile.md#topal-systems-static-process-uname-001--reusable-immutable-system-view).
+Keep the six named values in the prepared view. The current source
+handler admits just one set of strings. Use the same sealed profile
+for checking that declaration and preparing compiler data. Keep the
+expected test bytes independent. A future target can supply a different
+machine name and its own layout without changing the observation owner.
+
+The [x86-64 adapter](../knowledge/x86_64/abi-and-entry.md#lk-x64-uname-001--system-identity)
+consumes already selected fields as unterminated byte lists. Require at
+most 64 nonzero octets per field and add the terminator and zero fill.
+Reject malformed input without a record. The encoder can exercise other
+field lengths on synthetic data. That grants no authority to select an
+alternative guest identity.
+
+Keep record formation separate from delivery. An absent or inconsistent
+capacity observation gives no application result. A measured writable
+prefix shorter than 390 gives `-EFAULT` without a candidate. Otherwise
+only the transfer owner receives the candidate. Confirm zero only for
+an exact receipt including every padding byte. Never turn a missing or
+contradictory receipt into success or a reported application fault.
+This data comparison cannot establish caller access or a native copy.

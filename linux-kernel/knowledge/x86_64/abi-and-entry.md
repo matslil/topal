@@ -172,6 +172,25 @@ assigns 79 to `getcwd`, 80 to `chdir` and 81 to `fchdir`.
   unlinked directories and roots outside the visible tree remain outside
   this source comparison.
 
+## LK-X64-UNAME-001 — System identity
+
+Reviewed for native x86-64 on Linux 7.2.9. The [syscall table](https://github.com/gregkh/linux/blob/v7.2.9/arch/x86/entry/syscalls/syscall_64.tbl#L75)
+selects `newuname` for call 63. Its one output argument receives
+[`new_utsname`](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/linux/utsname.h#L15-L32).
+The six consecutive character arrays start at offsets 0, 65, 130, 195,
+260 and 325 for system name, node name, release, version, machine and
+domain name. Each has room for 64 payload bytes and a terminator.
+The older five-field layout is a different interface.
+
+The [implementation](https://github.com/gregkh/linux/blob/v7.2.9/kernel/sys.c#L1351-L1366)
+takes a snapshot of the current UTS view and copies all 390 bytes.
+Success returns zero. Failure to copy or apply a compatibility override
+returns `EFAULT`. This sequence alone gives no all-or-nothing guarantee.
+The [prepared Topal profile](../../design/reusable-process-observations.md#tk-x64-utsname-001)
+requires a complete destination check before publication and a fixed,
+zero-padded guest view. Namespace mutation, release and machine
+overrides and partial copies need separate comparisons.
+
 ## LK-X64-LSEEK-001 — Dense file positions
 
 Reviewed for native x86-64 on Linux 7.2.9. The
