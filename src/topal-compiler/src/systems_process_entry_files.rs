@@ -89,13 +89,8 @@ fn emit_static_process_files(code: &mut X86FunctionEncoder) -> Result<(), Compil
         code.bytes(&[0]);
         code.jump_if(0x85, "fatal");
     }
-    for (offset, value) in [
-        (480_u32, 1_u32),
-        (488, 1),
-        (496, 0x2180),
-        (512, 0x4400),
-        (528, 4096),
-    ] {
+    for (field, value) in crate::systems_console_stat::fields() {
+        let offset = 472 + u32::from(field);
         code.bytes(&[0x65, 0x48, 0xc7, 0x04, 0x25]);
         code.bytes(&offset.to_le_bytes());
         code.bytes(&value.to_le_bytes());

@@ -1182,13 +1182,7 @@ fn user_dispatch_initial_syscall() -> Result<Vec<u8>, CompileError> {
             code.bytes(&offset.to_le_bytes());
         }
     }
-    for (offset, value) in [
-        (8_u8, 1_u32),
-        (16, 1),
-        (24, 0x2180),
-        (40, 0x4400),
-        (56, 4096),
-    ] {
+    for (offset, value) in crate::systems_console_stat::fields() {
         code.bytes(&[0x48, 0xc7, 0x44, 0x24, offset]);
         code.bytes(&value.to_le_bytes());
     }

@@ -939,7 +939,7 @@ fn program(debug_disposition: SystemsDisposition) -> SystemsProgram {
                     console_device: 0,
                     console_inode: 1,
                     console_mode: 8576,
-                    console_special_device: 17408,
+                    console_special_device: 0x0440,
                     console_block_size: 4096,
                     terminal_layout_bytes: 36,
                     terminal_get_attributes_request: 21505,
