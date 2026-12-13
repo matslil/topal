@@ -915,14 +915,12 @@ impl Parser<'_> {
             });
             return None;
         }
-        self.cursor += 1;
         let mut alternatives = Vec::new();
         let mut end = union.span.end;
-        while let Some(indent) = self.peek() {
-            if indent.kind != TokenKind::Whitespace {
-                break;
-            }
-            self.cursor += 1;
+        // Consume a newline only when it introduces another alternative.
+        // The enclosing statement list needs the final separator.
+        while let Some((_, body_start)) = self.indented_body_after_current_line() {
+            self.cursor = body_start + 1;
             let alternative = self.take_nontrivia()?;
             if alternative.kind != TokenKind::Identifier {
                 self.diagnostics.push(SyntaxDiagnostic {
@@ -947,14 +945,6 @@ impl Parser<'_> {
                 name: alternative.span,
                 classifier,
             });
-            if self
-                .peek()
-                .is_some_and(|token| token.kind == TokenKind::Newline)
-            {
-                self.cursor += 1;
-            } else {
-                break;
-            }
         }
         if alternatives.is_empty() {
             self.diagnostics.push(SyntaxDiagnostic {
