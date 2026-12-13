@@ -1,0 +1,352 @@
+use language (version is v0.1)
+
+# TK-VFS-DESCRIPTOR-001. A serialized process owner supplies the table.
+# Occupied rows are (slot, description, serial, close-on-exec), in slot
+# order. Each live description also retains its next unused serial.
+pub DescriptorTable is Union
+  Slots : (Int, Int, List (Int, Int, Int, Boolean), List (Int, Int))
+  RetiredTable
+
+pub SlotReply is Union
+  Assigned : (Int, Int, Int)
+  KeptSlot : Int
+  FlagChanged
+  SlotClosed
+  ImageRetained
+  ImageReplaced
+  TableReleased
+  BadDescriptor
+  BadArgument
+  NoFreeSlot
+  OwnerMismatch
+  NoTable
+
+# Keep both the proposed and original tables until confirmation.
+# Each release is (slot, description, serial, final reference).
+pub SlotPlan is Union
+  Proposal : (DescriptorTable, SlotReply, List (Int, Int, Int, Boolean), DescriptorTable)
+
+pub slots-empty is fn (limit : Int) -> DescriptorTable
+  no-rows : List (Int, Int, Int, Boolean) is Empty
+  counters : List (Int, Int) is Empty
+  limit > 0
+    true then Slots (limit, 1, no-rows, counters)
+    false then RetiredTable
+
+proposal-state is fn ((table : DescriptorTable, reply : SlotReply, releases : List (Int, Int, Int, Boolean), original : DescriptorTable)) -> DescriptorTable
+  table
+
+proposal-reply is fn ((table : DescriptorTable, reply : SlotReply, releases : List (Int, Int, Int, Boolean), original : DescriptorTable)) -> SlotReply
+  reply
+
+proposal-releases is fn ((table : DescriptorTable, reply : SlotReply, releases : List (Int, Int, Int, Boolean), original : DescriptorTable)) -> List (Int, Int, Int, Boolean)
+  releases
+
+proposal-origin is fn ((table : DescriptorTable, reply : SlotReply, releases : List (Int, Int, Int, Boolean), original : DescriptorTable)) -> DescriptorTable
+  original
+
+pub slots-state is fn (plan : SlotPlan) -> DescriptorTable
+  plan
+    Proposal data then proposal-state data
+
+pub slots-reply is fn (plan : SlotPlan) -> SlotReply
+  plan
+    Proposal data then proposal-reply data
+
+pub slots-releases is fn (plan : SlotPlan) -> List (Int, Int, Int, Boolean)
+  plan
+    Proposal data then proposal-releases data
+
+no-releases is fn (table : DescriptorTable, reply : SlotReply) -> SlotPlan
+  no-rows : List (Int, Int, Int, Boolean) is Empty
+  Proposal (table, reply, no-rows, table)
+
+find-slot is fn ((limit : Int, next : Int, rows : List (Int, Int, Int, Boolean), counters : List (Int, Int)), fd : Int) -> Optional (Int, Int, Int, Boolean)
+  matches is rows select { (slot, id, serial, flag) } slot = fd
+  first matches
+
+pub slots-entry is fn (table : DescriptorTable, fd : Int) -> Optional (Int, Int, Int, Boolean)
+  missing : Optional (Int, Int, Int, Boolean) is None
+  table
+    RetiredTable then missing
+    Slots data then find-slot (data, fd)
+
+reference is fn ((fd : Int, id : Int, serial : Int, flag : Boolean)) -> Optional (Int, Int)
+  Some (id, serial)
+
+pub slots-reference is fn (table : DescriptorTable, fd : Int) -> Optional (Int, Int)
+  missing : Optional (Int, Int) is None
+  slots-entry (table, fd)
+    None then missing
+    Some row then reference row
+
+# Only the occupied prefix starting at the lower bound advances the
+# candidate. Later slots cannot fill a gap in an ordered table.
+advance is fn (candidate : Int, slot : Int) -> Int
+  slot = candidate
+    true then candidate + 1
+    false then candidate
+
+lowest is fn (rows : List (Int, Int, Int, Boolean), minimum : Int) -> Int
+  rows fold minimum { candidate, (slot, id, serial, flag) } advance (candidate, slot)
+
+insert is fn (rows : List (Int, Int, Int, Boolean), (fd : Int, id : Int, serial : Int, flag : Boolean)) -> List (Int, Int, Int, Boolean)
+  earlier is rows select { (f, i, s, c) } f < fd
+  later is rows select { (f, i, s, c) } f > fd
+  prefix is earlier append (fd, id, serial, flag)
+  later fold prefix { result, row } result append row
+
+has-owner? is fn (rows : List (Int, Int, Int, Boolean), owner : Int) -> Boolean
+  rows fold false { found, (f, i, s, c) } found or (i = owner)
+
+# A surviving alias or a later release of this description precludes
+# finality, including replacement by another alias of the same object.
+release-row is fn ((kept : List (Int, Int, Int, Boolean), removed : List (Int, Int, Int, Boolean)), (fd : Int, id : Int, serial : Int, flag : Boolean)) -> (Int, Int, Int, Boolean)
+  later is removed fold false { found, (f, i, s, c) } found or ((f > fd) and (i = id))
+  (fd, id, serial, not (later or (has-owner? (kept, id))))
+
+releases-for is fn (kept : List (Int, Int, Int, Boolean), removed : List (Int, Int, Int, Boolean)) -> List (Int, Int, Int, Boolean)
+  no-rows : List (Int, Int, Int, Boolean) is Empty
+  removed fold no-rows { result, row } result append (release-row ((kept, removed), row))
+
+keep-counter is fn ((kept : List (Int, Int, Int, Boolean), live : List (Int, Int)), (owner : Int, serial : Int)) -> List (Int, Int)
+  has-owner? (kept, owner)
+    true then live append (owner, serial)
+    false then live
+
+change is fn ((limit : Int, next : Int, kept : List (Int, Int, Int, Boolean), counters : List (Int, Int)), (reply : SlotReply, removed : List (Int, Int, Int, Boolean), original : DescriptorTable)) -> SlotPlan
+  none : List (Int, Int) is Empty
+  live is counters fold none { result, counter } keep-counter ((kept, result), counter)
+  Proposal (Slots (limit, next, kept, live), reply, releases-for (kept, removed), original)
+
+new-description is fn ((limit : Int, next : Int, rows : List (Int, Int, Int, Boolean), counters : List (Int, Int)), flag : Boolean) -> SlotPlan
+  fd is lowest (rows, 0)
+  original is Slots (limit, next, rows, counters)
+  empty : List (Int, Int, Int, Boolean) is Empty
+  fd < limit
+    true then Proposal (Slots (limit, next + 1, insert (rows, (fd, next, 1, flag)), counters append (next, 2)), Assigned (fd, next, 1), empty, original)
+    false then no-releases (original, NoFreeSlot)
+
+# This proposes a slot. The backing owner must actually open it before commit.
+pub slots-open is fn (table : DescriptorTable, flag : Boolean) -> SlotPlan
+  table
+    RetiredTable then no-releases (table, NoTable)
+    Slots data then new-description (data, flag)
+
+close-slot is fn ((limit : Int, next : Int, rows : List (Int, Int, Int, Boolean), counters : List (Int, Int)), fd : Int) -> SlotPlan
+  removed is rows select { (f, i, s, c) } f = fd
+  kept is rows select { (f, i, s, c) } not (f = fd)
+  empty? removed
+    true then no-releases (Slots (limit, next, rows, counters), BadDescriptor)
+    false then change ((limit, next, kept, counters), (SlotClosed, removed, Slots (limit, next, rows, counters)))
+
+pub slots-close is fn (table : DescriptorTable, fd : Int) -> SlotPlan
+  table
+    RetiredTable then no-releases (table, NoTable)
+    Slots data then close-slot (data, fd)
+
+mark is fn ((limit : Int, next : Int, rows : List (Int, Int, Int, Boolean), counters : List (Int, Int)), (fd : Int, id : Int, serial : Int, flag : Boolean)) -> SlotPlan
+  updated is insert (rows, (fd, id, serial, flag))
+  empty : List (Int, Int, Int, Boolean) is Empty
+  Proposal (Slots (limit, next, updated, counters), FlagChanged, empty, Slots (limit, next, rows, counters))
+
+set-flag is fn ((table : DescriptorTable, flag : Boolean), (fd : Int, id : Int, serial : Int, old : Boolean)) -> SlotPlan
+  table
+    RetiredTable then no-releases (table, NoTable)
+    Slots data then mark (data, (fd, id, serial, flag))
+
+pub slots-set-flag is fn (table : DescriptorTable, (fd : Int, flag : Boolean)) -> SlotPlan
+  slots-entry (table, fd)
+    None then no-releases (table, BadDescriptor)
+    Some row then set-flag ((table, flag), row)
+
+filter-image is fn ((limit : Int, next : Int, rows : List (Int, Int, Int, Boolean), counters : List (Int, Int)), success : Boolean) -> SlotPlan
+  kept is rows select { (f, i, s, c) } not c
+  removed is rows select { (f, i, s, c) } c
+  success
+    true then change ((limit, next, kept, counters), (ImageReplaced, removed, Slots (limit, next, rows, counters)))
+    false then no-releases (Slots (limit, next, rows, counters), ImageRetained)
+
+pub slots-exec is fn (table : DescriptorTable, success : Boolean) -> SlotPlan
+  table
+    RetiredTable then no-releases (table, NoTable)
+    Slots data then filter-image (data, success)
+
+release-table is fn ((limit : Int, next : Int, rows : List (Int, Int, Int, Boolean), counters : List (Int, Int))) -> SlotPlan
+  no-rows : List (Int, Int, Int, Boolean) is Empty
+  Proposal (RetiredTable, TableReleased, releases-for (no-rows, rows), Slots (limit, next, rows, counters))
+
+pub slots-retire is fn (table : DescriptorTable) -> SlotPlan
+  table
+    RetiredTable then no-releases (table, NoTable)
+    Slots data then release-table data
+
+# Reserve the next serial on the same description, even if the target
+# already aliases it. The table still owns all old references until commit.
+bump is fn ((counters : List (Int, Int), chosen : Int, wanted : Int), (owner : Int, next : Int)) -> (List (Int, Int), Int)
+  owner = wanted
+    true then (counters append (owner, next + 1), next)
+    false then (counters append (owner, next), chosen)
+
+install-alias is fn ((limit : Int, next : Int, rows : List (Int, Int, Int, Boolean), fd : Int, owner : Int, flag : Boolean, original : DescriptorTable), (counters : List (Int, Int), serial : Int)) -> SlotPlan
+  removed is rows select { (f, i, s, c) } f = fd
+  kept is insert (rows, (fd, owner, serial, flag))
+  serial > 1
+    true then change ((limit, next, kept, counters), (Assigned (fd, owner, serial), removed, original))
+    false then no-releases (original, OwnerMismatch)
+
+new-alias is fn ((limit : Int, next : Int, rows : List (Int, Int, Int, Boolean), counters : List (Int, Int)), (owner : Int, fd : Int, flag : Boolean)) -> SlotPlan
+  none : List (Int, Int) is Empty
+  updated is counters fold (none, 0) { (result, chosen), row } bump ((result, chosen, owner), row)
+  original is Slots (limit, next, rows, counters)
+  install-alias ((limit, next, rows, fd, owner, flag, original), updated)
+
+automatic is fn ((limit : Int, next : Int, rows : List (Int, Int, Int, Boolean), counters : List (Int, Int)), (owner : Int, minimum : Int, flag : Boolean)) -> SlotPlan
+  data is (limit, next, rows, counters)
+  fd is lowest (rows, minimum)
+  fd < limit
+    true then new-alias (data, (owner, fd, flag))
+    false then no-releases (Slots data, NoFreeSlot)
+
+bad-target is fn (automatic-slot : Boolean) -> SlotReply
+  automatic-slot
+    true then BadArgument
+    false then BadDescriptor
+
+valid-target is fn ((limit : Int, next : Int, rows : List (Int, Int, Int, Boolean), counters : List (Int, Int)), (owner : Int, target : Int, automatic-slot : Boolean, flag : Boolean)) -> SlotPlan
+  data is (limit, next, rows, counters)
+  automatic-slot
+    true then automatic (data, (owner, target, flag))
+    false then new-alias (data, (owner, target, flag))
+
+target-slot is fn ((limit : Int, next : Int, rows : List (Int, Int, Int, Boolean), counters : List (Int, Int)), (owner : Int, target : Int, automatic-slot : Boolean, flag : Boolean)) -> SlotPlan
+  data is (limit, next, rows, counters)
+  (target >= 0) and (target < limit)
+    true then valid-target (data, (owner, target, automatic-slot, flag))
+    false then no-releases (Slots data, bad-target automatic-slot)
+
+alias-from is fn ((table : DescriptorTable, target : Int, automatic-slot : Boolean, flag : Boolean), (source : Int, owner : Int, serial : Int, old : Boolean)) -> SlotPlan
+  table
+    RetiredTable then no-releases (table, NoTable)
+    Slots data then target-slot (data, (owner, target, automatic-slot, flag))
+
+alias is fn (table : DescriptorTable, (source : Int, target : Int, automatic-slot : Boolean, flag : Boolean)) -> SlotPlan
+  slots-entry (table, source)
+    None then no-releases (table, BadDescriptor)
+    Some row then alias-from ((table, target, automatic-slot, flag), row)
+
+pub slots-duplicate is fn (table : DescriptorTable, (source : Int, minimum : Int, flag : Boolean)) -> SlotPlan
+  alias (table, (source, minimum, true, flag))
+
+same-slot is fn (table : DescriptorTable, fd : Int) -> SlotPlan
+  slots-entry (table, fd)
+    None then no-releases (table, BadDescriptor)
+    Some row then no-releases (table, KeptSlot fd)
+
+pub slots-replace is fn (table : DescriptorTable, (source : Int, target : Int)) -> SlotPlan
+  source = target
+    true then same-slot (table, source)
+    false then alias (table, (source, target, false, false))
+
+pub slots-replace-distinct is fn (table : DescriptorTable, (source : Int, target : Int, flag : Boolean)) -> SlotPlan
+  source = target
+    true then no-releases (table, BadArgument)
+    false then alias (table, (source, target, false, flag))
+
+# Owner replies are values from this operation only. An absent release
+# outcome poisons the whole report, even if later releases succeed.
+pub SlotReport is Union
+  Recorded : (Optional (Int, Int), List (Int, Int, Int, Boolean))
+  InvalidReport
+
+pub slots-report is fn (acquired : Optional (Int, Int)) -> SlotReport
+  empty : List (Int, Int, Int, Boolean) is Empty
+  Recorded (acquired, empty)
+
+record is fn ((acquired : Optional (Int, Int), seen : List (Int, Int, Int, Boolean)), (fd : Int, owner : Int, serial : Int, last : Boolean)) -> SlotReport
+  Recorded (acquired, seen append (fd, owner, serial, last))
+
+record-reference is fn ((report : SlotReport, fd : Int, last : Boolean), (owner : Int, serial : Int)) -> SlotReport
+  report
+    InvalidReport then InvalidReport
+    Recorded data then record (data, (fd, owner, serial, last))
+
+record-outcome is fn ((report : SlotReport, fd : Int, last : Boolean), previous : Optional (Int, Int)) -> SlotReport
+  previous
+    None then InvalidReport
+    Some pair then record-reference ((report, fd, last), pair)
+
+pub slots-note is fn (report : SlotReport, (fd : Int, previous : Optional (Int, Int), outcome : Optional Boolean)) -> SlotReport
+  outcome
+    None then InvalidReport
+    Some last then record-outcome ((report, fd, last), previous)
+
+assigned-pair is fn ((fd : Int, owner : Int, serial : Int)) -> Optional (Int, Int)
+  Some (owner, serial)
+
+expected-reference is fn (reply : SlotReply) -> Optional (Int, Int)
+  absent : Optional (Int, Int) is None
+  reply
+    Assigned data then assigned-pair data
+    otherwise absent
+
+match-row is fn ((left : List (Int, Int, Int, Boolean), same : Boolean), row : (Int, Int, Int, Boolean)) -> (List (Int, Int, Int, Boolean), Boolean)
+  left
+    Empty then (left, false)
+    Entry (head, rest) then (rest, same and (head = row))
+
+complete? is fn ((left : List (Int, Int, Int, Boolean), same : Boolean)) -> Boolean
+  same and (empty? left)
+
+same-rows? is fn (left : List (Int, Int, Int, Boolean), right : List (Int, Int, Int, Boolean)) -> Boolean
+  checks is right fold (left, true) { state, row } match-row (state, row)
+  complete? checks
+
+same-table? is fn ((limit : Int, next : Int, rows : List (Int, Int, Int, Boolean), counters : List (Int, Int)), (bound : Int, fresh : Int, previous : List (Int, Int, Int, Boolean), saved : List (Int, Int))) -> Boolean
+  header is (limit = bound) and (next = fresh)
+  header and ((counters = saved) and (same-rows? (rows, previous)))
+
+still-live? is fn (current : DescriptorTable, saved : (Int, Int, List (Int, Int, Int, Boolean), List (Int, Int))) -> Boolean
+  current
+    RetiredTable then false
+    Slots data then same-table? (data, saved)
+
+matches-origin? is fn (current : DescriptorTable, original : DescriptorTable) -> Boolean
+  original
+    RetiredTable then false
+    Slots data then still-live? (current, data)
+
+current-plan? is fn (current : DescriptorTable, plan : SlotPlan) -> Boolean
+  plan
+    Proposal data then matches-origin? (current, proposal-origin data)
+
+same-pair? is fn (expected : (Int, Int), acquired : Optional (Int, Int)) -> Boolean
+  acquired
+    None then false
+    Some pair then pair = expected
+
+no-pair? is fn (acquired : Optional (Int, Int)) -> Boolean
+  acquired
+    None then true
+    Some pair then false
+
+same-reference? is fn (expected : Optional (Int, Int), acquired : Optional (Int, Int)) -> Boolean
+  expected
+    None then no-pair? acquired
+    Some pair then same-pair? (pair, acquired)
+
+confirmed? is fn (plan : SlotPlan, (acquired : Optional (Int, Int), seen : List (Int, Int, Int, Boolean))) -> Boolean
+  matched is same-reference? (expected-reference (slots-reply plan), acquired)
+  matched and (same-rows? (slots-releases plan, seen))
+
+finish-report is fn ((original : DescriptorTable, plan : SlotPlan), verified : Boolean) -> SlotPlan
+  verified
+    true then plan
+    false then no-releases (original, OwnerMismatch)
+
+# The caller holds the originals until all description and table
+# changes can be published together. A rejection releases nothing.
+pub slots-finish is fn (original : DescriptorTable, (plan : SlotPlan, report : SlotReport)) -> SlotPlan
+  report
+    InvalidReport then no-releases (original, OwnerMismatch)
+    Recorded data then finish-report ((original, plan), (current-plan? (original, plan)) and (confirmed? (plan, data)))
