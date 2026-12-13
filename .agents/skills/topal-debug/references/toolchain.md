@@ -197,6 +197,34 @@ source to a compiler. Checking padding does not require an address, a
 copy into another process or a guest build. Record delivery and access
 checks separately and preserve any [existing pause](../SKILL.md#resume-from-evidence).
 
+### Review the selected source files
+
+Before using `topal` or `topalc`, read the caller and follow its library
+declarations through the modules they reference. Check the [directory
+loader](../../../../src/topal-language/src/modules.rs) as well. Directory
+evaluation can include sibling modules even when the caller never names
+them. Module initialization can run before the expression under study.
+Do not use a trial invocation to discover what would run.
+
+For `topal`, follow `evaluate_input` in the [CLI](../../../../src/topal-interpreter/src/main.rs).
+File mode passes the configured library root to the [interpreter service](../../../../src/topal-interpreter/src/lib.rs).
+Directory mode loads the module tree before evaluating `application.t`.
+Check which root this revision passes to each phase and which declared
+libraries it supports. A successful directory lookup can depend on a
+sibling that a standalone file cannot see.
+
+For example, to check a qualified call, use a temporary fixture with a
+caller, a published arithmetic function and its declared helper that
+adds one. Review all three files. With input 40 and two applications of
+the helper, expect 42. A missing helper should end the comparison with
+a dependency diagnostic. Inspect the declaration and configured root.
+Do not widen the root to the whole checkout to make the name resolve.
+
+If a file is unexpected, a path leads outside the reviewed inputs, or
+the loader's behavior is unclear, stop before evaluation. Record the
+unresolved input and what source inspection established. A fixture
+can verify argument lookup. It cannot verify delivery in a guest.
+
 ### Published functions and build inputs
 
 When a function works in one source file but fails as a library call,
