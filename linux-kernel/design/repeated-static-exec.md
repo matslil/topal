@@ -43,3 +43,32 @@ Review follows live owner validation, complete pre-commit copies, retained
 snapshot lifetime, repeated filtering/reset, generation-specific stack/random
 state and exactly-once terminal reclamation. The pinned Linux `fs/exec.c`
 process/image lifetime and exec commit rules are the primary comparison input.
+
+## TK-VFS-EXEC-COPY-001
+
+TK-DEC-371 connects [copied startup data](runtime-environments.md#tk-linux-exec-vectors-001)
+to [close-on-exec filtering](source-descriptors.md#tk-vfs-descriptor-001)
+before destructive commit. Under the [repeated replacement rule](../../spec/systems-profile.md#topal-systems-static-process-exec-repeat-001--successive-image-generations),
+the process owner retains the original table, descriptions and generation.
+It keeps one copy outcome associated with that generation. Even identical
+slot tables cannot establish that the current generation made the request.
+
+* A definite copy error leaves the table unchanged and requests no drops.
+* A complete layout permits proposing the marked slots for removal. Keep
+  their release list separate from the table that could result.
+* An unrelated operation, incomplete copy, missing generation or changed
+  generation cannot select an image transition.
+
+When checking the private results, inspect the same copy again against
+the current generation. Derive the expected removals again from the
+saved table. Require the current table to match, no acquisition and an
+exact ordered report including each final-release observation. Only then
+can the owner adopt the filtered table together with the proposed file
+states. Discard proposed states together on any disagreement. Retain the
+position and status of a shared description as long as an alias survives.
+
+Generation labels are opaque observations. The owner must guarantee their
+provenance and uniqueness and serialize the operation. Neither a layout
+nor a successful table comparison supplies permission to replace an
+image. This decision covers pre-commit preparation. A failure after the
+image has been consumed is still terminal.
