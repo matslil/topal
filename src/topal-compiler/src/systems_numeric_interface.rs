@@ -3,8 +3,9 @@ use super::*;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum NumericPolicy {
-    // Component checks only. No source-library interface selects this case.
+    // Component checks only. No source-library interface selects these cases.
     WordPredicate(usize),
+    WordCount(usize),
     DirectoryWindow,
     Deadline,
     Elf64Header,
@@ -78,6 +79,7 @@ impl NumericPolicy {
     pub(crate) fn native_export(self) -> &'static str {
         match self {
             Self::WordPredicate(_) => "topal_word_predicate_component_v1",
+            Self::WordCount(_) => "topal_word_count_component_v1",
             Self::DirectoryWindow => "topal_directory_window_component_v1",
             Self::Deadline => EXPORT_SYMBOL,
             Self::Elf64Header => "topal_kernel_static_elf64_header_policy_v1",
@@ -95,6 +97,7 @@ impl NumericPolicy {
     pub(crate) fn function_prefix(self) -> &'static str {
         match self {
             Self::WordPredicate(_) => "topal.predicate.",
+            Self::WordCount(_) => "topal.measure.",
             Self::DirectoryWindow => "topal.directory.",
             Self::Deadline => FUNCTION_PREFIX,
             Self::Elf64Header => "topal.header.",
@@ -111,7 +114,7 @@ impl NumericPolicy {
     }
     pub(crate) fn stem(self) -> &'static str {
         match self {
-            Self::WordPredicate(_) | Self::DirectoryWindow => {
+            Self::WordPredicate(_) | Self::WordCount(_) | Self::DirectoryWindow => {
                 unreachable!("a component has no publishable object")
             }
             Self::Deadline => "time-library",
@@ -129,7 +132,7 @@ impl NumericPolicy {
     }
     pub(crate) fn parameters(self) -> Vec<CompilerType> {
         match self {
-            Self::WordPredicate(arity) => vec![CompilerType::Int; arity],
+            Self::WordPredicate(arity) | Self::WordCount(arity) => vec![CompilerType::Int; arity],
             Self::DirectoryWindow => vec![
                 CompilerType::List(Box::new(CompilerType::Int)),
                 CompilerType::Int,
@@ -172,7 +175,7 @@ impl NumericPolicy {
             Self::StructuredIdentity => {
                 result == &crate::systems_retained_layout::structured_result_type()
             }
-            Self::Deadline => result == &CompilerType::Int,
+            Self::Deadline | Self::WordCount(_) => result == &CompilerType::Int,
             Self::WordPredicate(_) | Self::Elf64Header => result == &CompilerType::Boolean,
             Self::DirectoryWindow => result == &window::result_type(),
             Self::LinuxDispatch
@@ -224,6 +227,7 @@ impl NumericPolicy {
         }
         Err(invalid(match self {
             Self::WordPredicate(_) => "word predicate requires a Boolean result",
+            Self::WordCount(_) => "word count requires an Int result",
             Self::DirectoryWindow => {
                 "directory window requires two Int and three Boolean result fields"
             }
@@ -261,6 +265,7 @@ impl NumericPolicy {
     fn private_namespace(self) -> &'static str {
         match self {
             Self::WordPredicate(_) => "topal.word.",
+            Self::WordCount(_) => "topal.count.",
             Self::DirectoryWindow => "topal.window.",
             Self::Elf64Header => "topal.elf.",
             Self::LinuxDispatch
@@ -279,7 +284,7 @@ impl NumericPolicy {
         let range =
             |low: u64, high: u64| Value::Number(Range(BigInt::from(low), BigInt::from(high)));
         match self {
-            Self::WordPredicate(arity) => vec![range(0, u64::MAX); arity],
+            Self::WordPredicate(arity) | Self::WordCount(arity) => vec![range(0, u64::MAX); arity],
             Self::DirectoryWindow => vec![
                 Value::List(vec![range(0, u16::MAX.into()); window::CAPACITY]),
                 range(0, u64::MAX),
@@ -323,7 +328,7 @@ impl NumericPolicy {
     pub(crate) fn bridge_bytes(self) -> u64 {
         match self {
             // Each unsigned conversion owns a 16-byte header and up to two limbs.
-            Self::WordPredicate(arity) => 24 * arity as u64,
+            Self::WordPredicate(arity) | Self::WordCount(arity) => 24 * arity as u64,
             Self::DirectoryWindow => window::input_bytes(window::CAPACITY),
             Self::StructuredIdentity => 48,
             Self::Deadline => 3 * 24,
@@ -342,7 +347,7 @@ impl NumericPolicy {
     }
     pub(crate) fn invocation_saves(self) -> u64 {
         match self {
-            Self::WordPredicate(_) | Self::DirectoryWindow => {
+            Self::WordPredicate(_) | Self::WordCount(_) | Self::DirectoryWindow => {
                 unreachable!("a component has no invocation contract")
             }
             Self::Deadline => 0,
@@ -361,7 +366,7 @@ impl NumericPolicy {
             Self::DirectoryWindow => format!(
                 "\nwindow-widths : List Int is Entry (24, Entry (40, Empty))\nwindow-start : Int is 0\nwindow-request : Int is 48\nwindow-space : Int is 64\n{export} (window-widths, window-start, window-request, window-space)\n"
             ),
-            Self::WordPredicate(arity) => {
+            Self::WordPredicate(arity) | Self::WordCount(arity) => {
                 use std::fmt::Write as _;
 
                 let mut client = String::from("\n");

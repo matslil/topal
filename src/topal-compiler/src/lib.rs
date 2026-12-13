@@ -159,8 +159,9 @@ pub use systems_library::{
 pub use systems_numeric_library::{
     SystemsDirectoryWindowComponent, SystemsNumericAllocationBound, SystemsNumericLibraryArtifact,
     SystemsRegionAllocationBound, SystemsRetainedStateBound, SystemsTailStorageBound,
-    SystemsTailValueBound, SystemsWordPredicateComponent, analyze_systems_tail_storage,
-    emit_systems_directory_window_component, emit_systems_word_predicate_component,
+    SystemsTailValueBound, SystemsWordCountComponent, SystemsWordPredicateComponent,
+    analyze_systems_tail_storage, emit_systems_directory_window_component,
+    emit_systems_word_count_component, emit_systems_word_predicate_component,
 };
 pub use systems_policy_inputs::{
     SystemsPolicyLinkedInputs, SystemsPolicyLinkedSection, SystemsPolicySection,

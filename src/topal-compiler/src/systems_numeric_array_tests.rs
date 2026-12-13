@@ -43,13 +43,7 @@ fn evaluate(unit: &CheckedNumericLibrary) -> Evaluation {
             .iter()
             .map(|f| (f.symbol.clone(), f))
             .collect(),
-        cache: BTreeMap::new(),
-        active: BTreeSet::new(),
-        maximum_bits: 0,
-        regions: false,
-        tail: false,
-        tail_visits: 0,
-        window: None,
+        ..Bounds::default()
     };
     let number = |n| Value::Number(Range(BigInt::from(n), BigInt::from(n)));
     bounds

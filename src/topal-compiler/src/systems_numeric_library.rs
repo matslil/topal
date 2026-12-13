@@ -22,6 +22,9 @@ mod interface;
 #[path = "systems_word_predicate.rs"]
 mod predicate;
 pub use predicate::{SystemsWordPredicateComponent, emit_systems_word_predicate_component};
+#[path = "systems_word_count.rs"]
+mod count;
+pub use count::{SystemsWordCountComponent, emit_systems_word_count_component};
 #[path = "systems_directory_window.rs"]
 pub(crate) mod window;
 pub use window::{SystemsDirectoryWindowComponent, emit_systems_directory_window_component};
@@ -238,6 +241,7 @@ struct Evaluation {
     value: Value,
     bytes: u64,
 }
+#[derive(Default)]
 struct Bounds<'a> {
     functions: BTreeMap<String, &'a CompilerFunction>,
     cache: BTreeMap<(String, Vec<Value>), Evaluation>,
@@ -246,7 +250,8 @@ struct Bounds<'a> {
     regions: bool,
     // Separate tail-step analysis only. Legacy source qualifiers keep false.
     tail: bool,
-    tail_visits: usize,
+    word_count: bool,
+    visits: usize,
     window: Option<window::Scan>,
 }
 fn cost_add(a: u64, b: u64) -> Result<u64, CompileError> {
@@ -351,7 +356,7 @@ impl Bounds<'_> {
                 CompilerStatement::Binding(binding) => {
                     let value = self.expression(&binding.value, env)?;
                     bytes = cost_add(bytes, value.bytes)?;
-                    let name = if self.tail || self.window.is_some() {
+                    let name = if self.tail || self.word_count || self.window.is_some() {
                         &binding.storage_name
                     } else {
                         &binding.name
@@ -372,10 +377,14 @@ impl Bounds<'_> {
         expr: &CompilerExpression,
         env: &BTreeMap<String, Value>,
     ) -> Result<Evaluation, CompileError> {
-        if self.tail {
-            self.tail_visits += 1;
-            if self.tail_visits > 65536 {
-                return Err(invalid("tail allocation proof budget exceeded"));
+        if self.tail || self.word_count {
+            self.visits += 1;
+            if self.visits > 65536 {
+                return Err(invalid(if self.tail {
+                    "tail allocation proof budget exceeded"
+                } else {
+                    "word count allocation proof budget exceeded"
+                }));
             }
         }
         if let Some(scan) = &mut self.window {
@@ -510,12 +519,16 @@ impl Bounds<'_> {
                 when_true,
                 when_false,
             } => {
-                let subject = self.expression(subject, env)?;
-                let a = self.expression(when_true, env)?;
+                let tested = self.expression(subject, env)?;
+                let refined = self
+                    .word_count
+                    .then(|| count::positive_branch(subject, env))
+                    .flatten();
+                let a = self.expression(when_true, refined.as_ref().unwrap_or(env))?;
                 let b = self.expression(when_false, env)?;
                 (
                     a.value.union(&b.value)?,
-                    cost_add(subject.bytes, a.bytes.max(b.bytes))?,
+                    cost_add(tested.bytes, a.bytes.max(b.bytes))?,
                 )
             }
             K::OrderedComparisonDecision {
@@ -608,7 +621,7 @@ impl Bounds<'_> {
                 let mut bytes = cost_add(a.bytes, b.bytes)?;
                 match operation {
                     Op::Add | Op::Multiply | Op::Subtract
-                        if *operation != Op::Subtract || self.tail =>
+                        if *operation != Op::Subtract || self.tail || self.word_count =>
                     {
                         let range = if *operation == Op::Add {
                             Range(&left.0 + &right.0, &left.1 + &right.1)
@@ -731,6 +744,9 @@ fn check_numeric_parameters(
             NumericPolicy::WordPredicate(_) => {
                 "word predicate requires the requested number of unrestricted Int parameters"
             }
+            NumericPolicy::WordCount(_) => {
+                "word count requires the requested number of unrestricted Int parameters"
+            }
             NumericPolicy::DirectoryWindow => {
                 "directory window requires a List Int and three unrestricted Int parameters"
             }
@@ -813,21 +829,20 @@ fn check_numeric_source(
             .iter()
             .map(|f| (f.symbol.clone(), f))
             .collect(),
-        cache: BTreeMap::new(),
-        active: BTreeSet::new(),
-        maximum_bits: 0,
-        regions: false,
-        tail: false,
-        tail_visits: 0,
-        window: None,
+        word_count: matches!(policy, NumericPolicy::WordCount(_)),
+        ..Bounds::default()
     };
     let (source_evaluation_bytes, window_totals) = if policy == NumericPolicy::DirectoryWindow {
         bounds.directory_costs(entry)?
     } else {
-        (
-            bounds.function(&entry_symbol, policy.arguments())?.bytes,
-            Vec::new(),
-        )
+        let result = bounds.function(&entry_symbol, policy.arguments())?;
+        if bounds.word_count {
+            let range = result.value.number()?;
+            if range.0 < BigInt::from(0) || range.1 > BigInt::from(u64::MAX) {
+                return Err(invalid("word count result outside unsigned word range"));
+            }
+        }
+        (result.bytes, Vec::new())
     };
     let bridge_bytes = policy.bridge_bytes();
     let maximum_bytes = cost_add(
@@ -837,6 +852,8 @@ fn check_numeric_source(
     let allocation = SystemsNumericAllocationBound {
         certificate: if policy == NumericPolicy::DirectoryWindow {
             "topal.directory-window-allocation/1".into()
+        } else if bounds.word_count {
+            "topal.word-count-allocation/1".into()
         } else {
             ALLOCATION_CERTIFICATE.into()
         },

@@ -240,16 +240,7 @@ fn equal_source_spans_do_not_confuse_different_tail_edges() {
 fn legacy_numeric_bounds_still_refuse_subtraction() {
     let (mut program, entry) = checked("total - 1");
     let expression = argument_mut(&mut program, &entry).clone();
-    let mut bounds = Bounds {
-        functions: BTreeMap::new(),
-        cache: BTreeMap::new(),
-        active: BTreeSet::new(),
-        maximum_bits: 0,
-        regions: false,
-        tail: false,
-        tail_visits: 0,
-        window: None,
-    };
+    let mut bounds = Bounds::default();
     let env = BTreeMap::from([("total".into(), Value::Number(Range(0.into(), 4.into())))]);
     assert!(
         bounds
@@ -536,14 +527,10 @@ fn tail_proof_work_has_an_explicit_budget() {
     let (mut program, entry) = checked("total");
     let expression = argument_mut(&mut program, &entry).clone();
     let mut bounds = Bounds {
-        functions: BTreeMap::new(),
-        cache: BTreeMap::new(),
-        active: BTreeSet::new(),
-        maximum_bits: 0,
         regions: true,
         tail: true,
-        tail_visits: 65536,
-        window: None,
+        visits: 65536,
+        ..Bounds::default()
     };
     assert!(
         bounds

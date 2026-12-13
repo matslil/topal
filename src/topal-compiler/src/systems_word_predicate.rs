@@ -34,25 +34,7 @@ pub fn emit_systems_word_predicate_component(
     export: &str,
     arity: usize,
 ) -> Result<SystemsWordPredicateComponent, CompileError> {
-    if !(1..=4).contains(&arity) {
-        return Err(invalid("word predicate requires one to four arguments"));
-    }
-    if source.len() > MAX_BYTES {
-        return Err(invalid("source snapshot exceeds 1 MiB"));
-    }
-    if !topal_language::modules::declared_libraries(source).is_empty() {
-        return Err(invalid(
-            "word predicate component requires a single source without imports",
-        ));
-    }
-    let input = SystemsSourceLibraryInput {
-        source: "predicate.t".into(),
-        source_name: "predicate.t".into(),
-        text: source.into(),
-        modules: Vec::new(),
-    };
-    let policy = NumericPolicy::WordPredicate(arity);
-    let unit = check_numeric_source(policy, export, &input)?;
+    let unit = check_word_source(source, export, NumericPolicy::WordPredicate(arity))?;
     let llvm = crate::codegen::emit_numeric_kernel_library(&unit)?;
     Ok(SystemsWordPredicateComponent {
         schema: "topal.word-predicate-component.x86_64/1".into(),
@@ -68,30 +50,64 @@ pub fn emit_systems_word_predicate_component(
     })
 }
 
+pub(super) fn check_word_source(
+    source: &str,
+    export: &str,
+    policy: NumericPolicy,
+) -> Result<super::CheckedNumericLibrary, CompileError> {
+    let (arity, name) = match policy {
+        NumericPolicy::WordPredicate(n) => (n, "predicate"),
+        NumericPolicy::WordCount(n) => (n, "count"),
+        _ => return Err(invalid("expected a scalar word component")),
+    };
+    if !(1..=4).contains(&arity) {
+        return Err(invalid(format!(
+            "word {name} requires one to four arguments"
+        )));
+    }
+    if source.len() > MAX_BYTES {
+        return Err(invalid("source snapshot exceeds 1 MiB"));
+    }
+    if !topal_language::modules::declared_libraries(source).is_empty() {
+        return Err(invalid(format!(
+            "word {name} component requires a single source without imports"
+        )));
+    }
+    let input = SystemsSourceLibraryInput {
+        source: format!("{name}.t"),
+        source_name: format!("{name}.t"),
+        text: source.into(),
+        modules: Vec::new(),
+    };
+    check_numeric_source(policy, export, &input)
+}
+
 #[cfg(test)]
-mod tests {
-    use super::*;
+pub(super) fn verify_word_ir(llvm: &str) {
     use std::io::Write;
     use std::process::{Command, Stdio};
 
+    let tools = crate::LlvmTools::discover(None).unwrap();
+    let mut verifier = Command::new(tools.tool_path("opt"))
+        .args(["-passes=verify,globaldce,verify", "-disable-output", "-"])
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    verifier
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(llvm.as_bytes())
+        .unwrap();
+    assert!(verifier.wait().unwrap().success());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
     const DIRECTORY: &str = include_str!("../../../linux-kernel/kernel/vfs/directory.t");
     const SINGLE: &str = "use language (version is v0.1)\npub positive? is fn (count : Int) -> Boolean\n  count > 0\n";
-
-    fn verify_ir(component: &SystemsWordPredicateComponent) {
-        let tools = crate::LlvmTools::discover(None).unwrap();
-        let mut verifier = Command::new(tools.tool_path("opt"))
-            .args(["-passes=verify,globaldce,verify", "-disable-output", "-"])
-            .stdin(Stdio::piped())
-            .spawn()
-            .unwrap();
-        verifier
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(component.llvm.as_bytes())
-            .unwrap();
-        assert!(verifier.wait().unwrap().success());
-    }
 
     fn check_predicate(component: &SystemsWordPredicateComponent, source: &str) {
         assert!(
@@ -127,7 +143,7 @@ mod tests {
             .unwrap();
         assert!(call.ends_with(&format!("({arguments})")));
         assert!(bridge.contains("%answer = zext i1 %result to i64\n  ret i64 %answer"));
-        verify_ir(component);
+        verify_word_ir(&component.llvm);
     }
 
     #[test]
@@ -241,13 +257,13 @@ mod tests {
     fn uses_declared_types_and_the_whole_reachable_closure() {
         let single = emit_systems_word_predicate_component(SINGLE, "positive?", 1).unwrap();
         assert_eq!(single.allocation.maximum_bytes, 56);
-        verify_ir(&single);
+        verify_word_ir(&single.llvm);
         let source = format!(
             "{SINGLE}\npub fits? is fn ((a : Int, b : Int, c : Int)) -> Boolean\n  positive? (a * b * c)\n"
         );
         let triple = emit_systems_word_predicate_component(&source, "fits?", 3).unwrap();
         assert_eq!(triple.allocation.maximum_operand_bits, 192);
-        verify_ir(&triple);
+        verify_word_ir(&triple.llvm);
         let excessive = source.replace("a * b * c", "a * b * c * b * a");
         let error = emit_systems_word_predicate_component(&excessive, "fits?", 3).unwrap_err();
         assert!(error.to_string().contains("bit bound"), "{error}");

@@ -182,13 +182,8 @@ pub(crate) fn bound_region_library_profile(
         .collect::<BTreeMap<_, _>>();
     let mut bounds = Bounds {
         functions: functions.clone(),
-        cache: BTreeMap::new(),
-        active: BTreeSet::new(),
-        maximum_bits: 0,
         regions: true,
-        tail: false,
-        tail_visits: 0,
-        window: None,
+        ..Bounds::default()
     };
     let (inputs, bridge_bytes) = match profile {
         CompilerKernelRegionProfile::Unit => (vec![Value::Region], 64),
