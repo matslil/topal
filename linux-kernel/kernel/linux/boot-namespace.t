@@ -23,6 +23,20 @@ system-label is fn (text : String) -> List Int
 pub system-tree-view is fn (directory-mode : Int, file-mode : Int) -> (List Int, Int, Int)
   (system-label "base", directory-mode, file-mode)
 
+# TK-LINUX-DEVICE-TREE-LINK-001. The mount and the publication of
+# an entry within the mount are independent observations.
+pub boot-with-procfs is fn (boot : List (Int, Int, List Int, Boolean, Boolean, Int, Int), owner : Int) -> List (Int, Int, List Int, Boolean, Boolean, Int, Int)
+  boot append (owner, 3, system-label "proc", true, true, 0, 365)
+
+pub boot-device-tree-link is fn (owner : Int, published-root : Optional Int) -> Optional (Int, List Int, List Int, Int, List Int)
+  absent : Optional (Int, List Int, List Int, Int, List Int) is None
+  published-root
+    None then absent
+    Some root-id then Some (owner, system-label "/proc", system-label "device-tree", root-id, system-label "/sys/firmware/devicetree/base")
+
+pub boot-link-options is fn (follow-final : Boolean) -> (Boolean, Int)
+  (follow-final, 40)
+
 # TK-LINUX-BOOT-FDT-001. A flat boot image can exist without any
 # devicetree directory. Use the same read-only ancestors in both views.
 pub boot-with-sysfs is fn ((boot : List (Int, Int, List Int, Boolean, Boolean, Int, Int), sys : Int, firmware : Int)) -> List (Int, Int, List Int, Boolean, Boolean, Int, Int)

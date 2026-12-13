@@ -16,6 +16,8 @@ pub NameResult is Union
   ComponentTooLong
   InvalidNameBytes
   UnavailableTree
+  FinalLink : (Int, List Int, List Int)
+  LinkLimit
 
 dot-name is fn (parent : Boolean) -> List Int
   empty : List Int is Empty
@@ -184,9 +186,11 @@ walk-name is fn ((root-id : Int, limit : Int, rows : List (Int, Int, List Int, B
     Empty then MissingName
     Entry (b, rest) then walk-from ((rows, limit, bytes), start-walk ((rows, root-id), (base, b)))
 
+valid-name-bytes? is fn (bytes : List Int) -> Boolean
+  bytes fold true { ok, b } ok and ((b > 0) and (b <= 255))
+
 walk-copied is fn ((root-id : Int, limit : Int, rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int)), (base : Optional Int, bytes : List Int)) -> NameResult
-  valid is bytes fold true { ok, b } ok and ((b > 0) and (b <= 255))
-  valid
+  valid-name-bytes? bytes
     true then walk-name ((root-id, limit, rows), (base, bytes))
     false then InvalidNameBytes
 
@@ -250,6 +254,137 @@ pub namespace-children is fn (tree : Namespace, result : NameResult) -> Optional
   tree
     InvalidTree then absent
     Tree data then listing (data, result)
+
+# TK-VFS-DIRECTORY-LINK-001. Keep the table, delegated owner, component,
+# directory target and original absolute text in the same snapshot.
+pub LinkView is Union
+  WithoutLink : Namespace
+  DirectoryLink : ((Int, Int, List (Int, Int, List Int, Boolean, Boolean, Int, Int)), (Int, List Int, Int, List Int))
+  InvalidLinkView
+
+matches-owner? is fn (result : NameResult, owner : Int) -> Boolean
+  result
+    ExternalDirectory id then id = owner
+    otherwise false
+
+matches-directory? is fn ((id : Int, directory : Boolean, size : Int, mode : Int, links : Int), target : Int) -> Boolean
+  directory and (target = id)
+
+target-directory? is fn (tree : Namespace, (target : Int, path : List Int)) -> Boolean
+  absent : Optional Int is None
+  namespace-metadata (tree, namespace-lookup (tree, (absent, path)))
+    Some facts then matches-directory? (facts, target)
+    None then false
+
+bind-link is fn ((root-id : Int, limit : Int, rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int)), (owner : Int, parent : List Int, key : List Int, target : Int, text : List Int)) -> LinkView
+  absent : Optional Int is None
+  tree is Tree (root-id, limit, rows)
+  parent-ok is matches-owner? (namespace-lookup (tree, (absent, parent)), owner)
+  target-ok is target-directory? (tree, (target, text))
+  parent-ok and (target-ok and (component-ok? (key, limit)))
+    true then DirectoryLink ((root-id, limit, rows), (owner, key, target, text))
+    false then InvalidLinkView
+
+bind-view is fn (data : (Int, Int, List (Int, Int, List Int, Boolean, Boolean, Int, Int)), binding : Optional (Int, List Int, List Int, Int, List Int)) -> LinkView
+  binding
+    None then WithoutLink (Tree data)
+    Some link then bind-link (data, link)
+
+pub namespace-link-view is fn (tree : Namespace, binding : Optional (Int, List Int, List Int, Int, List Int)) -> LinkView
+  tree
+    InvalidTree then InvalidLinkView
+    Tree data then bind-view (data, binding)
+
+pub LinkResolution is Union
+  ResolvedName : (NameResult, Int)
+
+LinkProgress is Union
+  Tracking : (Walk, Int)
+
+# Only a newly completed component may select the pinned link. A
+# previously handed-off suffix is opaque, even when it ends in this name.
+link-action is fn ((owner : Int, key : List Int, target : Int, text : List Int), (follow : Boolean, remaining : Int)) -> LinkResolution
+  follow
+    false then ResolvedName (FinalLink (owner, key, text), remaining)
+    true then expand-link (target, remaining)
+
+expand-link is fn (target : Int, remaining : Int) -> LinkResolution
+  remaining > 0
+    true then ResolvedName (LocalObject target, remaining - 1)
+    false then ResolvedName (LinkLimit, 0)
+
+delegated-name is fn ((owner : Int, key : List Int, target : Int, text : List Int), (follow : Boolean, remaining : Int, pair : (Int, List Int))) -> LinkResolution
+  pair = (owner, key)
+    true then link-action ((owner, key, target, text), (follow, remaining))
+    false then ResolvedName (ExternalPath pair, remaining)
+
+linked-component is fn (result : NameResult, (link : (Int, List Int, Int, List Int), follow : Boolean, remaining : Int)) -> LinkResolution
+  result
+    ExternalPath pair then delegated-name (link, (follow, remaining, pair))
+    otherwise ResolvedName (result, remaining)
+
+continue-name is fn (rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int), (result : NameResult, remaining : Int)) -> LinkProgress
+  Tracking (separator (rows, result), remaining)
+
+continue-linked is fn (rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int), resolution : LinkResolution) -> LinkProgress
+  resolution
+    ResolvedName pair then continue-name (rows, pair)
+
+linked-byte is fn ((rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int), limit : Int, link : (Int, List Int, Int, List Int)), (key : (Int, List Int), remaining : Int, byte : Int)) -> LinkProgress
+  byte = 47
+    true then continue-linked (rows, linked-component (finish-key (rows, key), (link, true, remaining)))
+    false then Tracking (extend-key (key, (byte, limit)), remaining)
+
+step-tracked is fn ((walk : Walk, remaining : Int), (rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int), limit : Int, link : (Int, List Int, Int, List Int), byte : Int)) -> LinkProgress
+  walk
+    Reading key then linked-byte ((rows, limit, link), (key, remaining, byte))
+    Stopped result then Tracking (keep-result (result, byte), remaining)
+
+linked-step is fn (state : LinkProgress, input : (List (Int, Int, List Int, Boolean, Boolean, Int, Int), Int, (Int, List Int, Int, List Int), Int)) -> LinkProgress
+  state
+    Tracking pair then step-tracked (pair, input)
+
+linked-final is fn ((walk : Walk, remaining : Int), (rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int), link : (Int, List Int, Int, List Int), follow : Boolean)) -> LinkResolution
+  walk
+    Reading key then linked-component (finish-key (rows, key), (link, follow, remaining))
+    Stopped result then ResolvedName (result, remaining)
+
+linked-path is fn ((root-id : Int, limit : Int, rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int)), (link : (Int, List Int, Int, List Int), base : Optional Int, bytes : List Int, b0 : Int, follow : Boolean, remaining : Int)) -> LinkResolution
+  initial is start-walk ((rows, root-id), (base, b0))
+  final is bytes fold (Tracking (initial, remaining)) { state, b } linked-step (state, (rows, limit, link, b))
+  final
+    Tracking pair then linked-final (pair, (rows, link, follow))
+
+linked-components is fn ((data : (Int, Int, List (Int, Int, List Int, Boolean, Boolean, Int, Int)), link : (Int, List Int, Int, List Int)), (base : Optional Int, bytes : List Int, follow : Boolean, remaining : Int)) -> LinkResolution
+  bytes
+    Empty then ResolvedName (MissingName, remaining)
+    Entry (b, rest) then linked-path (data, (link, base, bytes, b, follow, remaining))
+
+linked-name is fn ((view : ((Int, Int, List (Int, Int, List Int, Boolean, Boolean, Int, Int)), (Int, List Int, Int, List Int)), follow : Boolean, remaining : Int), (base : Optional Int, bytes : List Int)) -> LinkResolution
+  valid-name-bytes? bytes
+    false then ResolvedName (InvalidNameBytes, remaining)
+    true then linked-components (view, (base, bytes, follow, remaining))
+
+walk-view is fn ((view : LinkView, input : (Optional Int, List Int)), (follow : Boolean, remaining : Int)) -> LinkResolution
+  view
+    InvalidLinkView then ResolvedName (UnavailableTree, remaining)
+    WithoutLink tree then ResolvedName (namespace-lookup (tree, input), remaining)
+    DirectoryLink data then linked-name ((data, follow, remaining), input)
+
+start-linked is fn ((view : LinkView, input : (Optional Int, List Int)), (follow : Boolean, remaining : Int)) -> LinkResolution
+  remaining < 0
+    true then ResolvedName (UnavailableTree, 0)
+    false then walk-view ((view, input), (follow, remaining))
+
+pub namespace-lookup-linked is fn (view : LinkView, (input : (Optional Int, List Int), options : (Boolean, Int))) -> LinkResolution
+  start-linked ((view, input), options)
+
+resolved-name is fn ((result : NameResult, remaining : Int)) -> NameResult
+  result
+
+pub namespace-link-result is fn (resolution : LinkResolution) -> NameResult
+  resolution
+    ResolvedName pair then resolved-name pair
 
 # TK-VFS-CWD-001. A working directory retains both the object identity
 # and the admitted tree. Only the process owner keeps the next state.
