@@ -509,6 +509,24 @@ member, then check the receipt. The retry should get the same free slot.
 For a [Device Tree property](../../step-4-source-open.md#device-tree-backing),
 compare the selected inode with the index entry before checking file data.
 
+## Check x86-64 open flags
+
+Review the [fixed integer inputs](test_open_flags.py), [decoder](../../kernel/arch/x86_64/vfs/open-flags.t)
+and [published module setup](#check-the-published-directory-modules).
+These cases compare values supplied to pure functions. The constants
+come from the pinned UAPI and are independent of the host.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_open_flags.py -v OpenFlags.test_width OpenFlags.test_modes OpenFlags.test_unknown_bits
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_open_flags.py -v OpenFlags.test_priority OpenFlags.test_read
+```
+
+Compare the [normalized mode and status](../../step-4-source-open.md#x86-64-open-flags)
+first. A modifier in the high half must leave the low word alone.
+With `O_CLOEXEC` the new slot must carry the bit. The shared status
+candidate must omit it. In `test_priority` an unsupported mode must
+produce no slot, policy input or local identity even on a complete name.
+
 ## Check a fixed clock
 
 On the provider board, follow either reference to `/oscillator` and
