@@ -672,3 +672,51 @@ pub boot-proc-identity is fn (result : ProcOpen, reply : (Int, Optional (Int, In
   result
     ProcRead data then proc-observation (data, reply)
     otherwise absent
+
+# TK-LINUX-PROC-ROOT-STAT-001. Count dot entries and registered
+# directories separately from the visible process directories.
+proc-count-row is fn ((base : Int, visible : Int), (inode : Int, cookie : Int, kind : Int, name : List Int)) -> (Int, Int)
+  kind = 4
+    false then (base, visible)
+    true then proc-count-directory ((base, visible), cookie)
+
+proc-count-directory is fn ((base : Int, visible : Int), cookie : Int) -> (Int, Int)
+  cookie <= 256
+    true then (base + 1, visible)
+    false then (base, visible + 1)
+
+proc-root-inode? is fn ((device : Int, inode : Int, uid : Int, gid : Int, preferred : Int, blocks : Int)) -> Boolean
+  (inode = 1) and ((preferred = 1024) and (blocks = 0))
+
+proc-root-reply is fn ((owner : Int, generation : Int, base : Int, visible : Int), (mount : Int, epoch : Int, allowed : Boolean, processes : Int, fields : (Int, Int, Int, Int, Int, Int), times : (Int, Int, Int, Int, Int, Int))) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  same is (owner = mount) and (generation = epoch)
+  complete is (processes >= visible) and (processes <= 2147483647)
+  allowed and (same and (complete and (proc-root-inode? fields)))
+    true then mounted-fields ((16749, base + processes, 0, times), fields)
+    false then absent
+
+proc-root-counts is fn ((owner : Int, generation : Int), (base : Int, visible : Int)) -> (Int, Int, Int, Int)
+  (owner, generation, base, visible)
+
+proc-root-read is fn ((owner : Int, generation : Int, rows : List (Int, Int, Int, List Int)), reply : (Int, Int, Boolean, Int, (Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  counts is rows fold (0, 0) { state, row } proc-count-row (state, row)
+  proc-root-reply (proc-root-counts ((owner, generation), counts), reply)
+
+proc-root-selection is fn ((owner : Int, generation : Int, rows : List (Int, Int, Int, List Int), link : Optional (Int, Int)), (current : Int, selected : Optional Int, report : Optional (Int, Int, Boolean, Int, (Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)))) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  (current = generation) and (selected = (Some owner))
+    false then absent
+    true then proc-root-report ((owner, generation, rows), report)
+
+proc-root-report is fn (source : (Int, Int, List (Int, Int, Int, List Int)), report : Optional (Int, Int, Boolean, Int, (Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  report
+    None then absent
+    Some reply then proc-root-read (source, reply)
+
+pub boot-proc-root-stat is fn (view : ProcRoot, input : (Int, Optional Int, Optional (Int, Int, Boolean, Int, (Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)))) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  view
+    NoProcRoot then absent
+    ProcRows data then proc-root-selection (data, input)
