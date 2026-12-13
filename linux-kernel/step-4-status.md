@@ -25,9 +25,12 @@ and the comparison. Booting this revision remains unverified.
 
 The [open results](step-4-source-open.md#returning-an-open-result)
 now check copy, capacity, lookup and access failures against the
-original table. The next independent check can resolve the native
-`openat` base on a synthetic table. Compare an absolute path, the
-working directory and live, closed and non-directory descriptors.
+original table. The [`openat` checks](step-4-source-open.md#choosing-an-openat-base)
+resolve working directories, directory aliases, absent slots and
+non-directory bases. The next independent check can compare
+[`newfstatat` metadata](../spec/systems-profile.md#topal-systems-static-process-path-metadata-001--coherent-object-observation)
+on the same synthetic tree. Include empty names with and without
+`AT_EMPTY_PATH`. Keep native delivery and erasure open.
 
 ## Hosted comparisons
 

@@ -620,6 +620,26 @@ component should return −2. Interchanging the proposals must withhold
 both numbers. For `test_property` compare the firmware index entry and
 the file owner's receipt before interpreting the first byte.
 
+## Check the base of an openat request
+
+Read [the base cases](test_openat.py), [the lookup rules](../../design/x86_64-openat-base.md)
+and [the published module setup](#check-the-published-directory-modules).
+The programs supply integer arguments, a synthetic boot tree and
+immutable file or directory descriptions. They never use a host
+directory as the base.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_openat.py -v OpenAt.test_words OpenAt.test_priority OpenAt.test_routes OpenAt.test_file OpenAt.test_directory OpenAt.test_closed
+```
+
+In [the routing case](../../step-4-source-open.md#choosing-an-openat-base),
+check `namespace-base-slot` before interpreting the result. It must
+be absent for absolute names, the cwd, copy failures and exhaustion.
+When slot 0 is both the requested base and the proposed allocation,
+read the original table. In `test_directory`, check the listing and
+serial before the object identity. The next directory read must still
+start at index 2 after the relative file open.
+
 ## Check a fixed clock
 
 On the provider board, follow either reference to `/oscillator` and

@@ -156,6 +156,50 @@ All eleven open result cases and nine existing flag, path and
 descriptor comparisons passed in the interpreter and both hosted
 x86-64 profiles in one run under a 512 MiB limit.
 
+## Choosing an openat base
+
+[TK-DEC-354](design/x86_64-openat-base.md) resolves the native
+`openat` directory argument through the [original table](kernel/vfs/descriptors.t)
+and reads a local object through its owner. The [six checks](tools/device-tree/README.md#check-the-base-of-an-openat-request)
+passed with the interpreter and both hosted x86-64 profiles.
+
+* The ten input cases include `open`, three high-word variants of
+  `AT_FDCWD`, four other descriptors and two out-of-domain values.
+  The upper word cannot select a different base.
+* With cwd `/bin`, `open` and `openat` using `AT_FDCWD` both find the
+  regular file `busybox`. An absolute name finds it even with descriptor
+  999. None requests a slot observation. A missing terminator, failed
+  admission or absent proposal also makes no base request.
+* In the empty table a relative open uses descriptor 0 as its base.
+  Although the proposal assigns slot 0, the original table still has
+  no reference. The result is −9 and slot 0 stays absent.
+* A live file reference resolves to object 5. Using it as the base
+  returns −20. A following file read still starts at zero.
+* After reading the two dot entries, a directory alias at slot 1
+  confirms object 4. A relative open through that alias returns
+  slot 2, which reads `ab`. The next directory read starts at index
+  2 and takes 32 bytes. The working directory stays at root.
+* Closing the base removes its reference. Reusing the slot changes
+  (1, 1) to (2, 1). The old pair, another descriptor's answer, an
+  unexpected object for a closed slot, a mismatched listing and an
+  unknown object all leave the base unconfirmed.
+
+The first implementation entered the walker from the middle of
+base selection and overflowed the interpreter stack on the routing
+example. `namespace-begin-open` now retains the request and identifies
+any observation needed. `namespace-finish-open` completes selection
+before entering the existing walker. The same routing example passed
+with unchanged limits. This establishes no general interpreter or
+freestanding stack bound.
+
+The [isolated directory scan](step-4-device-tree.md#checking-a-complete-directory-scan)
+and [predicate checks](step-4-source-descriptors.md#compiler-coverage)
+embed the directory and file modules. All ten compiler checks passed
+with the updated source. They verify the previously selected decisions
+and limits. They do not compile the complete `openat` path for the guest.
+Eleven earlier comparisons covering working directories, open results,
+flags and the file owner passed together in a separate 512 MiB run.
+
 ## Limits
 
 These comparisons cover ordering and ordinary Topal transitions.
