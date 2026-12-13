@@ -128,6 +128,32 @@ passes this arithmetic check. One more fails even when the file is
 at EOF. Admission says nothing about mapping permissions. This rule
 does not describe five-level paging or the constant-size shortcut.
 
+## LK-X64-READLINK-001 — Link read arguments and results
+
+Reviewed for native x86-64 on Linux 7.2.9. The pinned inventory records
+[readlink](../../inventory/7.2.9/x86_64/syscalls.json#L94) at 89 and
+[readlinkat](../../inventory/7.2.9/x86_64/syscalls.json#L272) at 267.
+The [syscall definitions](https://github.com/gregkh/linux/blob/v7.2.9/fs/stat.c#L596-L605)
+take a signed `int` buffer size at position three or four respectively.
+The low 32 bits determine that value. The first call uses the current
+directory. The second takes a signed `int` directory descriptor first.
+An absolute pathname ignores the base. On [ARM64](https://github.com/gregkh/linux/blob/v7.2.9/arch/arm64/tools/syscall_64.tbl#L100)
+`readlinkat` is 78. Keep syscall selection outside the portable walk.
+
+For the [system tree link](../common/device-tree.md#lk-dt-007--the-procfs-system-tree-link),
+check [size before name](https://github.com/gregkh/linux/blob/v7.2.9/fs/stat.c#L559-L594),
+the resolved object, the access decision and then
+[delivery](https://github.com/gregkh/linux/blob/v7.2.9/fs/namei.c#L6239-L6249).
+The result counts the transferred bytes even when truncated. Report
+the negative native error for a known failure. Use the
+[base errors](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/asm-generic/errno-base.h#L6-L26)
+and [extended errors](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/asm-generic/errno.h#L8-L21).
+An empty name can refer to an open link through `readlinkat`. It needs a
+separate descriptor check. Recheck both syscall rows, argument widths,
+error order and empty-name handling on a baseline update. The
+[Topal mapping](../../design/device-tree-files.md#tk-x64-readlink-001)
+currently covers copied nonempty names in an immutable mount view.
+
 ## LK-X64-DIRECTORY-IO-001 — Byte reads and directory iteration
 
 Reviewed for native x86-64 on Linux 7.2.9. The [generic directory read](https://github.com/gregkh/linux/blob/v7.2.9/fs/libfs.c#L223-L233)
