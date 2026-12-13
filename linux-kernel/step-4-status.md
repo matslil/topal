@@ -32,11 +32,12 @@ non-directory bases. [Hosted `newfstatat`](step-4-source-namespace.md#observing-
 now compares empty names with and without `AT_EMPTY_PATH`, alias
 observations and flag priority. [The compiler decisions](step-4-source-namespace.md#preserving-name-errors-until-flag-admission)
 now defer saved errors for `newfstatat`. The [scalar checks](labs/qemu/x86_64/debugging.md#check-compiler-name-decisions)
-leave native ordering and code size unverified. The next independent
-comparison can use
-[encoded records](design/boot-stat.md#tk-x64-boot-stat-001) and a
-synthetic completion result to check that failed observations publish
-no bytes. Keep native delivery and erasure open.
+leave native ordering and code size unverified. The [stat delivery
+checks](step-4-source-namespace.md#completing-a-stat-request) cover
+short destinations, early errors and mismatched receipts. The next
+independent comparison can start from the [inherited descriptions](design/reusable-static-file-descriptions.md#construction-and-executable-backing)
+and verify that the reopened file keeps its offset across handoff.
+Keep native delivery and erasure open.
 
 ## Hosted comparisons
 

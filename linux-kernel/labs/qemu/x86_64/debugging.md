@@ -199,6 +199,16 @@ parameter list. The interpreter rejected the original single binding
 for that tuple before reaching any lookup. Compare the same synthetic
 caller after changing the declaration.
 
+For [metadata delivery](../../../tools/device-tree/README.md#check-stat-delivery),
+compare the observation, the private candidate and the final reply.
+Use `StatDelivery.test_observation_errors` to check that a zero-byte
+destination cannot replace a missing-name error. Then compare a
+143-byte destination with a 143-byte receipt. The former gives
+`EFAULT` before offering any bytes. The latter contradicts an
+already prepared full record and leaves the result unconfirmed.
+Keep the test on ordinary values. Neither observation establishes
+actual mapping permissions or erasure.
+
 ### Check descriptors and directories
 
 For differing slot flags, use [fixed x86-64 words](../../../tools/device-tree/README.md#check-x86-64-open-flags).

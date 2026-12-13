@@ -659,6 +659,26 @@ The regular file contains `abcd` and the next read after observation
 must yield `cd`. The next directory page starts at index 2. Compare
 the [outcomes and gaps](../../step-4-source-namespace.md#observing-metadata-with-newfstatat).
 
+## Check stat delivery
+
+Read [the delivery cases](test_stat_delivery.py), the [record rules](../../design/boot-stat.md#tk-x64-stat-delivery-001)
+and the [published module setup](#check-the-published-directory-modules).
+The programs supply a synthetic count of writable bytes, an optional
+receipt and the same [immutable owners](test_stat_at.py) as the
+selection tests. They do not read host file metadata.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_stat_delivery.py -v StatDelivery.test_capacity StatDelivery.test_receipts StatDelivery.test_inconsistent StatDelivery.test_observation_errors StatDelivery.test_absent StatDelivery.test_file StatDelivery.test_directory
+```
+
+In `test_capacity` look at both the candidate offered to the owner
+and the final result. At 143 bytes expect no candidate, −14 and no
+output. At 144 expect the full record, zero and the same bytes. In
+`test_receipts` the independent [LP64 layout](test_boot_stat.py)
+generates the confirmation. A changed last byte must withhold the
+result even when the size is correct. The [report](../../step-4-source-namespace.md#completing-a-stat-request)
+separates this comparison from native delivery.
+
 ## Check a fixed clock
 
 On the provider board, follow either reference to `/oscillator` and
