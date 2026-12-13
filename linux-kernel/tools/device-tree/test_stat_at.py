@@ -48,6 +48,31 @@ base-reply is vfs descriptors slots-base-response
 start is empty-table (codes limit)
 """
 
+FILE_ALIASES = FILES + """
+share-file is vfs immutable-file file-copy-slot
+describe is vfs immutable-file file-slot-metadata
+object-id is vfs immutable-file file-object-slot
+p is allocate (start, (false, 32768))
+opened is open-file ((opening p, maximum, 256), (Some (5, false, 4, 493, 1), Some bytes))
+one is state (complete ((start, p, report (acquired opened)), codes))
+q is copy (one, (0, 0, false))
+alias is share-file (owner opened, ref (one, 0))
+original is state (complete ((one, q, report (acquired alias)), codes))
+first-read is read-file (owner alias, (ref (original, 0), 2, Some 2))
+here is cwd-start tree
+"""
+DIRECTORY_ALIASES = DIRECTORY + """
+children is vfs namespace namespace-children
+rows is sized (entries (children (initial, observe (initial, Some 4))))
+p is allocate (start, (false, 98304))
+opened is open-dir (opening p, rows)
+one is state (complete ((start, p, report (dir-acquired opened)), codes))
+q is copy (one, (0, 0, false))
+alias is share-dir (dir-state opened, ref (one, 0))
+original is state (complete ((one, q, report (dir-acquired alias)), codes))
+page is read-dir (dir-state alias, (ref (original, 0), (48, 48, true)))
+"""
+
 
 def table_modules(*owners):
     return [BOOT, ADAPTER, TABLE, *owners, TREE, FLAGS, STAT]
@@ -162,18 +187,7 @@ reply is base-reply ((start, needed a), (no-ref, absent))
         # A two-slot table is full. Both aliases retain the same owner.
         # Compare all 144 bytes from an empty name and an absolute name.
         expected = display(Some(record(1, 5, 0o100755, 1, 0, 0, 4, 4096, 1)))
-        self.compare_text(TABLE_QUERY + BIND + FILES + f"""
-share-file is vfs immutable-file file-copy-slot
-describe is vfs immutable-file file-slot-metadata
-object-id is vfs immutable-file file-object-slot
-p is allocate (start, (false, 32768))
-opened is open-file ((opening p, maximum, 256), (Some (5, false, 4, 493, 1), Some bytes))
-one is state (complete ((start, p, report (acquired opened)), codes))
-q is copy (one, (0, 0, false))
-alias is share-file (owner opened, ref (one, 0))
-original is state (complete ((one, q, report (acquired alias)), codes))
-first-read is read-file (owner alias, (ref (original, 0), 2, Some 2))
-here is cwd-start tree
+        self.compare_text(TABLE_QUERY + BIND + FILE_ALIASES + f"""
 flags is options (at {HIGH | 1}, {EMPTY | 1})
 absolute : List Int is {display(b"/bin/busybox")}
 relative : List Int is {display(b"child")}
@@ -207,16 +221,7 @@ after is read-file (owner first-read, (pair, 2, Some 2))
         ))
 
     def test_directory(self):
-        self.compare_text(TABLE_QUERY + DIRECTORY + f"""
-children is vfs namespace namespace-children
-rows is sized (entries (children (initial, observe (initial, Some 4))))
-p is allocate (start, (false, 98304))
-opened is open-dir (opening p, rows)
-one is state (complete ((start, p, report (dir-acquired opened)), codes))
-q is copy (one, (0, 0, false))
-alias is share-dir (dir-state opened, ref (one, 0))
-original is state (complete ((one, q, report (dir-acquired alias)), codes))
-page is read-dir (dir-state alias, (ref (original, 0), (48, 48, true)))
+        self.compare_text(TABLE_QUERY + DIRECTORY_ALIASES + f"""
 relative : List Int is {display(b"busybox")}
 flags is options (at 1, {EMPTY | 0x900})
 a is begin ((home, Some zero, 4096), flags)
