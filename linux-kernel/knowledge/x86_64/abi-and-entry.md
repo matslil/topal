@@ -392,27 +392,52 @@ This record excludes legacy `getdents`, x32 and compatibility mode.
 Reviewed against [Linux 7.2.9](../../baseline.md#lk-baseline-001--pinned-upstream-release)
 for native x86-64. The [pinned table](../../inventory/7.2.9/x86_64/syscalls.json)
 selects [59](https://github.com/gregkh/linux/blob/v7.2.9/arch/x86/entry/syscalls/syscall_64.tbl#L71)
-for [`execve`](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L1848-L1855).
+for [`execve`](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L1965-L1973).
 The [three arguments](#lk-x64-syscall-001--native-syscall-register-contract)
 name the executable, the argument vector and the environment vector.
 Each vector ends at a null pointer. An entry pointing to a single zero
 byte represents one empty string.
 
-Linux [counts entries](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L314-L335)
+Linux [counts entries](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L331-L355)
 before copying the strings. A null vector counts as zero. The
-[copy sequence](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L1744-L1780)
+[copy sequence](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L1855-L1896)
 handles the environment strings before argument strings and inserts
-an empty first argument when there were none. The [ELF startup tables](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L308-L341)
+an empty first argument when there were none. The [ELF startup tables](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L327-L358)
 preserve the supplied order within each vector. The
-[execution filename](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L259-L261)
+[execution filename](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L276)
 is independent of the caller's first argument.
 
 The [Topal refinement](../../design/runtime-environments.md#tk-linux-exec-vectors-001)
 requires at least one argument and admits an empty first string.
 Its separate byte and count ceilings and its argument-first error order
 are specific to this profile. In particular, do not infer Linux error
-priority when both vectors have faults. Linux uses [stack-dependent limits](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L374-L424).
+priority when both vectors have faults. Linux uses [stack-dependent limits](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L403-L446).
 Track these differences alongside the [process contract](#lk-x64-process-001--elf-initial-process-state-and-tls).
+
+## LK-X64-EXEC-002 — Executable pathname
+
+For [native execve](#lk-x64-exec-001--argument-and-environment-vectors)
+in Linux 7.2.9, the [syscall entry](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L1965-L1973)
+obtains the filename independently of the vectors. The
+[name copy](https://github.com/gregkh/linux/blob/v7.2.9/fs/namei.c#L180-L219)
+can report a failed read or reject an empty name with `ENOENT`.
+The [long copy](https://github.com/gregkh/linux/blob/v7.2.9/fs/namei.c#L161-L177)
+bounds the search for the terminator by `PATH_MAX`.
+See [execve errors](https://man7.org/linux/man-pages/man2/execve.2.html).
+
+For an ordinary [current-directory request](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L1465-L1474)
+the kernel retains the submitted name. It [copies that string](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L1869-L1874)
+for [AT_EXECFN](https://man7.org/linux/man-pages/man3/getauxval.3.html),
+which the [ELF handler](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L276)
+includes in the auxiliary vector. The argument bytes, this spelling
+and the [current file reference](../common/procfs.md#lk-proc-image-001--executable-lifetime)
+have distinct sources.
+
+The [bounded binding](../../design/runtime-environments.md#tk-linux-exec-name-001)
+admits one spelling and searches only the first 256 bytes. Linux also
+supports other files, aliases and relative names. Recheck name copying,
+lookup, failure order, executable identity and auxiliary data together
+when refreshing the baseline.
 
 ## LK-X64-PROCESS-001 — ELF, initial process state, and TLS
 
