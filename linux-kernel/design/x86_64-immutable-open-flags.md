@@ -38,8 +38,9 @@ request cannot become a read through a default value.
 The status projection is a candidate for the description owner after
 a successful read-only open. It includes neither `O_CLOEXEC` nor
 `O_NOCTTY`. Neither write mode can yield status for a new immutable
-description. Real publication, retained status through aliases and
-`F_GETFL` still require owner and native evidence.
+description. The [description table](source-descriptors.md#tk-vfs-description-status-001)
+retains the candidate through aliases. Native publication and observation
+still need separate evidence.
 
 ## Source and trace
 
