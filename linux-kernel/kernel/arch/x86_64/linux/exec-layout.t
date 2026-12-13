@@ -242,3 +242,109 @@ pub exec-decision is fn (request : ExecRequest) -> Optional ((Int, Int, Int, Int
   request
     UnboundCopy plan then absent
     OwnedCopy data then owned-decision data
+
+# TK-VFS-EXEC-STARTUP-001. The serialized owner retains the accepted
+# request. Match all six fields of its old image, then require a fresh
+# generation and random bytes reported for that successor.
+pub StartupRecord is Union
+  NoStartupRecord
+  StartupData : ((Int, Int), List Int, List (Int, Int), List (Int, List Int))
+
+matches-report is fn (
+  (life : Int, generation : Int, pid : Int, thread : Int, object : Int, size : Int),
+  (fresh : Int, owner : Int, expected : Int)
+) -> Boolean
+  (life = owner) and ((fresh = expected) and (not (generation = fresh)))
+
+matches-copy is fn (
+  (identity : (Int, Int, Int, Int, Int, Int), replace : Boolean),
+  (consumed : (Int, Int, Int, Int, Int, Int), fresh : Int, owner : Int, expected : Int)
+) -> Boolean
+  (replace and (identity = consumed)) and (matches-report (identity, (fresh, owner, expected)))
+
+accepted-copy is fn (
+  (consumed : (Int, Int, Int, Int, Int, Int), fresh : Int),
+  (request : ExecRequest, owner : Int, expected : Int)
+) -> Boolean
+  exec-decision request
+    None then false
+    Some decision then matches-copy (decision, (consumed, fresh, owner, expected))
+
+startup-reference is fn (base : Int, offset : Int) -> Int
+  offset = 0
+    true then 0
+    false then base + offset
+
+# The first word is a count. Only the remaining words are references.
+startup-words is fn (base : Int, vectors : List Int) -> List Int
+  empty : List Int is Empty
+  vectors
+    Empty then empty
+    Entry (argc, rest) then rest fold (empty append argc) { result, offset } result append (startup-reference (base, offset))
+
+# TK-X64-EXEC-AUXILIARY-001. These are numeric ABI records only.
+# place has already checked the vector, argument and environment ends.
+startup-data is fn (
+  (vectors : List Int, args : List Int, env : List Int, extent : (Int, Int)),
+  (successor : (Int, Int), random : List Int, filename : Int, name : List Int)
+) -> StartupRecord
+  area is policy exec-auxiliary regions ()
+  base is area base
+  platform is policy exec-auxiliary platform-name ()
+  pairs is policy exec-auxiliary auxiliary ()
+  start is (entry-count vectors) * 8
+  same is extent = (start, start + ((entry-count pairs) * 16))
+  machine is ((area platform) + (entry-count platform)) <= (area random)
+  entropy is ((area random) + (entry-count random)) <= filename
+  program is (filename + (entry-count name)) <= (area limit)
+  empty : List (Int, List Int) is Empty
+  arguments is empty append (base + (area arguments), args)
+  environment is arguments append (base + (area environment), env)
+  hardware is environment append (base + (area platform), platform)
+  payloads is hardware append (base + (area random), random) append (base + filename, name)
+  (same and machine) and (entropy and program)
+    false then NoStartupRecord
+    true then StartupData (successor, startup-words (base, vectors), pairs, payloads)
+
+named-startup is fn (
+  (plan : StartupPlan, successor : (Int, Int), random : List Int),
+  (filename : Int, name : List Int)
+) -> StartupRecord
+  plan
+    VectorLayout data then startup-data (data, (successor, random, filename, name))
+    otherwise NoStartupRecord
+
+complete-startup is fn (
+  (request : ExecRequest, successor : (Int, Int), random : List Int),
+  valid : Boolean
+) -> StartupRecord
+  valid
+    false then NoStartupRecord
+    true then selected-startup ((exec-plan request, successor, random), exec-filename request)
+
+selected-startup is fn (
+  (plan : StartupPlan, successor : (Int, Int), random : List Int),
+  field : Optional (Int, List Int)
+) -> StartupRecord
+  field
+    None then NoStartupRecord
+    Some name then named-startup ((plan, successor, random), name)
+
+startup-report is fn (
+  (request : ExecRequest, transition : Optional ((Int, Int, Int, Int, Int, Int), Int)),
+  (owner : Int, expected : Int, random : List Int)
+) -> StartupRecord
+  seen is random select-index (0 .. 16)
+  valid is seen fold true { ok, b } ok and ((b >= 0) and (b < 256))
+  exact is valid and ((entry-count random) = 16)
+  transition
+    None then NoStartupRecord
+    Some data then complete-startup ((request, (owner, expected), random), exact and (accepted-copy (data, (request, owner, expected))))
+
+pub exec-startup is fn (
+  (request : ExecRequest, transition : Optional ((Int, Int, Int, Int, Int, Int), Int)),
+  report : Optional (Int, Int, List Int)
+) -> StartupRecord
+  report
+    None then NoStartupRecord
+    Some data then startup-report ((request, transition), data)

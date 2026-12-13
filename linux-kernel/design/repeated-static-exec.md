@@ -101,6 +101,11 @@ new generations but cannot establish global freshness.
 | Startup observation for a different lifetime or generation | Keep waiting for the matching decision |
 | Confirmed startup | Publish the running generation on success. A failure ends this image permanently. |
 
+While waiting, retain the consumed identity and successor label together
+for [startup construction](runtime-environments.md#tk-vfs-exec-startup-001).
+Discard this association on confirmation or terminal failure. A stale
+confirmation cannot change either label or make the executable visible.
+
 The process owner must discard superseded values, apply file changes
 atomically, and perform terminal cleanup. No later startup report
 can roll a consumed generation back. These choices apply equally to

@@ -480,7 +480,7 @@ pub slots-finish-image is fn (
 pub ProcessImage is Union
   NoProcessImage
   RunningImage : (Int, Int, Int, Int, Int, Int)
-  StartingImage : (Int, Int, Int, Int, Int, Int)
+  StartingImage : ((Int, Int, Int, Int, Int, Int), Int)
   EndedImage
 
 match-member is fn (
@@ -595,7 +595,7 @@ advance-image is fn (
 ) -> ImageOutcome
   same is (life, generation, object, size) = (owner, old, target, length)
   same and (not (fresh = generation))
-    true then ImageDecision (StartingImage (life, fresh, pid, thread, object, size), plan)
+    true then ImageDecision (StartingImage ((life, generation, pid, thread, object, size), fresh), plan)
     false then reject-replacement (RunningImage (life, generation, pid, thread, object, size), current)
 
 check-replacement is fn (
@@ -640,14 +640,27 @@ pub slots-finish-replacement is fn (
     RunningImage identity then finish-running (identity, (current, pending, report, decision))
     otherwise reject-replacement (image, current)
 
-finish-startup is fn (
+# TK-VFS-EXEC-STARTUP-001. Only the waiting state relates the consumed
+# copy to the successor. Neither image is available for lookup here.
+pub slots-startup-transition is fn (image : ProcessImage) -> Optional ((Int, Int, Int, Int, Int, Int), Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int) is None
+  image
+    StartingImage transition then Some transition
+    otherwise absent
+
+check-startup is fn (
   (life : Int, generation : Int, pid : Int, thread : Int, object : Int, size : Int),
+  (fresh : Int, owner : Int, expected : Int, success : Boolean)
+) -> ProcessImage
+  (life = owner) and (fresh = expected)
+    false then StartingImage ((life, generation, pid, thread, object, size), fresh)
+    true then started-image ((life, fresh, pid, thread, object, size), success)
+
+finish-startup is fn (
+  (identity : (Int, Int, Int, Int, Int, Int), fresh : Int),
   (owner : Int, expected : Int, success : Boolean)
 ) -> ProcessImage
-  identity is (life, generation, pid, thread, object, size)
-  (life = owner) and (generation = expected)
-    false then StartingImage identity
-    true then started-image (identity, success)
+  check-startup (identity, (fresh, owner, expected, success))
 
 started-image is fn (identity : (Int, Int, Int, Int, Int, Int), success : Boolean) -> ProcessImage
   success
