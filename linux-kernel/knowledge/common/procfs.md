@@ -113,3 +113,35 @@ Recheck file selection, inheritance, descriptor filtering, publication
 and late failure together on baseline changes. The [Topal owner](../../design/repeated-static-exec.md#tk-vfs-process-image-001)
 covers the approved single immutable executable. Linux also supports
 different executables and interpreters.
+
+## LK-PROC-AUXV-001 — Saved auxiliary vector
+
+Linux 7.2.9 exposes the [auxiliary vector](https://man7.org/linux/man-pages/man5/proc_pid_auxv.5.html)
+as an owner-readable regular file for a [group](https://github.com/gregkh/linux/blob/v7.2.9/fs/proc/base.c#L3292)
+or [thread](https://github.com/gregkh/linux/blob/v7.2.9/fs/proc/base.c#L3649).
+At [open](https://github.com/gregkh/linux/blob/v7.2.9/fs/proc/base.c#L1057-L1060)
+it requires a read access decision using filesystem credentials.
+The [selection](https://github.com/gregkh/linux/blob/v7.2.9/fs/proc/base.c#L818-L849)
+retains the selected memory context until [release](https://github.com/gregkh/linux/blob/v7.2.9/fs/proc/base.c#L965-L970).
+Consequently an existing open description cannot silently switch to a
+later program when the same PID executes again.
+
+The [reader](https://github.com/gregkh/linux/blob/v7.2.9/fs/proc/base.c#L1062-L1082)
+returns saved native unsigned word pairs through the complete zero pair.
+The [x86-64 layout](../x86_64/abi-and-entry.md#lk-x64-auxv-001--elf-startup-information)
+uses eight little-endian bytes per word. A reference contributes its
+numerical value only. [Byte reads](https://github.com/gregkh/linux/blob/v7.2.9/fs/libfs.c#L1143-L1161)
+may cross a word boundary. A positive delivered prefix counts as success.
+Failure before any byte of a positive transfer gives `EFAULT`.
+
+The [new inode](https://github.com/gregkh/linux/blob/v7.2.9/fs/inode.c#L242-L250)
+starts with zero size. [Task inode creation](https://github.com/gregkh/linux/blob/v7.2.9/fs/proc/base.c#L1923-L1942)
+and [entry setup](https://github.com/gregkh/linux/blob/v7.2.9/fs/proc/base.c#L2660-L2681)
+leave that size unchanged for this file. [Generic seeking](https://github.com/gregkh/linux/blob/v7.2.9/fs/read_write.c#L246-L254)
+uses this inode size, so [`SEEK_END`](https://man7.org/linux/man-pages/man2/lseek.2.html)
+starts at zero even when a read from zero can return data.
+
+The [Topal mapping](../../design/proc-directory.md#tk-linux-proc-auxv-001)
+covers the caller's saved startup view. Recheck access, retention,
+word width, byte order, termination, size and short reads on each
+baseline change. A different target supplies its own encoding.

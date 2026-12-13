@@ -22,6 +22,7 @@ in the linked record has been examined. None means implemented or qualified.
 | `LK-PROC-ROOT-002` | procfs root attributes and process count | Linux 7.2.9 | reviewed | [procfs](common/procfs.md#lk-proc-root-002--root-attributes) |
 | `LK-PROC-LINK-001` | calling task and executable link text | Linux 7.2.9 | reviewed | [procfs](common/procfs.md#lk-proc-link-001--links-for-the-calling-task) |
 | `LK-PROC-IMAGE-001` | executable reference across fork and exec | Linux 7.2.9 | reviewed | [procfs](common/procfs.md#lk-proc-image-001--executable-lifetime) |
+| `LK-PROC-AUXV-001` | auxiliary vector file, access, lengths and lifetime | Linux 7.2.9 | reviewed | [procfs](common/procfs.md#lk-proc-auxv-001--saved-auxiliary-vector) |
 | `LK-UAPI-CONTAINER-001` | container prerequisites | common/x86-64 | mapped | [UAPI](common/linux-uapi.md) |
 | `LK-UAPI-KVM-001` | KVM host API | x86-64 | mapped | [UAPI](common/linux-uapi.md) |
 | `LK-CORE-001` | kernel subsystem decomposition | common | mapped | [kernel design](common/kernel-design.md) |

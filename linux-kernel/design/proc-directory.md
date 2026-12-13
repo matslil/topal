@@ -181,3 +181,42 @@ ordinary task link path.
 Serialize selection, access, rendering and delivery together. Do not
 cache the intermediate answer for a later read. The live owner must
 establish this serialization and the provenance of each observation.
+
+## TK-X64-AUXV-FILE-001
+
+TK-DEC-392 preserves the [startup pairs](runtime-environments.md#tk-x64-exec-auxiliary-001)
+for [the procfs file](../knowledge/common/procfs.md#lk-proc-auxv-001--saved-auxiliary-vector).
+Take the pairs and successor identity from one complete startup record.
+Encode each unsigned word in eight bytes, least significant first.
+Reject an invalid word, incomplete termination or extra pair after
+the terminator. Keep zero values for positive tags. Retain only the
+lifetime, image generation and bytes for this interface. Exclude the
+argument and environment data, pointed-to payloads and private staging.
+The saved vector cannot confer access or prove that startup succeeded.
+
+## TK-LINUX-PROC-AUXV-001
+
+TK-DEC-393 resolves the [delegated open](source-boot-open.md#tk-vfs-open-delegation-001)
+against the mounted [caller](#tk-linux-proc-task-link-001). Accept
+`self/auxv` or the caller's decimal group followed by `/auxv`. Accept
+`thread-self/auxv` and the explicit `task` route under the group or
+`self` for the caller's thread. Spend one link for either special name.
+A final no-follow flag applies to the regular file. Report exhaustion
+before a directory requirement. Leave other names and writes to the
+responsible owner.
+
+Match a positive access report to the mount, generation, group, thread,
+description proposal and choice of group or thread entry. Require the
+reported process lifetime and image generation to agree with the
+running image and the saved vector. Require a positive object number.
+The access owner must confirm visibility and permission, including the
+filesystem credential check. A missing, stale or negative observation
+cannot supply content or a successful open. The live owner still owes
+error selection on denial and evidence of serialization.
+
+Hand the [snapshot](immutable-file-description.md#tk-vfs-snapshot-file-001)
+to the file owner in the same operation. Publish a descriptor only with
+the matching fresh acquisition. Once acquired, retain these bytes until
+the final reference is released. A subsequent exec can affect which
+slots remain open and which vector a new open selects. It cannot change
+the bytes or shared position of a surviving description.

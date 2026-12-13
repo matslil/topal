@@ -118,6 +118,25 @@ as arithmetic seeks. Keep directory rejection and volatile page searches
 at their existing boundaries. The source and provider implementations
 need separate evidence until the provider consumes the Topal decision.
 
+## TK-VFS-SNAPSHOT-FILE-001
+
+TK-DEC-394 adds a separate acquisition for a [saved procfs vector](proc-directory.md#tk-linux-proc-auxv-001).
+The Linux owner supplies a positive description, a positive object and
+nonempty immutable bytes from an authorized view. The ordinary open still
+requires exact agreement between metadata and backing length. A snapshot
+reports size zero with one link and owner read permission. Check the
+backing length and all byte values before admitting either kind.
+
+Keep the [reference and cursor rules](#tk-vfs-immutable-read-001).
+Use reported size for end-relative and extent seeks. Read to the
+backing end. For this snapshot only, a known positive writable prefix
+can shorten the offer after checking the whole request interval and
+applying the transfer quantum. A positive read with zero writable bytes
+still fails. Require an exact receipt for the resulting offer under the
+[existing delivery rules](#tk-vfs-immutable-delivery-001). An incomplete
+receipt cannot revise the offer. Unpredicted faults during a live
+transfer need separate evidence.
+
 ## TK-X64-DESCRIPTOR-READ-001
 
 TK-DEC-362 connects the [read contracts](../knowledge/x86_64/abi-and-entry.md#lk-x64-read-001--shared-and-positional-reads)
