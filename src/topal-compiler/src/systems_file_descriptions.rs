@@ -23,6 +23,9 @@ pub(in super::super) const CHILD_DESCRIPTIONS: i32 = 0x3d000;
 pub(in super::super) const TABLE_BYTES: u64 = 8192;
 pub(super) const STAGING: i32 = 1408;
 const FILE_SIZE: u64 = 2_024_544;
+// LK-X64-READ-RANGE-002 through 004. Inclusive end for a variable-size
+// file transfer on the four-level board. Page permissions are checked later.
+pub(in super::super) const FILE_RANGE_END: u64 = (1_u64 << 47) - 4096;
 
 /// The two new private arguments follow context, heap and pristine snapshot.
 /// Entry still has its five-register provider prologue on the kernel stack.
@@ -431,7 +434,7 @@ pub(in super::super) fn emit_transfer_services(
     e.mov(A, R8);
     e.rr(0x01, A, R9);
     e.0.jump_if(0x82, "fd-native-range-invalid");
-    e.imm(R10, 0x0000_8000_0000_0000);
+    e.imm(R10, FILE_RANGE_END);
     e.rr(0x39, A, R10);
     e.0.jump_if(0x87, "fd-native-range-invalid");
     e.0.bytes(&[0xf8, 0xc3]);

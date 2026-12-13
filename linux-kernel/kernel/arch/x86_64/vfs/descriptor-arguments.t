@@ -258,9 +258,10 @@ pub read-descriptor is fn (args : ReadArguments) -> Optional Int
     ReadWords words then read-slot words
     otherwise absent
 
-# Unsigned words after decoding. The addition can require 65 bits.
+# LK-X64-READ-RANGE-002 through 004. Unsigned words after decoding.
+# Compare the exact sum with the four-level limit, 2^47 minus one page.
 pub read-range-fits? is fn ((candidate : Int, count : Int)) -> Boolean
-  (candidate + count) <= 140737488355328
+  (candidate + count) <= 140737488351232
 
 pub DescriptorRead is Union
   ImmediateRead : Int
