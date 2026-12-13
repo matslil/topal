@@ -108,8 +108,14 @@ before returning a candidate.
 | Missing or changed owner | Changing just the generation or just the flag prevented adoption. Missing evidence and a different operation produced no decision. |
 | Release receipts | An extra acquisition, partial or reversed releases, incorrect finality and an unexpected release on failure left the table intact. The ordered pair succeeded. |
 | Three replacements | The filter removed slot 0 twice with different serials, then slot 1. A failed copy before the second change preserved the new mark. The surviving aliases read `abcd` one byte at a time. Only retirement released the final reference. |
+| Inherited descriptors | A partial report kept both marked slots. With all releases confirmed, slots 0 and 3 stayed closed. Output and error kept their identities and status. The file alias in slot 4 retained status 32768 and read `cd` after the initial `ab`. The expired reference could read nothing. |
 
-The [four cases](tools/device-tree/README.md#check-descriptors-after-each-copy)
+The last case starts at the [initial handoff](step-4-source-descriptors.md#inheriting-the-initial-descriptors).
+It uses a fixed final-release observation for the input stream and
+the [file owner](kernel/vfs/immutable-file.t) for the read position,
+duplicate and close replies. Console delivery remains untested.
+
+The [five cases](tools/device-tree/README.md#check-descriptors-after-each-copy)
 passed in directory and file interpreter modes and at hosted `-O0` and
 `-O2`. Five [descriptor controls](tools/device-tree/test_descriptors.py)
 and three [startup layout comparisons](tools/device-tree/test_exec_vectors.py)

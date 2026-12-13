@@ -9,6 +9,7 @@ from test_exec_vectors import (
 )
 
 
+INHERITANCE = ROOT / "arch/x86_64/vfs/descriptor-arguments.t"
 TABLE = ROOT / "vfs/descriptors.t"
 FILE = ROOT / "vfs/immutable-file.t"
 MODULES = [LAYOUT, COPY, SELECTOR, PREDICATE, TABLE]
@@ -43,6 +44,18 @@ opened is allocate (base, (true, 0))
 saved is table (commit (base, (opened, report (Some (1, 1)))))
 prepared is prepare (saved, (Some 7, decision good))
 closed is note (none-seen, (0, ref (saved, 0), Some true))
+"""
+FILE_SETUP = """
+open-file is vfs immutable-file file-open-slot
+share-file is vfs immutable-file file-copy-slot
+close-file is vfs immutable-file file-close-slot
+read-file is vfs immutable-file file-read-slot
+owner is vfs immutable-file file-state
+reply is vfs immutable-file file-reply
+acquired is vfs immutable-file file-acquired
+released is vfs immutable-file file-release-outcome
+content is (((empty append 97) append 98) append 99) append 100
+objects is (Some (5, false, 4, 493, 1), Some content)
 """
 DROP = display([(0, 1, 1, True)])
 MARKED = "Some (0, 1, 1, true)"
@@ -129,19 +142,9 @@ ok is finish (both, (plan, Some 7, complete))
 
     def test_three_generations_keep_position(self):
         # A new serial on the same slot must not reset a shared position.
-        self.compare_images("""
-open-file is vfs immutable-file file-open-slot
-share-file is vfs immutable-file file-copy-slot
-close-file is vfs immutable-file file-close-slot
-read-file is vfs immutable-file file-read-slot
-owner is vfs immutable-file file-state
-reply is vfs immutable-file file-reply
-acquired is vfs immutable-file file-acquired
-released is vfs immutable-file file-release-outcome
+        self.compare_images(FILE_SETUP + """
 opening is vfs descriptors slots-opening
 retire is vfs descriptors slots-retire
-content is (((empty append 97) append 98) append 99) append 100
-objects is (Some (5, false, 4, 493, 1), Some content)
 initial is allocate (base, (true, 0))
 opened is open-file ((opening initial, 9223372036854775807, 256), objects)
 t0 is table (commit (base, (initial, report (acquired opened))))
@@ -197,6 +200,59 @@ done is commit (live, (retire live, last-seen))
             ("drops done", display([(0, 1, 4, True)])), ("table done", "RetiredTable"),
             ("answer (retire (table done))", "NoTable"),
         ], [*MODULES, FILE])
+
+    def test_inherited_member_alias(self):
+        # TK-VFS-DESCRIPTOR-HANDOFF-001. A standard slot can disappear
+        # while a duplicate of the partially read member stays live.
+        self.compare_images(FILE_SETUP + """
+profile is vfs descriptor-arguments descriptor-inheritance ()
+owners is vfs descriptor-arguments descriptor-inherited-owners
+inherit is vfs descriptors slots-handoff
+after is vfs descriptors slots-after-handoff
+confirmed is vfs descriptors slots-handoff-reference
+status-of is vfs descriptors slots-status
+offer is vfs immutable-file file-prepare-handoff
+receipt is vfs immutable-file file-handoff-reference
+adopt is vfs immutable-file file-finish-handoff
+initial is open-file ((Some 77, 9223372036854775807, 256), objects)
+prefix is read-file (owner initial, (Some (77, 1), 2, Some 2))
+proposal is offer ((owner prefix, (77, 1)), (profile file-owner, Some (5, false, 4, 493, 1)))
+streams : List (Int, Int) is Empty
+observed is streams append (1, 1) append (2, 1) append (3, 1)
+reports is owners (observed, receipt proposal)
+installed is inherit ((base, 16), (profile statuses, reports))
+original is after installed
+member is confirmed (installed, profile file-slot)
+moved is adopt (proposal, member)
+shared is share-file (moved, member)
+pair is duplicate (original, (3, 0, false))
+both is table (commit (original, (pair, report (acquired shared))))
+marked is table (flag (table (flag (both, (0, true))), (3, true)))
+plan is prepare (marked, (Some 9, decision good))
+input-closed is note (none-seen, (0, ref (marked, 0), Some true))
+incomplete is finish (marked, (plan, Some 9, input-closed))
+retained is table incomplete
+closed is close-file (owner shared, ref (retained, 3))
+complete is note (input-closed, (3, ref (retained, 3), released closed))
+change is finish (retained, (plan, Some 9, complete))
+live is table change
+expired is read-file (owner closed, (member, 1, Some 1))
+suffix is read-file (owner expired, (ref (live, 4), 2, Some 2))
+""", [
+            ("reply prefix", "FileData " + display((0, b"ab", 2))),
+            ("member", "Some (4, 1)"), ("pending plan", display([(0, 1, 1, True), (3, 4, 1, False)])),
+            ("answer incomplete", "OwnerMismatch"), ("drops incomplete", "Empty"),
+            ("entry (retained, 0)", MARKED), ("entry (retained, 3)", "Some (3, 4, 1, true)"),
+            ("answer change", "ImageReplaced"),
+            ("drops change", display([(0, 1, 1, True), (3, 4, 1, False)])),
+            ("ref (live, 0)", "None"), ("ref (live, 3)", "None"),
+            ("entry (live, 1)", "Some (1, 2, 1, false)"),
+            ("entry (live, 2)", "Some (2, 3, 1, false)"),
+            ("entry (live, 4)", "Some (4, 4, 2, false)"),
+            ("status-of (live, 1)", "Some 1"), ("status-of (live, 2)", "Some 1"),
+            ("status-of (live, 4)", "Some 32768"), ("reply expired", "NoFileReference"),
+            ("reply suffix", "FileData " + display((2, b"cd", 4))),
+        ], [LAYOUT, COPY, SELECTOR, PREDICATE, INHERITANCE, TABLE, FILE])
 
 
 if __name__ == "__main__":
