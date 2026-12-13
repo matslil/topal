@@ -55,3 +55,13 @@ pub plan-vectors is fn (
   (word >= 0) and (word < 18446744073709551616)
     false then MissingCopyEvidence
     true then select-call (Nat (word % 4294967296), vectors)
+
+# TK-VFS-EXEC-COPY-001. A complete copy permits preparing a private
+# filter. A known application error retains the current slots. There
+# is no image decision for another operation or a missing observation.
+pub filter-for-copy is fn (plan : StartupPlan) -> Optional Boolean
+  absent : Optional Boolean is None
+  plan
+    VectorLayout data then Some true
+    ExecError code then Some false
+    otherwise absent

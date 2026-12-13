@@ -426,6 +426,55 @@ pub slots-finish is fn (original : DescriptorTable, (plan : SlotPlan, report : S
     InvalidReport then no-releases (original, OwnerMismatch)
     Recorded data then finish-report ((original, plan), (current-plan? (original, plan)) and (confirmed? (plan, data)))
 
+# TK-VFS-EXEC-COPY-001. Keep the table and generation from the copy
+# together. Only the proposed releases are needed by description owners.
+pub ImagePreparation is Union
+  NoImageDecision
+  ImageCopy : (DescriptorTable, Int, Boolean)
+
+prepare-copy is fn (table : DescriptorTable, (generation : Int, filter : Optional Boolean)) -> ImagePreparation
+  filter
+    None then NoImageDecision
+    Some replace then ImageCopy (table, generation, replace)
+
+pub slots-prepare-image is fn (table : DescriptorTable, (generation : Optional Int, filter : Optional Boolean)) -> ImagePreparation
+  generation
+    None then NoImageDecision
+    Some active then prepare-copy (table, (active, filter))
+
+pending-releases is fn ((saved : DescriptorTable, generation : Int, replace : Boolean)) -> List (Int, Int, Int, Boolean)
+  slots-releases (slots-exec (saved, replace))
+
+pub slots-image-releases is fn (prepared : ImagePreparation) -> List (Int, Int, Int, Boolean)
+  none : List (Int, Int, Int, Boolean) is Empty
+  prepared
+    NoImageDecision then none
+    ImageCopy data then pending-releases data
+
+check-generation is fn (
+  (current : DescriptorTable, active : Int, report : SlotReport),
+  (saved : DescriptorTable, generation : Int, replace : Boolean)
+) -> SlotPlan
+  active = generation
+    false then no-releases (current, OwnerMismatch)
+    true then slots-finish (current, (slots-exec (saved, replace), report))
+
+check-image is fn (
+  (current : DescriptorTable, active : Int, report : SlotReport),
+  prepared : ImagePreparation
+) -> SlotPlan
+  prepared
+    NoImageDecision then no-releases (current, OwnerMismatch)
+    ImageCopy data then check-generation ((current, active, report), data)
+
+pub slots-finish-image is fn (
+  current : DescriptorTable,
+  (prepared : ImagePreparation, generation : Optional Int, report : SlotReport)
+) -> SlotPlan
+  generation
+    None then no-releases (current, OwnerMismatch)
+    Some active then check-image ((current, active, report), prepared)
+
 # TK-VFS-DESCRIPTOR-CONTROL-001. A valid request selects exactly one
 # action. Inspect the live row before interpreting the action fields.
 count-choice is fn (selected : Boolean) -> Int
