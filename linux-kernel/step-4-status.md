@@ -177,6 +177,13 @@ piece leaves the original position intact. Native transfer, actual
 permissions and serialization remain open. The private diagnostic
 above remains paused.
 
+The [shared read count](step-4-proc-directory.md#compiling-the-shared-read-count)
+has a 384-byte temporary bound for the isolated calculation. The
+[publication check](step-4-proc-directory.md#publishing-the-read-result-and-position)
+keeps the original position when x86-64 rejects a complete receipt.
+The next accepted read still starts with the first byte. These checks
+leave the stack budget and live transfer open.
+
 ## Hosted comparisons
 
 Work can continue independently on the [hosted Device Tree comparisons](tools/device-tree/README.md#compare-the-hosted-compiler-and-interpreter).
