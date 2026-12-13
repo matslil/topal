@@ -9,13 +9,16 @@ from test_device_tree import display
 
 ROOT = KERNEL / "kernel"
 COPY = ROOT / "policy/exec-vectors.t"
+AUXILIARY = ROOT / "arch/x86_64/policy/exec-auxiliary.t"
 LAYOUT = ROOT / "arch/x86_64/linux/exec-layout.t"
 SELECTOR = ROOT / "arch/x86_64/policy/static-linux-dispatch-v6.t"
 PREDICATE = ROOT / "support/syscall.t"
 POLICY = "use library policy (version is v0.1)\n"
 SUPPORT = "use library support (version is v0.1)\n"
+# TOPAL-COMPILER-LIBRARY-MODULE-SELECTION-001 selects paths in the caller.
 ROUTE = """
 route is linux exec-layout plan-vectors
+aux-size is policy exec-auxiliary auxiliary-size
 choose is policy static-linux-dispatch-v6 select-operation
 matches is support syscall matches-selector?
 """
@@ -202,13 +205,14 @@ wide is (empty append 256, fault)
 
     def compare_layout(self, bindings, cases):
         controls = [
+            ("aux-size ()", "304"),
             ("matches (59, 59)", "true"), ("choose 59", "Execute"),
             ("copy (zero, null)", "EmptyArguments"),
         ]
         calls, replies = zip(*(controls + cases), strict=True)
         body = VALUES + ROUTE + bindings + "(\n  " + ",\n  ".join(calls) + "\n)\n"
         self.compare_text(body, LINUX_LIBRARY + POLICY + SUPPORT,
-                          [LAYOUT, COPY, SELECTOR, PREDICATE],
+                          [LAYOUT, AUXILIARY, COPY, SELECTOR, PREDICATE],
                           "(" + ", ".join(replies) + ")", check_file=True)
 
     def test_native_selection_and_errors(self):

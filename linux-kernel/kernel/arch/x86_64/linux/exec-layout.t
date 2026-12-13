@@ -3,7 +3,7 @@ use library policy (version is v0.1)
 
 # TK-LINUX-EXEC-VECTORS-001, LK-X64-EXEC-001. The selected owner has
 # already admitted the executable. Offsets are relative to the new
-# entry boundary. No address or application entry is constructed here.
+# entry boundary. Final target values are computed only for startup.
 pub StartupPlan is Union
   OtherOperation
   MissingCopyEvidence
@@ -11,21 +11,24 @@ pub StartupPlan is Union
   VectorLayout : (List Int, List Int, List Int, (Int, Int))
 
 # Keep the two null slots distinct from offsets, which start above
-# the space reserved for the vectors and nineteen auxiliary pairs.
+# the space reserved for the vectors and the auxiliary pairs.
 place is fn (
   (args : List (Int, Int), arg-bytes : List Int),
   (env : List (Int, Int), env-bytes : List Int)
 ) -> StartupPlan
   empty : List Int is Empty
+  area is policy exec-auxiliary regions ()
   argc : Int is entry-count args
   with-count is empty append argc
-  argv is args fold with-count { words, (at, length) } words append (544 + at)
-  envp is env fold (argv append 0) { words, (at, length) } words append (800 + at)
+  argv is args fold with-count { words, (at, length) } words append ((area arguments) + at)
+  envp is env fold (argv append 0) { words, (at, length) } words append ((area environment) + at)
   vectors is envp append 0
   aux-start is (entry-count vectors) * 8
-  aux-end is aux-start + (19 * 16)
-  fits is ((entry-count arg-bytes) <= 256) and ((entry-count env-bytes) <= 1024)
-  fits and (aux-end <= 544)
+  aux-end is aux-start + (policy exec-auxiliary auxiliary-size ())
+  arg-end is (area arguments) + (entry-count arg-bytes)
+  env-end is (area environment) + (entry-count env-bytes)
+  fits is (arg-end <= (area environment)) and (env-end <= (area platform))
+  fits and (aux-end <= (area arguments))
     false then MissingCopyEvidence
     true then VectorLayout (vectors, arg-bytes, env-bytes, (aux-start, aux-end))
 
@@ -89,10 +92,11 @@ pub exec-name-errors is fn () -> Record (inaccessible : Int, too-long : Int, mis
 # Reserve the execution filename separately from argv[0]. The starting
 # offset is relative to the entry boundary, as in the vector layout.
 padded-name is fn (bytes : List Int) -> Optional (Int, List Int)
+  area is policy exec-auxiliary regions ()
   count is 16 - (entry-count bytes)
   positions is collect (0 iterate ({ i } i + 1) take-while ({ i } i < count))
   field is positions fold bytes { saved, i } saved append 0
-  Some (1856, field)
+  Some (area filename, field)
 
 reject-copy is fn (identity : (Int, Int, Int, Int, Int, Int), code : Int) -> ExecRequest
   absent : Optional List Int is None

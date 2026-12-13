@@ -5,14 +5,14 @@ import unittest
 from published_directory import LINUX_LIBRARY, VFS_LIBRARY, PublishedComparison
 from test_device_tree import display
 from test_exec_vectors import (
-    COPY, LAYOUT, POLICY, PREDICATE, ROOT, ROUTE, SELECTOR, SUPPORT, VALUES,
+    AUXILIARY, COPY, LAYOUT, POLICY, PREDICATE, ROOT, ROUTE, SELECTOR, SUPPORT, VALUES,
 )
 
 
 INHERITANCE = ROOT / "arch/x86_64/vfs/descriptor-arguments.t"
 TABLE = ROOT / "vfs/descriptors.t"
 FILE = ROOT / "vfs/immutable-file.t"
-MODULES = [LAYOUT, COPY, SELECTOR, PREDICATE, TABLE]
+MODULES = [LAYOUT, AUXILIARY, COPY, SELECTOR, PREDICATE, TABLE]
 LIBRARIES = LINUX_LIBRARY + POLICY + SUPPORT + VFS_LIBRARY
 SETUP = """
 decision is linux exec-layout filter-for-copy
@@ -252,7 +252,7 @@ suffix is read-file (owner expired, (ref (live, 4), 2, Some 2))
             ("status-of (live, 1)", "Some 1"), ("status-of (live, 2)", "Some 1"),
             ("status-of (live, 4)", "Some 32768"), ("reply expired", "NoFileReference"),
             ("reply suffix", "FileData " + display((2, b"cd", 4))),
-        ], [LAYOUT, COPY, SELECTOR, PREDICATE, INHERITANCE, TABLE, FILE])
+        ], [LAYOUT, AUXILIARY, COPY, SELECTOR, PREDICATE, INHERITANCE, TABLE, FILE])
 
 
 if __name__ == "__main__":

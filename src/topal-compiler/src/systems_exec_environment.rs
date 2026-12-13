@@ -187,6 +187,49 @@ fn vector_staging_fits_both_process_owners() {
     assert_eq!(super::STAGING_SIZE - super::OWNED_STAGING_SIZE, 512);
 }
 
+// TK-X64-EXEC-AUXILIARY-001. Compare the production table as data.
+// The included policy is standalone and takes no application input.
+#[test]
+fn replacement_auxiliary_matches_topal() {
+    use topal_language::{Session, Value};
+
+    let input = concat!(
+        include_str!("../../../linux-kernel/kernel/arch/x86_64/policy/exec-auxiliary.t"),
+        "\narea is regions ()\n",
+        "((area base, area arguments, area environment, area platform, area random, ",
+        "area filename, area limit), auxiliary (), auxiliary-size ())\n",
+    );
+    let result = Session::new()
+        .evaluate_source_file(input, &mut std::io::sink())
+        .expect("standalone startup policy");
+    let Value::Tuple(fields) = result else {
+        panic!("missing replacement layout")
+    };
+    let [regions, Value::List { entries, .. }, bytes] = fields.as_slice() else {
+        panic!("expected regions, auxiliary pairs and their size")
+    };
+    let layout = [
+        ENTRY,
+        ARGUMENT_BASE - ENTRY,
+        ENVIRONMENT_BASE - ENTRY,
+        PLATFORM_BASE - ENTRY,
+        RANDOM_BASE - ENTRY,
+        EXECUTION_NAME - ENTRY,
+        0x0080_0000 - ENTRY,
+    ];
+    let number = |word: u64| Value::Int(word.into());
+    assert_eq!(*regions, Value::Tuple(layout.map(number).into()));
+    assert_eq!(*bytes, number(AUX_BYTES));
+    assert_eq!(entries.len(), AUXILIARY.len());
+    for (index, ((tag, value), row)) in AUXILIARY.into_iter().zip(entries).enumerate() {
+        assert_eq!(
+            *row,
+            Value::Tuple(vec![number(tag), number(value)]),
+            "pair {index}"
+        );
+    }
+}
+
 // TOPAL-SYSTEMS-STATIC-PROCESS-EXEC-PAYLOAD-001. Use the same
 // entry-relative convention as the hosted Topal comparison.
 #[test]
