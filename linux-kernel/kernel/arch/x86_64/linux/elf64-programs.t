@@ -810,3 +810,72 @@ pub program-stack is fn (main : MainProgram) -> StackDeclaration
   main
     MainReady data then stack-records data
     otherwise UnknownStack
+
+# TK-X64-ELF-TABLES-001. These are inputs to later layout checks.
+# Neither the program nor the interpreter can grant any permission.
+pub ProgramTables is Union
+  MissingTables
+  OutsideStackProfile : Int
+  DirectTables : ((Int, Int), List Int, StackDeclaration)
+  PairedTables : ((Int, Int, List Int, Int, Int, Int, Int), List Int, List Int, List Int, StackDeclaration)
+
+direct-stack is fn (
+  (image : (Int, Int), bytes : List Int), stack : StackDeclaration
+) -> ProgramTables
+  stack
+    UnknownStack then MissingTables
+    UnsupportedStack flags then OutsideStackProfile flags
+    DefaultStack then DirectTables (image, bytes, stack)
+    OrdinaryStack flags then DirectTables (image, bytes, stack)
+
+direct-program is fn ((step : ProgramStep, bytes : List Int)) -> ProgramTables
+  step
+    NoInterpreterRequested image then direct-stack ((image, bytes), stack-records (step, bytes))
+    otherwise MissingTables
+
+pub program-direct-tables is fn (main : MainProgram) -> ProgramTables
+  main
+    MainReady records then direct-program records
+    otherwise MissingTables
+
+paired-stack is fn (
+  (key : (Int, Int, List Int, Int, Int, Int, Int), main : List Int, header : List Int, table : List Int),
+  stack : StackDeclaration
+) -> ProgramTables
+  stack
+    UnknownStack then MissingTables
+    UnsupportedStack flags then OutsideStackProfile flags
+    DefaultStack then PairedTables (key, main, header, table, stack)
+    OrdinaryStack flags then PairedTables (key, main, header, table, stack)
+
+paired-program is fn (
+  (step : ProgramStep, main : List Int),
+  (key : (Int, Int, List Int, Int, Int, Int, Int), header : List Int, table : List Int)
+) -> ProgramTables
+  same-main? (key, interpreter-lookup step)
+    false then MissingTables
+    true then paired-stack ((key, main, header, table), stack-records (step, main))
+
+current-pair is fn (
+  (key : (Int, Int, List Int, Int, Int, Int, Int), header : List Int, table : List Int),
+  (step : ProgramStep, bytes : List Int, current : Optional (Int, Int, List Int, Int, Int, Int, Int))
+) -> ProgramTables
+  matching-key? (key, current)
+    false then MissingTables
+    true then paired-program ((step, bytes), (key, header, table))
+
+paired-records is fn (
+  (interpreter : InterpreterTable, current : Optional (Int, Int, List Int, Int, Int, Int, Int)),
+  (step : ProgramStep, bytes : List Int)
+) -> ProgramTables
+  interpreter
+    InterpreterTableData data then current-pair (data, (step, bytes, current))
+    otherwise MissingTables
+
+pub program-paired-tables is fn (
+  main : MainProgram,
+  (interpreter : InterpreterTable, current : Optional (Int, Int, List Int, Int, Int, Int, Int))
+) -> ProgramTables
+  main
+    MainReady records then paired-records ((interpreter, current), records)
+    otherwise MissingTables
