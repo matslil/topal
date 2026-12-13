@@ -66,6 +66,8 @@ The [pathname checks](step-4-source-open.md) follow a copied name through
 lookup, policy and the first read, including a failed open and retry.
 The [x86-64 flag decoder](step-4-source-open.md#x86-64-open-flags) supplies
 the access request and separates close-on-exec from shared status.
+The [descriptor control cases](step-4-source-descriptors.md#descriptor-commands)
+now observe that status through aliases and check flag changes and reuse.
 The kernel does not yet call these functions.
 The [hosted clock session](tools/drivers/README.md#exercise-a-compiled-board)
 uses those descriptions to acquire and release clocks and to check

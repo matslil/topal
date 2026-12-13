@@ -502,6 +502,22 @@ The position must also survive. A read after the marked alias closes
 must return `cd`. Check the original table in the stale proposal case
 even if the slot numbers, serials and close bits all agree.
 
+## Check descriptor commands
+
+Review the [command cases](test_descriptor_control.py), the [descriptor cases](test_descriptors.py)
+and the [published module setup](#check-the-published-directory-modules).
+The command numbers are integers passed to the Topal decoder. All slot
+lookups use the supplied table.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_descriptor_control.py -v DescriptorControl.test_argument_widths DescriptorControl.test_flag_and_status DescriptorControl.test_precedence DescriptorControl.test_minimum DescriptorControl.test_malformed DescriptorControl.test_owner
+```
+
+Check the [normalized arguments](../../step-4-source-descriptors.md#descriptor-commands)
+before interpreting the reply. The flag change in `test_owner` clears
+only the alias's bit. The query on the original slot must still return
+`SlotFlag true`. The next read there must start at one.
+
 ## Check immutable opens
 
 Read the [fixed cases](test_open_path.py), the [module comparison](published_directory.py)
