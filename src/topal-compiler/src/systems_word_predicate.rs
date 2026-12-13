@@ -187,6 +187,21 @@ mod tests {
     }
 
     #[test]
+    fn directory_interval_keeps_the_carry_for_the_offset_check() {
+        // TOPAL-SYSTEMS-NUMERIC-RUNTIME-001, TK-X64-DIRECTORY-IO-001
+        const ARGUMENTS: &str =
+            include_str!("../../../linux-kernel/kernel/arch/x86_64/vfs/descriptor-arguments.t");
+        let interval =
+            emit_systems_word_predicate_component(ARGUMENTS, "directory-interval-fits?", 2)
+                .unwrap();
+        check_predicate(&interval, ARGUMENTS);
+        assert_eq!(interval.allocation.maximum_operand_bits, 65);
+        assert_eq!(interval.allocation.bridge_bytes, 48);
+        assert_eq!(interval.allocation.source_evaluation_bytes, 320);
+        assert_eq!(interval.allocation.maximum_bytes, 400);
+    }
+
+    #[test]
     fn file_position_predicates_bound_the_sum_and_unsigned_distance() {
         // TOPAL-SYSTEMS-NUMERIC-RUNTIME-001, TK-VFS-IMMUTABLE-SEEK-001
         const FILE: &str = include_str!("../../../linux-kernel/kernel/vfs/immutable-file.t");
