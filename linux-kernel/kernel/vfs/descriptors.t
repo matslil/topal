@@ -604,3 +604,74 @@ pub slots-return is fn ((current : DescriptorTable, plan : SlotPlan, report : Sl
   profile-table? (current, codes limit)
     false then WithheldSlot current
     true then confirmed-result ((current, slots-finish (current, (plan, report))), codes)
+
+# TK-VFS-OPEN-RESULT-001. A read may fail after slot selection.
+# On any failure keep the current table and require an empty receipt.
+number-count is fn (value : Optional Int) -> Int
+  value
+    None then 0
+    Some n then 1
+
+one-outcome? is fn (outcome : Record (copy-error : Optional Int, no-slot : Boolean, lookup-error : Optional Int, selected : Optional Int)) -> Boolean
+  early is (number-count (outcome copy-error)) + (count-choice (outcome no-slot))
+  late is (number-count (outcome lookup-error)) + (number-count (outcome selected))
+  (early + late) = 1
+
+nothing-changed? is fn ((acquired : Optional (Int, Int), seen : List (Int, Int, Int, Boolean))) -> Boolean
+  (no-pair? acquired) and (empty? seen)
+
+empty-report? is fn (report : SlotReport) -> Boolean
+  report
+    InvalidReport then false
+    Recorded data then nothing-changed? data
+
+# Only a fresh assignment or a capacity check can reach lookup.
+path-failure is fn (plan : SlotPlan, outcome : Record (copy-error : Optional Int, no-slot : Boolean, lookup-error : Optional Int, selected : Optional Int)) -> Optional Int
+  slots-opening plan
+    Some id then outcome lookup-error
+    None then early-failure (slots-reply plan, outcome copy-error)
+
+early-failure is fn (reply : SlotReply, failure : Optional Int) -> Optional Int
+  absent : Optional Int is None
+  reply
+    NoOpenRequest then failure
+    otherwise absent
+
+refuse-open is fn ((current : DescriptorTable, report : SlotReport), failure : Optional Int) -> SlotCompletion
+  failure
+    None then WithheldSlot current
+    Some code then rejected-name ((current, report), code)
+
+rejected-name is fn ((current : DescriptorTable, report : SlotReport), code : Int) -> SlotCompletion
+  (code < 0) and (empty-report? report)
+    true then ReturnedSlot (current, code)
+    false then WithheldSlot current
+
+# The descriptor owner confirms both exhaustion and fresh acquisitions.
+finish-open? is fn (plan : SlotPlan, outcome : Record (copy-error : Optional Int, no-slot : Boolean, lookup-error : Optional Int, selected : Optional Int)) -> Boolean
+  slots-reply plan
+    NoFreeSlot then outcome no-slot
+    Assigned data then matching-open? (opening data, outcome selected)
+    otherwise false
+
+matching-open? is fn (proposed : Optional Int, selected : Optional Int) -> Boolean
+  proposed
+    None then false
+    Some id then selected-id? (id, selected)
+
+selected-id? is fn (id : Int, selected : Optional Int) -> Boolean
+  selected
+    None then false
+    Some actual then actual = id
+
+path-result is fn ((current : DescriptorTable, plan : SlotPlan, report : SlotReport), (single : Boolean, limit : Int, failure : Optional Int)) -> SlotCompletion
+  valid is single and (profile-table? (current, limit))
+  valid and (current-plan? (current, plan))
+    false then WithheldSlot current
+    true then refuse-open ((current, report), failure)
+
+pub slots-open-return is fn ((current : DescriptorTable, plan : SlotPlan, report : SlotReport), (outcome : Record (copy-error : Optional Int, no-slot : Boolean, lookup-error : Optional Int, selected : Optional Int), codes : Record (limit : Int, last-status : Int, close-bit : Int, bad-descriptor : Int, bad-argument : Int, exhausted : Int))) -> SlotCompletion
+  single is one-outcome? outcome
+  single and (finish-open? (plan, outcome))
+    true then slots-return ((current, plan, report), codes)
+    false then path-result ((current, plan, report), (single, codes limit, path-failure (plan, outcome)))
