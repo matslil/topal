@@ -895,3 +895,174 @@ pub boot-proc-image-link is fn (
   running
     None then absent
     Some identity then proc-authorized-link ((caller, request), proc-image-access (identity, access))
+
+# TK-LINUX-PROC-AUXV-001. A task entry and a group entry can refer
+# to the same image but need distinct access decisions and inodes.
+pub ProcAuxv is Union
+  UnknownAuxv
+  AuxvLinkLimit
+  AuxvNotDirectory
+  AuxvTarget : (Int, Int, Int, Int, Int, Boolean)
+  AuxvReady : (Int, Int, List Int)
+
+auxv-regular is fn (required : Boolean, target : (Int, Int, Int, Int, Int, Boolean)) -> ProcAuxv
+  required
+    true then AuxvNotDirectory
+    false then AuxvTarget target
+
+auxv-path is fn (
+  (mount : Int, epoch : Int, pid : Int, tid : Int),
+  (suffix : List Int, id : Int, required : Boolean, remaining : Int)
+) -> ProcAuxv
+  group is proc-digits pid
+  file is system-label "/auxv"
+  task is ((system-label "/task/") concat (proc-digits tid)) concat file
+  group-link is suffix = (system-label "self/auxv")
+  explicit is suffix = (group concat task)
+  via-self is suffix = ((system-label "self") concat task)
+  via-thread is suffix = (system-label "thread-self/auxv")
+  linked is group-link or (via-self or via-thread)
+  thread is explicit or (via-self or via-thread)
+  direct is explicit or (suffix = (group concat file))
+  (direct or linked)
+    false then UnknownAuxv
+    true then auxv-budget ((linked, remaining, required), (mount, epoch, pid, tid, id, thread))
+
+auxv-budget is fn (
+  (linked : Boolean, remaining : Int, required : Boolean),
+  target : (Int, Int, Int, Int, Int, Boolean)
+) -> ProcAuxv
+  linked and (remaining = 0)
+    true then AuxvLinkLimit
+    false then auxv-regular (required, target)
+
+auxv-request is fn (
+  (mount : Int, epoch : Int, pid : Int, tid : Int),
+  (owner : Int, suffix : Optional List Int, id : Int, write : Boolean, required : Boolean, follow : Boolean, remaining : Int)
+) -> ProcAuxv
+  # The last component is a regular file for both follow choices.
+  budget is (remaining >= 0) and (remaining <= (boot-link-budget ()))
+  ok is ((mount = owner) and (id > 0)) and (budget and (not write))
+  suffix
+    None then UnknownAuxv
+    Some name then auxv-valid ((mount, epoch, pid, tid), (ok, name, id, required, remaining))
+
+auxv-valid is fn (
+  active : (Int, Int, Int, Int),
+  (ok : Boolean, name : List Int, id : Int, required : Boolean, remaining : Int)
+) -> ProcAuxv
+  ok
+    false then UnknownAuxv
+    true then auxv-path (active, (name, id, required, remaining))
+
+auxv-current is fn (
+  caller : ProcCaller,
+  request : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)
+) -> ProcAuxv
+  caller
+    UnknownCaller then UnknownAuxv
+    ActiveCaller active then auxv-request (active, request)
+
+pub boot-proc-auxv is fn (
+  caller : ProcCaller,
+  delegated : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)
+) -> ProcAuxv
+  delegated
+    None then UnknownAuxv
+    Some request then auxv-current (caller, request)
+
+pub boot-proc-auxv-target is fn (selection : ProcAuxv) -> Optional (Int, Int, Int, Int, Int, Boolean)
+  absent : Optional (Int, Int, Int, Int, Int, Boolean) is None
+  selection
+    AuxvTarget target then Some target
+    otherwise absent
+
+auxv-bytes is fn (
+  (life : Int, generation : Int, id : Int, object : Int),
+  (owner : Int, version : Int, bytes : List Int)
+) -> ProcAuxv
+  same is (life, generation) = (owner, version)
+  same and (not (empty? bytes))
+    true then AuxvReady (id, object, bytes)
+    false then UnknownAuxv
+
+auxv-saved is fn (binding : (Int, Int, Int, Int), saved : Optional (Int, Int, List Int)) -> ProcAuxv
+  saved
+    None then UnknownAuxv
+    Some data then auxv-bytes (binding, data)
+
+auxv-access is fn (
+  (target : (Int, Int, Int, Int, Int, Boolean), life : Int, generation : Int, id : Int, saved : Optional (Int, Int, List Int)),
+  (reported : (Int, Int, Int, Int, Int, Boolean), decision : (Int, Int, Int, Boolean))
+) -> ProcAuxv
+  target = reported
+    false then UnknownAuxv
+    true then auxv-decision ((life, generation, id, saved), decision)
+
+auxv-decision is fn (
+  (life : Int, generation : Int, id : Int, saved : Optional (Int, Int, List Int)),
+  (owner : Int, version : Int, object : Int, allowed : Boolean)
+) -> ProcAuxv
+  same is (owner, version) = (life, generation)
+  (object > 0) and (allowed and same)
+    true then auxv-saved ((life, generation, id, object), saved)
+    false then UnknownAuxv
+
+auxv-identity is fn (
+  (mount : Int, epoch : Int, pid : Int, tid : Int, id : Int, task : Boolean),
+  (running : (Int, Int, Int, Int, Int, Int), access : Optional ((Int, Int, Int, Int, Int, Boolean), (Int, Int, Int, Boolean)), saved : Optional (Int, Int, List Int))
+) -> ProcAuxv
+  target is (mount, epoch, pid, tid, id, task)
+  auxv-running (running, (target, pid, tid, id, access, saved))
+
+auxv-running is fn (
+  (life : Int, generation : Int, group : Int, thread : Int, file : Int, length : Int),
+  (target : (Int, Int, Int, Int, Int, Boolean), pid : Int, tid : Int, id : Int, access : Optional ((Int, Int, Int, Int, Int, Boolean), (Int, Int, Int, Boolean)), saved : Optional (Int, Int, List Int))
+) -> ProcAuxv
+  ((group, thread) = (pid, tid)) and ((file > 0) and (length > 0))
+    false then UnknownAuxv
+    true then auxv-report ((target, life, generation, id, saved), access)
+
+auxv-report is fn (
+  binding : ((Int, Int, Int, Int, Int, Boolean), Int, Int, Int, Optional (Int, Int, List Int)),
+  access : Optional ((Int, Int, Int, Int, Int, Boolean), (Int, Int, Int, Boolean))
+) -> ProcAuxv
+  access
+    None then UnknownAuxv
+    Some report then auxv-access (binding, report)
+
+auxv-image is fn (
+  target : (Int, Int, Int, Int, Int, Boolean),
+  (running : Optional (Int, Int, Int, Int, Int, Int), access : Optional ((Int, Int, Int, Int, Int, Boolean), (Int, Int, Int, Boolean)), saved : Optional (Int, Int, List Int))
+) -> ProcAuxv
+  running
+    None then UnknownAuxv
+    Some identity then auxv-identity (target, (identity, access, saved))
+
+pub boot-proc-auxv-open is fn (
+  selection : ProcAuxv,
+  observations : (Optional (Int, Int, Int, Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Boolean), (Int, Int, Int, Boolean)), Optional (Int, Int, List Int))
+) -> ProcAuxv
+  selection
+    AuxvTarget target then auxv-image (target, observations)
+    otherwise UnknownAuxv
+
+pub boot-proc-auxv-file is fn (selection : ProcAuxv) -> Optional (Int, Int, List Int)
+  absent : Optional (Int, Int, List Int) is None
+  selection
+    AuxvReady data then Some data
+    otherwise absent
+
+auxv-description is fn ((id : Int, object : Int, bytes : List Int)) -> Optional Int
+  Some id
+
+pub boot-proc-auxv-outcome is fn (
+  selection : ProcAuxv, (limit : Int, not-directory : Int)
+) -> Record (copy-error : Optional Int, no-slot : Boolean, lookup-error : Optional Int, selected : Optional Int)
+  absent : Optional Int is None
+  result is (copy-error is absent, no-slot is false, lookup-error is absent, selected is absent)
+  selection
+    AuxvLinkLimit then result with (lookup-error is Some limit)
+    AuxvNotDirectory then result with (lookup-error is Some not-directory)
+    AuxvReady data then result with (selected is auxv-description data)
+    otherwise result
