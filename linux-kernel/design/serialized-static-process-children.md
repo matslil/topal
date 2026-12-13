@@ -140,3 +140,34 @@ See the [architecture](topal-kernel-architecture.md),
 [file descriptions](reusable-static-file-descriptions.md),
 [process observations](reusable-process-observations.md) and
 [remaining acceptance work](../step-4-status.md).
+
+## TK-LINUX-CHILD-WAIT-001
+
+TK-DEC-369 expresses the existing [once-only publication](../../spec/systems-profile.md#topal-systems-static-process-child-wait-001--once-only-child-reaping)
+and [cooperative wait](resumable-static-process-pair.md#wait-exit-and-teardown)
+as decisions over immutable observations. It preserves TK-DEC-254 and
+TK-DEC-255. See [LK-X64-WAIT4-001](../knowledge/x86_64/abi-and-entry.md#lk-x64-wait4-001--waiting-for-a-child)
+for differences from Linux.
+
+The owner supplies the active identity and either no relationship or
+one child with a PID, a positive lifetime identifier and an optional
+retained exit byte. A missing byte means the child is alive. The lifetime
+identifier distinguishes repeated uses of a PID. Only the parent can
+wait. A live match can return immediately with zero or request parking
+on that exact relationship. Neither path consults writable capacity.
+The park request has no scalar return. After exit the restored parent
+must decide again from its current observations.
+
+The native adapter admits options, then accounting, then matching.
+Only −1, zero and the child's PID can match here. A status destination
+of zero needs no copy. For a requested copy, bind the four target bytes
+to the relationship, the restored parent generation and the destination.
+Check the entire extent before offering bytes. An exact receipt permits
+reaping. Missing capacity, inconsistent state or a contradictory receipt
+cannot publish a result or consume the child. A definite short extent
+returns `EFAULT` and leaves the child available for another call.
+
+All labels in this comparison are ordinary data. The real owner still
+has to establish their provenance, serialize publication and consumption,
+and protect and retire storage. A different target can reuse selection
+and parking decisions with its own argument conversion and status layout.
