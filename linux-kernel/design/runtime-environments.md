@@ -163,3 +163,47 @@ into descriptor preparation even when the file is unchanged. Check
 it again there. Only the serialized owner can confirm admission,
 backing, erasure and commit. Keep these obligations open until exercised
 by the live binding.
+
+## TK-X64-EXEC-AUXILIARY-001
+
+TK-DEC-390 completes the data layout after [name and vector
+selection](#tk-x64-exec-request-001) for the retained static file.
+The [Linux interface](../knowledge/x86_64/abi-and-entry.md#lk-x64-auxv-001--elf-startup-information)
+and [payload rule](../../spec/systems-profile.md#topal-systems-static-process-exec-payload-001--startup-payload-isolation)
+govern the result.
+
+Keep the provider's [nineteen pairs](../../src/topal-compiler/src/systems_exec_environment.rs),
+including `AT_NULL` with value zero. Derive their extent from the
+actual list. Retain the [program headers](bounded-static-elf-auxv-program-headers.md#exact-x86-64-realization)
+and [machine feature masks](bounded-static-elf-auxv-hwcap.md#exact-x86-64-realization)
+of this profile. Use the same entry-relative reservations for
+arguments, environment, platform, random bytes and execution name
+in both the vector calculation and the final record. Keep the
+[platform string](bounded-static-elf-auxv-platform.md#exact-x86-64-realization)
+separate from the execution name. Pointer values here are numerical
+ABI data. They grant no memory access.
+
+During construction, keep argc unchanged, leave both terminating
+zeros in place and convert only string offsets to target values.
+The auxiliary vector begins immediately after the second terminator.
+Every pair and payload must fit its reservation. Leave the actual
+transfer, backing checks, padding outside payloads and erasure to
+the provider. A different target supplies its own ABI and layout.
+
+## TK-VFS-EXEC-STARTUP-001
+
+TK-DEC-391 binds the completed copy to the [accepted transition](repeated-static-exec.md#tk-vfs-process-image-001).
+Only the starting state observes the consumed identity and its successor
+together. The consumed identity establishes which request the serialized
+owner retained. It can no longer serve an executable lookup. Require
+the same process lifetime and new generation on a complete sixteen-byte
+random data observation. Preserve all byte values, including zero.
+The source checks association and shape. Only the random provider can
+establish freshness and quality.
+
+Publish the argument words, auxiliary pairs and all five payloads as
+one record for that successor. Missing or inconsistent evidence supplies
+no record. Never use an older name, arguments or random bytes to complete
+a partial report. Keep one outstanding request per serialized owner.
+A complete record alone cannot certify installation. Confirmation and
+terminal failure still follow the existing startup rules.
