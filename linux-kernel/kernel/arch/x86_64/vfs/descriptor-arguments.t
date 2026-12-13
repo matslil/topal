@@ -50,3 +50,7 @@ pub decode-dup3 is fn ((source : Int, target : Int, flags : Int)) -> Record (sou
   ((word? source) and (word? target)) and (word? flags)
     false then invalid-words ()
     true then (source is Some (low-word source), target is low-word target, distinct is true, close is dup3-flag (source, target, flags))
+
+# TK-X64-DESCRIPTOR-RESULT-001. Native signed results for the bounded profile.
+pub descriptor-results is fn () -> Record (limit : Int, last-status : Int, close-bit : Int, bad-descriptor : Int, bad-argument : Int, exhausted : Int)
+  (limit is 16, last-status is 4294967295, close-bit is 1, bad-descriptor is -9, bad-argument is -22, exhausted is -24)

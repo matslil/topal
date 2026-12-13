@@ -527,3 +527,80 @@ pub slots-replace-selected is fn (table : DescriptorTable, request : Record (sou
   request source
     None then no-releases (table, InvalidControlWords)
     Some fd then replace-selected ((table, fd, request target), (request distinct, request close))
+
+# TK-VFS-DESCRIPTOR-RESULT-001. The provider owns the result encoding.
+profile-limit? is fn ((limit : Int, next : Int, rows : List (Int, Int, Int, Boolean), descriptions : List (Int, Int, Int)), expected : Int) -> Boolean
+  limit = expected
+
+profile-table? is fn (current : DescriptorTable, expected : Int) -> Boolean
+  current
+    RetiredTable then false
+    Slots data then profile-limit? (data, expected)
+
+flag-number is fn (flag : Boolean, bit : Int) -> Optional Int
+  flag
+    true then Some bit
+    false then Some 0
+
+checked-number is fn ((value : Int, maximum : Int), status : Int) -> Optional Int
+  missing : Optional Int is None
+  (status >= 0) and (status <= maximum)
+    true then Some value
+    false then missing
+
+assigned-number is fn ((table : DescriptorTable, maximum : Int), (slot : Int, description : Int, serial : Int)) -> Optional Int
+  missing : Optional Int is None
+  slots-status (table, slot)
+    None then missing
+    Some status then checked-number ((slot, maximum), status)
+
+result-number is fn (finished : SlotPlan, codes : Record (limit : Int, last-status : Int, close-bit : Int, bad-descriptor : Int, bad-argument : Int, exhausted : Int)) -> Optional Int
+  missing : Optional Int is None
+  slots-reply finished
+    Assigned data then assigned-number ((slots-state finished, codes last-status), data)
+    KeptSlot fd then Some fd
+    FlagChanged then Some 0
+    SlotClosed then Some 0
+    SlotFlag flag then flag-number (flag, codes close-bit)
+    DescriptionStatus value then checked-number ((value, codes last-status), value)
+    BadDescriptor then Some (codes bad-descriptor)
+    BadArgument then Some (codes bad-argument)
+    NoFreeSlot then Some (codes exhausted)
+    otherwise missing
+
+# A delegated action or a lifecycle transition has no descriptor return.
+# In particular, do not release an exec-filtered slot through this path.
+pub SlotCompletion is Union
+  ReturnedSlot : (DescriptorTable, Int)
+  WithheldSlot : DescriptorTable
+
+returned-table is fn ((table : DescriptorTable, value : Int)) -> DescriptorTable
+  table
+
+returned-number is fn ((table : DescriptorTable, value : Int)) -> Optional Int
+  Some value
+
+pub slots-return-state is fn (completion : SlotCompletion) -> DescriptorTable
+  completion
+    ReturnedSlot data then returned-table data
+    WithheldSlot current then current
+
+pub slots-return-value is fn (completion : SlotCompletion) -> Optional Int
+  missing : Optional Int is None
+  completion
+    ReturnedSlot data then returned-number data
+    WithheldSlot current then missing
+
+complete-return is fn ((current : DescriptorTable, finished : SlotPlan), number : Optional Int) -> SlotCompletion
+  number
+    None then WithheldSlot current
+    Some value then ReturnedSlot (slots-state finished, value)
+
+confirmed-result is fn ((current : DescriptorTable, finished : SlotPlan), codes : Record (limit : Int, last-status : Int, close-bit : Int, bad-descriptor : Int, bad-argument : Int, exhausted : Int)) -> SlotCompletion
+  number is result-number (finished, codes)
+  complete-return ((current, finished), number)
+
+pub slots-return is fn ((current : DescriptorTable, plan : SlotPlan, report : SlotReport), codes : Record (limit : Int, last-status : Int, close-bit : Int, bad-descriptor : Int, bad-argument : Int, exhausted : Int)) -> SlotCompletion
+  profile-table? (current, codes limit)
+    false then WithheldSlot current
+    true then confirmed-result ((current, slots-finish (current, (plan, report))), codes)
