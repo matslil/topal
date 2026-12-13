@@ -169,6 +169,20 @@ impl Session {
             )
         };
         match subject {
+            // TOPAL-DECISION-UNION-001. A bare matcher denotes a
+            // payload-free alternative in the subject's own declaration.
+            // Looking up a caller binding can select an unrelated sum.
+            Value::Union(union) => {
+                if !matches!(union.declaration.get(name), Some(None)) {
+                    return Err(diagnostic(
+                        source,
+                        "E-UNBOUND-NAME",
+                        matcher,
+                        format!("`{name}` is not a payload-free alternative of `{}`", union.type_name),
+                    ));
+                }
+                Ok(union.payload.is_none() && union.alternative == name)
+            }
             Value::Enum {
                 declaration: Some(labels),
                 alternative,
