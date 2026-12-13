@@ -1013,6 +1013,31 @@ string adds offset 800 before the final zero. These are positions in
 a [layout calculation](../../step-4-runtime-environments.md#checking-the-hosted-vector-copy),
 with no image replacement or address access.
 
+## Check descriptors after each copy
+
+The [copy and descriptor tests](test_exec_descriptors.py) use the
+[fixed inputs](test_exec_vectors.py) and the four modules from the
+[layout tests](#check-argument-and-environment-vectors). They add the
+[descriptor table](../../kernel/vfs/descriptors.t) and, for the last
+case only, an [immutable file](../../kernel/vfs/immutable-file.t).
+Review the modules and [comparison](published_directory.py) first.
+All slots, positions and contents are Topal values.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_exec_descriptors.py -f -v \
+  ExecDescriptors.test_copy_before_filtering \
+  ExecDescriptors.test_missing_or_changed_owner \
+  ExecDescriptors.test_private_release_reports \
+  ExecDescriptors.test_three_generations_keep_position
+```
+
+Expect all four names. On a missing or changed generation, expect
+`OwnerMismatch` with an unchanged table and no drops. In the last
+case the four one-byte reads must return `a`, `b`, `c` and `d`.
+Only the final close can release the description. Stop at a discrepancy
+or a missing observation. The [results](../../step-4-repeated-static-exec.md#checking-successive-copies-before-commit)
+cover the proposed table and file states before a live commit.
+
 ## Check a fixed clock
 
 On the provider board, follow either reference to `/oscillator` and
