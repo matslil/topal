@@ -141,22 +141,29 @@ candidate and full count against 2^47, inclusive, as in the
 An excessive end gives `EFAULT` even at EOF. Never retain the candidate
 in the portable request. Complete the signed interval check with the
 chosen position before clipping. Only the resulting prefix needs
-writable capacity. The address limit and 256-byte quantum are profile
-choices. No integer here denotes a host address to access.
+writable capacity. Match the decoded slot number against the observation
+before accepting its owner or absence. The address limit and 256-byte
+quantum are profile choices. No integer here denotes a host address to
+access.
 
 ## TK-VFS-IMMUTABLE-DELIVERY-001
 
 The serialized owner keeps the original state private while preparing
 one read. Select the same prefix as the existing count-based service.
 A zero or EOF result requires no writable capacity or delivery. If a
-positive prefix cannot fit, report `EFAULT` without proposing any bytes.
+positive prefix exceeds a known nonnegative capacity, report `EFAULT`
+without proposing any bytes. Missing or negative capacity leaves a
+positive transfer unconfirmed.
 Otherwise offer exactly those bytes. Only an identical complete receipt
 permits publication. A missing, altered or unsolicited receipt withholds
 the result and preserves the original state. A successful positional
 transfer never installs its offset, even temporarily. Sequential success
 advances every alias by the returned length.
 
-Keep the preparation and receipt together within one serialized call.
+Match the reference, supplied position or sequential choice and complete
+count before reporting the result. A byte count alone cannot identify
+an invocation. Keep the preparation and receipt together within one
+serialized call.
 Values cannot authenticate delivery or identify identical replies from
 different calls. A real binding still owes the [live transfer rules](../../spec/systems-profile.md#topal-systems-static-process-fd-read-001--position-derived-immutable-file-reads)
 and [positional obligations](../../spec/systems-profile.md#topal-systems-positional-file-transfer-001--invocation-owned-regular-position).
