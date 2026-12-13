@@ -362,3 +362,45 @@ pub file-finish-handoff is fn (handoff : FileHandoff, confirmed : Optional (Int,
   handoff
     RetainedFile state then state
     OfferedFile data then finish-offer (data, confirmed)
+
+# Require a single choice before asking the owner to change position.
+SeekChoice is Union
+  NoChoice
+  Chosen : FileAction
+  Conflicting
+
+add-choice is fn (choices : SeekChoice, action : FileAction) -> SeekChoice
+  choices
+    NoChoice then Chosen action
+    otherwise Conflicting
+
+include-seek is fn (choices : SeekChoice, (selected : Boolean, action : FileAction)) -> SeekChoice
+  selected
+    true then add-choice (choices, action)
+    false then choices
+
+select-seek is fn (request : Record (reference : Optional (Int, Int), offset : Int, start : Boolean, current : Boolean, end : Boolean, data : Boolean, hole : Boolean)) -> SeekChoice
+  offset is request offset
+  a is include-seek (NoChoice, (request start, SeekStart offset))
+  b is include-seek (a, (request current, SeekCurrent offset))
+  c is include-seek (b, (request end, SeekEnd offset))
+  d is include-seek (c, (request data, SeekData offset))
+  include-seek (d, (request hole, SeekHole offset))
+
+apply-selected-seek is fn (state : FileDescription, (reference : (Int, Int), selected : SeekChoice)) -> FileTransition
+  selected
+    Chosen action then apply-action ((state, action), reference)
+    otherwise FileResult (state, NoFileReference)
+
+pub file-seek-slot is fn (state : FileDescription, request : Record (reference : Optional (Int, Int), offset : Int, start : Boolean, current : Boolean, end : Boolean, data : Boolean, hole : Boolean)) -> FileTransition
+  request reference
+    None then FileResult (state, NoFileReference)
+    Some pair then apply-selected-seek (state, (pair, select-seek request))
+
+pub file-seek-outcome is fn (transition : FileTransition) -> Record (position : Optional Int, invalid : Boolean, no-extent : Boolean)
+  missing : Optional Int is None
+  file-reply transition
+    FilePosition value then (position is Some value, invalid is false, no-extent is false)
+    InvalidFileSeek then (position is missing, invalid is true, no-extent is false)
+    NoFileExtent then (position is missing, invalid is false, no-extent is true)
+    otherwise (position is missing, invalid is false, no-extent is false)
