@@ -236,7 +236,7 @@ fn audit_provider_process_entry(file: &object::File<'_>) -> (Vec<u8>, Vec<u8>, V
         (480_u32, 1_u32),
         (488, 1),
         (496, 0x2180),
-        (512, 0x4400),
+        (512, 0x0440),
         (528, 4096),
     ] {
         assert!(

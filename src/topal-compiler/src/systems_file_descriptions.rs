@@ -122,6 +122,14 @@ fn slot(e: &mut E<'_>, index: super::R) {
     e.rr(0x01, R13, R12);
     e.add(R13, SLOTS);
 }
+fn stage_fields(e: &mut E<'_>, fields: &[(u32, &[u8])]) {
+    for &(value, offsets) in fields {
+        e.imm(A, u64::from(value));
+        for &offset in offsets {
+            e.store(R12, STAGING + i32::from(offset), A);
+        }
+    }
+}
 fn return_value(e: &mut E<'_>) {
     emit_static_process_sysret(e.0);
 }
@@ -594,12 +602,7 @@ pub(in super::super) fn emit_transfer_services(
     e.0.call("runtime-writable-extent");
     e.0.jump_if(0x82, "fd-efault");
     wipe_staging(&mut e);
-    e.imm(A, 1);
-    e.store(R12, STAGING, A);
-    e.store(R12, STAGING + 8, A);
-    e.store(R12, STAGING + 16, A);
-    e.imm(A, 4096);
-    e.store(R12, STAGING + 56, A);
+    stage_fields(&mut e, crate::systems_console_stat::DEFAULTS);
     e.load(A, R14, 0);
     e.cmp(A, super::volatile_files::KIND);
     e.0.jump_if(0x84, "file-stat");
@@ -611,10 +614,7 @@ pub(in super::super) fn emit_transfer_services(
     e.0.jump_if(0x84, "pipe-stat");
     e.cmp(A, 6);
     e.0.jump_if(0x84, "pipe-stat");
-    e.imm(A, 0x2180);
-    e.store(R12, STAGING + 24, A);
-    e.imm(A, 0x4400);
-    e.store(R12, STAGING + 40, A);
+    stage_fields(&mut e, crate::systems_console_stat::CHARACTER);
     e.0.jump("fd-stat-publish");
     e.0.bind("fd-stat-file")?;
     e.load(R15, R14, 32);

@@ -515,7 +515,7 @@ fn initial_user_entry_payload() -> Result<InitialUserEntryPayload, CompileError>
         (8_u8, 1_u32),
         (16, 1),
         (24, 0x2180),
-        (40, 0x4400),
+        (40, 0x0440),
         (56, 4096),
     ] {
         continuation.bytes(&[0xc7, 0x44, 0x24, offset]);
