@@ -49,7 +49,7 @@ def stat_descriptor(table,fd):
                   72:word(obj+72),88:word(obj+80),104:word(obj+88)}
         return stat_record(fields),'pipe-reader' if kind == 5 else 'pipe-writer',None
     assert kind in [1,2]
-    return stat_record({0:1,8:1,16:1,24:0x2180,40:0x4400,56:4096}),'terminal',None
+    return stat_record({0:0,8:1,16:1,24:0x2180,40:0x0440,56:4096}),'terminal',None
 
 def stat_snapshot():
     table = word(context+928)

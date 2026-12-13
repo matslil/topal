@@ -216,7 +216,7 @@ fn audit_provider_process_entry(file: &object::File<'_>) -> (Vec<u8>, Vec<u8>, V
                 .any(|window| window == [0x48, 0x81, 0x7c, 0x24, 24, 0x80, 0x21, 0, 0, 0x75])
             && shell_continuation
                 .windows(10)
-                .any(|window| window == [0x48, 0x81, 0x7c, 0x24, 40, 0, 0x44, 0, 0, 0x75])
+                .any(|window| window == [0x48, 0x81, 0x7c, 0x24, 40, 64, 4, 0, 0, 0x75])
             && shell_continuation
                 .windows(10)
                 .any(|window| window == [0x48, 0x81, 0x7c, 0x24, 56, 0, 0x10, 0, 0, 0x75]),

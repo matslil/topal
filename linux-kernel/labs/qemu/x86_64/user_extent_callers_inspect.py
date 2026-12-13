@@ -643,7 +643,7 @@ class StatComplete(gdb.Breakpoint):
             stat_outputs_checked(False)
             assert state()[:3]==[1,0x619000,34]
             c=context();assert memory(c+104,1)[0]==26 and memory(c+616,1)[0]==1
-            expected=[0,1,1,0x2180,0,0x4400,0,4096]+[0]*10
+            expected=[0,1,1,0x2180,0,0x0440,0,4096]+[0]*10
             assert words(value('$r12'),18)==expected
             observed['scope']='Focused normal console-fstat/startup component; remaining descriptor cases, whole-process cleanup and publication are not checked'
             observed['passed']=True
