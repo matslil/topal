@@ -2,6 +2,7 @@
 
 import itertools
 import unittest
+from unittest.mock import patch
 
 from published_directory import PublishedComparison, VFS_LIBRARY
 from test_compiled_policy import KERNEL
@@ -47,6 +48,30 @@ def expected(mode, modifiers):
 
 
 class OpenFlags(PublishedComparison):
+    def compare_batches(self, batches):
+        for i, cases in enumerate(batches):
+            if i:
+                self.new_workspace()
+            try:
+                self.compare_words(cases)
+            except Exception as error:
+                error.add_note(f"open flag batch {i + 1}")
+                raise
+
+    def test_batch_isolation(self):
+        # No tool starts. The second interpreter disagrees and stops the run.
+        first = self.app
+        batch = [(3, OUTSIDE)]
+        expected = (answers(OUTSIDE) + "\n").encode()
+        with patch.object(self, "output", side_effect=[expected, b"wrong\n"]) as run, \
+                patch.object(self, "compare_profiles") as profiles:
+            with self.assertRaises(AssertionError) as failure:
+                self.compare_batches([batch, batch, batch])
+        self.assertIn("open flag batch 2", failure.exception.__notes__)
+        self.assertNotEqual(first.parent, self.app.parent)
+        self.assertEqual([c.args[0][-1] for c in run.call_args_list], [first, self.app])
+        profiles.assert_called_once()
+
     def compare_words(self, cases):
         bindings, observed, replies = [], [], []
         for i, (word, reply) in enumerate(cases):
@@ -69,22 +94,25 @@ class OpenFlags(PublishedComparison):
     def test_modes(self):
         # Exercise all 256 combinations, including the fourth access mode.
         groups = itertools.product((0, NONBLOCK), (0, LARGEFILE), (0, CLOEXEC))
+        batches = []
         for nonblocking, large, close in groups:
             group = nonblocking | large | close
-            with self.subTest(group=group):
-                cases = []
-                rest = itertools.product((0, NOCTTY), (0, DIRECTORY), (0, NOFOLLOW))
-                for tty, directory, follow in rest:
-                    mask = group | tty | directory | follow
-                    cases.extend((mode | mask, expected(mode, mask)) for mode in range(4))
-                self.compare_words(cases)
+            cases = []
+            rest = itertools.product((0, NOCTTY), (0, DIRECTORY), (0, NOFOLLOW))
+            for tty, directory, follow in rest:
+                mask = group | tty | directory | follow
+                cases.extend((mode | mask, expected(mode, mask)) for mode in range(4))
+            batches.append(cases)
+        self.compare_batches(batches)
 
     def test_unknown_bits(self):
         allowed = 3 | sum(MODIFIERS)
         bits = [1 << i for i in range(32) if not allowed & (1 << i)]
         self.assertEqual(len(bits), 24)
-        self.compare_words([(bit, OUTSIDE) for bit in bits])
-        self.compare_words([(bit | sum(MODIFIERS) | 2, OUTSIDE) for bit in bits])
+        self.compare_batches([
+            [(bit, OUTSIDE) for bit in bits],
+            [(bit | sum(MODIFIERS) | 2, OUTSIDE) for bit in bits],
+        ])
 
     def test_priority(self):
         # A refused mode cannot turn into a read even with a valid name
