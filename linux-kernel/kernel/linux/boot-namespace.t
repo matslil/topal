@@ -145,3 +145,16 @@ pub boot-getcwd is fn (path : Optional List Int, transfer : (Int, Optional Int))
 # TK-VFS-CWD-CALL-001. A known permission denial in the boot profile.
 pub boot-cwd-denied is fn () -> Int
   -13
+
+# Accept only rows checked together with the live directory reference.
+cwd-identity is fn ((owner : Int, serial : Int, rows : List (Int, Int, Int, List Int))) -> Optional (Int, Int, Int)
+  absent : Optional (Int, Int, Int) is None
+  first-object rows
+    None then absent
+    Some id then Some (owner, serial, id)
+
+pub boot-cwd-identity is fn (observed : Optional (Int, Int, List (Int, Int, Int, List Int))) -> Optional (Int, Int, Int)
+  absent : Optional (Int, Int, Int) is None
+  observed
+    None then absent
+    Some data then cwd-identity data

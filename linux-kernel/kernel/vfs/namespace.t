@@ -977,15 +977,25 @@ cwd-unchanged is fn (original : WorkingDirectory) -> CwdCompletion
   absent : Optional Int is None
   CwdReturned (original, absent)
 
+cwd-error is fn (original : WorkingDirectory, code : Int) -> CwdCompletion
+  code < 0
+    true then CwdReturned (original, Some code)
+    false then cwd-unchanged original
+
+cwd-failure is fn (original : WorkingDirectory, error : Optional Int) -> CwdCompletion
+  error
+    None then cwd-unchanged original
+    Some code then cwd-error (original, code)
+
 cwd-stopped is fn ((original : WorkingDirectory, error : Optional Int), access : Optional (Int, Boolean)) -> CwdCompletion
   access
-    None then CwdReturned (original, error)
+    None then cwd-failure (original, error)
     Some decision then cwd-unchanged original
 
 cwd-authorized is fn ((original : WorkingDirectory, id : Int), (allowed : Boolean, denied : Int)) -> CwdCompletion
   allowed
     true then CwdReturned (cwd-state (cwd-resolved (original, Some id)), Some 0)
-    false then CwdReturned (original, Some denied)
+    false then cwd-error (original, denied)
 
 cwd-permission is fn ((original : WorkingDirectory, id : Int, denied : Int), (observed : Int, allowed : Boolean)) -> CwdCompletion
   observed = id

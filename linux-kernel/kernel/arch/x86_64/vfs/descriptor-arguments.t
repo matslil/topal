@@ -475,22 +475,34 @@ pub ListingSelection is Union
   ListingOwner : ((Int, Int), Int)
   UnknownListing
 
-live-listing is fn ((reference : (Int, Int), status : Int, stream : Boolean), count : Int) -> ListingSelection
+# getdents64 and fchdir share descriptor and inherited type checks.
+DirectorySlot is Union
+  SlotError : Int
+  SlotOwner : (Int, Int)
+  SlotUnknown
+
+live-directory-slot is fn ((reference : (Int, Int), status : Int, stream : Boolean)) -> DirectorySlot
   inherited-pair? reference
-    true then ListingFailure -20
-    false then ListingOwner (reference, count)
+    true then SlotError -20
+    false then SlotOwner reference
 
-endpoint-listing is fn (endpoint : DescriptorEndpoint, count : Int) -> ListingSelection
+directory-endpoint is fn (endpoint : DescriptorEndpoint) -> DirectorySlot
   endpoint
-    UnknownEndpoint then UnknownListing
-    MissingEndpoint then ListingFailure -9
-    LiveEndpoint data then live-listing (data, count)
+    UnknownEndpoint then SlotUnknown
+    MissingEndpoint then SlotError -9
+    LiveEndpoint data then live-directory-slot data
 
-selected-listing is fn ((fd : Int, count : Int), (initial : List (Int, Int), source : Record (descriptor : Optional Int, missing : Boolean, owner : Optional (Int, Int), reference : Optional (Int, Int)))) -> ListingSelection
+directory-slot is fn (fd : Int, (initial : List (Int, Int), source : Record (descriptor : Optional Int, missing : Boolean, owner : Optional (Int, Int), reference : Optional (Int, Int)))) -> DirectorySlot
   observation is (missing is source missing, owner is source owner, reference is source reference)
   matches-observation? (fd, source descriptor)
-    false then UnknownListing
-    true then endpoint-listing (descriptor-endpoint (initial, observation), count)
+    false then SlotUnknown
+    true then directory-endpoint (descriptor-endpoint (initial, observation))
+
+selected-listing is fn ((fd : Int, count : Int), (initial : List (Int, Int), source : Record (descriptor : Optional Int, missing : Boolean, owner : Optional (Int, Int), reference : Optional (Int, Int)))) -> ListingSelection
+  directory-slot (fd, (initial, source))
+    SlotUnknown then UnknownListing
+    SlotError code then ListingFailure code
+    SlotOwner reference then ListingOwner (reference, count)
 
 pub descriptor-listing is fn (args : ListingArguments, (initial : List (Int, Int), source : Record (descriptor : Optional Int, missing : Boolean, owner : Optional (Int, Int), reference : Optional (Int, Int)))) -> ListingSelection
   args
@@ -548,3 +560,51 @@ pub descriptor-listing-error is fn (plan : ListingCall) -> Optional Int
   plan
     ListingError code then Some code
     otherwise absent
+
+# LK-X64-CWD-001. A valid slot only identifies an open description.
+# Require its current owner and serial with the directory identity.
+unknown-cwd is fn () -> Record (object : Optional Int, error : Optional Int)
+  absent : Optional Int is None
+  (object is absent, error is absent)
+
+failed-cwd is fn (code : Int) -> Record (object : Optional Int, error : Optional Int)
+  absent : Optional Int is None
+  (object is absent, error is Some code)
+
+early-cwd is fn (code : Int, (file : Optional (Int, Int), directory : Optional (Int, Int, Int))) -> Record (object : Optional Int, error : Optional Int)
+  directory
+    Some data then unknown-cwd ()
+    None then unclaimed-cwd (code, file)
+
+unclaimed-cwd is fn (code : Int, file : Optional (Int, Int)) -> Record (object : Optional Int, error : Optional Int)
+  no-read-pair? file
+    true then failed-cwd code
+    false then unknown-cwd ()
+
+observed-cwd is fn ((reference : (Int, Int), file : Optional (Int, Int)), (owner : Int, serial : Int, object : Int)) -> Record (object : Optional Int, error : Optional Int)
+  absent : Optional Int is None
+  agrees is ((owner, serial) = reference) and (object > 0)
+  agrees and (no-read-pair? file)
+    true then (object is Some object, error is absent)
+    false then unknown-cwd ()
+
+regular-cwd is fn (reference : (Int, Int), file : Optional (Int, Int)) -> Record (object : Optional Int, error : Optional Int)
+  matches-read-pair? (reference, file)
+    true then failed-cwd -20
+    false then unknown-cwd ()
+
+owned-cwd is fn (reference : (Int, Int), (file : Optional (Int, Int), directory : Optional (Int, Int, Int))) -> Record (object : Optional Int, error : Optional Int)
+  directory
+    Some data then observed-cwd ((reference, file), data)
+    None then regular-cwd (reference, file)
+
+resolved-cwd is fn (slot : DirectorySlot, reports : (Optional (Int, Int), Optional (Int, Int, Int))) -> Record (object : Optional Int, error : Optional Int)
+  slot
+    SlotUnknown then unknown-cwd ()
+    SlotError code then early-cwd (code, reports)
+    SlotOwner reference then owned-cwd (reference, reports)
+
+pub descriptor-cwd is fn ((word : Int, initial : List (Int, Int), source : Record (descriptor : Optional Int, missing : Boolean, owner : Optional (Int, Int), reference : Optional (Int, Int))), reports : (Optional (Int, Int), Optional (Int, Int, Int))) -> Record (object : Optional Int, error : Optional Int)
+  decode-descriptor word
+    None then unknown-cwd ()
+    Some fd then resolved-cwd (directory-slot (fd, (initial, source)), reports)

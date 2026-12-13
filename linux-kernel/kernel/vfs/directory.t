@@ -573,3 +573,17 @@ pub directory-completion is fn (transition : DirectoryTransition) -> Record (spa
   directory-reply transition
     DirectoryRead attempt then read-completion attempt
     otherwise without-span (false, false)
+
+# TK-VFS-CWD-CALL-001. Keep the reference with the observed rows.
+# The shared cursor is neither an input to identity nor an output here.
+bound-listing is fn ((owner : Int, serial : Int), observed : Optional List (Int, Int, Int, List Int)) -> Optional (Int, Int, List (Int, Int, Int, List Int))
+  missing : Optional (Int, Int, List (Int, Int, Int, List Int)) is None
+  observed
+    None then missing
+    Some rows then Some (owner, serial, rows)
+
+pub directory-cwd-observation is fn (state : DirectoryDescription, (selected : Optional (Int, Int), expected : Optional (List (Int, Int, Int, List Int), List Int))) -> Optional (Int, Int, List (Int, Int, Int, List Int))
+  missing : Optional (Int, Int, List (Int, Int, Int, List Int)) is None
+  selected
+    None then missing
+    Some pair then bound-listing (pair, directory-observe (state, (pair, expected)))
