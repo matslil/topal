@@ -341,7 +341,15 @@ remaining 56. At index 4, a request for 31 bytes could not fit the 32-byte
 
 The [checks](tools/device-tree/README.md#check-the-published-directory-modules)
 compare the compiler's input record before running the hosted application.
-They exercise source composition. Live reservation ownership, generation
+The [handoff comparison](step-4-source-descriptors.md#inheriting-the-initial-descriptors)
+initially expected a VFS module ahead of `linux.boot-namespace`.
+Both compiler records followed the [identity order rule](../spec/compiler.md#topal-compiler-library-source-001--qualified-source-library-functions).
+The fixture now checks its expectations before staging. Mocked cases
+reject reversed or repeated fixture entries before invoking either
+tool, and reject the same errors in the compiler record before launch.
+The ordered record reaches the launch mock exactly once.
+
+These comparisons exercise source composition. Live reservation ownership, generation
 changes, access control, guest publication and transfer to an application
 in the VM remain open.
 

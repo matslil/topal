@@ -62,13 +62,31 @@ class PublishedDirectory(PublishedComparison):
             self.assertEqual(staged.read_bytes(), expected)
             run.assert_not_called()
 
+    def test_fixture_order(self):
+        # A bad expectation should be diagnosed before invoking either tool.
+        first = self.work / "linux/sample.t"
+        second = self.work / "vfs/sample.t"
+        for module in (first, second):
+            module.parent.mkdir()
+            module.write_text(PREAMBLE + "pub answer is 42\n", encoding="utf-8")
+        with patch.object(self, "output") as run:
+            for modules in ([second, first], [first, first]):
+                with self.subTest(modules=modules):
+                    with self.assertRaisesRegex(AssertionError, "identity order"):
+                        self.compare_text("42\n", LINUX_LIBRARY + VFS_LIBRARY, modules, "42")
+                    self.assertFalse(any(self.app.iterdir()))
+            run.assert_not_called()
+
     def test_metadata_before_execution(self):
         # Synthetic metadata and a mock. No tool or application is started.
         source = self.app / "application.t"
         source.write_text(PREAMBLE + "42\n", encoding="utf-8")
         output = self.work / "sample"
         record_path = output.with_suffix(".topal.json")
-        deps = [{"identity": "vfs.dirent64", "sha256": "1" * 64}]
+        deps = [
+            {"identity": "linux.boot-namespace", "sha256": "1" * 64},
+            {"identity": "vfs.descriptor-arguments", "sha256": "2" * 64},
+        ]
         complete = {
             "schema": "topal.native-artifact/1", "target_triple": TARGET, "optimization": 0,
             "source_sha256": hashlib.sha256(source.read_bytes()).hexdigest(), "dependencies": deps,
@@ -79,7 +97,9 @@ class PublishedDirectory(PublishedComparison):
             for change in (
                 {"schema": "future"}, {"target_triple": "other"}, {"optimization": 2},
                 {"source_sha256": "0" * 64}, {"dependencies": []},
-                {"dependencies": [dict(deps[0], sha256="2" * 64)]},
+                {"dependencies": deps[::-1]},
+                {"dependencies": [deps[0], deps[0]]},
+                {"dependencies": [deps[0], dict(deps[1], sha256="3" * 64)]},
             ):
                 with self.subTest(change=change):
                     record_path.write_text(json.dumps(complete | change), encoding="utf-8")
