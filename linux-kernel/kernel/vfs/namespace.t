@@ -259,7 +259,7 @@ pub namespace-children is fn (tree : Namespace, result : NameResult) -> Optional
 # directory target and original absolute text in the same snapshot.
 pub LinkView is Union
   WithoutLink : Namespace
-  DirectoryLink : ((Int, Int, List (Int, Int, List Int, Boolean, Boolean, Int, Int)), (Int, List Int, Int, List Int))
+  DirectoryLink : (Int, Int, List (Int, Int, List Int, Boolean, Boolean, Int, Int), (Int, List Int, Int, List Int))
   InvalidLinkView
 
 matches-owner? is fn (result : NameResult, owner : Int) -> Boolean
@@ -282,7 +282,7 @@ bind-link is fn ((root-id : Int, limit : Int, rows : List (Int, Int, List Int, B
   parent-ok is matches-owner? (namespace-lookup (tree, (absent, parent)), owner)
   target-ok is target-directory? (tree, (target, text))
   parent-ok and (target-ok and (component-ok? (key, limit)))
-    true then DirectoryLink ((root-id, limit, rows), (owner, key, target, text))
+    true then DirectoryLink (root-id, limit, rows, (owner, key, target, text))
     false then InvalidLinkView
 
 bind-view is fn (data : (Int, Int, List (Int, Int, List Int, Boolean, Boolean, Int, Int)), binding : Optional (Int, List Int, List Int, Int, List Int)) -> LinkView
@@ -349,32 +349,32 @@ linked-final is fn ((walk : Walk, remaining : Int), (rows : List (Int, Int, List
     Reading key then linked-component (finish-key (rows, key), (link, follow, remaining))
     Stopped result then ResolvedName (result, remaining)
 
-linked-path is fn ((root-id : Int, limit : Int, rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int)), (link : (Int, List Int, Int, List Int), base : Optional Int, bytes : List Int, b0 : Int, follow : Boolean, remaining : Int)) -> LinkResolution
-  initial is start-walk ((rows, root-id), (base, b0))
+linked-start is fn ((rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int), root-id : Int), (base : Optional Int, bytes : List Int)) -> Walk
+  bytes
+    Empty then Stopped MissingName
+    Entry (b, rest) then start-walk ((rows, root-id), (base, b))
+
+checked-start is fn ((rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int), root-id : Int), (base : Optional Int, bytes : List Int)) -> Walk
+  valid-name-bytes? bytes
+    false then Stopped InvalidNameBytes
+    true then linked-start ((rows, root-id), (base, bytes))
+
+linked-path is fn ((root-id : Int, limit : Int, rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int), link : (Int, List Int, Int, List Int)), (base : Optional Int, bytes : List Int, follow : Boolean, remaining : Int)) -> LinkResolution
+  initial is checked-start ((rows, root-id), (base, bytes))
   final is bytes fold (Tracking (initial, remaining)) { state, b } linked-step (state, (rows, limit, link, b))
   final
     Tracking pair then linked-final (pair, (rows, link, follow))
 
-linked-components is fn ((data : (Int, Int, List (Int, Int, List Int, Boolean, Boolean, Int, Int)), link : (Int, List Int, Int, List Int)), (base : Optional Int, bytes : List Int, follow : Boolean, remaining : Int)) -> LinkResolution
-  bytes
-    Empty then ResolvedName (MissingName, remaining)
-    Entry (b, rest) then linked-path (data, (link, base, bytes, b, follow, remaining))
-
-linked-name is fn ((view : ((Int, Int, List (Int, Int, List Int, Boolean, Boolean, Int, Int)), (Int, List Int, Int, List Int)), follow : Boolean, remaining : Int), (base : Optional Int, bytes : List Int)) -> LinkResolution
-  valid-name-bytes? bytes
-    false then ResolvedName (InvalidNameBytes, remaining)
-    true then linked-components (view, (base, bytes, follow, remaining))
-
-walk-view is fn ((view : LinkView, input : (Optional Int, List Int)), (follow : Boolean, remaining : Int)) -> LinkResolution
+walk-view is fn ((view : LinkView, follow : Boolean, remaining : Int), (base : Optional Int, bytes : List Int)) -> LinkResolution
   view
     InvalidLinkView then ResolvedName (UnavailableTree, remaining)
-    WithoutLink tree then ResolvedName (namespace-lookup (tree, input), remaining)
-    DirectoryLink data then linked-name ((data, follow, remaining), input)
+    WithoutLink tree then ResolvedName (namespace-lookup (tree, (base, bytes)), remaining)
+    DirectoryLink data then linked-path (data, (base, bytes, follow, remaining))
 
 start-linked is fn ((view : LinkView, input : (Optional Int, List Int)), (follow : Boolean, remaining : Int)) -> LinkResolution
   remaining < 0
     true then ResolvedName (UnavailableTree, 0)
-    false then walk-view ((view, input), (follow, remaining))
+    false then walk-view ((view, follow, remaining), input)
 
 pub namespace-lookup-linked is fn (view : LinkView, (input : (Optional Int, List Int), options : (Boolean, Int))) -> LinkResolution
   start-linked ((view, input), options)
@@ -390,6 +390,9 @@ pub namespace-link-result is fn (resolution : LinkResolution) -> NameResult
 # Return the exact lookup for an error or a handoff to another owner.
 pub LinkRead is Union
   InvalidLinkCapacity
+  IncompleteLinkName
+  OverlongLinkName
+  UnverifiedLink
   NotSymbolic
   LinkReadLookup : LinkResolution
   LinkSource : (Int, List Int, List Int)
@@ -413,7 +416,7 @@ resolve-link-read is fn (resolution : LinkResolution, capacity : Int) -> LinkRea
 pub namespace-readlink is fn ((view : LinkView, input : (Optional Int, List Int)), (capacity : Int, remaining : Int)) -> LinkRead
   capacity <= 0
     true then InvalidLinkCapacity
-    false then resolve-link-read (namespace-lookup-linked (view, (input, (false, remaining))), capacity)
+    false then resolve-link-read (start-linked ((view, input), (false, remaining)), capacity)
 
 checked-link-source is fn ((owner : Int, key : List Int, bytes : List Int), access : (Int, List Int, Boolean)) -> Optional List Int
   absent : Optional List Int is None
@@ -619,6 +622,113 @@ pub namespace-copied? is fn (path : CopiedPath) -> Boolean
   path
     PathBytes bytes then true
     otherwise false
+
+# TK-X64-READLINK-001. The adapter supplies a signed capacity, a
+# checked base and a path bound. Empty-name descriptor reads need
+# another owner. Keep them out of the nonempty pathname operation.
+LinkPreparation is Union
+  NoLinkPath : LinkRead
+  LinkPath : (List Int, Int)
+
+link-after-copy is fn (path : CopiedPath, capacity : Int) -> LinkPreparation
+  path
+    PathBytes bytes then LinkPath (bytes, capacity)
+    IncompletePath then NoLinkPath IncompleteLinkName
+    PathTooLong then NoLinkPath OverlongLinkName
+    otherwise NoLinkPath UnverifiedLink
+
+copy-link-name is fn ((prefix : List Int, limit : Int), capacity : Int) -> LinkPreparation
+  capacity <= 0
+    true then NoLinkPath InvalidLinkCapacity
+    false then link-after-copy (namespace-copy (prefix, limit), capacity)
+
+prepare-link is fn (source : (List Int, Int), capacity : Optional Int) -> LinkPreparation
+  capacity
+    None then NoLinkPath UnverifiedLink
+    Some size then copy-link-name (source, size)
+
+read-link-path is fn ((view : LinkView, base : Optional Int, remaining : Int), (bytes : List Int, capacity : Int)) -> LinkRead
+  resolve-link-read (start-linked ((view, (base, bytes)), (false, remaining)), capacity)
+
+pub namespace-link-request is fn ((view : LinkView, base : Optional Int, prefix : List Int), (limit : Int, capacity : Optional Int, remaining : Int)) -> LinkRead
+  prepare-link ((prefix, limit), capacity)
+    NoLinkPath refusal then refusal
+    LinkPath ready then read-link-path ((view, base, remaining), ready)
+
+pub LinkCompletion is Union
+  LinkCount : Int
+  LinkCopyFault
+  LinkRejected : LinkRead
+  UnconfirmedLink
+
+link-delivery is fn (expected : List Int, (receipt : Optional List Int, fault : Boolean)) -> LinkCompletion
+  fault
+    true then link-fault receipt
+    false then link-delivered (confirm-link-bytes (expected, receipt))
+
+link-fault is fn (receipt : Optional List Int) -> LinkCompletion
+  receipt
+    None then LinkCopyFault
+    Some bytes then UnconfirmedLink
+
+link-delivered is fn (count : Optional Int) -> LinkCompletion
+  count
+    Some size then LinkCount size
+    None then UnconfirmedLink
+
+link-transfer is fn (expected : Optional List Int, observation : (Optional List Int, Boolean)) -> LinkCompletion
+  expected
+    None then UnconfirmedLink
+    Some bytes then link-delivery (bytes, observation)
+
+link-early is fn (request : LinkRead, (access : Optional (Int, List Int, Boolean), receipt : Optional List Int, fault : Boolean)) -> LinkCompletion
+  access
+    Some decision then UnconfirmedLink
+    None then check-early-link (request, (receipt, fault))
+
+check-early-link is fn (request : LinkRead, (receipt : Optional List Int, fault : Boolean)) -> LinkCompletion
+  receipt
+    Some bytes then UnconfirmedLink
+    None then link-stopped (request, fault)
+
+link-stopped is fn (request : LinkRead, fault : Boolean) -> LinkCompletion
+  fault
+    true then UnconfirmedLink
+    false then LinkRejected request
+
+pub namespace-link-complete is fn (request : LinkRead, (access : Optional (Int, List Int, Boolean), receipt : Optional List Int, fault : Boolean)) -> LinkCompletion
+  request
+    LinkSource source then link-transfer (namespace-link-payload (request, access), (receipt, fault))
+    UnverifiedLink then UnconfirmedLink
+    otherwise link-early (request, (access, receipt, fault))
+
+link-walk-error is fn (found : NameResult, codes : Record (inaccessible : Int, too-long : Int, missing : Int, invalid-base : Int, not-directory : Int, invalid : Int, exhausted : Int)) -> Optional Int
+  absent : Optional Int is None
+  found
+    MissingName then Some (codes missing)
+    InvalidBase then Some (codes invalid-base)
+    NotDirectory then Some (codes not-directory)
+    ComponentTooLong then Some (codes too-long)
+    LinkLimit then Some (codes exhausted)
+    otherwise absent
+
+link-error is fn (request : LinkRead, codes : Record (inaccessible : Int, too-long : Int, missing : Int, invalid-base : Int, not-directory : Int, invalid : Int, exhausted : Int)) -> Optional Int
+  absent : Optional Int is None
+  request
+    InvalidLinkCapacity then Some (codes invalid)
+    NotSymbolic then Some (codes invalid)
+    IncompleteLinkName then Some (codes inaccessible)
+    OverlongLinkName then Some (codes too-long)
+    LinkReadLookup result then link-walk-error (namespace-link-result result, codes)
+    otherwise absent
+
+pub namespace-link-number is fn (completion : LinkCompletion, codes : Record (inaccessible : Int, too-long : Int, missing : Int, invalid-base : Int, not-directory : Int, invalid : Int, exhausted : Int)) -> Optional Int
+  absent : Optional Int is None
+  completion
+    LinkCount size then Some size
+    LinkCopyFault then Some (codes inaccessible)
+    LinkRejected request then link-error (request, codes)
+    UnconfirmedLink then absent
 
 # Resolve only after copy and slot selection. A local target retains
 # its snapshot, proposed description, metadata and original access intent.
