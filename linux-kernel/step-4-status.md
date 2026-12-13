@@ -59,8 +59,11 @@ after a seek, duplicate and close. The [working directory cases](step-4-source-n
 now check selection, retained directory aliases, parent names and
 simulated delivery of the terminated path. The [descriptor comparisons](step-4-source-descriptors.md)
 now check slot reuse, exec filtering and release through both owners.
-An independent next check can combine [access intent](design/readonly-open-access.md)
-and copied paths with the slot proposal before opening a file.
+The [pathname cases](step-4-source-open.md) now check copy limits,
+exhaustion before lookup, immutable access and owner confirmation. They
+also follow a synthetic Device Tree property through two reads.
+An independent next check can compare native-width open flags and the
+resulting semantic requests using fixed integers and the existing profile.
 The procfs link, live sysfs and credentials remain open.
 The compiler checks do not establish a
 callable library or a stack bound. Guest publication, access and delivery

@@ -486,6 +486,29 @@ For a positional mismatch compare the returned reference before looking
 at the bytes. A duplicate keeps the description number and gets a new
 serial. Another open gets a new description number and starts at zero.
 
+## Check immutable opens
+
+Read the [fixed cases](test_open_path.py), the [module comparison](published_directory.py)
+and the [published module setup](#check-the-published-directory-modules).
+The byte lists describe synthetic readable prefixes. A missing next
+byte is represented by the end of the list. No invalid address, live
+descriptor or boot image is needed.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_open_path.py -v OpenPath.test_copy OpenPath.test_missing_last_byte OpenPath.test_last_byte OpenPath.test_unterminated_limit OpenPath.test_one_beyond
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_open_path.py -v OpenPath.test_priority OpenPath.test_walk OpenPath.test_access_matrix
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_open_path.py -v OpenPath.test_file OpenPath.test_directory OpenPath.test_failed_open OpenPath.test_property
+```
+
+Compare the [first reason to stop](../../step-4-source-open.md#where-an-open-can-stop)
+before checking the slot number. The four large prefix cases each
+use a separate interpreter call. For a wrong open decision, compare
+the derived facts, named policy response and independent access check.
+For a failed acquisition compare the selected object with the supplied
+member, then check the receipt. The retry should get the same free slot.
+For a [Device Tree property](../../step-4-source-open.md#device-tree-backing),
+compare the selected inode with the index entry before checking file data.
+
 ## Check a fixed clock
 
 On the provider board, follow either reference to `/oscillator` and

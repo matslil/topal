@@ -119,6 +119,14 @@ reference reads `ab`. The independent open should still read `a`.
 For unexpected replacement, compare the flags and next serial in
 `test_stale`. Neither case needs a live process's descriptor table.
 
+For an unexpected open error, check the [pathname examples](../../../tools/device-tree/README.md#check-immutable-opens).
+In `test_priority` the missing name with a full table stops at
+`NoFreeSlot`. The same bytes without a terminator stop before requesting
+a slot. Represent a missing byte by ending the input list. The
+[policy comparison](../../../step-4-source-open.md#policy-and-ownership)
+checks kind and write intent with Boolean values. These checks leave
+native copy, erasure and resource publication open.
+
 For a working directory discrepancy, use the [fixed path cases](../../../tools/device-tree/README.md#check-a-working-directory).
 Check `test_change` first. After a failed change to a regular file,
 lookup must still find `busybox` under `/bin`. If selection is right
