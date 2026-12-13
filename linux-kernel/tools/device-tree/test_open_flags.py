@@ -96,13 +96,14 @@ class OpenFlags(PublishedComparison):
             (0x400, "complete", "NoOpenRequest", "NoAccessRequest"),
             (0x200000, "complete", "NoOpenRequest", "NoAccessRequest"),
             (1, "partial", "NoOpenRequest", "CopyFailure IncompletePath"),
-            (1, "complete", "Assigned (0, 1, 1)", "RejectReadOnly"),
-            (2 | DIRECTORY, "complete", "Assigned (0, 1, 1)", "RequireDirectory"),
-            (2, "directory", "Assigned (0, 1, 1)", "RejectDirectoryWrite"),
+            (1, "complete", "CheckOnly 1", "RejectReadOnly"),
+            (2 | DIRECTORY, "complete", "CheckOnly 1", "RequireDirectory"),
+            (2, "directory", "CheckOnly 1", "RejectDirectoryWrite"),
         )):
             lines += [
-                f"q{i} is prepare (({source}, 4096), intent (decode {word}))",
-                f"p{i} is plan (base, select-slot q{i})",
+                f"mode{i} is decode {word}",
+                f"q{i} is prepare (({source}, 4096), intent mode{i})",
+                f"p{i} is plan ((base, status mode{i}), select-slot q{i})",
                 f"t{i} is check ((initial, absent), (q{i}, opening p{i}))",
                 f"a{i} is access (t{i}, offered? (inputs t{i}))",
             ]
@@ -126,7 +127,7 @@ directory is bin append 0
 name : List Int is {display(b"busybox")}
 mode is decode {word}
 request is prepare ((name append 0, 4096), intent mode)
-slot is plan (base, select-slot request)
+slot is plan ((base, status mode), select-slot request)
 target is check ((tree, Some 4), (request, opening slot))
 result is access (target, offered? (inputs target))
 opened is open-file ((selected-id result, maximum, 256), backing (result, member))
@@ -134,7 +135,7 @@ after is commit (base, (slot, report (acquired opened)))
 live is table after
 a is read-file (owner opened, (ref (live, 0), 2, Some 2))
 (
-  status mode, inputs target, answer after, entry (live, 0), reply a
+  status-of (live, 0), inputs target, answer after, entry (live, 0), reply a
 )
 """, LIBRARIES, [BOOT, POLICY, TABLE, FILE, TREE, FLAGS], answers(
             display(Some(LARGEFILE | NONBLOCK | NOFOLLOW)),
