@@ -18,6 +18,22 @@ and cleanup. Check [what can still run after a failure](../topal-verify/SKILL.md
 including retries, remaining profiles and queued work. Apply this to
 existing helpers and ignored tests too. Reassess whenever the method changes.
 
+Choose the first observation that can settle the question. Each row
+stands on its own. Missing evidence ends that check.
+
+| Question | Start with | Stop at |
+| --- | --- | --- |
+| Does a saved result cover this source file? | [Read the saved digest and hash that file](../../../linux-kernel/labs/qemu/x86_64/debugging.md#compare-a-saved-boot-to-one-source-file). | Match, mismatch or unavailable. Leave the producer idle. |
+| Where did a Topal expression get its value? | Read a saved [source trace](references/toolchain.md#source-behavior). For a new trace use a reviewed, self-contained expression with fixed inputs. | The first differing binding or rule, or the end of the trace. |
+| Which bytes should a caller receive? | [Compare a pure encoder with a fixed record](references/toolchain.md#check-a-guest-record-as-data). Keep paths and handles as data. | The first differing field or complete byte agreement. Actual transfer stays open. |
+| Why did a compiler reject an input? | Compare the existing diagnostic with the [owning compiler check](references/toolchain.md#isolate-a-systems-compiler-decision). | The disputed condition or a specific missing observation. |
+
+Review what each step produces, even if nobody will run the output.
+For example, preparing a guest image for a later symbol comparison
+still builds the guest. If that build is paused, read the declaration
+and saved diagnostic instead. If they cannot establish what the linker
+emitted, say so and keep that question open.
+
 For agent-led diagnosis, do not build or run custom privileged probes,
 induce hardware faults, attach to a live machine to inspect or inject
 state, patch binaries or change protection settings. A passive observer
