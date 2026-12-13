@@ -303,3 +303,7 @@ destination or receipt. The application read quantum and copy
 requirements still apply to all user transfers. The binding must
 supply an independently bounded request and retain the backing and
 the reference for the entire observation.
+
+The [private file lifetime](interpreter-file.md#tk-vfs-retained-file-001)
+uses this operation for a second file without placing it in the
+application's descriptor table.

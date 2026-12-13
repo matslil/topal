@@ -185,6 +185,46 @@ the file keeps the same name through replacement. The old access
 decision must cease to work. A matching decision after confirmed
 startup must return all twelve bytes.
 
+## Check the retained interpreter file
+
+Use only the [fixed file examples](test_retained_file.py) and
+[header examples](test_interpreter_header.py). Review the [comparison
+helper](published_directory.py) and its selected sources first.
+The first command stages only the [immutable owner](../../kernel/vfs/immutable-file.t).
+Each test creates ordinary hosted Topal comparisons in a fresh directory.
+All file contents, names, references and expected results are invented
+values. These checks need no guest, filesystem image or application binary.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_retained_file.py -f -v \
+  RetainedFile.test_release RetainedFile.test_origin RetainedFile.test_same_object \
+  RetainedFile.test_backing RetainedFile.test_windows
+```
+
+Check all five results. A closed original reference cannot acquire the
+second file. A live alias can. Releasing the second file must remove
+its bytes from later observations and preserve the original position.
+
+The next command adds the [x86-64 reader](../../kernel/arch/x86_64/linux/elf64-programs.t)
+and [selection policy](../../kernel/policy/elf-interpreter.t).
+The first case also uses the [namespace](../../kernel/vfs/namespace.t)
+and its two symbolic names. The other cases supply fixed lookup
+answers. The samples have no executable identity or program code.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_interpreter_header.py -f -v \
+  InterpreterHeader.test_from_lookup InterpreterHeader.test_short InterpreterHeader.test_eof \
+  InterpreterHeader.test_longer InterpreterHeader.test_acquisition \
+  InterpreterHeader.test_reply InterpreterHeader.test_errors
+```
+
+Expect seven results. Compare the full [request and response](../../design/interpreter-file.md).
+The first case uses description 42 and returns 64 bytes from zero.
+An ordinary read through description 41 must still return `/l` from
+offset 120. An observed EOF yields a short-read error. A missing
+observation leaves the result unknown. Stop on the first difference.
+These cases cannot establish format acceptance or actual file rights.
+
 ## Check local paths and interpreter lookup
 
 Read the [search cases](test_path_search.py), [interpreter cases](test_interpreter_lookup.py)

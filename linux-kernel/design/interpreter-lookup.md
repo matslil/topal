@@ -81,3 +81,5 @@ namespace and caller context fixed throughout. The request identifies
 a choice within that snapshot. It cannot authenticate a different
 snapshot or replace a retained file reference. `interpreter-authorize`
 accepts an answer only while that same check is pending.
+The [next operation](interpreter-file.md) binds that choice to a
+separate description before any header read.
