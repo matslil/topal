@@ -25,6 +25,7 @@ impl<'a> Generator<'a> {
             foreign_declarations: BTreeSet::new(),
             next_global: 0,
             needs_infinity_result_runtime: false,
+            needs_hosted_modulo: false,
             scalar_list_runtime_fragments: BTreeSet::new(),
             list_int_runtime_fragments: BTreeSet::new(),
             current_result_captures: Vec::new(),
@@ -67,6 +68,10 @@ impl<'a> Generator<'a> {
         module.push('\n');
         module.push_str(PLATFORM_RUNTIME);
         module.push('\n');
+        if self.needs_hosted_modulo {
+            module.push_str(include_str!("../runtime/hosted_modulo.ll"));
+            module.push('\n');
+        }
         self.emit_foreign_declarations(&mut module);
         if self.needs_infinity_result_runtime {
             module.push_str(INFINITY_RESULT_RUNTIME);

@@ -557,6 +557,7 @@ struct Generator<'a> {
     foreign_declarations: BTreeSet<String>,
     next_global: usize,
     needs_infinity_result_runtime: bool,
+    needs_hosted_modulo: bool,
     scalar_list_runtime_fragments: BTreeSet<ScalarListRuntimeFragment>,
     list_int_runtime_fragments: BTreeSet<ListIntRuntimeFragment>,
     current_result_captures: Vec<CompilerFunctionResultCapture>,
