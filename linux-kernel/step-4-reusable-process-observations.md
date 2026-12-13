@@ -121,11 +121,12 @@ the [saved boot mismatch](step-4-status.md#diagnostic-handoff) open.
   stopped in the interpreter at `E-UNSUPPORTED-LIBRARY` for `support`.
   The [directory loader](../src/topal-interpreter/src/main.rs) and
   [library admission](../src/topal-language/src/source/execution.rs)
-  do not provide this source dependency. No compiler ran in that
+  did not provide this source dependency at that point. No compiler ran in that
   comparison. A separate hosted compiler case explicitly selected all
   three modules and checked their input hashes. Both profiles chose
   `KernelIdentity` for each 63 and withheld the record for 39, 110,
-  186 and 62. Interpreter agreement on this combination remains open.
+  186 and 62. The [follow-up](#following-the-selector-through-its-dependencies)
+  checks the same expectation in both interpreter modes.
 * [Mock checks](tools/device-tree/README.md#check-when-the-comparison-stops)
   exposed two attempted builds when the first record was absent.
   The runner now propagates that failure immediately. Five mock cases,
@@ -139,3 +140,48 @@ authority. The hosted Topal function is separate from the compiler
 encoder. Linking this source path into the guest, checking live
 permissions, native delivery, exec retention and erasure on this
 revision remain unverified.
+
+### Following the selector through its dependencies
+
+The [selector comparison](tools/device-tree/README.md#check-guest-identity-as-data)
+now reaches `KernelIdentity` using three unmodified modules. All inputs
+are fixed values. Neither the host identity nor a guest operation supplies
+the expected record.
+
+The original `E-UNSUPPORTED-LIBRARY` led to three smaller checks.
+
+1. Under `TOPAL-SYN-LIBRARY-001` and `TOPAL-INTP-SUBSET-244`, the
+   [shared loader](../src/topal-language/src/modules/resolver.rs) follows
+   declared v0.1 dependencies in the configured library root. A nested
+   arithmetic function can use its helper without exporting that helper
+   to the caller. Missing and cyclic dependencies stop the comparison.
+2. A qualified call initially looked up the argument in the selected
+   module. The interpreter now evaluates it once in the caller and
+   selects the overload in the named scope. Two different functions
+   called `add` had also been mistaken for a recursive cycle. The
+   selected declaration identifies an active call. Real cycles still
+   require proof under `TOPAL-FUNCTION-RECURSION-OVERLOAD-IDENTITY-001`.
+3. The next comparison stopped at `E-UNBOUND-NAME` for `KernelIdentity`.
+   The returned enum now retains its declaration for matching, direct
+   classifier checks and equality. This keeps private names out of the
+   caller. Separately declared enums with identical labels remain
+   distinct under `TOPAL-TYPE-ENUM-001` and `TOPAL-DECISION-ENUM-001`.
+
+The [interpreter tests](../src/topal-interpreter/src/library_tests.rs)
+include a shared dependency, a private helper, a trace counting argument
+evaluation and decisions with explicit returns. Ten service tests, 19
+shared-language tests, 17 CLI cases and the standard-library ordering
+test passed. These checks cover one resolved graph at a time. They do
+not establish identity across independently loaded graphs.
+
+The directory application and standalone file agreed with both hosted
+compiler profiles on two selections of 63, four other numbers and the
+two helper results. The [comparison runner](tools/device-tree/published_directory.py)
+requires a fresh application directory and checks the compiler record
+before each compiled run. Seven mock checks, six identity cases, a
+directory record and three stat cases passed with the 512 MiB limit.
+The compiler builds used the previously approved bounded budget.
+
+This closes the hosted selection gap for `TK-DEC-367`. The paused
+diagnostic, current guest boot, live delivery, retention and erasure
+remain outside this evidence.

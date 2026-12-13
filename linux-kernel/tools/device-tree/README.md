@@ -876,37 +876,43 @@ the length and prevents success. The capacity case distinguishes
 an unknown measurement from a measured short destination.
 
 For the [V6 selector](../../kernel/arch/x86_64/policy/static-linux-dispatch-v6.t)
-and [its dependency](../../kernel/support/syscall.t), the following
-separate check covers only hosted compilation and execution. Both use
-ordinary data. The directory interpreter cannot resolve the selector's
-declared `support` library on this revision.
+and [its dependency](../../kernel/support/syscall.t), first
+[review the selected source files](../../../.agents/skills/topal-debug/references/toolchain.md#review-the-selected-source-files).
+The empty application directory receives only the adapter, selector,
+support module and a caller built from literals. Both interpreter modes
+use that directory as the library root. The standalone caller lives
+outside it and declares all three libraries explicitly.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_utsname.py -f -v \
-  UtsName.test_compiled_operation
+  UtsName.test_select_operation
 ```
 
-Check the three ordered source identities and hashes before each
-application runs. Expect records only for both selections of 63.
-See the [report](../../step-4-reusable-process-observations.md#checking-the-sealed-guest-view)
-for the failed interpreter comparison and remaining native obligations.
+Expect records only for both selections of 63. The directory comparison
+must pass before the standalone file runs. Both must pass before hosted
+compilation. The runner checks the three ordered identities and hashes
+before executing each compiled application. See the [report](../../step-4-reusable-process-observations.md#following-the-selector-through-its-dependencies)
+for the original failure and remaining native obligations.
 
 ### Check when the comparison stops
 
 Review these [mock cases](test_published_directory.py) first. They
 stage synthetic files in disposable directories and replace tool
-and application calls. Expect five cases and no tool launch.
+and application calls. Expect seven cases and no tool launch.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_published_directory.py -f -v \
   PublishedDirectory.test_module_declaration \
   PublishedDirectory.test_fixture_order \
+  PublishedDirectory.test_unexpected_sibling_stops_before_staging \
+  PublishedDirectory.test_file_disagreement_stops_before_compilation \
   PublishedDirectory.test_interpreter_disagreement_stops_comparison \
   PublishedDirectory.test_missing_metadata_stops_later_profiles \
   PublishedDirectory.test_metadata_before_execution
 ```
 
-A wrong interpreter result must stop before writing the compiler input.
+An unexpected sibling must stop before any tool call or fixture write.
+Disagreement in either interpreter mode must stop before writing the compiler input.
 An absent first build record must stop before any application or second
 build. A complete matching record reaches the launch mock once. Stop on
 the first discrepancy and report later stages as unrun.
