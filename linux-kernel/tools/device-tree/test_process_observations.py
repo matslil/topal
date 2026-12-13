@@ -2,7 +2,7 @@
 
 import unittest
 
-from published_directory import PublishedComparison
+from published_directory import LINUX_LIBRARY, PublishedComparison
 from test_compiled_policy import KERNEL
 from test_device_tree import Some, display
 
@@ -12,6 +12,9 @@ PROJECTION = ROOT / "policy/process-observations.t"
 ALLOCATOR = ROOT / "policy/structured-process-identity.t"
 HISTORY = ROOT / "support/identity-history.t"
 CURSOR = ROOT / "support/process-identity.t"
+ADAPTER = ROOT / "arch/x86_64/linux/process-query.t"
+SELECTOR = ROOT / "arch/x86_64/policy/static-linux-dispatch-v6.t"
+PREDICATE = ROOT / "support/syscall.t"
 POLICY = "use library policy (version is v0.1)\n"
 SUPPORT = "use library support (version is v0.1)\n"
 SNAPSHOTS = """
@@ -25,6 +28,11 @@ stale is (active is Some 42, live-child is Some 43)
 """
 INITIAL = Some((1, 1, 0))
 CHILD = Some((42, 42, 1))
+QUERIES = """
+query is linux process-query query-identity
+choose is policy static-linux-dispatch-v6 select-operation
+matches is support syscall matches-selector?
+"""
 
 
 class ProcessObservations(PublishedComparison):
@@ -115,6 +123,65 @@ full-history is full-state history
         )
         self.compare_text(source, POLICY + SUPPORT, [PROJECTION, ALLOCATOR, HISTORY, CURSOR],
                           display(expected), check_file=True)
+
+    def queries(self, calls, expected):
+        body = SNAPSHOTS + QUERIES + "(\n  " + ",\n  ".join(calls) + "\n)\n"
+        self.assertEqual(len(calls), len(expected))
+        self.compare_text(body, LINUX_LIBRARY + POLICY + SUPPORT,
+                          [ADAPTER, PROJECTION, SELECTOR, PREDICATE],
+                          "(" + ", ".join(expected) + ")", check_file=True)
+
+    def test_select_fields(self):
+        # Check the three distinct labels independently of equal PID and TID.
+        self.queries([
+            "matches (39, 186)", "choose 39", "choose 186", "choose 110",
+            "observe child", "query (110, parent)", "query (186, parent)",
+            "query (39, child)", "query (110, child)", "query (39, parked)",
+            "query (186, child)", "query (110, parked)", "query (39, parent)",
+            "query (110, child)", "query (39, child)", "observe child",
+        ], [
+            "false", "ProcessId", "ThreadId", "ParentId",
+            display(CHILD), "IdentityNumber 0", "IdentityNumber 1",
+            "IdentityNumber 42", "IdentityNumber 1", "IdentityNumber 1",
+            "IdentityNumber 42", "IdentityNumber 0", "IdentityNumber 1",
+            "IdentityNumber 1", "IdentityNumber 42", display(CHILD),
+        ])
+
+    def test_native_width(self):
+        # LK-X64-SYSCALL-001. Discard upper bits only for a complete word.
+        upper = ((1 << 32) - 1) << 32
+        self.queries([
+            "matches (39, 39)", "choose 218", "observe parent",
+            f"query ({(1 << 32) + 39}, child)", f"query ({upper + 110}, parent)",
+            f"query ({upper + 186}, child)", "query (218, child)",
+            "query (63, child)", f"query ({(1 << 30) + 39}, child)",
+            f"query ({(1 << 31) + 186}, child)", f"query ({(1 << 64) - 1}, child)",
+            "query ((-1), parent)", f"query ({1 << 64}, parent)",
+            f"query ({(1 << 64) + 39}, child)", "query (39, child)",
+        ], [
+            "true", "RegisterThreadId", display(INITIAL),
+            "IdentityNumber 42", "IdentityNumber 0", "IdentityNumber 42",
+            "OtherOperation", "OtherOperation", "OtherOperation", "OtherOperation",
+            "OtherOperation", "InvalidSelectorWord", "InvalidSelectorWord",
+            "InvalidSelectorWord", "IdentityNumber 42",
+        ])
+
+    def test_unavailable_identity(self):
+        # A non-identity selection must never turn a stale snapshot into
+        # either a reported PID or a failure of the unrelated operation.
+        self.queries([
+            "matches (110, 39)", "choose 63", "observe stale",
+            "query (39, gone)", "query (186, gone)", "query (110, gone)",
+            "query (39, stale)", "query (186, stale)", "query (110, stale)",
+            "query (63, gone)", "query (62, stale)", "query ((-1), stale)",
+            "query (39, parent)", "query (186, child)", "query (110, child)",
+        ], [
+            "false", "KernelIdentity", "None",
+            "MissingIdentity", "MissingIdentity", "MissingIdentity",
+            "MissingIdentity", "MissingIdentity", "MissingIdentity",
+            "OtherOperation", "OtherOperation", "InvalidSelectorWord",
+            "IdentityNumber 1", "IdentityNumber 42", "IdentityNumber 1",
+        ])
 
 
 if __name__ == "__main__":
