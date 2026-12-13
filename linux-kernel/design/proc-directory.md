@@ -109,3 +109,55 @@ system process count to the first count, then offer directory mode
 `040555` and zero size to the [mounted record encoder](boot-stat.md#tk-x64-mount-stat-001).
 The stable view excludes concurrent changes and failed registration.
 It requires a live owner for each of those observations before native use.
+
+## TK-VFS-LINK-REPLY-001
+
+TK-DEC-384 extends the [copied link request](device-tree-files.md#tk-x64-readlink-001)
+when a walk leaves a suffix with a mounted owner. Keep the immutable
+namespace and expose just the mount object, exact suffix, remaining
+link allowance and decoded positive capacity. Check the same four
+fields on the reply. A response to an unrelated lookup cannot replace
+a prior error or a local selection.
+
+The owner reports the number of intermediate links traversed and one
+of two sources. Accept nonempty text without NUL or a local file
+reference with a confirmed size and path limit. For a file, reconstruct
+its absolute name from the selected object and its parents in the
+original tree. Require a local regular file, a matching nonzero size
+and room for the name and terminator within the path limit. A missing
+object, duplicate sources or invalid bytes yield no result. Running
+out of allowance on the next link requires explicit evidence of that
+step and no offered source. Use the existing traversal error.
+
+Apply the original output capacity only after source selection. Require
+the final read decision for the same mount and entire suffix and the
+existing exact transfer receipt. Confirmed failure and missing evidence
+remain separate. No reply can introduce a new tree, increase capacity or
+supply an application completion by itself.
+
+## TK-LINUX-PROC-TASK-LINK-001
+
+TK-DEC-385 joins the [retained procfs directory](#tk-linux-proc-directory-001)
+and [active identity](reusable-process-observations.md#tk-linux-process-observation-001)
+to answer [calling task link reads](../knowledge/common/procfs.md#lk-proc-link-001--links-for-the-calling-task).
+Use the same serialized owner observation throughout. In the initial
+single-thread profile the process and thread numbers agree and the
+caller must appear among the visible groups in this mount. Require the
+parent relationship of the selected profile. Withhold an answer for
+a different generation, absent caller or unconfirmed mapping.
+
+Return decimal names for `self` and `thread-self` without consuming an
+expansion. For `self/exe` or `thread-self/exe` first spend one expansion.
+For the caller's decimal group followed by `/exe` no expansion is needed.
+A final `exe` requires an affirmative executable observation for the
+same mount, generation, group and thread. Take the image object and
+length from that owner. For this x86-64 profile the internal path
+limit includes a terminator within 4096 bytes. Never infer the image
+from a command name, argument vector or well-known path.
+
+The owner establishes liveness, PID translation, access and image
+stability across the observation. Matching values alone cannot establish
+them. Other tasks, alternate spellings, unlinked or changing files,
+independent thread IDs, owner error publication and empty names remain
+separate obligations. Preserve the [native startup fallback](bounded-static-elf-initial-readlinkat-fallback.md)
+until the replacement has been qualified.

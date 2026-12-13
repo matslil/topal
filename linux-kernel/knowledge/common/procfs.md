@@ -64,3 +64,29 @@ takes the root's inode number and mode and leaves the zero size intact.
 include these values and the inode times. Keep the device, mapped
 ownership and timestamps from the same observation. See the [retained
 profile](../../design/proc-directory.md#tk-linux-proc-root-stat-001).
+
+## LK-PROC-LINK-001 — Links for the calling task
+
+Reviewed for Linux 7.2.9 and a mounted procfs with stable task and
+executable references. A link read observes the caller at lookup time.
+The two root entries have fixed names but caller-dependent text.
+
+| Name | Returned text | Pinned decision |
+| --- | --- | --- |
+| [`self`](https://man7.org/linux/man-pages/man5/proc_self.5.html) | Decimal thread group ID | [Resolve in the mount's PID namespace](https://github.com/gregkh/linux/blob/v7.2.9/fs/proc/self.c#L11-L26) |
+| [`thread-self`](https://man7.org/linux/man-pages/man5/proc_thread-self.5.html) | Decimal group ID, `/task/`, decimal thread ID | [Resolve both IDs in that namespace](https://github.com/gregkh/linux/blob/v7.2.9/fs/proc/thread_self.c#L11-L26) |
+| [`exe`](https://man7.org/linux/man-pages/man5/proc_pid_exe.5.html) under a [process](https://github.com/gregkh/linux/blob/v7.2.9/fs/proc/base.c#L3317) or [thread](https://github.com/gregkh/linux/blob/v7.2.9/fs/proc/base.c#L3673) | Path of the selected executable file | [Retain the image and check access](https://github.com/gregkh/linux/blob/v7.2.9/fs/proc/base.c#L1761-L1796), then [format the path and copy a prefix](https://github.com/gregkh/linux/blob/v7.2.9/fs/proc/base.c#L1815-L1850) |
+
+When the caller lacks the relevant ID in the mount's PID namespace,
+the first two lookups can report `ENOENT`. A confirmed missing executable
+and an access rejection are distinct. A pathname provided by the caller
+cannot establish the image. A deleted file can have different displayed
+text. Keep the final link itself for [`readlink`](https://man7.org/linux/man-pages/man2/readlink.2.html).
+Only traversed links spend the [lookup allowance](device-tree.md#lk-dt-007--the-procfs-system-tree-link).
+For `self/exe` this includes `self`. The [native size and copy rules](../x86_64/abi-and-entry.md#lk-x64-readlink-001--link-read-arguments-and-results)
+apply to the result, without a terminating zero.
+
+On a baseline change recheck the two ID mappings, file reference,
+access, traversal, formatting and failure order. The [initial Topal
+mapping](../../design/proc-directory.md#tk-linux-proc-task-link-001)
+requires an attached, accessible image in the retained tree.
