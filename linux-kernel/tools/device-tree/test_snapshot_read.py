@@ -8,7 +8,9 @@ from test_descriptor_read import ARGUMENTS
 from test_descriptor_seek import TABLE_ONLY
 from test_descriptors import TABLE
 from test_device_tree import Some, display
+from test_exec_descriptors import LIBRARIES
 from test_immutable_file import FILE, MAX, data, replies
+from test_proc_auxv import OPEN, OPEN_MODULES, READ as READ_WORDS, VECTOR
 from test_snapshot_file import READ
 
 
@@ -30,6 +32,12 @@ live is state aliases
 RESULT = """
 result-for is vfs descriptor-arguments descriptor-snapshot-result
 """
+VECTOR_READ = OPEN + READ_WORDS + TRANSFER + RESULT + """
+args is words (4, 0, 304, absent)
+source is check-slot ((live, limit), (select-slot args, pair))
+plan-read is read-plan (args, (origins, source))
+"""
+
 REPORT = TABLE_ONLY + ARGUMENTS + RESULT + """
 fresh is allocate (live, (false, 0))
 installed is table (commit (live, (fresh, report (Some (5, 1)))))
@@ -206,6 +214,57 @@ idle is (reference is no-ref, offset is nothing, count is 0, amount is nothing, 
   result-for (plan, fault with (count is 305))
 )
 """, Some(-14), Some(-22), Some(-9), *([None] * 12))
+
+    def compare_vector(self, body, *results):
+        self.compare_text(VECTOR_READ + body, LIBRARIES, OPEN_MODULES,
+                          display(results), check_file=True)
+
+    def test_one_call(self):
+        # The installed descriptor names the authorized file from startup.
+        self.compare_vector("""
+a is propose-read (description, (command plan-read, Some 304))
+x is finish-read (a, pieces a)
+out is report-read x
+b is propose-read (owner (transition-read x), (command plan-read, absent))
+y is finish-read (b, no-pieces)
+(
+  returned installed, pair, pieces a, out pieces,
+  result-for (plan-read, out), pieces b, result-for (plan-read, report-read y)
+)
+""", Some(4), Some((5, 1)), [(0, VECTOR[:256]), (256, VECTOR[256:])],
+                            [(0, 256), (256, 48)], Some(304), [], Some(0))
+
+    def test_positional(self):
+        self.compare_vector("""
+at-one is words (4, 0, 304, Some 1)
+positional is read-plan (at-one, (origins, source))
+a is propose-read (description, (command positional, Some 304))
+x is finish-read (a, pieces a)
+b is propose-read (owner (transition-read x), (command plan-read, Some 257))
+y is finish-read (b, pieces b)
+c is propose-read (owner (transition-read y), (command plan-read, Some 304))
+z is finish-read (c, pieces c)
+(
+  result-for (positional, report-read x), pieces a,
+  result-for (plan-read, report-read y), pieces b,
+  result-for (plan-read, report-read z), pieces c
+)
+""", Some(303), [(0, VECTOR[1:257]), (256, VECTOR[257:])],
+                            Some(257), [(0, VECTOR[:256]), (256, VECTOR[256:257])],
+                            Some(47), [(0, VECTOR[257:])])
+
+    def test_missing_piece(self):
+        self.compare_vector("""
+a is propose-read (description, (command plan-read, Some 304))
+first-only is (pieces a) select-index (0 .. 1)
+x is finish-read (a, first-only)
+b is propose-read (owner (transition-read x), (command plan-read, Some 304))
+y is finish-read (b, pieces b)
+(
+  first-only, result-for (plan-read, report-read x),
+  result-for (plan-read, report-read y), pieces b
+)
+""", [(0, VECTOR[:256])], None, Some(304), [(0, VECTOR[:256]), (256, VECTOR[256:])])
 
 
 if __name__ == "__main__":

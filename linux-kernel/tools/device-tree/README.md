@@ -214,8 +214,9 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   ProcAuxv.test_descriptor ProcAuxv.test_replacement
 ```
 
-Check all ten names. For the selected profile, the full read should
-return 256 bytes followed by 48 and then zero. The [last case](../../step-4-proc-directory.md#reading-the-saved-auxiliary-vector)
+Check all ten names. The two-call control should return 256 bytes
+followed by 48 and then zero. Compare [a single read](#check-one-snapshot-read-across-pieces)
+separately. The [last case](../../step-4-proc-directory.md#reading-the-saved-auxiliary-vector)
 uses an unaligned positional read. The next sequential read must still
 start at offset seven. A previous generation's record cannot serve a
 new open. No result here establishes access to a live task.
@@ -237,6 +238,31 @@ zero still returns data. When only three bytes fit, expect an offer of
 `abc` and require that exact receipt. A failed receipt leaves the next
 read at the original position. Ordinary files retain the [full capacity
 requirement](../../design/immutable-file-description.md#tk-vfs-immutable-delivery-001).
+
+## Check one snapshot read across pieces
+
+Review the [fixed inputs](test_snapshot_read.py) and [hosted runner](published_directory.py)
+first. Use only synthetic records and expected bytes. The first five cases
+load the [file owner](../../kernel/vfs/immutable-file.t). The next two
+use the [slot table](../../kernel/vfs/descriptors.t) and [x86-64 adapter](../../kernel/arch/x86_64/vfs/descriptor-arguments.t).
+The last three use the same eleven modules and synthetic open as the
+[auxiliary vector descriptor](#check-the-auxiliary-vector-file).
+Keep the [failure checks](#check-when-the-comparison-stops) separate.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_snapshot_read.py -f -v \
+  SnapshotRead.test_pieces SnapshotRead.test_prefix \
+  SnapshotRead.test_receipts SnapshotRead.test_bounds SnapshotRead.test_selection \
+  SnapshotRead.test_sizes SnapshotRead.test_binding \
+  SnapshotRead.test_one_call SnapshotRead.test_positional SnapshotRead.test_missing_piece
+```
+
+Check all ten names. Compare the offsets, bytes and single result.
+One request should return all 304 bytes in two pieces. A positional
+read from one returns 303 and leaves the sequential position at zero.
+A missing second receipt must withhold the result. The next complete
+request must still start at zero. These checks cover source decisions
+and leave actual transfer unverified.
 
 ## Check the procfs link
 
