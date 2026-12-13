@@ -64,9 +64,12 @@ missing metadata. [Retained process identity](step-4-reusable-process-observatio
 now covers fixed parent and child views, cursor wrap, missing observations
 and x86-64 selector width. The compiler shares the four named operation
 codes between its source bridge and provider. Keep authority, live handoff,
-native delivery and erasure open. The next independent check can follow
-the [wait result](../spec/systems-profile.md#topal-systems-static-process-child-wait-001--once-only-child-reaping)
-on fixed child states and synthetic status receipts.
+native delivery and erasure open. The [wait comparison](step-4-static-process-children.md#checking-the-hosted-wait-decision)
+now follows fixed child states and synthetic receipts through a failed
+copy, retry and second wait. The [Linux comparison](knowledge/x86_64/abi-and-entry.md#lk-x64-wait4-001--waiting-for-a-child)
+records where the approved retry differs. The next independent check
+can compare [environment entries](../spec/systems-profile.md#topal-systems-static-process-exec-environment-001--caller-owned-environment-bytes)
+as fixed byte lists, keeping all host and guest environments out of the test.
 
 ## Hosted comparisons
 

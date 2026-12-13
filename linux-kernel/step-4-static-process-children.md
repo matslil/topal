@@ -145,3 +145,49 @@ VM, dynamic/general ELF, writable VFS/devices, networking/isolation, reference
 distribution replacement, Docker/Podman and VM-host acceptance remain required.
 AArch64/RISC-V need their own native argument, context, extended-state, mapping
 and ownership evidence. This result does not establish full Linux compatibility.
+
+## Checking the hosted wait decision
+
+[TK-DEC-369](design/serialized-static-process-children.md#tk-linux-child-wait-001)
+separates the [relationship decision](kernel/policy/child-wait.t) from
+[argument conversion and status delivery](kernel/arch/x86_64/linux/wait4.t).
+The adapter consults the [V6 selector](kernel/arch/x86_64/policy/static-linux-dispatch-v6.t).
+It returns the reply and the relationship for the next call together.
+Only `ChildReaped` drops that relationship. Its payload is the returned
+PID. `WaitNumber` carries an error or the zero from polling a live child.
+
+The [nine cases](tools/device-tree/README.md#check-one-child-wait-with-synthetic-receipts)
+passed in both interpreter modes and in hosted x86-64 O0 and O2 builds.
+
+* A parent waiting on live child 42 in lifetime 7 obtained a request to
+  park on `(42, 7)`. Polling gave zero. The active child got `ECHILD`.
+  None of these decisions needed a destination check.
+* For an exited child, a three-byte extent gave `EFAULT` and preserved
+  the relationship. A retry offered `(0, 37, 0, 0)`. The matching
+  receipt allowed a return of 42. A subsequent wait gave `ECHILD`.
+  A null destination required no offer. Changing any one of the eight
+  receipt fields withheld the result. The same bytes for another child
+  lifetime or parent generation did not permit a reap.
+* Only the low words of the call number, selector and options participate
+  after validating their native widths. The status and usage destinations
+  retain high bits. Options outside the profile give `EINVAL` before the
+  accounting check. Non-null accounting gives `ENOSYS` before matching.
+  The [ABI record](knowledge/x86_64/abi-and-entry.md#lk-x64-wait4-001--waiting-for-a-child)
+  describes differences from Linux, including the retry on `EFAULT`.
+
+The first caller used an unsupported record result containing a union.
+The adapter now returns a labeled transition with two projections. The
+interpreter then rejected a bare label from the published policy.
+A [separate regression](../src/topal-interpreter/src/library_tests.rs)
+reproduced this with a two-case lookup. [Matcher resolution](../src/topal-language/src/source/infer_unfold_yield_classifier.rs)
+now uses the subject's own declaration under
+[TOPAL-DECISION-UNION-001](../spec/type-system.md#topal-decision-union-001--sum-decision-selection).
+The caller cannot add an alternative or use the label as a binding.
+The regression checks both active cases with and without a same-named
+local enum label.
+
+This comparison starts with retained exit bytes. Real exit masking,
+ownership, the protected handoff, current-generation access, copying,
+register preservation and erasure remain separate obligations. No new
+guest build or execution qualifies this source path. The earlier native
+results above apply to their original provider and revision.
