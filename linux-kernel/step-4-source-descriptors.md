@@ -402,6 +402,96 @@ warnings elsewhere in the compiler. The dense seek module had none.
 These are source and compiler checks. They leave native control flow,
 code size, final linking, guest execution and physical ownership open.
 
+## Reading through a descriptor
+
+[TK-DEC-362](design/immutable-file-description.md#tk-x64-descriptor-read-001)
+connects the [x86-64 arguments](kernel/arch/x86_64/vfs/descriptor-arguments.t)
+to a [slot observation](kernel/vfs/descriptors.t) and the existing
+[immutable owner](kernel/vfs/immutable-file.t). It implements the
+[pinned read ordering](knowledge/x86_64/abi-and-entry.md#lk-x64-read-001--shared-and-positional-reads)
+on ordinary values. The [comparison](tools/device-tree/test_descriptor_read.py)
+includes the handoff of a four-byte `abcd` file after the first two
+bytes were read.
+
+| Request | Returned bytes | Shared position |
+| --- | --- | ---: |
+| Read one byte at offset zero through a duplicate | `a` | 2 |
+| Read one byte sequentially through the original | `c` | 3 |
+| Read nine sequentially through the duplicate with room for one | `d` | 4 |
+
+A separate case seeks to the largest signed position. One sequential
+byte would overflow, so the read returns `EINVAL` before checking EOF.
+A positional read of two bytes at one returns `bc`. A zero-byte
+sequential read still observes the maximum. No temporary seek is needed.
+
+### Reading a Device Tree property
+
+The [synthetic tree](tools/device-tree/test_descriptor_read.py) supplies
+the bytes for `/sys/firmware/devicetree/base/zero`. After the four
+inherited slots, normal lookup, access and open bind the one-byte
+property at object 104 to descriptor 4, description 5 and serial 1.
+The caller requests two bytes with capacity for one. A positional
+read at zero and the next sequential read each return one zero byte.
+Only the latter advances to position one. Another sequential read
+returns an empty result without a transfer. This checks a new owner
+outside the four inherited descriptions.
+
+### Ordering and completion
+
+1. `decode-read` withholds the descriptor on an invalid register image
+   or a negative supplied offset. Only the latter gives `EINVAL`.
+   Otherwise `read-descriptor` gives the low unsigned word.
+2. `slots-io-source` confirms the selected descriptor and live serial.
+   `descriptor-read` checks that the observation names this slot.
+   Confirmed absence gives `EBADF`. The inherited streams reject
+   positional reads with `ESPIPE` before testing access direction or
+   the count. Positive sequential input is left to the stream owner.
+3. Check numerical range before the signed file interval. The test
+   compares exact addition with an independent subtraction bound.
+   The file owner checks the entire count before clipping by remaining
+   bytes and quantum. The 258-byte case selects 256, then a positional
+   prefix of three and the two remaining sequential bytes.
+4. `file-prepare-read` retains the initial and tentative states within
+   the call. `file-read-transfer` offers a positive prefix only when
+   the capacity covers it. `file-finish-read` requires all the exact
+   bytes or no receipt when no transfer was offered. The caller uses
+   `file-completed-read` for the resulting transition and matches
+   `file-read-outcome` with the plan through `descriptor-read-result`.
+
+Two negative controls first exposed incorrect results. The adapter
+accepted interchanged one-byte reports and interpreted unknown capacity
+as a confirmed failure. The [corrected controls](tools/device-tree/README.md#check-descriptor-reads)
+retain the original description and serial, offset choice and requested
+count. Missing capacity withholds a positive read. Zero known capacity
+gives `EFAULT` for a positive transfer. An absent, truncated, altered or
+overlong receipt preserves the old position. A successful zero-byte
+result remains distinct from an absent result.
+
+### Read verification boundary
+
+All twelve named [read comparisons](tools/device-tree/README.md#check-descriptor-reads)
+and the additional Device Tree comparison passed under 512 MiB in the
+interpreter and both hosted x86-64 optimization profiles. Eighteen
+adjacent cases passed with the rebuilt compiler, including all six
+seek cases, six file cases and two each for handoff, descriptor
+arguments and console identity. The compiler build emitted 20 warnings.
+All 21 selected compiler tests passed under the approved 1,455 MiB
+limit. Rust formatting and source size checks passed.
+
+The [compiler test](../src/topal-compiler/src/systems_word_predicate.rs)
+verifies LLVM for `read-range-fits?` on two unsigned words. The addition
+needs 65 bits. The allocation bound of 400 bytes includes 48 bridge
+bytes, 320 for source evaluation and 32 for the result. This bound
+applies only to the predicate.
+
+The [native read](../src/topal-compiler/src/systems_file_descriptions.rs)
+and [native positional path](../src/topal-compiler/src/systems_positional_transfer.rs)
+still implement the corresponding provider decisions separately.
+These comparisons assume a single serialized owner, the declared
+limits and a confirmed immutable backing. They cannot authenticate
+identical reports from separate calls. They do not exercise live
+memory, stream input, pipes, directories, mutable files or erasure.
+
 ## Limits
 
 The examples start from explicit values. The caller supplies an admitted

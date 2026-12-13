@@ -211,6 +211,14 @@ actual mapping permissions or erasure.
 
 ### Check descriptors and directories
 
+For an unexpected read position, start with the
+[fixed read cases](../../../tools/device-tree/README.md#check-descriptor-reads).
+At the signed maximum a one-byte shared read fails. A positional read
+at offset one still returns `bc`. The next zero-length shared read
+reports the original maximum. Stop after comparing these three
+decisions. Use `test_receipts` to distinguish a rejected transfer
+from an unconfirmed delivery. Keep physical copying and erasure open.
+
 For an unexpected seek result compare the [synthetic observations](../../../tools/device-tree/README.md#check-descriptor-seeks).
 Start with slot identity, then the low selector word, then the signed
 offset. In `DescriptorSeek.test_errors` the first four requests have
