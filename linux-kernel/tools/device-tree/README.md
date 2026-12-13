@@ -783,6 +783,39 @@ The positional and first sequential reads should each return one zero
 byte. Only the sequential read advances the position. The next read
 should return zero bytes.
 
+## Check directory descriptors
+
+The [directory cases](test_descriptor_directory.py) apply ordinary Topal
+functions to synthetic descriptor tables, directory listings and copies.
+Review the methods and [hosted harness](published_directory.py) before
+running them. No fixture value becomes a real descriptor or address.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_descriptor_directory.py -v \
+  DescriptorDirectory.test_independent DescriptorDirectory.test_bytes \
+  DescriptorDirectory.test_owner DescriptorDirectory.test_select \
+  DescriptorDirectory.test_types DescriptorDirectory.test_delivery DescriptorDirectory.test_capacity \
+  DescriptorDirectory.test_limits DescriptorDirectory.test_alias
+```
+
+Expect nine cases. A byte read on a live directory gives `EISDIR`.
+For `getdents64`, compare the returned bytes with the independent
+[record builder](test_dirent64.py). Swapping the two initial records
+keeps the byte count but must leave the cursor unchanged. Compare the
+next two results through the duplicate and original descriptors with
+the [shared position example](../../step-4-source-descriptors.md#reading-a-directory).
+
+For the tenth case also review the synthetic firmware namespace, open
+policy and directory fixtures. This case opens the Device Tree base on
+the initial four-slot table and compares all five entries in one call.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_descriptor_directory.py -v DescriptorDirectory.test_device_tree
+```
+
+Expect 128 bytes and a final index of five. Compare the property names
+and inode numbers before investigating any mismatch in the packed bytes.
+
 ## Check a fixed clock
 
 On the provider board, follow either reference to `/oscillator` and

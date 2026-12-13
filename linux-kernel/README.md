@@ -74,6 +74,9 @@ searches on the dense immutable member.
 The [read comparisons](step-4-source-descriptors.md#reading-through-a-descriptor)
 exercise `read` and `pread64` on aliases and check delivery of the
 selected bytes before publishing progress.
+The [directory comparisons](step-4-source-descriptors.md#reading-a-directory)
+distinguish byte reads from `getdents64`, check the four-level range
+limit and follow exact records across two aliases.
 The [pathname checks](step-4-source-open.md) follow a copied name through
 lookup, policy and the first read, including a failed open and retry.
 The [x86-64 flag decoder](step-4-source-open.md#x86-64-open-flags) supplies
