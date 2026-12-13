@@ -2,13 +2,16 @@
 
 import unittest
 
-from published_directory import PublishedComparison, VFS_LIBRARY
+from published_directory import FIRMWARE_LIBRARY, PublishedComparison, VFS_LIBRARY
 from test_descriptor_arguments import ADAPTER, HIGH, MAX as WORD
-from test_descriptor_handoff import MODULES
+from test_descriptor_handoff import INITIAL, MODULES
 from test_descriptor_seek import MEMBER, TABLE_ONLY
 from test_descriptors import TABLE, answers
 from test_device_tree import display
+from test_firmware_namespace import FIRMWARE, IDENTITIES, MOUNT
 from test_immutable_file import FILE, MAX, OPEN, SERVICE, data
+from test_namespace import BOOT, TREE
+from test_open_path import COPY, DECIDE, FILE_OWNER, LIBRARIES, POLICY
 
 
 END = 2**47
@@ -297,6 +300,54 @@ report-read is observed done-read
   number (plan, report-read with (untouched is true))
 )
 """, VFS_LIBRARY, MODULES, answers("Some 2", *(["None"] * 8)))
+
+    def test_device_tree(self):
+        # A newly opened property has a different owner from the inherited member.
+        source = self.snapshot_source() + MOUNT + COPY + DECIDE + FILE_OWNER
+        modules = [FIRMWARE, BOOT, POLICY, ADAPTER, TABLE, IDENTITIES, FILE, TREE]
+        self.compare_text(source + INITIAL + ARGUMENTS + DELIVERY + f"""
+origins is vfs descriptors slots-inherited-descriptions
+propose is vfs descriptors slots-open-path
+resolve is vfs namespace namespace-open
+inputs is vfs namespace namespace-open-facts
+access is vfs namespace namespace-access
+selected-id is vfs namespace namespace-opening
+metadata is vfs namespace namespace-file-metadata
+backing is vfs namespace namespace-backing
+indexed is vfs firmware-identities indexed-member
+done is inherit ((original, limit), (statuses, receipts))
+live is after done
+initial-owners is origins (done, limit)
+suffix : List Int is {display(b"/zero")}
+path is copy-name ((base-path concat suffix) append 0, 4096)
+slot is propose ((live, Some 32768), (ready? path, false))
+target is resolve ((attached, absent, path), (opening slot, false, false))
+allowed is access (target, offered? (inputs target))
+row is metadata allowed
+member is indexed (index, row)
+opened is open-file ((selected-id allowed, maximum, 256), backing (allowed, member))
+installed is commit (live, (slot, report (acquired opened)))
+current is table installed
+args is words ({HIGH + 4}, 0, 2, Some 0)
+seen is check ((current, limit), (select-slot args, ref (current, 4)))
+first-plan is route (args, (initial-owners, seen))
+next-plan is route (words (4, 0, 2, absent), (initial-owners, seen))
+a is stage-read (owner opened, (command first-plan, Some 1))
+b is complete-read (a, transfer a)
+c is stage-read (owner (completed b), (command next-plan, Some 1))
+d is complete-read (c, transfer c)
+e is stage-read (owner (completed d), (command next-plan, absent))
+f is complete-read (e, no-receipt)
+(
+  row, answer installed, number (first-plan, observed b), reply (completed b),
+  number (next-plan, observed d), reply (completed d),
+  number (next-plan, observed f), reply (completed f)
+)
+""", FIRMWARE_LIBRARY + LIBRARIES, modules, answers(
+            "Some (104, false, 1, 292, 1)", "Assigned (4, 5, 1)",
+            "Some 1", data(0, bytes(1), 0), "Some 1", data(0, bytes(1), 1),
+            "Some 0", data(1, b"", 1),
+        ))
 
     def test_arithmetic(self):
         cases = [
