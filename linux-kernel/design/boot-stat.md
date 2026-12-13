@@ -117,7 +117,11 @@ Do not reserve a slot or move the base's cursor.
    to its owner. No external object can supply local metadata.
 2. Before walking a nonempty name, match the entire namespace as for
    [linked opens](source-boot-open.md#tk-vfs-open-link-001). Keep the
-   first failure, delegated suffix and remaining expansion allowance.
+   first failure and remaining expansion allowance. For an unresolved
+   suffix, pass the next owner the exact bytes, final follow choice
+   and remaining allowance together. The original process operation
+   retains its flags and credentials. A terminal external directory
+   requires its owner's metadata without another name walk.
    The mount supplies the same generation for both paths.
 3. Use the existing object observation when following the link. For a
    selected final link retain its parent, exact component and target

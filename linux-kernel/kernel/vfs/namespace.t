@@ -1456,13 +1456,19 @@ pub namespace-prepare-linked-stat is fn (start : LinkedStatRequest, (response : 
 
 pub LinkedStat is Union
   ObservedStat : (StatObservation, Int)
+  DelegatedStat : (Int, List Int, Boolean, Int)
 
-observed-stat is fn (tree : Namespace, (found : NameResult, remaining : Int)) -> LinkedStat
-  ObservedStat (stat-found (tree, found), remaining)
+forward-stat is fn ((owner : Int, suffix : List Int), (follow : Boolean, remaining : Int)) -> LinkedStat
+  DelegatedStat (owner, suffix, follow, remaining)
+
+observed-stat is fn ((tree : Namespace, follow : Boolean), (found : NameResult, remaining : Int)) -> LinkedStat
+  found
+    ExternalPath pair then forward-stat (pair, (follow, remaining))
+    otherwise ObservedStat (stat-found (tree, found), remaining)
 
 walk-linked-stat is fn ((tree : Namespace, view : LinkView, base : Optional Int, bytes : List Int, follow : Boolean), budget : Int) -> LinkedStat
   start-linked ((view, (base, bytes)), (follow, budget))
-    ResolvedName data then observed-stat (tree, data)
+    ResolvedName data then observed-stat ((tree, follow), data)
 
 pub namespace-finish-linked-stat is fn (plan : LinkedStatPlan, budget : Int) -> LinkedStat
   plan
@@ -1472,9 +1478,19 @@ pub namespace-finish-linked-stat is fn (plan : LinkedStatPlan, budget : Int) -> 
 stat-result is fn ((outcome : StatObservation, remaining : Int)) -> StatObservation
   outcome
 
+delegated-name-stat is fn ((owner : Int, suffix : List Int, follow : Boolean, remaining : Int)) -> StatObservation
+  StatLookup (ExternalPath (owner, suffix))
+
 pub namespace-stat-observation is fn (result : LinkedStat) -> StatObservation
   result
     ObservedStat data then stat-result data
+    DelegatedStat data then delegated-name-stat data
+
+pub namespace-stat-delegation is fn (result : LinkedStat) -> Optional (Int, List Int, Boolean, Int)
+  absent : Optional (Int, List Int, Boolean, Int) is None
+  result
+    ObservedStat data then absent
+    DelegatedStat data then Some data
 
 stat-link is fn (found : NameResult) -> Optional (Int, List Int, List Int)
   absent : Optional (Int, List Int, List Int) is None
