@@ -594,10 +594,92 @@ pub interpreter-table-start is fn (
 interpreter-ticket is fn (
   (key : (Int, Int, List Int, Int, Int, Int, Int), bytes : List Int, offset : Int, count : Int)
 ) -> Optional (Int, Int, Int, Int, Int)
-  ticket ((5, offset, count), interpreter-image key)
+  Some (table-ticket (interpreter-image key, (offset, count)))
+
+table-ticket is fn (
+  (object : Int, description : Int), (offset : Int, count : Int)
+) -> (Int, Int, Int, Int, Int)
+  (5, object, description, offset, count)
 
 pub interpreter-table-request is fn (step : InterpreterTable) -> Optional (Int, Int, Int, Int, Int)
   absent : Optional (Int, Int, Int, Int, Int) is None
   step
     ReadInterpreterTable data then interpreter-ticket data
     otherwise absent
+
+# TK-DEC-410. Keep the two observations on one retained version.
+# The main table reader would select another name and report -8 here.
+table-read-error is fn (status : Optional Int) -> InterpreterTable
+  status
+    None then UnknownInterpreterTable
+    Some code then table-failed code
+
+table-failed is fn (code : Int) -> InterpreterTable
+  (code < 0) and (code >= -4095)
+    true then InterpreterTableFailure (-80)
+    false then UnknownInterpreterTable
+
+table-in-file? is fn (
+  (object : Int, version : Int, path : List Int, selected : Int, size : Int, mode : Int, description : Int),
+  (offset : Int, amount : Int)
+) -> Boolean
+  (amount = 0) or ((offset + amount) <= size)
+
+finish-table is fn (
+  (key : (Int, Int, List Int, Int, Int, Int, Int), header : List Int),
+  (bytes : List Int, complete : Boolean)
+) -> InterpreterTable
+  complete
+    true then InterpreterTableData (key, header, bytes)
+    false then InterpreterTableFailure (-80)
+
+table-bytes is fn (
+  (key : (Int, Int, List Int, Int, Int, Int, Int), header : List Int, offset : Int, count : Int),
+  bytes : List Int
+) -> InterpreterTable
+  amount : Int is entry-count bytes
+  valid is bytes fold (amount <= count) { ok, b } ok and ((b >= 0) and (b <= 255))
+  valid and (table-in-file? (key, (offset, amount)))
+    true then finish-table ((key, header), (bytes, amount = count))
+    false then UnknownInterpreterTable
+
+table-only is fn (
+  request : ((Int, Int, List Int, Int, Int, Int, Int), List Int, Int, Int),
+  (bytes : List Int, error : Optional Int)
+) -> InterpreterTable
+  error
+    None then table-bytes (request, bytes)
+    Some code then UnknownInterpreterTable
+
+table-response is fn (
+  request : ((Int, Int, List Int, Int, Int, Int, Int), List Int, Int, Int),
+  (bytes : Optional List Int, error : Optional Int)
+) -> InterpreterTable
+  bytes
+    None then table-read-error error
+    Some data then table-only (request, (data, error))
+
+table-window is fn (
+  (key : (Int, Int, List Int, Int, Int, Int, Int), header : List Int, offset : Int, count : Int),
+  (issued : (Int, Int, Int, Int, Int), report : Record (selection : Optional (Int, Int, List Int, Int, Int, Int, Int), ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int), error : Optional Int)
+) -> InterpreterTable
+  current is matching-key? (key, report selection)
+  current and (issued = (table-ticket (interpreter-image key, (offset, count))))
+    false then UnknownInterpreterTable
+    true then table-response ((key, header, offset, count), (report bytes, error))
+
+table-observed is fn (
+  request : ((Int, Int, List Int, Int, Int, Int, Int), List Int, Int, Int),
+  (report : Record (selection : Optional (Int, Int, List Int, Int, Int, Int, Int), ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int), error : Optional Int)
+) -> InterpreterTable
+  report ticket
+    None then UnknownInterpreterTable
+    Some issued then table-window (request, (issued, report, error))
+
+pub interpreter-table-read is fn (
+  step : InterpreterTable,
+  (report : Record (selection : Optional (Int, Int, List Int, Int, Int, Int, Int), ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int), error : Optional Int)
+) -> InterpreterTable
+  step
+    ReadInterpreterTable data then table-observed (data, (report, error))
+    otherwise UnknownInterpreterTable
