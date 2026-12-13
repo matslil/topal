@@ -121,6 +121,13 @@ retains the unresolved suffix and original lookup choices. A forwarded
 request alone cannot complete an open. Live lookup and acquisition by
 the other filesystem remain open.
 
+The [procfs root](step-4-proc-directory.md) now answers a delegated
+directory open in the retained profile. The [fixed inventory](tools/device-tree/README.md#check-a-procfs-root)
+keeps the mount identity, visible dot inode, link inode and target
+separate. Live process visibility, changing mounts and native directory
+delivery remain open. No host process enumeration is needed for these
+comparisons.
+
 ## Hosted comparisons
 
 Work can continue independently on the [hosted Device Tree comparisons](tools/device-tree/README.md#compare-the-hosted-compiler-and-interpreter).

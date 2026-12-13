@@ -69,6 +69,46 @@ comparing the provider's cell count with the remaining bytes. Reference
 resolution covers the three [supported lists](../../step-4-device-tree.md#provider-references).
 The reader also preserves raw property bytes.
 
+## Check a procfs root
+
+Read the [inventory](test_proc_directory.py), [open and listing cases](test_proc_open.py)
+and [hosted module setup](#check-the-published-directory-modules).
+The programs take fixed registration rows, process numbers, paths and
+owner replies as ordinary values. They never enumerate host processes
+or read a host procfs. The first comparison uses the [Linux binding](../../kernel/linux/boot-namespace.t)
+alone. The second includes the selected [mount and file modules](#check-opens-through-the-procfs-link),
+descriptor table, directory cursor, encoder and metadata adapter as
+needed. The harness writes temporary sources and hosted executables
+in the repository cache.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_proc_directory.py -f -v \
+  ProcDirectory.test_positions ProcDirectory.test_no_groups ProcDirectory.test_boundary \
+  ProcDirectory.test_publication ProcDirectory.test_inodes ProcDirectory.test_groups \
+  ProcDirectory.test_names ProcDirectory.test_unsigned_order ProcDirectory.test_components \
+  ProcDirectory.test_identity ProcDirectory.test_registered_count
+```
+
+Check the [cookie sequence](../../knowledge/common/procfs.md#lk-proc-root-001--enumerating-the-root)
+before continuing. With no visible groups the last link carries the
+end position. The 254th registered entry hands off at position 256.
+The next entry would overlap `self`. A rejected inventory supplies
+no listing.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_proc_open.py -f -v \
+  ProcOpen.test_attachment ProcOpen.test_stat ProcOpen.test_select ProcOpen.test_refusals \
+  ProcOpen.test_observations ProcOpen.test_directory ProcOpen.test_write ProcOpen.test_cwd \
+  ProcOpen.test_pages ProcOpen.test_mount_path
+```
+
+Compare the link inode in the [directory and stat records](../../step-4-proc-directory.md).
+In `test_cwd`, the namespace object for `/proc` is 7 and both dot
+entries have inode 1. In `test_pages` the first 128 bytes end with
+`device-tree`. A second receipt for those same bytes must leave the
+cursor at index 5. Confirm the next five entries and then EOF.
+These comparisons leave live mount and process visibility unverified.
+
 ## Check the procfs link
 
 The [link cases](test_device_tree_link.py) pass every name as a byte

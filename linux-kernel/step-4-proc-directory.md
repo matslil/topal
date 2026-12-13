@@ -1,0 +1,108 @@
+# Opening and reading the procfs root
+
+The [Linux 7.2.9 inventory](knowledge/common/procfs.md#lk-proc-root-001--enumerating-the-root)
+distinguishes the procfs inode from the object reached through the mount.
+The [Linux binding](kernel/linux/boot-namespace.t) now constructs a
+retained directory from registered entries, special link identities and
+an ordered list of visible thread groups. The [namespace](kernel/vfs/namespace.t)
+still owns pathname and mount traversal. This work concerns a stable
+inventory supplied by the owners. No process information comes from
+the machine running the comparisons.
+
+## Entries and positions
+
+[TK-DEC-380](design/proc-directory.md#tk-linux-proc-directory-001) takes
+the process limit from the selected profile. The following fixture has
+three registered names and three visible process IDs. The process IDs
+have gaps. Inode numbers are supplied independently of the names.
+
+| Entries in order | Inodes | Continuation positions |
+| --- | --- | --- |
+| `.`, `..` | 1, 1 | 1, 2 |
+| `sys`, `stat`, `device-tree` | 31, 32, 65001 | 3, 4, 256 |
+| `self`, `thread-self` | 40, 41 | 257, 259 |
+| `1`, `72`, `1003` | 51, 52, 53 | 330, 1261, 4194562 |
+
+The first algorithm reversed a list of integer pairs. The interpreter
+agreed with the expected rows. The [compiler](../src/topal-language/src/compiler_model/analyzer_analyze_application.rs)
+rejected prepending that pair type at `-O0`. The forward pass holds
+one pending process entry until the next visible ID supplies its cookie.
+The same input and expected positions passed. For the unsigned name
+comparison the interpreter rejected nested list constructors inside a
+tuple literal. Giving each byte list its own type preserved the test.
+
+## Descriptor and cursor
+
+[TK-DEC-381](design/proc-directory.md#tk-linux-proc-open-001) uses the
+original slot proposal after delegation. The owner checks the mount
+generation, proposed description and request before offering a listing.
+An unresolved child suffix stays with its resolver. A write to the
+directory returns `EISDIR`. A read with the wrong acquisition receipt
+leaves slot 4 available.
+
+The first `fchdir` comparison confirmed description 5, serial 1 and
+mount object 7. The local selector then withheld a target because
+the object was external. The [mounted selector](design/source-namespace.md#tk-vfs-cwd-mount-001)
+checks the owner's path against the same namespace. The original local
+check still withholds a target. Naming `/tmp` fails the mount check.
+Permission for 7 selects `/proc`, from which `..` reaches object 3
+and `device-tree` reaches object 101. Neither lookup rewinds the
+directory.
+
+The x86-64 comparison delivered two 128-byte pages, including all
+names, types, cookies, terminators and padding. It compared each page
+with bytes packed independently from the table. Presenting the first
+page again as the receipt for the second page left the cursor at
+entry 5 and withheld a count. The correct receipt advanced it to EOF.
+The next call returned zero.
+
+## One link publication
+
+[TK-DEC-382](design/proc-directory.md#tk-linux-proc-publication-001) retains
+one publication containing link inode 65001 and system root object 101.
+The listing ends its first page with inode 65001 and type 10. Following
+the link yields 101. The complete 144-byte `lstat` record instead reports
+65001. Supplying 101 as the link inode, a different parent, a stale
+generation, a denial, a missing selection or an absent publication
+withholds the record. A stale attachment leaves the entire namespace
+candidate unavailable. A mount confirmed without the link still accepts
+delegation of the unresolved component. A mismatched target invalidates
+the VFS binding.
+
+A nested attachment comparison exhausted the interpreter stack.
+Separating the mount, binding and walk into named steps preserved all
+observations under the same limits. The compiler rejected equality on
+an optional triple containing two byte lists. Matching the optional
+first preserves the distinction between an absent link and a mismatch
+while comparing all three fields of a present link. These changes do
+not establish a general interpreter stack bound or compiler support
+for those operations.
+
+## Verification and limits
+
+All 25 named hosted comparisons passed with a 512 MiB command limit
+and swap disabled. The [11 inventory and 10 open cases](tools/device-tree/README.md#check-a-procfs-root)
+used directory and single-file interpretation, then compiled x86-64 at
+`-O0` and `-O2`. The [harness](tools/device-tree/published_directory.py)
+checks the selected modules and the compiled output digest before launch.
+The four controls also passed in the directory interpreter and both
+compiled profiles. They covered [local and mismatched descriptors](tools/device-tree/test_cwd_calls.py),
+[mounted attributes](tools/device-tree/test_mounted_stat.py) and
+[delegation](tools/device-tree/test_link_open.py).
+
+The last permitted registration, number 254, produced cookie 256.
+Adding a 255th registration withheld the listing. The mount path
+fixture first failed single-file interpretation because it imported
+firmware while staging only the Linux and VFS modules. Limiting the
+caller to those two libraries preserved the expected results. A matching
+absolute mount path selected its owner. Relative paths, child paths,
+local directories, missing mounts and contradictory replies did not.
+
+I treated this as high risk and self-reviewed the identity, access,
+acquisition and cursor checks. The fixed lists demonstrate how values
+are handled once supplied. They do not prove which processes a caller
+may see, establish live permissions, serialize changes or deliver bytes
+through a native syscall. Inode uniqueness uses a growing list, so
+these tests also leave large process populations unqualified. The
+[paused build and current boot gap](step-4-status.md#diagnostic-handoff)
+remain open.
