@@ -40,11 +40,12 @@ read the fields directly. A request to inspect symbols can still build
 a guest. A runner with publication disabled can still boot it.
 
 For a new test, separate the data from its delivery. Derive expected
-values from the interface and fixed inputs. For example, a [filesystem
-comparison](references/toolchain.md#check-arithmetic-and-delivery-with-data)
-can use synthetic process and file identities throughout. Leave missing
-guest state unknown. Never fill it from the host. Include a working
-control and, for a validator, a case it must reject.
+values from the interface and fixed inputs. Use [synthetic process and
+file data](references/toolchain.md#check-arithmetic-and-delivery-with-data)
+on both sides of the comparison. Leave missing guest state unknown.
+Never fill gaps from the host. Check what a failure could print or
+save before choosing the inputs. Include a working control and, for
+a validator, a case it must reject.
 
 For agent-led diagnosis, do not build or run custom privileged probes,
 induce hardware faults, attach to a live machine to inspect or inject

@@ -191,6 +191,13 @@ the experiment. Keep these cases in pure functions.
   an empty set. A missing list leaves process visibility unknown. Do
   not resolve the path on the host or read host processes to compute
   either the inputs or the expected result.
+* For a process startup record, use an invented argument and an
+  environment entry such as `K=1`. For a required sixteen-byte field,
+  start with sixteen zeros. Drop the last byte in one case and replace
+  it with 256 in another. Reject both changes. Keep address
+  fields as numbers. Do not copy command lines, environment values or
+  random data from a running process. This tests the layout and byte
+  checks. The source of random bytes and actual delivery remain open.
 
 Stop once the values agree, diverge or cannot be obtained. If the
 available helper also starts a guest or performs real I/O on the test
