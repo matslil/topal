@@ -46,5 +46,41 @@ capacity, prove erasure or implement live ordering by itself. A future
 adapter still owes the [descriptor](../../spec/systems-profile.md#topal-systems-static-process-fd-table-001--owned-descriptor-and-description-state),
 [immutable read](../../spec/systems-profile.md#topal-systems-static-process-fd-read-001--position-derived-immutable-file-reads)
 and [positional transfer](../../spec/systems-profile.md#topal-systems-positional-file-transfer-001--invocation-owned-regular-position)
-obligations. Seeking, mutable files, pipes and namespace publication
-remain separate.
+obligations. Mutable files, pipes and namespace publication remain separate.
+
+## TK-VFS-IMMUTABLE-SEEK-001
+
+TK-DEC-343 applies the [immutable seek rule](../../spec/systems-profile.md#topal-systems-static-process-fd-seek-001--checked-shared-file-positions)
+to that same open description. The caller maps native selectors to
+the three supported origins or an unsupported request. Keep target
+numbers and errno values outside the VFS. Resolve the live reference
+before acting on any of these requests. A missing reference wins even
+when the origin or displacement would fail on a live file.
+
+| Request | Origin |
+| --- | --- |
+| `SEEK_SET` | Zero |
+| `SEEK_CUR` | Position shared by all aliases |
+| `SEEK_END` | Exact length of the retained bytes |
+
+Add the signed displacement using exact integers. For a forward move,
+the origin and distance must be nonnegative and their sum must fit the
+target's signed maximum. Apply that same test to a read's entire
+requested interval. For a backward move the nonnegative distance may
+equal the origin but cannot exceed it. The origin already fits by
+construction. Take the magnitude in exact arithmetic so the most
+negative signed input cannot wrap. A native binding must preserve that
+magnitude and supply its own checked width and selector conversion.
+
+On success return and retain the new position. Leave contents and
+length intact even beyond EOF. Reject an unsupported origin or
+out-of-range result without changing any alias. Keep the distinction
+between a valid seek to the largest offset and an invalid one-byte read
+there. The [positional read](positional-file-transfers.md) keeps using
+its own offset. The [sparse page search](owned-volatile-files.md) and
+nonseekable endpoint dispositions belong to their respective owners.
+
+The two distance checks can be reviewed as [ordinary numeric predicates](directory-cursor.md#tk-vfs-directory-predicates-001)
+over unsigned magnitudes. This narrower compiler evidence excludes
+signed argument decoding, choosing the origin, updating the description
+and delivering the result.
