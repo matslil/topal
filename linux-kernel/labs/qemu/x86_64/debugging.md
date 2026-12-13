@@ -8,6 +8,31 @@ guest, boot profile, workload and first failed assertion. Keep all guest work
 inside the authorized lab. Retain the pinned board, firmware, network and
 filesystem boundaries and host protections. Run commands from the repository root.
 
+## Compare a saved boot to one source file
+
+For a question about the source revision, check `SOURCE_PATH` in
+[the lab runner](topal_gate.py). If it still names the source below,
+read the recorded digest and hash that one file. These commands do
+not import the runner or the tests.
+
+```sh
+rtk proxy jq -er '.source_sha256 | strings | select(test("^[0-9a-f]{64}$"))' linux-kernel/labs/qemu/x86_64/results/topal-toolchain-gate.json
+rtk proxy sha256sum linux-kernel/kernel/arch/x86_64/toolchain-gate.t
+```
+
+Compare the single digest from the first command with the first
+field from the second. If either command fails or the first prints
+anything other than one 64-digit hexadecimal digest, report the
+comparison as unavailable. A difference
+leaves the current boot unverified. A match establishes only that
+the recorded digest agrees with this file. Check other inputs and
+observations separately.
+
+Keep the record intact in all three cases. In `topal_gate.py`,
+`verify` calls `build_image` and `observe_gate` before checking
+`write_evidence`. Even with writing disabled it can build a new
+image and start QEMU. Never use it to fill a gap in an offline check.
+
 ## Check the records first
 
 Read the selected methods in [the reference tests](test_vm.py) and
@@ -232,8 +257,8 @@ unexpected output. For example, seeing `TOPAL_KERNEL_BOOT` without the expected
 `TOPAL_KERNEL_FAULT_RESUMED` narrows the interval to inspect. The cause
 remains open until a focused check confirms it.
 Check the final state even when all markers appeared. Preserve a minimal
-sanitized excerpt before temporary logs expire. Leave `--write-evidence`
-off during diagnosis. Avoid resetting the guest disk or replacing reference records.
+sanitized excerpt from existing logs. Preserve the guest disk and
+reference records.
 
 For an internal event that is absent from the log, test the reader on
 synthetic events in the required order and with one event missing.

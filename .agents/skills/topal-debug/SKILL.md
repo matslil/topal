@@ -13,6 +13,14 @@ Check the full operation, including setup, generated code, child processes
 and cleanup. Apply this to existing helpers, ignored tests and queued work
 as well as new commands. Reassess whenever the method changes.
 
+For a question about a saved result, read the fields directly first.
+Trace what happens if an input is absent, stale or invalid. If the
+helper can rebuild, fetch or run a workload on that path, or its
+effects are unclear, use a separate reader. For example, the
+[boot source comparison](../../../linux-kernel/labs/qemu/x86_64/debugging.md#compare-a-saved-boot-to-one-source-file)
+needs only two files. Turning off publication in the lab runner still
+starts a new experiment.
+
 1. Read the owning source, rule, structured diagnostic and existing test
    report. Compare expected and actual fields. Once they explain the
    mismatch, move to the fix and its regression test. A compiler rejection

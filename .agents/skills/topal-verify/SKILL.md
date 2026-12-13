@@ -19,6 +19,13 @@ source first. Check imports, setup and teardown before invoking a runner,
 even in discovery or list mode. Select the reviewed methods by full name
 and confirm the runner reported exactly those cases. If a name changed,
 inspect the replacement before using it. See the [lab example](../../../linux-kernel/labs/qemu/x86_64/debugging.md#check-the-records-first).
+
+For an offline check, verify the failure path too. Use a fixed missing
+field or malformed value in a synthetic record. Keep the original file
+intact. If testing a consumer with a mock, check that it reports the
+missing evidence without calling the producer. Leave regeneration to
+a separately assessed operation.
+
 For a sensitive failure, run the narrow source or model case and record
 which integration checks remain open. Never count an omitted or blocked run
 as a pass.
