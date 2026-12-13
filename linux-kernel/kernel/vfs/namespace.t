@@ -422,6 +422,7 @@ pub namespace-copied? is fn (path : CopiedPath) -> Boolean
 # Resolve only after copy and slot selection. A local target retains
 # its snapshot, proposed description, metadata and original access intent.
 pub OpenAccess is Union
+  NoAccessRequest
   CopyFailure : CopiedPath
   NoOpening
   WalkResult : NameResult
@@ -433,6 +434,7 @@ pub OpenAccess is Union
   OpenDirectoryTarget : (Int, (Int, Int, List (Int, Boolean, List Int)))
 
 pub OpenTarget is Union
+  NoIntent
   LocalTarget : (Namespace, Int, (Int, Boolean, Int, Int, Int), Boolean, Boolean)
   NoName : CopiedPath
   NoProposal
@@ -514,6 +516,7 @@ reject-write is fn (directory : Boolean) -> OpenAccess
 
 pub namespace-access is fn (target : OpenTarget, offered : Boolean) -> OpenAccess
   target
+    NoIntent then NoAccessRequest
     NoName failure then CopyFailure failure
     NoProposal then NoOpening
     NoLocalTarget result then WalkResult result
@@ -572,3 +575,33 @@ pub namespace-listing is fn (result : OpenAccess) -> Optional (Int, Int, List (I
   result
     OpenDirectoryTarget data then directory-rows data
     otherwise absent
+
+# TK-DEC-348. The adapter supplies a request only for a qualified mode.
+# Preserve write intent, directory requirement and slot flag together.
+pub OpenRequest is Union
+  AdmittedOpen : (CopiedPath, Boolean, Boolean, Boolean)
+  NoAdmittedOpen
+
+copy-request is fn ((bytes : List Int, limit : Int), (write : Boolean, required : Boolean, close : Boolean)) -> OpenRequest
+  AdmittedOpen (namespace-copy (bytes, limit), write, required, close)
+
+pub namespace-request is fn (source : (List Int, Int), intent : Optional (Boolean, Boolean, Boolean)) -> OpenRequest
+  intent
+    None then NoAdmittedOpen
+    Some facts then copy-request (source, facts)
+
+request-slot is fn ((path : CopiedPath, write : Boolean, required : Boolean, close : Boolean)) -> (Boolean, Boolean)
+  (namespace-copied? path, close)
+
+pub namespace-slot-request is fn (request : OpenRequest) -> (Boolean, Boolean)
+  request
+    NoAdmittedOpen then (false, false)
+    AdmittedOpen data then request-slot data
+
+resolve-request is fn ((tree : Namespace, base : Optional Int, proposed : Optional Int), (path : CopiedPath, write : Boolean, required : Boolean, close : Boolean)) -> OpenTarget
+  namespace-open ((tree, base, path), (proposed, write, required))
+
+pub namespace-open-request is fn ((tree : Namespace, base : Optional Int), (request : OpenRequest, proposed : Optional Int)) -> OpenTarget
+  request
+    NoAdmittedOpen then NoIntent
+    AdmittedOpen data then resolve-request ((tree, base, proposed), data)
