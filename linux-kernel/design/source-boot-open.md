@@ -134,3 +134,22 @@ The original unlinked API has no such choice and cannot start this walk.
    backing check and descriptor receipt. A link grants no access.
    The caller still owns serialization, mount consistency, credentials
    and search permissions. Hosted tests cover only the immutable model.
+
+## TK-VFS-OPEN-DELEGATION-001
+
+TK-DEC-379 keeps the [open request](#tk-vfs-open-link-001) intact when
+the [next owner](source-namespace.md#tk-vfs-namespace-001) must finish
+the lookup. Distinguish the mounted directory itself from an unresolved
+name within it. In the first case there is no suffix. In the second,
+retain every remaining byte, including separators and `..`. The next
+owner receives its directory identity, that optional suffix, the proposed
+description identity, write intent, directory requirement, final follow
+choice and remaining traversal count. A spent count allows a lookup
+that needs no further expansion.
+
+This is the immutable profile's lookup information. The original slot
+plan still owns the close-on-exec bit and status. Retain the original
+request for any operation outside this profile. In particular, the
+write bit alone cannot describe a writable open. Never infer permission
+or install a descriptor from a delegation. A local target, lookup error
+or stopped request has no handoff.
