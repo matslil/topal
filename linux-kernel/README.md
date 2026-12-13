@@ -58,6 +58,8 @@ uses those bytes for sequential and positional reads through two aliases.
 Both references see [seeks from the start, current position or end](step-4-source-namespace.md#seeking-through-an-alias).
 The [boot metadata checks](step-4-source-namespace.md#observing-an-immutable-file)
 compare complete x86-64 stat records by name and by open reference.
+The [working directory checks](step-4-source-namespace.md#selecting-a-working-directory)
+also follow relative names, alias closure and complete name delivery.
 The kernel does not yet call these functions.
 The [hosted clock session](tools/drivers/README.md#exercise-a-compiled-board)
 uses those descriptions to acquire and release clocks and to check

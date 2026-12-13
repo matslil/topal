@@ -113,6 +113,13 @@ also check that a real dedent still ends the body. Compare those
 results with the [two affected modules](../../../step-4-source-namespace.md#keeping-comments-in-scope)
 before investigating file operations. No filesystem image is needed.
 
+For a working directory discrepancy, use the [fixed path cases](../../../tools/device-tree/README.md#check-a-working-directory).
+Check `test_change` first. After a failed change to a regular file,
+lookup must still find `busybox` under `/bin`. If selection is right
+but the count is wrong, compare `test_delivery`. The terminated name
+needs five bytes. These cases distinguish a lookup failure from a size
+or delivery error without observing any process's actual directory.
+
 For a directory read that returns the wrong name or cookie, compare the
 [retained rows](../../../tools/device-tree/README.md#check-the-retained-listing)
 before looking at the byte layout. For example, `bin` and `lib` both fit
