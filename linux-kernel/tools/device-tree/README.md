@@ -109,6 +109,28 @@ entries have inode 1. In `test_pages` the first 128 bytes end with
 cursor at index 5. Confirm the next five entries and then EOF.
 These comparisons leave live mount and process visibility unverified.
 
+## Check procfs root metadata
+
+Read the [fixed owner reports and expected records](test_proc_stat.py)
+and the [published module setup](#check-the-published-directory-modules).
+The first two cases compare counts and owner decisions using only
+the Linux module. The path case uses the synthetic mounted tree and
+its [metadata encoder](../../kernel/arch/x86_64/vfs/stat.t). The last
+case adds the same slot and cursor modules as the [directory open](#check-a-procfs-root).
+The checks use temporary hosted builds in the repository cache.
+All process counts and paths are values in the fixtures.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_proc_stat.py -f -v \
+  ProcStat.test_counts ProcStat.test_claim ProcStat.test_paths ProcStat.test_descriptor
+```
+
+Check the [root link count](../../knowledge/common/procfs.md#lk-proc-root-002--root-attributes)
+against both the registration list and the separate system count.
+Expect 15 even though only three process entries appear in the listing.
+The direct descriptor and empty name should select object 7, with the
+next read resuming at entry 2. Live counts and native transfers remain open.
+
 ## Check the procfs link
 
 The [link cases](test_device_tree_link.py) pass every name as a byte
