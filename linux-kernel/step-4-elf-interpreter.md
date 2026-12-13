@@ -213,3 +213,49 @@ the files. Live writer exclusion, credentials, process policy, format
 and architecture validation, mapping and startup remain open.
 The [private diagnostic](step-4-status.md#diagnostic-handoff) remains
 paused.
+
+## Checking the interpreter table
+
+[TK-DEC-409 and 410](design/interpreter-file.md#tk-x64-elf-interpreter-table-001)
+connect the header to the [x86-64 reader](kernel/arch/x86_64/linux/elf64-programs.t).
+The [Linux 7.2.9 checks](knowledge/x86_64/abi-and-entry.md#lk-x64-elf-004--checking-the-interpreter-program-table)
+use the same table size rules for both files. The error and continuation
+depend on which file the owner is reading.
+
+| Observation | Result |
+| --- | --- |
+| Short interpreter header and later main file error | Preserve the first read error, `-5` |
+| Bad format and an intervening main file error | Preserve that main file error |
+| Bad format after main file success | `-80` |
+| Short or failed interpreter table read | `-80` |
+| Complete table on a different description | No decision |
+
+The [hosted examples](tools/device-tree/test_interpreter_table.py)
+use fixed metadata with no image type, code or loadable segments.
+The machine and width cases each set an extra high byte while keeping
+the expected low byte. The largest request covers 1,170 entries at an
+unsigned offset of 2⁶⁴ − 1. The file owner cannot serve that interval.
+The example checks the full request and absence of data. It does not
+read a maximum table.
+
+The successful comparison reads 112 bytes starting at 72, skipping
+eight bytes after the header and leaving four at the end. It checks
+the original header, both complete rows and the seven selection fields.
+A row of type 3 in the interpreter table produces no further pathname
+request. The caller must still keep the file while processing records.
+
+### Comparing the two table roles
+
+All [twelve interpreter table cases](tools/device-tree/README.md#check-the-interpreter-table)
+passed in both interpreter modes and both hosted compiler profiles.
+All seven [header cases](tools/device-tree/test_interpreter_header.py)
+passed after sharing their file preparation. The [main file controls](tools/device-tree/test_elf_interpreter.py)
+covered table selection, geometry, multiple entries, errors and
+truncation. All five passed. Each batch used 512 MiB with swap disabled.
+
+I self-reviewed identity checks, file extents and error order as high
+risk. The main file completion is an input to the comparison. Producing
+that result from live process state, processing architecture and
+property records, validating mappings and running a dynamic program
+remain open. The [private diagnostic](step-4-status.md#diagnostic-handoff)
+stays paused.
