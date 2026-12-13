@@ -68,6 +68,7 @@ and the original acceptance criteria.
    | Editor disagreement, unexpected warning or rebuild | [LSP, lint and build selection](references/toolchain.md#editor-lint-and-build-selection) |
    | A library call fails or loads the wrong code | [Published functions and build inputs](references/toolchain.md#published-functions-and-build-inputs) |
    | A systems profile rejects ordinary Topal code | [Isolate the compiler decision](references/toolchain.md#isolate-a-systems-compiler-decision) |
+   | A descriptor range, byte count or cursor disagrees | [Check arithmetic and delivery with data](references/toolchain.md#check-arithmetic-and-delivery-with-data) |
    | Native-only difference, optimization or resource regression | [Compiler and resource comparisons](references/toolchain.md#compiled-behavior-and-cost) |
    | Interpreter reports a stack overflow | [Check the call chain and the last completed stage](references/toolchain.md#interpreter-stack-failures) |
    | Timeout in an ordinary hosted test | [Identify which stage timed out](references/toolchain.md#hosted-test-timeouts) |
