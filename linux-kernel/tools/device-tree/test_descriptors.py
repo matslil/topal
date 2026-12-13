@@ -16,6 +16,8 @@ empty-table is vfs descriptors slots-empty
 allocate is vfs descriptors slots-open
 release is vfs descriptors slots-close
 entry is vfs descriptors slots-entry
+flag-of is vfs descriptors slots-flag
+status-of is vfs descriptors slots-status
 ref is vfs descriptors slots-reference
 mark is vfs descriptors slots-set-flag
 replace-image is vfs descriptors slots-exec
@@ -48,7 +50,7 @@ bytes : List Int is {display(b"abcd")}
 objects is (Some (5, false, 4, 493, 1), Some bytes)
 maximum : Int is {MAX}
 base is empty-table 16
-first-plan is allocate (base, true)
+first-plan is allocate (base, (true, 0))
 opened is open-file ((opening first-plan, maximum, 256), objects)
 first-table is table (commit (base, (first-plan, report (acquired opened))))
 """
@@ -76,12 +78,12 @@ class Descriptors(PublishedComparison):
 
     def test_allocation(self):
         self.compare("""
-a is allocate (empty-table 2, true)
-b is allocate (table a, false)
-full is allocate (table b, false)
+a is allocate (empty-table 2, (true, 0))
+b is allocate (table a, (false, 0))
+full is allocate (table b, (false, 0))
 first-close is release (table full, 0)
 again is release (table first-close, 0)
-reused is allocate (table again, false)
+reused is allocate (table again, (false, 0))
 (
   answer a, answer b, answer full, answer first-close, drops first-close,
   answer again, answer reused, entry (table reused, 0), ref (table reused, 1),
@@ -93,7 +95,7 @@ reused is allocate (table again, false)
 
     def test_duplicates(self):
         self.compare("""
-a is allocate (empty-table 4, true)
+a is allocate (empty-table 4, (true, 0))
 b is copy (table a, (0, 2, false))
 c is copy (table b, (2, 0, true))
 d is copy (table c, (1, 2, true))
@@ -113,8 +115,8 @@ back is copy (table high, (2, 1, false))
 
     def test_replacement(self):
         self.compare("""
-a is allocate (empty-table 3, true)
-b is allocate (table a, true)
+a is allocate (empty-table 3, (true, 0))
+b is allocate (table a, (true, 0))
 bad is replace (table b, (2, 1))
 same is replace (table bad, (1, 1))
 strict is distinct (table same, (1, 1, false))
@@ -134,7 +136,7 @@ extra is replace (table alias, (1, 2))
 
     def test_bounds(self):
         self.compare("""
-a is allocate (empty-table 3, true)
+a is allocate (empty-table 3, (true, 0))
 b is table a
 (
   answer (copy (b, (8, -1, false))), answer (copy (b, (0, -1, false))),
@@ -142,7 +144,7 @@ b is table a
   answer (replace (b, (0, -1))), answer (replace (b, (0, 3))),
   answer (replace (b, (2, 2))), answer (distinct (b, (2, 2, false))),
   answer (mark (b, (2, true))), answer (release (b, -1)),
-  answer (allocate (empty-table 0, true)), answer (allocate (empty-table -1, false))
+  answer (allocate (empty-table 0, (true, 0))), answer (allocate (empty-table -1, (false, 0)))
 )
 """, "BadDescriptor", "BadArgument", "BadArgument", "BadDescriptor",
             "BadDescriptor", "BadDescriptor", "BadDescriptor", "BadArgument",
@@ -154,14 +156,14 @@ b is table a
         lines = ["base is empty-table 16"]
         for i in range(16):
             previous = "base" if i == 0 else f"table item{i - 1}"
-            lines.append(f"item{i} is allocate ({previous}, false)")
+            lines.append(f"item{i} is allocate ({previous}, (false, 0))")
         self.compare("\n".join(lines) + """
-full is allocate (table item15, false)
+full is allocate (table item15, (false, 0))
 gone is release (table full, 7)
 a is copy (table gone, (0, 8, false))
 b is copy (table a, (15, 7, false))
 first-close is release (table b, 0)
-c is allocate (table first-close, true)
+c is allocate (table first-close, (true, 0))
 (
   answer item15, answer full, answer a, answer b, answer c,
   ref (table c, 6), ref (table c, 7), ref (table c, 8), ref (table c, 15)
@@ -171,8 +173,8 @@ c is allocate (table first-close, true)
 
     def test_exec(self):
         self.compare("""
-a is allocate (empty-table 6, false)
-b is allocate (table a, true)
+a is allocate (empty-table 6, (false, 0))
+b is allocate (table a, (true, 0))
 c is copy (table b, (0, 0, true))
 d is copy (table c, (1, 0, true))
 e is copy (table d, (0, 0, false))
@@ -196,12 +198,12 @@ end is retire (table new)
     def test_owner_replies(self):
         self.compare("""
 base is empty-table 3
-proposed is allocate (base, true)
+proposed is allocate (base, (true, 0))
 absent is report no-ref
 missing is commit (base, (proposed, absent))
 wrong is commit (base, (proposed, report (Some (2, 1))))
 a is commit (base, (proposed, report (Some (1, 1))))
-b is commit (table a, (allocate (table a, true), report (Some (2, 1))))
+b is commit (table a, (allocate (table a, (true, 0)), report (Some (2, 1))))
 current is table b
 swap is replace (current, (0, 1))
 acquired is report (Some (1, 2))
@@ -219,7 +221,7 @@ accepted is commit (current, (swap, note (acquired, (1, target, Some true))))
 
     def test_release_order(self):
         self.compare("""
-a is allocate (empty-table 4, true)
+a is allocate (empty-table 4, (true, 0))
 b is copy (table a, (0, 0, true))
 base is table b
 plan is replace-image (base, true)
@@ -250,7 +252,7 @@ accepted is commit (base, (plan, ok))
     def test_stale(self):
         # Even a correct receipt must not overwrite an intervening change.
         self.compare("""
-opened is allocate (empty-table 4, false)
+opened is allocate (empty-table 4, (false, 0))
 base is table opened
 proposed is copy (base, (0, 0, true))
 expected is report (Some (1, 2))
@@ -259,14 +261,14 @@ changed is commit (updated, (proposed, expected))
 held is table proposed
 removed is table (release (held, 1))
 old-serial is commit (removed, (proposed, expected))
-other is table (release (table (allocate (base, false)), 1))
+other is table (release (table (allocate (base, (false, 0))), 1))
 old-owner is commit (other, (proposed, expected))
 good is commit (base, (proposed, expected))
-larger is table (allocate (empty-table 5, false))
+larger is table (allocate (empty-table 5, (false, 0)))
 (
   answer changed, entry (table changed, 0), ref (table changed, 1),
   answer old-serial, answer (copy (table old-serial, (0, 0, true))),
-  answer old-owner, answer (allocate (table old-owner, false)),
+  answer old-owner, answer (allocate (table old-owner, (false, 0))),
   answer good, answer (commit (table good, (proposed, expected))),
   answer (commit (larger, (proposed, expected)))
 )
@@ -278,7 +280,7 @@ larger is table (allocate (empty-table 5, false))
         # Independent opens begin at zero. Only the duplicate sees the
         # first read, and successful exec preserves that alias's position.
         self.compare_text(SLOTS + FILES + """
-second-plan is allocate (first-table, false)
+second-plan is allocate (first-table, (false, 0))
 other is open-file ((opening second-plan, maximum, 256), objects)
 two is table (commit (first-table, (second-plan, report (acquired other))))
 third-plan is copy (two, (0, 0, false))
@@ -313,7 +315,7 @@ e is read-file (owner b, (ref (live, 1), 2, Some 2))
         # first two records have already been read. Check final close on both.
         self.compare_text(SLOTS + FILES + DIRECTORIES + f"""
 {self.bind_rows("rows", BIN_ROWS)}
-second-plan is allocate (first-table, false)
+second-plan is allocate (first-table, (false, 0))
 dir is open-dir (opening second-plan, measure rows)
 two is table (commit (first-table, (second-plan, report (dir-acquired dir))))
 file-ref is ref (two, 0)
@@ -351,7 +353,7 @@ end is commit (live, (retire live, done))
         # The file owner rejects a size mismatch. Keep the existing description
         # and both counters. No unconfirmed close can remove the survivor.
         self.compare_text(SLOTS + FILES + """
-p is allocate (first-table, false)
+p is allocate (first-table, (false, 0))
 bad is open-file ((opening p, maximum, 256), (Some (5, false, 5, 493, 1), Some bytes))
 rejected is commit (first-table, (p, report (acquired bad)))
 original is table rejected
@@ -360,7 +362,7 @@ ignored is note (report no-ref, (0, ref (original, 0), released wrong))
 unconfirmed is commit (original, (release (original, 0), ignored))
 live is table unconfirmed
 a is read-file (owner opened, (ref (live, 0), 2, Some 2))
-retry is allocate (live, false)
+retry is allocate (live, (false, 0))
 good is open-file ((opening retry, maximum, 256), objects)
 after is commit (live, (retry, report (acquired good)))
 b is read-file (owner good, (ref (table after, 1), 2, Some 2))

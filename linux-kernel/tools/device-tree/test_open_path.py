@@ -112,10 +112,12 @@ second is first append 0
             (True, True, True, "DirectoryWrite", "RejectDirectoryWrite"),
         )):
             path = "dir-path" if directory else "file-path"
+            candidate = "absent" if write else "Some 0"
             facts = (write, directory, required, False, True, False, False, False)
             lines += [
+                f"slot{i} is plan ((base, {candidate}), (ready? {path}, false))",
                 f"t{i} is resolve ((initial, absent, {path}), "
-                f"(opening {path}-slot, {display(write)}, {display(required)}))",
+                f"(opening slot{i}, {display(write)}, {display(required)}))",
                 f"f{i} is inputs t{i}",
             ]
             observed.append(f"(f{i}, decide {display(facts)}, access (t{i}, offered? f{i}), "
@@ -127,8 +129,6 @@ dir-name : List Int is {display(b"/bin")}
 file-name : List Int is {display(b"/bin/busybox")}
 dir-path is copy-name (dir-name append 0, 4096)
 file-path is copy-name (file-name append 0, 4096)
-dir-path-slot is plan (base, (ready? dir-path, false))
-file-path-slot is plan (base, (ready? file-path, false))
 """ + "\n".join(lines) + "\n" + answers(*observed) + "\n",
                           LIBRARIES, [BOOT, POLICY, TABLE, TREE], answers(*expected))
 
@@ -142,13 +142,13 @@ zero is copy-name (empty, 4096)
 partial is copy-name (missing, 4096)
 long is copy-name (missing, 7)
 name is copy-name (missing append 0, 4096)
-full is table (allocate (base, true))
-a is plan (full, (ready? zero, true))
-b is plan (full, (ready? partial, true))
-c is plan (full, (ready? long, true))
-d is plan (full, (ready? name, true))
-e is plan (base, (ready? name, true))
-f is plan (empty-table 0, (ready? name, false))
+full is table (allocate (base, (true, 0)))
+a is plan ((full, absent), (ready? zero, true))
+b is plan ((full, absent), (ready? partial, true))
+c is plan ((full, absent), (ready? long, true))
+d is plan ((full, absent), (ready? name, true))
+e is plan ((base, absent), (ready? name, true))
+f is plan ((empty-table 0, absent), (ready? name, false))
 ta is resolve ((initial, absent, zero), (opening a, true, true))
 tb is resolve ((initial, absent, partial), (opening b, true, true))
 tc is resolve ((initial, absent, long), (opening c, true, true))
@@ -165,7 +165,7 @@ invalid is resolve ((initial, Some 3, name), (Some 0, true, true))
 """, LINUX_LIBRARY + VFS_LIBRARY, [BOOT, TABLE, TREE], answers(
             "NoOpenRequest", "CopyFailure EmptyPath", "NoOpenRequest", "CopyFailure IncompletePath",
             "NoOpenRequest", "CopyFailure PathTooLong", "NoFreeSlot", "NoOpening",
-            "Assigned (0, 1, 1)", "WalkResult MissingName", "NoTable", "NoOpening",
+            "CheckOnly 1", "WalkResult MissingName", "NoTable", "NoOpening",
             "None", "None", "None", display(Some((0, 1, 1, True))), "NoOpening",
         ))
 
@@ -184,7 +184,7 @@ invalid is resolve ((initial, Some 3, name), (Some 0, true, true))
             start = "absent" if origin is None else display(Some(origin))
             lines += [
                 f"path{i} is copy-name ({key} append 0, 4096)",
-                f"slot{i} is plan (base, (ready? path{i}, true))",
+                f"slot{i} is plan ((base, absent), (ready? path{i}, true))",
                 f"t{i} is resolve ((mounted, {start}, path{i}), (opening slot{i}, true, true))",
                 f"a{i} is access (t{i}, true)",
             ]
@@ -205,7 +205,7 @@ bin-name : List Int is {display(b"/bin")}
 cwd is current (change (start tree, bin-name))
 file-name : List Int is {display(b"./busybox" + bytes([0]) + b"/bad")}
 path is copy-name (file-name, 4096)
-slot is plan (base, (ready? path, true))
+slot is plan ((base, Some 0), (ready? path, true))
 target is at-cwd ((cwd, path), (opening slot, false, false))
 result is access (target, offered? (inputs target))
 selected is selected-id result
@@ -232,7 +232,7 @@ entries is linux boot-namespace boot-dirents
 sized is vfs dirent64 measure-listing64
 name : List Int is {display(b"/bin/../bin/")}
 path is copy-name (name append 0, 4096)
-slot is plan (base, (ready? path, false))
+slot is plan ((base, Some 0), (ready? path, false))
 target is resolve ((initial, absent, path), (opening slot, false, true))
 result is access (target, offered? (inputs target))
 rows is entries (listing result)
@@ -256,22 +256,22 @@ b is read-dir (dir-state a, (ref (live, 0), (32, 32, true)))
         # Preserve the inherited slot and the next free pair across a
         # rejected write and an equally sized member of the wrong object.
         self.compare_text(OPEN + DECIDE + FILES + f"""
-inherited is table (allocate (empty-table 2, true))
+inherited is table (allocate (empty-table 2, (true, 0)))
 relative : List Int is {display(b"busybox")}
 path is copy-name (relative append 0, 4096)
-p is plan (inherited, (ready? path, true))
+p is plan ((inherited, absent), (ready? path, true))
 write is resolve ((tree, Some 4, path), (opening p, true, false))
 denied is access (write, true)
 bad is open-file ((selected-id denied, maximum, 256), backing (denied, member))
 a is commit (inherited, (p, report (acquired bad)))
-q is plan (table a, (ready? path, true))
+q is plan ((table a, Some 0), (ready? path, true))
 read is resolve ((tree, Some 4, path), (opening q, false, false))
 allowed is access (read, offered? (inputs read))
 other is backing (allowed, Some (8, bytes))
 missing : Optional (Int, List Int) is None
 wrong is open-file ((selected-id allowed, maximum, 256), other)
 b is commit (table a, (q, report (acquired wrong)))
-r is plan (table b, (ready? path, false))
+r is plan ((table b, Some 0), (ready? path, false))
 retry is resolve ((tree, Some 4, path), (opening r, false, false))
 result is access (retry, offered? (inputs retry))
 opened is open-file ((selected-id result, maximum, 256), backing (result, member))
@@ -296,7 +296,7 @@ c is commit (table b, (r, report (acquired opened)))
 indexed is vfs firmware-identities indexed-member
 suffix : List Int is {display(b"/zero")}
 path is copy-name ((base-path concat suffix) append 0, 4096)
-slot is plan (base, (ready? path, false))
+slot is plan ((base, Some 0), (ready? path, false))
 target is resolve ((attached, absent, path), (opening slot, false, false))
 result is access (target, offered? (inputs target))
 row is metadata result
