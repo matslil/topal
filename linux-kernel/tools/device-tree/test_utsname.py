@@ -41,6 +41,37 @@ class UtsName(PublishedComparison):
         self.check_fields(lines, ["encode guest", "encode edge", "encode guest"],
                           [Some(RECORD), Some(LAYOUT.pack(*edge)), Some(RECORD)])
 
+    def test_compiled_operation(self):
+        # The directory interpreter cannot resolve a declared support library.
+        # Check both hosted compiler profiles against independent values.
+        policy = KERNEL / "kernel/arch/x86_64/policy/static-linux-dispatch-v6.t"
+        support = KERNEL / "kernel/support/syscall.t"
+        lines = []
+        self.view(lines, "guest", GUEST)
+        lines.append("""
+choose is policy static-linux-dispatch-v6 select-operation
+encode is linux utsname encode-utsname
+
+record-for is fn (number : Nat, data : Optional List Int) -> Optional List Int
+  absent : Optional List Int is None
+  choose number
+    KernelIdentity then data
+    otherwise absent
+
+data is encode guest
+same is support syscall matches-selector?
+(
+  same (39, 63), same (63, 63), record-for (63, data), record-for (39, data),
+  record-for (110, data), record-for (186, data), record-for (62, data), record-for (63, data)
+)
+""")
+        libraries = (LINUX_LIBRARY + "use library policy (version is v0.1)\n"
+                     "use library support (version is v0.1)\n")
+        expected = (False, True, Some(RECORD), None, None, None, None, Some(RECORD))
+        dependencies = self.stage_modules([MODULE, policy, support])
+        self.compare_profiles("\n".join(lines), libraries, dependencies,
+                              (display(expected) + "\n").encode())
+
     def test_malformed_field(self):
         lines = ["encode is linux utsname encode-utsname"]
         invalid = (b"x" * 65, b"\0", b"a\0b", [-1], [256], bytes(range(1, 66)))

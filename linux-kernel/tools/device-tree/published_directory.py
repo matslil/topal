@@ -53,13 +53,19 @@ class PublishedComparison(BytesComparison):
         # TOPAL-INTP-SUBSET-244 uses a directory application. The compiler
         # selects an explicit library under TOPAL-COMPILER-LIBRARY-SOURCE-001.
         expected = (answer + "\n").encode()
+        dependencies = self.stage_modules(modules)
+        (self.app / "application.t").write_text(PREAMBLE + body, encoding="utf-8")
+        self.assertEqual(self.output([TOPAL, self.app]), expected)
+        self.compare_profiles(body, libraries, dependencies, expected)
+
+    def stage_modules(self, modules):
         modules = list(modules)
         identities = [module_identity(module) for module in modules]
         self.assertEqual(identities, sorted(set(identities)),
                          "expected modules must appear once in identity order")
-        dependencies = [self.stage_module(module) for module in modules]
-        (self.app / "application.t").write_text(PREAMBLE + body, encoding="utf-8")
-        self.assertEqual(self.output([TOPAL, self.app]), expected)
+        return [self.stage_module(module) for module in modules]
+
+    def compare_profiles(self, body, libraries, dependencies, expected):
         source = self.work / "records.t"
         source.write_text(PREAMBLE + libraries + body, encoding="utf-8")
         for level in (0, 2):
