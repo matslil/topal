@@ -184,6 +184,72 @@ kept dynamic failure handling and kernel arithmetic on their existing
 paths. The shared runtime digest is unchanged. No assembly or language
 change was needed.
 
+## Following the procfs directory link
+
+[TK-DEC-373](design/device-tree-files.md#tk-linux-device-tree-link-001)
+uses the [Linux 7.2.9 link contract](knowledge/common/device-tree.md#lk-dt-007--the-procfs-system-tree-link).
+The [boot binding](kernel/linux/boot-namespace.t) supplies the Linux
+names. The [VFS](kernel/vfs/namespace.t) checks the source owner and
+local destination in the same immutable tree. It carries the current
+walk and remaining expansions together. The original component rules
+still own slash, dot, parent, length and delegation behavior.
+
+The [synthetic mount](tools/device-tree/README.md#check-the-procfs-link)
+uses the decoded firmware fixture and the same reserved objects as the
+direct sysfs comparison. Delegated directory 7 is procfs and 6 is the
+unrelated temporary filesystem. No host paths supply these values.
+No new language feature was needed. Named unions carry the walk state
+and result together with the allowance, following the pattern already
+used by the working directory service.
+
+The first caller combined three long paths in one evaluation. It
+timed out in the directory interpreter at 60 seconds. Neither the file
+interpreter nor the compiler ran on that attempt. I split the calls
+into separate cases with unchanged paths and expectations, keeping
+the 60-second command deadline and 512 MiB scope limit. The individual
+cases passed. The cost of evaluating all three in one caller remains
+unresolved.
+
+| Synthetic observation | Expected and observed result |
+| --- | --- |
+| Absolute name and component relative to procfs | Both selected directory 101 with 39 expansions left. |
+| Final link selected without following | The original 29 target bytes remained intact and the budget stayed at 40. Adding a slash selected directory 101. |
+| Followed link then three parents | Directory 18 in sysfs. The walk used the target's ancestors. |
+| Forty expansions in a 1,148-byte path | Directory 101 with zero left. |
+| A further link in a 1,177-byte path | Following gave `LinkLimit`. Selecting the link itself still succeeded. |
+| Another owner, a longer key or an unknown delegated component | The other owner received the exact remaining suffix, including dot components. |
+| Missing mount, wrong identity, invalid component or regular file as target | No usable binding. A mount without a published link kept its ordinary delegation. |
+| Directory and files through the link | All five entries matched. The empty flag and a one-byte zero property remained distinct. |
+
+Three more [readlink cases](tools/device-tree/test_device_tree_link.py)
+checked the selected bytes and confirmed length independently. Capacities
+1, 4, 29 and 4096 gave the expected prefixes without a terminator. A
+nonpositive size took precedence over an invalid binding or base.
+Missing or denied permission, a different owner or key, a missing or
+short receipt, a same-length substitution and an extra zero yielded no
+count. A matching receipt yielded 4 for `/sys`. An early hosted build
+rejected an inferred `Optional Nat` at the count boundary. Explicitly
+typing the length as `Int` before wrapping it kept both alternatives
+in the declared result type.
+
+A twelfth case exposed object 11 as a raw file without a system
+hierarchy. Procfs kept its ordinary delegation and lookup under sysfs
+found no base. A positive link decision in that view failed admission.
+
+All twelve separate cases passed in file and directory interpreter
+modes and the hosted x86-64 compiler at `-O0` and `-O2`. The eight
+original [namespace cases](tools/device-tree/test_namespace.py) passed
+in directory mode and both compiler profiles. These checks exercise
+the portable services on synthetic observations only.
+
+I assessed this as high risk because a wrong match could change which
+filesystem sees a name or which bytes a read returns. My review followed
+the identity, component and allowance at each handoff. A static binding
+requires prechecked permissions along both routes. A live mount owner
+still needs to pin the observed generation, handle credentials and record
+access. Native dispatch, general symlinks, open flags, link metadata and
+guest reads remain unqualified.
+
 ## Reading the system tree as files
 
 [LK-DT-005](knowledge/common/device-tree.md#lk-dt-005--reading-the-system-tree-through-files)

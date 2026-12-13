@@ -87,6 +87,12 @@ receipts for `/sys/firmware/fdt`. The file can coexist with decoded
 properties. The hosted compiler and interpreter use synthetic inputs.
 Actual boot provenance, sanitization and guest delivery remain open.
 
+The [procfs comparison](step-4-device-tree.md#following-the-procfs-directory-link)
+now follows `/proc/device-tree` into the same synthetic system tree.
+The VFS distinguishes the final link from the target and checks access
+and exact receipt bytes for a link read. The live mount, credentials,
+native dispatch and guest observations remain unverified.
+
 ## Hosted comparisons
 
 Work can continue independently on the [hosted Device Tree comparisons](tools/device-tree/README.md#compare-the-hosted-compiler-and-interpreter).
@@ -139,7 +145,7 @@ distinguish `dup2` from `dup3` on equal normalized numbers and check
 the target position before and after confirmation.
 The [descriptor results](step-4-source-descriptors.md#return-values)
 distinguish Linux errors, success on slot zero and a withheld result.
-The procfs link, live sysfs and credentials remain open.
+Live procfs, sysfs and credentials remain open.
 The compiler checks do not establish a
 callable library or a stack bound. Guest publication, access and delivery
 remain unverified.
@@ -208,8 +214,8 @@ The [Linux binding](step-4-device-tree.md#binding-a-decoded-directory-to-records
 checks each supplied key against the listing before making records available.
 The [snapshot index](step-4-device-tree.md#stable-identities-across-directories)
 uses a single reservation for the four nodes and 14 properties on the board.
-The service still needs a VFS binding, access checks, the procfs link
-and sysfs publication before an application in a guest can use it.
+The hosted VFS binding and link still need live access checks and
+procfs and sysfs publication before an application in a guest can use them.
 The [clock selection](step-4-device-tree.md#selecting-fixed-clocks-for-a-consumer)
 retains repeated requests for a 64-bit clock. It rejects a whole list
 if a consumer or supplier has an unavailable ancestor. A separate sibling
