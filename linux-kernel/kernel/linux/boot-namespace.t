@@ -28,11 +28,17 @@ pub system-tree-view is fn (directory-mode : Int, file-mode : Int) -> (List Int,
 pub boot-with-procfs is fn (boot : List (Int, Int, List Int, Boolean, Boolean, Int, Int), owner : Int) -> List (Int, Int, List Int, Boolean, Boolean, Int, Int)
   boot append (owner, 3, system-label "proc", true, true, 0, 365)
 
+proc-link-name is fn () -> List Int
+  system-label "device-tree"
+
+proc-link-text is fn () -> List Int
+  system-label "/sys/firmware/devicetree/base"
+
 pub boot-device-tree-link is fn (owner : Int, published-root : Optional Int) -> Optional (Int, List Int, List Int, Int, List Int)
   absent : Optional (Int, List Int, List Int, Int, List Int) is None
   published-root
     None then absent
-    Some root-id then Some (owner, system-label "/proc", system-label "device-tree", root-id, system-label "/sys/firmware/devicetree/base")
+    Some root-id then Some (owner, system-label "/proc", proc-link-name (), root-id, proc-link-text ())
 
 pub boot-link-budget is fn () -> Int
   40
@@ -125,6 +131,61 @@ pub boot-stat is fn (facts : Optional (Int, Boolean, Int, Int, Int), preferred :
   boot-metadata facts
     None then absent
     Some fields then boot-storage (fields, preferred)
+
+# TK-LINUX-MOUNT-STAT-001. A positive owner reply binds the selected
+# facts, filesystem attributes and all three times in one observation.
+# Keep the six time fields in access, modification, change order.
+mounted-fields is fn ((mode : Int, count : Int, size : Int, times : (Int, Int, Int, Int, Int, Int)), (device : Int, inode : Int, uid : Int, gid : Int, preferred : Int, blocks : Int)) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  valid is (inode > 0) and ((count > 0) and (size >= 0))
+  valid and ((preferred > 0) and (blocks >= 0))
+    true then Some ((device, inode, mode, count, uid, gid, size, preferred, blocks), times)
+    false then absent
+
+proc-stat-match is fn ((parent : Int, key : List Int, text : List Int), (claim : (Int, List Int, List Int), allowed : Boolean, fields : (Int, Int, Int, Int, Int, Int), times : (Int, Int, Int, Int, Int, Int))) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  matches is (parent > 0) and (claim = (parent, key, text))
+  published is (key = (proc-link-name ())) and (text = (proc-link-text ()))
+  # S_IFLNK and 0777. The stored text excludes the terminator.
+  allowed and (matches and published)
+    true then mounted-fields ((41471, 1, entry-count text, times), fields)
+    false then absent
+
+pub boot-proc-stat is fn (selected : Optional (Int, List Int, List Int), report : Optional ((Int, List Int, List Int), Boolean, (Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  selected
+    None then absent
+    Some link then proc-stat-owner (link, report)
+
+proc-stat-owner is fn (link : (Int, List Int, List Int), report : Optional ((Int, List Int, List Int), Boolean, (Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  report
+    None then absent
+    Some reply then proc-stat-match (link, reply)
+
+reported-inode is fn ((device : Int, inode : Int, uid : Int, gid : Int, preferred : Int, blocks : Int)) -> Int
+  inode
+
+sysfs-stat-match is fn ((id : Int, directory : Boolean, size : Int, permissions : Int, count : Int), (claim : (Int, Boolean, Int, Int, Int), allowed : Boolean, fields : (Int, Int, Int, Int, Int, Int), times : (Int, Int, Int, Int, Int, Int))) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  matches is (id = (reported-inode fields)) and (claim = (id, directory, size, permissions, count))
+  mode-ok is (permissions >= 0) and (permissions < 4096)
+  kind-ok is (directory and ((size = 0) and (count >= 2))) or ((not directory) and (count = 1))
+  (allowed and matches) and (mode-ok and kind-ok)
+    true then mounted-fields ((mode-bits (directory, permissions), count, size, times), fields)
+    false then absent
+
+sysfs-stat-owner is fn (row : (Int, Boolean, Int, Int, Int), report : Optional ((Int, Boolean, Int, Int, Int), Boolean, (Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  report
+    None then absent
+    Some reply then sysfs-stat-match (row, reply)
+
+pub boot-sysfs-stat is fn (selected : Optional (Int, Boolean, Int, Int, Int), report : Optional ((Int, Boolean, Int, Int, Int), Boolean, (Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  selected
+    None then absent
+    Some row then sysfs-stat-owner (row, report)
 
 file-kind is fn (directory : Boolean) -> Int
   directory
