@@ -675,3 +675,28 @@ pub slots-open-return is fn ((current : DescriptorTable, plan : SlotPlan, report
   single and (finish-open? (plan, outcome))
     true then slots-return ((current, plan, report), codes)
     false then path-result ((current, plan, report), (single, codes limit, path-failure (plan, outcome)))
+
+# TK-VFS-OPENAT-BASE-001. Use the original table for the entire lookup.
+pub slots-base-reference is fn (table : DescriptorTable, requested : Optional Int) -> Optional (Int, Int)
+  missing : Optional (Int, Int) is None
+  requested
+    None then missing
+    Some fd then slots-reference (table, fd)
+
+base-observation? is fn (reference : Optional (Int, Int), object : Optional Int) -> Boolean
+  object
+    None then no-pair? reference
+    Some id then (id > 0) and (not (no-pair? reference))
+
+active-table? is fn (table : DescriptorTable) -> Boolean
+  table
+    RetiredTable then false
+    Slots data then true
+
+pub slots-base-response is fn ((table : DescriptorTable, requested : Optional Int), (reference : Optional (Int, Int), object : Optional Int)) -> Record (descriptor : Optional Int, object : Optional Int)
+  absent : Optional Int is None
+  expected is slots-base-reference (table, requested)
+  same is (active-table? table) and (same-reference? (expected, reference))
+  same and (base-observation? (reference, object))
+    true then (descriptor is requested, object is object)
+    false then (descriptor is absent, object is absent)

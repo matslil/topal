@@ -640,3 +640,100 @@ pub namespace-open-outcome is fn (result : OpenAccess, codes : Record (inaccessi
     CopyFailure path then (copy-error is copy-error (path, codes), no-slot is false, lookup-error is absent, selected is absent)
     NoOpening then (copy-error is absent, no-slot is true, lookup-error is absent, selected is absent)
     otherwise (copy-error is absent, no-slot is false, lookup-error is lookup-error (result, codes), selected is namespace-opening result)
+
+# TK-VFS-OPENAT-BASE-001. Select the base without walking the name.
+# The same walker handles absolute, cwd and confirmed descriptor paths.
+pub OpenBase is Union
+  StoppedOpen : OpenTarget
+  ReadyOpen : (Namespace, Optional Int, List Int, Int, Boolean, Boolean)
+  RelativeOpen : (Namespace, Int, List Int, Int, Boolean, Boolean)
+
+relative-name? is fn (bytes : List Int) -> Boolean
+  bytes
+    Empty then false
+    Entry (b, rest) then not (b = 47)
+
+valid-selector? is fn (base : Record (current : Boolean, descriptor : Optional Int)) -> Boolean
+  base descriptor
+    None then base current
+    Some fd then (not (base current)) and (fd >= 0)
+
+route-name is fn ((tree : Namespace, fd : Int, bytes : List Int), (id : Int, write : Boolean, required : Boolean)) -> OpenBase
+  absent : Optional Int is None
+  (id > 0) and (relative-name? bytes)
+    true then RelativeOpen (tree, fd, bytes, id, write, required)
+    false then ReadyOpen (tree, absent, bytes, id, write, required)
+
+choose-base is fn ((tree : Namespace, here : Int), (base : Optional Int, bytes : List Int, id : Int, write : Boolean, required : Boolean)) -> OpenBase
+  base
+    None then ReadyOpen (tree, Some here, bytes, id, write, required)
+    Some fd then route-name ((tree, fd, bytes), (id, write, required))
+
+begin-resolved is fn ((state : WorkingDirectory, base : Optional Int), (bytes : List Int, id : Int, write : Boolean, required : Boolean)) -> OpenBase
+  state
+    NoDirectory then StoppedOpen (NoLocalTarget UnavailableTree)
+    AtDirectory data then choose-base (data, (base, bytes, id, write, required))
+
+begin-copied is fn ((state : WorkingDirectory, proposed : Optional Int, base : Optional Int), (bytes : List Int, write : Boolean, required : Boolean)) -> OpenBase
+  proposed
+    None then StoppedOpen NoProposal
+    Some id then begin-resolved ((state, base), (bytes, id, write, required))
+
+begin-request is fn ((state : WorkingDirectory, proposed : Optional Int, base : Optional Int), (path : CopiedPath, write : Boolean, required : Boolean, close : Boolean)) -> OpenBase
+  path
+    PathBytes bytes then begin-copied ((state, proposed, base), (bytes, write, required))
+    otherwise StoppedOpen (NoName path)
+
+begin-selected is fn ((state : WorkingDirectory, request : OpenRequest), (proposed : Optional Int, base : Optional Int)) -> OpenBase
+  request
+    NoAdmittedOpen then StoppedOpen NoIntent
+    AdmittedOpen data then begin-request ((state, proposed, base), data)
+
+pub namespace-begin-open is fn ((state : WorkingDirectory, request : OpenRequest), (proposed : Optional Int, base : Record (current : Boolean, descriptor : Optional Int))) -> OpenBase
+  valid-selector? base
+    false then StoppedOpen NoIntent
+    true then begin-selected ((state, request), (proposed, base descriptor))
+
+pending-slot is fn ((tree : Namespace, fd : Int, bytes : List Int, id : Int, write : Boolean, required : Boolean)) -> Optional Int
+  Some fd
+
+pub namespace-base-slot is fn (start : OpenBase) -> Optional Int
+  absent : Optional Int is None
+  start
+    RelativeOpen data then pending-slot data
+    otherwise absent
+
+# A missing reference differs from an unverified owner or unknown object.
+checked-base is fn ((tree : Namespace, bytes : List Int, key : Int), (id : Int, write : Boolean, required : Boolean)) -> OpenBase
+  namespace-object (tree, Some key)
+    InvalidBase then StoppedOpen (NoLocalTarget UnavailableTree)
+    otherwise ReadyOpen (tree, Some key, bytes, id, write, required)
+
+confirmed-base is fn ((tree : Namespace, bytes : List Int, id : Int, write : Boolean, required : Boolean), object : Optional Int) -> OpenBase
+  object
+    None then StoppedOpen (NoLocalTarget InvalidBase)
+    Some key then checked-base ((tree, bytes, key), (id, write, required))
+
+base-observed is fn ((tree : Namespace, fd : Int, bytes : List Int, id : Int, write : Boolean, required : Boolean), response : Record (descriptor : Optional Int, object : Optional Int)) -> OpenBase
+  selected-base? (fd, response descriptor)
+    true then confirmed-base ((tree, bytes, id, write, required), response object)
+    false then StoppedOpen (NoLocalTarget UnavailableTree)
+
+selected-base? is fn (fd : Int, observed : Optional Int) -> Boolean
+  observed
+    None then false
+    Some other then fd = other
+
+resolve-base is fn (start : OpenBase, response : Record (descriptor : Optional Int, object : Optional Int)) -> OpenBase
+  start
+    RelativeOpen data then base-observed (data, response)
+    otherwise start
+
+walk-ready is fn ((tree : Namespace, base : Optional Int, bytes : List Int, id : Int, write : Boolean, required : Boolean)) -> OpenTarget
+  walk-proposed ((tree, base, bytes), (id, write, required))
+
+pub namespace-finish-open is fn (start : OpenBase, response : Record (descriptor : Optional Int, object : Optional Int)) -> OpenTarget
+  resolve-base (start, response)
+    StoppedOpen target then target
+    ReadyOpen data then walk-ready data
+    RelativeOpen data then NoLocalTarget UnavailableTree

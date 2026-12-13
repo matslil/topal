@@ -504,3 +504,10 @@ pub directory-release-outcome is fn (transition : DirectoryTransition) -> Option
     ReferenceClosed then Some false
     DirectoryReleased then Some true
     otherwise missing
+
+# TK-VFS-OPENAT-BASE-001. Do not advance the directory during lookup.
+pub directory-observe-slot is fn (state : DirectoryDescription, (selected : Optional (Int, Int), expected : Optional (List (Int, Int, Int, List Int), List Int))) -> Optional List (Int, Int, Int, List Int)
+  absent : Optional List (Int, Int, Int, List Int) is None
+  selected
+    None then absent
+    Some reference then directory-observe (state, (reference, expected))

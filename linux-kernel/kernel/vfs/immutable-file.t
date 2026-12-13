@@ -257,3 +257,19 @@ pub file-release-outcome is fn (transition : FileTransition) -> Optional Boolean
     FileClosed then Some false
     FileReleased then Some true
     otherwise missing
+
+# TK-VFS-OPENAT-BASE-001. A regular file can be a live but unsuitable base.
+file-object is fn ((id : Int, directory : Boolean, size : Int, mode : Int, links : Int)) -> Optional Int
+  Some id
+
+observed-object is fn (facts : Optional (Int, Boolean, Int, Int, Int)) -> Optional Int
+  missing : Optional Int is None
+  facts
+    None then missing
+    Some row then file-object row
+
+pub file-object-slot is fn (state : FileDescription, selected : Optional (Int, Int)) -> Optional Int
+  missing : Optional Int is None
+  selected
+    None then missing
+    Some reference then observed-object (file-metadata (state, reference))
