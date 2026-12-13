@@ -87,9 +87,11 @@ approach in the PR.
 Before proposing, building or running a diagnostic, including on a resumed
 task, follow [topal-debug](.agents/skills/topal-debug/SKILL.md#choose-the-evidence-first).
 Start with source, test reports, synthetic inputs and existing records. Check
-what a helper actually builds, launches or changes. Keep application tests
-inside their intended environment. A VM, a read-only observer or a test-only
-flag alone cannot establish that the whole experiment is appropriate.
+what a helper actually builds, launches or changes. Include intermediate
+artifacts even when the last step only reads a report. Prefer a direct
+comparison when it answers the question. Keep application tests inside
+their intended environment. A VM, a read-only observer or a test-only flag
+alone cannot establish that the whole experiment is appropriate.
 
 Check [which inputs can run](.agents/skills/topal-debug/references/toolchain.md#review-the-selected-source-files)
 before using directory discovery or a library root. When the input set
