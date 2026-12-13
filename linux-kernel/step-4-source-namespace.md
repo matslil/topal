@@ -347,6 +347,113 @@ These are source comparisons of retained values and simulated delivery.
 They establish no live descriptor authority, access checks, exec or exit
 behavior, allocation bound or transfer into user memory.
 
+## Changing directory through a process descriptor
+
+[TK-DEC-365](design/source-namespace.md#tk-vfs-cwd-call-001) connects
+the [working directory calls](knowledge/x86_64/abi-and-entry.md#lk-x64-cwd-001--working-directory-calls)
+to the [source owner](kernel/vfs/namespace.t). Both paths retain the
+original working directory until `cwd-finish` receives a permission
+decision for the selected object. Extract the resulting state and
+return value together with `cwd-after` and `cwd-number`.
+
+* `chdir` starts with `namespace-copy`. Use `cwd-by-path` with the same
+  copy and lookup error codes as open. A regular file, a missing name,
+  an empty path and an unreadable prefix all leave cwd intact. The
+  temporary mount point can be selected. A suffix delegated to another
+  owner leaves the request unresolved.
+* `fchdir` uses `decode-descriptor` and `slots-io-source`. The
+  [adapter](kernel/arch/x86_64/vfs/descriptor-arguments.t) shares slot
+  and inherited type checks with directory enumeration. A confirmed
+  missing slot gives `EBADF` and a confirmed file gives `ENOTDIR`.
+  The value corresponding to `AT_FDCWD` is an ordinary descriptor here.
+* `directory-cwd-observation` checks the live serial and canonical
+  rows. `boot-cwd-identity` binds the dot entry to that exact reference.
+  `descriptor-cwd` and `cwd-by-descriptor` require the observed slot,
+  description, serial and local directory to agree. The directory
+  cursor stays with its owner.
+
+In the [alias case](tools/device-tree/README.md#check-working-directory-calls),
+the first two entries take 48 bytes. Closing the original leaves the
+duplicate at slot 5. A failed image replacement retains that alias.
+Selecting it and reading again gives the 32-byte `busybox` record.
+A successful replacement closes the alias. Attempting to select slot 5
+now returns `EBADF`. The working directory still resolves `busybox`
+to object 5. These comparisons model the descriptor changes with
+explicit outcomes. They do not execute a replacement image.
+
+Reusing slot 4 for a file changes the description from 5 to 6 while
+both first serials are one. A stale report gives no result. Only the
+current file establishes `ENOTDIR`. A confirmed permission denial gives
+`EACCES`. Missing permission evidence or a reply for another object
+gives no result. Two negative controls originally returned success for
+a zero error or denial code. The common failure path now accepts only
+negative codes. Both controls keep the old directory and withhold the
+return value.
+
+## Returning the current name
+
+[TK-DEC-366](design/source-namespace.md#tk-linux-cwd-delivery-001)
+uses the [Linux binding](kernel/linux/boot-namespace.t). Decode the
+full unsigned size, pass `cwd-name` to `boot-cwd-plan` and inspect
+`boot-cwd-required` before asking for a writable prefix. Pass the
+complete reported bytes to `boot-cwd-result`.
+
+| Observation | Result |
+| --- | --- |
+| Length 4096 before the final zero, even with size zero | `ENAMETOOLONG` |
+| `/bin` with size four, regardless of available space | `ERANGE` |
+| Size five and four writable bytes | `EFAULT` |
+| Size five and no capacity report | No result |
+| Receipt contains `/tmp` instead of `/bin`, both terminated | No result |
+| Size 2³² and the exact terminated `/bin` | 5 |
+
+Twelve arithmetic cases compare the exact sum with a separate strict
+inequality. The [compiler check](../src/topal-compiler/src/systems_word_predicate.rs)
+verifies LLVM for `boot-cwd-fits?`. The sum needs 65 bits for full-width
+inputs. Its 400-byte allocation bound applies only to this comparison.
+
+The [Device Tree case](tools/device-tree/test_cwd_calls.py) opens
+`/sys/firmware/devicetree/base` at slot 4 with description 5. The
+directory identity is 101. After `fchdir`, relative `chdir` selects
+`port@2`, object 102. Trying `../zero` gives `ENOTDIR`. The property
+still resolves to object 104. The returned absolute name still ends
+with `/base/port@2` and includes the final zero.
+
+### Resource failure and verification
+
+The first Device Tree comparison stopped before the compiler input
+was written. The validation scope reported an out-of-memory kill at
+512 MiB. [Function declarations](../src/topal-language/src/source/execution.rs)
+clone the source. [Invocation scopes](../src/topal-language/src/source/session_evaluate_block.rs)
+clone the function table. Each source clone previously copied both
+the normalized module text and its line index. [Shared source snapshots](../src/topal-source/src/lib.rs)
+now retain both immutable buffers. The source test checks sharing,
+normalization, slicing and Unicode positions after the original drops.
+This changes storage only. The rule remains
+[TOPAL-SYN-SOURCE-001](../spec/syntax.md#topal-syn-source-001--source-decoding).
+
+After rebuilding the tools, the unchanged example passed under the
+same cap. A repeat with [the named validation scope](../.agents/skills/topal-debug/references/toolchain.md#check-one-validation-scope)
+reported a 133.1 MiB peak for the whole comparison. This measurement
+applies to that input and build. It establishes no general bound.
+
+All fourteen [call cases](tools/device-tree/README.md#check-working-directory-calls),
+ten earlier [working directory cases](tools/device-tree/README.md#check-a-working-directory)
+and ten [directory descriptor cases](tools/device-tree/README.md#check-directory-descriptors)
+passed at 512 MiB in the interpreter and hosted x86-64 builds at
+`-O0` and `-O2`. All 16 source, 100 syntax and 23 selected compiler
+checks passed. Compiling the separate shared frontend test binary
+first exhausted 512 MiB. The build alone used the approved 1,455 MiB
+compiler budget and peaked at 806 MiB. All three named module tests
+then passed at 512 MiB. Formatting and source size checks passed.
+Clippy completed with warnings, including 1,120 in the compiler library.
+
+The [native provider](../src/topal-compiler/src/systems_process_namespace.rs)
+still selects among root, `/bin` and `/tmp` separately. These comparisons
+use a serialized snapshot, supplied permissions and synthetic deliveries.
+They leave native integration, actual access control, user copies, image
+replacement, terminal erasure and a fresh kernel boot unverified.
+
 ## Keeping comments in scope
 
 Two diagnostics appeared before any file operation could run.

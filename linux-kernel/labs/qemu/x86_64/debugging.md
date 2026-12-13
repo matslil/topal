@@ -282,6 +282,13 @@ but the count is wrong, compare `test_delivery`. The terminated name
 needs five bytes. These cases distinguish a lookup failure from a size
 or delivery error without observing any process's actual directory.
 
+For `fchdir`, compare [the current slot and owner](../../../tools/device-tree/README.md#check-working-directory-calls)
+before looking at the name. In `test_reuse` slot 4 changes from
+description 5 to 6. Both serials are one. The earlier directory reply
+must give no answer and the current file must give `ENOTDIR`. Stop
+after comparing the pair, return value and retained path. A test that
+stops before reporting a value needs [its own resource record](../../../../.agents/skills/topal-debug/references/toolchain.md#check-one-validation-scope).
+
 For a directory read that returns the wrong name or cookie, compare the
 [retained rows](../../../tools/device-tree/README.md#check-the-retained-listing)
 before looking at the byte layout. For example, `bin` and `lib` both fit

@@ -50,9 +50,13 @@ The [directory checks](step-4-source-descriptors.md#reading-a-directory)
 now follow slot selection, shared positions and complete receipts through
 synthetic listings, including the Device Tree base. The [four-level
 range correction](step-4-source-descriptors.md#four-level-range-correction)
-uses numerical inputs only. The next independent check can connect
-the current descriptor observation to [working directory selection](step-4-source-namespace.md#selecting-a-working-directory)
-and verify that a failed `fchdir` leaves the old directory selected.
+uses numerical inputs only. The [working directory calls](step-4-source-namespace.md#changing-directory-through-a-process-descriptor)
+now check selection, slot reuse, permission failures and terminated
+names. The [hosted Device Tree case](step-4-source-namespace.md#resource-failure-and-verification)
+passed under the original 512 MiB cap after sharing immutable source
+buffers. The next independent comparison can encode the [immutable
+system view](../spec/systems-profile.md#topal-systems-static-process-uname-001--reusable-immutable-system-view)
+from fixed guest values, including all terminators and padding.
 Keep live handoff, native delivery and erasure open.
 
 ## Hosted comparisons
