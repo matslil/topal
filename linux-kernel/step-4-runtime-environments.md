@@ -228,3 +228,57 @@ access checks, the source of each byte, skipping later reads on a
 failure, private staging erasure, native startup or atomic commit.
 The [diagnostic pause](step-4-status.md#diagnostic-handoff) remains
 in force.
+
+## Building the replacement startup record
+
+TK-DEC-390 uses a single [x86-64 layout](kernel/arch/x86_64/policy/exec-auxiliary.t)
+for [vector placement and startup](kernel/arch/x86_64/linux/exec-layout.t).
+The [compiler comparison](../src/topal-compiler/src/systems_exec_environment.rs)
+evaluates the standalone Topal policy on fixed inputs. All seven layout
+values and all nineteen pairs agreed with the provider constants. The
+auxiliary vector occupies 304 bytes, including both words of `AT_NULL`.
+These values describe the retained [static profile](knowledge/x86_64/abi-and-entry.md#lk-x64-auxv-001--elf-startup-information).
+
+TK-DEC-391 uses the [waiting state](kernel/vfs/descriptors.t) to
+[match the copy and the successor](design/runtime-environments.md#tk-vfs-exec-startup-001).
+For an empty first argument and no environment, the four words occupy
+32 bytes. The auxiliary vector ends at offset 336. With eight arguments
+and sixteen environment entries the words occupy 216 bytes, so the
+pairs end at offset 520. The argument bytes begin at 544 in both cases.
+The [hosted checks](tools/device-tree/README.md#check-the-replacement-startup-records)
+compare every word and the locations and contents of all five payloads.
+They distinguish duplicate and empty strings, arbitrary nonzero bytes,
+and the execution name independent of the first argument.
+
+Changing any one field of the consumed identity prevented publication.
+A stale confirmation left the transition available. Success and terminal
+failure both removed it. A later replacement required the new copy and
+a matching sample for its successor. Missing, short, long, out-of-range
+and wrong-owner samples supplied no record. Sixteen zero bytes were a
+valid shape.
+
+### Checks and remaining obligations
+
+The first vector caller only mentioned the new module indirectly.
+The compiler stopped at `-O0`. The caller now [selects the module
+directly](../spec/compiler.md#topal-compiler-library-module-selection-001--selective-source-graph)
+and checks its size. The first combined comparison exposed an interpreter
+restriction on a tuple containing a union, then a collision with the
+built-in `absolute`. Naming the parameter fields and the reference
+calculation explicitly resolved both without a language change.
+
+Seven new comparisons passed along with three vector, three process image,
+three descriptor and two pathname cases. Each used the directory and
+file interpreters, `-O0` and `-O2` within 512 MiB. The compiler table test
+and two existing capacity checks passed. Both tools rebuilt with 20
+compiler warnings. The compiler checks used the approved 1,455 MiB
+budget. Both budgets disabled swap. Compiler formatting and the Rust
+source line limit passed.
+
+I self-reviewed identity checks, offsets, bounds and failure paths as
+high risk. The owner must serialize requests and retain exactly the
+accepted copy. These checks cannot distinguish two competing copies
+from the same image, attest random quality or global generation freshness,
+or establish live access, atomic publication, installation and erasure.
+No guest ran. The [paused diagnostic](step-4-status.md#diagnostic-handoff)
+remains separate from these results.
