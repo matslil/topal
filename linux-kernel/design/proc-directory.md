@@ -62,3 +62,23 @@ An inventory, a matching reply and a directory reference are separate
 obligations. The owner remains responsible for establishing freshness,
 serialization, mount and PID namespace membership, permissions and
 publication. Ordinary values alone cannot establish that authority.
+
+## TK-LINUX-PROC-PUBLICATION-001
+
+TK-DEC-382 binds the [link](device-tree-files.md#tk-linux-device-tree-link-001),
+listing and [metadata](boot-stat.md#tk-linux-mount-stat-001) to the same
+retained inventory. A confirmed publication supplies both the procfs
+inode and the positive target object in the system tree. Check the
+inode against the registered link. Let the VFS verify that the target
+is the directory at the exact published path. A mismatched target
+invalidates the view.
+
+Attach the mount to an admitted candidate only for its own generation.
+A failed inventory or stale attachment cannot substitute an ordinary
+tree without the mount. Derive the link binding from the same inventory.
+Confirmed absence leaves the procfs directory present with no such
+binding. For link metadata require the selected parent and name, stored
+text, generation, permission decision and reported procfs inode to
+agree. Never substitute the system tree directory number for the
+link inode. As with other mounts, the caller retains this generation
+through final delivery.
