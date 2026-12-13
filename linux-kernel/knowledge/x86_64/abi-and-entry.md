@@ -584,6 +584,37 @@ keeps the original header and table together for these consumers.
 Recheck ordering and the set of early rejections when changing ABI or
 baseline.
 
+## LK-X64-ELF-005 — Which program records apply
+
+Linux 7.2.9 uses two different ordering rules for [ELF records](https://github.com/gregkh/linux/blob/v7.2.9/Documentation/userspace-api/ELF.rst#L16-L26).
+The first interpreter entry supplies the name. The last stack entry
+in the main file supplies its [stack flags](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L937-L956),
+including entries after the name. The [interpreter pass](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L974-L991)
+cannot override this choice. Check the [entry type](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/linux/elf.h#L36-L43)
+and the [low flag bit](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/linux/elf.h#L255).
+For native [x86-64 with NX](https://github.com/gregkh/linux/blob/v7.2.9/arch/x86/include/asm/elf.h#L261-L285)
+an absent declaration does not make ordinary readable memory executable.
+An explicit request for an executable stack is a separate case.
+
+Two [configuration choices](https://github.com/gregkh/linux/blob/v7.2.9/fs/Kconfig.binfmt#L46-L56)
+matter here. Reviewing the pinned Kconfig files shows no x86 selector
+for `ARCH_BINFMT_ELF_STATE` or `ARCH_USE_GNU_PROPERTY`. The [default
+architecture callbacks](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L555-L623)
+succeed and the [property reader](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L775-L806)
+returns before reading any note. This concerns the kernel ELF loader.
+An application or dynamic linker can still consume the records.
+
+The [documented fallback](https://github.com/gregkh/linux/blob/v7.2.9/Documentation/userspace-api/ELF.rst#L28-L34)
+uses the main property's last occurrence when the interpreter has none.
+The pinned [interpreter pass](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L974-L1008)
+clears the previous choice before scanning the interpreter. This
+difference has no effect on the native x86-64 kernel read above.
+Reconcile it before qualifying a property-consuming target such as
+[arm64](https://github.com/gregkh/linux/blob/v7.2.9/arch/arm64/Kconfig#L16-L67).
+The [Topal decisions](../../design/program-records.md) retain both
+tables and scope the callback behavior to the native x86-64 adapter.
+Recheck selectors and loader ordering at a baseline change.
+
 ## LK-X64-AUXV-001 — ELF startup information
 
 For Linux 7.2.9 on native x86-64, the auxiliary vector follows the
