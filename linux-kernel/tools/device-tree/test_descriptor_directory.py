@@ -2,15 +2,18 @@
 
 import unittest
 
-from published_directory import PublishedComparison, VFS_LIBRARY
+from published_directory import FIRMWARE_LIBRARY, PublishedComparison, VFS_LIBRARY
 from test_descriptor_arguments import ADAPTER, HIGH, MAX as WORD
+from test_descriptor_handoff import INITIAL
 from test_descriptor_read import ARGUMENTS, END
 from test_descriptor_seek import TABLE_ONLY
 from test_descriptors import DIRECTORIES, TABLE, answers
 from test_device_tree import Some, display
 from test_dirent64 import CURSOR, SOURCE as ENCODER, record
+from test_firmware_namespace import BASE_ROWS, FIRMWARE, IDENTITIES, MOUNT
 from test_immutable_file import FILE, MAX
-from test_namespace import BIN_ROWS
+from test_namespace import BIN_ROWS, BOOT, TREE
+from test_open_path import COPY, DECIDE, LIBRARIES, POLICY
 
 
 MODULES = [ADAPTER, TABLE, CURSOR, ENCODER]
@@ -35,7 +38,7 @@ iteration is vfs descriptor-arguments listing-request
 error is vfs descriptor-arguments descriptor-listing-error
 unknown is (no-ref, no-ref)
 """
-DELIVERY = LISTING + """
+SERVICE = LISTING + """
 prepare-page is vfs directory directory-prepare-slot
 stage is vfs directory directory-staging
 offer is vfs dirent64 prepare-dirents64
@@ -46,6 +49,8 @@ finish is vfs directory directory-finish
 completed is vfs directory directory-completion
 returned is vfs dirent64 dirent64-result
 none : Optional List Int is None
+"""
+DELIVERY = SERVICE + """
 first is choose (listing (4, 48), selected)
 query is iteration (resolve (first, (no-ref, verified (directory, identify first))))
 prepared is prepare-page (directory, (query, 48))
@@ -256,6 +261,47 @@ empty-result is finish (end, (final, amount eof))
 """, VFS_LIBRARY, MODULES, answers(
             "Some (5, 2)", display(Some(PREFIX)), "Some 48", display(Some(LAST)),
             "Some 32", "DirectoryRead Retained (DirectoryEnd, 3)", "Some 0",
+        ))
+
+    def test_device_tree(self):
+        source = self.snapshot_source() + MOUNT + COPY + DECIDE + INITIAL
+        modules = [FIRMWARE, BOOT, POLICY, *MODULES, IDENTITIES, TREE]
+        self.compare_text(source + ARGUMENTS + DIRECTORIES + SERVICE + f"""
+origins is vfs descriptors slots-inherited-descriptions
+propose is vfs descriptors slots-open-path
+lookup-open is vfs namespace namespace-open
+inputs is vfs namespace namespace-open-facts
+access is vfs namespace namespace-access
+selected-id is vfs namespace namespace-opening
+visible is vfs namespace namespace-listing
+sized is vfs dirent64 measure-listing64
+verified is vfs directory directory-io-reference
+done is inherit ((original, limit), (statuses, receipts))
+live is after done
+initial-owners is origins (done, limit)
+path is copy-name (base-path append 0, 4096)
+proposed is propose ((live, Some 32768), (ready? path, false))
+target is lookup-open ((attached, absent, path), (opening proposed, false, false))
+allowed is access (target, offered? (inputs target))
+opened is open-dir (selected-id allowed, sized (entries (visible allowed)))
+installed is commit (live, (proposed, report (dir-acquired opened)))
+current is table installed
+directory is dir-state opened
+args is listing ({HIGH + 4}, {HIGH + 128})
+seen is check ((current, limit), (slot args, ref (current, 4)))
+first is choose (args, (initial-owners, seen))
+query is iteration (resolve (first, (no-ref, verified (directory, identify first))))
+prepared is prepare-page (directory, (query, 128))
+page is stage (directory, prepared)
+out is transfer (offer (page, Some 128))
+receipt is deliver ((page, Some 128), out)
+result is finish (directory, (prepared, amount receipt))
+(
+  answer installed, out, dir-reply result, returned (receipt, completed result)
+)
+""", FIRMWARE_LIBRARY + LIBRARIES, modules, answers(
+            "Assigned (4, 5, 1)", display(Some(b"".join(record(*row) for row in BASE_ROWS))),
+            "DirectoryRead Advanced (RecordSpan (0, 5, 128), 5)", "Some 128",
         ))
 
 
