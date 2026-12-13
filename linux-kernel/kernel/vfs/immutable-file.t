@@ -221,3 +221,39 @@ pub file-read is fn (state : FileDescription, (reference : (Int, Int), supplied 
   negative-offset? supplied
     true then FileResult (state, InvalidFileInterval)
     false then apply-action ((state, ReadFile (supplied, count, confirmation)), reference)
+
+# TK-VFS-DESCRIPTOR-OWNERS-001. A missing slot never selects a default
+# reference. Resolve before checking a sequential request or delivering data.
+pub file-open-slot is fn ((proposed : Optional Int, maximum : Int, quantum : Int), backing : (Optional (Int, Boolean, Int, Int, Int), Optional List Int)) -> FileTransition
+  proposed
+    None then FileResult (InactiveFile, NoFileReference)
+    Some id then file-open ((id, maximum, quantum), backing)
+
+pub file-copy-slot is fn (state : FileDescription, selected : Optional (Int, Int)) -> FileTransition
+  selected
+    None then FileResult (state, NoFileReference)
+    Some pair then file-duplicate (state, pair)
+
+pub file-close-slot is fn (state : FileDescription, selected : Optional (Int, Int)) -> FileTransition
+  selected
+    None then FileResult (state, NoFileReference)
+    Some pair then file-close (state, pair)
+
+pub file-read-slot is fn (state : FileDescription, (selected : Optional (Int, Int), count : Int, confirmation : Optional Int)) -> FileTransition
+  sequential : Optional Int is None
+  selected
+    None then FileResult (state, NoFileReference)
+    Some pair then file-read (state, (pair, sequential, count, confirmation))
+
+pub file-acquired is fn (transition : FileTransition) -> Optional (Int, Int)
+  missing : Optional (Int, Int) is None
+  file-reply transition
+    FileReference pair then Some pair
+    otherwise missing
+
+pub file-release-outcome is fn (transition : FileTransition) -> Optional Boolean
+  missing : Optional Boolean is None
+  file-reply transition
+    FileClosed then Some false
+    FileReleased then Some true
+    otherwise missing
