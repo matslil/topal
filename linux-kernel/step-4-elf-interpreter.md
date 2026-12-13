@@ -148,3 +148,68 @@ inputs, other filesystem owners, mount policy, writer exclusion,
 pinning the interpreter, file verification and dynamic loading remain
 open. All inputs were synthetic. The [private diagnostic](step-4-status.md#diagnostic-handoff)
 remains paused.
+
+## Holding the selected file
+
+[TK-DEC-407](design/interpreter-file.md#tk-vfs-retained-file-001)
+gives the [immutable owner](kernel/vfs/immutable-file.t) a separate
+private reference. It checks the original description and live serial,
+the selected object's ordinary file metadata and every byte of the
+new backing. If two opens refer to one object in the same immutable
+view, their metadata and contents must match, even for equal-length
+files. The descriptions must still differ.
+
+The [lifetime tests](tools/device-tree/test_retained_file.py) also
+exercise a closed reference with a surviving alias. Only the alias can
+acquire the second file. Releasing it leaves the original position at
+two. The original owner then returns `gh`. The released state has no
+selection or bytes. The old handoff variant already used the name
+`RetainedFile`. The new owner state is `FileRetention`.
+
+[TK-DEC-408](design/interpreter-file.md#tk-x64-elf-header-001)
+uses that reference for the [first read](knowledge/x86_64/abi-and-entry.md#lk-x64-elf-003--reading-the-interpreter-header).
+The [integrated example](tools/device-tree/test_interpreter_header.py)
+starts with the main file at offset 120. It reads all three metadata
+windows, follows both links and checks the execution decision.
+It then retains object 5 as description 42. The request names tag 4,
+object 5, description 42, offset zero and count 64.
+
+| Observation | Result |
+| --- | --- |
+| 64 bytes on the agreed reference | The exact 64 bytes and all seven selection fields survive |
+| 66 bytes available | Only the first 64 enter the result |
+| 63 bytes or confirmed EOF | Read failure `-5` |
+| Negative I/O error with a matching request and no data | The original error |
+| Missing, stale, contradictory or overlong answer | No decision |
+
+The first sample contains 64 consecutive byte values starting at 65.
+The check compares each one. An ordinary two-byte read through
+description 41 still returns `/l` from 120. The test releases the
+private file after its last observation. In the actual loader this
+reference has to remain live for later validation and use.
+
+### Comparing the file and header owners
+
+All [five lifetime and seven first-read comparisons](tools/device-tree/README.md#check-the-retained-interpreter-file)
+passed in both interpreter modes and both hosted compiler profiles.
+Four [ordinary file tests](tools/device-tree/test_immutable_file.py)
+checked open, positions, lifetime and transfer quantum. Five
+[metadata tests](tools/device-tree/test_elf_interpreter.py) covered
+the reader, windows, lifetime, truncation and lookup. Three
+[lookup tests](tools/device-tree/test_interpreter_lookup.py) checked
+the original reader, access decisions and terminal steps. All twelve
+controls passed. Hosted comparisons used 512 MiB with swap disabled.
+
+The three compiler tests that include the changed file owner also
+passed at 1,455 MiB with swap disabled. They check the isolated
+[read count](../src/topal-compiler/src/systems_word_count.rs) and
+[position and extent predicates](../src/topal-compiler/src/systems_word_predicate.rs).
+They provide no native execution evidence for the new file lifetime.
+
+I self-reviewed identity, read outcomes and release as high risk.
+The comparison uses synthetic contents throughout. It assumes
+serialized ownership, fresh identifiers and a consistent view of
+the files. Live writer exclusion, credentials, process policy, format
+and architecture validation, mapping and startup remain open.
+The [private diagnostic](step-4-status.md#diagnostic-handoff) remains
+paused.
