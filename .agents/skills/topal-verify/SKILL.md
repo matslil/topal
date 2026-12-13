@@ -20,6 +20,11 @@ even in discovery or list mode. Select the reviewed methods by full name
 and confirm the runner reported exactly those cases. If a name changed,
 inspect the replacement before using it. See the [lab example](../../../linux-kernel/labs/qemu/x86_64/debugging.md#check-the-records-first).
 
+For a hosted comparison, [review the selected source files](../topal-debug/references/toolchain.md#review-the-selected-source-files)
+for each tool before the first run. Verify that every supported entry
+point uses the intended fixture. Compiler metadata checked after a build
+cannot establish which files the interpreter already evaluated.
+
 For Cargo, review the package, target, enabled features and build steps
 separately from the test body. Even a list request can compile a target
 and run build scripts. A successful exit with zero matching cases leaves
