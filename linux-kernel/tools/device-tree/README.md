@@ -185,6 +185,35 @@ the file keeps the same name through replacement. The old access
 decision must cease to work. A matching decision after confirmed
 startup must return all twelve bytes.
 
+## Check the main and interpreter records together
+
+Review the [fixed records](test_program_records.py) and [hosted
+comparison](published_directory.py) first. Each case stages the
+[reader](../../kernel/arch/x86_64/linux/elf64-programs.t), [selection
+policy](../../kernel/policy/elf-interpreter.t) and [immutable owner](../../kernel/vfs/immutable-file.t).
+The first also stages the [namespace](../../kernel/vfs/namespace.t).
+All names, flags, file contents and decisions are synthetic. No sample
+contains program code or loadable segments. The examples only
+compare Topal values. They create no mappings or guest images.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_program_records.py -f -v \
+  ProgramRecords.test_from_namespace ProgramRecords.test_direct ProgramRecords.test_named \
+  ProgramRecords.test_windows ProgramRecords.test_window_fields ProgramRecords.test_stack \
+  ProgramRecords.test_default ProgramRecords.test_stack_limit ProgramRecords.test_matching \
+  ProgramRecords.test_order ProgramRecords.test_direct_tables ProgramRecords.test_pair \
+  ProgramRecords.test_pair_binding ProgramRecords.test_stack_profile ProgramRecords.test_direct_profile
+```
+
+Check all fifteen results. The first example follows two links and
+returns the 112 main table bytes, 64 interpreter header bytes and 56
+interpreter table bytes. The [main file](../../design/program-records.md)
+determines the stack declaration. An unsupported request cannot
+publish tables. Changing any window field must withhold the result.
+Check that a released interpreter cannot supply a current selection.
+Stop at the first discrepancy. These checks cover no live policy,
+mapping or launch.
+
 ## Check the interpreter table
 
 Review the [table cases](test_interpreter_table.py) and the [shared

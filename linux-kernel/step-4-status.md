@@ -196,7 +196,11 @@ uses a separate private reference and preserves the main file position.
 The [next check](step-4-elf-interpreter.md#checking-the-interpreter-table)
 orders the main file result before the interpreter format checks
 and reads the complete requested table on the same reference.
-Main file selection, live resolution and rights, property and mapping
+The [combined records](step-4-elf-interpreter.md#retaining-both-program-tables)
+now derive the main result and stack declaration from the accepted
+table. The native x86-64 kernel reads no GNU property payload. An
+explicit executable stack request stays outside the supported profile.
+Main file selection, live resolution and rights, file type and mapping
 checks and dynamic startup remain open.
 
 Work can continue independently on the [hosted Device Tree comparisons](tools/device-tree/README.md#compare-the-hosted-compiler-and-interpreter).
@@ -1248,7 +1252,7 @@ persistent lifetime evidence.
 | Area | Required result | Current limit |
 | --- | --- | --- |
 | Freestanding Topal libraries | Kernel policy/subsystems in ordinary Topal modules over qualified machine elements, as approved in Step 2 | Ordinary byte helpers with actual root loans and persistent file-position actions, explicit controller exclusion, complete code/data binding and cleanup; finite Boolean/Enum and bounded numeric policy with closed imports, immutable Records/Arrays, checked Optional reads, copied header interpretation, nominal syscall selection and source-produced nested retained identity state; broader types, general persistent allocation and subsystem effects remain; native adapters still carry substantial Linux policy |
-| Processes and execution | Process/thread creation, wait, general executable/mapping selection, dynamic ELF and libraries | Initial parent and one additional resumable child. One pinned static executable/mapping profile. [Hosted interpreter table checks](step-4-elf-interpreter.md#checking-the-interpreter-table) leave live access and dynamic startup open. |
+| Processes and execution | Process/thread creation, wait, general executable/mapping selection, dynamic ELF and libraries | Initial parent and one additional resumable child. One pinned static executable/mapping profile. [Hosted main and interpreter records](step-4-elf-interpreter.md#retaining-both-program-tables) leave live access, mapping and dynamic startup open. |
 | Signals and scheduling | Delivery, interruption/restart, multiple runnable users, lifecycle and synchronization | Registration/masks, private thread registrations, kernel-context foundations, cooperative pair handoff and child/FIFO waits; no general user preemption, fairness or signal delivery |
 | Filesystems/devices | Writable storage, root mount, general VFS and actual distribution device interfaces | Immutable boot files, `/tmp` and four named/anonymous sparse RAM files over eight shared pages; linked-file create/reopen/unlink, positional transfers and dynamic directory records; hard links and rename/replacement/exchange over independent entry slots; no persistent storage or new directories; four shared FIFOs and qualified serial/entropy/time hardware; broader pipe controls and nonignored SIGPIPE remain |
 | Board descriptions and Device Tree | Interoperate with the DTS-to-DTB toolchain, validate DTB inputs and selected board bindings with provenance (`LK-DT-001`–`004`) | [Hosted DTB decoding, simple-bus translation and provider references](step-4-device-tree.md) and [binding inventory](knowledge/common/device-tree.md). Native consumption, other bindings and device construction remain open. |

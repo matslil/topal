@@ -259,3 +259,63 @@ that result from live process state, processing architecture and
 property records, validating mappings and running a dynamic program
 remain open. The [private diagnostic](step-4-status.md#diagnostic-handoff)
 stays paused.
+
+## Retaining both program tables
+
+[TK-DEC-411](design/program-records.md#tk-x64-elf-main-records-001)
+keeps the complete main table alongside the result of the original
+window check. This lets name selection stop at its first matching
+entry while the stack decision still sees every entry.
+
+The first directory comparison passed the direct and named cases.
+The interpreter then reported a stack overflow before returning the
+answer for `test_windows`. Neither compiler profile ran for that case.
+Source review showed that a matched window rebuilt a reply with the
+same five fields and entered the general reply path again. The
+[reader](kernel/arch/x86_64/linux/elf64-programs.t) now takes the
+matched window directly to the shared length and byte checks. The
+one remaining comparison covers the phase, object, description,
+offset and count before it passes any bytes. The general interface
+still checks the entire reply, including error alternatives.
+
+The same three comparisons passed under the original limits. A
+separate case changes each of the five fields on the table and on
+the name request. All ten mismatches withhold a result. This supports
+the shorter call path for these cases. A general interpreter stack
+bound remains unverified.
+
+[TK-DEC-412](design/program-records.md#tk-x64-elf-main-check-001)
+derives the native main result from the confirmed name and owner.
+The [configuration review](knowledge/x86_64/abi-and-entry.md#lk-x64-elf-005--which-program-records-apply)
+found no property payload read for native x86-64. The main table's
+last stack declaration applies even after the name entry. A zero
+flag word stays distinct from a missing declaration. An explicit
+executable stack request remains unsupported.
+
+[TK-DEC-413](design/program-records.md#tk-x64-elf-tables-001)
+collects the two tables for later layout work. The [namespace case](tools/device-tree/test_program_records.py)
+starts from a 112-byte main table on description 41. The lookup
+follows `lib64` and `loader` to object 9. A separate affirmative
+execution decision and the supplied backing produce description 42.
+The result keeps the original spelling, both selection identities,
+the complete main table, 64 interpreter header bytes and 56
+interpreter table bytes. The interpreter's stack entry cannot
+replace the main file's default. Releasing the private reference
+before combining records prevents publication.
+
+### Checking the combined records
+
+All [fifteen record comparisons](tools/device-tree/README.md#check-the-main-and-interpreter-records-together)
+passed. The regression checks covered ten [main file cases](tools/device-tree/test_elf_interpreter.py),
+all seven [first reads](tools/device-tree/test_interpreter_header.py)
+and four [interpreter table cases](tools/device-tree/test_interpreter_table.py)
+for complete, short, failed and mismatched reads. All 36 passed with
+both interpreter entry points and the hosted compiler at `-O0` and
+`-O2` under a 512 MiB limit with swap disabled.
+
+I treated the identity checks and stack decisions as high risk and
+reviewed the changed call path against the original request fields.
+The tests supply synthetic files and access decisions. They leave main
+file selection, live credentials and reference lifetimes, executable
+type checks, mapping and dynamic guest startup open. The
+[private diagnostic](step-4-status.md#diagnostic-handoff) stays paused.
