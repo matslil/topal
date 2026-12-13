@@ -816,14 +816,20 @@ pub namespace-begin-stat is fn ((state : WorkingDirectory, prefix : Optional Lis
     None then StatStopped StatUnavailable
     Some args then stat-input ((state, prefix, limit), args)
 
-stat-number is fn ((tree : Namespace, fd : Int, bytes : List Int)) -> Optional Int
-  Some fd
+# TK-VFS-INHERITED-OBSERVATION-001. A relative name needs a base,
+# even when the same slot could be observed directly with an empty name.
+stat-selection is fn ((tree : Namespace, fd : Int, bytes : List Int)) -> Record (descriptor : Optional Int, direct : Boolean)
+  (descriptor is Some fd, direct is empty? bytes)
 
-pub namespace-stat-slot is fn (request : StatRequest) -> Optional Int
+pub namespace-stat-selection is fn (request : StatRequest) -> Record (descriptor : Optional Int, direct : Boolean)
   absent : Optional Int is None
   request
-    StatSlot data then stat-number data
-    otherwise absent
+    StatSlot data then stat-selection data
+    otherwise (descriptor is absent, direct is false)
+
+pub namespace-stat-slot is fn (request : StatRequest) -> Optional Int
+  selected is namespace-stat-selection request
+  selected descriptor
 
 stat-found is fn (tree : Namespace, found : NameResult) -> StatObservation
   namespace-metadata (tree, found)

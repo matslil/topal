@@ -767,3 +767,48 @@ pub slots-handoff-reference is fn (result : SlotHandoff, fd : Int) -> Optional (
   result
     OriginalSlots original then absent
     InstalledSlots table then slots-reference (table, fd)
+
+# TK-VFS-INHERITED-OBSERVATION-001. Retain the initial identities and
+# statuses, never the old slot references, for this table's lifetime.
+inherited-rows is fn ((limit : Int, next : Int, rows : List (Int, Int, Int, Boolean), descriptions : List (Int, Int, Int)), expected : Int) -> List (Int, Int)
+  empty : List (Int, Int) is Empty
+  limit = expected
+    false then empty
+    true then descriptions fold empty { result, (id, fresh, status) } result append (id, status)
+
+installed-owners is fn (table : DescriptorTable, expected : Int) -> List (Int, Int)
+  empty : List (Int, Int) is Empty
+  table
+    RetiredTable then empty
+    Slots data then inherited-rows (data, expected)
+
+pub slots-inherited-descriptions is fn (result : SlotHandoff, expected : Int) -> List (Int, Int)
+  empty : List (Int, Int) is Empty
+  result
+    OriginalSlots original then empty
+    InstalledSlots table then installed-owners (table, expected)
+
+unobserved is fn (missing : Boolean) -> Record (missing : Boolean, owner : Optional (Int, Int))
+  absent : Optional (Int, Int) is None
+  (missing is missing, owner is absent)
+
+live-owner is fn ((id : Int, serial : Int), status : Optional Int) -> Record (missing : Boolean, owner : Optional (Int, Int))
+  status
+    None then unobserved false
+    Some word then (missing is false, owner is Some (id, word))
+
+observed-owner is fn ((table : DescriptorTable, fd : Int), seen : Optional (Int, Int)) -> Record (missing : Boolean, owner : Optional (Int, Int))
+  seen
+    None then unobserved true
+    Some pair then live-owner (pair, slots-status (table, fd))
+
+selected-owner is fn (table : DescriptorTable, (selected : Optional Int, seen : Optional (Int, Int))) -> Record (missing : Boolean, owner : Optional (Int, Int))
+  selected
+    None then unobserved false
+    Some fd then observed-owner ((table, fd), seen)
+
+pub slots-observe-description is fn ((table : DescriptorTable, limit : Int), (selected : Optional Int, seen : Optional (Int, Int))) -> Record (missing : Boolean, owner : Optional (Int, Int))
+  matches is same-reference? (slots-base-reference (table, selected), seen)
+  (profile-table? (table, limit)) and matches
+    false then unobserved false
+    true then selected-owner (table, (selected, seen))

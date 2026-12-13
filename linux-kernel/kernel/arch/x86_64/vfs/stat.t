@@ -1,7 +1,7 @@
 use language (version is v0.1)
 
-# LK-X64-STAT-LAYOUT-001, TK-X64-BOOT-STAT-001. This profile has no
-# special device or timestamp payloads. Validate all fields before packing.
+# LK-X64-STAT-LAYOUT-001, TK-X64-BOOT-STAT-001. Only the console
+# has a special device number. No profile here has time payloads.
 unsigned-wide? is fn (value : Int) -> Boolean
   (value >= 0) and (value < 18446744073709551616)
 
@@ -22,33 +22,33 @@ field is fn (bytes : List Int, (value : Int, width : Int)) -> List Int
   result is places fold (bytes, value) { (output, rest), i } append-low (output, rest /% 256)
   written result
 
-pack is fn ((device : Int, inode : Int, mode : Int, links : Int, uid : Int, gid : Int, size : Int, preferred : Int, blocks : Int)) -> List Int
+pack is fn ((device : Int, inode : Int, mode : Int, links : Int, uid : Int, gid : Int, size : Int, preferred : Int, blocks : Int), rdev : Int) -> List Int
   empty : List Int is Empty
   identity is field (field (empty, (device, 8)), (inode, 8))
   kind is field (field (identity, (links, 8)), (mode, 4))
   ownership is field (field (kind, (uid, 4)), (gid, 4))
   padding is field (ownership, (0, 4))
-  special is field (padding, (0, 8))
+  special is field (padding, (rdev, 8))
   length is field (special, (size, 8))
   storage is field (field (length, (preferred, 8)), (blocks, 8))
   # The final 72 bytes hold six zero timestamp fields and three reserved words.
   field (storage, (0, 72))
 
-checked-stat is fn ((device : Int, inode : Int, mode : Int, links : Int, uid : Int, gid : Int, size : Int, preferred : Int, blocks : Int)) -> Optional List Int
+checked-stat is fn ((device : Int, inode : Int, mode : Int, links : Int, uid : Int, gid : Int, size : Int, preferred : Int, blocks : Int), rdev : Int) -> Optional List Int
   absent : Optional List Int is None
   identity is (unsigned-wide? device) and ((unsigned-wide? inode) and (unsigned-wide? links))
   ownership is (unsigned-narrow? mode) and ((unsigned-narrow? uid) and (unsigned-narrow? gid))
   block-size is (preferred > 0) and (nonnegative-signed? preferred)
   storage is block-size and ((nonnegative-signed? size) and (nonnegative-signed? blocks))
-  (identity and ownership) and storage
-    true then Some (pack (device, inode, mode, links, uid, gid, size, preferred, blocks))
+  (identity and ownership) and (storage and (unsigned-narrow? rdev))
+    true then Some (pack ((device, inode, mode, links, uid, gid, size, preferred, blocks), rdev))
     false then absent
 
 pub encode-boot-stat is fn (attributes : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int)) -> Optional List Int
   absent : Optional List Int is None
   attributes
     None then absent
-    Some fields then checked-stat fields
+    Some fields then checked-stat (fields, 0)
 
 # TK-X64-STAT-AT-001. Preserve the empty-name decision separately.
 direct-stat? is fn (fd : Optional Int) -> Boolean
@@ -105,12 +105,12 @@ complete-stat is fn (bytes : List Int) -> StatPreparation
     true then StatCandidate bytes
     false then NoStatRecord
 
-stat-capacity is fn (fields : (Int, Int, Int, Int, Int, Int, Int, Int, Int), size : Int) -> StatPreparation
+stat-capacity is fn ((fields : (Int, Int, Int, Int, Int, Int, Int, Int, Int), rdev : Int, size : Int)) -> StatPreparation
   size
     < 0 then NoStatRecord
     < 144 then StatFailure (-14)
     >= 18446744073709551616 then NoStatRecord
-    otherwise stat-candidate (checked-stat fields)
+    otherwise stat-candidate (checked-stat (fields, rdev))
 
 pub boot-prepare-stat is fn ((failure : Optional Int, attributes : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int)), writable : Optional Int) -> StatPreparation
   failure
@@ -125,7 +125,29 @@ prepare-local is fn (attributes : Optional (Int, Int, Int, Int, Int, Int, Int, I
 prepare-attributes is fn (fields : (Int, Int, Int, Int, Int, Int, Int, Int, Int), writable : Optional Int) -> StatPreparation
   writable
     None then NoStatRecord
-    Some size then stat-capacity (fields, size)
+    Some size then stat-capacity (fields, 0, size)
+
+# TK-X64-CONSOLE-STAT-001, LK-X64-STAT-DEVICE-001. ttyS0 is 4:64.
+console-capacity is fn (writable : Optional Int) -> StatPreparation
+  fields is (0, 1, 8576, 1, 0, 0, 0, 4096, 0)
+  writable
+    None then NoStatRecord
+    Some size then stat-capacity (fields, 4 * 256 + 64, size)
+
+console-result is fn (direct : Boolean, writable : Optional Int) -> StatPreparation
+  direct
+    false then StatFailure (-20)
+    true then console-capacity writable
+
+pub boot-prepare-console-stat is fn ((choice : Record (missing : Boolean, console : Boolean), direct : Boolean), writable : Optional Int) -> StatPreparation
+  (choice missing) = (choice console)
+    true then NoStatRecord
+    false then console-resolved ((choice missing, direct), writable)
+
+console-resolved is fn ((missing : Boolean, direct : Boolean), writable : Optional Int) -> StatPreparation
+  missing
+    true then StatFailure (-9)
+    false then console-result (direct, writable)
 
 # Supply these bytes only to the transfer owner.
 pub boot-stat-transfer is fn (prepared : StatPreparation) -> Optional List Int
