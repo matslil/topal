@@ -185,6 +185,59 @@ the file keeps the same name through replacement. The old access
 decision must cease to work. A matching decision after confirmed
 startup must return all twelve bytes.
 
+## Check the auxiliary vector file
+
+The [procfs cases](test_proc_auxv.py) use invented process identities,
+access decisions, argument bytes and a fixed startup sample. The expected
+bytes come from the [independent pairs](test_exec_startup.py) packed as
+little-endian unsigned words. Review [the hosted comparison](published_directory.py)
+and [source selection](../../../.agents/skills/topal-debug/references/toolchain.md#review-the-selected-source-files)
+first. All paths, offsets and addresses are data. Keep host process
+information, actual devices and guest workloads out of this check.
+
+* Encoding and boundaries need only the [auxiliary policy](../../kernel/arch/x86_64/policy/exec-auxiliary.t).
+* Names, selection and access use the [Linux binding](../../kernel/linux/boot-namespace.t)
+  with a synthetic procfs inventory. The open error case also uses
+  the [descriptor table](../../kernel/vfs/descriptors.t) and x86-64
+  [descriptor adapter](../../kernel/arch/x86_64/vfs/descriptor-arguments.t).
+* The saved record and approved open use the eight [startup modules](#check-the-replacement-startup-records).
+  The final two cases add the x86-64 [descriptor](../../kernel/arch/x86_64/vfs/descriptor-arguments.t)
+  and [open](../../kernel/arch/x86_64/vfs/open-flags.t) adapters and
+  [file owner](../../kernel/vfs/immutable-file.t). They preserve four
+  inherited descriptions through the first replacement.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_proc_auxv.py -f -v \
+  ProcAuxv.test_encoding ProcAuxv.test_boundaries ProcAuxv.test_saved \
+  ProcAuxv.test_names ProcAuxv.test_selection ProcAuxv.test_access \
+  ProcAuxv.test_open ProcAuxv.test_open_errors \
+  ProcAuxv.test_descriptor ProcAuxv.test_replacement
+```
+
+Check all ten names. For the selected profile, the full read should
+return 256 bytes followed by 48 and then zero. The [last case](../../step-4-proc-directory.md#reading-the-saved-auxiliary-vector)
+uses an unaligned positional read. The next sequential read must still
+start at offset seven. A previous generation's record cannot serve a
+new open. No result here establishes access to a live task.
+
+## Check a file with zero reported size
+
+Read [the four comparisons](test_snapshot_file.py) and [file owner](../../kernel/vfs/immutable-file.t).
+These callers stage just the file module. Compare the reported length,
+readable content and position separately using the fixed bytes `abcdef`.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_snapshot_file.py -f -v \
+  SnapshotFile.test_acquisition SnapshotFile.test_seek \
+  SnapshotFile.test_partial SnapshotFile.test_receipts
+```
+
+Expect four cases. Seeking to the reported end returns zero. Reading at
+zero still returns data. When only three bytes fit, expect an offer of
+`abc` and require that exact receipt. A failed receipt leaves the next
+read at the original position. Ordinary files retain the [full capacity
+requirement](../../design/immutable-file-description.md#tk-vfs-immutable-delivery-001).
+
 ## Check the procfs link
 
 The [link cases](test_device_tree_link.py) pass every name as a byte

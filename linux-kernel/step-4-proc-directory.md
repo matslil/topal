@@ -257,3 +257,65 @@ observations. They cannot establish live admission or generation
 freshness, physical startup, cleanup, permission checks or delivery
 to userspace. The native startup fallback and the [paused diagnostic](step-4-status.md#diagnostic-handoff)
 remain unchanged.
+
+## Reading the saved auxiliary vector
+
+TK-DEC-392 through TK-DEC-395 connect the [Linux file](knowledge/common/procfs.md#lk-proc-auxv-001--saved-auxiliary-vector)
+to the [startup record](step-4-runtime-environments.md#building-the-replacement-startup-record).
+The [encoder](kernel/arch/x86_64/policy/exec-auxiliary.t) took the
+actual pairs from the copy for generation 8. All 304 bytes agreed
+with an independent little-endian fixture, including the final sixteen
+zeros. An earlier zero value did not end the vector. The boundary cases
+covered the largest unsigned word, negative and oversized fields,
+missing termination and extra data after the terminator.
+
+The [Linux binding](kernel/linux/boot-namespace.t) checked visibility,
+the mount and its generation, process and thread numbers, group or
+thread entry, description proposal, image lifetime and generation,
+object and permission decision. The [file owner](kernel/vfs/immutable-file.t)
+received just the selected description, object and bytes. Neither a
+saved record nor an open request alone could install a slot.
+
+| Hosted case | Observed result |
+| --- | --- |
+| Calling group and thread names | The special links require a remaining expansion. Explicit numeric paths can use a zero budget. |
+| Exhausted traversal combined with a directory requirement | `ELOOP` precedes `ENOTDIR`. Neither result consumes a slot. Extra access or acquisition evidence withholds the reply. |
+| Open `/proc/self/auxv` with final no-follow | The intermediate link resolves. A mismatched acquisition leaves slot 4 free. The matching one installs description 5. |
+| Read from the new description | Size zero in the metadata, then reads of 256, 48 and zero bytes through the x86-64 adapter |
+| Replace again after seven bytes | The slot survives. A six-byte positional read at offset 15 crosses a pair boundary. The next ten sequential bytes start at seven. |
+| Open again with the same PID and object | The old record fails. Generation 9 supplies the new record for description 6 in slot 5. |
+| Short writable prefix in a separate six-byte snapshot | Three bytes are delivered. A zero capacity refuses the next positive read. Wrong or short receipts preserve the position. |
+
+The initial error test called a record producer directly inside a
+field selection. The hosted compiler stopped at `-O0`. Naming the
+intermediate results allowed the same expectations in both profiles.
+Review then found that passing early lookup errors through the access
+stage lost the error. The completion case now checks the full path
+with empty and contradictory reports.
+
+### Verification and limits
+
+The [ten procfs comparisons](tools/device-tree/README.md#check-the-auxiliary-vector-file)
+and [four snapshot cases](tools/device-tree/README.md#check-a-file-with-zero-reported-size)
+passed in both interpreter modes and both hosted x86-64 compiler profiles.
+Thirteen controls passed in directory mode and both profiles. They covered
+five ordinary file cases, three descriptor deliveries, three startup cases
+and two procfs root opens. The hosted runs used a 512 MiB limit. The
+[compiler table comparison](../src/topal-compiler/src/systems_exec_environment.rs)
+also passed with the extended policy under the approved 1,455 MiB
+limit. Swap remained disabled in both budgets.
+
+I self-reviewed access, lifetime and shared file changes as high risk.
+The caller supplies fixed owner decisions and serialized observations.
+The complete file is over the retained profile's 256-byte transfer
+quantum. The two reads establish the bytes and position for that
+profile. They leave single-call behavior for larger Linux transfers
+open. The two generations share identical auxiliary values. Their
+different labels and retained positions test selection separately
+from content. Additional images, independent threads, changing mounts,
+other names, writes and exact denial errors remain open.
+
+These cases do not establish native installation, credential checks,
+live concurrency, partial delivery during an unexpected fault or
+physical cleanup. No guest or host process data was used. The
+[diagnostic pause](step-4-status.md#diagnostic-handoff) remains in force.
