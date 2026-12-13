@@ -20,8 +20,8 @@ node list, bad range, insufficient space or colliding parent. Otherwise
 assign consecutive numbers starting at the first number. Use decoder
 order across all nodes, followed by decoder order across all properties.
 A node is keyed by its structure offset. A property is keyed by its owner
-offset and exact name. Its length and contents play no role. This makes
-the assignment independent of the order in which directories are opened.
+offset and exact name. The assignment is independent of property length,
+contents and the order in which directories are opened.
 All arithmetic is exact. Each target still checks representation limits.
 
 `directory-identities` looks up a directory by offset. Return `None` if
@@ -42,8 +42,10 @@ scoped to the retained listing. They can repeat across directories.
 `None` for an unknown key or absent index.
 
 The index consumes validated decoder output. It does not validate arbitrary
-tables, resolve component conflicts or authorize a path. Require a successful
-`firmware-list` and the matching index before binding a directory. Consult
+tables, resolve component conflicts or authorize a path. The standalone
+[directory binding](firmware-directory-objects.md) requires a successful
+`firmware-list` and the matching index. The combined namespace below
+checks the names of all directories before exposing any of them. Consult
 a property identity only after successful lookup on that same snapshot.
 The owner must enforce access, prevent reuse of a live reservation and
 keep the tree, index and open descriptions together for their full lifetime.
@@ -72,7 +74,8 @@ publication. The comparison grants no live permissions.
 3. Join the subtree to its reserved parent under `/sys/firmware/devicetree`.
    Check the entire combined tree for duplicate objects, conflicting
    names, inadmissible components and missing parents before allowing
-   any lookup. A failed join leaves the original boot namespace intact.
+   any lookup. Use the same 255-byte limit as standalone firmware
+   lookup. A failed join leaves the original boot namespace intact.
    Never publish part of an ambiguous tree. The standalone firmware
    lookup still reports the specific conflict.
 4. Walk absolute paths and relative components using the same parent

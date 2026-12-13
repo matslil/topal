@@ -365,6 +365,29 @@ interpreting different counts. Check the selected object, its parent,
 metadata and ordered children before comparing widths and bytes. A
 delegated path keeps the remaining bytes for the next service.
 
+## Check the system tree by path
+
+Review the [fixed inputs and expectations](test_firmware_namespace.py),
+[alias transfer](test_directory_transfer.py) and [hosted module setup](#check-the-published-directory-modules).
+The test passes path bytes to the Topal namespace. It uses no files
+from the host's system tree. For a lookup discrepancy select just
+`FirmwareNamespace.test_paths` first. To compare the complete view,
+use the following seven cases and two transfer checks.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_firmware_namespace.py -v FirmwareNamespace.test_paths FirmwareNamespace.test_metadata_and_children FirmwareNamespace.test_reads FirmwareNamespace.test_nested_properties FirmwareNamespace.test_inconsistent_metadata FirmwareNamespace.test_rejected_view FirmwareNamespace.test_conflicting_names
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_directory_transfer.py -v DirectoryTransfer.test_mounted_device_tree DirectoryTransfer.test_device_tree
+```
+
+Compare [objects and bytes](../../step-4-source-namespace.md#reading-the-system-tree)
+before looking at the encoded records. A `TreeUnavailable` result
+instead of `TreeConflict` means the example failed before it could
+test the naming conflict. Check the decoder's separate rules for node
+names and property keys. For example, `port@2` is a valid node name
+but the property key cannot contain `@`. The conflict fixture uses
+`clock` for both entries. None of these checks exercises live sysfs,
+the procfs link, permissions or a guest application.
+
 ## Check a fixed clock
 
 On the provider board, follow either reference to `/oscillator` and

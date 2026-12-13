@@ -50,10 +50,12 @@ leaves it unchanged.
 
 This is the portable file content service. It requires no new language
 elements. The system tree, each detached tree and a raw boot blob have
-distinct provenance. Publishing the procfs link, wiring sysfs into the
-namespace, deciding access under credentials, packing native records,
-adding generated properties, handling overlays and verifying actual file
-operations on the reference and replacement kernels remain separate work.
+distinct provenance. The [hosted system tree](firmware-snapshot-identities.md#tk-vfs-firmware-namespace-001)
+now connects the bytes to the boot namespace. Publishing the procfs
+link, mounting live sysfs, deciding access under credentials, delivering
+native records, adding generated properties, handling overlays and
+verifying actual file operations on the reference and replacement
+kernels remain separate work.
 
 ## TK-FIRMWARE-DIRECTORY-001
 
