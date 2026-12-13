@@ -6,7 +6,7 @@
 pub(crate) const DEFAULTS: &[(u32, &[u8])] = &[(1, &[8, 16]), (4096, &[56])];
 pub(crate) const CHARACTER: &[(u32, &[u8])] = &[
     (0o20600, &[24]),
-    (topal_semantics::LINUX_X86_64_TTYS0_RDEV as u32, &[40]),
+    (topal_semantics::LINUX_X86_64_TTYS0_RDEV, &[40]),
 ];
 
 pub(crate) fn fields() -> impl Iterator<Item = (u8, u32)> {
