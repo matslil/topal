@@ -211,6 +211,13 @@ actual mapping permissions or erasure.
 
 ### Check descriptors and directories
 
+For an unexpected seek result compare the [synthetic observations](../../../tools/device-tree/README.md#check-descriptor-seeks).
+Start with slot identity, then the low selector word, then the signed
+offset. In `DescriptorSeek.test_errors` the first four requests have
+no extent. The last query must still return two. Stop at the first
+different reply or position. This checks the source owner without a
+guest, an actual descriptor operation or a privileged diagnostic.
+
 For an unexpected ttyS0 number, read the [device encoding](../../../knowledge/x86_64/abi-and-entry.md#lk-x64-stat-device-001--native-special-device-identity)
 and the [synthetic record](../../../tools/device-tree/README.md#check-console-metadata).
 Compare the containing device at offset zero and special device at

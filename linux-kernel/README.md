@@ -68,6 +68,9 @@ through a rejected handoff, retry and duplication.
 The [console checks](step-4-source-descriptors.md#console-device-identity)
 follow stream aliases through replacement and correct the ttyS0 device
 number in the compiler and Topal source.
+The [seek comparisons](step-4-source-descriptors.md#seeking-through-a-descriptor)
+exercise all five modes on inherited slots, including data and hole
+searches on the dense immutable member.
 The [pathname checks](step-4-source-open.md) follow a copied name through
 lookup, policy and the first read, including a failed open and retry.
 The [x86-64 flag decoder](step-4-source-open.md#x86-64-open-flags) supplies
