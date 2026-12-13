@@ -86,3 +86,42 @@ No row contains a property value. Compare visible names and kinds against
 Linux separately from testing cookie progression. Before using this service
 in the kernel, bound work and storage for the snapshot and retain its
 identity across calls on an open description.
+
+## TK-LINUX-BOOT-FDT-001
+
+TK-DEC-372 implements [LK-DT-006](../knowledge/common/device-tree.md#lk-dt-006--raw-boot-tree-file)
+for one immutable boot image. Separate the raw file from the
+[system hierarchy](firmware-snapshot-identities.md#tk-vfs-firmware-namespace-001).
+The Linux binding owns the name, mode and checksum convention. The
+[boot owner](topal-kernel-architecture.md#tk-kernel-boot-001--construction-graph-and-capability-refinement)
+must first finish all required sanitization, retain a trusted reference
+checksum for that image and pin its exact declared extent. Do not retain
+a pre-sanitization copy to serve reads. The hosted checks use invented
+data with no sensitive properties.
+
+1. With no boot image, omit the file. With an image, require the
+   reference and a fresh checksum over every byte, including padding.
+   Distinguish missing evidence, invalid input and a mismatch. A
+   mismatch needs a warning from the owner. Never derive a replacement
+   reference from the bytes being checked.
+2. Require the current [decoder](../kernel/firmware/device-tree.t)
+   to accept the complete byte list, including its length. This
+   restricts the Topal profile even where Linux only checks a header.
+   Retain the original bytes with a fresh object number. Use no node
+   or property identity for this file.
+3. Attach `fdt` under `/sys/firmware` in a candidate namespace, with
+   or without `devicetree/base`. A missing file leaves the original
+   rows intact. Require [whole-tree validation](source-namespace.md)
+   before adoption. A conflicting name or reservation cannot publish
+   a partial result.
+4. Match the regular file's identity, length, mode `0400` and single
+   link to the retained object. Require an affirmative decision for
+   this same object from the [access owner](topal-kernel-architecture.md#tk-kernel-security-001--credentials-and-policy).
+   Supply its original bytes to the immutable file service only after
+   both checks. A successful lookup or checksum cannot grant access.
+
+The serialized owner must keep these observations together for one
+mount and generation. Outstanding work includes trusted boot capture,
+early transformations, warning delivery, live credentials, mount
+lifetimes and qualified guest reads. This service changes no language
+semantics and has no target-specific register or memory assumptions.

@@ -180,3 +180,34 @@ lists direct entries and reads the actual properties in one immutable
 tree. Reference comparisons for synthetic properties, naming conflicts,
 protected properties, native directory enumeration and live updates remain open.
 
+## LK-DT-006 — Raw boot tree file
+
+The [Linux 7.2.9 testing ABI](https://github.com/gregkh/linux/blob/v7.2.9/Documentation/ABI/testing/sysfs-firmware-ofw#L30-L52)
+describes `/sys/firmware/fdt` separately from the live node hierarchy.
+It can exist without using a tree to enumerate devices, for example
+when AArch64 firmware passes boot information for an ACPI system.
+A board selected through ACPI alone gives no evidence that a boot
+blob was supplied. Check both filesystems independently.
+
+* Under the early flattened tree and sysfs options,
+  [early verification](https://github.com/gregkh/linux/blob/v7.2.9/drivers/of/fdt.c#L1208-L1221)
+  establishes a checksum over the complete declared size. The
+  [CRC definition](https://github.com/gregkh/linux/blob/v7.2.9/include/linux/crc32.h#L40-L59)
+  uses most-significant bits first, polynomial `0x04c11db7`, an
+  all-ones starting value for this caller and no final complement.
+* An authorized early transformation can change the reference.
+  For example, [consumption of the boot seed](https://github.com/gregkh/linux/blob/v7.2.9/drivers/of/fdt.c#L1111-L1120)
+  updates the checksum after removing the property. A saved input
+  from before that change is inappropriate for later publication.
+* [Late publication](https://github.com/gregkh/linux/blob/v7.2.9/drivers/of/fdt.c#L1329-L1346)
+  skips an absent blob and warns on a checksum mismatch. The matching
+  file has size `totalsize` and [mode 0400](https://github.com/gregkh/linux/blob/v7.2.9/include/linux/sysfs.h#L386-L390).
+  A CRC comparison detects changes. It supplies neither provenance
+  nor permission to disclose the bytes.
+
+For a baseline update, recheck the ABI text, reference lifetime,
+checksum convention, conditional creation and permissions together.
+The [Topal binding](../../design/device-tree-files.md#tk-linux-boot-fdt-001)
+uses the admitted publication image without reconstructing the file
+from the property index.
+
