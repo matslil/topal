@@ -979,6 +979,40 @@ byte 37, expect `(0, 37, 0, 0)`. A confirmed transfer removes the child.
 Changing only the lifetime in the receipt must leave the child intact
 and withhold the result. See the [limits of the comparison](../../step-4-static-process-children.md#checking-the-hosted-wait-decision).
 
+## Check argument and environment vectors
+
+The [copy tests](test_exec_vectors.py) use fixed byte lists only.
+Do not pass process environments, command lines or logs as fixture
+source. Review [the hosted comparison](published_directory.py) and
+[its inputs](../../../.agents/skills/topal-debug/references/toolchain.md#review-the-selected-source-files)
+first. The first eight cases use only the [copy policy](../../kernel/policy/exec-vectors.t).
+The last three add the [entry-relative layout](../../kernel/arch/x86_64/linux/exec-layout.t),
+[selector](../../kernel/arch/x86_64/policy/static-linux-dispatch-v6.t)
+and [predicate](../../kernel/support/syscall.t).
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_exec_vectors.py -f -v \
+  ExecVectors.test_null_and_empty \
+  ExecVectors.test_order_and_octets \
+  ExecVectors.test_incomplete_and_failed_prefixes \
+  ExecVectors.test_slot_limits \
+  ExecVectors.test_total_limits \
+  ExecVectors.test_terminator_order \
+  ExecVectors.test_count_and_byte_maxima_together \
+  ExecVectors.test_malformed_observations \
+  ExecVectors.test_native_selection_and_errors \
+  ExecVectors.test_replacement_vectors \
+  ExecVectors.test_maximum_layout
+```
+
+Expect eleven cases, each checked against a separate expectation in
+directory and file interpreter modes and in the two hosted builds.
+For one empty argument and no environment, the vector words must be
+`[1, 544, 0, 0]`. Replacing the empty environment with one empty
+string adds offset 800 before the final zero. These are positions in
+a [layout calculation](../../step-4-runtime-environments.md#checking-the-hosted-vector-copy),
+with no image replacement or address access.
+
 ## Check a fixed clock
 
 On the provider board, follow either reference to `/oscillator` and

@@ -14,6 +14,11 @@ change. The two formal rules are
 provider `/211`, provider object `/203`, boot `/121` and gate `/221` identify
 this implementation.
 
+The native observations below belong to that revision. See the [hosted
+comparison](#checking-the-hosted-vector-copy) for the later source policy
+and the [split staging area](step-4-owned-user-extents.md#stage-3-source-built-exec-vector-transfers)
+for the shell input reservation.
+
 ## Copy and commit
 
 The adapter admits one through eight arguments occupying at most 256 bytes,
@@ -102,3 +107,54 @@ remain open. Larger argument/environment limits, dynamic ELF, multiple
 processes, writable storage, networking, distribution boot, containers and VM
 hosting remain required work. These bounded tests do not establish complete
 Linux public-interface compatibility.
+
+## Checking the hosted vector copy
+
+[TK-DEC-370](design/runtime-environments.md#tk-linux-exec-vectors-001)
+implements [the copy decision](kernel/policy/exec-vectors.t) over fixed
+byte observations. A string and its terminator must fit together. A
+complete result retains each start and length, including the zero, and
+the two independent byte sequences. Missing evidence, a failed read,
+excess input and an empty argument vector each withhold both aggregates.
+The [x86-64 adapter](kernel/arch/x86_64/linux/exec-layout.t) accepts the
+V6 `Execute` selection and reports the native error or relative layout.
+The owner supplies executable selection separately.
+
+All eleven [hosted comparisons](tools/device-tree/README.md#check-argument-and-environment-vectors)
+passed in directory and file interpreter modes and compiled O0 and O2. They
+check empty arguments, duplicate keys, non-text bytes, slot and byte
+limits, failure after a prefix and retry with different bytes. With
+eight arguments and sixteen environment entries, the 27 vector words
+occupy 216 bytes. The nineteen auxiliary pairs then end at offset 520,
+leaving 24 bytes before the argument payload. The comparison checks all
+256 argument bytes and 1024 environment bytes together, including zeros.
+One more payload byte in either sequence is too many.
+
+At the count limit, an inaccessible closing slot gives `EFAULT`.
+Another non-null slot gives `E2BIG` even without a string observation.
+At the byte limit, failure to read a terminator matters only if there
+is room to store one. For example, 255 nonzero argument bytes and an
+inaccessible terminator give `EFAULT`. After 256 nonzero bytes the same
+report gives `E2BIG`. See the [Linux comparison](knowledge/x86_64/abi-and-entry.md#lk-x64-exec-001--argument-and-environment-vectors)
+for differences from Linux's count, normalization and copy sequence.
+
+The compiler supports index selection on byte lists. It rejected that
+operation on a list of string observations. The policy folds the supplied
+rows and preserves the first failure. Later rows cannot enter the
+string decision. These rows already exist as test data. This establishes
+no claim about memory reads by the provider.
+
+The [compiler layout](../src/topal-compiler/src/systems_exec_environment.rs)
+now derives offset tables from the same counts and byte ceilings used
+in its [argument copy](../src/topal-compiler/src/systems_process_runtime.rs).
+Two data tests passed, checking the reservations and the complete final
+`AT_NULL` pair. The 1504-byte aggregate fits the original 2048-byte reservation
+and the 1536 bytes available when [shell input](../src/topal-compiler/src/systems_shell_input.rs)
+owns the final 512 bytes. Comparing the sources with `dbd6d44bdfd9`
+after substituting the checked constants preserved the provider operations
+and all nineteen auxiliary pairs in order.
+
+The new Topal policy has no native caller yet. Pointer provenance,
+live access checks, staging erasure, protected image replacement,
+generation-specific auxiliary values and stack isolation still need
+native evidence for that path. The earlier VM results cannot qualify it.

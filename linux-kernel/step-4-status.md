@@ -67,9 +67,12 @@ codes between its source bridge and provider. Keep authority, live handoff,
 native delivery and erasure open. The [wait comparison](step-4-static-process-children.md#checking-the-hosted-wait-decision)
 now follows fixed child states and synthetic receipts through a failed
 copy, retry and second wait. The [Linux comparison](knowledge/x86_64/abi-and-entry.md#lk-x64-wait4-001--waiting-for-a-child)
-records where the approved retry differs. The next independent check
-can compare [environment entries](../spec/systems-profile.md#topal-systems-static-process-exec-environment-001--caller-owned-environment-bytes)
-as fixed byte lists, keeping all host and guest environments out of the test.
+records where the approved retry differs. [Argument and environment
+checks](step-4-runtime-environments.md#checking-the-hosted-vector-copy)
+now cover the copied bytes, failure order and relative startup layout.
+The next independent check can follow [successive images](step-4-repeated-static-exec.md#generation-and-process-lifetimes)
+through failed and successful copies with synthetic descriptor tables.
+Keep live image replacement, access checks and erasure unverified.
 
 ## Hosted comparisons
 
