@@ -70,6 +70,7 @@ and the original acceptance criteria.
    | A systems profile rejects ordinary Topal code | [Isolate the compiler decision](references/toolchain.md#isolate-a-systems-compiler-decision) |
    | A descriptor range, byte count or cursor disagrees | [Check arithmetic and delivery with data](references/toolchain.md#check-arithmetic-and-delivery-with-data) |
    | Native-only difference, optimization or resource regression | [Compiler and resource comparisons](references/toolchain.md#compiled-behavior-and-cost) |
+   | A bounded command stops without a test result | [Check one validation scope](references/toolchain.md#check-one-validation-scope) |
    | Interpreter reports a stack overflow | [Check the call chain and the last completed stage](references/toolchain.md#interpreter-stack-failures) |
    | Timeout in an ordinary hosted test | [Identify which stage timed out](references/toolchain.md#hosted-test-timeouts) |
    | Linux reference, Topal boot, syscall or container failure | [x86-64 QEMU lab](../../../linux-kernel/labs/qemu/x86_64/debugging.md) |
