@@ -79,10 +79,37 @@ the position to one. The next request returns an empty list and
 leaves the position at one. Both direct property reads and opens
 select the same indexed row.
 
+## x86-64 open flags
+
+[TK-DEC-348](design/x86_64-immutable-open-flags.md) adds an
+[x86-64 decoder](kernel/arch/x86_64/vfs/open-flags.t) before copying.
+The [comparisons](tools/device-tree/README.md#check-x86-64-open-flags)
+use independent bit masks in the expected results. The Topal decoder
+uses integer quotients and remainders to reconstruct the admitted bits.
+All five cases passed in the interpreter and both hosted x86-64 profiles.
+
+* Four access modes times 64 subsets of the six modifiers give 256
+  input words. The 64 with mode three have no request. The two write
+  modes remain distinct until both project to write intent.
+* Each of the other 24 low bit positions is checked by itself and
+  together with read/write and all admitted modifiers. All must
+  remain outside this profile. A negative model input or one at 2⁶⁴
+  is invalid. All ones in the high half of a valid word leave the
+  decoded request unchanged.
+* With a missing terminator, the combination `O_CREAT | O_DIRECTORY`
+  stops at admission. A write-only request reaches the copy failure.
+  With the complete name, a directory requirement on a regular file
+  still wins over write denial.
+* The successful relative read includes `O_NOCTTY`, `O_NONBLOCK`,
+  `O_NOFOLLOW` and `O_CLOEXEC`. The slot carries the close bit and
+  the status candidate contains only `O_LARGEFILE`, `O_NONBLOCK` and
+  `O_NOFOLLOW`. The read returns `ab`.
+
 ## Limits
 
 These comparisons cover ordering and ordinary Topal transitions.
-They do not establish native flag handling, readable memory, erasure,
+They do not establish native argument capture, retained status through
+aliases or `F_GETFL`, readable memory, erasure,
 credential checks, publication of a live slot, trusted backing provenance
 or runtime use of these modules by the kernel. The [diagnostic handoff](step-4-status.md#diagnostic-handoff)
 still applies.

@@ -62,8 +62,10 @@ now check slot reuse, exec filtering and release through both owners.
 The [pathname cases](step-4-source-open.md) now check copy limits,
 exhaustion before lookup, immutable access and owner confirmation. They
 also follow a synthetic Device Tree property through two reads.
-An independent next check can compare native-width open flags and the
-resulting semantic requests using fixed integers and the existing profile.
+The [x86-64 open checks](step-4-source-open.md#x86-64-open-flags)
+now decode fixed flag words and check the slot bit separately from
+the proposed status. A next independent check can follow that status
+through shared references, flag changes and final release.
 The procfs link, live sysfs and credentials remain open.
 The compiler checks do not establish a
 callable library or a stack bound. Guest publication, access and delivery

@@ -127,6 +127,12 @@ a slot. Represent a missing byte by ending the input list. The
 checks kind and write intent with Boolean values. These checks leave
 native copy, erasure and resource publication open.
 
+For differing slot flags, use [fixed x86-64 words](../../../tools/device-tree/README.md#check-x86-64-open-flags).
+In `OpenFlags.test_read` all high bits are set. Check the decoded
+intent, then compare the slot flag with the status candidate. If the
+decoder agrees, examine the owner's retained values separately. The
+application passes the flag words only to Topal functions.
+
 For a working directory discrepancy, use the [fixed path cases](../../../tools/device-tree/README.md#check-a-working-directory).
 Check `test_change` first. After a failed change to a regular file,
 lookup must still find `busybox` under `/bin`. If selection is right
