@@ -99,6 +99,25 @@ denote major 68, minor zero. Offset zero identifies the containing
 filesystem. Its value is a separate choice in the
 [Topal console contract](../../design/initial-descriptor-fstat.md).
 
+## LK-X64-LSEEK-001 — Dense file positions
+
+Reviewed for native x86-64 on Linux 7.2.9. The
+[syscall and VFS entry](https://github.com/gregkh/linux/blob/v7.2.9/fs/read_write.c#L364-L390)
+take an unsigned 32-bit descriptor, signed 64-bit offset and unsigned
+32-bit selector. A missing descriptor yields `EBADF` even for a bad
+selector. A selector outside the [five UAPI values](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/linux/fs.h#L47-L52)
+yields `EINVAL` before dispatch. A live stream without seek support
+yields `ESPIPE` for each valid selector.
+
+The [generic dense file convention](https://github.com/gregkh/linux/blob/v7.2.9/fs/read_write.c#L115-L133)
+allows every byte before EOF to count as data, including zero bytes.
+For selectors 3 (`SEEK_DATA`) and 4 (`SEEK_HOLE`) the supplied offset
+is absolute. At a byte within the file the results are that offset and
+the file length respectively. Negative offsets and offsets at or beyond
+EOF yield `ENXIO` for both. The [interface description](https://man7.org/linux/man-pages/man2/lseek.2.html)
+allows filesystems to report more detailed allocation information.
+This convention applies to the [immutable member](../../design/immutable-file-description.md#tk-vfs-immutable-extent-001).
+
 ## LK-X64-DIRENT-LAYOUT-001 — Native directory records
 
 Reviewed for Linux 7.2.9 and native x86-64. [Syscall 217](https://github.com/gregkh/linux/blob/v7.2.9/arch/x86/entry/syscalls/syscall_64.tbl#L229)

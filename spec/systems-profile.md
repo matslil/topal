@@ -7208,9 +7208,19 @@ file size respectively. The signed native offset SHALL be added with checked
 arithmetic. A resulting negative or nonrepresentable position SHALL return
 `EINVAL` without changing any alias. An admitted nonnegative position beyond
 EOF SHALL be valid up to the declared signed file-offset limit. Success SHALL
-return and retain that position in the shared description. Unsupported native
-selectors SHALL return `EINVAL` without mutation. A live nonseekable endpoint
-SHALL return `ESPIPE`; an invalid descriptor SHALL return `EBADF` first.
+return and retain that position in the shared description.
+
+For the dense immutable member, `SEEK_DATA` and `SEEK_HOLE` SHALL take
+an absolute signed offset. If the offset is negative or at or beyond
+the file size, both SHALL return `ENXIO` without mutation. Otherwise
+`SEEK_DATA` SHALL return and retain the supplied offset, including at a
+zero byte, and `SEEK_HOLE` SHALL return and retain the file size. Neither
+operation SHALL change the file contents or size.
+
+An invalid descriptor SHALL return `EBADF` first. On a live descriptor a
+native selector outside these five modes SHALL return `EINVAL` before
+object dispatch. A live nonseekable endpoint SHALL return `ESPIPE` for
+each admitted mode. All failures SHALL preserve the shared position.
 
 ### TOPAL-SYSTEMS-STATIC-PROCESS-FD-METADATA-001 — Description-derived native metadata
 

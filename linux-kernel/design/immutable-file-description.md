@@ -52,7 +52,8 @@ obligations. Mutable files, pipes and namespace publication remain separate.
 
 TK-DEC-343 applies the [immutable seek rule](../../spec/systems-profile.md#topal-systems-static-process-fd-seek-001--checked-shared-file-positions)
 to that same open description. The caller maps native selectors to
-the three supported origins or an unsupported request. Keep target
+the three arithmetic origins, a [dense search](#tk-vfs-immutable-extent-001)
+or an unsupported request. Keep target
 numbers and errno values outside the VFS. Resolve the live reference
 before acting on any of these requests. A missing reference wins even
 when the origin or displacement would fail on a live file.
@@ -84,3 +85,35 @@ The two distance checks can be reviewed as [ordinary numeric predicates](directo
 over unsigned magnitudes. This narrower compiler evidence excludes
 signed argument decoding, choosing the origin, updating the description
 and delivering the result.
+
+## TK-VFS-IMMUTABLE-EXTENT-001
+
+TK-DEC-361 adopts the [generic dense convention](../knowledge/x86_64/abi-and-entry.md#lk-x64-lseek-001--dense-file-positions)
+for an immutable member backed by exactly its declared bytes. The entire
+half-open interval from zero to length is data. The first hole starts
+at length. A search must start at a byte. A negative start, EOF itself,
+any larger start and every start on an empty member produce `NoFileExtent`
+without moving any alias. For a valid start install the start for data
+or the length for a hole. Neither depends on the old position. Enforce
+the same live pair check as for an [arithmetic seek](#tk-vfs-immutable-seek-001).
+
+## TK-X64-DESCRIPTOR-SEEK-001
+
+Check the inherited profile and current slot observation before dispatch.
+Only confirmed absence maps to `EBADF`. The adapter narrows the descriptor
+and selector to their low 32 bits and decodes the whole signed offset.
+On a live descriptor reject an unknown mode with `EINVAL`, then return
+`ESPIPE` for any inherited stream, including aliases. The remaining
+request carries the observed description and serial, one named choice
+and the displacement or absolute offset. Only the matching file owner
+can act on it. A stale observation or unavailable owner provides no
+application result. A failed arithmetic seek maps to `EINVAL` and a
+missing extent to `ENXIO`.
+
+The reusable x86-64 provider dispatches searches on the immutable kind
+only after descriptor and mode admission. With length bounded by the
+signed maximum, a single unsigned comparison against length also
+excludes every negative offset. Publish through the same shared position
+as arithmetic seeks. Keep directory rejection and volatile page searches
+at their existing boundaries. The source and provider implementations
+need separate evidence until the provider consumes the Topal decision.
