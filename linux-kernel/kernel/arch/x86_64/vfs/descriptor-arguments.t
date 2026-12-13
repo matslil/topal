@@ -615,3 +615,18 @@ pub decode-cwd-size is fn (word : Int) -> Optional Int
   word? word
     false then missing
     true then Some word
+
+# TK-X64-READLINK-001. Both calls take a signed int capacity.
+link-capacity is fn (low : Int) -> Int
+  low >= 2147483648
+    true then low - 4294967296
+    false then low
+
+pub decode-link-size is fn (word : Int) -> Optional Int
+  absent : Optional Int is None
+  word? word
+    false then absent
+    true then Some (link-capacity (low-word word))
+
+pub link-read-errors is fn () -> Record (inaccessible : Int, too-long : Int, missing : Int, invalid-base : Int, not-directory : Int, invalid : Int, exhausted : Int)
+  (inaccessible is -14, too-long is -36, missing is -2, invalid-base is -9, not-directory is -20, invalid is -22, exhausted is -40)
