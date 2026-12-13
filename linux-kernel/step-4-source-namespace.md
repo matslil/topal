@@ -33,10 +33,49 @@ resolves a pathname and keeps the independent rows for comparison.
 The initial selection follows the [read-only profile](step-4-reusable-readonly-namespace.md).
 The [later provider](../src/topal-compiler/src/systems_process_namespace.rs)
 includes the [temporary directory](design/owned-volatile-files.md#namespace-and-creation).
-Only the latter selection has a fourth root entry. A child request such
+Of these two selections, only the latter has a fourth root entry. A child request such
 as `/tmp//./a//../bin/` yields owner 6 and the exact suffix `a//../bin/`.
 A lookup that reaches `/tmp` itself yields the delegated directory.
 The immutable service supplies neither its live metadata nor its contents.
+
+## Reading the system tree
+
+[TK-DEC-341](design/firmware-snapshot-identities.md#tk-vfs-firmware-namespace-001)
+adds a third, synthetic view. The [firmware index](kernel/vfs/firmware-identities.t)
+retains the original bytes with each property. The Linux binding adds
+`sys`, `firmware` and `devicetree` as directories 18, 19 and 20.
+The [VFS](kernel/vfs/namespace.t) checks every row before admitting the
+combined namespace. All pathnames here are Topal byte lists.
+
+The [fixture](tools/device-tree/published_directory.py) starts with
+a padding token. Its root at structure offset 4 becomes object 101
+at `/sys/firmware/devicetree/base`. Its parent is object 20. The
+[hosted comparisons](tools/device-tree/README.md#check-the-system-tree-by-path)
+use `0555` for directories and `0444` for properties as fixture inputs.
+
+| Name within `base` | Object | Observed result |
+| --- | ---: | --- |
+| `flag` | 103 | A present file of length zero |
+| `zero` | 104 | One zero byte, then an empty read at position one |
+| `port@2` | 102 | A directory with two links whose parent is 101 |
+| `unknown` | | Missing name and no property data |
+
+The [transfer test](tools/device-tree/test_directory_transfer.py)
+resolves `base` and uses the same open, duplicate and retry sequence
+as the boot directories. The two dot entries occupy 48 bytes and the
+three children occupy 80. The [standalone listing](step-4-device-tree.md#published-directory-modules)
+and the pathname route both match all 128 independently packed bytes.
+Another tree contains two four-byte properties named `raw`. Reading
+the child at position one returns `ff 80 00`, while a full read of its
+parent's property returns `64 61 74 61`.
+
+A property and child both named `clock` under `port@2` produce
+`TreeConflict` in the standalone service. The combined namespace
+rejects the whole candidate, including its valid prefix. The previous
+boot namespace still resolves `/bin/busybox` independently. A missing
+index or inconsistent file kind, length or link count yields no bytes.
+Matching metadata cannot prove snapshot identity or grant access.
+The owner must keep the original index, tree and authorizations together.
 
 ## Verification and limits
 

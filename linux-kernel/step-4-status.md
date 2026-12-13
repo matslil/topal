@@ -47,9 +47,12 @@ Rejected replies leave both aliases at the same index. The
 [retained listing](step-4-device-tree.md#retaining-the-directory-listing)
 distinguishes names, inodes, types and cookies even when every width
 matches. The [boot namespace](step-4-source-namespace.md) now feeds the
-same tree to lookup, metadata and directory reads. The next independent
-check can connect the decoded firmware tree to pathname resolution below
-`/sys/firmware/devicetree/base`. The compiler checks do not establish a
+same tree to lookup, metadata and directory reads. The [system tree](step-4-source-namespace.md#reading-the-system-tree)
+checks now exercise synthetic paths below `/sys/firmware/devicetree/base`,
+including invalid mounts, reads and a directory transfer. The next hosted
+check can compare sequential and positional reads of an open property
+across two aliases, including a refused transfer. The procfs link, live
+sysfs and credentials remain open. The compiler checks do not establish a
 callable library or a stack bound. Guest publication, access and delivery
 remain unverified.
 

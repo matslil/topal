@@ -73,6 +73,18 @@ and original octets before the interval. Keep a missing entry distinct
 from an empty flag and a read at end of file. These checks do not require
 reading firmware from the host or starting a guest.
 
+For a discrepancy in the complete path, use the
+[system tree cases](../../../tools/device-tree/README.md#check-the-system-tree-by-path).
+Review the inputs and hosted runner, then select
+`FirmwareNamespace.test_paths` and `FirmwareNamespace.test_reads`.
+They pass byte lists to ordinary functions. In this fixture, `flag`
+is present with zero bytes, `zero` has one byte of value zero and
+`unknown` has no entry. If the read at offset one returns an empty
+list, check the reported file length before concluding that the
+property is empty. The two directory transfer checks on the same
+fixture must each give 48 bytes followed by 80. Leave live
+publication and access unverified.
+
 For a directory read that returns the wrong name or cookie, compare the
 [retained rows](../../../tools/device-tree/README.md#check-the-retained-listing)
 before looking at the byte layout. For example, `bin` and `lib` both fit

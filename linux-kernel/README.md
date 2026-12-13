@@ -50,6 +50,9 @@ keeps names, inodes, types and cookies with the shared position.
 The [Topal boot namespace](step-4-source-namespace.md) now supplies those
 rows from the same objects as pathname lookup and metadata. It distinguishes
 the initial root from the later root with `/tmp`.
+With a [synthetic Device Tree](step-4-source-namespace.md#reading-the-system-tree),
+the same lookup also resolves `/sys/firmware/devicetree/base`, lists
+its children and selects the original property bytes.
 The kernel does not yet call these functions.
 The [hosted clock session](tools/drivers/README.md#exercise-a-compiled-board)
 uses those descriptions to acquire and release clocks and to check
