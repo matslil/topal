@@ -949,6 +949,36 @@ only the live ID to 43 leaves a selected query without a number.
 The [report](../../step-4-reusable-process-observations.md#observing-the-current-process)
 separates this arithmetic from evidence about a live child.
 
+## Check one child wait with synthetic receipts
+
+Review the [caller](test_child_wait.py) and [hosted comparison](published_directory.py)
+before running a case. The first two cases use only the [portable wait
+decision](../../kernel/policy/child-wait.t). The others add the
+[x86-64 adapter](../../kernel/arch/x86_64/linux/wait4.t), the
+[V6 selector](../../kernel/arch/x86_64/policy/static-linux-dispatch-v6.t)
+and its [predicate](../../kernel/support/syscall.t). The numbers stand
+for process and delivery observations. The cases never use them to
+operate on a process or memory.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_child_wait.py -f -v \
+  ChildWait.test_owner_and_selection \
+  ChildWait.test_relationship_limits \
+  ChildWait.test_retry_and_second_wait \
+  ChildWait.test_live_and_null_output \
+  ChildWait.test_words_and_error_priority \
+  ChildWait.test_invalid_word_or_extent \
+  ChildWait.test_receipt_must_match_each_field \
+  ChildWait.test_reuse_and_contradictory_receipts \
+  ChildWait.test_exit_byte_extremes
+```
+
+Expect nine cases. Each compares both interpreter modes with a fixed
+expectation before either hosted compilation. For child 42 with exit
+byte 37, expect `(0, 37, 0, 0)`. A confirmed transfer removes the child.
+Changing only the lifetime in the receipt must leave the child intact
+and withhold the result. See the [limits of the comparison](../../step-4-static-process-children.md#checking-the-hosted-wait-decision).
+
 ## Check a fixed clock
 
 On the provider board, follow either reference to `/oscillator` and
