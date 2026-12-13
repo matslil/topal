@@ -738,3 +738,75 @@ pub program-progress is fn (main : MainProgram) -> ProgramStep
     NoMainRecords step then step
     MainNeedsName data then captured-step data
     MainReady data then captured-step data
+
+# TK-X64-ELF-MAIN-CHECK-001. In native x86-64 the processor-specific
+# callbacks accept both tables and the kernel reads no property payload.
+# The main owner must still match the exact choice retained at open.
+same-main? is fn (
+  (object : Int, version : Int, path : List Int, selected : Int, size : Int, mode : Int, description : Int),
+  choice : Optional (Int, Int, List Int)
+) -> Boolean
+  choice
+    None then false
+    Some origin then (object, version, path) = origin
+
+main-checked is fn (
+  (object : Int, version : Int, path : List Int, selected : Int, size : Int, mode : Int, description : Int)
+) -> Optional (Int, Int, Int)
+  Some (object, version, 0)
+
+checked-records is fn (
+  (step : ProgramStep, table : List Int),
+  key : (Int, Int, List Int, Int, Int, Int, Int)
+) -> Optional (Int, Int, Int)
+  missing : Optional (Int, Int, Int) is None
+  same-main? (key, interpreter-lookup step)
+    true then main-checked key
+    false then missing
+
+main-result is fn (
+  main : MainProgram, (key : (Int, Int, List Int, Int, Int, Int, Int), header : List Int)
+) -> Optional (Int, Int, Int)
+  missing : Optional (Int, Int, Int) is None
+  main
+    MainReady records then checked-records (records, key)
+    otherwise missing
+
+pub program-interpreter-table is fn (main : MainProgram, step : InterpreterHeader) -> InterpreterTable
+  step
+    InterpreterHeaderData data then interpreter-table-start (step, main-result (main, data))
+    HeaderReadFailure code then InterpreterTableFailure code
+    otherwise UnknownInterpreterTable
+
+# Stack metadata is a compatibility observation, never a permission.
+pub StackDeclaration is Union
+  UnknownStack
+  DefaultStack
+  OrdinaryStack : Int
+  UnsupportedStack : Int
+
+stack-row is fn (
+  previous : Optional Int, (bytes : List Int, at : Int)
+) -> Optional Int
+  (little (bytes, at, 4)) = 1685382481
+    true then Some (little (bytes, at + 4, 4))
+    false then previous
+
+stack-flags is fn (flags : Int) -> StackDeclaration
+  (flags % 2) = 0
+    true then OrdinaryStack flags
+    false then UnsupportedStack flags
+
+stack-records is fn ((step : ProgramStep, bytes : List Int)) -> StackDeclaration
+  size : Int is entry-count bytes
+  offsets is collect (0 iterate ({ i } i + 56) take-while ({ i } i < size))
+  absent : Optional Int is None
+  last is offsets fold absent { prior, at } stack-row (prior, (bytes, at))
+  last
+    None then DefaultStack
+    Some flags then stack-flags flags
+
+pub program-stack is fn (main : MainProgram) -> StackDeclaration
+  main
+    MainReady data then stack-records data
+    otherwise UnknownStack
