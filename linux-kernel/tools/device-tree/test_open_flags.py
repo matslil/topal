@@ -48,6 +48,19 @@ def expected(mode, modifiers):
 
 
 class OpenFlags(PublishedComparison):
+    def test_linked_intent(self):
+        high = 0xFFFFFFFF00000000
+        words, replies = [], []
+        for mode, directory, nofollow in itertools.product(range(3), (0, DIRECTORY), (0, NOFOLLOW)):
+            words.append(high | mode | directory | nofollow | CLOEXEC)
+            replies.append(display(Some((mode != 0, bool(directory), True, not nofollow))))
+        words.extend([0, NOFOLLOW, -1, 1 << 64, 3, 0x200000 | NOFOLLOW, 0x40 | 1])
+        replies.extend([display(Some((False, False, False, follow))) for follow in (True, False)])
+        replies.extend(["None"] * 5)
+        body = "linked is vfs open-flags boot-linked-intent\n"
+        body += answers(*(f"linked ({word})" for word in words)) + "\n"
+        self.compare_text(body, VFS_LIBRARY, [FLAGS], answers(*replies), check_file=True)
+
     def compare_batches(self, batches):
         for i, cases in enumerate(batches):
             if i:

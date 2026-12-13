@@ -34,8 +34,11 @@ pub boot-device-tree-link is fn (owner : Int, published-root : Optional Int) -> 
     None then absent
     Some root-id then Some (owner, system-label "/proc", system-label "device-tree", root-id, system-label "/sys/firmware/devicetree/base")
 
+pub boot-link-budget is fn () -> Int
+  40
+
 pub boot-link-options is fn (follow-final : Boolean) -> (Boolean, Int)
-  (follow-final, 40)
+  (follow-final, boot-link-budget ())
 
 # TK-LINUX-BOOT-FDT-001. A flat boot image can exist without any
 # devicetree directory. Use the same read-only ancestors in both views.

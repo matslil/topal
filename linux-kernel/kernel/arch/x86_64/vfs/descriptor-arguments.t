@@ -628,5 +628,9 @@ pub decode-link-size is fn (word : Int) -> Optional Int
     false then absent
     true then Some (link-capacity (low-word word))
 
+# TK-X64-OPEN-LINK-001. The same loop error applies to both calls.
+pub link-loop-error is fn () -> Int
+  -40
+
 pub link-read-errors is fn () -> Record (inaccessible : Int, too-long : Int, missing : Int, invalid-base : Int, not-directory : Int, invalid : Int, exhausted : Int)
-  (inaccessible is -14, too-long is -36, missing is -2, invalid-base is -9, not-directory is -20, invalid is -22, exhausted is -40)
+  (inaccessible is -14, too-long is -36, missing is -2, invalid-base is -9, not-directory is -20, invalid is -22, exhausted is link-loop-error ())
