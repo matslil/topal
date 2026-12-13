@@ -85,6 +85,13 @@ property is empty. The two directory transfer checks on the same
 fixture must each give 48 bytes followed by 80. Leave live
 publication and access unverified.
 
+For a file position discrepancy, check the [fixed alias sequence](../../../tools/device-tree/README.md#check-reads-through-file-aliases).
+After a two-byte read of `abcd`, a positional read of `bc` must leave
+the shared position at two. A refused sequential read must leave it
+there too. The next successful sequential read returns `cd`. Compare
+the source offset and shared position separately before investigating
+the caller's observation of delivery.
+
 For a directory read that returns the wrong name or cookie, compare the
 [retained rows](../../../tools/device-tree/README.md#check-the-retained-listing)
 before looking at the byte layout. For example, `bin` and `lib` both fit
