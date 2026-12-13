@@ -186,14 +186,18 @@ fields is fn (image : (Int, Int), bytes : List Int) -> ProgramStep
     false then MissingProgramEvidence
     true then program-table (image, (little (bytes, 0, 8), little (bytes, 22, 2), little (bytes, 24, 2)))
 
+# matched has compared the phase, object, description, offset and count
+# with program-request. A window carries bytes only. Enter the same
+# length and byte checks as program-read without assembling a new reply.
 consume is fn (
   (step : ProgramStep, bytes : List Int),
   (tag : Int, object : Int, description : Int, offset : Int, count : Int)
 ) -> ProgramStep
-  none : Optional Int is None
   step
     ReadProgramFields image then fields (image, bytes)
-    otherwise program-read (step, (tag = 3, (object, description), offset, count, Some bytes, none))
+    ReadProgramTable data then check-bytes ((false, (object, description), count), bytes)
+    ReadInterpreterName data then check-bytes ((true, (object, description), count), bytes)
+    otherwise MissingProgramEvidence
 
 window-result is fn (
   step : ProgramStep, (issued : (Int, Int, Int, Int, Int), bytes : Optional List Int)
@@ -683,3 +687,54 @@ pub interpreter-table-read is fn (
   step
     ReadInterpreterTable data then table-observed (data, (report, error))
     otherwise UnknownInterpreterTable
+
+# TK-X64-ELF-MAIN-RECORDS-001. Keep exactly the bytes accepted by
+# program-window. Name selection consumes only part of their meaning.
+pub MainProgram is Union
+  NoMainRecords : ProgramStep
+  MainNeedsName : (ProgramStep, List Int)
+  MainReady : (ProgramStep, List Int)
+
+captured-table is fn (step : ProgramStep, bytes : List Int) -> MainProgram
+  step
+    NoInterpreterRequested image then MainReady (step, bytes)
+    ReadInterpreterName request then MainNeedsName (step, bytes)
+    otherwise NoMainRecords step
+
+capture-result is fn (step : ProgramStep, observed : Optional List Int) -> MainProgram
+  observed
+    None then NoMainRecords MissingProgramEvidence
+    Some bytes then captured-table (step, bytes)
+
+pub program-table-records is fn (
+  step : ProgramStep, report : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+) -> MainProgram
+  step
+    ReadProgramTable data then capture-result (program-window (step, report), report bytes)
+    otherwise NoMainRecords MissingProgramEvidence
+
+captured-name is fn (step : ProgramStep, bytes : List Int) -> MainProgram
+  step
+    InterpreterPath data then MainReady (step, bytes)
+    otherwise NoMainRecords step
+
+capture-name is fn (
+  (step : ProgramStep, bytes : List Int), report : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+) -> MainProgram
+  captured-name (program-window (step, report), bytes)
+
+pub program-name-records is fn (
+  main : MainProgram, report : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+) -> MainProgram
+  main
+    MainNeedsName data then capture-name (data, report)
+    otherwise NoMainRecords MissingProgramEvidence
+
+captured-step is fn ((step : ProgramStep, bytes : List Int)) -> ProgramStep
+  step
+
+pub program-progress is fn (main : MainProgram) -> ProgramStep
+  main
+    NoMainRecords step then step
+    MainNeedsName data then captured-step data
+    MainReady data then captured-step data
