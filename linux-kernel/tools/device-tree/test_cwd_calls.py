@@ -2,15 +2,17 @@
 
 import unittest
 
-from published_directory import LINUX_LIBRARY, PublishedComparison
+from published_directory import FIRMWARE_LIBRARY, LINUX_LIBRARY, PublishedComparison
 from test_descriptor_arguments import ADAPTER, HIGH, MAX as WORD
 from test_descriptor_handoff import INITIAL
 from test_descriptors import DIRECTORIES, TABLE
 from test_device_tree import display
 from test_dirent64 import CURSOR, SOURCE as ENCODER
+from test_firmware_namespace import BASE, FIRMWARE, IDENTITIES, MOUNT
 from test_immutable_file import FILE, MAX
 from test_namespace import BOOT, LIBRARIES, OBSERVE, PREPARE, TREE
 from test_open_flags import FLAGS
+from test_open_path import COPY, DECIDE, LIBRARIES as OPEN_LIBRARIES, POLICY
 from test_working_directory import CWD, answers, path
 
 
@@ -362,3 +364,58 @@ e is offer (plan-name (none, size 0), size 0)
   returned (c, none), returned (d, none), returned (e, none)
 )
 """, LIBRARIES, PATH_MODULES, answers(*(["None"] * 6)))
+
+    def test_device_tree(self):
+        # The selected firmware directory is identified independently
+        # through pathname lookup and the opened description.
+        nested = BASE + b"/port@2"
+        length = len(nested) + 1
+        source = self.snapshot_source() + MOUNT + COPY + DECIDE + SLOTS + DIRECTORIES
+        modules = [FIRMWARE, BOOT, POLICY, ADAPTER, TABLE, CURSOR, ENCODER, IDENTITIES, TREE, FLAGS]
+        self.compare_text(source + DELIVERY + f"""
+propose is vfs descriptors slots-open-path
+lookup-open is vfs namespace namespace-open
+inputs is vfs namespace namespace-open-facts
+access is vfs namespace namespace-access
+selected-id is vfs namespace namespace-opening
+visible is vfs namespace namespace-listing
+sized is vfs dirent64 measure-listing64
+observed is vfs directory directory-cwd-observation
+identity is linux boot-namespace boot-cwd-identity
+by-path is vfs namespace cwd-by-path
+errors is vfs open-flags boot-open-errors
+path-errors is errors (codes bad-descriptor)
+path is copy-name (base-path append 0, 4096)
+p is propose ((live, Some 32768), (ready? path, false))
+candidate-open is lookup-open ((attached, absent, path), (opening p, false, false))
+allowed is access (candidate-open, offered? (inputs candidate-open))
+opened is open-dir (selected-id allowed, sized (entries (visible allowed)))
+installed is commit (live, (p, report (dir-acquired opened)))
+current is table installed
+pair is ref (current, 4)
+seen is check-fd ((current, limit), (decode-fd 4, pair))
+expected is sized (entries (children (attached, base-object)))
+checked is identity (observed (dir-state opened, (pair, expected)))
+bound is select-cwd ((4, initial-owners, seen), (no-ref, checked))
+selected is by-fd (start attached, bound)
+entered is finish-cwd (selected, (Some (101, true), denied))
+port : List Int is {display(b"port@2")}
+file : List Int is {display(b"../zero")}
+sub is by-path (updated entered, (copy-name (port append 0, 4096), path-errors))
+next is finish-cwd (sub, (Some (102, true), denied))
+bad is by-path (updated next, (copy-name (file append 0, 4096), path-errors))
+unchanged is finish-cwd (bad, (unknown, denied))
+name is plan-name (here (updated unchanged), size {length})
+output is offer (name, size {length})
+(
+  answer installed, checked, number entered, number next, number unchanged,
+  find (updated unchanged, file), transfer output, returned (output, transfer output)
+)
+""", FIRMWARE_LIBRARY + OPEN_LIBRARIES, modules, answers(
+            "Assigned (4, 5, 1)", "Some (5, 1, 101)", "Some 0", "Some 0", "Some -20",
+            "LocalObject 104", path(nested + b"\0"), f"Some {length}",
+        ))
+
+
+if __name__ == "__main__":
+    unittest.main()
