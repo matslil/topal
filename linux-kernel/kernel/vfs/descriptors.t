@@ -475,6 +475,164 @@ pub slots-finish-image is fn (
     None then no-releases (current, OwnerMismatch)
     Some active then check-image ((current, active, report), prepared)
 
+# TK-VFS-PROCESS-IMAGE-001. Lifetime and generation are opaque owner
+# labels. Keep process, thread, immutable file and byte count with them.
+pub ProcessImage is Union
+  NoProcessImage
+  RunningImage : (Int, Int, Int, Int, Int, Int)
+  StartingImage : (Int, Int, Int, Int, Int, Int)
+  EndedImage
+
+match-member is fn (
+  (life : Int, generation : Int, pid : Int, thread : Int, object : Int, size : Int),
+  (found : Int, directory : Boolean, length : Int, mode : Int, links : Int)
+) -> ProcessImage
+  file is ((object > 0) and (object = found)) and (not directory)
+  bytes is (size > 0) and (size = length)
+  (file and bytes) and ((pid > 0) and (thread > 0))
+    true then RunningImage (life, generation, pid, thread, object, size)
+    false then NoProcessImage
+
+admitted-member is fn (identity : (Int, Int, Int, Int, Int, Int), metadata : Optional (Int, Boolean, Int, Int, Int)) -> ProcessImage
+  metadata
+    None then NoProcessImage
+    Some row then match-member (identity, row)
+
+# The running owner has independently confirmed admission and startup.
+pub slots-running-image is fn (active : Optional (Int, Int, Int, Int, Int, Int), metadata : Optional (Int, Boolean, Int, Int, Int)) -> ProcessImage
+  active
+    None then NoProcessImage
+    Some identity then admitted-member (identity, metadata)
+
+pub slots-executable is fn (image : ProcessImage) -> Optional (Int, Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int, Int) is None
+  image
+    RunningImage identity then Some identity
+    otherwise absent
+
+pub Replacement is Union
+  NoReplacement
+  PendingReplacement : ((Int, Int, Int, Int, Int, Int), ImagePreparation)
+
+prepare-running is fn (
+  (life : Int, generation : Int, pid : Int, thread : Int, object : Int, size : Int),
+  (table : DescriptorTable, copy : Optional Boolean)
+) -> Replacement
+  saved is (life, generation, pid, thread, object, size)
+  PendingReplacement (saved, slots-prepare-image (table, (Some generation, copy)))
+
+pub slots-prepare-replacement is fn (image : ProcessImage, (table : DescriptorTable, copy : Optional Boolean)) -> Replacement
+  image
+    RunningImage identity then prepare-running (identity, (table, copy))
+    otherwise NoReplacement
+
+replacement-drops is fn ((saved : (Int, Int, Int, Int, Int, Int), prepared : ImagePreparation)) -> List (Int, Int, Int, Boolean)
+  slots-image-releases prepared
+
+pub slots-replacement-releases is fn (pending : Replacement) -> List (Int, Int, Int, Boolean)
+  empty : List (Int, Int, Int, Boolean) is Empty
+  pending
+    NoReplacement then empty
+    PendingReplacement data then replacement-drops data
+
+# Adopt both projections together. A rejection releases nothing.
+pub ImageOutcome is Union
+  ImageDecision : (ProcessImage, SlotPlan)
+
+result-image is fn ((image : ProcessImage, plan : SlotPlan)) -> ProcessImage
+  image
+
+result-slots is fn ((image : ProcessImage, plan : SlotPlan)) -> SlotPlan
+  plan
+
+pub slots-result-image is fn (outcome : ImageOutcome) -> ProcessImage
+  outcome
+    ImageDecision data then result-image data
+
+pub slots-result-plan is fn (outcome : ImageOutcome) -> SlotPlan
+  outcome
+    ImageDecision data then result-slots data
+
+reject-replacement is fn (image : ProcessImage, current : DescriptorTable) -> ImageOutcome
+  ImageDecision (image, no-releases (current, OwnerMismatch))
+
+# The owner decision names the admitted target and a fresh generation.
+consume-image is fn (
+  (identity : (Int, Int, Int, Int, Int, Int), current : DescriptorTable, plan : SlotPlan),
+  (owner : Int, old : Int, target : Int, length : Int, fresh : Int)
+) -> ImageOutcome
+  advance-image (identity, (current, plan, owner, old, target, length, fresh))
+
+advance-image is fn (
+  (life : Int, generation : Int, pid : Int, thread : Int, object : Int, size : Int),
+  (current : DescriptorTable, plan : SlotPlan, owner : Int, old : Int, target : Int, length : Int, fresh : Int)
+) -> ImageOutcome
+  same is (life, generation, object, size) = (owner, old, target, length)
+  same and (not (fresh = generation))
+    true then ImageDecision (StartingImage (life, fresh, pid, thread, object, size), plan)
+    false then reject-replacement (RunningImage (life, generation, pid, thread, object, size), current)
+
+check-replacement is fn (
+  (identity : (Int, Int, Int, Int, Int, Int), current : DescriptorTable, report : SlotReport, decision : Optional (Int, Int, Int, Int, Int)),
+  (saved : (Int, Int, Int, Int, Int, Int), prepared : ImagePreparation)
+) -> ImageOutcome
+  identity = saved
+    false then reject-replacement (RunningImage identity, current)
+    true then confirm-replacement (identity, (current, prepared, report, decision))
+
+confirm-replacement is fn (
+  (life : Int, generation : Int, pid : Int, thread : Int, object : Int, size : Int),
+  (current : DescriptorTable, prepared : ImagePreparation, report : SlotReport, decision : Optional (Int, Int, Int, Int, Int))
+) -> ImageOutcome
+  plan is slots-finish-image (current, (prepared, Some generation, report))
+  identity is (life, generation, pid, thread, object, size)
+  slots-reply plan
+    ImageReplaced then authorize-image ((identity, current, plan), decision)
+    otherwise ImageDecision (RunningImage identity, plan)
+
+authorize-image is fn (
+  (identity : (Int, Int, Int, Int, Int, Int), current : DescriptorTable, plan : SlotPlan),
+  decision : Optional (Int, Int, Int, Int, Int)
+) -> ImageOutcome
+  decision
+    None then reject-replacement (RunningImage identity, current)
+    Some receipt then consume-image ((identity, current, plan), receipt)
+
+finish-running is fn (
+  identity : (Int, Int, Int, Int, Int, Int),
+  (current : DescriptorTable, pending : Replacement, report : SlotReport, decision : Optional (Int, Int, Int, Int, Int))
+) -> ImageOutcome
+  pending
+    NoReplacement then reject-replacement (RunningImage identity, current)
+    PendingReplacement data then check-replacement ((identity, current, report, decision), data)
+
+pub slots-finish-replacement is fn (
+  (image : ProcessImage, current : DescriptorTable),
+  (pending : Replacement, report : SlotReport, decision : Optional (Int, Int, Int, Int, Int))
+) -> ImageOutcome
+  image
+    RunningImage identity then finish-running (identity, (current, pending, report, decision))
+    otherwise reject-replacement (image, current)
+
+finish-startup is fn (
+  (life : Int, generation : Int, pid : Int, thread : Int, object : Int, size : Int),
+  (owner : Int, expected : Int, success : Boolean)
+) -> ProcessImage
+  identity is (life, generation, pid, thread, object, size)
+  (life = owner) and (generation = expected)
+    false then StartingImage identity
+    true then started-image (identity, success)
+
+started-image is fn (identity : (Int, Int, Int, Int, Int, Int), success : Boolean) -> ProcessImage
+  success
+    true then RunningImage identity
+    false then EndedImage
+
+pub slots-confirm-startup is fn (image : ProcessImage, receipt : (Int, Int, Boolean)) -> ProcessImage
+  image
+    StartingImage identity then finish-startup (identity, receipt)
+    otherwise image
+
 # TK-VFS-DESCRIPTOR-CONTROL-001. A valid request selects exactly one
 # action. Inspect the live row before interpreting the action fields.
 count-choice is fn (selected : Boolean) -> Int
