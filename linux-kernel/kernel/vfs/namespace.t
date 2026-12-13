@@ -737,3 +737,160 @@ pub namespace-finish-open is fn (start : OpenBase, response : Record (descriptor
     StoppedOpen target then target
     ReadyOpen data then walk-ready data
     RelativeOpen data then NoLocalTarget UnavailableTree
+
+# TK-VFS-STAT-AT-001. Copying produces an observation, never a slot
+# proposal. Retain the namespace while waiting for the original owner.
+pub StatObservation is Union
+  StatValues : (Int, Boolean, Int, Int, Int)
+  StatLookup : NameResult
+  StatCopyFailure : CopiedPath
+  StatRejectedFlags
+  StatUnavailable
+
+pub StatRequest is Union
+  StatStopped : StatObservation
+  StatPath : (Namespace, Optional Int, List Int)
+  StatSlot : (Namespace, Int, List Int)
+
+stat-copy is fn ((prefix : Optional List Int, limit : Int), allow-empty : Boolean) -> CopiedPath
+  prefix
+    Some bytes then namespace-copy (bytes, limit)
+    None then null-name allow-empty
+
+null-name is fn (allow-empty : Boolean) -> CopiedPath
+  allow-empty
+    true then EmptyPath
+    false then IncompletePath
+
+stat-by-number is fn ((tree : Namespace, fd : Int), bytes : List Int) -> StatRequest
+  bytes
+    Empty then StatSlot (tree, fd, bytes)
+    Entry (b, rest) then stat-named ((tree, fd, bytes), b)
+
+stat-named is fn ((tree : Namespace, fd : Int, bytes : List Int), first-byte : Int) -> StatRequest
+  absent : Optional Int is None
+  first-byte = 47
+    true then StatPath (tree, absent, bytes)
+    false then StatSlot (tree, fd, bytes)
+
+stat-from is fn ((tree : Namespace, here : Int), (base : Optional Int, bytes : List Int)) -> StatRequest
+  base
+    None then StatPath (tree, Some here, bytes)
+    Some fd then stat-by-number ((tree, fd), bytes)
+
+stat-route is fn (state : WorkingDirectory, input : (Optional Int, List Int)) -> StatRequest
+  state
+    NoDirectory then StatStopped StatUnavailable
+    AtDirectory data then stat-from (data, input)
+
+stat-admitted is fn ((state : WorkingDirectory, base : Optional Int), path : CopiedPath) -> StatRequest
+  path
+    PathBytes bytes then stat-route (state, (base, bytes))
+    otherwise StatStopped (StatCopyFailure path)
+
+stat-check is fn ((state : WorkingDirectory, base : Optional Int, path : CopiedPath), accepted : Boolean) -> StatRequest
+  accepted
+    true then stat-admitted ((state, base), path)
+    false then StatStopped StatRejectedFlags
+
+# Only an admitted empty selection can take the direct descriptor route.
+stat-copied is fn ((state : WorkingDirectory, path : CopiedPath), (base : Optional Int, allow-empty : Boolean, named : Boolean, direct : Boolean)) -> StatRequest
+  path
+    InvalidPathInput then StatStopped StatUnavailable
+    EmptyPath then stat-empty-choice ((state, base), (allow-empty, named, direct))
+    otherwise stat-check ((state, base, path), named)
+
+stat-empty-choice is fn ((state : WorkingDirectory, base : Optional Int), (allow-empty : Boolean, named : Boolean, direct : Boolean)) -> StatRequest
+  empty : List Int is Empty
+  allow-empty and direct
+    true then stat-route (state, (base, empty))
+    false then stat-check ((state, base, EmptyPath), named and (not allow-empty))
+
+stat-input is fn ((state : WorkingDirectory, prefix : Optional List Int, limit : Int), (base : Optional Int, allow-empty : Boolean, named : Boolean, direct : Boolean)) -> StatRequest
+  limit > 0
+    true then stat-copied ((state, stat-copy ((prefix, limit), allow-empty)), (base, allow-empty, named, direct))
+    false then StatStopped StatUnavailable
+
+pub namespace-begin-stat is fn ((state : WorkingDirectory, prefix : Optional List Int, limit : Int), options : Optional (Optional Int, Boolean, Boolean, Boolean)) -> StatRequest
+  options
+    None then StatStopped StatUnavailable
+    Some args then stat-input ((state, prefix, limit), args)
+
+stat-number is fn ((tree : Namespace, fd : Int, bytes : List Int)) -> Optional Int
+  Some fd
+
+pub namespace-stat-slot is fn (request : StatRequest) -> Optional Int
+  absent : Optional Int is None
+  request
+    StatSlot data then stat-number data
+    otherwise absent
+
+stat-found is fn (tree : Namespace, found : NameResult) -> StatObservation
+  namespace-metadata (tree, found)
+    None then StatLookup found
+    Some row then StatValues row
+
+stat-walk is fn ((tree : Namespace, base : Optional Int, bytes : List Int)) -> StatObservation
+  bytes
+    Empty then stat-found (tree, namespace-object (tree, base))
+    otherwise stat-found (tree, namespace-lookup (tree, (base, bytes)))
+
+# The directory owner already compared the complete listing. A file
+# owner supplies its retained facts, including the exact backing size.
+stat-agrees? is fn ((id : Int, directory : Boolean, size : Int, mode : Int, links : Int), file : Optional (Int, Boolean, Int, Int, Int)) -> Boolean
+  file
+    None then directory
+    Some row then (not directory) and (row = (id, directory, size, mode, links))
+
+stat-verified is fn (row : (Int, Boolean, Int, Int, Int), file : Optional (Int, Boolean, Int, Int, Int)) -> StatObservation
+  stat-agrees? (row, file)
+    true then StatValues row
+    false then StatUnavailable
+
+stat-on-object is fn ((tree : Namespace, key : Int), file : Optional (Int, Boolean, Int, Int, Int)) -> StatObservation
+  namespace-metadata (tree, namespace-object (tree, Some key))
+    None then StatUnavailable
+    Some row then stat-verified (row, file)
+
+stat-confirmed is fn ((tree : Namespace, key : Int, bytes : List Int), file : Optional (Int, Boolean, Int, Int, Int)) -> StatRequest
+  observation is stat-on-object ((tree, key), file)
+  bytes
+    Empty then StatStopped observation
+    otherwise stat-relative ((tree, key, bytes), observation)
+
+stat-relative is fn ((tree : Namespace, key : Int, bytes : List Int), observation : StatObservation) -> StatRequest
+  observation
+    StatValues fields then StatPath (tree, Some key, bytes)
+    otherwise StatStopped observation
+
+stat-response is fn ((tree : Namespace, bytes : List Int), (object : Optional Int, file : Optional (Int, Boolean, Int, Int, Int))) -> StatRequest
+  object
+    None then stat-missing file
+    Some key then stat-confirmed ((tree, key, bytes), file)
+
+stat-missing is fn (file : Optional (Int, Boolean, Int, Int, Int)) -> StatRequest
+  file
+    None then StatStopped (StatLookup InvalidBase)
+    Some row then StatStopped StatUnavailable
+
+stat-with-slot is fn ((tree : Namespace, fd : Int, bytes : List Int), (response : Record (descriptor : Optional Int, object : Optional Int), file : Optional (Int, Boolean, Int, Int, Int))) -> StatRequest
+  selected-base? (fd, response descriptor)
+    true then stat-response ((tree, bytes), (response object, file))
+    false then StatStopped StatUnavailable
+
+stat-resolved is fn (request : StatRequest, (response : Record (descriptor : Optional Int, object : Optional Int), file : Optional (Int, Boolean, Int, Int, Int))) -> StatRequest
+  request
+    StatSlot data then stat-with-slot (data, (response, file))
+    otherwise request
+
+pub namespace-finish-stat is fn (request : StatRequest, (response : Record (descriptor : Optional Int, object : Optional Int), file : Optional (Int, Boolean, Int, Int, Int))) -> StatObservation
+  stat-resolved (request, (response, file))
+    StatStopped outcome then outcome
+    StatPath data then stat-walk data
+    StatSlot data then StatUnavailable
+
+pub namespace-stat-values is fn (result : StatObservation) -> Optional (Int, Boolean, Int, Int, Int)
+  absent : Optional (Int, Boolean, Int, Int, Int) is None
+  result
+    StatValues fields then Some fields
+    otherwise absent

@@ -49,3 +49,27 @@ pub encode-boot-stat is fn (attributes : Optional (Int, Int, Int, Int, Int, Int,
   attributes
     None then absent
     Some fields then checked-stat fields
+
+# TK-X64-STAT-AT-001. Preserve the empty-name decision separately.
+direct-stat? is fn (fd : Optional Int) -> Boolean
+  fd
+    None then false
+    Some number then number < 2147483648
+
+# The path mask admits bits 8, 11, 12, 13 and 14 (0x7900).
+stat-options is fn (fd : Optional Int, low : Int) -> Optional (Optional Int, Boolean, Boolean, Boolean)
+  allow-empty is (low % 8192) >= 4096
+  accepted is ((low % 256) = 0) and (((low % 2048) < 512) and (low < 32768))
+  direct is direct-stat? fd
+  Some (fd, allow-empty, accepted, accepted or (direct and allow-empty))
+
+stat-base? is fn (base : Record (current : Boolean, descriptor : Optional Int)) -> Boolean
+  base descriptor
+    None then base current
+    Some fd then (not (base current)) and ((fd >= 0) and (fd < 4294967296))
+
+pub boot-stat-at is fn (base : Record (current : Boolean, descriptor : Optional Int), flags : Int) -> Optional (Optional Int, Boolean, Boolean, Boolean)
+  invalid : Optional (Optional Int, Boolean, Boolean, Boolean) is None
+  (stat-base? base) and ((flags >= 0) and (flags < 18446744073709551616))
+    false then invalid
+    true then stat-options (base descriptor, flags % 4294967296)
