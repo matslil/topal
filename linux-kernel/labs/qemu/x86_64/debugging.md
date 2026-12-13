@@ -302,6 +302,23 @@ Record whether the reader rejects the incomplete record. Leave actual
 delivery, timing and final guest state open. Avoid creating a privileged
 fault workload or attaching a live debugger to obtain the missing event.
 
+## Check compiler name decisions
+
+For [combined `newfstatat` errors](../../../step-4-source-namespace.md#preserving-name-errors-until-flag-admission),
+read the [decision tables](../../../../src/topal-compiler/src/systems_namespace_acquisition.rs)
+and the [four scalar tests](../../../../src/topal-compiler/src/systems_namespace_acquisition_tests.rs)
+first. These tests read numbers and branch names. They do not generate
+or execute a guest. Check their imports before selecting the cases.
+
+Start with `stat_preserves_acquisition_errors_unless_the_flags_reject`.
+For a copied length of zero and flags `1` the path checks must select
+`namespace-einval` before `namespace-enoent`. For a saved error of
+−14 with `AT_EMPTY_PATH` the error must stay distinct from a copied
+zero. Compare [the hosted cases](../../../tools/device-tree/README.md#check-newfstatat-metadata)
+using the same inputs. A disagreement can be investigated in the
+flag decoder, copier and first matching branch without constructing
+a guest. Leave actual delivery and cleanup open.
+
 ## Check a directory position with ordinary Topal values
 
 If a directory read appears to skip a name, check the selection rule
