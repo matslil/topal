@@ -29,8 +29,9 @@ Validate the whole inventory before offering any row.
   Require strictly increasing positive thread group IDs below the
   configured limit. Convert the IDs to decimal without leading zeroes.
 * The final cookie of each entry is the starting position of its
-  successor. Start at the end and prepend process entries to retain
-  gaps. Treat every cookie as an opaque value in the portable cursor.
+  successor. Keep the preceding entry pending until the next visible
+  ID or end supplies its position. This preserves gaps in one pass.
+  Treat every cookie as an opaque value in the portable cursor.
   Use the existing [x86-64 encoder](../kernel/arch/x86_64/vfs/dirent64.t)
   for widths, padding and delivery.
 
