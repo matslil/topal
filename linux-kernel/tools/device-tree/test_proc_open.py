@@ -3,10 +3,14 @@
 import unittest
 
 from published_directory import FIRMWARE_LIBRARY, LINUX_LIBRARY, PublishedComparison, VFS_LIBRARY
-from test_cwd_calls import ADAPTER, CURSOR, DIRECTORIES, ENCODER, FLAGS, SLOTS, TABLE, answers, path
+from test_cwd_calls import (
+    ADAPTER, CALLS, CURSOR, DIRECTORIES, ENCODER, FLAGS, PREPARE, SLOTS, TABLE, answers, path,
+)
 from test_device_tree import Some, display
 from test_dirent64 import record
-from test_firmware_namespace import BOOT, FIRMWARE, IDENTITIES, LIBRARIES, MODULES as TREE_MODULES, MOUNT, TREE
+from test_firmware_namespace import (
+    BOOT, FIRMWARE, IDENTITIES, LIBRARIES, MODULES as TREE_MODULES, MOUNT, TREE,
+)
 from test_mounted_stat import ENCODE, PROC, TIMES, attrs, packed
 from test_open_flags import CLOEXEC, DIRECTORY, NOFOLLOW
 from test_proc_directory import INVENTORY, KEY, LIMIT, ROWS
@@ -334,6 +338,33 @@ record is stage ((no-error, current), Some 144)
   check-link (proc-view, (9, Some (6, dt-key, base-path), reply))
 )
 """, LIBRARIES, STAT_MODULES, display((Some(expected), *([None] * 6))), check_file=True)
+
+    def test_mount_path(self):
+        # The mount path is supplied by the owner. Even matching
+        # numbers cannot turn a local directory into a mount.
+        self.compare_text(PREPARE + CALLS + f"""
+select-mount is vfs namespace cwd-by-mounted-descriptor
+tmp : List Int is {display(b"/tmp")}
+bin : List Int is {display(b"/bin")}
+relative : List Int is {display(b"tmp")}
+child : List Int is {display(b"/tmp/file")}
+owner is (object is Some 6, error is absent)
+local is (object is Some 4, error is absent)
+conflict is (object is Some 6, error is Some -9)
+missing is (object is absent, error is Some -9)
+home is start mounted
+valid is select-mount (home, (owner, tmp))
+failed is select-mount (home, (missing, tmp))
+stopped is finish-cwd (failed, (unknown, denied))
+(
+  target valid, target (select-mount (home, (owner, relative))),
+  target (select-mount (home, (owner, child))), target (select-mount (home, (local, bin))),
+  target (select-mount (start initial, (owner, tmp))),
+  target (select-mount (home, (conflict, tmp))), number stopped, here (updated stopped)
+)
+""", LINUX_LIBRARY + VFS_LIBRARY, [BOOT, TREE], answers(
+            "Some 6", *(["None"] * 5), "Some -9", path(b"/"),
+        ), check_file=True)
 
 
 if __name__ == "__main__":

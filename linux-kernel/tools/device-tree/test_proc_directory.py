@@ -161,6 +161,37 @@ name : List Int is {display(b"z" * 12)}
 extra is (0, 8, name)
 """)
 
+    def test_registered_count(self):
+        # Make 255 valid, increasing two-byte names from a 16 by 16
+        # alphabet. Position 256 belongs to self, leaving 254 places.
+        self.compare_rows("""
+letters is fn (high : Int, low : Int) -> List Int
+  empty : List Int is Empty
+  empty append (80 + high) append (80 + low)
+
+item is fn (i : Int) -> (Int, Int, List Int)
+  (100 + i, 8, letters (i /% 16))
+
+summary is fn (rows : Optional List (Int, Int, Int, List Int)) -> Optional (Int, Int, Int)
+  absent : Optional (Int, Int, Int) is None
+  rows
+    None then absent
+    Some data then Some (data fold (0, 0, 0) { state, (inode, cookie, kind, key) } observe (state, cookie))
+
+observe is fn ((index : Int, previous : Int, last : Int), cookie : Int) -> (Int, Int, Int)
+  index = 255
+    true then (index + 1, cookie, last)
+    false then (index + 1, previous, cookie)
+
+indices is collect (0 iterate ({ i } i + 1) take-while ({ i } i < 254))
+full is indices fold no-fixed { rows, i } rows append (item i)
+excess is full append (item 254)
+source is (7, 9, 4194304, no-publication)
+accepted is make-proc (source, (full, 40, 41, no-groups))
+refused is make-proc (source, (excess, 40, 41, no-groups))
+(summary (proc-rows accepted), summary (proc-rows refused))
+""", (Some((258, 256, END)), None))
+
 
 if __name__ == "__main__":
     unittest.main()
