@@ -1268,6 +1268,29 @@ fn emits_optional_values_decisions_equality_and_debug_metadata() {
 }
 
 #[test]
+fn list_pair_equality_uses_the_declared_second_field() {
+    // TOPAL-COMPILER-REGEX-001, TOPAL-TYPE-LIST-EQUALITY-001
+    for (field, comparison) in [
+        ("List Int", "int"),
+        ("List (Int, Int)", "int.pair"),
+        ("String", "int-string"),
+    ] {
+        let source = format!(
+            "use language (version is v0.1)\n\
+             rows : List (Int, {field}) is Empty\n\
+             rows = rows\n"
+        );
+        let program = analyze_for_compiler(&source).unwrap();
+        let llvm = Generator::new(&program, "pair-equality.t").emit();
+        assert!(llvm.contains(&format!("call i1 @topal.runtime.list.{comparison}.equal(")));
+        assert_eq!(
+            llvm.contains("call i1 @topal.runtime.list.int-string.equal("),
+            field == "String"
+        );
+    }
+}
+
+#[test]
 fn nested_rows_keep_the_inner_aggregate_and_the_following_link_distinct() {
     // TOPAL-COMPILER-PACKING-LISTS-001, TOPAL-TYPE-PRODUCT-001
     let source = include_str!("../../../../../examples/language/nested-row-reports.t");

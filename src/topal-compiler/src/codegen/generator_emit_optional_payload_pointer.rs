@@ -779,7 +779,9 @@ impl Generator<'_> {
         span: Span,
     ) -> String {
         debug_assert_eq!(element, right_element);
-        if compiler_int_int_list_triple(element) {
+        // Pairs with a list payload share storage with string pairs, but
+        // their second field needs structural equality for its own type.
+        if compiler_int_int_list_triple(element) || compiler_int_list_pair(element) {
             return self.emit_product_list_equal(left, right, element, body, span);
         }
         let runtime = if element == &CompilerType::Unit {
@@ -843,7 +845,7 @@ impl Generator<'_> {
             self.scalar_list_runtime_fragments
                 .insert(ScalarListRuntimeFragment::IntRange);
             "int.range"
-        } else if compiler_int_string_pair(element) || compiler_int_list_pair(element) {
+        } else if compiler_int_string_pair(element) {
             self.scalar_list_runtime_fragments
                 .insert(ScalarListRuntimeFragment::IntStringPair);
             "int-string"
