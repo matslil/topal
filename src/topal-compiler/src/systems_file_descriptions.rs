@@ -7,6 +7,8 @@ use super::super::{
 };
 use super::R::_Sp as Sp;
 use super::{CompileError, E, R::*, X86FunctionEncoder};
+#[path = "systems_dense_seek.rs"]
+mod dense_seek;
 #[path = "systems_positional_transfer.rs"]
 mod positional;
 
@@ -400,6 +402,7 @@ pub(in super::super) fn emit_lifetime_services(
     emit_duplication(&mut e)?;
     for (name, errno) in [
         ("fd-ebadf", 9),
+        ("fd-enxio", 6),
         ("fd-einval", 22),
         ("fd-emfile", 24),
         ("fd-efault", 14),
@@ -575,8 +578,8 @@ pub(in super::super) fn emit_transfer_services(
     e.cmp(D, 1);
     e.0.jump_if(0x84, "fd-seek-current");
     e.cmp(D, 2);
-    e.0.jump_if(0x85, "fd-einval");
-    e.load(A, R14, 0);
+    e.0.jump_if(0x87, "fd-seek-extent");
+    // A still holds the kind selected at fd-seek-kind-ready.
     e.cmp(A, 4);
     e.0.jump_if(0x84, "fd-seek-set");
     e.load(A, R12, 24);
@@ -591,8 +594,12 @@ pub(in super::super) fn emit_transfer_services(
     e.0.jump_if(0x80, "fd-einval"); // signed overflow
     e.cmp(A, 0);
     e.0.jump_if(0x8c, "fd-einval");
+    e.0.bind("fd-seek-publish")?;
     e.store(R14, 24, A);
     return_value(&mut e);
+
+    e.0.bind("fd-seek-extent")?;
+    dense_seek::emit(&mut e);
 
     e.0.bind("fd-stat")?;
     e.0.call("fd-lookup");
