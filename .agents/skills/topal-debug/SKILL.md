@@ -13,6 +13,14 @@ Check the full operation, including setup, generated code, child processes
 and cleanup. Apply this to existing helpers, ignored tests and queued work
 as well as new commands. Reassess whenever the method changes.
 
+For a sensitive or previously interrupted task, write down the decision
+before scheduling work. Name the question, the input, what will actually
+run or change, and the observation that ends the check. For example,
+compare a saved digest with one source file and stop at match, mismatch
+or unavailable. All three outcomes leave a fresh boot unverified. If
+you cannot establish the effects from the source, stay with existing
+records. Do not start a helper to discover whether it is safe.
+
 For a question about a saved result, read the fields directly first.
 Trace what happens if an input is absent, stale or invalid. If the
 helper can rebuild, fetch or run a workload on that path, or its
