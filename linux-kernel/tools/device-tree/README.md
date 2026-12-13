@@ -518,6 +518,28 @@ before interpreting the reply. The flag change in `test_owner` clears
 only the alias's bit. The query on the original slot must still return
 `SlotFlag true`. The next read there must start at one.
 
+## Check close and duplication
+
+Review the [fixed cases](test_descriptor_arguments.py) and the
+[published module setup](#check-the-published-directory-modules).
+The x86-64 arguments are integers supplied to ordinary Topal functions.
+Only the synthetic process table and file owners change.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_descriptor_arguments.py -v DescriptorArguments.test_equal DescriptorArguments.test_priority DescriptorArguments.test_invalid_inputs DescriptorArguments.test_flag_bits DescriptorArguments.test_owners
+```
+
+In [the replacement case](../../step-4-source-descriptors.md#close-and-duplication)
+check the target's position first. A missing release leaves it at
+zero. After confirmation and the original slot's close, the alias
+must read from offset one. For the isolated compiler check, inspect
+[the predicate test](../../../src/topal-compiler/src/systems_word_predicate.rs)
+and verify the bound for each input count.
+
+```sh
+rtk scripts/run_bounded.py -- cargo test --locked -j1 -p topal-compiler --lib -- --exact systems_numeric_library::predicate::tests::descriptor_predicates_account_for_each_normalized_word
+```
+
 ## Check immutable opens
 
 Read the [fixed cases](test_open_path.py), the [module comparison](published_directory.py)

@@ -120,6 +120,36 @@ checks the pair and leaves endpoint validation and capacity open.
 The results here are semantic replies. Actual native error translation
 and return to a running application require separate evidence.
 
+## Close and duplication
+
+[TK-DEC-351](design/x86_64-descriptor-arguments.md) checks the low
+32 bits of each descriptor and flag word. Five [cases](tools/device-tree/README.md#check-close-and-duplication)
+passed in the interpreter and both hosted x86-64 profiles.
+
+* With equal normalized descriptors, `dup2` keeps the live slot, its
+  flag and its serial. An absent slot yields `BadDescriptor`. For
+  `dup3`, equality yields `BadArgument` before either lookup.
+* Of the 32 individual low flag bits, only bit 19 is accepted.
+  High bits alone act like zero. The decoder also rejects synthetic
+  inputs outside the unsigned 64-bit domain.
+* After reading `a` on slot 0, a replacement missing the old target's
+  release fails. Slot 1 still reads `ab` from its own position zero.
+  With the release confirmed, slot 1 now names description 1, serial
+  2 with close-on-exec set and status zero. Closing slot 0 leaves
+  slot 1 able to read `bc` at offset one. Its final close removes
+  the last reference.
+
+The [isolated compiler test](../src/topal-compiler/src/systems_word_predicate.rs)
+verifies LLVM for `dup3-flags?` and `dup3-valid?`. Each low-word
+conversion accounts for 11,168 bytes of source evaluation and 24
+bytes for the argument bridge. Adding 32 bytes once gives allocation
+bounds of 11,224 and 33,608 bytes for one and three words respectively.
+These bounds cover only the two predicates.
+
+The combined regression run passed all 36 selected cases under a
+512 MiB limit. It included 12 table, seven pathname, two open flag,
+four status, six command and five close and duplication cases.
+
 ## Compiler coverage
 
 Finding the lowest available number exposed a compiler rejection of an
@@ -132,8 +162,8 @@ and the [separate traversal rule](../spec/compiler.md#topal-compiler-traversal-c
 are unchanged.
 
 The four compiler model checks for integer, optional and sum state and
-integer traversal control passed. The four isolated compiler tests
-that include the file and directory sources also passed. Their LLVM
+integer traversal control passed. The five isolated compiler tests
+covering file, directory and descriptor sources also passed. Their LLVM
 checks cover [individual predicates](step-4-device-tree.md#checking-two-decisions-before-kernel-integration).
 They give no freestanding evidence for the complete table.
 

@@ -140,6 +140,12 @@ and a closed slot. Check for `BadArgument` followed by `BadDescriptor`.
 For a wrong duplication result, compare the signed minimum with the
 first eligible free slot before checking the owner's receipt.
 
+For a replacement discrepancy, compare the [fixed duplication cases](../../../tools/device-tree/README.md#check-close-and-duplication).
+In `test_equal`, both numbers select slot zero after narrowing.
+`dup2` keeps the live slot and `dup3` rejects equality. If the
+numbers differ, check the displaced owner's release in `test_owners`
+before comparing the new position.
+
 For a working directory discrepancy, use the [fixed path cases](../../../tools/device-tree/README.md#check-a-working-directory).
 Check `test_change` first. After a failed change to a regular file,
 lookup must still find `busybox` under `/bin`. If selection is right
