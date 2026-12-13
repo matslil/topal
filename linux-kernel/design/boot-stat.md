@@ -127,3 +127,53 @@ error cleanup and complete destination validation. Introduce no
 extra name copy, stack frame, memory access or user-visible status
 field. A check of the compiler's ordered decisions cannot establish
 native control flow, storage erasure or boot compatibility.
+
+## TK-VFS-STAT-RESULT-001
+
+TK-DEC-357 connects [descriptor metadata](../../spec/systems-profile.md#topal-systems-static-process-fd-metadata-001--description-derived-native-metadata)
+and [pathname metadata](../../spec/systems-profile.md#topal-systems-static-process-path-metadata-001--coherent-object-observation)
+to a single completion decision for immutable files and directories.
+
+For `fstat`, request the normalized descriptor directly. No number
+selects cwd. In particular, the low word for `AT_FDCWD` is outside
+the boot table. Use the same live pair, listing or retained file
+metadata and object comparison as [empty-path observation](#tk-vfs-stat-at-001).
+A confirmed absent slot returns `EBADF`. A stale owner response
+cannot confirm absence. Preserve both position and descriptor flags.
+
+Keep the observation until completion. Extract the local facts and
+the application error from that same result. Use the existing path
+error mapping for incomplete, overlong and empty names, missing
+components, invalid bases and traversal through a file. Flag rejection
+gives `EINVAL`. An unavailable observation or delegation to another
+filesystem supplies neither a local error nor local facts. The caller
+retains the original observation for that distinction.
+
+## TK-X64-STAT-DELIVERY-001
+
+Use the [boot attributes](#tk-linux-boot-stat-001) and
+[checked LP64 layout](#tk-x64-boot-stat-001) for a local result.
+A lookup or acquisition error needs no destination. Conflicting
+attributes and error, a missing observation or an unsupported result
+must never supply a record.
+
+1. For a local result, a synthetic writable prefix of 0 through 143
+   bytes gives `EFAULT`. Require a valid size and all 144 bytes before
+   packing. Missing validation evidence leaves the result unconfirmed.
+   Only successful encoding can offer a record to the transfer owner.
+2. Keep the candidate private until complete confirmation. The hosted
+   comparison represents a receipt by the bytes accepted by the
+   synthetic owner. Compare them with the complete prepared record,
+   including padding. An absent, short, long or different receipt
+   withholds both success and output. A receipt without an offered
+   record contradicts the request and also withholds the result.
+3. Return zero and exactly the prepared bytes on success. A confirmed
+   application error returns its negative number and no bytes. Neither
+   case changes the descriptor table, description or cwd.
+
+The supplied prefix and receipt are ordinary test values. They cannot
+establish writable authority or justify reading a native destination
+back. A native owner still has to hold the validated mapping throughout
+the transfer, copy the complete record once and erase private storage.
+Other targets may supply different layouts and sizes. The namespace
+need not know either.
