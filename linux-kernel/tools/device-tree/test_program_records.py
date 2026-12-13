@@ -10,7 +10,9 @@ from test_elf_interpreter import (
     fields, name, name_read, row,
 )
 from test_interpreter_header import READER
-from test_interpreter_table import UNKNOWN as NO_TABLE, metadata, ticket
+from test_interpreter_lookup import BINDINGS
+from test_interpreter_table import READ, UNKNOWN as NO_TABLE, metadata, ticket
+from test_path_search import BASE, TREE
 
 
 CAPTURE = """
@@ -20,6 +22,13 @@ progress is linux elf64-programs program-progress
 stack is linux elf64-programs program-stack
 plan is linux elf64-programs program-interpreter-table
 ask is linux elf64-programs interpreter-table-request
+direct is linux elf64-programs program-direct-tables
+pair is linux elf64-programs program-paired-tables
+"""
+MISSING = "MissingTables"
+PAIR = READ + """
+completed is agree (next, (answer-table, none))
+current is held-key held
 """
 
 
@@ -158,6 +167,100 @@ changed is finish-name (different, name-view with (ticket is request (progress d
         self.compare_records(self.both_files(b"short") + """
 (next, plan (records, first-read), issued, release held)
 """, ["InterpreterTableFailure -5", "InterpreterTableFailure -5", "None", "RetentionReleased"])
+
+    def test_direct_tables(self):
+        item = declaration(6)
+        self.compare_records(self.main_records([item]) + """
+(direct records, direct named)
+""", [f"DirectTables ((8, 41), {display(item)}, OrdinaryStack 6)", MISSING])
+
+    def test_pair(self):
+        # A declaration in the interpreter cannot override the main one.
+        head = metadata()
+        second = declaration(7)
+        data = head + second
+        key = (8, 41, b"ld", 5, len(data), 365, 42)
+        main = row(3, 176, 3) + declaration(6)
+        self.compare_records(self.both_files(data, [declaration(6)]) + PAIR + """
+complete is pair (named, (completed, current))
+closed is release held
+(
+  complete, direct named, pair (records, (completed, current)),
+  pair (named, (next, current)), pair (named, (completed, held-key closed)), closed
+)
+""", [f"PairedTables ({display(key)}, {display(main)}, {display(head)}, {display(second)}, OrdinaryStack 6)",
+             *([MISSING] * 4), "RetentionReleased"])
+
+    def test_pair_binding(self):
+        self.compare_records(self.both_files(metadata() + bytes(56)) + PAIR + """
+ld : List Int is (empty append 108) append 100
+other-name is (empty append 120) append 0
+other is finish-name (records, name-view with (bytes is Some (other-name append 0)))
+different is begin ((9, 41), (64, 56, 1))
+changed is capture (different, table-view with (ticket is request different))
+foreign is finish-name (changed, name-view with (ticket is request (progress changed)))
+(
+  issued, progress foreign, plan (foreign, first-read), pair (foreign, (completed, current)),
+  pair (other, (completed, current)),
+  pair (named, (completed, Some (8, 41, ld, 5, 120, 365, 43))),
+  pair (named, (completed, Some (8, 41, ld, 6, 120, 365, 42))),
+  pair (named, (completed, Some (8, 41, ld, 5, 120, 420, 42))),
+  pair (named, (completed, Some (8, 41, ld, 5, 121, 365, 42)))
+)
+""", [ticket(64, 1), "InterpreterPath " + display(((9, 41), b"ld")), NO_TABLE, *([MISSING] * 6)])
+
+    def test_stack_profile(self):
+        self.compare_records(self.both_files(metadata() + declaration(6), [declaration(7)]) + PAIR + """
+(issued, stack named, pair (named, (completed, current)), release held)
+""", [ticket(64, 1), "UnsupportedStack 7", "OutsideStackProfile 7", "RetentionReleased"])
+
+    def test_direct_profile(self):
+        self.compare_records(self.main_records([declaration(7)]) + """
+(stack records, direct records)
+""", ["UnsupportedStack 7", "OutsideStackProfile 7"])
+
+    def test_from_namespace(self):
+        # The local file and both links are part of the invented tree.
+        # Neither sample contains an image type, code or loadable segments.
+        spelling = b"/lib64/loader"
+        main = [row(3, 176, len(spelling) + 1), declaration(5, 0x6474E553)]
+        head = metadata()
+        second = declaration(7)
+        data = head + second
+        key = (8, 41, spelling, 9, len(data), 365, 42)
+        bindings = []
+        payload = self.bind_bytes("other", data, bindings)
+        source = BASE + BINDINGS + READER + CAPTURE + """
+file is image
+""" + self.main_records(main, spelling + b"\0") + "\n".join(bindings) + f"""
+soname : List Int is {display(b"loader")}
+local : List Int is {display(b"data")}
+extended is make-tree (all-rows append (9, 4, local, false, false, {len(data)}, 365), 8)
+process is at-root extended
+prepared-view is view ((process, Some (names append (4, soname, local))), (rights, blank))
+d is progress named
+found is choose (d, observe (prepared-view, query d))
+admitted is allow (found, (check found, Some 0))
+key is choice (admitted, 42)
+held is hold (live, (reference is ref, selection is key, metadata is Some (9, false, {len(data)}, 365, 1), bytes is Some {payload}, maximum is 65535, quantum is 1))
+pending is prepare (admitted, (42, held-key held))
+observed is inspect-held (held, (64, issue pending))
+first-read is consume (pending, (observed, no-error))
+next is plan (named, first-read)
+issued is ask next
+agree is linux elf64-programs interpreter-table-read
+answer-table is inspect-held (held, (limit, issued))
+completed is agree (next, (answer-table, no-error))
+current is held-key held
+complete is pair (named, (completed, current))
+(issued, complete, release held)
+"""
+        expected = (f"PairedTables ({display(key)}, {display(b''.join(main))}, "
+                    f"{display(head)}, {display(second)}, DefaultStack)")
+        self.compare_text(source, LINUX_LIBRARY + POLICY + VFS_LIBRARY,
+                          [TABLE, SELECTION, FILE, TREE],
+                          f"({display(Some((5, 9, 42, 64, 56)))}, {expected}, RetentionReleased)",
+                          check_file=True)
 
 
 if __name__ == "__main__":
