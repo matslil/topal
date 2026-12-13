@@ -91,3 +91,32 @@ pub boot-dirents is fn (children : Optional (Int, Int, List (Int, Boolean, List 
   children
     None then absent
     Some data then boot-rows data
+
+# TK-LINUX-BOOT-CWD-001. The VFS supplies the absolute name without NUL.
+pub CwdReply is Union
+  CurrentName : (Int, List Int)
+  NameTooLarge
+  NameRefused
+  NameUnavailable
+
+received-name? is fn (length : Int, confirmation : Optional Int) -> Boolean
+  confirmation
+    None then false
+    Some count then count = length
+
+delivered-name is fn (name : List Int, confirmation : Optional Int) -> CwdReply
+  length is entry-count name
+  received-name? (length, confirmation)
+    true then CurrentName (length, name)
+    false then NameRefused
+
+checked-name is fn (path : List Int, (capacity : Int, confirmation : Optional Int)) -> CwdReply
+  name is path append 0
+  capacity < (entry-count name)
+    true then NameTooLarge
+    false then delivered-name (name, confirmation)
+
+pub boot-getcwd is fn (path : Optional List Int, transfer : (Int, Optional Int)) -> CwdReply
+  path
+    None then NameUnavailable
+    Some bytes then checked-name (bytes, transfer)
