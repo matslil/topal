@@ -3,6 +3,7 @@
 import hashlib
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -18,9 +19,13 @@ class HostedChecks(unittest.TestCase):
         self.module.write_text("use language (version is v0.1)\n", encoding="utf-8")
         self.events = []
         self.runner = HostedComparison()
-        self.enterContext(patch.object(self.runner, "output", side_effect=self.reply))
 
-    def reply(self, command, source=""):
+    def result(self, command, **kwargs):
+        output = self.reply(command)
+        code = self.exit_code if self.events[-1] == "launch" else 0
+        return subprocess.CompletedProcess(command, code, output, b"")
+
+    def reply(self, command):
         if command[0] == TOPAL:
             self.events.append("interpret")
             return b"42\n"
@@ -42,10 +47,12 @@ class HostedChecks(unittest.TestCase):
         Path(f"{output}.topal.json").write_text(json.dumps(metadata | self.changes), encoding="utf-8")
         return b""
 
-    def compare(self, *, missing=False, changes=None, answer=b"42\n"):
+    def compare(self, *, missing=False, changes=None, answer=b"42\n", exit_code=0):
         self.missing, self.changes, self.answer = missing, changes or {}, answer
+        self.exit_code = exit_code
         self.events.clear()
-        self.runner.compare(self.module, "42", "42")
+        with patch("test_compiled_policy.subprocess.run", side_effect=self.result):
+            self.runner.compare(self.module, "42", "42")
 
     def test_missing_record(self):
         with self.assertRaises(FileNotFoundError, msg=self.events) as failure:
@@ -67,6 +74,13 @@ class HostedChecks(unittest.TestCase):
     def test_wrong_reply(self):
         with self.assertRaises(AssertionError):
             self.compare(answer=b"41\n")
+        self.assertEqual(self.events, ["interpret", "-O0", "launch"])
+
+    def test_application_exit(self):
+        # A matching answer cannot make a failed application successful.
+        with self.assertRaisesRegex(AssertionError, "1 != 0") as failure:
+            self.compare(exit_code=1)
+        self.assertIn("hosted comparison stopped at -O0", failure.exception.__notes__)
         self.assertEqual(self.events, ["interpret", "-O0", "launch"])
 
     def test_both_profiles(self):

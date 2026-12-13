@@ -81,6 +81,7 @@ test over synthetic records.
    | Whether a refused budget prevents a launch | [Check the runner with mocks](references/toolchain.md#check-a-refusal-without-starting-a-command) |
    | A bounded command stops without a test result | [Check one validation scope](references/toolchain.md#check-one-validation-scope) |
    | Interpreter reports a stack overflow | [Check the call chain and the last completed stage](references/toolchain.md#interpreter-stack-failures) |
+   | A hosted comparison ends without an answer | [Locate the failed stage in the test report](references/toolchain.md#unexpected-hosted-exit) |
    | Timeout in an ordinary hosted test | [Identify which stage timed out](references/toolchain.md#hosted-test-timeouts) |
    | Linux reference, Topal boot, syscall or container failure | [x86-64 QEMU lab](../../../linux-kernel/labs/qemu/x86_64/debugging.md) |
 
