@@ -1,5 +1,9 @@
 # Step 4 increment: bounded static-process shell console `fstat`
 
+The physical results below predate [TK-DEC-359](step-4-source-descriptors.md#console-device-identity).
+The original clean fixture expected an incorrect special device number.
+The corrected shell metadata still needs native qualification.
+
 ## Outcome
 
 This increment publishes the approved immutable console metadata once on the

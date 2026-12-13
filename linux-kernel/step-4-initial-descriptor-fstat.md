@@ -1,5 +1,9 @@
 # Step 4 initial descriptor `fstat` metadata
 
+The physical results below predate [TK-DEC-359](step-4-source-descriptors.md#console-device-identity).
+The earlier checks and implementation agreed on an incorrect special
+device number. They cannot establish the corrected ttyS0 identity.
+
 ## Outcome
 
 The Topal kernel now implements Linux x86-64 `fstat` syscall 5 for each live
