@@ -20,6 +20,7 @@ in the linked record has been examined. None means implemented or qualified.
 | `LK-UAPI-PSEUDOFS-001` | proc/sys/dev/cgroup surfaces | common/x86-64 | mapped | [UAPI](common/linux-uapi.md) |
 | `LK-PROC-ROOT-001` | procfs root entries, inodes and continuation positions | Linux 7.2.9 | reviewed | [procfs](common/procfs.md#lk-proc-root-001--enumerating-the-root) |
 | `LK-PROC-ROOT-002` | procfs root attributes and process count | Linux 7.2.9 | reviewed | [procfs](common/procfs.md#lk-proc-root-002--root-attributes) |
+| `LK-PROC-LINK-001` | calling task and executable link text | Linux 7.2.9 | reviewed | [procfs](common/procfs.md#lk-proc-link-001--links-for-the-calling-task) |
 | `LK-UAPI-CONTAINER-001` | container prerequisites | common/x86-64 | mapped | [UAPI](common/linux-uapi.md) |
 | `LK-UAPI-KVM-001` | KVM host API | x86-64 | mapped | [UAPI](common/linux-uapi.md) |
 | `LK-CORE-001` | kernel subsystem decomposition | common | mapped | [kernel design](common/kernel-design.md) |
