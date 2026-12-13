@@ -748,6 +748,41 @@ through descriptor zero. The former reference must yield no result.
 See [the report](../../step-4-source-descriptors.md#seeking-through-a-descriptor)
 for the separate provider obligations.
 
+## Check descriptor reads
+
+The [read comparison](test_descriptor_read.py) passes integer words and
+short lists of bytes to ordinary Topal modules. Read the selected methods,
+imported fixtures and [hosted comparison](published_directory.py) first.
+The numerical inputs participate only in arithmetic. The applications
+never pass them to a system call.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_descriptor_read.py -v \
+  DescriptorRead.test_precedence DescriptorRead.test_alias DescriptorRead.test_delivery \
+  DescriptorRead.test_receipts DescriptorRead.test_quantum DescriptorRead.test_intervals \
+  DescriptorRead.test_observation DescriptorRead.test_maximum DescriptorRead.test_failures \
+  DescriptorRead.test_capacity DescriptorRead.test_binding DescriptorRead.test_arithmetic
+```
+
+Expect exactly twelve cases. In `test_capacity` a missing observation
+and a negative size give no number, zero capacity gives `EFAULT`, and
+capacity two permits the original `cd` read. In `test_alias` swapping
+the equal-length replies must yield two absent results. The
+[report](../../step-4-source-descriptors.md#reading-through-a-descriptor)
+explains when a zero result is valid and which evidence is still missing.
+
+For the [Device Tree path](test_descriptor_read.py), review the extra
+snapshot, namespace and access policy fixtures first. The comparison
+opens a one-byte property in an entirely synthetic tree.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_descriptor_read.py -v DescriptorRead.test_device_tree
+```
+
+The positional and first sequential reads should each return one zero
+byte. Only the sequential read advances the position. The next read
+should return zero bytes.
+
 ## Check a fixed clock
 
 On the provider board, follow either reference to `/oscillator` and
