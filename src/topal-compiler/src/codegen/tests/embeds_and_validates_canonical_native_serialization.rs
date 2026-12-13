@@ -1284,6 +1284,18 @@ fn nested_rows_keep_the_inner_aggregate_and_the_following_link_distinct() {
 }
 
 #[test]
+fn optional_samples_use_three_pointer_payloads() {
+    // TOPAL-COMPILER-OPTIONAL-001, TOPAL-TYPE-PRODUCT-001
+    let source = include_str!("../../../../../examples/language/optional-row-samples.t");
+    let program = analyze_for_compiler(source).unwrap();
+    let llvm = Generator::new(&program, "optional-row-samples.t").emit();
+    assert!(llvm.contains("call ptr @topal.platform.allocate(i64 24)"));
+    assert!(llvm.contains("store { ptr, ptr }"));
+    assert!(llvm.contains("load { ptr, ptr }"));
+    assert!(llvm.contains("product.first.none"));
+}
+
+#[test]
 fn optional_coordinate_fields_keep_their_own_box() {
     // TOPAL-COMPILER-OPTIONAL-001, TOPAL-TYPE-PRODUCT-001
     let source = include_str!("../../../../../examples/language/optional-row-coordinates.t");

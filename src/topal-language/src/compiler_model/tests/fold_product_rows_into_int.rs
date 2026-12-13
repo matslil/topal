@@ -59,3 +59,31 @@ fn rows_and_boxed_reports_preserve_optional_integer_triples() {
     let field = CompilerType::Optional(Box::new(unsupported));
     assert!(!CompilerType::Tuple(vec![CompilerType::Int, field]).is_boxed_optional_product());
 }
+
+#[test]
+fn optional_samples_keep_each_list_element_type() {
+    // TOPAL-TYPE-PRODUCT-001, TOPAL-TYPE-OPTIONAL-BOUNDARY-001,
+    // TOPAL-COMPILER-SUBSET-001
+    let source = include_str!("../../../../../examples/language/optional-row-samples.t");
+    let program = analyze_for_compiler(source).unwrap();
+    let CompilerType::Tuple(fields) = program.main.result.value_type else {
+        panic!("expected samples and measurements")
+    };
+    let sample = |element| {
+        CompilerType::Optional(Box::new(CompilerType::Tuple(vec![
+            CompilerType::Int,
+            CompilerType::Int,
+            CompilerType::List(Box::new(element)),
+        ])))
+    };
+    let observed = sample(CompilerType::Int);
+    let row = CompilerType::Tuple(vec![CompilerType::Int, observed.clone()]);
+    assert!(row.is_boxed_optional_product());
+    assert!(row.is_inline_list_product());
+    assert_eq!(fields[0], observed);
+    assert_eq!(fields[4], CompilerType::Optional(Box::new(row)));
+    assert_eq!(fields[5], sample(CompilerType::Nat));
+    assert!(!compiler_equality_supported(&observed));
+    let wrong = source.replace("measurements missing", "measurements (numbered none)");
+    assert_eq!(analyze_for_compiler(&wrong).unwrap_err().code, "E-NO-APPLICABLE-OVERLOAD");
+}

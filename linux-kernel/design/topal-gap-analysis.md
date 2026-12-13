@@ -271,6 +271,20 @@ and [Optional identity](../../spec/type-system.md#topal-type-optional-boundary-0
 are unchanged. Compiled equality for the optional triple remains outside
 this increment.
 
+The [executable name](runtime-environments.md#tk-linux-exec-name-001)
+needs `Optional (Int, Int, List Int)` to preserve the file identity,
+length and copied name as one observation. The hosted compiler already
+[stores](../../src/topal-compiler/src/codegen/generator_emit_optional_payload_pointer.rs)
+and [loads](../../src/topal-compiler/src/codegen/generator_emit_custom_character_handled_close.rs)
+the two numbers and immutable list as three pointers. The [constructor
+check](../../src/topal-language/src/compiler_model/known_constraint_predicate.rs)
+and [function and row classifiers](../../src/topal-language/src/compiler_model/function_body_context_member_span.rs)
+now agree with that representation for `List Int` and `List Nat`.
+The [samples example](../../examples/language/optional-row-samples.t)
+keeps the element types distinct, exercises a present empty list and
+absence, and selects a row holding the optional sample. This leaves
+the native ABI, language semantics and compiled equality unchanged.
+
 The [sum checker](../../src/topal-language/src/compiler_model/collect_interface_sources.rs)
 resolved `Ledger` alone in `Advanced` but missed both names in the
 `Refused` pair `(Ledger, Problem)`. It now uses the same visibility
