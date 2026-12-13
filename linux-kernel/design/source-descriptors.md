@@ -36,13 +36,36 @@ no reference or flag. Description numbers and serials are positive.
   last one can end a description's lifetime, and only if no alias
   survives. Remove the serial counter on that release.
 
+The proposal retains its original table until confirmation. Compare the
+current capacity, fresh identity, ordered slots, flags and next serials
+with that snapshot. Closing and reusing a slot can restore the same set
+of occupied numbers while changing an owner's next serial.
+
 The owner checks the proposed allocation against the description's actual
 reply and every release against the corresponding owner result, including
 finality. Both the table and the affected descriptions remain private
 until all changes agree. On mismatch discard all proposed states and
 retain the originals. Neither a tuple nor equality of two values proves
 authority or freshness. The owner must use the current table and the
-matching descriptions throughout the operation.
+matching descriptions throughout the operation. Only the resulting table
+and confirmed owner states survive. Discard the proposal and receipts.
+
+## TK-VFS-DESCRIPTOR-OWNERS-001
+
+The caller supplies the proposed fresh description number to the file
+or directory owner only for an open. For other operations resolve the
+slot to the exact pair of description and serial. Missing slots cannot
+produce a live reference. Bind the release outcome to the original
+slot and pair, even when replacing a target with a different alias.
+
+An open or duplicate returns the pair actually acquired. A successful
+nonfinal close reports false and a final close reports true. Any other
+close result invalidates the report. An acquisition without a release
+cannot confirm a replacement of an occupied slot. A failure at any
+step must leave all original owners available to the process.
+The [source modules](../kernel/vfs/) use only ordinary values. Live
+access checks, serialized publication and lifetime enforcement belong
+to the process service.
 
 The initial x86-64 profile has sixteen slots. Its Linux adapter owns
 argument widths, command and flag decoding, error numbers and the existing
