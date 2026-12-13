@@ -73,3 +73,91 @@ pub boot-stat-at is fn (base : Record (current : Boolean, descriptor : Optional 
   (stat-base? base) and ((flags >= 0) and (flags < 18446744073709551616))
     false then invalid
     true then stat-options (base descriptor, flags % 4294967296)
+
+# TK-X64-STAT-DELIVERY-001. Keep the error, unavailable observation
+# and complete private candidate distinct until the owner responds.
+pub StatPreparation is Union
+  StatFailure : Int
+  StatCandidate : List Int
+  NoStatRecord
+
+stat-error? is fn (code : Int) -> Boolean
+  name is (code = -2) or ((code = -20) or (code = -36))
+  name or ((code = -9) or ((code = -14) or (code = -22)))
+
+stat-failure is fn (code : Int, attributes : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int)) -> StatPreparation
+  attributes
+    Some fields then NoStatRecord
+    None then checked-failure code
+
+checked-failure is fn (code : Int) -> StatPreparation
+  stat-error? code
+    true then StatFailure code
+    false then NoStatRecord
+
+stat-candidate is fn (encoded : Optional List Int) -> StatPreparation
+  encoded
+    None then NoStatRecord
+    Some bytes then complete-stat bytes
+
+complete-stat is fn (bytes : List Int) -> StatPreparation
+  (entry-count bytes) = 144
+    true then StatCandidate bytes
+    false then NoStatRecord
+
+stat-capacity is fn (fields : (Int, Int, Int, Int, Int, Int, Int, Int, Int), size : Int) -> StatPreparation
+  size
+    < 0 then NoStatRecord
+    < 144 then StatFailure (-14)
+    >= 18446744073709551616 then NoStatRecord
+    otherwise stat-candidate (checked-stat fields)
+
+pub boot-prepare-stat is fn ((failure : Optional Int, attributes : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int)), writable : Optional Int) -> StatPreparation
+  failure
+    Some code then stat-failure (code, attributes)
+    None then prepare-local (attributes, writable)
+
+prepare-local is fn (attributes : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int), writable : Optional Int) -> StatPreparation
+  attributes
+    None then NoStatRecord
+    Some fields then prepare-attributes (fields, writable)
+
+prepare-attributes is fn (fields : (Int, Int, Int, Int, Int, Int, Int, Int, Int), writable : Optional Int) -> StatPreparation
+  writable
+    None then NoStatRecord
+    Some size then stat-capacity (fields, size)
+
+# Supply these bytes only to the transfer owner.
+pub boot-stat-transfer is fn (prepared : StatPreparation) -> Optional List Int
+  absent : Optional List Int is None
+  prepared
+    StatCandidate bytes then Some bytes
+    otherwise absent
+
+stat-without-output is fn (result : Optional Int) -> Record (number : Optional Int, bytes : Optional List Int)
+  absent : Optional List Int is None
+  (number is result, bytes is absent)
+
+unconfirmed-stat is fn () -> Record (number : Optional Int, bytes : Optional List Int)
+  absent : Optional Int is None
+  stat-without-output absent
+
+stat-without-receipt is fn (prepared : StatPreparation) -> Record (number : Optional Int, bytes : Optional List Int)
+  prepared
+    StatFailure code then stat-without-output (Some code)
+    otherwise unconfirmed-stat ()
+
+match-stat is fn (expected : List Int, received : List Int) -> Record (number : Optional Int, bytes : Optional List Int)
+  expected = received
+    true then (number is Some 0, bytes is Some expected)
+    false then unconfirmed-stat ()
+
+stat-with-receipt is fn (prepared : StatPreparation, received : List Int) -> Record (number : Optional Int, bytes : Optional List Int)
+  prepared
+    StatCandidate bytes then match-stat (bytes, received)
+    otherwise unconfirmed-stat ()
+
+pub boot-finish-stat is fn (prepared : StatPreparation, receipt : Optional List Int) -> Record (number : Optional Int, bytes : Optional List Int)
+  receipt
+    None then stat-without-receipt prepared
+    Some received then stat-with-receipt (prepared, received)
