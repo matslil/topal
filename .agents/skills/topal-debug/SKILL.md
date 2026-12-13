@@ -11,15 +11,21 @@ leave that safety pause in force.
 
 ## Choose the evidence first
 
-Before writing a test or invoking a tool, identify the specific question,
-the authorized target and the smallest observation that would answer it.
-Check the full operation, including setup, generated code, child processes
-and cleanup. Check [what can still run after a failure](../topal-verify/SKILL.md#check-where-a-run-stops),
-including retries, remaining profiles and queued work. Apply this to
-existing helpers and ignored tests too. Reassess whenever the method changes.
+1. State the question, authorized target and smallest useful observation.
+   Read the owning rule, source and saved results first. If they explain
+   the mismatch, move to the fix and its regression test.
+2. For sensitive or interrupted work, record the proposed input, actual
+   effects, stopping point and remaining gap before scheduling anything.
+   Identify which effect of a paused operation the new check omits. If
+   uncertain, stay with source and existing records. Never try alternative
+   tools to see which one a safeguard permits.
+3. Review the whole operation, including imports, [selected sources](references/toolchain.md#review-the-selected-source-files),
+   generated code, child processes, expected answers and cleanup. Check
+   [what can still run after failure](../topal-verify/SKILL.md#check-where-a-run-stops),
+   including retries, other profiles and queued work. Recheck new
+   dependencies and changes of method, even for existing or ignored tests.
 
-Choose the first observation that can settle the question. Each row
-stands on its own. Missing evidence ends that check.
+Choose one row for the question at hand. Stop if evidence is missing.
 
 | Question | Start with | Stop at |
 | --- | --- | --- |
@@ -28,66 +34,29 @@ stands on its own. Missing evidence ends that check.
 | Which bytes should a caller receive? | [Compare a pure encoder with a fixed record](references/toolchain.md#check-a-guest-record-as-data). Keep paths and handles as data. | The first differing field or complete byte agreement. Actual transfer stays open. |
 | Why did a compiler reject an input? | Compare the existing diagnostic with the [owning compiler check](references/toolchain.md#isolate-a-systems-compiler-decision). | The disputed condition or a specific missing observation. |
 
-Review what each step produces, even if nobody will run the output.
-For example, preparing a guest image for a later symbol comparison
-still builds the guest. If that build is paused, read the declaration
-and saved diagnostic instead. If they cannot establish what the linker
-emitted, say so and keep that question open.
+For a saved result, follow the missing or stale input path in source.
+If the helper could rebuild, fetch or run anything to replace the input,
+read the fields directly. A request to inspect symbols can still build
+a guest. A runner with publication disabled can still boot it.
+
+For a new test, separate the data from its delivery. Derive expected
+values from the interface and fixed inputs. For example, a [filesystem
+comparison](references/toolchain.md#check-arithmetic-and-delivery-with-data)
+can use synthetic process and file identities throughout. Leave missing
+guest state unknown. Never fill it from the host. Include a working
+control and, for a validator, a case it must reject.
 
 For agent-led diagnosis, do not build or run custom privileged probes,
 induce hardware faults, attach to a live machine to inspect or inject
-state, patch binaries or change protection settings. A passive observer
-can still depend on a workload that causes these effects. Use source
-assertions, model inputs or existing reports instead. If a claim requires
-one of the excluded methods, leave that check open. Preserve the guard
-and the original acceptance criteria.
+state, patch binaries or change protection settings. Check the workload
+even for a passive observer. Keep the guard and original acceptance
+criteria. Leave any claim requiring those methods open.
 
-Before using a tool on a directory, [review the selected source files](references/toolchain.md#review-the-selected-source-files).
-If a new dependency appears, stop and inspect it before running anything
-that includes it. A smaller example must omit the concerning behavior
-from its dependencies as well as its entry point.
-
-For a sensitive or previously interrupted task, write down the decision
-before scheduling work. Name the question, the input, what will actually
-run or change, and the observation that ends the check. For example,
-compare a saved digest with one source file and stop at match, mismatch
-or unavailable. All three outcomes leave a fresh boot unverified. If
-you cannot establish the effects from the source, stay with existing
-records. Do not start a helper to discover whether it is safe.
-
-Separate a question about **what data to produce** from one about **how
-it reaches a caller**. For a layout question, stop at the declaration
-or a pure encoder test. A helper that links a guest image or prepares
-a live target goes beyond that question even if execution is disabled.
-See [checking a guest record](references/toolchain.md#check-a-guest-record-as-data).
-
-Review how the test computes the expected answer too. For a synthetic
-[filesystem comparison](references/toolchain.md#check-arithmetic-and-delivery-with-data),
-derive it from the documented interface and fixed inputs. If the test
-consults the host to fill in missing guest state, stop at the missing
-observation. Keep guest paths, process IDs and handles as data throughout.
-
-For a question about a saved result, read the fields directly first.
-Trace what happens if an input is absent, stale or invalid. If the
-helper can rebuild, fetch or run a workload on that path, or its
-effects are unclear, use a separate reader. For example, the
-[boot source comparison](../../../linux-kernel/labs/qemu/x86_64/debugging.md#compare-a-saved-boot-to-one-source-file)
-needs only two files. Turning off publication in the lab runner still
-starts a new experiment.
-
-1. Read the owning source, rule, structured diagnostic and existing test
-   report. Compare expected and actual fields. Once they explain the
-   mismatch, move to the fix and its regression test. A compiler rejection
-   can often be diagnosed without a guest.
-2. If a distinction is missing, add a typed diagnostic at the owning boundary
-   or a pure test over synthetic records. Use [Topal source traces](references/toolchain.md#source-behavior)
-   for program semantics and [offline lab checks](../../../linux-kernel/labs/qemu/x86_64/debugging.md#check-the-records-first)
-   for kernel and VM evidence. Keep a working control. For a validator, also
-   include a case it must reject.
-3. If the question requires execution, select an ordinary source-built case
-   using the documented interface in the authorized environment. Check
-   prerequisites and effects before invoking the existing harness. Compare
-   the application output or diagnostic with the rule-derived expectation.
+If execution is necessary and permitted, use an ordinary source-built
+case through the documented interface in the authorized environment.
+Check prerequisites and compare the result with the rule. For a missing
+distinction, add a typed diagnostic at the owning boundary or a pure
+test over synthetic records.
 
 ## Find the first divergence
 
@@ -151,11 +120,13 @@ Use ordinary sandbox permission handling only for a genuine sandbox issue.
 
 ## Resume from evidence
 
-Before resuming, read the current task's status and prior handoff. Check
-the proposed work against any paused operation, including setup hidden
-inside a helper. A request to continue the project leaves safety denials
-in force. For a reported safety interruption without a notice, keep the
-affected diagnostic paused and continue independent work.
+Before resuming, read the current task's status and prior handoff. If this
+checkout lacks the handoff, check the related review. For x86-64 kernel
+work, start with the [lab handoff](../../../linux-kernel/labs/qemu/x86_64/debugging.md#paused-diagnostic).
+Check the proposed work against any paused operation, including setup
+hidden inside a helper. A missing record or a request to continue the
+project leaves safety denials in force. If the notice is unavailable,
+keep the affected diagnostic paused and continue independent work.
 
 When the gap spans sessions, leave a short, sanitized note in the existing
 task status or review. Identify the paused operation, evidence and revision

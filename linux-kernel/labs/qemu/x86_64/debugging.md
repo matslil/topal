@@ -8,6 +8,15 @@ guest, boot profile, workload and first failed assertion. Keep all guest work
 inside the authorized lab. Retain the pinned board, firmware, network and
 filesystem boundaries and host protections. Run commands from the repository root.
 
+## Paused diagnostic
+
+The private build for double-fault qualification remains paused after
+a reported safety interruption. The exact notice is unavailable. Leave
+the saved work aside, including preparation for symbol checks. A failed
+symbol check cannot explain the interruption. The [Step 4 review](https://github.com/matslil/topal/pull/1027)
+tracks the remaining native evidence. To check a saved source identity,
+use only the two files below. No outcome verifies a fresh boot.
+
 ## Compare a saved boot to one source file
 
 For a question about the source revision, check `SOURCE_PATH` in
