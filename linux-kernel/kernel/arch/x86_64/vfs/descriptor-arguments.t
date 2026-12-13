@@ -418,3 +418,35 @@ pub descriptor-read-result is fn (plan : DescriptorRead, result : Record (refere
   (referenced and positioned) and ((request count) = (result count))
     false then absent
     true then read-result (plan, reply)
+
+# TK-X64-DIRECTORY-IO-001. A byte read never enumerates entries.
+# Both words have already passed numerical admission. The supplied
+# positional interval must also fit the signed file-offset domain.
+pub directory-interval-fits? is fn ((offset : Int, count : Int)) -> Boolean
+  (offset + count) <= 9223372036854775807
+
+directory-at is fn (offset : Int, count : Int) -> Optional Int
+  directory-interval-fits? (offset, count)
+    false then Some -22
+    true then Some -21
+
+directory-bytes is fn (supplied : Optional Int, count : Int) -> Optional Int
+  supplied
+    None then Some -21
+    Some offset then directory-at (offset, count)
+
+inherited-pair? is fn ((owner : Int, serial : Int)) -> Boolean
+  owner <= 4
+
+directory-byte-result is fn ((reference : (Int, Int), supplied : Optional Int, count : Int), confirmed : Optional (Int, Int)) -> Optional Int
+  absent : Optional Int is None
+  (not (inherited-pair? reference)) and (matches-read-pair? (reference, confirmed))
+    false then absent
+    true then directory-bytes (supplied, count)
+
+pub descriptor-directory-read-result is fn (plan : DescriptorRead, confirmed : Optional (Int, Int)) -> Optional Int
+  absent : Optional Int is None
+  plan
+    ImmediateRead number then unclaimed-error (number, not (no-read-pair? confirmed))
+    OwnerRead request then directory-byte-result (request, confirmed)
+    otherwise absent
