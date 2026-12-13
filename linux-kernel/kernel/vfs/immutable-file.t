@@ -176,6 +176,64 @@ complete is fn ((id : Int, facts : (Int, Boolean, Int, Int, Int), bytes : List I
     true then FileResult (LiveFile row, FileData (offset, empty, position))
     false then nonempty (row, (sequential, offset, offered, confirmation))
 
+# TK-VFS-IMMUTABLE-WINDOW-001. A positional view of retained metadata.
+# No application destination, shared position change or reference grant.
+window-data is fn (
+  (bytes : List Int, maximum : Int, limit : Int),
+  (offset : Int, count : Int)
+) -> Optional List Int
+  absent : Optional List Int is None
+  bounded is (limit > 0) and (count <= limit)
+  bounded and (file-advance-fits? (offset, count, maximum))
+    false then absent
+    true then window-slice ((bytes, limit), (offset, count))
+
+window-slice is fn ((bytes : List Int, limit : Int), (offset : Int, count : Int)) -> Optional List Int
+  empty : List Int is Empty
+  amount is file-read-size (entry-count bytes, offset, count, limit)
+  amount = 0
+    true then Some empty
+    false then Some (bytes select-index (offset .. (offset + amount)))
+
+window-file is fn (
+  (id : Int, facts : (Int, Boolean, Int, Int, Int), bytes : List Int, position : Int, next : Int, live : List Int, maximum : Int, quantum : Int),
+  (reference : (Int, Int), limit : Int, request : (Int, Int, Int, Int, Int))
+) -> Optional List Int
+  absent : Optional List Int is None
+  selected is window-reference? ((id, live), reference)
+  regular is (file-size facts) = (entry-count bytes)
+  selected and regular
+    false then absent
+    true then window-match ((id, file-object facts, bytes, maximum, limit), request)
+
+window-reference? is fn ((id : Int, live : List Int), (owner : Int, serial : Int)) -> Boolean
+  live-reference? (id, live, owner, serial)
+
+window-match is fn (
+  (id : Int, actual : Optional Int, bytes : List Int, maximum : Int, limit : Int),
+  (tag : Int, object : Int, description : Int, offset : Int, count : Int)
+) -> Optional List Int
+  absent : Optional List Int is None
+  (id = description) and (actual = (Some object))
+    false then absent
+    true then window-data ((bytes, maximum, limit), (offset, count))
+
+window-request is fn (
+  state : FileDescription, (reference : (Int, Int), limit : Int, ticket : (Int, Int, Int, Int, Int))
+) -> Optional List Int
+  absent : Optional List Int is None
+  state
+    InactiveFile then absent
+    LiveFile row then window-file (row, (reference, limit, ticket))
+
+pub file-window is fn (
+  state : FileDescription, (reference : (Int, Int), limit : Int, ticket : Optional (Int, Int, Int, Int, Int))
+) -> Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+  absent : Optional List Int is None
+  ticket
+    None then (ticket is ticket, bytes is absent)
+    Some request then (ticket is ticket, bytes is window-request (state, (reference, limit, request)))
+
 # TK-VFS-IMMUTABLE-SEEK-001. The addition can require one more bit
 # than either argument. The same predicate admits a full read interval.
 distance-fits? is fn ((origin : Int, amount : Int, maximum : Int)) -> Boolean

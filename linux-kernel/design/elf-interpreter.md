@@ -60,3 +60,36 @@ A live binding must retain the file across both reads and serialize the
 operation. Matching observations are no proof of ownership or freshness.
 The existing static layout and its zero `AT_BASE` do not describe a
 program started by an interpreter.
+
+## TK-X64-ELF-WINDOW-001
+
+TK-DEC-404 connects the three metadata fields to the
+[immutable file owner](immutable-file-description.md#tk-vfs-immutable-window-001).
+For this owner the object number and the fresh description identity
+identify one retained version. This is valid only while the same
+immutable backing remains pinned. A new open requires a new decision.
+The caller already selected the main file and established the native
+ELF64 format independently.
+
+| Tag | Requested bytes | Result after a complete observation |
+| --- | --- | --- |
+| 1 | File offsets 32 through 57 | Decode the table offset at 32, entry width at 54 and count at 56. Request the table if its geometry is valid. |
+| 2 | The declared table range | Report no interpreter, reject the format or request the selected name. |
+| 3 | The selected name range | Reject the format or return the byte spelling to the resolver. |
+
+The header observation must be complete before decoding fields.
+A short observation here leaves the format prerequisite unverified.
+The table and name stages keep their existing short-read behavior.
+A terminal result requests no window. Bind the reply to its exact
+request before consuming it. Preserve an unavailable window as missing
+evidence. The file adapter supplies a byte list only when it has a
+matching live reference. A future reader reporting I/O errors can use
+the separate checked error path.
+
+Only `InterpreterPath` supplies a lookup input. Retain the main object
+and description with the spelling, even when its first byte was NUL.
+Keep the full result alongside that input. `NoInterpreterRequested`
+requires different work from a format error or an incomplete read.
+
+This route selects no executable code, base or mapping. It neither
+changes the shared position nor makes a user-visible read.

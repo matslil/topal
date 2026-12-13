@@ -280,3 +280,26 @@ The binding must serialize the complete call and use the target
 decision for this invocation. These data comparisons cannot distinguish
 identical observations from separate calls or undo bytes already
 transferred. Other targets can apply their own piece and error rules.
+
+## TK-VFS-IMMUTABLE-WINDOW-001
+
+TK-DEC-404 provides a bounded positional view of metadata already held
+by the immutable owner. One consumer is the [program table reader](elf-interpreter.md#tk-x64-elf-window-001).
+The authorized caller supplies a live reference and a positive bound
+for this operation. The request names a correlation tag, object,
+description, file offset and byte count. Preserve the tag verbatim.
+Only the caller knows the meaning of the tag.
+
+Require an ordinary file with the exact reported backing length and
+a matching object and description. Check the live serial, the caller's
+bound and the entire signed interval before selecting any data. Apply
+[the shared read count](#tk-vfs-read-count-001) to the actual length.
+Return the request with its bytes, including an empty list at EOF.
+A closed reference, mismatch or unavailable observation yields no bytes.
+Never advance the shared position.
+
+This is an internal view of retained bytes. It has no application
+destination or receipt. The application read quantum and copy
+requirements still apply to all user transfers. The binding must
+supply an independently bounded request and retain the backing and
+the reference for the entire observation.
