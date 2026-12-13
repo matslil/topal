@@ -1,0 +1,96 @@
+# Process descriptor comparisons in Topal
+
+[TK-DEC-346](design/source-descriptors.md) connects the
+[descriptor table](kernel/vfs/descriptors.t) to the
+[immutable file](kernel/vfs/immutable-file.t) and
+[directory](kernel/vfs/directory.t) owners. These ordinary Topal modules
+run in the [hosted comparisons](tools/device-tree/README.md#check-process-descriptors).
+The native provider still serves the guest.
+
+All twelve descriptor cases passed in the interpreter and both hosted
+x86-64 profiles under a 512 MiB limit. Five earlier file cases covering
+lifetime, position, confirmation, open and seek lifetime passed. The
+four directory comparisons for retained rows, listing validation,
+`/bin` and completion also passed.
+
+## From a slot to a read
+
+1. Ask the table for an open proposal. `slots-opening` exposes a fresh
+   description number only for a new open. The caller supplies the
+   authorized backing and limits to the appropriate owner.
+2. Use `slots-report` with the acquired reference, or no acquisition
+   for a close. For a replacement, retain the new alias and close the
+   former target privately. Use `slots-note` once per former reference
+   with the original slot, original pair and actual close outcome.
+3. Call `slots-finish` against the current table. Compare the original
+   snapshot, the acquisition and every release in order. On
+   `OwnerMismatch` keep the current table and all original owners.
+   Only publish successful changes together. `slots-state` alone is
+   a projection and can inspect a tentative proposal.
+4. For a read, resolve the slot with `slots-reference` and use the
+   matching owner. Only the owner retains the position.
+
+For a file containing `abcd` the [file comparison](tools/device-tree/test_descriptors.py)
+opens it twice and duplicates the first descriptor. The first descriptor
+is marked close-on-exec.
+
+| Operation | Description and serial | Result |
+| --- | --- | --- |
+| Read two bytes on 0 | 1, 1 | `ab` at offset 0 |
+| Read one byte on 1 | 2, 1 | `a` at offset 0 |
+| Read one byte on 2 | 1, 2 | `c` at offset 2 |
+| Apply successful exec | 1, 1 | Close slot 0 and keep description 1 |
+| Read through the old pair or slot 0 | Formerly 1, 1 | No reference |
+| Read one byte on 2 | 1, 2 | `d` at offset 3 |
+| Read two bytes on 1 | 2, 1 | `bc` at offset 1 |
+
+A separate comparison reads both dot entries through a directory
+description and replaces a file slot with an alias of that directory.
+It releases the final file reference, observes an invalid old file pair
+and reads the remaining 32-byte entry through the replacement. The
+original directory alias now sees end of listing. Retiring the table
+makes one nonfinal release followed by one final release.
+
+## Failure and reuse
+
+The sixteen-slot case fills the table, reuses a middle slot and then
+reuses slot zero. Reusing an alias number allocates a new serial.
+A failed exec preserves the original references. Successful exec can
+release several aliases of different descriptions in interleaved order.
+
+A regression first reproduced a stale proposal overwriting a changed
+flag. Confirmation now compares the complete original slot rows, limit,
+fresh description number and serial counters. Even an identical set of
+live pairs can conceal an intervening open or duplicate followed by close.
+The tests also reject incorrect acquisition, slot, reference, release
+order, cardinality and finality. A failed backing check consumes no slot
+or identity. The next valid attempt receives the expected number.
+
+## Compiler coverage
+
+Finding the lowest available number exposed a compiler rejection of an
+integer accumulator over product rows. The [shared example](../examples/language/list-product-values.t)
+checks order and the empty case. Selected identifiers 1 and 3 yield 13.
+An empty scan returns its seed of −1. The [frontend test](../src/topal-language/src/compiler_model/tests/fold_product_rows_into_int.rs)
+checks the destructured fields and rejects a Boolean result and traversal
+control on these rows. The existing [fold rule](../spec/containers.md#topal-collection-fold-001--left-ordered-list-fold)
+and the [separate traversal rule](../spec/compiler.md#topal-compiler-traversal-control-001--private-traversal-control)
+are unchanged.
+
+The four compiler model checks for integer, optional and sum state and
+integer traversal control passed. The four isolated compiler tests
+that include the file and directory sources also passed. Their LLVM
+checks cover [individual predicates](step-4-device-tree.md#checking-two-decisions-before-kernel-integration).
+They give no freestanding evidence for the complete table.
+
+## Limits
+
+The examples start from explicit values. The caller supplies an admitted
+table and descriptors for a single serialized process. A matching report
+alone cannot verify access rights or distinguish identical values from
+another process. The source checks use repeated scans of a bounded set
+of rows. They establish no freestanding storage or stack bound. Native
+argument decoding, initial console handoff, user transfers, simultaneous
+publication, process replacement and physical erasure remain unverified
+for these modules. The [native profile](step-4-reusable-static-file-descriptions.md)
+has separate evidence.

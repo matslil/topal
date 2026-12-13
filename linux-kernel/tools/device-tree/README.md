@@ -468,6 +468,24 @@ the live reference selects 4 and its next read still returns 32 bytes.
 In `test_listing` changing only the last name to another seven-byte
 value prevents selection even though the widths agree.
 
+## Check process descriptors
+
+Review the [descriptor cases](test_descriptors.py) and the [hosted module setup](#check-the-published-directory-modules).
+The table, release reports, names and contents are ordinary values.
+All operations on descriptor numbers refer to the supplied Topal table.
+The image replacement input is a Boolean.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_descriptors.py -v Descriptors.test_allocation Descriptors.test_duplicates Descriptors.test_replacement Descriptors.test_bounds Descriptors.test_exec Descriptors.test_sixteen Descriptors.test_owner_replies Descriptors.test_release_order Descriptors.test_stale
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_descriptors.py -v Descriptors.test_file_owners Descriptors.test_cross_owner_replacement Descriptors.test_refused_owner
+```
+
+The first nine cases compare [allocation, replacement and rejection](../../step-4-source-descriptors.md#failure-and-reuse).
+The last three compare [the table and the actual Topal owners](../../step-4-source-descriptors.md#from-a-slot-to-a-read).
+For a positional mismatch compare the returned reference before looking
+at the bytes. A duplicate keeps the description number and gets a new
+serial. Another open gets a new description number and starts at zero.
+
 ## Check a fixed clock
 
 On the provider board, follow either reference to `/oscillator` and

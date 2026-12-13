@@ -60,6 +60,8 @@ The [boot metadata checks](step-4-source-namespace.md#observing-an-immutable-fil
 compare complete x86-64 stat records by name and by open reference.
 The [working directory checks](step-4-source-namespace.md#selecting-a-working-directory)
 also follow relative names, alias closure and complete name delivery.
+The [process table](step-4-source-descriptors.md) now connects descriptor
+numbers to the file and directory owners in the hosted comparisons.
 The kernel does not yet call these functions.
 The [hosted clock session](tools/drivers/README.md#exercise-a-compiled-board)
 uses those descriptions to acquire and release clocks and to check
