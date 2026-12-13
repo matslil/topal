@@ -456,6 +456,40 @@ headers, entry address, random data, platform information, and the vDSO through
 native clone and `arch_prctl` contracts; `%fs`-base semantics must be preserved
 without exposing a physical register as a general Topal language primitive.
 
+## LK-X64-ELF-001 — Selecting an ELF interpreter
+
+This refines [LK-X64-PROCESS-001](#lk-x64-process-001--elf-initial-process-state-and-tls)
+for the main image on native x86-64 Linux 7.2.9. The [format check](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L855-L871)
+considers both `ET_EXEC` and `ET_DYN`. The image type alone cannot
+determine whether the program names an interpreter.
+
+* The [table fields](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/linux/elf.h#L233-L247)
+  give a file offset, entry width and count. The [table reader](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L520-L552)
+  requires 56 bytes per [ELF64 entry](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/linux/elf.h#L268-L277)
+  and 1 through 65,536 bytes in all. That permits 1 through 1,170 entries.
+  A failed or short main table read leaves this handler at `ENOEXEC`.
+* In each little-endian entry, the type occupies four bytes at offset
+  zero. File offset and file size occupy eight bytes each at 8 and 32.
+  The [first interpreter entry](https://github.com/gregkh/linux/blob/v7.2.9/Documentation/userspace-api/ELF.rst#L7-L20)
+  in table order determines the name. The tag is [3](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/linux/elf.h#L31).
+  There is no search for a better entry on failure. See the [Linux rule](https://docs.kernel.org/userspace-api/ELF.html#pt-interp)
+  alongside the [generic ABI](https://gabi.xinuos.com/elf/07-pheader.html).
+* The [name read](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L874-L935)
+  requires 2 through [4,096 bytes](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/linux/limits.h#L13)
+  including a final NUL. Invalid size or missing final NUL gives
+  `ENOEXEC`. A [short read](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L480-L488)
+  gives `EIO`. An underlying negative read error survives here.
+  See [native error numbers](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/asm-generic/errno-base.h#L9-L12).
+* [Interpreter lookup](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L819-L823)
+  uses the bytes [before the first NUL](https://github.com/gregkh/linux/blob/v7.2.9/fs/namei.c#L257-L290)
+  and the current directory for a relative spelling. The name is
+  independent of [the main execution name](#lk-x64-exec-002--executable-pathname).
+
+When refreshing the baseline, recheck both read stages, entry order,
+all widths and limits, string handling and the distinction between
+handler failure and final executable selection. The [Topal decision](../../design/elf-interpreter.md)
+ends before lookup.
+
 ## LK-X64-AUXV-001 — ELF startup information
 
 For Linux 7.2.9 on native x86-64, the auxiliary vector follows the
