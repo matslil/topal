@@ -70,6 +70,8 @@ The [descriptor control cases](step-4-source-descriptors.md#descriptor-commands)
 now observe that status through aliases and check flag changes and reuse.
 The [close and duplication checks](step-4-source-descriptors.md#close-and-duplication)
 follow a replacement through both file owners and the last close.
+The [result cases](step-4-source-descriptors.md#return-values)
+distinguish a confirmed return of zero from a withheld value.
 The kernel does not yet call these functions.
 The [hosted clock session](tools/drivers/README.md#exercise-a-compiled-board)
 uses those descriptions to acquire and release clocks and to check

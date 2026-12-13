@@ -19,8 +19,17 @@ The [offline checks](labs/qemu/x86_64/debugging.md#check-the-records-first)
 passed the four reference checks and the Topal board check. The Topal
 evidence check failed. The [saved boot record](labs/qemu/x86_64/results/topal-toolchain-gate.json)
 matches the source at `18bcaf1a1c39`. The [current source](kernel/arch/x86_64/toolchain-gate.t)
-changed at `b1a2273d0fa9`. Preserve the record and the comparison.
-Booting this revision remains unverified.
+changed at `b1a2273d0fa9`. The [direct digest comparison](labs/qemu/x86_64/debugging.md#compare-a-saved-boot-to-one-source-file)
+also found a mismatch without importing the runner. Preserve the record
+and the comparison. Booting this revision remains unverified.
+
+The [descriptor results](step-4-source-descriptors.md#return-values)
+now distinguish Linux errors, success on slot zero and a withheld
+result. The next independent check can follow [immutable open failures](design/source-boot-open.md)
+through pathname lookup and access checks to their numeric results.
+Use fixed values, keeping the table unchanged on failure.
+
+## Hosted comparisons
 
 Work can continue independently on the [hosted Device Tree comparisons](tools/device-tree/README.md#compare-the-hosted-compiler-and-interpreter).
 The [file checks](tools/device-tree/README.md#check-a-property-file)
@@ -69,9 +78,7 @@ until final release. The [descriptor command checks](step-4-source-descriptors.m
 now follow `fcntl` requests from fixed integer arguments to a live slot
 and a confirmed alias. The [replacement cases](step-4-source-descriptors.md#close-and-duplication)
 distinguish `dup2` from `dup3` on equal normalized numbers and check
-the target position before and after confirmation. The next independent
-check can compare Linux return values for confirmed changes and errors
-while keeping provisional numbers and owner mismatches private.
+the target position before and after confirmation.
 The procfs link, live sysfs and credentials remain open.
 The compiler checks do not establish a
 callable library or a stack bound. Guest publication, access and delivery

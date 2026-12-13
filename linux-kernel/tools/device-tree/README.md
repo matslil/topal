@@ -540,6 +540,25 @@ and verify the bound for each input count.
 rtk scripts/run_bounded.py -- cargo test --locked -j1 -p topal-compiler --lib -- --exact systems_numeric_library::predicate::tests::descriptor_predicates_account_for_each_normalized_word
 ```
 
+## Check descriptor results
+
+Read the [fixed inputs](test_descriptor_results.py), the
+[table](../../kernel/vfs/descriptors.t), the [target encoding](../../kernel/arch/x86_64/vfs/descriptor-arguments.t)
+and the [published module setup](#check-the-published-directory-modules).
+These calls use synthetic tables, reports and a four-byte file. No
+application descriptor is opened or closed by the Topal functions.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_descriptor_results.py -v DescriptorResults.test_assignment DescriptorResults.test_errors DescriptorResults.test_private DescriptorResults.test_status DescriptorResults.test_replacement DescriptorResults.test_owner
+```
+
+In the [assignment case](../../step-4-source-descriptors.md#return-values)
+compare the state and the optional number together. The same proposal
+first has no receipt and then a matching one. Check for an absent slot
+with `None` followed by a live slot with `Some 0`. A confirmed last-slot
+allocation returns `Some 15`. Repeating that minimum with slot 15
+occupied returns `Some -24`.
+
 ## Check immutable opens
 
 Read the [fixed cases](test_open_path.py), the [module comparison](published_directory.py)
