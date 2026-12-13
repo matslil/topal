@@ -26,20 +26,38 @@ and run build scripts. A successful exit with zero matching cases leaves
 the claim unchecked. The [compiler example](../topal-debug/references/toolchain.md#check-compiler-options-without-running-a-workload)
 shows how to verify the target without broadening the run.
 
+## Check where a run stops
+
 For an offline check, verify the failure path too. Use a fixed missing
 field or malformed value in a synthetic record. Keep the original file
 intact. If testing a consumer with a mock, check that it reports the
 missing evidence without calling the producer. Leave regeneration to
 a separately assessed operation.
 
-For a sensitive failure, run the narrow source or model case and record
-which integration checks remain open. Never count an omitted or blocked run
-as a pass.
+Check loops, queued jobs and test framework behavior. In Python,
+`unittest.TestCase.subTest` can record a failure and let the next iteration
+start. To check a sequence of dependent profiles, replace the tool
+and application calls with mocks. Let the first compiler mock report
+success but supply no metadata. Expect one compiler call, no launch,
+no second build and an error identifying the first profile. Then check
+a complete synthetic record with the launch still mocked.
+
+Keep dependent steps in one comparison that propagates the first
+failure. Select fail-fast mode for a diagnostic batch when later cases
+depend on earlier results. It cannot stop work that already started.
+For a safety notice, [stop affected work](../topal-debug/SKILL.md#when-execution-is-unavailable)
+regardless of the runner's exit status.
+
+Use an independent source or model check only when its effects are
+known and it leaves any denied behavior out. Record which integration
+checks remain open. Never count an omitted or blocked run as a pass.
 
 For [guest records](../topal-debug/references/toolchain.md#check-a-guest-record-as-data),
 report source selection, byte encoding and observed delivery separately.
 Two implementations sharing the same constants can agree on the wrong
 answer. Derive the expected bytes from the pinned contract and fixture.
+
+## Select evidence for the claim
 
 | Claim | Useful evidence |
 | --- | --- |

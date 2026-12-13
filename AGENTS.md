@@ -91,6 +91,11 @@ what a helper actually builds, launches or changes. Keep application tests
 inside their intended environment. A VM, a read-only observer or a test-only
 flag alone cannot establish that the whole experiment is appropriate.
 
+Check what the runner does after a failure. For dependent stages, a
+failed prerequisite must stop the next build or launch. Test that
+behavior with [mocked calls](.agents/skills/topal-verify/SKILL.md#check-where-a-run-stops)
+when the control flow is uncertain.
+
 Respect safety denials across tools and sessions. Stop the affected operation
 and any queued retries. Continue independent work that removes the risky
 behavior. Preserve the original acceptance criteria and report missing evidence.
