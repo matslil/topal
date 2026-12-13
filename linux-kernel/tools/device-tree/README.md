@@ -242,9 +242,10 @@ requirement](../../design/immutable-file-description.md#tk-vfs-immutable-deliver
 ## Check one snapshot read across pieces
 
 Review the [fixed inputs](test_snapshot_read.py) and [hosted runner](published_directory.py)
-first. Use only synthetic records and expected bytes. The first six cases
+first. Use only synthetic records and expected bytes. The first eight cases
 load the [file owner](../../kernel/vfs/immutable-file.t). The next two
 use the [slot table](../../kernel/vfs/descriptors.t) and [x86-64 adapter](../../kernel/arch/x86_64/vfs/descriptor-arguments.t).
+The target case combines those two modules with the owner.
 The last three use the same eleven modules and synthetic open as the
 [auxiliary vector descriptor](#check-the-auxiliary-vector-file).
 Keep the [failure checks](#check-when-the-comparison-stops) separate.
@@ -252,13 +253,19 @@ Keep the [failure checks](#check-when-the-comparison-stops) separate.
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_snapshot_read.py -f -v \
   SnapshotRead.test_read_size \
-  SnapshotRead.test_pieces SnapshotRead.test_prefix \
-  SnapshotRead.test_receipts SnapshotRead.test_bounds SnapshotRead.test_selection \
-  SnapshotRead.test_sizes SnapshotRead.test_binding \
+  SnapshotRead.test_pieces SnapshotRead.test_prefix SnapshotRead.test_commit \
+  SnapshotRead.test_receipts SnapshotRead.test_bounds SnapshotRead.test_status \
+  SnapshotRead.test_selection SnapshotRead.test_sizes SnapshotRead.test_binding \
+  SnapshotRead.test_target \
   SnapshotRead.test_one_call SnapshotRead.test_positional SnapshotRead.test_missing_piece
 ```
 
-Check all eleven names. Compare the offsets, bytes and single result.
+Check all fourteen names. Compare the offsets, bytes and single result.
+Take the file state and the return value from the same
+[publication](../../design/immutable-file-description.md#tk-vfs-snapshot-publication-001).
+When the target rejects three two-byte pieces, the next successful
+two-byte read must still start with `ab`. Refusal and EOF yield different
+results even though neither transfers data.
 One request should return all 304 bytes in two pieces. A positional
 read from one returns 303 and leaves the sequential position at zero.
 A missing second receipt must withhold the result. The next complete

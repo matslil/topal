@@ -604,7 +604,10 @@ pub SnapshotReadStage is Union
   SnapshotOffer : (FileReadStage, List (Int, List Int))
 
 pub SnapshotReadCompletion is Union
-  SnapshotResult : (FileReadCompletion, List (Int, Int))
+  SnapshotResult : (FileReadStage, Boolean, List (Int, Int))
+
+pub SnapshotPublication is Union
+  PublishedRead : (FileTransition, Optional Int)
 
 snapshot-quantum is fn (
   (id : Int, facts : (Int, Boolean, Int, Int, Int), bytes : List Int, position : Int, next : Int, live : List Int, maximum : Int, quantum : Int)
@@ -680,18 +683,25 @@ finish-snapshot is fn (
   receipt : List (Int, List Int)
 ) -> SnapshotReadCompletion
   confirmed is offered = receipt
-  SnapshotResult (snapshot-result (stage, confirmed), snapshot-sizes (offered, confirmed))
+  SnapshotResult (stage, confirmed, snapshot-sizes (offered, confirmed))
 
 pub file-finish-snapshot is fn (stage : SnapshotReadStage, receipt : List (Int, List Int)) -> SnapshotReadCompletion
   stage
     SnapshotOffer data then finish-snapshot (data, receipt)
 
-completed-snapshot is fn ((completion : FileReadCompletion, lengths : List (Int, Int))) -> FileTransition
-  file-completed-read completion
+completed-snapshot is fn ((transition : FileTransition, value : Optional Int)) -> FileTransition
+  transition
 
-pub file-completed-snapshot is fn (result : SnapshotReadCompletion) -> FileTransition
+pub file-completed-snapshot is fn (result : SnapshotPublication) -> FileTransition
   result
-    SnapshotResult data then completed-snapshot data
+    PublishedRead data then completed-snapshot data
+
+snapshot-value is fn ((transition : FileTransition, value : Optional Int)) -> Optional Int
+  value
+
+pub file-snapshot-value is fn (result : SnapshotPublication) -> Optional Int
+  result
+    PublishedRead data then snapshot-value data
 
 snapshot-count is fn (bytes : List Int) -> Optional Int
   size : Int is entry-count bytes
@@ -704,11 +714,64 @@ snapshot-length is fn (data : Optional List Int) -> Optional Int
     Some bytes then snapshot-count bytes
 
 snapshot-outcome is fn (
-  (completion : FileReadCompletion, lengths : List (Int, Int))
+  (stage : FileReadStage, confirmed : Boolean, lengths : List (Int, Int))
 ) -> Record (reference : Optional (Int, Int), offset : Optional Int, count : Int, amount : Optional Int, pieces : List (Int, Int), invalid : Boolean, refused : Boolean, untouched : Boolean)
-  result is file-read-outcome completion
+  result is file-read-outcome (snapshot-result (stage, confirmed))
   (reference is result reference, offset is result offset, count is result count, amount is snapshot-length (result bytes), pieces is lengths, invalid is result invalid, refused is result refused, untouched is result untouched)
 
 pub file-snapshot-outcome is fn (result : SnapshotReadCompletion) -> Record (reference : Optional (Int, Int), offset : Optional Int, count : Int, amount : Optional Int, pieces : List (Int, Int), invalid : Boolean, refused : Boolean, untouched : Boolean)
   result
     SnapshotResult data then snapshot-outcome data
+
+# TK-VFS-SNAPSHOT-PUBLICATION-001. A receipt proves the offered bytes
+# in this model. The adapter must also agree to return their full count.
+same-snapshot-reference? is fn (expected : Optional (Int, Int), actual : Optional (Int, Int)) -> Boolean
+  expected
+    None then absent-reference? actual
+    Some pair then same-reference? (pair, actual)
+
+absent-reference? is fn (actual : Optional (Int, Int)) -> Boolean
+  actual
+    None then true
+    Some pair then false
+
+same-reference? is fn (expected : (Int, Int), actual : Optional (Int, Int)) -> Boolean
+  actual
+    None then false
+    Some pair then pair = expected
+
+no-snapshot-data? is fn (value : Optional Int, untouched : Boolean) -> Boolean
+  value
+    None then true
+    Some number then (number < 0) or (untouched and (number = 0))
+
+snapshot-accepted? is fn ((expected : Optional Int, value : Optional Int, untouched : Boolean)) -> Boolean
+  expected
+    None then no-snapshot-data? (value, untouched)
+    Some amount then confirmed-length? (amount, value)
+
+publish-snapshot is fn (
+  (stage : FileReadStage, confirmed : Boolean, lengths : List (Int, Int)),
+  (accepted : Boolean, value : Optional Int)
+) -> SnapshotPublication
+  absent : Optional Int is None
+  proposed is file-completed-read (snapshot-result (stage, confirmed and accepted))
+  file-reply proposed
+    UnconfirmedFileRead then PublishedRead (proposed, absent)
+    otherwise PublishedRead (proposed, value)
+
+pub file-publish-snapshot is fn (
+  pending : SnapshotReadCompletion,
+  checked : Record (reference : Optional (Int, Int), offset : Optional Int, count : Int, amount : Optional Int, pieces : List (Int, Int), invalid : Boolean, refused : Boolean, untouched : Boolean, value : Optional Int)
+) -> SnapshotPublication
+  expected is file-snapshot-outcome pending
+  value is checked value
+  owner is same-snapshot-reference? (expected reference, checked reference)
+  request is ((expected offset) = (checked offset)) and ((expected count) = (checked count))
+  transfer is ((expected amount) = (checked amount)) and ((expected pieces) = (checked pieces))
+  failed is ((expected invalid) = (checked invalid)) and ((expected refused) = (checked refused))
+  status is failed and ((expected untouched) = (checked untouched))
+  matches is (owner and request) and (transfer and status)
+  accepted is matches and (snapshot-accepted? (expected amount, value, expected untouched))
+  pending
+    SnapshotResult data then publish-snapshot (data, (accepted, value))
