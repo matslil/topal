@@ -142,12 +142,26 @@ The directory position has no bearing on this observation. A closed
 reference, a missing listing or a description with only record widths
 cannot support it.
 
-Linux takes the directory identity from the first row of the verified
-listing. That row must describe `.` with directory type and cookie one.
+For this local profile, take the directory identity from the first row
+of the verified listing. That row must describe `.` with directory type
+and cookie one.
 An observation leaves the listing and position unchanged. Selecting
 the object retains it independently of later closes. This check assumes
 the namespace owner supplied the canonical listing. Matching rows alone
 cannot establish live descriptor rights or snapshot ownership.
+
+## TK-VFS-CWD-MOUNT-001
+
+TK-DEC-381 extends [descriptor selection](#tk-vfs-cwd-call-001) to a
+mounted directory. Preserve the local selector and its dot check. A
+[procfs root](proc-directory.md#tk-linux-proc-open-001) has a distinct
+visible inode. Use the mount owner's observation of a live reference,
+generation and complete listing. After the descriptor adapter confirms
+the slot and serial, resolve the owner's absolute mount path in the
+retained namespace. Require a delegated directory with the exact
+confirmed identity. A local object or unresolved suffix cannot serve
+as that directory. Only then request permission. The operation retains
+the same process and mount view through this decision.
 
 ## TK-LINUX-BOOT-CWD-001
 

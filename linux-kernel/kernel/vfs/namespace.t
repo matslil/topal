@@ -1644,6 +1644,37 @@ pub cwd-by-descriptor is fn (original : WorkingDirectory, reply : Record (object
     None then CwdStopped (original, reply error)
     Some id then cwd-confirmed (original, reply)
 
+# TK-VFS-CWD-MOUNT-001. A filesystem's dot inode does not identify
+# its mount. Resolve the owner's absolute path in the retained tree.
+cwd-mount-target is fn ((original : WorkingDirectory, id : Int), found : NameResult) -> CwdPlan
+  found
+    ExternalDirectory owner then cwd-match-mount ((original, id), owner)
+    otherwise cwd-unavailable original
+
+cwd-match-mount is fn ((original : WorkingDirectory, id : Int), owner : Int) -> CwdPlan
+  id = owner
+    true then CwdTarget (original, id)
+    false then cwd-unavailable original
+
+cwd-mount-name is fn ((tree : Namespace, current : Int), (id : Int, path : List Int)) -> CwdPlan
+  absent : Optional Int is None
+  cwd-mount-target ((AtDirectory (tree, current), id), namespace-lookup (tree, (absent, path)))
+
+cwd-confirm-mount is fn (original : WorkingDirectory, (id : Int, error : Optional Int, path : List Int)) -> CwdPlan
+  error
+    Some code then cwd-unavailable original
+    None then cwd-find-mount (original, (id, path))
+
+cwd-find-mount is fn (original : WorkingDirectory, request : (Int, List Int)) -> CwdPlan
+  original
+    NoDirectory then cwd-unavailable original
+    AtDirectory data then cwd-mount-name (data, request)
+
+pub cwd-by-mounted-descriptor is fn (original : WorkingDirectory, (reply : Record (object : Optional Int, error : Optional Int), path : List Int)) -> CwdPlan
+  reply object
+    None then CwdStopped (original, reply error)
+    Some id then cwd-confirm-mount (original, (id, reply error, path))
+
 cwd-target-id is fn ((original : WorkingDirectory, id : Int)) -> Optional Int
   Some id
 

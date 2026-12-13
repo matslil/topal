@@ -34,11 +34,14 @@ proc-link-name is fn () -> List Int
 proc-link-text is fn () -> List Int
   system-label "/sys/firmware/devicetree/base"
 
+pub boot-proc-path is fn () -> List Int
+  system-label "/proc"
+
 pub boot-device-tree-link is fn (owner : Int, published-root : Optional Int) -> Optional (Int, List Int, List Int, Int, List Int)
   absent : Optional (Int, List Int, List Int, Int, List Int) is None
   published-root
     None then absent
-    Some root-id then Some (owner, system-label "/proc", proc-link-name (), root-id, proc-link-text ())
+    Some root-id then Some (owner, boot-proc-path (), proc-link-name (), root-id, proc-link-text ())
 
 pub boot-link-budget is fn () -> Int
   40
@@ -479,3 +482,113 @@ pub boot-proc-rows is fn (view : ProcRoot) -> Optional List (Int, Int, Int, List
   view
     NoProcRoot then absent
     ProcRows data then proc-entries data
+
+# TK-LINUX-PROC-OPEN-001. A positive reply confirms the exact mount,
+# generation, description proposal and access intent for this lookup.
+pub ProcOpen is Union
+  UnconfirmedProc
+  ProcWrite
+  ProcRead : (Int, Int, Int, List (Int, Int, Int, List Int))
+
+proc-admit is fn ((owner : Int, generation : Int, id : Int, rows : List (Int, Int, Int, List Int), write : Boolean), (mount : Int, epoch : Int, proposal : Int, intent : Boolean, allowed : Boolean)) -> ProcOpen
+  bound is (owner = mount) and (generation = epoch)
+  same is (id = proposal) and (write = intent)
+  allowed and (bound and same)
+    false then UnconfirmedProc
+    true then proc-mode ((owner, generation, id, rows), write)
+
+proc-mode is fn (data : (Int, Int, Int, List (Int, Int, Int, List Int)), write : Boolean) -> ProcOpen
+  write
+    true then ProcWrite
+    false then ProcRead data
+
+proc-request is fn ((owner : Int, generation : Int, rows : List (Int, Int, Int, List Int), report : Optional (Int, Int, Int, Boolean, Boolean)), (mount : Int, suffix : Optional List Int, id : Int, write : Boolean, required : Boolean, follow : Boolean, remaining : Int)) -> ProcOpen
+  budget is (remaining >= 0) and (remaining <= (boot-link-budget ()))
+  here is (mount = owner) and ((id > 0) and budget)
+  suffix
+    Some bytes then UnconfirmedProc
+    None then proc-reply ((owner, generation, id, rows, write), (here, report))
+
+proc-reply is fn (data : (Int, Int, Int, List (Int, Int, Int, List Int), Boolean), (here : Boolean, report : Optional (Int, Int, Int, Boolean, Boolean))) -> ProcOpen
+  here
+    false then UnconfirmedProc
+    true then proc-reported (data, report)
+
+proc-reported is fn (data : (Int, Int, Int, List (Int, Int, Int, List Int), Boolean), report : Optional (Int, Int, Int, Boolean, Boolean)) -> ProcOpen
+  report
+    None then UnconfirmedProc
+    Some reply then proc-admit (data, reply)
+
+proc-delegated is fn ((owner : Int, generation : Int, rows : List (Int, Int, Int, List Int)), (request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), report : Optional (Int, Int, Int, Boolean, Boolean))) -> ProcOpen
+  request
+    None then UnconfirmedProc
+    Some data then proc-request ((owner, generation, rows, report), data)
+
+pub boot-proc-open is fn (view : ProcRoot, (request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), report : Optional (Int, Int, Int, Boolean, Boolean))) -> ProcOpen
+  view
+    NoProcRoot then UnconfirmedProc
+    ProcRows data then proc-delegated (data, (request, report))
+
+proc-open-id is fn ((owner : Int, generation : Int, id : Int, rows : List (Int, Int, Int, List Int))) -> Optional Int
+  Some id
+
+pub boot-proc-selection is fn (result : ProcOpen) -> Optional Int
+  absent : Optional Int is None
+  result
+    ProcRead data then proc-open-id data
+    otherwise absent
+
+proc-read-rows is fn ((owner : Int, generation : Int, id : Int, rows : List (Int, Int, Int, List Int))) -> Optional List (Int, Int, Int, List Int)
+  Some rows
+
+pub boot-proc-listing is fn (result : ProcOpen) -> Optional List (Int, Int, Int, List Int)
+  absent : Optional List (Int, Int, Int, List Int) is None
+  result
+    ProcRead data then proc-read-rows data
+    otherwise absent
+
+proc-open-error is fn (result : ProcOpen, directory-write : Int) -> Optional Int
+  absent : Optional Int is None
+  result
+    ProcWrite then Some directory-write
+    otherwise absent
+
+pub boot-proc-outcome is fn (result : ProcOpen, directory-write : Int) -> Record (copy-error : Optional Int, no-slot : Boolean, lookup-error : Optional Int, selected : Optional Int)
+  absent : Optional Int is None
+  (copy-error is absent, no-slot is false, lookup-error is proc-open-error (result, directory-write), selected is boot-proc-selection result)
+
+# Match every row from the directory owner, including its non-linear
+# cookies. A dot inode alone cannot identify the mounted directory.
+proc-check-row is fn ((pending : List (Int, Int, Int, List Int), valid : Boolean), row : (Int, Int, Int, List Int)) -> (List (Int, Int, Int, List Int), Boolean)
+  pending
+    Empty then (pending, false)
+    Entry (item, rest) then (rest, valid and (item = row))
+
+proc-complete? is fn ((pending : List (Int, Int, Int, List Int), valid : Boolean)) -> Boolean
+  valid and (empty? pending)
+
+proc-identity is fn ((owner : Int, id : Int, rows : List (Int, Int, Int, List Int)), (observed : Int, serial : Int, actual : List (Int, Int, Int, List Int))) -> Optional (Int, Int, Int)
+  absent : Optional (Int, Int, Int) is None
+  matches is (id = observed) and (serial > 0)
+  checked is actual fold (rows, matches) { state, row } proc-check-row (state, row)
+  proc-complete? checked
+    true then Some (id, serial, owner)
+    false then absent
+
+proc-observation is fn ((owner : Int, generation : Int, id : Int, rows : List (Int, Int, Int, List Int)), (current : Int, observation : Optional (Int, Int, List (Int, Int, Int, List Int)))) -> Optional (Int, Int, Int)
+  absent : Optional (Int, Int, Int) is None
+  generation = current
+    true then proc-reference ((owner, id, rows), observation)
+    false then absent
+
+proc-reference is fn (data : (Int, Int, List (Int, Int, Int, List Int)), observation : Optional (Int, Int, List (Int, Int, Int, List Int))) -> Optional (Int, Int, Int)
+  absent : Optional (Int, Int, Int) is None
+  observation
+    None then absent
+    Some reply then proc-identity (data, reply)
+
+pub boot-proc-identity is fn (result : ProcOpen, reply : (Int, Optional (Int, Int, List (Int, Int, Int, List Int)))) -> Optional (Int, Int, Int)
+  absent : Optional (Int, Int, Int) is None
+  result
+    ProcRead data then proc-observation (data, reply)
+    otherwise absent
