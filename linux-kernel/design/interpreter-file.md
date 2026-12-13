@@ -87,3 +87,5 @@ Return the original header and complete table with the selection.
 Do not start a recursive interpreter lookup. Later stages still need
 to check the property records, architecture policy, file type and
 mapping requirements. No result here can authorize a program launch.
+The [next decision](program-records.md) applies the native x86-64
+configuration and keeps both tables with the original name.
