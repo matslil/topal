@@ -843,6 +843,9 @@ impl CompilerType {
                 // a supported representation for construction and extraction.
                 Self::Optional(inner) => {
                     matches!(inner.as_ref(), Self::Int | Self::Boolean | Self::String)
+                        // The triple uses its own three-pointer box. Only
+                        // the Optional header pointer lives in this row.
+                        || compiler_int_triple(inner)
                         || matches!(inner.as_ref(), Self::Tuple(fields)
                             if fields.as_slice() == [Self::Int, Self::String])
                         || matches!(inner.as_ref(), Self::List(element)

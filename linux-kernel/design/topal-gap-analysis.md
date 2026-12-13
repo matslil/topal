@@ -256,6 +256,21 @@ requires equality for the complete row. It admits the example's Boolean
 and string flags and rejects a row containing an optional product for
 which compiled equality is unavailable.
 
+The [mounted link reply](proc-directory.md#tk-vfs-link-reply-001)
+exposed another boundary. An `Optional (Int, Int, Int)` worked on its own
+but the same field inside a larger optional product was rejected. The
+existing [three-pointer payload](../../src/topal-compiler/src/codegen/generator_emit_optional_payload_pointer.rs)
+can use the same Optional header as a field in a list row or a boxed
+report. The [shared coordinates example](../../examples/language/optional-row-coordinates.t)
+distinguishes a missing report from a present row with missing coordinates
+and keeps a coordinate above the unsigned 64-bit range. See the [classifier
+test](../../src/topal-language/src/compiler_model/tests/fold_product_rows_into_int.rs)
+and [storage check](../../src/topal-compiler/src/codegen/tests/embeds_and_validates_canonical_native_serialization.rs).
+[Product field order](../../spec/type-system.md#topal-type-product-001--products-records-sums-and-enums)
+and [Optional identity](../../spec/type-system.md#topal-type-optional-boundary-001--optional-function-boundaries)
+are unchanged. Compiled equality for the optional triple remains outside
+this increment.
+
 The [sum checker](../../src/topal-language/src/compiler_model/collect_interface_sources.rs)
 resolved `Ledger` alone in `Advanced` but missed both names in the
 `Refused` pair `(Ledger, Problem)`. It now uses the same visibility
