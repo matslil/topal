@@ -32,6 +32,7 @@ in the linked record has been examined. None means implemented or qualified.
 | `LK-CORE-VFS-001` | VFS and filesystem model | common | mapped | [kernel design](common/kernel-design.md) |
 | `LK-CORE-EXT4-001` | primary ext4 geometry | common | reviewed | [ext4](common/kernel-design.md#lk-core-ext4-001--primary-ext4-geometry) |
 | `LK-CORE-EXT4-002` | primary checksum and metadata seed | common | reviewed | [checksum](common/kernel-design.md#lk-core-ext4-002--primary-metadata-checksum) |
+| `LK-CORE-EXT4-003` | group descriptor location and checksum | common | reviewed | [group table](common/kernel-design.md#lk-core-ext4-003--group-descriptor-table) |
 | `LK-DRIVER-CORE-001` | device/driver/bus/class model | common | reviewed | [drivers](common/driver-frameworks.md) |
 | `LK-DRIVER-LIFECYCLE-001` | discovery, binding, removal, PM | common | reviewed | [drivers](common/driver-frameworks.md) |
 | `LK-DRIVER-RESOURCE-001` | IRQ/MMIO/DMA/clock/resource services | common | reviewed | [drivers](common/driver-frameworks.md) |

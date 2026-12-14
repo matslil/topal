@@ -121,3 +121,26 @@ An explicit zero seed is meaningful. Changes to the seed field, UUID
 or other covered bytes require a new primary checksum even when that
 field is unused by later checks. A match cannot settle unsupported
 features, journal state, outstanding writes or ownership.
+
+## TK-EXT4-DESCRIPTOR-001
+
+TK-DEC-459 locates one [ordinary descriptor](../knowledge/common/kernel-design.md#lk-core-ext4-003--group-descriptor-table)
+from the retained checksummed primary. Decline META_BG, unchecked
+geometry and invalid group numbers. Require space for a complete
+descriptor and a positive ticket distinct from the primary ticket.
+Check the entire contiguous table fits the filesystem. Return the
+original region and a partition-relative request for the record at
+`(first + 1) * block_size + group * descriptor_size`. Ticket allocation
+and uniqueness across outstanding requests belong to the caller.
+
+TK-DEC-460 derives the range again from that primary and request.
+Check the entire region, ticket, offset, declared count, delivered
+length and octets before comparing the descriptor checksum. Retain the
+primary, group, ticket and original bytes together on success. Never
+take a caller-supplied seed or substitute zeros in the retained bytes.
+
+TK-DEC-461 checks this sequence across the [root reader](#tk-block-read-001).
+The transfer may include block padding. Only the exact delivered
+descriptor participates in the checksum. These observations confer no
+authority. The bitmap and inode table locations, journal state, mount
+features and stability of the underlying storage need separate checks.
