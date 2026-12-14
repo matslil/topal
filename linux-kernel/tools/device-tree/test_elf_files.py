@@ -6,6 +6,8 @@ import unittest
 from published_directory import LINUX_LIBRARY, VFS_LIBRARY, PublishedComparison
 from test_device_tree import Some, display
 from test_elf_interpreter import FILE, POLICY, PROGRAM, SELECTION, TABLE, WINDOW, row, table_read
+from test_interpreter_header import READER
+from test_program_records import CAPTURE, PAIR, second_file
 
 
 PREFIX = """
@@ -27,6 +29,23 @@ b is tables-for selected
 """
 UNKNOWN_FORMAT = "UnknownMainFormat"
 DECLINED = "DeclinedMainFormat"
+FILES = FORMAT + CAPTURE + """
+files is linux elf64-programs program-files
+table-view is window (live, (ref, limit, request b))
+records is capture (b, table-view)
+tables is direct records
+"""
+UNKNOWN_FILES = "UnknownFiles"
+OUTSIDE = "OutsideFileProfile"
+
+
+def direct_table(data, offset, description=41):
+    return f"DirectTables ((8, {description}), {display((offset, data))}, DefaultStack)"
+
+
+def single(data, *, kind=2, entry=0, offset=64):
+    facts = display((kind, entry, offset, len(data) // 56))
+    return f"SingleFile ({facts}, {direct_table(data, offset)})"
 
 
 def header(kind=2, *, offset=64, count=1, entry=0, machine=62, width=56):
@@ -36,8 +55,9 @@ def header(kind=2, *, offset=64, count=1, entry=0, machine=62, width=56):
 
 
 class ElfFiles(PublishedComparison):
-    def compare_files(self, body, expected):
-        self.compare_text(PROGRAM + WINDOW + PREFIX + body, LINUX_LIBRARY + POLICY + VFS_LIBRARY,
+    def compare_files(self, body, expected, *, paired=False):
+        source = PROGRAM + (READER if paired else WINDOW) + PREFIX + body
+        self.compare_text(source, LINUX_LIBRARY + POLICY + VFS_LIBRARY,
                           [TABLE, SELECTION, FILE], "(" + ", ".join(expected) + ")", check_file=True)
 
     def opened(self, data):
@@ -126,6 +146,7 @@ result is accept (b, first-table)
         self.compare_files(self.opened(header(3, offset=257, count=2)) + FORMAT + """
 denied is select-format (prefix, (checked, Some (-8), supported))
 changed is Some (8, 41, samplemain append 0)
+other is Some (8, 41, (samplemain select-index (0 .. 63)) append 1)
 (
   b, denied, request (tables-for denied),
   select-format (prefix, (no-check, Some 0, supported)),
@@ -133,10 +154,11 @@ changed is Some (8, 41, samplemain append 0)
   select-format (prefix, (Some (9, 41, samplemain), Some 0, supported)),
   select-format (prefix, (Some (8, 42, samplemain), Some (-12), supported)),
   select-format (prefix, (changed, Some 0, supported)),
+  select-format (prefix, (other, Some 0, supported)),
   select-format (prefix, (checked, Some 1, supported)),
   select-format (prefix, (checked, Some (-4096), supported))
 )
-""", [table_read(2, 257), "MainFormatFailure -8", "None", *([UNKNOWN_FORMAT] * 7)])
+""", [table_read(2, 257), "MainFormatFailure -8", "None", *([UNKNOWN_FORMAT] * 8)])
 
     def test_support(self):
         self.compare_files(self.opened(header()) + FORMAT + """
@@ -184,6 +206,122 @@ partial is observe-prefix (file, (front with (bytes is Some earlier), none))
             calls.append(f"select-format (p{i}, (review p{i}, Some 0, supported))")
         self.compare_files(self.opened(header()) + FORMAT + "\n".join(bindings)
                            + "\n(b, " + ", ".join(calls) + ")\n", [table_read(1, 64), *([DECLINED] * 6)])
+
+    def test_single(self):
+        item = row(0, 0, 0)
+        entry = 2**64 - 1
+        self.compare_files(self.opened(header(3, entry=entry) + item) + FILES + """
+refusal is select-format (prefix, (checked, Some (-13), supported))
+(
+  files (selected, (tables, no-hooks)),
+  files (refusal, (tables, no-hooks)), files (selected, (tables, supported))
+)
+""", [single(item, kind=3, entry=entry), UNKNOWN_FILES, UNKNOWN_FILES])
+
+    def test_position(self):
+        # Identical rows at different positions, both beyond the prefix.
+        item = row(0, 0, 0)
+        data = header(offset=256) + bytes(192) + item + item
+        self.compare_files(self.opened(data) + FILES + """
+other is begin (file, (312, 56, 1))
+wrong is direct (capture (other, window (live, (ref, limit, request other))))
+foreign is begin ((8, 43), (256, 56, 1))
+changed is direct (capture (foreign, table-view with (ticket is request foreign)))
+(
+  files (selected, (tables, no-hooks)), wrong, files (selected, (wrong, no-hooks)),
+  changed, files (selected, (changed, no-hooks))
+)
+""", [single(item, offset=256), direct_table(item, 312), UNKNOWN_FILES,
+             direct_table(item, 256, 43), UNKNOWN_FILES])
+
+    def test_overlap(self):
+        # Exactly eight table bytes also appear in the initial observation.
+        item = row(0, 0, 0)
+        data = header(offset=248) + bytes(184) + item
+        bindings = []
+        original = self.bind_bytes("original", item, bindings)
+        other = item[:7] + b"x" + item[8:]
+        changed = self.bind_bytes("changed", other, bindings)
+        self.compare_files(self.opened(data) + FILES + "\n".join(bindings) + f"""
+different is direct (capture (b, table-view with (bytes is Some {changed})))
+larger is begin (file, (248, 56, 2))
+extra is direct (capture (larger, (ticket is request larger, bytes is Some ({original} concat {original}))))
+(
+  files (selected, (tables, no-hooks)), different, files (selected, (different, no-hooks)),
+  extra, files (selected, (extra, no-hooks))
+)
+""", [single(item, offset=248), direct_table(other, 248), UNKNOWN_FILES,
+             direct_table(item * 2, 248), UNKNOWN_FILES])
+
+    def test_profile(self):
+        # These fields belong to the supported file profile. Each variant
+        # must still get as far as the Linux table request.
+        item = row(0, 0, 0)
+        bindings, calls, expected = [], [], []
+        for i, index in enumerate((4, 5, 6, 21, 53, None)):
+            data = bytearray(header())
+            if index is None:
+                data = data[:63]
+            else:
+                data[index] += 1
+            sample = self.bind_bytes(str(i), bytes(data), bindings)
+            bindings.extend([
+                f"p{i} is observe-prefix (file, (front with (bytes is Some {sample}), none))",
+                f"f{i} is select-format (p{i}, (review p{i}, Some 0, supported))",
+            ])
+            calls.extend([f"tables-for f{i}", f"files (f{i}, (tables, no-hooks))"])
+            expected.extend([table_read(1, 64), OUTSIDE])
+        self.compare_files(self.opened(header() + item) + FILES + "\n".join(bindings)
+                           + "\n(files (selected, (tables, no-hooks)), " + ", ".join(calls) + ")\n",
+                           [single(item), *expected])
+
+    def with_interpreter(self, head):
+        # The namespace and the two policy decisions are explicit inputs.
+        data = header(entry=17) + row(3, 120, 3) + b"ld\0"
+        return (self.opened(data) + FILES + """
+name-view is window (live, (ref, limit, request (progress records)))
+named is finish-name (records, name-view)
+""" + second_file(self, head + bytes(56)) + PAIR + """
+complete is pair (named, (completed, current))
+second-hooks is Some (5, 42, 1)
+result is files (selected, (complete, second-hooks))
+""")
+
+    def test_interpreted(self):
+        head = header(3, entry=2**32 + 7)
+        key = (8, 41, b"ld", 5, 120, 365, 42)
+        main = display((64, row(3, 120, 3)))
+        second = display(bytes(56))
+        tables = f"PairedTables ({display(key)}, {main}, {display(head)}, {second}, DefaultStack)"
+        expected = f"TwoFiles ((2, 17, 64, 1), (3, {2**32 + 7}, 64, 1), {tables})"
+        self.compare_files(self.with_interpreter(head) + """
+closed is release held
+late is pair (named, (completed, held-key closed))
+(result, files (selected, (late, second-hooks)), closed)
+""", [expected, UNKNOWN_FILES, "RetentionReleased"], paired=True)
+
+    def test_interpreter_type(self):
+        self.compare_files(self.with_interpreter(header(259)) + """
+(issued, result, files (selected, (complete, no-hooks)), release held)
+""", [display(Some((5, 5, 42, 64, 56))), "LateInterpreterType",
+             "LateInterpreterType", "RetentionReleased"], paired=True)
+
+    def test_interpreter_support(self):
+        self.compare_files(self.with_interpreter(header()) + """
+(
+  files (selected, (complete, Some (5, 42, 0))), files (selected, (complete, Some (5, 42, 2))),
+  files (selected, (complete, no-hooks)), files (selected, (complete, supported)),
+  files (selected, (complete, Some (5, 43, 1))), files (selected, (complete, Some (6, 42, 1))),
+  release held
+)
+""", ["LateInterpreterMapping", "LateInterpreterMapping",
+             *([UNKNOWN_FILES] * 4), "RetentionReleased"], paired=True)
+
+    def test_interpreter_profile(self):
+        data = header(3)
+        self.compare_files(self.with_interpreter(data[:4] + b"\x01" + data[5:]) + """
+(issued, result, release held)
+""", [display(Some((5, 5, 42, 64, 56))), OUTSIDE, "RetentionReleased"], paired=True)
 
 
 if __name__ == "__main__":
