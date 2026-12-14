@@ -196,7 +196,9 @@ the inode. Keep this rule separate from the [raw slot comparison](#tk-ext4-inode
 so the latter remains useful for checking the format in isolation.
 
 TK-DEC-468 follows primary, descriptor, bitmap and slot reads on
-the selected volume. A valid-looking directory in a free slot cannot
-supply an allocated root. These checks require a stable view to be
-meaningful on live storage. They do not prove data block allocation,
-exclusive ownership, journal state, mount eligibility or freshness.
+the selected volume. Fix the number to 2 on both request and delivery.
+A valid-looking directory in a free slot cannot supply an allocated
+root. Retain the successful map with the directory for subsequent
+block mapping. These checks require a stable view to be meaningful
+on live storage. They do not prove data block allocation, exclusive
+ownership, journal state, mount eligibility or freshness.

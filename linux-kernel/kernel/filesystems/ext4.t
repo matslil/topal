@@ -800,3 +800,25 @@ pub allocated-inode is fn (
 ) -> Inode
   table is allocated-table (observation, (number, ticket))
   inode-record ((table, number, ticket, space), delivery)
+
+# TK-DEC-468. Fix both requests to inode 2 and preserve the map
+# that selected this directory for subsequent block mapping.
+pub root-read is fn (
+  observation : InodeMap, (ticket : Int, space : Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  allocated-read (observation, (2, ticket, space))
+
+pub RootEntry is Union
+  UnavailableRootEntry
+  AllocatedDirectory : (InodeMap, Root)
+
+root-entry is fn (observation : InodeMap, directory : Root) -> RootEntry
+  directory
+    DirectoryRoot facts then AllocatedDirectory (observation, directory)
+    otherwise UnavailableRootEntry
+
+pub allocated-root is fn (
+  (observation : InodeMap, ticket : Int, space : Int), delivery : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
+) -> RootEntry
+  inode is allocated-inode ((observation, 2, ticket, space), delivery)
+  root-entry (observation, root-directory inode)

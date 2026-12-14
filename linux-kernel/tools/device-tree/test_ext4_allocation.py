@@ -2,11 +2,14 @@
 
 import unittest
 
+from test_block_read import request
 from test_crc32c import crc32c
 from test_device_tree import Some, display
 from test_ext4 import REGION, HeaderComparison
 from test_ext4_descriptor import CHECK, LOCATE, SEED, checked, observation
-from test_ext4_inode import accepted, descriptor, inode, ready
+from test_ext4_inode import (
+    GROUP_READ, SLOT_READ, accepted, changed, descriptor, directory, inode, ready,
+)
 from test_ext4_integrity import checksummed, sealed
 
 
@@ -194,6 +197,72 @@ last is (bits select-index (0 .. 7)) append 0
             ("load-inode ((observed, 2, 14, 256), Some (facts, 14, 32768, 256, item))",
              "UnavailableInode"),
         ], self.bind("item", data))
+
+    def from_volume(self, bits):
+        row = descriptor(bitmap_crc=crc32c(bits, SEED))
+        return (MAP + ACCESS + self.bind("desc", row) + self.bind("bits", bits)
+                + GROUP_READ + """
+map-window is start (plan-map (group, (13, 8)))
+map-request is ask map-window
+map-sector is bits concat (pad8 select-index (8 .. 512))
+map-reply is receive ((map-request, project map-request), (Some 0, map-sector))
+map-done is finish (map-window, map-reply)
+map-owner is (7, 3, 13)
+observed is check-map ((group, 13, 8), deliver (map-done, map-owner))
+slot is filesystems ext4 root-read (observed, (14, 256))
+load-root is filesystems ext4 allocated-root
+key is (observed, 14, 256)
+""")
+
+    def test_board(self):
+        data = inode()
+        self.compare_headers([
+            ("project first-read", request(2050, 1)),
+            ("project second-read", request(2051, 1)),
+            ("project descriptor-request", request(2056, 1, ticket=12)),
+            ("project map-request", request(2072, 1, ticket=13)),
+            ("present? (observed, 2)", "Some true"),
+            ("project inode-request", request(2112, 1, ticket=14)),
+            ("load-root (key, deliver (inode-done, map-owner))", "UnavailableRootEntry"),
+            ("load-root (key, deliver (failed, inode-owner))", "UnavailableRootEntry"),
+            ("load-root (key, deliver (inode-done, inode-owner))",
+             f"AllocatedDirectory ({expected()}, {directory(data, ticket=14)})"),
+        ], self.from_volume(BITS) + self.bind("item", data) + SLOT_READ + """
+inode-owner is (7, 3, 14)
+""", fields={"header": sealed()}, board=True)
+
+    def test_unallocated(self):
+        self.compare_headers([
+            ("project map-request", request(2072, 1, ticket=13)),
+            ("present? (observed, 2)", "Some false"),
+            ("slot", "None"),
+            ("ask (start slot)", "None"),
+            ("load-root (key, Some (facts, 14, 33024, 256, item))", "UnavailableRootEntry"),
+        ], self.from_volume(bytes(8)) + self.bind("item", inode())
+            + f"facts is {display(REGION)}\n", fields={"header": sealed()}, board=True)
+
+    def test_not_a_directory(self):
+        data = inode(mode=0o100755)
+        self.with_map([
+            ("present? (observed, 2)", "Some true"),
+            ("load-inode ((observed, 2, 14, 256), Some (facts, 14, 33024, 256, item))",
+             accepted(data, ticket=14)),
+            ("load-root (key, Some (facts, 14, 33024, 256, item))", "UnavailableRootEntry"),
+            ("load-root (key, Some (facts, 14, 33024, 256, changed))", "UnavailableRootEntry"),
+        ], self.bind("item", data) + self.bind("changed", changed(inode(), 124)) + """
+load-root is filesystems ext4 allocated-root
+key is (observed, 14, 256)
+""")
+
+    def test_missing(self):
+        self.compare_headers([
+            ("observed", ABSENT),
+            ("present? (observed, 2)", "None"),
+            ("filesystems ext4 root-read (observed, (14, 256))", "None"),
+        ], self.group_data() + ACCESS + """
+missing : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int) is None
+observed is check-map ((group, 13, 8), missing)
+""", fields={"header": sealed()})
 
 
 if __name__ == "__main__":
