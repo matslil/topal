@@ -382,14 +382,17 @@ account is fn (
     None then UnknownAdmission
     Some current then limit-owner (copied, (current, limits pending, limits over))
 
+admit-copied is fn (name : ProgramName, limits : Record (source : Optional (Int, Int, Int, Int, Int, Int), pending : Optional Boolean, over : Optional Boolean)) -> ProgramAdmission
+  name
+    NoProgramName then UnknownAdmission
+    ProgramNameError failure then AdmissionError failure
+    CopiedProgramName data then account (data, limits)
+
 pub program-admit is fn (
   (caller : Optional (Int, Int, Int, Int, Int, Int), readable : Optional List Int), limits : Record (source : Optional (Int, Int, Int, Int, Int, Int), pending : Optional Boolean, over : Optional Boolean)
 ) -> ProgramAdmission
   report is vfs namespace namespace-program-name (readable, name-settings ())
-  program-name (caller, report)
-    NoProgramName then UnknownAdmission
-    ProgramNameError failure then AdmissionError failure
-    CopiedProgramName data then account (data, limits)
+  admit-copied (program-name (caller, report), limits)
 
 cleared is fn ((source : (Int, Int, Int, Int, Int, Int), name : List Int)) -> Optional (Int, Int, Int, Int, Int, Int)
   Some source
@@ -448,3 +451,160 @@ pub program-complete is fn (
     ProgramStartError failure then fail-current (failure, running)
     ProgramSearchError failure then fail-current (failure, running)
     otherwise program-open ((target, running), report)
+
+# TK-X64-EXEC-ACCOUNT-001. The serialized owner keeps one current
+# attempt, then adopts the returned account before any search.
+pub ProgramAccount is Union
+  NoAccount
+  ActiveAccount : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Boolean)
+
+pub ProgramAttempt is Union
+  NoAttempt
+  BegunAttempt : (((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Boolean), ProgramName)
+
+pub AccountStep is Union
+  Settled : (ProgramAccount, ProgramAdmission)
+
+start-account is fn (
+  source : (Int, Int, Int, Int, Int, Int),
+  (serial : Int, initial : Int, space : Int, user : Int, pending : Boolean)
+) -> ProgramAccount
+  labels is (initial > 0) and ((space > 0) and (user >= 0))
+  (active? source) and ((serial > 0) and labels)
+    true then ActiveAccount (source, serial, initial, space, user, pending)
+    false then NoAccount
+
+pub program-account is fn (
+  running : Optional (Int, Int, Int, Int, Int, Int), settings : (Int, Int, Int, Int, Boolean)
+) -> ProgramAccount
+  running
+    None then NoAccount
+    Some source then start-account (source, settings)
+
+matches-running? is fn (
+  (source : (Int, Int, Int, Int, Int, Int), serial : Int, initial : Int, space : Int, user : Int, pending : Boolean),
+  running : Optional (Int, Int, Int, Int, Int, Int)
+) -> Boolean
+  running
+    None then false
+    Some current then source = current
+
+begin-current is fn (
+  saved : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Boolean),
+  (running : Optional (Int, Int, Int, Int, Int, Int), readable : Optional List Int)
+) -> ProgramAttempt
+  matches-running? (saved, running)
+    false then NoAttempt
+    true then BegunAttempt (saved, program-name (running, vfs namespace namespace-program-name (readable, name-settings ())))
+
+pub program-begin is fn (
+  (state : ProgramAccount, running : Optional (Int, Int, Int, Int, Int, Int)), readable : Optional List Int
+) -> ProgramAttempt
+  state
+    NoAccount then NoAttempt
+    ActiveAccount saved then begin-current (saved, (running, readable))
+
+count-key is fn (
+  (source : (Int, Int, Int, Int, Int, Int), serial : Int, initial : Int, space : Int, user : Int, pending : Boolean)
+) -> ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int)
+  (source, serial, initial, space, user, 9223372036854775807)
+
+pending? is fn (
+  (source : (Int, Int, Int, Int, Int, Int), serial : Int, initial : Int, space : Int, user : Int, pending : Boolean)
+) -> Boolean
+  pending
+
+count-request is fn ((saved : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Boolean), name : ProgramName)) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int) is None
+  name
+    CopiedProgramName data then pending-request saved
+    otherwise absent
+
+pending-request is fn (saved : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Boolean)) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int) is None
+  pending? saved
+    true then Some (count-key saved)
+    false then absent
+
+pub program-count-request is fn (attempt : ProgramAttempt) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int) is None
+  attempt
+    NoAttempt then absent
+    BegunAttempt data then count-request data
+
+same-request is fn (
+  expected : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int), (actual : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int), over : Optional Boolean)
+) -> Optional Boolean
+  absent : Optional Boolean is None
+  expected = actual
+    true then over
+    false then absent
+
+count-answer is fn (
+  expected : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int),
+  receipt : Record (checked : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int), over : Optional Boolean)
+) -> Optional Boolean
+  absent : Optional Boolean is None
+  receipt checked
+    None then absent
+    Some actual then same-request (expected, (actual, receipt over))
+
+still-pending? is fn (pending : Boolean, outcome : ProgramAdmission) -> Boolean
+  outcome
+    AdmittedName data then false
+    otherwise pending
+
+retire is fn (
+  (source : (Int, Int, Int, Int, Int, Int), serial : Int, initial : Int, space : Int, user : Int, pending : Boolean),
+  (name : ProgramName, over : Optional Boolean)
+) -> AccountStep
+  outcome is admit-copied (name, (source is Some source, pending is Some pending, over is over))
+  next is ActiveAccount (source, serial + 1, initial, space, user, still-pending? (pending, outcome))
+  Settled (next, outcome)
+
+settle-name is fn (
+  (saved : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Boolean), name : ProgramName),
+  receipt : Record (checked : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int), over : Optional Boolean)
+) -> AccountStep
+  absent : Optional Boolean is None
+  count-request (saved, name)
+    None then retire (saved, (name, absent))
+    Some key then retire (saved, (name, count-answer (key, receipt)))
+
+settle-current is fn (
+  (saved : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Boolean), name : ProgramName),
+  (current : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Boolean), running : Optional (Int, Int, Int, Int, Int, Int), receipt : Record (checked : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int), over : Optional Boolean))
+) -> AccountStep
+  (saved = current) and (matches-running? (current, running))
+    false then Settled (ActiveAccount current, UnknownAdmission)
+    true then settle-name ((saved, name), receipt)
+
+settle-attempt is fn (
+  (current : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Boolean), running : Optional (Int, Int, Int, Int, Int, Int)),
+  (attempt : ProgramAttempt, receipt : Record (checked : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int), over : Optional Boolean))
+) -> AccountStep
+  attempt
+    NoAttempt then Settled (ActiveAccount current, UnknownAdmission)
+    BegunAttempt data then settle-current (data, (current, running, receipt))
+
+pub program-settle is fn (
+  (state : ProgramAccount, running : Optional (Int, Int, Int, Int, Int, Int)),
+  (attempt : ProgramAttempt, receipt : Record (checked : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int), over : Optional Boolean))
+) -> AccountStep
+  state
+    NoAccount then Settled (NoAccount, UnknownAdmission)
+    ActiveAccount current then settle-attempt ((current, running), (attempt, receipt))
+
+result-account is fn ((state : ProgramAccount, outcome : ProgramAdmission)) -> ProgramAccount
+  state
+
+result-admission is fn ((state : ProgramAccount, outcome : ProgramAdmission)) -> ProgramAdmission
+  outcome
+
+pub step-account is fn (step : AccountStep) -> ProgramAccount
+  step
+    Settled data then result-account data
+
+pub step-admission is fn (step : AccountStep) -> ProgramAdmission
+  step
+    Settled data then result-admission data
