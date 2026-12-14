@@ -47,7 +47,9 @@ attempt cannot decide a new one on the same image.
 
 TK-DEC-449 connects the result to the [running image](repeated-static-exec.md#tk-vfs-process-image-001)
 and existing local lookup. Adopt the returned state even on a failed
-attempt. Confirm that state and the running identity before search.
+attempt. Obtain the state with `step-account`. Return a result through
+`program-result` only after matching the installed state and the running
+identity. This check also applies to a saved error for the same image.
 A subsequent missing file or permission error leaves the clear in
 effect. A new attempt after excess requires a fresh observation.
 Neither a counter receipt nor an admitted name grants file access.
