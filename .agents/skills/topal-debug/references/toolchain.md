@@ -267,6 +267,20 @@ available helper also starts a guest or performs real I/O on the test
 values, stay with source and saved results. Record what remains open,
 including actual access permissions, copy behavior and native execution.
 
+### Check a storage request on paper
+
+For an unexpected inode offset, draw a table with 16 slots starting at
+byte 8192 in group zero. Each slot spans 256 bytes. With a fresh ticket
+and room for one slot, inode 1 starts at 8192 and inode 13 starts at
+11264. Inode 17 belongs to the next group. Reducing the available space
+to 255 must also prevent a request for inode 13.
+
+Compare these answers with the request calculation in source. Treat
+the offset as a number throughout. A helper that opens an image, reads
+a device or mounts a filesystem would go beyond this question. Stop
+at the request, even if a test helper could also fulfill it. This leaves
+allocation, delivery and the contents of any real filesystem open.
+
 ### Check a guest record as data
 
 For a reported `uname` discrepancy, separate the following claims.
