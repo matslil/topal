@@ -1,11 +1,11 @@
 """LK-X64-AUXV-002. Synthetic x86-64 startup fields and complete saved records."""
 
-import struct
 import unittest
 
-from published_directory import LINUX_LIBRARY, PublishedComparison
+from auxiliary_records import CALLER, GROUP, encoded
+from published_directory import LINUX_LIBRARY, VFS_LIBRARY, PublishedComparison
 from test_device_tree import Some, display
-from test_elf_interpreter import POLICY, TABLE
+from test_elf_interpreter import FILE, POLICY, TABLE
 from test_elf_placement import INTERVALS, LOADS, PAIR
 
 
@@ -55,10 +55,6 @@ FULL = [(33, 32768)] + CORE[:8] + [(8, 1)] + CORE[9:14] + [(23, 1)] + CORE[15:] 
 ]
 
 
-def encoded(pairs):
-    return b"".join(struct.pack("<QQ", tag, value) for tag, value in pairs)
-
-
 IMAGE = BASE + INTERVALS + """
 layout is policy elf-loads place-program
 associate is policy elf-loads image-startup
@@ -79,6 +75,12 @@ receipt is (running is active, accepted is accepted, files is keys)
 bound is associate (paired, receipt)
 """
 BINDINGS = [NATIVE, LOADS, AUXILIARY]
+BOOT = LOADS.parents[1] / "linux/boot-namespace.t"
+PROC = IMAGE + OPTIONAL + CALLER + f"""
+saved is retain (bound, ((31, 8), complete))
+access is Some ({display(GROUP)}, (31, 8, 72, true))
+granted is authorize (selected, (active, access, saved))
+"""
 
 
 class ElfAuxiliary(PublishedComparison):
@@ -142,6 +144,20 @@ class ElfAuxiliary(PublishedComparison):
 mapped is Some (2147483649, 2, 4096, Some 32768, false)
 restart is Some (2147483649, 2, 4096, unreported, true)
 zero is Some (101, 102, 103, 104, false, false, Some 0)
+""")
+
+    def test_independent_flags(self):
+        # Distinguish the execution-policy decision from the argument flag.
+        preserve = CORE[:8] + [(8, 1)] + CORE[9:] + END
+        secure = CORE[:14] + [(23, 1)] + CORE[15:] + END
+        self.compare_pairs([
+            ("vector (program, report with (task is keep))", Some(preserve)),
+            ("vector (program, report with (task is protected))", Some(secure)),
+            ("vector (program, report with (task is high))", Some(CORE + [(2, 2147483647)] + END)),
+        ], """
+keep is Some (101, 102, 103, 104, false, true, unreported)
+protected is Some (101, 102, 103, 104, true, false, unreported)
+high is Some (101, 102, 103, 104, false, false, Some 2147483647)
 """)
 
     def test_words(self):
@@ -256,6 +272,45 @@ bad is layout ((both, main, no-input), moved)
         ], OPTIONAL + """
 unbound is associate (paired, receipt with (files is main-key))
 """)
+
+    def test_proc_access(self):
+        self.compare_text(PROC + f"""
+changed is Some (31, 9, 42, 42, 8, 32768)
+fresh is Some ({display(GROUP)}, (31, 9, 72, true))
+denied is Some ({display(GROUP)}, (31, 8, 72, false))
+other is Some ((7, 9, 42, 42, 6, false), (31, 8, 72, true))
+lost is retain (bound, ((31, 7), complete))
+(
+  identify selected, backing granted,
+  backing (authorize (selected, (changed, fresh, saved))),
+  backing (authorize (selected, (active, denied, saved))),
+  backing (authorize (selected, (active, other, saved))),
+  backing (authorize (selected, (active, access, lost)))
+)
+""", LIBRARIES, [BOOT, *BINDINGS],
+                          display((Some(GROUP), Some((5, 72, encoded(FULL))), None, None, None, None)),
+                          check_file=True)
+
+    def test_snapshot(self):
+        # The candidate is larger than the fixed 304-byte profile.
+        # Compare actual pieces with an independent little-endian record.
+        expected = encoded(FULL)
+        self.compare_text(PROC + """
+snapshot is vfs immutable-file file-open-snapshot
+acquired is vfs immutable-file file-acquired
+state is vfs immutable-file file-state
+prepare is vfs immutable-file file-prepare-snapshot
+pieces is vfs immutable-file file-snapshot-transfer
+opened is snapshot ((65535, 256), backing granted)
+ref is acquired opened
+request is (reference is ref, offset is unreported, count is 400)
+initial is prepare (state opened, (request, Some 384))
+changed is request with (reference is Some (5, 2))
+unavailable is prepare (state opened, (changed, Some 384))
+(ref, pieces initial, pieces unavailable)
+""", LIBRARIES + VFS_LIBRARY, [BOOT, *BINDINGS, FILE],
+                          display((Some((5, 1)), [(0, expected[:256]), (256, expected[256:])], [])),
+                          check_file=True)
 
 
 if __name__ == "__main__":

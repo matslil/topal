@@ -499,3 +499,61 @@ allocation, mapping, relocation, TLS, RELRO and startup open.
 The [bounded static requirements](../spec/systems-profile.md#topal-systems-static-elf-plan-001--bounded-static-elf-load-plan)
 remain unchanged. The [private diagnostic](step-4-status.md#diagnostic-handoff)
 stays paused. This evidence does not establish a current boot.
+
+## Retaining the native auxiliary vector
+
+[TK-DEC-425](design/elf-auxiliary.md#tk-x64-elf-auxv-001) keeps
+the main program entry distinct from the initial entry. In the
+paired case the main entry is 20481 and the interpreter entry is
+28674. The first is the value of `AT_ENTRY`. The interpreter
+displacement supplies `AT_BASE`. A second example with a displacement
+of −4096 produces the native word 2⁶⁴ − 4096. The projection checks
+both the initial entry and the corresponding original value before
+converting that displacement.
+
+TK-DEC-426 supplies the [ordinary conditional entries](knowledge/x86_64/abi-and-entry.md#lk-x64-auxv-002--native-pair-order-and-conditions).
+With the vDSO, descriptor and restartable sequence entries absent,
+the vector occupies 320 bytes. With all present it occupies 384.
+The latter example preserves descriptor zero and reports 33 and
+64 for the feature size and alignment. The [existing encoder](kernel/arch/x86_64/policy/exec-auxiliary.t)
+agrees byte for byte with the [independent little-endian fixture](tools/device-tree/auxiliary_records.py).
+The fixed static profile still produces 304 bytes.
+
+[TK-DEC-427](design/elf-auxiliary.md#tk-linux-elf-auxv-image-001)
+requires the same ordered file observations in the placement and
+the accepted receipt. Substituting either description, changing a
+size or reversing the list withholds startup data. The owner of
+the three reports must name the same lifetime and generation before
+the encoder retains the bytes.
+
+TK-DEC-428 takes the saved result through the existing [procfs
+access decision](design/proc-directory.md#tk-linux-proc-auxv-001).
+The example withholds the file on denial, a changed description,
+a stale generation or an absent record. On success a 400-byte
+request offers 256 and 128 bytes at offsets zero and 256. Changing
+the file reference prevents the offer.
+
+### Method and qualification limits
+
+The initial hosted caller declared the policy library without
+naming its module. The directory application passed. The standalone
+interpreter stopped at the missing library before compilation.
+Naming the encoder explicitly in the caller follows the [selection
+rule](../spec/compiler.md#topal-compiler-library-module-selection-001--selective-source-graph).
+The [receipt classifier](design/topal-gap-analysis.md#retaining-placed-file-identities)
+also required a source change. Both decisions use existing Topal.
+
+All [18 ordinary vector cases](tools/device-tree/README.md#check-the-ordinary-x86-64-auxiliary-vector),
+five [procfs controls](tools/device-tree/test_proc_auxv.py) and seven
+[placement controls](tools/device-tree/test_elf_placement.py) passed
+in directory and standalone interpreter modes and at hosted `-O0`
+and `-O2`. The bounded runs used 512 MiB with swap disabled.
+
+I reviewed identity, word bounds, access and feature conditions as
+high risk. The initial fixture changed the argument flag and the
+secure indicator together. A separate control now changes each one
+independently. These comparisons assume accurate, serialized reports
+for the same transaction. The live checks, payload contents, stack
+installation, transfer, descriptor publication and guest startup
+remain open. The [private diagnostic](step-4-status.md#diagnostic-handoff)
+stays paused.

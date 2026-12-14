@@ -185,6 +185,38 @@ the file keeps the same name through replacement. The old access
 decision must cease to work. A matching decision after confirmed
 startup must return all twelve bytes.
 
+## Check the ordinary x86-64 auxiliary vector
+
+Review the [fixed inputs](test_elf_auxiliary.py), [shared procfs
+fixture](auxiliary_records.py), [placement records](test_elf_placement.py)
+and [runner](published_directory.py). The [x86-64 projection](../../kernel/arch/x86_64/linux/elf64-auxiliary.t)
+and [encoder](../../kernel/arch/x86_64/policy/exec-auxiliary.t)
+take numeric observations. The image cases add the [placement
+policy](../../kernel/policy/elf-loads.t). The last two select the
+[boot namespace](../../kernel/linux/boot-namespace.t). Only the final
+case also selects the [file owner](../../kernel/vfs/immutable-file.t).
+All addresses, IDs, feature decisions, locations and permissions
+are fixture values. No caller reads a real procfs file, asks the
+host for missing fields or enters a guest.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_elf_auxiliary.py -f -v \
+  ElfAuxiliary.test_file_fields ElfAuxiliary.test_extent ElfAuxiliary.test_displacement \
+  ElfAuxiliary.test_native ElfAuxiliary.test_conditions ElfAuxiliary.test_independent_flags \
+  ElfAuxiliary.test_words ElfAuxiliary.test_negative_base ElfAuxiliary.test_unreported \
+  ElfAuxiliary.test_machine ElfAuxiliary.test_task ElfAuxiliary.test_locations \
+  ElfAuxiliary.test_identity ElfAuxiliary.test_versions ElfAuxiliary.test_successor \
+  ElfAuxiliary.test_saved ElfAuxiliary.test_proc_access ElfAuxiliary.test_snapshot
+```
+
+Require all eighteen results. Check the first and last pairs and
+the optional groups. The fixed examples occupy 320 and 384 bytes.
+Descriptor zero must survive. In the final case the authorized
+snapshot offers 256 and 128 bytes, while a changed reference offers
+nothing. This [comparison](../../step-4-elf-interpreter.md#retaining-the-native-auxiliary-vector)
+stops before delivery. The earlier [static cases](#check-the-auxiliary-vector-file)
+retain their 304-byte requirement.
+
 ## Check ELF placement and startup values
 
 Start with the [placement cases](test_elf_placement.py), [interval
