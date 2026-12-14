@@ -147,6 +147,18 @@ mod tests {
     }
 
     #[test]
+    fn block_range_keeps_the_carry_when_checking_partition_capacity() {
+        // TOPAL-SYSTEMS-NUMERIC-RUNTIME-001, TK-BLOCK-READ-001
+        const BLOCK: &str = include_str!("../../../linux-kernel/kernel/drivers/block-read.t");
+        let range = emit_systems_word_predicate_component(BLOCK, "block-range?", 3).unwrap();
+        check_predicate(&range, BLOCK);
+        assert_eq!(range.allocation.maximum_operand_bits, 65);
+        assert_eq!(range.allocation.source_evaluation_bytes, 320);
+        assert_eq!(range.allocation.bridge_bytes, 72);
+        assert_eq!(range.allocation.maximum_bytes, 424);
+    }
+
+    #[test]
     fn directory_predicates_use_the_full_domain_and_ordered_arguments() {
         // TOPAL-SYSTEMS-NUMERIC-RUNTIME-001, TK-VFS-DIRECTORY-PREDICATES-001
         let fit = emit_systems_word_predicate_component(DIRECTORY, "directory-fits?", 4).unwrap();
