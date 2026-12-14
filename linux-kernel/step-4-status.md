@@ -186,6 +186,14 @@ leave the stack budget and live transfer open.
 
 ## Hosted comparisons
 
+The [root partition reader](step-4-root-block.md) selects the Q35
+root device separately from the seed, checks partition bounds, splits
+reads and verifies completion before supplying filesystem bytes.
+Both saved Linux boots report ext4 at `/dev/vda1`. The [primary
+geometry check](step-4-root-block.md#primary-ext4-record) uses invented
+extents and records. Partition discovery, queue operation, filesystem
+validation and a live root mount remain open.
+
 The [ELF interpreter decision](step-4-elf-interpreter.md) now reads
 the table fields, program entries and selected name from one retained
 immutable file version. The [fixed cases](tools/device-tree/README.md#check-the-interpreter-name-in-program-metadata)
