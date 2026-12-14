@@ -2,7 +2,9 @@
 
 import unittest
 
+from published_directory import VFS_LIBRARY
 from test_device_tree import Some, display
+from test_dirent64 import CURSOR, SOURCE as ENCODER, record as dirent
 from test_ext4 import REGION
 from test_ext4_blocks import SMALL_PLAN, USED, marked
 from test_ext4_directory import DirectoryComparison, INITIAL, change, record, sealed_leaf
@@ -45,6 +47,14 @@ def plan(ticket, block):
 
 
 class Ext4Iteration(DirectoryComparison):
+    include_vfs = False
+
+    def compare_text(self, body, libraries, modules, answer, *, check_file=False):
+        if self.include_vfs:
+            libraries += VFS_LIBRARY
+            modules = [*modules, CURSOR, ENCODER]
+        super().compare_text(body, libraries, modules, answer, check_file=check_file)
+
     def starts(self, cases, data, prior=FIRST):
         setup = (COLLECT + self.bind_block("item", data)
                  + self.bind_rows("previous", prior) + "\n")
@@ -198,6 +208,47 @@ outcomes is control fold empty { results, (g, n, p, k) } results append (flag (f
             ("failed? read-two", "true"),
             ("visible read-two", "None"),
         ], MAP_ONE + DATA_ONE + MAP_TWO + DATA_TWO, second=duplicate)
+
+    def test_pages(self):
+        # The second page ends in the next physical extent. Its cookie
+        # refers to the start of alt, not the packed byte count.
+        self.include_vfs = True
+        pages = [b"".join(dirent(*row) for row in rows)
+                 for rows in (LINUX[:2], LINUX[2:4], LINUX[4:])]
+        self.assertEqual(list(map(len, pages)), [48, 56, 24])
+        self.walk([
+            ("measure (visible read-one)", "None"),
+            ("reply refused", "DirectoryRead Retained (RecordSpan (0, 2, 48), 0)"),
+            ("pack (staging (retry, repeated))", display(Some(pages[0]))),
+            ("reply leading", "DirectoryRead Advanced (RecordSpan (0, 2, 48), 2)"),
+            ("pack (staging (middle, across))", display(Some(pages[1]))),
+            ("reply moved", "DirectoryRead Advanced (RecordSpan (2, 4, 56), 4)"),
+            ("pack (staging (final, tail))", display(Some(pages[2]))),
+            ("reply ended", "DirectoryRead Retained (DirectoryEnd, 5)"),
+        ], MAP_ONE + DATA_ONE + MAP_TWO + DATA_TWO + """
+measure is vfs dirent64 measure-listing64
+open is vfs directory directory-open-listing
+state is vfs directory directory-state
+reply is vfs directory directory-reply
+prepare is vfs directory directory-prepare
+finish is vfs directory directory-finish
+staging is vfs directory directory-staging
+pack is vfs dirent64 stage-listing64
+opened is state (open (51, measure (visible read-two)))
+initial is prepare (opened, (51, 1, 48, 80))
+refused is finish (opened, (initial, Some 47))
+retry is state refused
+repeated is prepare (retry, (51, 1, 48, 80))
+leading is finish (retry, (repeated, Some 48))
+middle is state leading
+across is prepare (middle, (51, 1, 56, 80))
+moved is finish (middle, (across, Some 56))
+final is state moved
+tail is prepare (final, (51, 1, 24, 80))
+end is state (finish (final, (tail, Some 24)))
+last is prepare (end, (51, 1, 48, 80))
+ended is finish (end, (last, Some 0))
+""")
 
 
 if __name__ == "__main__":
