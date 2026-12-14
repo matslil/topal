@@ -233,3 +233,29 @@ a checksum nor a set bit proves exclusive ownership. A live filesystem
 also needs the complete metadata exclusion map, journal handling,
 supported feature checks and a stable view during the read. No block
 observation can publish a directory entry on its own.
+
+## TK-EXT4-DIRECTORY-001
+
+TK-DEC-473 uses [linear directory blocks](../knowledge/common/kernel-design.md#lk-core-ext4-007--linear-directory-blocks)
+from the [root block reader](#tk-ext4-block-001). Keep the file type
+feature and inode count with the selected block. Require the exact
+tail and checksum under the inode seed. Leave indexed, inline,
+encrypted and casefolded directories to their own decoders. Do not
+publish a name or interpret an index as a plain list of entries.
+
+TK-DEC-474 first checks the record sequence as data. Start at offset
+zero, advance by the declared stride and stop exactly at the tail.
+Use the block length to bound work. Every record must occupy at least
+12 bytes. Require room for the name and check all records including
+unused slots. An active entry needs a nonempty name with no zero or
+slash byte, a supported file type and a valid inode number. Keep names
+as bytes. Retain the exclusive end of each slot as an offset in this
+block. A type hint cannot establish the target inode's type.
+
+TK-DEC-475 checks the first block of the root. Require the first two
+entries to be `.` and `..` for inode 2 with directory or unknown type. Reject any later occurrence.
+Reject duplicate active names within the block. Discard unused entries.
+A late error invalidates the entire result. Keep the checked block and
+its identity with any names. Multiple blocks, global uniqueness, path
+lookup, target allocation and Linux directory cookies remain separate
+obligations.
