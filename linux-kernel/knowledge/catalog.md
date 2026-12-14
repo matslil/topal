@@ -60,6 +60,7 @@ in the linked record has been examined. None means implemented or qualified.
 | `LK-X64-ELF-008` | per-file displacement and entry roles | Linux 7.2.9/native x86-64 | reviewed | [Placement](x86_64/abi-and-entry.md#lk-x64-elf-008--placement-and-entry-roles) |
 | `LK-X64-AUXV-001` | ELF auxiliary vector and referenced startup data | Linux 7.2.9/x86-64 | reviewed | [auxiliary vector](x86_64/abi-and-entry.md#lk-x64-auxv-001--elf-startup-information) |
 | `LK-X64-AUXV-002` | ordinary ELF auxiliary entries and conditional groups | Linux 7.2.9/native x86-64 | reviewed | [Native pairs](x86_64/abi-and-entry.md#lk-x64-auxv-002--native-pair-order-and-conditions) |
+| `LK-X64-STACK-001` | ordinary process entry, vector positions and payload alignment | Linux 7.2.9/native x86-64 | reviewed | [Startup layout](x86_64/abi-and-entry.md#lk-x64-stack-001--ordinary-process-entry) |
 | `LK-X64-READLINK-001` | link read size, order and native result | Linux 7.2.9/x86-64 | reviewed | [link reads](x86_64/abi-and-entry.md#lk-x64-readlink-001--link-read-arguments-and-results) |
 | `LK-X64-OPEN-LINK-001` | final link and directory checks for open | Linux 7.2.9/x86-64 | reviewed | [directory link](x86_64/abi-and-entry.md#lk-x64-open-link-001--opening-a-directory-link) |
 | `LK-X64-STAT-ORDER-001` | stat pathname lookup before metadata copy | Linux 7.2.9/x86-64 | source-reviewed | [exact source identities and ordering](x86_64/newfstatat-research.json); runtime qualification remains separate |

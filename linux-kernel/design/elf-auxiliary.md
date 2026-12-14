@@ -56,3 +56,39 @@ That decision must independently establish the caller, target and
 positive access response. Its ordinary file owner controls descriptor
 lifetime and read position. The live checks, provider observations,
 entry stack construction and application delivery remain open.
+
+## TK-X64-ELF-STACK-001
+
+TK-DEC-429 consumes already copied argument and environment bytes,
+a separate execution filename and sixteen supplied octets. Follow
+[ordinary process entry](../knowledge/x86_64/abi-and-entry.md#lk-x64-stack-001--ordinary-process-entry).
+Count one address per terminated string, including empty strings.
+Require at least one argument after normalization. An empty environment
+is valid. Reject a partial string, an invalid byte or a filename
+other than one nonempty terminated string. Input acquisition, size
+limits and Linux error order belong to the copy owner.
+
+Use the supplied positive lower bound and exclusive upper bound for
+this image. Subtract the actual string lengths from the upper bound.
+Account for the supplied x86 adjustment before aligning down. Derive
+the three auxiliary references from the resulting positions. Never
+take a second set of payload locations from a caller. The stack owner
+must already have accounted for reservations, including the placed
+files. The adjustment and bytes in a comparison are fixed inputs.
+Neither can provide a live random source.
+
+TK-DEC-430 uses the [same image check](#tk-linux-elf-auxv-image-001)
+to build the auxiliary bytes once. Place them immediately after the
+vector words and align the entry down again. Reject a boundary crossing
+including one caused only by alignment. A complete result contains
+the image identity, entry stack position, words, saved bytes and
+five addressed payloads. An incomplete result exposes none of them.
+Padding has no payload. Its initialization remains a live obligation.
+
+Keep this computation separate from the [bounded static stack](runtime-environments.md#tk-x64-exec-auxiliary-001).
+For eight arguments and sixteen environment entries, the 27 vector
+words and 24 auxiliary pairs require 600 bytes. The fixed argument
+offset of 544 still applies to the nineteen-pair profile. Other
+architectures can consume the same copied data with their own entry
+rules. No result authorizes a memory access or establishes that a
+stack has been installed.
