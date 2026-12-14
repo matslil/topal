@@ -217,7 +217,10 @@ descriptor table together, then waits for startup confirmation
 before offering the saved vector to procfs. These are hosted
 comparisons on synthetic observations. [Main file lookup](step-4-runtime-environments.md#looking-up-the-main-executable)
 now carries the caller and original spelling through local link
-traversal to a proposed execution check. The [main file checks](step-4-runtime-environments.md#opening-the-main-program)
+traversal to a proposed execution check. The [ordinary startup module](step-4-runtime-environments.md#checking-the-process-limit-before-search)
+orders the name copy, process limit recheck, directory search and
+open decision. It directs the owner to clear the pending flag before
+lookup even when the file is absent. The [main file checks](step-4-runtime-environments.md#opening-the-main-program)
 carry that same name through approval, private file acquisition and
 copying. The first format read also needs a matching post-copy
 decision. An empty file still goes through argument validation.

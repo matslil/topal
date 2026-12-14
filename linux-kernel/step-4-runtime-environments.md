@@ -459,3 +459,76 @@ immutable value cannot revoke itself. The owner must use only the
 latest state and release every acquired reference on all exits.
 Live acquisition, credential checks and startup remain unverified.
 The [diagnostic pause](step-4-status.md#diagnostic-handoff) continues.
+
+## Checking the process limit before search
+
+[TK-DEC-444 to 446](design/exec-input.md#tk-x64-exec-admission-001)
+move the ordering of executable name copying, the process limit,
+local lookup and open completion into the [startup module](kernel/arch/x86_64/startup/lookup.t).
+Previously a test caller could supply the admitted process directly.
+The ordinary path now has three entry points.
+
+| Function | Inputs and decision |
+| --- | --- |
+| `program-admit` | Copy the name before checking the running task's pending flag. Check the caller on the accounting report. If a check is pending, require a fresh excess decision and return `EAGAIN` while still over the limit. |
+| `program-resolve` | For an admitted name, require the process owner's confirmation after applying `program-clear-limit`. Validate the [directory view](kernel/vfs/namespace.t), walk the copied name and retain its exact spelling. |
+| `program-complete` | Return an earlier error only to the same caller. Require the separate permission decision for a regular file. Only a successful opening offers a private description. |
+
+The [admission cases](tools/device-tree/test_program_attempt.py)
+include a failed name copy with an outstanding limit and an absent
+file after recovery. The first gives `EFAULT` and leaves the flag
+alone. In the second the owner gets the clear directive even though
+the lookup gives `ENOENT`. A stale permission approval cannot turn
+either failure into a file. The [boot namespace](kernel/linux/boot-namespace.t)
+supplies the metadata for `/bin/busybox`. The test never opens that file.
+
+The [directory cases](tools/device-tree/test_path_search.py) distinguish
+a missing directory from the root. The name `usr/lib/ld` resolves
+from the root. It must give no observation for a missing working
+directory, a file in that slot or an absent selection. In each of
+those cases the directory change can preserve the previous root.
+The snapshot builder checks the outcome before using that state.
+
+The [combined comparison](tools/device-tree/test_program_input.py)
+follows an admitted name through two links, a private reference,
+argument copying, the first read and release. The reader receives
+64 bytes of invented text. The ELF handler declines it. Reusing the
+approval with a failed process limit supplies no file or read ticket,
+even with a reported argument fault.
+
+The initial standalone caller declared the VFS library without naming
+a module directly. Directory interpretation passed. File interpretation
+reported `E-UNSUPPORTED-LIBRARY`. The caller now also [selects the VFS
+module directly](../spec/compiler.md#topal-compiler-library-module-selection-001--selective-source-graph)
+and independently checks the copied bytes. Indirect selection alone
+remains unverified by these examples. An early directory case used
+[`root`](../spec/modules.md#topal-namespace-root-001--executable-root-namespace)
+as a local name. The interpreter resolved the namespace and rejected
+it as a file search view. Renaming that binding fixed the test.
+
+The first combined lookup overflowed the directory interpreter's
+stack before the other comparisons ran. Finishing the caller check
+before entering the walk still overflowed. The VFS now extracts
+the spelling before walking and translates the answer afterwards.
+This removes two nested calls during the walk. The same case passed
+under the original limits. The link budget and all fields checked
+on return are unchanged. This establishes no general stack bound.
+
+All 24 hosted cases passed in stages under 512 MiB with swap disabled.
+Each case checked both interpreter entry points and hosted `-O0` and
+`-O2` builds. The [first three admission cases](tools/device-tree/README.md#check-the-process-limit-before-file-search)
+passed at the limit stage. All [nine directory cases](tools/device-tree/README.md#check-local-paths-and-interpreter-lookup)
+passed at the snapshot stage. The combined changes passed five more
+admission cases, the first-read comparison and six controls. For
+[executable names](tools/device-tree/test_exec_lookup.py) I checked
+link traversal, failure order and a cycle. For [interpreter names](tools/device-tree/test_interpreter_lookup.py)
+I checked terminal outcomes, errors and the difference between
+40 and 41 follows.
+
+I treated the operation as high risk and reviewed the caller fields,
+error order, pending state, working directory selection and delegation.
+The process owner still has to serialize requests, supply current
+accounting and permissions, commit the flag update and retain the same
+namespace through file acquisition. The tests supply these observations.
+A matching identifier alone cannot prove freshness. No guest ran.
+The [diagnostic pause](step-4-status.md#diagnostic-handoff) continues.
