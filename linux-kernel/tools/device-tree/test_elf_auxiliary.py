@@ -1,20 +1,61 @@
 """LK-X64-AUXV-002. Synthetic x86-64 startup fields and complete saved records."""
 
+import struct
 import unittest
 
 from published_directory import LINUX_LIBRARY, PublishedComparison
 from test_device_tree import Some, display
-from test_elf_interpreter import TABLE
+from test_elf_interpreter import POLICY, TABLE
 
 
 NATIVE = TABLE.with_name("elf64-auxiliary.t")
+AUXILIARY = TABLE.parents[1] / "policy/exec-auxiliary.t"
+LIBRARIES = LINUX_LIBRARY + POLICY
+MODULES = [NATIVE, AUXILIARY]
+# TOPAL-COMPILER-LIBRARY-MODULE-SELECTION-001 selects both paths in the caller.
 FIELDS = """
 fields is linux elf64-auxiliary auxiliary-file-fields
+codec is policy exec-auxiliary encode-auxv
 missing : Optional (Int, Int, Int, Int, Int, Int) is None
 """
 START = (4096, 20481, 12352, 3, 28674, 20480)
 MOVED = (4096, 20481, 12352, 3, 4098, -4096)
 WORD = 2**64
+
+
+BASE = FIELDS + f"""
+vector is linux elf64-auxiliary native-auxiliary
+encode is linux elf64-auxiliary native-auxv-bytes
+program is Some {display(START)}
+down is Some {display(MOVED)}
+unreported : Optional Int is None
+no-machine : Optional (Int, Int, Int, Optional Int, Boolean) is None
+no-task : Optional (Int, Int, Int, Int, Boolean, Boolean, Optional Int) is None
+no-payloads : Optional (Int, Int, Int) is None
+cpu is Some (2147483649, 2, 4096, unreported, false)
+ids is Some (101, 102, 103, 104, false, false, unreported)
+locations is Some (24576, 24600, 24624)
+report is (machine is cpu, task is ids, payloads is locations)
+"""
+CORE = [
+    (51, 4096), (16, 0x80000001), (6, 4096), (17, 100),
+    (3, 12352), (4, 56), (5, 3), (7, 20480), (8, 0), (9, 20481),
+    (11, 101), (12, 102), (13, 103), (14, 104), (23, 0),
+    (25, 24576), (26, 2), (31, 24600), (15, 24624),
+]
+END = [(0, 0)]
+OPTIONAL = """
+featureful is Some (2147483649, 2, 4096, Some 32768, true)
+delegated is Some (101, 102, 103, 104, true, true, Some 0)
+complete is report with (machine is featureful, task is delegated)
+"""
+FULL = [(33, 32768)] + CORE[:8] + [(8, 1)] + CORE[9:14] + [(23, 1)] + CORE[15:] + [
+    (2, 0), (27, 33), (28, 64), (0, 0),
+]
+
+
+def encoded(pairs):
+    return b"".join(struct.pack("<QQ", tag, value) for tag, value in pairs)
 
 
 class ElfAuxiliary(PublishedComparison):
@@ -24,8 +65,8 @@ class ElfAuxiliary(PublishedComparison):
         for startup, result in cases:
             calls.append("fields (Some " + display(startup) + ")")
             expected.append(None if result is None else Some(result))
-        self.compare_text(FIELDS + "(" + ", ".join(calls) + ")\n", LINUX_LIBRARY,
-                          [NATIVE], display(tuple(expected)), check_file=True)
+        self.compare_text(FIELDS + "(" + ", ".join(calls) + ")\n", LIBRARIES,
+                          MODULES, display(tuple(expected)), check_file=True)
 
     def test_file_fields(self):
         self.compare_fields([
@@ -55,6 +96,87 @@ class ElfAuxiliary(PublishedComparison):
             ((4096, 0, 0, 1, -1, -4096), None),
             ((4096, 0, 0, 1, 0, -WORD), None),
         ])
+
+    def compare_pairs(self, cases, extra=""):
+        calls, expected = zip(*cases, strict=True)
+        body = BASE + extra + "\n(\n  " + ",\n  ".join(calls) + "\n)\n"
+        self.compare_text(body, LIBRARIES, MODULES, display(expected), check_file=True)
+
+    def test_native(self):
+        self.compare_pairs([
+            ("vector (program, report)", Some(CORE + END)),
+            ("vector (program, complete)", Some(FULL)),
+            ("vector (missing, complete)", None),
+        ], OPTIONAL)
+
+    def test_conditions(self):
+        self.compare_pairs([
+            ("vector (program, report with (machine is mapped))", Some([(33, 32768)] + CORE + END)),
+            ("vector (program, report with (machine is restart))", Some(CORE + [(27, 33), (28, 64)] + END)),
+            ("vector (program, report with (task is zero))", Some(CORE + [(2, 0)] + END)),
+            ("vector (down, report)", Some(CORE[:7] + [(7, WORD - 4096)] + CORE[8:] + END)),
+        ], """
+mapped is Some (2147483649, 2, 4096, Some 32768, false)
+restart is Some (2147483649, 2, 4096, unreported, true)
+zero is Some (101, 102, 103, 104, false, false, Some 0)
+""")
+
+    def test_words(self):
+        # The maximum native record has 24 pairs. Only this record
+        # and a missing result cross the output boundary in this case.
+        self.assertEqual(len(encoded(FULL)), 384)
+        self.compare_pairs([
+            ("encode (program, complete)", Some(encoded(FULL))),
+            ("encode (missing, complete)", None),
+        ], OPTIONAL)
+
+    def test_negative_base(self):
+        pairs = CORE[:7] + [(7, WORD - 4096)] + CORE[8:] + END
+        self.assertEqual(len(encoded(pairs)), 320)
+        self.compare_pairs([
+            ("encode (down, report)", Some(encoded(pairs))),
+            ("encode (program, report with (payloads is no-payloads))", None),
+        ])
+
+    def test_unreported(self):
+        self.compare_pairs([
+            ("vector (program, report with (machine is no-machine))", None),
+            ("vector (program, report with (task is no-task))", None),
+            ("vector (program, report with (payloads is no-payloads))", None),
+            ("vector (Some (4096, 0, 0, 0, 0, 0), report)", None),
+            ("vector (program, report)", Some(CORE + END)),
+        ])
+
+    def test_machine(self):
+        self.compare_pairs([
+            (f"vector (program, report with (machine is Some ({fields})))", None)
+            for fields in [
+                "-1, 2, 4096, unreported, false", "1, 4294967296, 4096, unreported, false",
+                "1, 2, 0, unreported, false", f"1, 2, {WORD}, unreported, false",
+                "1, 2, 4096, Some 1, false", f"1, 2, 4096, Some {WORD}, false",
+            ]
+        ])
+
+    def test_task(self):
+        self.compare_pairs([
+            (f"vector (program, report with (task is Some ({fields})))", None)
+            for fields in [
+                "-1, 2, 3, 4, false, false, unreported", "1, 4294967296, 3, 4, true, true, unreported",
+                "1, 2, -1, 4, false, false, unreported", "1, 2, 3, 4294967296, false, false, unreported",
+                "1, 2, 3, 4, false, false, Some (-1)", "1, 2, 3, 4, false, false, Some 2147483648",
+            ]
+        ])
+
+    def test_locations(self):
+        end = (WORD - 16, WORD - 1, WORD - 7)
+        pairs = CORE[:15] + [(25, end[0]), (26, 2), (31, end[1]), (15, end[2])] + END
+        cases = []
+        for bad in [(WORD - 15, 1, 2), (1, WORD, 2), (1, 2, WORD - 6), (0, -1, 1)]:
+            cases.append((f"vector (program, report with (payloads is Some {display(bad)}))", None))
+        # Isolate representability. These independent field extremes
+        # do not establish non-overlap or an actual target address space.
+        cases.append((f"vector (program, report with (payloads is Some {display(end)}))", Some(pairs)))
+        self.compare_pairs(cases)
 
 
 if __name__ == "__main__":
