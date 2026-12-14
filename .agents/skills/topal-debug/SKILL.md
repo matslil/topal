@@ -134,11 +134,19 @@ hidden inside a helper. A missing record or a request to continue the
 project leaves safety denials in force. If the notice is unavailable,
 keep the affected diagnostic paused and continue independent work.
 
-For example, to check a past boot against the current source, compare
-the [recorded digest and current source hash](../../../linux-kernel/labs/qemu/x86_64/debugging.md#compare-a-saved-boot-to-one-source-file).
-Stop at a match, mismatch or missing value. Preparing a private build
-for a later symbol check still advances the paused diagnostic, even if
-another session would perform the check.
+Start from the unresolved question. Never execute a command copied
+from a handoff or evaluate a saved script to discover what it does.
+If a shortcut has no reviewable definition, leave it idle. For a
+documented tool, inspect its current entry point, inputs and fallback
+paths. Even preparing a build for a later symbol check can advance a
+paused diagnostic.
+
+For example, a handoff might say “verify the saved boot.” In the
+[lab runner](../../../linux-kernel/labs/qemu/x86_64/topal_gate.py),
+`verify` can build and start a VM before checking whether to save
+results. To check source identity, [compare the two digests](../../../linux-kernel/labs/qemu/x86_64/debugging.md#compare-a-saved-boot-to-one-source-file)
+and stop at a match, mismatch or missing value. For a fresh boot
+claim, record that the comparison cannot answer it.
 
 Check what a saved command approval covers. For example, the
 [bounded runner](../../../scripts/run_bounded.py) limits memory and
