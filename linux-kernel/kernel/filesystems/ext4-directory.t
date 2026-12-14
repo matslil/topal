@@ -19,6 +19,14 @@ plain? is fn (features : Int, flags : Int) -> Boolean
   simple is not ((encrypted or indexed) or (inline or folded))
   (typed and (not extra)) and simple
 
+# A single plain block may still be read in hash order.
+pub linear? is fn (
+  (size : Int, compatible : Int, incompatible : Int), (length : Int, flags : Int)
+) -> Boolean
+  indexing is (compatible % 64) >= 32
+  hashed is (size = length) and indexing
+  (not hashed) and (plain? (incompatible, flags))
+
 value is fn ((total : Int, scale : Int)) -> Int
   total
 
