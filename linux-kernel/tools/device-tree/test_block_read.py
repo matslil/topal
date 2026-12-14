@@ -20,6 +20,18 @@ owner is (7, 3, 11)
 """
 PENDING = "ReadPending"
 MISSING = "NoReadResult"
+COMPLETE = f"""
+finish is drivers block-read block-complete
+disk is Some (7, 3, 32, 64, 4, 9)
+window is read (disk, (11, 6, 12, 12))
+left : List Int is {display([90, 91, 1, 2, 3, 4, 5, 6])}
+right : List Int is {display([7, 8, 9, 10, 11, 12, 98, 99])}
+chunk is (checked is ask window, status is Some 0, data is left)
+progress is finish (window, chunk)
+last is (checked is ask progress, status is Some 0, data is right)
+done is finish (progress, last)
+"""
+DONE = "ReadBytes " + display(bytes(range(1, 13)))
 
 
 def request(start, length, ticket=11):
@@ -91,6 +103,69 @@ waiting is read (region, (11, 0, 8192, 8192))
         ], f"""
 wide is Some (7, 3, 0, {size}, 512, 512)
 large is Some (7, 3, 8192, 8192, 4096, 12288)
+""")
+
+    def test_sequence(self):
+        self.compare_read([
+            ("ask window", request(36, 8)),
+            ("result (window, owner)", PENDING),
+            ("ask progress", request(44, 8)),
+            ("result (progress, owner)", PENDING),
+            ("ask done", "None"),
+            ("result (done, owner)", DONE),
+            ("result (done, (7, 3, 10))", MISSING),
+            ("result (done, (7, 4, 11))", MISSING),
+            ("result (done, (8, 3, 11))", MISSING),
+            ("result (finish (done, chunk), owner)", DONE),
+        ], COMPLETE)
+
+    def test_status(self):
+        self.compare_read([
+            ("result (failed, owner)", "ReadIoError"),
+            ("ask failed", "None"),
+            ("result (finish (failed, last), owner)", "ReadIoError"),
+            ("result (unknown, owner)", "InvalidReadReply"),
+            ("result (declined, owner)", "UnsupportedRead"),
+            ("result (invalid, owner)", "InvalidReadReply"),
+            ("result (done, owner)", DONE),
+        ], COMPLETE + """
+absent : Optional Int is None
+failed is finish (progress, last with (status is Some 1))
+declined is finish (progress, last with (status is Some 2))
+unknown is finish (progress, last with (status is absent))
+invalid is finish (progress, last with (status is Some 3))
+""")
+
+    def test_routing(self):
+        cases = []
+        for i in range(5):
+            wrong = [7, 3, 11, 44, 8]
+            wrong[i] += 1
+            reply = f"last with (checked is Some {display(tuple(wrong))})"
+            cases.append((f"ask (finish (progress, {reply}))", request(44, 8)))
+        self.compare_read(cases + [
+            ("ask (finish (progress, chunk))", request(44, 8)),
+            ("ask skipped", request(44, 8)),
+            ("result (finish (skipped, last), owner)", DONE),
+            ("result (finish (window, last), owner)", PENDING),
+        ], COMPLETE + """
+absent : Optional (Int, Int, Int, Int, Int) is None
+skipped is finish (progress, last with (checked is absent))
+""")
+
+    def test_payload(self):
+        self.compare_read([
+            ("result (short, owner)", "InvalidReadReply"),
+            ("result (long, owner)", "InvalidReadReply"),
+            ("result (outside, owner)", "InvalidReadReply"),
+            ("result (negative, owner)", "InvalidReadReply"),
+            ("result (done, owner)", DONE),
+        ], COMPLETE + """
+part is right select-index (0 .. 7)
+short is finish (progress, last with (data is part))
+long is finish (progress, last with (data is right append 0))
+outside is finish (progress, last with (data is part append 256))
+negative is finish (progress, last with (data is part append (-1)))
 """)
 
 

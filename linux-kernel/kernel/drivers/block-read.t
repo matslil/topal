@@ -109,3 +109,83 @@ pub block-result is fn (window : ReadWindow, current : (Int, Int, Int)) -> ReadR
     RefusedWindow then NoReadResult
     WaitingWindow data then pending-result (data, current)
     FinalWindow data then owned-result (data, current)
+
+# TK-DEC-451. The queue retains the ticket and its buffer until
+# completion. A reply for another transfer leaves this one pending.
+advance is fn (
+  (key : (Int, Int, Int), next : Int, stop : Int, unit : Int, maximum : Int),
+  gathered : List Int
+) -> ReadWindow
+  next = stop
+    true then FinalWindow (key, ReadBytes gathered)
+    false then WaitingWindow (key, next, stop, unit, maximum, gathered)
+
+consume is fn (
+  (key : (Int, Int, Int), position : Int, stop : Int, unit : Int, maximum : Int, prefix : List Int),
+  (start : Int, length : Int, bytes : List Int)
+) -> ReadWindow
+  next is minimum (stop, start + length)
+  skip is position - start
+  selected is bytes select-index (skip .. (next - start))
+  advance ((key, next, stop, unit, maximum), prefix concat selected)
+
+check-bytes is fn (
+  pending : ((Int, Int, Int), Int, Int, Int, Int, List Int),
+  (key : (Int, Int, Int), start : Int, length : Int, bytes : List Int)
+) -> ReadWindow
+  exact is (entry-count bytes) = length
+  valid is bytes fold exact { ok, b } ok and ((b >= 0) and (b < 256))
+  valid
+    false then FinalWindow (key, InvalidReadReply)
+    true then consume (pending, (start, length, bytes))
+
+failure is fn (status : Int) -> ReadResult
+  status = 1
+    true then ReadIoError
+    false then unsupported status
+
+unsupported is fn (status : Int) -> ReadResult
+  status = 2
+    true then UnsupportedRead
+    false then InvalidReadReply
+
+complete is fn (
+  pending : ((Int, Int, Int), Int, Int, Int, Int, List Int),
+  (key : (Int, Int, Int), start : Int, length : Int, status : Int, bytes : List Int)
+) -> ReadWindow
+  status = 0
+    true then check-bytes (pending, (key, start, length, bytes))
+    false then FinalWindow (key, failure status)
+
+returned is fn (
+  (device : Int, generation : Int, ticket : Int, start : Int, length : Int),
+  (pending : ((Int, Int, Int), Int, Int, Int, Int, List Int), status : Optional Int, bytes : List Int)
+) -> ReadWindow
+  key is (device, generation, ticket)
+  status
+    None then FinalWindow (key, InvalidReadReply)
+    Some code then complete (pending, (key, start, length, code, bytes))
+
+match-request is fn (
+  pending : ((Int, Int, Int), Int, Int, Int, Int, List Int),
+  (actual : (Int, Int, Int, Int, Int), status : Optional Int, bytes : List Int)
+) -> ReadWindow
+  (request pending) = actual
+    false then WaitingWindow pending
+    true then returned (actual, (pending, status, bytes))
+
+receive is fn (
+  pending : ((Int, Int, Int), Int, Int, Int, Int, List Int),
+  reply : Record (checked : Optional (Int, Int, Int, Int, Int), status : Optional Int, data : List Int)
+) -> ReadWindow
+  reply checked
+    None then WaitingWindow pending
+    Some key then match-request (pending, (key, reply status, reply data))
+
+pub block-complete is fn (
+  window : ReadWindow,
+  reply : Record (checked : Optional (Int, Int, Int, Int, Int), status : Optional Int, data : List Int)
+) -> ReadWindow
+  window
+    WaitingWindow pending then receive (pending, reply)
+    otherwise window
