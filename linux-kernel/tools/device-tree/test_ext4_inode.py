@@ -95,6 +95,26 @@ def changed(data, offset):
     return bytes(row)
 
 
+GROUP_READ = PRIMARY_READ + CHECK + """
+primary is decode (current, deliver (done, owner))
+start is drivers block-read selected-read
+descriptor-window is start (filesystems ext4 descriptor-read (primary, (0, 12, 64)))
+descriptor-request is ask descriptor-window
+descriptor-sector is desc concat pad7 concat pad6 concat pad5
+group-reply is receive ((descriptor-request, project descriptor-request), (Some 0, descriptor-sector))
+descriptor-done is finish (descriptor-window, group-reply)
+group-owner is (7, 3, 12)
+group is check ((primary, 0, 12, 64), deliver (descriptor-done, group-owner))
+"""
+SLOT_READ = """
+inode-window is start slot
+inode-request is ask inode-window
+inode-sector is pad7 concat item
+inode-reply is receive ((inode-request, project inode-request), (Some 0, inode-sector))
+inode-done is finish (inode-window, inode-reply)
+failed is finish (inode-window, inode-reply with (status is Some 1))
+"""
+
 ROOT = READ + "read-root is filesystems ext4 root-directory\n"
 
 
@@ -332,25 +352,10 @@ missing : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int) is 
             ("read-root (inspect-inode (key, deliver (inode-done, group-owner)))", "UnavailableRoot"),
             ("read-root (inspect-inode (key, deliver (failed, inode-owner)))", "UnavailableRoot"),
             ("read-root (inspect-inode (key, deliver (inode-done, inode-owner)))", directory(data)),
-        ], PRIMARY_READ + CHECK + TABLE + ROOT + self.bind("desc", descriptor())
-            + self.bind("item", data) + """
-primary is decode (current, deliver (done, owner))
-start is drivers block-read selected-read
-descriptor-window is start (filesystems ext4 descriptor-read (primary, (0, 12, 64)))
-descriptor-request is ask descriptor-window
-descriptor-sector is desc concat pad7 concat pad6 concat pad5
-group-reply is receive ((descriptor-request, project descriptor-request), (Some 0, descriptor-sector))
-descriptor-done is finish (descriptor-window, group-reply)
-group-owner is (7, 3, 12)
-group is check ((primary, 0, 12, 64), deliver (descriptor-done, group-owner))
+        ], TABLE + ROOT + self.bind("desc", descriptor()) + GROUP_READ + """
 selected is table group
 slot is filesystems ext4 inode-read (selected, (2, 13, 256))
-inode-window is start slot
-inode-request is ask inode-window
-inode-sector is pad7 concat item
-inode-reply is receive ((inode-request, project inode-request), (Some 0, inode-sector))
-inode-done is finish (inode-window, inode-reply)
-failed is finish (inode-window, inode-reply with (status is Some 1))
+""" + self.bind("item", data) + SLOT_READ + """
 inode-owner is (7, 3, 13)
 key is (selected, 2, 13, 256)
 """, fields={"header": sealed()}, board=True)
