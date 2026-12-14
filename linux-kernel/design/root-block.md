@@ -423,3 +423,37 @@ freshness and grant conditions across the transition. A successful
 search selects the same inode request as a listing lookup, with the
 same tickets and target checks. Neither result grants access. Indexed
 nodes, hash cookies and namespace changes remain separate obligations.
+
+## TK-EXT4-LINK-001
+
+TK-DEC-498 reads [short link text](../knowledge/common/kernel-design.md#lk-core-ext4-013--short-symbolic-links)
+from a checksummed inode with a live link count and symbolic link mode.
+Require zero sectors, no external attribute block and a zero size high
+word. Check both halves of each block field. Permit only the no-dump
+and no-atime flags in any combination. The first zero in the 60 bytes
+starting at offset 40 must be at the declared length, from 1 through
+59. Discard that zero and all later bytes. A malformed record or
+unsupported representation supplies no text. Do not interpret the
+bytes as a block map, a pathname to open or a character encoding.
+
+TK-DEC-499 retains the exact component selected at every [directory
+descent](#tk-ext4-descent-001). The root has an empty relative prefix.
+Append the selected component and one separator when entering a child.
+Append only the final selected name when identifying a target. Derive
+the suffix from completed lookups, including a listing lookup, never
+from an unchecked path supplied alongside the inode. Keep this identity
+separate from the target text. This handles ordinary components only.
+Leave redundant separators, dots, mount crossings and intermediate
+symbolic links to the path owner.
+
+TK-DEC-500 answers a [delegated link read](proc-directory.md#tk-vfs-link-reply-001)
+on one stable mount. Bind the exact suffix, positive mount object
+and a separate owner grant for the link's partition, inode, generation,
+size, permission bits and link count. Require the same suffix and
+mount in the pending request, positive capacity and a nonnegative link
+allowance. Echo the request with zero intermediate links consumed and
+the full verified text. Supply no local file reference. An unavailable
+answer cannot replace a lookup error or become a successful zero count.
+The VFS checks the reply, clips the bytes and requires its own access
+decision and delivery receipt. Live mount stability, actual permission
+checks, longer links, link traversal and native delivery remain open.
