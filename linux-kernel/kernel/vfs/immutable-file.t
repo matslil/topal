@@ -604,11 +604,14 @@ pub file-prepare-read is fn (state : FileDescription, (request : Record (referen
 read-payload is fn ((offset : Int, data : List Int, position : Int)) -> Optional List Int
   Some data
 
-read-bytes-of is fn (transition : FileTransition) -> Optional List Int
+reply-bytes is fn (reply : FileReply) -> Optional List Int
   absent : Optional List Int is None
-  file-reply transition
+  reply
     FileData result then read-payload result
     otherwise absent
+
+read-bytes-of is fn (transition : FileTransition) -> Optional List Int
+  reply-bytes (file-reply transition)
 
 nonempty-transfer is fn (data : List Int) -> Optional List Int
   absent : Optional List Int is None
@@ -658,13 +661,16 @@ pub file-completed-read is fn (completion : FileReadCompletion) -> FileTransitio
   completion
     CompletedRead values then completed-transition values
 
-read-outcome is fn (transition : FileTransition) -> Record (bytes : Optional List Int, invalid : Boolean, refused : Boolean, untouched : Boolean)
+read-disposition is fn (reply : FileReply) -> Record (bytes : Optional List Int, invalid : Boolean, refused : Boolean, untouched : Boolean)
   absent : Optional List Int is None
-  file-reply transition
+  reply
     InvalidFileInterval then (bytes is absent, invalid is true, refused is false, untouched is false)
     TransferRefused then (bytes is absent, invalid is false, refused is true, untouched is false)
     NoFileReference then (bytes is absent, invalid is false, refused is false, untouched is true)
-    otherwise (bytes is read-bytes-of transition, invalid is false, refused is false, untouched is false)
+    otherwise (bytes is reply-bytes reply, invalid is false, refused is false, untouched is false)
+
+read-outcome is fn (transition : FileTransition) -> Record (bytes : Optional List Int, invalid : Boolean, refused : Boolean, untouched : Boolean)
+  read-disposition (file-reply transition)
 
 bound-read is fn ((transition : FileTransition, reference : Optional (Int, Int), supplied : Optional Int, count : Int)) -> Record (reference : Optional (Int, Int), offset : Optional Int, count : Int, bytes : Optional List Int, invalid : Boolean, refused : Boolean, untouched : Boolean)
   result is read-outcome transition
@@ -1424,3 +1430,75 @@ pub range-io-reference is fn (state : RangeDescription, selected : Optional (Int
   range-slot-metadata (state, selected)
     None then absent
     Some facts then selected
+
+# TK-DEC-489. Preserve the decoded invocation through every provider
+# piece. The proposed transition stays private until target acceptance.
+pub RangeCall is Union
+  PendingRange : (RangeDescription, RangeStage, Optional (Int, Int), Optional Int, Int)
+
+pub RangeReceipt is Union
+  CheckedRange : (RangeDescription, RangeTransition, Optional (Int, Int), Optional Int, Int)
+
+requested-range is fn (
+  state : RangeDescription,
+  (request : Record (reference : Optional (Int, Int), offset : Optional Int, count : Int), capacity : Optional Int)
+) -> RangeStage
+  request reference
+    None then NoRangeTransfer (state, NoFileReference)
+    Some pair then range-prepare (state, (pair, request offset, request count, capacity))
+
+pub range-call is fn (
+  state : RangeDescription,
+  (request : Record (reference : Optional (Int, Int), offset : Optional Int, count : Int), capacity : Optional Int)
+) -> RangeCall
+  stage is requested-range (state, (request, capacity))
+  PendingRange (state, stage, request reference, request offset, request count)
+
+pending-stage is fn (
+  (state : RangeDescription, stage : RangeStage, reference : Optional (Int, Int), supplied : Optional Int, count : Int)
+) -> RangeStage
+  stage
+
+call-stage is fn (call : RangeCall) -> RangeStage
+  call
+    PendingRange fields then pending-stage fields
+
+pub range-call-request is fn (call : RangeCall) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+  range-request (call-stage call)
+
+pub range-call-transfer is fn (call : RangeCall) -> Optional List Int
+  range-transfer (call-stage call)
+
+collect-range is fn (
+  (state : RangeDescription, stage : RangeStage, reference : Optional (Int, Int), supplied : Optional Int, count : Int),
+  incoming : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)
+) -> RangeCall
+  PendingRange (state, range-receive (stage, incoming), reference, supplied, count)
+
+pub range-call-receive is fn (
+  call : RangeCall, incoming : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)
+) -> RangeCall
+  call
+    PendingRange fields then collect-range (fields, incoming)
+
+confirm-range is fn (
+  (state : RangeDescription, stage : RangeStage, reference : Optional (Int, Int), supplied : Optional Int, count : Int),
+  receipt : Optional List Int
+) -> RangeReceipt
+  CheckedRange (state, range-finish (stage, receipt), reference, supplied, count)
+
+pub range-confirm is fn (call : RangeCall, receipt : Optional List Int) -> RangeReceipt
+  call
+    PendingRange fields then confirm-range (fields, receipt)
+
+range-report is fn (
+  (state : RangeDescription, proposed : RangeTransition, reference : Optional (Int, Int), supplied : Optional Int, count : Int)
+) -> Record (reference : Optional (Int, Int), offset : Optional Int, count : Int, bytes : Optional List Int, invalid : Boolean, refused : Boolean, untouched : Boolean)
+  result is read-disposition (range-reply proposed)
+  (reference is reference, offset is supplied, count is count, bytes is result bytes, invalid is result invalid, refused is result refused, untouched is result untouched)
+
+pub range-outcome is fn (
+  pending : RangeReceipt
+) -> Record (reference : Optional (Int, Int), offset : Optional Int, count : Int, bytes : Optional List Int, invalid : Boolean, refused : Boolean, untouched : Boolean)
+  pending
+    CheckedRange fields then range-report fields
