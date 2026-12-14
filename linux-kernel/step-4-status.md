@@ -215,6 +215,10 @@ synthetic `bin/shell` example reaches the second component's inode request.
 An [exact search](step-4-root-block.md#searching-for-one-name) can
 select one component in a plain directory even when listing it would
 require hash cookies. A search result supplies no listing or second lookup.
+The [short link reader](step-4-root-block.md#reading-a-short-symbolic-link)
+keeps that path separate from the text in the inode. It checks the
+mount, suffix and inode grant before replying to a delegated link read.
+Link traversal and other storage representations remain open.
 [Regular file reads](step-4-root-block.md#reading-a-regular-file)
 clip each piece to the request, block and file size. Holes and unwritten
 extents supply zeros. Initialized data requires a new bitmap check and a

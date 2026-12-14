@@ -354,6 +354,14 @@ no allocation bit. The answer is `None`. Only the second case establishes
 a miss. These are [fixed records](../../../step-4-root-block.md#searching-for-one-name).
 Stop at the decision. There is no need to open the path or mount an image.
 
+For a question about a link target, keep the selected name, stored
+bytes, offered prefix and delivery receipt separate. In the [short link
+example](../../../tools/device-tree/README.md#check-a-short-symbolic-link)
+the name is `bin/shell` and the stored bytes spell `../lib/tool`.
+Counting six bytes from the start gives `../lib`. The same length for
+`../bin` cannot confirm delivery. Stop at this comparison. Never resolve
+the example names or use the host filesystem to supply expected bytes.
+
 ### Check providers and toolchain decisions
 
 For an unresolved [provider reference](../../../tools/device-tree/README.md#check-a-provider-reference),

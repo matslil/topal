@@ -1035,3 +1035,110 @@ search and iteration. The [source walkthrough](labs/qemu/x86_64/debugging.md#che
 uses fixed byte lists. Indexed inodes, hash cookies, live permission
 decisions and storage remain open. No image, VM or paused diagnostic
 was used.
+
+## Reading a short symbolic link
+
+[TK-DEC-498 to 500](design/root-block.md#tk-ext4-link-001) connect
+an inode-resident target to the [delegated VFS read](design/proc-directory.md#tk-vfs-link-reply-001).
+The [inode cases](tools/device-tree/test_ext4_link.py) use 256-byte
+records. The text starts at byte 40. A length of 59 leaves byte 99
+for the zero. A length of 60 would reach the generation field. The
+reader checks the first zero at exactly the declared length. It
+preserves nonzero bytes such as 255 and ignores the padding after
+the terminator. It never follows the target.
+
+Both halves of the sector count and external attribute block must
+be zero in this profile. The storage comparison checks that all four
+changed inodes and the control still have the same valid metadata
+before comparing their text results. Only the control supplies text.
+Other storage representations remain unavailable. For the Linux
+classification and the narrower Topal profile, see
+[LK-CORE-EXT4-013](knowledge/common/kernel-design.md#lk-core-ext4-013--short-symbolic-links).
+
+The [path check](tools/device-tree/test_ext4_search.py) keeps the
+selected suffix separately from the inode. The two names `alt` and
+`shell` both select inode 13. The short name alone cannot identify
+the selection under `bin`. Descent retains `bin/` and the final lookup
+appends `shell`. The caller cannot supply a different prefix.
+
+The [owner examples](tools/device-tree/test_ext4_readlink.py) supply
+an explicit grant for mount 7, a suffix and nine version fields.
+These are the device, media generation, partition start and span,
+inode, inode generation, size, permission bits and link count. The
+reply must match both the grant and the delegated request. An
+unavailable source cannot answer a request. The final link consumes
+no allowance for following intermediate links. The owner returns
+the entire text even when the caller supplied a smaller buffer.
+
+In the combined comparison, `/disk/bin/shell` selects mount 7 and
+the exact suffix `bin/shell`. The [x86-64 argument decoder](kernel/arch/x86_64/vfs/descriptor-arguments.t)
+reads the low word of 4294967302 as capacity six. The [namespace](kernel/vfs/namespace.t)
+selects `../lib` from `../lib/tool` after the owner reply. With a
+matching access decision and an exact receipt the result is 6.
+The directory hint described a regular file. Only the verified
+inode established the link type.
+
+The first application combined two bindings named `prefix`. The
+interpreter rejected the duplicate before a result. The revised
+fixture keeps the bitmap prefix and names the six expected bytes
+`clipped`. Its source and expected answers use only invented values.
+
+The [reply checks](tools/device-tree/README.md#check-a-short-symbolic-link)
+varied each of the nine version fields separately. No altered grant
+produced a reply. The matching control did. An early zero in an
+otherwise checksummed link left the selected path visible but supplied
+no link view or reply. The delivery comparison withheld the count
+for an incorrect six-byte receipt and for contradictory success and
+fault reports. A confirmed copy fault with no receipt produced -14.
+Denied access or permission for only the last component yielded no
+payload.
+
+Five inode link cases, two path checks, four reply checks and two
+VFS transfers passed in stages under 512 MiB with swap disabled.
+The [comparisons](tools/device-tree/README.md#check-a-short-symbolic-link)
+checked both interpreter entry points and the hosted x86-64 artifacts
+and results at `-O0` and `-O2`. The existing checksum and inode type
+cases also passed with the shared table fixture.
+
+The high-risk self-review followed the selected component sequence,
+both halves of the block fields, the full target and the truncated
+receipt through their respective owners. These checks assume an
+authorized owner and stable media. They cannot establish live access
+rights, actual user copies or a mounted root. Block-backed links,
+external attribute blocks, encrypted text and following a link during
+lookup remain open. No guest or paused diagnostic was used.
+
+### Directory and file regression checks
+
+The [ordinary child walk](tools/device-tree/test_ext4_walk.py)
+still reached the second inode request. Its ancestor overlap case
+then stopped with code 241 after both interpreter results and before
+a confirmed first build. An experimental representation that stored
+the file cursor once had the same outcome. The cause remains unknown.
+The experiment was discarded. The public file read alternatives,
+checked inputs and expected answers are unchanged.
+
+The original fixture computed two unused values. It planned the
+first root block separately before asking the walk to plan and check
+that block. It also selected `shell` at the root before descending
+through `bin` to select `shell` in the child. The shared fixture now
+separates [block planning](tools/device-tree/test_ext4_blocks.py)
+from supplying a checked root. The [listing](tools/device-tree/test_ext4_lookup.py)
+supplies the same directory data and all original tickets. A caller
+that selects a root file still asks for that name. The child case
+selects only the two components of its own path.
+
+The three file maps passed under the same time and memory limits.
+The first initialized run starts at 30. A later run at 25 overlaps
+the root. A run at 27 overlaps the containing directory. Both blocked
+the file read. The disjoint control at 26 permitted the next bitmap
+request at byte 3072. No filesystem image was involved.
+
+The standalone block bitmap, ordinary root lookup, path aliases,
+partial file read, VFS delivery and ordinary child walk also passed
+with the revised fixture. After the partial read returned `bcde`,
+an unsolicited second reply produced no bytes. The VFS case still
+confirmed the five-byte file `abcde` from its exact receipt.
+Counting each case once across the staged comparisons gives 13
+link and path checks and ten regressions. All used the original
+512 MiB budget with swap disabled.
