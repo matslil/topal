@@ -445,18 +445,24 @@ pub file-read-slot is fn (state : FileDescription, (selected : Optional (Int, In
     None then FileResult (state, NoFileReference)
     Some pair then file-read (state, (pair, sequential, count, confirmation))
 
-pub file-acquired is fn (transition : FileTransition) -> Optional (Int, Int)
+acquired-reference is fn (reply : FileReply) -> Optional (Int, Int)
   missing : Optional (Int, Int) is None
-  file-reply transition
+  reply
     FileReference pair then Some pair
     otherwise missing
 
-pub file-release-outcome is fn (transition : FileTransition) -> Optional Boolean
+pub file-acquired is fn (transition : FileTransition) -> Optional (Int, Int)
+  acquired-reference (file-reply transition)
+
+released-reference is fn (reply : FileReply) -> Optional Boolean
   missing : Optional Boolean is None
-  file-reply transition
+  reply
     FileClosed then Some false
     FileReleased then Some true
     otherwise missing
+
+pub file-release-outcome is fn (transition : FileTransition) -> Optional Boolean
+  released-reference (file-reply transition)
 
 # TK-VFS-OPENAT-BASE-001. A regular file can be a live but unsuitable base.
 file-object is fn ((id : Int, directory : Boolean, size : Int, mode : Int, links : Int)) -> Optional Int
@@ -1356,3 +1362,65 @@ pub range-finish is fn (stage : RangeStage, receipt : Optional List Int) -> Rang
   stage
     NoRangeTransfer fields then finish-untouched (fields, receipt)
     ReadingRange fields then finish-range (fields, receipt)
+
+# TK-VFS-RANGE-DESCRIPTOR-001. Use the same acquisition and release
+# reports as the dense owner. The table must accept each transition.
+pub range-open-slot is fn (
+  (proposed : Optional Int, maximum : Int, quantum : Int),
+  views : (Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int), Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> RangeTransition
+  proposed
+    None then RangeResult (NoRangeFile, NoFileReference)
+    Some id then range-open ((id, maximum, quantum), views)
+
+pub range-copy-slot is fn (state : RangeDescription, selected : Optional (Int, Int)) -> RangeTransition
+  selected
+    None then RangeResult (state, NoFileReference)
+    Some reference then range-duplicate (state, reference)
+
+pub range-close-slot is fn (state : RangeDescription, selected : Optional (Int, Int)) -> RangeTransition
+  selected
+    None then RangeResult (state, NoFileReference)
+    Some reference then range-close (state, reference)
+
+pub range-acquired is fn (transition : RangeTransition) -> Optional (Int, Int)
+  acquired-reference (range-reply transition)
+
+pub range-released is fn (transition : RangeTransition) -> Optional Boolean
+  released-reference (range-reply transition)
+
+range-metadata is fn (
+  (device : Int, media : Int, base : Int, span : Int, object : Int, generation : Int, size : Int, mode : Int, links : Int)
+) -> Optional (Int, Boolean, Int, Int, Int)
+  Some (object, false, size, mode, links)
+
+observe-range is fn (
+  (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), position : Int, next : Int, live : List Int, maximum : Int, quantum : Int),
+  reference : (Int, Int)
+) -> Optional (Int, Boolean, Int, Int, Int)
+  absent : Optional (Int, Boolean, Int, Int, Int) is None
+  range-reference? ((id, live), reference)
+    false then absent
+    true then range-metadata view
+
+selected-metadata is fn (
+  state : RangeDescription, reference : (Int, Int)
+) -> Optional (Int, Boolean, Int, Int, Int)
+  absent : Optional (Int, Boolean, Int, Int, Int) is None
+  state
+    NoRangeFile then absent
+    LiveRange fields then observe-range (fields, reference)
+
+pub range-slot-metadata is fn (
+  state : RangeDescription, selected : Optional (Int, Int)
+) -> Optional (Int, Boolean, Int, Int, Int)
+  absent : Optional (Int, Boolean, Int, Int, Int) is None
+  selected
+    None then absent
+    Some reference then selected-metadata (state, reference)
+
+pub range-io-reference is fn (state : RangeDescription, selected : Optional (Int, Int)) -> Optional (Int, Int)
+  absent : Optional (Int, Int) is None
+  range-slot-metadata (state, selected)
+    None then absent
+    Some facts then selected
