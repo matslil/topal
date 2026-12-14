@@ -1164,3 +1164,195 @@ pub range-close is fn (state : RangeDescription, (owner : Int, serial : Int)) ->
   state
     NoRangeFile then RangeResult (state, NoFileReference)
     LiveRange fields then change-range (fields, (owner, serial, false))
+
+# TK-DEC-486. Hold one serialized description until the caller confirms
+# delivery. The original state survives all partial and failed reads.
+pub RangeStage is Union
+  NoRangeTransfer : (RangeDescription, FileReply)
+  ReadingRange : (RangeDescription, Boolean, Int, Int, List Int)
+
+range-size is fn (
+  (device : Int, media : Int, base : Int, span : Int, object : Int, generation : Int, size : Int, mode : Int, links : Int)
+) -> Int
+  size
+
+range-capacity is fn (
+  (state : RangeDescription, sequential : Boolean, offset : Int, amount : Int),
+  capacity : Optional Int
+) -> RangeStage
+  empty : List Int is Empty
+  fits-capacity? (amount, capacity)
+    false then NoRangeTransfer (state, capacity-refusal capacity)
+    true then ReadingRange (state, sequential, offset, amount, empty)
+
+range-count is fn (
+  (state : RangeDescription, position : Int, sequential : Boolean, offset : Int),
+  (amount : Int, capacity : Optional Int)
+) -> RangeStage
+  empty : List Int is Empty
+  amount = 0
+    true then NoRangeTransfer (state, FileData (offset, empty, position))
+    false then range-capacity ((state, sequential, offset, amount), capacity)
+
+range-interval is fn (
+  (state : RangeDescription, position : Int, size : Int, maximum : Int, quantum : Int),
+  (sequential : Boolean, offset : Int, count : Int, capacity : Optional Int)
+) -> RangeStage
+  file-advance-fits? (offset, count, maximum)
+    false then NoRangeTransfer (state, InvalidFileInterval)
+    true then range-count ((state, position, sequential, offset), (file-read-size (size, offset, count, quantum), capacity))
+
+choose-range is fn (
+  (state : RangeDescription, position : Int, size : Int, maximum : Int, quantum : Int),
+  (supplied : Optional Int, count : Int, capacity : Optional Int)
+) -> RangeStage
+  source is (state, position, size, maximum, quantum)
+  supplied
+    None then range-interval (source, (true, position, count, capacity))
+    Some offset then range-interval (source, (false, offset, count, capacity))
+
+selected-range is fn (
+  (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), position : Int, next : Int, live : List Int, maximum : Int, quantum : Int),
+  (reference : (Int, Int), supplied : Optional Int, count : Int, capacity : Optional Int)
+) -> RangeStage
+  state is LiveRange (id, view, position, next, live, maximum, quantum)
+  range-reference? ((id, live), reference)
+    false then NoRangeTransfer (state, NoFileReference)
+    true then choose-range ((state, position, range-size view, maximum, quantum), (supplied, count, capacity))
+
+range-reference? is fn ((id : Int, live : List Int), (owner : Int, serial : Int)) -> Boolean
+  live-reference? (id, live, owner, serial)
+
+prepare-range is fn (
+  state : RangeDescription, request : ((Int, Int), Optional Int, Int, Optional Int)
+) -> RangeStage
+  state
+    NoRangeFile then NoRangeTransfer (state, NoFileReference)
+    LiveRange fields then selected-range (fields, request)
+
+pub range-prepare is fn (
+  state : RangeDescription,
+  (reference : (Int, Int), supplied : Optional Int, count : Int, capacity : Optional Int)
+) -> RangeStage
+  negative-offset? supplied
+    true then NoRangeTransfer (state, InvalidFileInterval)
+    false then prepare-range (state, (reference, supplied, count, capacity))
+
+range-window is fn (
+  (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), position : Int, next : Int, live : List Int, maximum : Int, quantum : Int),
+  (offset : Int, remaining : Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+  remaining > 0
+    true then Some (view, offset, remaining)
+    false then absent
+
+remaining-range is fn (
+  (state : RangeDescription, sequential : Boolean, offset : Int, amount : Int, data : List Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+  collected is entry-count data
+  state
+    NoRangeFile then absent
+    LiveRange fields then range-window (fields, (offset + collected, amount - collected))
+
+pub range-request is fn (stage : RangeStage) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+  stage
+    ReadingRange fields then remaining-range fields
+    otherwise absent
+
+checked-piece is fn (
+  (view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), offset : Int, remaining : Int),
+  (source : (Int, Int, Int, Int, Int, Int, Int, Int, Int), start : Int, bytes : List Int)
+) -> Optional List Int
+  absent : Optional List Int is None
+  matching is (view = source) and (start = offset)
+  length is (not (empty? bytes)) and ((entry-count bytes) <= remaining)
+  bytes fold (matching and length) { ok, b } ok and ((b >= 0) and (b <= 255))
+    true then Some bytes
+    false then absent
+
+received-piece is fn (
+  request : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int),
+  piece : ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)
+) -> Optional List Int
+  absent : Optional List Int is None
+  request
+    None then absent
+    Some window then checked-piece (window, piece)
+
+range-piece is fn (
+  stage : RangeStage,
+  incoming : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)
+) -> Optional List Int
+  absent : Optional List Int is None
+  incoming
+    None then absent
+    Some piece then received-piece (range-request stage, piece)
+
+append-range is fn (
+  (state : RangeDescription, sequential : Boolean, offset : Int, amount : Int, data : List Int),
+  checked : Optional List Int
+) -> RangeStage
+  checked
+    None then NoRangeTransfer (state, InvalidBacking)
+    Some bytes then ReadingRange (state, sequential, offset, amount, data concat bytes)
+
+unexpected-range is fn ((state : RangeDescription, reply : FileReply)) -> RangeStage
+  NoRangeTransfer (state, InvalidBacking)
+
+pub range-receive is fn (
+  stage : RangeStage, incoming : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)
+) -> RangeStage
+  stage
+    NoRangeTransfer fields then unexpected-range fields
+    ReadingRange fields then append-range (fields, range-piece (stage, incoming))
+
+range-offer is fn (
+  (state : RangeDescription, sequential : Boolean, offset : Int, amount : Int, data : List Int)
+) -> Optional List Int
+  absent : Optional List Int is None
+  (entry-count data) = amount
+    true then nonempty-transfer data
+    false then absent
+
+pub range-transfer is fn (stage : RangeStage) -> Optional List Int
+  absent : Optional List Int is None
+  stage
+    NoRangeTransfer fields then absent
+    ReadingRange fields then range-offer fields
+
+commit-range is fn (
+  (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), position : Int, next : Int, live : List Int, maximum : Int, quantum : Int),
+  (sequential : Boolean, offset : Int, data : List Int)
+) -> RangeTransition
+  changed is after-read (sequential, position, entry-count data)
+  state is LiveRange (id, view, changed, next, live, maximum, quantum)
+  RangeResult (state, FileData (offset, data, changed))
+
+publish-range is fn (
+  state : RangeDescription, delivery : (Boolean, Int, List Int)
+) -> RangeTransition
+  state
+    NoRangeFile then RangeResult (state, NoFileReference)
+    LiveRange fields then commit-range (fields, delivery)
+
+finish-range is fn (
+  (state : RangeDescription, sequential : Boolean, offset : Int, amount : Int, data : List Int),
+  receipt : Optional List Int
+) -> RangeTransition
+  complete is (amount > 0) and ((entry-count data) = amount)
+  complete and (same-bytes? (data, receipt))
+    false then RangeResult (state, UnconfirmedFileRead)
+    true then publish-range (state, (sequential, offset, data))
+
+finish-untouched is fn ((state : RangeDescription, reply : FileReply), receipt : Optional List Int) -> RangeTransition
+  no-transfer? receipt
+    true then RangeResult (state, reply)
+    false then RangeResult (state, UnconfirmedFileRead)
+
+pub range-finish is fn (stage : RangeStage, receipt : Optional List Int) -> RangeTransition
+  stage
+    NoRangeTransfer fields then finish-untouched (fields, receipt)
+    ReadingRange fields then finish-range (fields, receipt)
