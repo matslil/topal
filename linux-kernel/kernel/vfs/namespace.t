@@ -2223,26 +2223,17 @@ pub namespace-search-file is fn (view : SearchView, (path : List Int, budget : I
 
 # The caller supplies its error numbers and the two identities that
 # qualify the name. Keep the original spelling even after link expansion.
-search-origin is fn (
-  (view : SearchView, budget : Int), (object : Int, version : Int, name : List Int)
-) -> FileSearch
-  namespace-search-file (view, (name, budget))
+search-name is fn ((object : Int, version : Int, name : List Int)) -> List Int
+  name
 
-search-request is fn (
-  view : SearchView, (origin : Optional (Int, Int, List Int), budget : Int)
-) -> FileSearch
-  origin
-    None then UnknownSearch
-    Some key then search-origin ((view, budget), key)
-
-pub namespace-search-report is fn (
-  view : SearchView,
+search-report is fn (
+  result : FileSearch,
   request : Record (origin : Optional (Int, Int, List Int), budget : Int, denied : Int, missing : Int, not-directory : Int, too-long : Int, loop-code : Int, directory : Int)
 ) -> Record (origin : Optional (Int, Int, List Int), selected : Optional (Int, Int, Int), error : Optional Int)
   unselected : Optional (Int, Int, Int) is None
   absent : Optional Int is None
   report is (origin is request origin, selected is unselected, error is absent)
-  search-request (view, (request origin, request budget))
+  result
     DirectoryDenied then report with (error is Some (request denied))
     NameAbsent then report with (error is Some (request missing))
     LongComponent then report with (error is Some (request too-long))
@@ -2251,3 +2242,13 @@ pub namespace-search-report is fn (
     FoundDirectory then report with (error is Some (request directory))
     FoundFile facts then report with (selected is Some facts)
     otherwise report
+
+# Finish extracting the spelling before walking. Translate the result
+# only after the walk returns, without keeping helper frames in it.
+pub namespace-search-report is fn (
+  view : SearchView,
+  request : Record (origin : Optional (Int, Int, List Int), budget : Int, denied : Int, missing : Int, not-directory : Int, too-long : Int, loop-code : Int, directory : Int)
+) -> Record (origin : Optional (Int, Int, List Int), selected : Optional (Int, Int, Int), error : Optional Int)
+  request origin
+    None then search-report (UnknownSearch, request)
+    Some key then search-report (namespace-search-file (view, (search-name key, request budget)), request)
