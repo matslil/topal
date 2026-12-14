@@ -344,6 +344,16 @@ comparison](../../../tools/device-tree/README.md#check-a-linear-root-directory)
 and select just those two methods. Both use fixed bytes. Leave the
 contents and condition of the guest filesystem open.
 
+If the question is whether an unavailable listing implies a missing
+name, compare the [search cases](../../../tools/device-tree/test_ext4_search.py)
+in source. In `Ext4Search.test_root` a plain directory on a filesystem
+with indexing enabled gives no listing. Searching for `bin` selects
+inode 11. In `test_absent` the bytes spell `Bin` and the search returns
+`Some false`. In `test_unallocated` the name matches but inode 11 has
+no allocation bit. The answer is `None`. Only the second case establishes
+a miss. These are [fixed records](../../../step-4-root-block.md#searching-for-one-name).
+Stop at the decision. There is no need to open the path or mount an image.
+
 ### Check providers and toolchain decisions
 
 For an unresolved [provider reference](../../../tools/device-tree/README.md#check-a-provider-reference),

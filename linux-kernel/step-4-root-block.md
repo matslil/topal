@@ -979,3 +979,59 @@ The checked caller assumes a stable view and an authorized owner.
 General path resolution, live permission checks, global allocation,
 physical delivery and a mounted root remain open. No image, VM or
 private diagnostic was used.
+
+## Searching for one name
+
+The [lookup and iteration rules](knowledge/common/kernel-design.md#lk-core-ext4-012--lookup-and-iteration)
+can give different answers about a single directory. The
+[synthetic root](tools/device-tree/test_ext4_search.py) has one plain
+block. Its filesystem supports indexing, but the inode has no index.
+Listing it can require hash order and hash cookies. Finding `bin`
+requires neither. [TK-DEC-495 to 497](design/root-block.md#tk-ext4-search-001)
+let the caller select that one name before the first request.
+
+The [reader](kernel/filesystems/ext4.t) keeps the checks on allocation,
+checksums, both leading entries and every block. Even a match in the
+first block of two stays unavailable until the second arrives. A
+duplicate in the second block invalidates the search. This is stricter
+than a Linux lookup that returns on its first match. At EOF the reader
+discards the rows and keeps one answer. A valid miss such as `Bin` is
+distinct from an unavailable lookup such as an unallocated target.
+The caller cannot get a listing or look up a second name from that answer.
+
+The [child search](tools/device-tree/README.md#check-an-exact-directory-search)
+supplies `shell` after selecting `bin`. It must have a separate grant
+for the checked child. A missing grant, an old generation or a slash
+in the next name prevents descent. Listing that child still requires
+hash order. The exact search follows the [same ticket sequence](#walking-below-the-root)
+as a linear directory. It refuses tickets 11 through 19 and requests
+the slot at byte 11264 with ticket 20.
+
+One case supplies a regular file hint and a valid directory inode for
+that slot. The result retains the bytes of `shell`, inode 13 and the
+translated hint 8. The checked mode gives type 4. A regular file view
+is unavailable. Name lookup supplies no permission to read the file
+or enter a directory.
+
+In the first grant comparison, both interpreter results matched.
+The run ended with code 241 before a confirmed `-O0` build. The report
+does not identify the cause. The revised fixture passes the same four
+inputs through one call in a fold and checks each answer in order.
+It still checks the directory view and listing refusal separately.
+Both interpreter modes and both compiler levels passed with the
+original 512 MiB limit and swap disabled.
+
+The [twelve search cases](tools/device-tree/README.md#check-an-exact-directory-search)
+passed in stages, including the revised grant case. Five existing
+cases also passed under the same limit. These covered refusal to
+iterate in hash order, a two-block listing, ordinary lookup and the
+child listing and traversal grant. Each comparison checked the
+directory and single-file interpreter results, then the artifact
+and hosted x86-64 result at `-O0` and `-O2`.
+
+This high-risk change was self-reviewed for grant matching, request
+freshness, refusal to publish a partial result and separation of
+search and iteration. The [source walkthrough](labs/qemu/x86_64/debugging.md#check-a-missing-root-name)
+uses fixed byte lists. Indexed inodes, hash cookies, live permission
+decisions and storage remain open. No image, VM or paused diagnostic
+was used.
