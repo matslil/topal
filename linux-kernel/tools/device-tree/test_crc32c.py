@@ -42,11 +42,13 @@ class Crc32c(PublishedComparison):
             ("sum (4294967295, empty)", Some(ONES)),
             ("sum (305419896, empty)", Some(0x12345678)),
             ("sum (4294967295, sample)", Some(0x1CF96D7C)),
+            ("sum (4294967295, zeros)", Some(crc32c(bytes(8)))),
+            ("sum (4294967295, zeros append 128)", Some(crc32c(bytes(8) + b"\x80"))),
             ("sum (-1, sample)", None),
             ("sum (4294967296, sample)", None),
             ("sum (0, sample append (-1))", None),
             ("sum (0, sample append 256)", None),
-        ], f"sample : List Int is {display(b'123456789')}\n")
+        ], f"sample : List Int is {display(b'123456789')}\nzeros : List Int is {display(bytes(8))}\n")
 
     def test_basis(self):
         # The transition is linear over the 32 register and 8 input bits.

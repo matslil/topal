@@ -17,25 +17,35 @@ initial is fn (seed : Int) -> Register
     (seed % 536870912) >= 268435456, (seed % 1073741824) >= 536870912, (seed % 2147483648) >= 1073741824, (seed % 4294967296) >= 2147483648
   )
 
+# Zero padding has eight clear input bits. Avoid the eight remainder
+# calculations while still advancing the register for every octet.
+input-bits is fn (byte : Int) -> (Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean)
+  byte = 0
+    true then (false, false, false, false, false, false, false, false)
+    false then (
+      (byte % 2) >= 1, (byte % 4) >= 2, (byte % 8) >= 4, (byte % 16) >= 8,
+      (byte % 32) >= 16, (byte % 64) >= 32, (byte % 128) >= 64, byte >= 128
+    )
+
 # Eight successive shifts by one with feedback polynomial 0x82F63B78.
 # f0..f7 are the low bit xor the next input bit at each shift.
 # Output bit i starts with b(i+8) or zero. Include fj when bit
 # i+7-j of the polynomial is set. Pairs share adjacent xor terms.
 step is fn (
   (b0 : Boolean, b1 : Boolean, b2 : Boolean, b3 : Boolean, b4 : Boolean, b5 : Boolean, b6 : Boolean, b7 : Boolean, b8 : Boolean, b9 : Boolean, b10 : Boolean, b11 : Boolean, b12 : Boolean, b13 : Boolean, b14 : Boolean, b15 : Boolean, b16 : Boolean, b17 : Boolean, b18 : Boolean, b19 : Boolean, b20 : Boolean, b21 : Boolean, b22 : Boolean, b23 : Boolean, b24 : Boolean, b25 : Boolean, b26 : Boolean, b27 : Boolean, b28 : Boolean, b29 : Boolean, b30 : Boolean, b31 : Boolean),
-  byte : Int
+  (i0 : Boolean, i1 : Boolean, i2 : Boolean, i3 : Boolean, i4 : Boolean, i5 : Boolean, i6 : Boolean, i7 : Boolean)
 ) -> Register
-  f0 is (b0 xor ((byte % 2) >= 1))
-  f1 is (b1 xor ((byte % 4) >= 2))
+  f0 is b0 xor i0
+  f1 is b1 xor i1
   pair0 is f0 xor f1
-  f2 is (b2 xor ((byte % 8) >= 4))
-  f3 is (b3 xor ((byte % 16) >= 8))
+  f2 is b2 xor i2
+  f3 is b3 xor i3
   pair2 is f2 xor f3
-  f4 is ((b4 xor ((byte % 32) >= 16)) xor f0)
-  f5 is ((b5 xor ((byte % 64) >= 32)) xor pair0)
+  f4 is (b4 xor i4) xor f0
+  f5 is (b5 xor i5) xor pair0
   pair4 is f4 xor f5
-  f6 is (((b6 xor ((byte % 128) >= 64)) xor pair0) xor f2)
-  f7 is (((b7 xor ((byte % 256) >= 128)) xor pair0) xor pair2)
+  f6 is ((b6 xor i6) xor pair0) xor f2
+  f7 is ((b7 xor i7) xor pair0) xor pair2
   pair6 is f6 xor f7
   Bits32 (
     (((b8 xor f1) xor pair2) xor f4), (((b9 xor f0) xor pair2) xor pair4),
@@ -58,7 +68,7 @@ step is fn (
 
 update is fn (state : Register, byte : Int) -> Register
   state
-    Bits32 bits then step (bits, byte)
+    Bits32 bits then step (bits, input-bits byte)
 
 weight is fn (set : Boolean, amount : Int) -> Int
   set
