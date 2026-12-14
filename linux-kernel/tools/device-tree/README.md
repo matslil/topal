@@ -466,6 +466,40 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4LinkTransfer.test_copy Ext4LinkTransfer.test_delivery
 ```
 
+## Check a delegated ext4 open
+
+Trace the [regular open](test_ext4_open.py) on paper first. The
+namespace selects mount 7 and passes the bytes of `shell` to it.
+The [directory](test_ext4_lookup.py) also maps `alt` to inode 13.
+Changing the request and its grant to `alt` while keeping the
+selection of `shell` must withhold the backing. Check the original
+slot separately. Description 1 may install at descriptor 0. A
+different proposal cannot supply its receipt.
+
+For [link traversal](test_ext4_follow.py), take `/bin` as the mount
+point in `test_open`. The two names are `sh` and `busybox`. After
+the first expansion look for a fresh bitmap request at byte 3072,
+then a directory read at byte 25600 and inode 11 at byte 10752.
+The final open requires a new decision even though the same slot
+is pending. In `test_child` the starting directory is below the
+mount. Expect block 27 again and a miss for the replacement name.
+
+The [hosted comparison](#check-the-published-directory-modules)
+uses synthetic records throughout. Review the four lookup modules
+and the selected method first. The slot cases also stage the x86-64
+descriptor and flag adapters, descriptor table, immutable file
+and namespace. They do not open the fixture paths on the host.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_open.py -f -v \
+  Ext4Open.test_decision Ext4Open.test_binding Ext4Slot.test_delivery
+```
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_follow.py -f -v \
+  Ext4LinkedSlot.test_open Ext4Follow.test_self Ext4Follow.test_errors Ext4Follow.test_unsupported Ext4Follow.test_child
+```
+
 ## Check a regular file read
 
 Start with [the selected inode](#check-a-root-member) and
