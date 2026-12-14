@@ -416,6 +416,41 @@ five zeros across a block boundary, and a refusal on a stale
 generation. The last case must leave the next request at zero.
 No case opens a real file for the guest or checks live permissions.
 
+## Check a root member through a descriptor
+
+Follow [the descriptor comparison](test_range_descriptor.py) from a
+four-slot inherited table. The first free slot is 4. A duplicate in
+slot 5 shares its description. Both see five bytes and two links.
+Reusing 4 after a close must leave 5 intact. Compare the [request
+and report](../../design/immutable-file-description.md#tk-vfs-range-descriptor-001)
+before looking at the value returned to the caller.
+
+The [combined case](test_ext4_vfs.py) supplies the regular file from
+the synthetic root lookup above. The only extra published modules
+are the descriptor table and x86-64 argument adapter. All register
+values are integers, including the candidate in the range checks.
+The host runs no file or memory operation on those numbers. Review
+the [hosted module setup](#check-the-published-directory-modules)
+before comparing interpreter and compiler results.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_range_descriptor.py -f -v \
+  RangeDescriptor.test_refused RangeDescriptor.test_slots RangeDescriptor.test_reuse \
+  RangeDescriptor.test_request RangeDescriptor.test_no_data RangeDescriptor.test_incomplete \
+  RangeDescriptor.test_publication RangeDescriptor.test_decision RangeDescriptor.test_report \
+  RangeDescriptor.test_errors RangeDescriptor.test_failed_receipt
+```
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_vfs.py -f -v \
+  Ext4Vfs.test_descriptor
+```
+
+In the combined case look for description 5, serial 1, bytes `ab`,
+a return of 2 and a second two-byte request at offset 2. In the
+separate publication checks, an altered report must withhold the
+result and leave the next sequential request at zero.
+
 ## Check a procfs root
 
 Read the [inventory](test_proc_directory.py), [open and listing cases](test_proc_open.py)

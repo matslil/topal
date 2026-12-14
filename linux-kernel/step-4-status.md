@@ -212,8 +212,10 @@ supplies its type. [Regular file reads](step-4-root-block.md#reading-a-regular-f
 clip each piece to the request, block and file size. Holes and unwritten
 extents supply zeros. Initialized data requires a new bitmap check and a
 matching block reply. The [VFS range owner](step-4-root-block.md#delivering-a-regular-file-read)
-checks the supplied read grant, collects a bounded result and waits
-for an exact byte receipt before advancing an alias. Live permission
+checks the supplied read grant and collects a bounded result.
+The [descriptor path](step-4-source-descriptors.md#reading-a-regular-root-member-through-a-descriptor)
+requires both an exact byte receipt and the matching target result
+before advancing an alias. Live permission
 checks, user copies, stable media, indexed directories,
 external extent nodes, other groups, partition discovery, queue
 operation, full filesystem validation and a live root mount remain open.
