@@ -975,3 +975,94 @@ pub file-release-retained is fn (hold : FileRetention) -> FileRetention
   hold
     HoldingFile data then release-held data
     otherwise NoRetention
+
+# TK-VFS-MAIN-FILE-001. The calling image and spelling are opaque
+# context for the process owner. Keep its file reference private.
+pub MainFile is Union
+  NoMainFile
+  HoldingMain : (((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), FileDescription, (Int, Int))
+  MainReleased
+
+main-state is fn (
+  key : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), result : FileTransition
+) -> MainFile
+  file-acquired result
+    None then NoMainFile
+    Some ref then HoldingMain (key, file-state result, ref)
+
+main-backing is fn (
+  (source : (Int, Int, Int, Int, Int, Int), name : List Int, object : Int, size : Int, mode : Int, description : Int),
+  (facts : (Int, Boolean, Int, Int, Int), contents : Optional List Int, id : Int, maximum : Int, quantum : Int)
+) -> MainFile
+  selected is (description = id) and (facts = (object, false, size, mode, 1))
+  valid is name fold (not (empty? name)) { ok, b } ok and ((b > 0) and (b <= 255))
+  selected and valid
+    false then NoMainFile
+    true then main-state ((source, name, object, size, mode, description), open-backing ((id, maximum, quantum), (facts, contents)))
+
+main-metadata is fn (
+  key : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int),
+  backing : Record (description : Int, metadata : Optional (Int, Boolean, Int, Int, Int), bytes : Optional List Int, maximum : Int, quantum : Int)
+) -> MainFile
+  backing metadata
+    None then NoMainFile
+    Some facts then main-backing (key, (facts, backing bytes, backing description, backing maximum, backing quantum))
+
+pub file-open-main is fn (
+  approved : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int),
+  backing : Record (description : Int, metadata : Optional (Int, Boolean, Int, Int, Int), bytes : Optional List Int, maximum : Int, quantum : Int)
+) -> MainFile
+  approved
+    None then NoMainFile
+    Some key then main-metadata (key, backing)
+
+main-key is fn (
+  (key : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), state : FileDescription, ref : (Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int)
+  Some key
+
+pub file-main-key is fn (main : MainFile) -> Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int) is None
+  main
+    HoldingMain data then main-key data
+    otherwise absent
+
+main-window is fn (
+  (key : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), state : FileDescription, ref : (Int, Int)),
+  (limit : Int, ticket : Optional (Int, Int, Int, Int, Int))
+) -> Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+  file-window (state, (ref, limit, ticket))
+
+pub file-main-window is fn (
+  main : MainFile, (limit : Int, ticket : Optional (Int, Int, Int, Int, Int))
+) -> Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+  absent : Optional List Int is None
+  main
+    HoldingMain data then main-window (data, (limit, ticket))
+    otherwise (ticket is ticket, bytes is absent)
+
+main-interpreter is fn (
+  (key : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), state : FileDescription, ref : (Int, Int)),
+  peer : Record (selection : Optional (Int, Int, List Int, Int, Int, Int, Int), metadata : Optional (Int, Boolean, Int, Int, Int), bytes : Optional List Int, maximum : Int, quantum : Int)
+) -> FileRetention
+  file-retain (state, (reference is ref, selection is peer selection, metadata is peer metadata, bytes is peer bytes, maximum is peer maximum, quantum is peer quantum))
+
+pub file-main-interpreter is fn (
+  main : MainFile,
+  peer : Record (selection : Optional (Int, Int, List Int, Int, Int, Int, Int), metadata : Optional (Int, Boolean, Int, Int, Int), bytes : Optional List Int, maximum : Int, quantum : Int)
+) -> FileRetention
+  main
+    HoldingMain data then main-interpreter (data, peer)
+    otherwise NoRetention
+
+release-main is fn (
+  (key : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), state : FileDescription, ref : (Int, Int))
+) -> MainFile
+  file-reply (file-close (state, ref))
+    FileReleased then MainReleased
+    otherwise HoldingMain (key, state, ref)
+
+pub file-release-main is fn (main : MainFile) -> MainFile
+  main
+    HoldingMain data then release-main data
+    otherwise NoMainFile
