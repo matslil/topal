@@ -10,7 +10,7 @@ from test_ext4_descriptor import CHECK, LOCATE, SEED, checked, observation
 from test_ext4_inode import (
     GROUP_READ, SLOT_READ, accepted, changed, descriptor, directory, inode, ready,
 )
-from test_ext4_integrity import checksummed, sealed
+from test_ext4_integrity import ORDINARY, checksummed, sealed
 
 
 # Set inode numbers 2, 8, 9 and 64 in group zero.
@@ -114,7 +114,7 @@ last is (bits select-index (0 .. 7)) append 0
     def test_compact(self):
         data = descriptor(width=32, bitmap_crc=BITMAP_CRC)
         facts = (REGION, 11, 4096, 512, 0, 4, 128, 64, 256, 32, 60, 0x42, 0x46B)
-        primary = "ChecksummedGeometry " + display((facts, SEED, 0, 0))
+        primary = "ChecksummedGeometry " + display((facts, SEED, 0, 0, ORDINARY))
         group = checked(data, primary, 0)
         table = ready(incompatible=0x42)
         self.compare_headers([

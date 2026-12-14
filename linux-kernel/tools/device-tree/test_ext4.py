@@ -87,8 +87,12 @@ class HeaderComparison(PublishedComparison):
         bindings, parts = [], []
         # Share the zero padding, keeping all 1024 bytes in each comparison.
         position = 0
-        for start, stop in ((0, 120), (206, 208), (254, 256), (336, 340), (373, 374),
-                            (624, 628), (1019, 1024)):
+        spans = [(0, 120), (206, 208), (254, 256), (336, 340), (373, 374),
+                 (624, 628), (1019, 1024)]
+        for start, stop in ((224, 228), (576, 584), (620, 624), (640, 644)):
+            if any(values[start:stop]):
+                spans.append((start, stop))
+        for start, stop in sorted(spans):
             if start > position:
                 self.assertFalse(any(values[position:start]))
                 parts.append(f"(pad9 select-index ({position} .. {start}))")
