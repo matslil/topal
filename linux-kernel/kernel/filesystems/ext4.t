@@ -253,13 +253,16 @@ read-range is fn (
 ) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
   Some (region, request)
 
+selected-request is fn (selected : Selection) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+  selected
+    SelectedRange found then read-range found
+    otherwise absent
+
 pub descriptor-read is fn (
   primary : Primary, input : (Int, Int, Int)
 ) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
-  absent : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
-  selection (primary, input)
-    SelectedRange found then read-range found
-    otherwise absent
+  selected-request (selection (primary, input))
 
 # TK-DEC-460. Bind the exact observation to the source used to
 # calculate the metadata seed. A checksum never grants authority.
@@ -426,3 +429,47 @@ pub inode-table is fn (descriptor : Descriptor) -> InodeTable
   descriptor
     ChecksummedDescriptor observed then descriptor-table observed
     otherwise UnavailableTable
+
+# TK-DEC-463. A slot belongs to one table. Use the one-based
+# inode number only after establishing its group-relative position.
+slot-range is fn (
+  (prior : Int, descriptor : Int, group : Int),
+  (start : Int, count : Int, width : Int, number : Int, ticket : Int, space : Int)
+) -> Optional (Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int) is None
+  index is (number - 1) - (group * count)
+  inside is (number > 0) and ((index >= 0) and (index < count))
+  fresh is (ticket > 0) and ((not (ticket = prior)) and (not (ticket = descriptor)))
+  inside and (fresh and (width <= space))
+    false then absent
+    true then Some (ticket, start + (width * index), width, space)
+
+slot-request is fn (
+  (start : Int, count : Int, width : Int),
+  (identity : (Int, Int, Int), number : Int, ticket : Int, space : Int)
+) -> Optional (Int, Int, Int, Int)
+  slot-range (identity, (start, count, width, number, ticket, space))
+
+slot-selection is fn (
+  (region : (Int, Int, Int, Int, Int, Int), request : Optional (Int, Int, Int, Int)),
+  (size : Int, incompatible : Int, readonly : Int, seed : Int)
+) -> Selection
+  request
+    None then NoSelection
+    Some chosen then SelectedRange (region, chosen, seed)
+
+table-slot is fn (
+  (region : (Int, Int, Int, Int, Int, Int), identity : (Int, Int, Int), slots : (Int, Int, Int), context : (Int, Int, Int, Int)),
+  (number : Int, ticket : Int, space : Int)
+) -> Selection
+  slot-selection ((region, slot-request (slots, (identity, number, ticket, space))), context)
+
+inode-selection is fn (table : InodeTable, input : (Int, Int, Int)) -> Selection
+  table
+    ReadyTable fields then table-slot (fields, input)
+    otherwise NoSelection
+
+pub inode-read is fn (
+  table : InodeTable, input : (Int, Int, Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  selected-request (inode-selection (table, input))

@@ -39,6 +39,10 @@ def ready(*args, **kwargs):
     return "ReadyTable " + display(table_fields(*args, **kwargs))
 
 
+def slot_at(offset, width=256, space=256):
+    return display(Some((REGION, (13, offset, width, space))))
+
+
 class Ext4Inode(HeaderComparison):
     def bind(self, name, data):
         bindings = []
@@ -110,6 +114,42 @@ class Ext4Inode(HeaderComparison):
              ready(size=1024, width=128, incompatible=0x42)),
             (descriptor(bitmap=3, allocation=4, start=122, width=32), INVALID),
         ], changes={20: 1, 24: 0, 28: 0, 88: 128, 96: 0x42}, offset=2048)
+
+    def with_table(self, cases, setup="", *, changes=None, data=None, group=0,
+                   offset=4096):
+        data = descriptor(group) if data is None else data
+        source = LOCATE + CHECK + TABLE + self.bind("desc", data)
+        row = observation("desc", group=group, offset=offset, count=len(data))
+        source += f"selected is table ({row})\n"
+        source += "plan-slot is filesystems ext4 inode-read\n"
+        self.compare_headers(cases, source + setup, fields={"header": sealed(changes)})
+
+    def test_positions(self):
+        self.with_table([
+            ("plan-slot (selected, (1, 13, 256))", slot_at(32768)),
+            ("plan-slot (selected, (2, 13, 512))", slot_at(33024, space=512)),
+            ("plan-slot (selected, (64, 13, 256))", slot_at(48896)),
+            ("plan-slot (selected, (65, 13, 256))", "None"),
+            ("plan-slot (selected, (0, 13, 256))", "None"),
+            ("plan-slot (selected, (2, 13, 255))", "None"),
+            ("plan-slot (selected, (2, 11, 256))", "None"),
+            ("plan-slot (selected, (2, 12, 256))", "None"),
+            ("plan-slot (selected, (2, 0, 256))", "None"),
+        ])
+
+    def test_next(self):
+        self.with_table([
+            ("plan-slot (selected, (64, 13, 256))", "None"),
+            ("plan-slot (selected, (65, 13, 256))", slot_at(557056)),
+            ("plan-slot (selected, (128, 13, 256))", slot_at(573184)),
+            ("plan-slot (selected, (129, 13, 256))", "None"),
+        ], data=descriptor(1, bitmap=129, allocation=130, start=136), group=1, offset=4160)
+
+    def test_refused(self):
+        self.with_table([
+            ("selected", INVALID),
+            ("plan-slot (selected, (2, 13, 256))", "None"),
+        ], data=descriptor(start=1))
 
 
 if __name__ == "__main__":
