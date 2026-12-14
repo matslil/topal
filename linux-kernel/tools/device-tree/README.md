@@ -140,6 +140,27 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
 Check the [observed outcomes](../../step-4-root-block.md#primary-checksum-and-metadata-seed).
 These applications operate on lists of integers without disk or VM access.
 
+## Check a group descriptor
+
+Review the [synthetic cases](test_ext4_descriptor.py) with the
+[primary checksum inputs](#check-the-primary-checksum-and-metadata-seed).
+The caller uses the same hosted modules and adds no device access.
+A large group index is just an integer. Only the primary and individual
+descriptor records become lists of bytes.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_descriptor.py -f -v \
+  Ext4Descriptor.test_positions Ext4Descriptor.test_boundary Ext4Descriptor.test_narrow \
+  Ext4Descriptor.test_layout Ext4Descriptor.test_table Ext4Descriptor.test_checksum \
+  Ext4Descriptor.test_identity Ext4Descriptor.test_shape Ext4Descriptor.test_explicit \
+  Ext4Descriptor.test_compact Ext4Descriptor.test_distributed Ext4Descriptor.test_order \
+  Ext4Descriptor.test_board
+```
+
+Compare the [locations and outcomes](../../step-4-root-block.md#ordinary-group-descriptors).
+The successful board case should keep the second 64-byte record
+from a 512-byte reply, including its original checksum field.
+
 ## Check a procfs root
 
 Read the [inventory](test_proc_directory.py), [open and listing cases](test_proc_open.py)
