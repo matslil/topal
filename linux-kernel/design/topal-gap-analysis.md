@@ -391,6 +391,21 @@ the transaction. The [tests](../tools/device-tree/test_elf_auxiliary.py)
 include a missing owner and a missing interpreter. No compiler
 or core language change was needed.
 
+### Returning the old image and the new file
+
+Both interpreter modes accepted a request selection of type
+`Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int))`. The
+first hosted build reported an unsupported function result. The
+[result check](../../src/topal-language/src/compiler_model/external_record_fields.rs)
+uses the [ABI classifier](../../src/topal-language/src/compiler_model/function_body_context_member_span.rs).
+It admits a three-integer payload directly. The recursive product
+check excludes that specialized tuple as a nested product here.
+
+The [x86-64 request](../kernel/arch/x86_64/startup/exec.t) keeps
+all six source fields together and returns the three target fields
+alongside them in the same optional value. The [comparison](../tools/device-tree/test_exec_image.py)
+checks the full result. No language rule or compiler behavior changed.
+
 ### Folding a path over a Device Tree
 
 The [file service](device-tree-files.md) uses `List List Int` for component
