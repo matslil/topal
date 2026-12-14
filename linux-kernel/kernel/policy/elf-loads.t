@@ -1,0 +1,151 @@
+use language (version is v0.1)
+
+# TK-LINUX-ELF-INTERVALS-001. All numbers describe unplaced half-open
+# intervals. A checked row contains the original index, flags, file
+# bounds, virtual start, zero tail start, memory end, page bounds and
+# original alignment. The result grants no memory or file access.
+pub LoadCheck is Enum (ValidLoad, BadLoadFields, BadLoadIndex, BadFileSpan, BadMemorySpan, BadLoadAlignment, EmptyLoad, WritableCode, BackwardLoad, SharedPage)
+
+pub LoadIntervals is Union
+  MissingLoadInput
+  NoLoadSegments
+  RejectedLoad : (Int, LoadCheck)
+  CheckedLoads : ((Int, Int, Int, Int, Int, Int, Int), Int, List (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int))
+
+LoadScan is Union
+  Scanning : (Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int))
+  FailedRow : (Int, LoadCheck)
+
+word? is fn (value : Int) -> Boolean
+  (value >= 0) and (value < 18446744073709551616)
+
+# Called only on positive, bounded words.
+power? is fn (value : Int) -> Boolean
+  powers is collect (1 iterate ({ i } i * 2) take-while ({ i } i <= value))
+  powers fold false { found, n } found or (n = value)
+
+# Keep the nonzero proof local to each use of dynamic modulo.
+congruent? is fn ((left : Int, right : Int), width : Int) -> Boolean
+  width = 0
+    true then false
+    false then (left % width) = (right % width)
+
+envelope? is fn ((page : Int, ceiling : Int)) -> Boolean
+  valid is ((word? page) and (page > 0)) and ((word? ceiling) and (ceiling >= page))
+  valid
+    false then false
+    true then (power? page) and (congruent? ((ceiling, 0), page))
+
+page-start is fn (value : Int, page : Int) -> Int
+  page = 0
+    true then -1
+    false then value - (value % page)
+
+page-end is fn (value : Int, page : Int) -> Int
+  page-start ((value + page) - 1, page)
+
+alignment? is fn ((offset : Int, start : Int), alignment : Int) -> Boolean
+  alignment <= 1
+    true then true
+    false then (power? alignment) and (congruent? ((offset, start), alignment))
+
+fields? is fn ((index : Int, flags : Int, offset : Int, start : Int, stored : Int, memory : Int, alignment : Int)) -> Boolean
+  bits is (flags >= 0) and (flags < 4294967296)
+  positions is (word? offset) and (word? start)
+  lengths is (word? stored) and (word? memory)
+  (bits and positions) and (lengths and (word? alignment))
+
+# A zero-only load has a real memory interval and an empty file interval.
+# Round ends only after checking the exact bounds.
+keep-row is fn (
+  (prior : List (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), page : Int),
+  (index : Int, flags : Int, offset : Int, start : Int, stored : Int, memory : Int, alignment : Int)
+) -> LoadScan
+  end is start + memory
+  low is page-start (start, page)
+  high is page-end (end, page)
+  interval is (index, flags, offset, offset + stored, start, start + stored, end, low, high, alignment)
+  Scanning (index, start, high, prior append interval)
+
+# All conditions below use bounded fields and a nonzero page size.
+# Keep the first failure even when several conditions hold.
+check-next is fn (prior : LoadCheck, (bad : Boolean, reason : LoadCheck)) -> LoadCheck
+  bad and (prior = ValidLoad)
+    true then reason
+    false then prior
+
+# Earlier page ends can never exceed the previous one. A hole between
+# two loads stays a hole.
+inspect-row is fn (
+  (last : Int, previous : Int, upper : Int, prior : List (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), count : Int, size : Int, page : Int, ceiling : Int),
+  (index : Int, flags : Int, offset : Int, start : Int, stored : Int, memory : Int, alignment : Int)
+) -> LoadScan
+  row is (index, flags, offset, start, stored, memory, alignment)
+  ordinal is check-next (ValidLoad, ((index <= last) or (index >= count), BadLoadIndex))
+  file is check-next (ordinal, ((stored > memory) or ((offset + stored) > size), BadFileSpan))
+  address is check-next (file, ((start + memory) > ceiling, BadMemorySpan))
+  length is check-next (address, (memory = 0, EmptyLoad))
+  same is congruent? ((offset, start), page)
+  aligned is check-next (length, (not (same and (alignment? ((offset, start), alignment))), BadLoadAlignment))
+  permissions is check-next (aligned, ((flags % 4) = 3, WritableCode))
+  order is check-next (permissions, (start < previous, BackwardLoad))
+  result is check-next (order, ((page-start (start, page)) < upper, SharedPage))
+  result
+    ValidLoad then keep-row ((prior, page), row)
+    otherwise FailedRow (index, result)
+
+index-of is fn ((index : Int, flags : Int, offset : Int, start : Int, stored : Int, memory : Int, alignment : Int)) -> Int
+  index
+
+visit is fn (
+  (last : Int, previous : Int, upper : Int, prior : List (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  (row : (Int, Int, Int, Int, Int, Int, Int), count : Int, size : Int, page : Int, ceiling : Int)
+) -> LoadScan
+  fields? row
+    false then FailedRow (index-of row, BadLoadFields)
+    true then inspect-row ((last, previous, upper, prior, count, size, page, ceiling), row)
+
+advance is fn (
+  prior : LoadScan, step : ((Int, Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)
+) -> LoadScan
+  prior
+    FailedRow problem then prior
+    Scanning state then visit (state, step)
+
+finish is fn (
+  (info : (Int, Int, Int, Int, Int, Int, Int), page : Int),
+  (last : Int, start : Int, upper : Int, checked : List (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> LoadIntervals
+  empty? checked
+    true then NoLoadSegments
+    false then CheckedLoads (info, page, checked)
+
+scan is fn (
+  (object : Int, version : Int, size : Int, kind : Int, entry : Int, offset : Int, count : Int),
+  (rows : List (Int, Int, Int, Int, Int, Int, Int), page : Int, ceiling : Int)
+) -> LoadIntervals
+  empty : List (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int) is Empty
+  initial is Scanning (-1, 0, 0, empty)
+  result is rows fold initial { state, row } advance (state, (row, count, size, page, ceiling))
+  result
+    FailedRow problem then RejectedLoad problem
+    Scanning data then finish (((object, version, size, kind, entry, offset, count), page), data)
+
+inspect is fn (
+  (object : Int, version : Int, size : Int, kind : Int, entry : Int, offset : Int, count : Int, rows : List (Int, Int, Int, Int, Int, Int, Int)),
+  (page : Int, ceiling : Int)
+) -> LoadIntervals
+  current is ((object > 0) and (version > 0)) and ((word? size) and (size >= 64))
+  format is ((kind = 2) or (kind = 3)) and (word? entry)
+  table is ((count > 0) and (count <= 1170)) and ((offset >= 0) and ((offset + (56 * count)) <= size))
+  valid is (current and format) and (table and (envelope? (page, ceiling)))
+  valid
+    false then MissingLoadInput
+    true then scan ((object, version, size, kind, entry, offset, count), (rows, page, ceiling))
+
+pub load-intervals is fn (
+  input : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)), limits : (Int, Int)
+) -> LoadIntervals
+  input
+    None then MissingLoadInput
+    Some data then inspect (data, limits)
