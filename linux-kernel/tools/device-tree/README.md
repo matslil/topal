@@ -426,7 +426,44 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_search.py -f -v \
-  Ext4Search.test_child Ext4Search.test_grant Ext4Search.test_target
+  Ext4Search.test_child Ext4Search.test_grant Ext4Search.test_target Ext4Search.test_alias
+```
+
+## Check a short symbolic link
+
+Start with the [inode examples](test_ext4_link.py). In `test_limits`
+the longest accepted target occupies bytes 40 through 98. Byte 99
+must be zero. In `test_storage` check the matching inode summaries
+before comparing the rejected records with the one that supplies
+text. The [path examples](test_ext4_search.py) above show why the
+inode number alone cannot determine the selected name.
+
+For a comparison between tools, review the [hosted module setup](#check-the-published-directory-modules).
+The link tests supply invented inode slots, checksums and directory
+blocks to the same four modules as the exact search. Both interpreter
+modes and the two compiler profiles use byte lists throughout.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_link.py -f -v \
+  Ext4Link.test_limits Ext4Link.test_text Ext4Link.test_kind Ext4Link.test_storage Ext4Link.test_flags
+```
+
+For the [reply examples](test_ext4_readlink.py) compare the full link
+text with the answer to the caller. The storage reader keeps all eleven
+bytes of `../lib/tool` even with capacity three. The two transfer cases
+also use the VFS namespace and x86-64 argument modules. Their request
+names `/disk/bin/shell` with capacity six. Expect the delegated suffix
+`bin/shell`, the delivered bytes `../lib` and count six. Changing
+the receipt to `../bin` must withhold the count. No path is followed.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_readlink.py -f -v \
+  Ext4LinkReply.test_text Ext4LinkReply.test_binding Ext4LinkReply.test_version Ext4LinkReply.test_malformed
+```
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_readlink.py -f -v \
+  Ext4LinkTransfer.test_copy Ext4LinkTransfer.test_delivery
 ```
 
 ## Check a regular file read
