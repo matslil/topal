@@ -10,12 +10,15 @@ from test_elf_loads import INTERVALS, LOADS
 
 BASE = INTERVALS + """
 propose is policy elf-loads propose-pages
+place is policy elf-loads place-file
+unused : List (Int, Int) is Empty
 no-offer : Optional (Int, Int, Int) is None
 no-input : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)) is None
 """
 MAIN = (8, 41, 32768, 3, 12289, 64, 3)
 ROWS = [(0, 4, 0, 4096, 232, 300, 4096), (2, 5, 4097, 12289, 2, 4096, 8192)]
-DOMAIN = (4096, 4096, 65536)
+PLACED = [(0, 4, 0, 232, 12288, 12520, 12588, 12288, 16384, 4096),
+          (2, 5, 4097, 4099, 20481, 20483, 24577, 20480, 28672, 8192)]
 
 
 def source_rows(info, rows):
@@ -41,13 +44,11 @@ class ElfPlacement(PublishedComparison):
         self.compare_text(text, POLICY, [LOADS], "(" + ", ".join(answers) + ")", check_file=True)
 
     def test_positions(self):
-        placed = [(0, 4, 0, 232, 12288, 12520, 12588, 12288, 16384, 4096),
-                  (2, 5, 4097, 4099, 20481, 20483, 24577, 20480, 28672, 8192)]
         self.compare_cases("main is " + source_rows(MAIN, ROWS), [
             "propose (main, (Some (8, 41, 12288), 4096, 4096, 28672))",
             "propose (main, (Some (8, 41, 12288), 4096, 4096, 24576))",
             "propose (main, (Some (8, 41, 8192), 4096, 4096, 65536))",
-        ], [pages(MAIN, 8192, 20481, (12352, True), placed),
+        ], [pages(MAIN, 8192, 20481, (12352, True), PLACED),
             refusal("PositionBounds"), refusal("PositionAlignment")])
 
     def test_domain(self):
@@ -92,6 +93,48 @@ class ElfPlacement(PublishedComparison):
             "propose (main, (Some (8, 41, 16385), 16384, 16384, 65536))",
         ], [pages(info, -16384, None, (16448, False), placed, page=16384),
             refusal("PositionAlignment")])
+
+    def compare_reserved(self, examples):
+        bindings = "main is " + source_rows(MAIN, ROWS)
+        calls, expected = [], []
+        for ranges, result in examples:
+            busy = "unused" + "".join(" append " + display(item) for item in ranges)
+            calls.append(f"place (main, (Some (8, 41, 12288), 4096, 4096, 65536, {busy}))")
+            expected.append(result)
+        self.compare_cases(bindings, calls, expected)
+
+    def test_reserved(self):
+        fit = pages(MAIN, 8192, 20481, (12352, True), PLACED)
+        overlap = refusal("OccupiedPage")
+        self.compare_reserved([
+            ([], fit),
+            ([(28672, 65536), (4096, 12288), (16384, 20480), (4096, 8192)], fit),
+            ([(12288, 16384)], overlap),
+            ([(4096, 16384)], overlap),
+            ([(4096, 8192), (16384, 24576)], overlap),
+            ([(4096, 65536)], overlap),
+            # Only the last byte of the zero tail needs this whole page.
+            ([(24576, 28672)], overlap),
+        ])
+
+    def test_invalid_ranges(self):
+        bad = refusal("InvalidReservation")
+        self.compare_reserved([
+            ([(0, 4096)], bad), ([(28672, 69632)], bad),
+            ([(8192, 8192)], bad), ([(8192, 4096)], bad),
+            ([(4097, 8192)], bad), ([(4096, 8191)], bad),
+            ([(12288, 16384), (28672, 28673)], bad),
+        ])
+
+    def test_zero_page(self):
+        info = (8, 41, 32768, 3, 0, 64, 1)
+        bindings = "main is " + source_rows(info, [(0, 6, 0, 0, 0, 4096, 0)])
+        data = [(0, 6, 0, 0, 4096, 4096, 8192, 4096, 8192, 0)]
+        self.compare_cases(bindings, [
+            "place (main, (Some (8, 41, 4096), 4096, 0, 8192, unused append (0, 4096)))",
+            "place (main, (Some (8, 41, 4096), 4096, 0, 8192, unused append (4096, 8192)))",
+            "place (main, (Some (8, 41, 4096), 4096, 0, 4096, unused append (0, 4096)))",
+        ], [pages(info, 4096, None, None, data), refusal("OccupiedPage"), refusal("PositionBounds")])
 
 
 if __name__ == "__main__":
