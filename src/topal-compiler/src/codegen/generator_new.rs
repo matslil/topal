@@ -924,7 +924,7 @@ impl<'a> Generator<'a> {
         );
         let mut field_index = 1;
         let mut payloads = Vec::with_capacity(sum.alternatives.len());
-        for alternative in &sum.alternatives {
+        for alternative in sum.alternatives.iter() {
             let payload = if let Some(payload_type) = &alternative.payload {
                 let field = body.instruction(
                     &format!("extractvalue {aggregate_type} {aggregate}, {field_index}"),

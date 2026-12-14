@@ -448,7 +448,7 @@ impl Generator<'_> {
                     location,
                 );
                 for (index, (label, alternative)) in
-                    labels.iter().zip(&sum.alternatives).enumerate()
+                    labels.iter().zip(sum.alternatives.iter()).enumerate()
                 {
                     body.start_block(label);
                     self.emit_write_literal(&alternative.name, body, span);
