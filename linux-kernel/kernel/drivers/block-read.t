@@ -69,6 +69,15 @@ pub block-read is fn (
     None then RefusedWindow
     Some facts then start-window (facts, input)
 
+# TK-DEC-461. Keep the region and its request together when
+# a filesystem selects a range. Reuse all block reader checks.
+pub selected-read is fn (
+  selected : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> ReadWindow
+  selected
+    None then RefusedWindow
+    Some request then start-window request
+
 minimum is fn (left : Int, right : Int) -> Int
   left < right
     true then left
