@@ -230,7 +230,8 @@ can supply an initialized block.
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_extents.py -f -v \
   Ext4Extents.test_runs Ext4Extents.test_sparse Ext4Extents.test_boundary \
   Ext4Extents.test_header Ext4Extents.test_order Ext4Extents.test_physical \
-  Ext4Extents.test_length Ext4Extents.test_shape
+  Ext4Extents.test_length Ext4Extents.test_shape Ext4Extents.test_windows \
+  Ext4Extents.test_exclusions Ext4Extents.test_format Ext4Extents.test_intervals
 ```
 
 The [allocation and read cases](test_ext4_blocks.py) reuse the
@@ -350,6 +351,36 @@ Check the outcome for each ticket. A two-block walk uses tickets
 11 through 18. Number 19 can select the target with 256 bytes of
 space. An absent name, an unavailable lookup and a selected name
 awaiting a valid inode reply are different outcomes.
+
+## Check a regular file read
+
+Start with [the selected inode](#check-a-root-member) and
+[the file comparisons](test_ext4_file.py). All payloads, block
+numbers and replies are synthetic. For the five-byte file in
+`test_partial`, a request for ten bytes at position 1 may return
+only `bcde`. The bytes spelling `AFTER` are outside the file.
+The [selection and receipt rules](../../design/root-block.md#tk-ext4-file-001)
+let you check this answer without reading an image or starting a VM.
+
+To compare Topal execution, review the [hosted module setup](#check-the-published-directory-modules).
+The tests add invented data to the same checksum and filesystem
+modules as the root lookup. The file name stays a list of bytes.
+The host runs the comparison in a fresh temporary workspace.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_file.py -f -v \
+  Ext4File.test_partial Ext4File.test_receipt Ext4File.test_free \
+  Ext4File.test_directory Ext4File.test_metadata Ext4File.test_sparse \
+  Ext4File.test_sparse_eof Ext4File.test_follow Ext4File.test_completion \
+  Ext4File.test_mismatch Ext4File.test_tickets Ext4File.test_second_block \
+  Ext4File.test_pending Ext4File.test_late
+```
+
+Compare [the byte intervals](../../step-4-root-block.md#reading-a-regular-file).
+A hole followed by an unwritten extent supplies two pieces of zeros.
+A hole followed by a free block in an initialized extent supplies the
+first piece and then fails. Neither a pending read nor a failure
+supplies an EOF response.
 
 ## Check a procfs root
 
