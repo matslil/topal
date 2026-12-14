@@ -54,7 +54,7 @@ def header(kind=2, *, offset=64, count=1, entry=0, machine=62, width=56):
                        entry, offset, 64, width, count)
 
 
-class ElfFiles(PublishedComparison):
+class FileComparison(PublishedComparison):
     def compare_files(self, body, expected, *, paired=False):
         source = PROGRAM + (READER if paired else WINDOW) + PREFIX + body
         self.compare_text(source, LINUX_LIBRARY + POLICY + VFS_LIBRARY,
@@ -70,6 +70,8 @@ prefix is observe-prefix (file, (front, none))
 checked is review prefix
 """
 
+
+class ElfFiles(FileComparison):
     def test_prefix(self):
         # A positional window reads past the application quantum, leaves
         # the alias at three and never reports a 257th byte.

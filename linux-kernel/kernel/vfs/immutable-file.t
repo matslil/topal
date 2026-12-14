@@ -362,6 +362,27 @@ pub file-metadata is fn (state : FileDescription, reference : (Int, Int)) -> Opt
     InactiveFile then absent
     LiveFile row then observe-file (row, reference)
 
+# TK-X64-ELF-LOAD-INPUT-001. Bind the length to the live description
+# that supplies positional views. A reported snapshot size may differ.
+measured-file is fn (
+  (id : Int, facts : (Int, Boolean, Int, Int, Int), bytes : List Int, position : Int, next : Int, live : List Int, maximum : Int, quantum : Int),
+  reference : (Int, Int)
+) -> Optional (Int, Int, Int)
+  absent : Optional (Int, Int, Int) is None
+  current is window-reference? ((id, live), reference)
+  current and ((file-size facts) = (entry-count bytes))
+    false then absent
+    true then measured-size (id, facts)
+
+measured-size is fn (id : Int, (object : Int, directory : Boolean, size : Int, mode : Int, links : Int)) -> Optional (Int, Int, Int)
+  Some (object, id, size)
+
+pub file-version-size is fn (state : FileDescription, reference : (Int, Int)) -> Optional (Int, Int, Int)
+  absent : Optional (Int, Int, Int) is None
+  state
+    InactiveFile then absent
+    LiveFile row then measured-file (row, reference)
+
 pub file-duplicate is fn (state : FileDescription, reference : (Int, Int)) -> FileTransition
   apply-action ((state, ShareFile), reference)
 
