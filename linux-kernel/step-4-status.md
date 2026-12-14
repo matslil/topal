@@ -201,7 +201,9 @@ checksum and the dimensions of inode 2. The [allocation check](step-4-root-block
 requires its bit to be set in the verified inode bitmap before both
 request and delivery. The [root block reader](step-4-root-block.md#mapping-root-data)
 checks inode-resident extents and group zero allocation before
-accepting one full synthetic directory block. Directory interpretation,
+accepting one full synthetic directory block. The [directory reader](step-4-root-block.md#checking-the-first-directory-block)
+checks the first linear root block and retains its origin with the
+names. Further blocks, indexed directories, target inode checks,
 external extent nodes, other groups, partition discovery, queue
 operation, full filesystem validation and a live root mount remain open.
 

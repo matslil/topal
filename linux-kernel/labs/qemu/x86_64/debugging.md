@@ -327,6 +327,23 @@ and acceptance of supplied bytes. If execution is needed, follow the
 with just those methods. Stop at the allocation, request and result.
 Leave the contents of any real volume unknown.
 
+### Check a missing root name
+
+Start with the [invented directory](../../../tools/device-tree/test_ext4_directory.py)
+in `Ext4Directory.test_root`. The entry named `bin` ends at byte
+36. The last entry spans 976 bytes, ending at byte 1012 just before
+the checksum. In `test_late` the first example changes the last
+stride to 977 and computes a valid checksum for that input. The
+second keeps the stride and gives the last entry inode 65 when the
+volume has only 64. In both cases the [decoder](../../../kernel/filesystems/ext4-directory.t)
+must withhold even `bin`. A good checksum alone cannot qualify a name.
+
+For a question about those examples, stop at the [expected rows](../../../step-4-root-block.md#checking-the-first-directory-block).
+For a discrepancy between Topal implementations, review the [hosted
+comparison](../../../tools/device-tree/README.md#check-a-linear-root-directory)
+and select just those two methods. Both use fixed bytes. Leave the
+contents and condition of the guest filesystem open.
+
 ### Check providers and toolchain decisions
 
 For an unresolved [provider reference](../../../tools/device-tree/README.md#check-a-provider-reference),

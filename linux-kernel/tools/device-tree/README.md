@@ -96,10 +96,12 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
 ```
 
 The [nine filesystem cases](test_ext4.py) use an invented superblock.
-Every header case selects the [checksum](../../kernel/checksums/crc32c.t)
-and [extent](../../kernel/filesystems/ext4-extents.t) modules explicitly.
-The controls expect a zero residue for a single zero byte seeded with zero
-and no address for a one-byte block map.
+Every header case selects the [checksum](../../kernel/checksums/crc32c.t),
+[extent](../../kernel/filesystems/ext4-extents.t) and
+[directory](../../kernel/filesystems/ext4-directory.t) modules explicitly.
+The controls expect a zero residue for a single zero byte seeded with
+zero, no address for a one-byte block map and rejection of a one-byte
+directory block.
 The [geometry reader](../../kernel/filesystems/ext4.t) should receive
 the same 1024 bytes from two 512-byte replies and from the middle
 of a 4096-byte reply. Neither result qualifies a mount.
@@ -119,6 +121,9 @@ block device, lab runner, VM or guest program is needed.
 Start with the [independent polynomial calculation](test_crc32c.py).
 The hosted [Topal checksum](../../kernel/checksums/crc32c.t) should
 return the same raw residue, including when a message arrives in parts.
+Starting from `0xFFFFFFFF`, eight zero bytes should give `0x73D74D75`.
+Appending `0x80` changes the residue to `0xC6ECAC24`. These checks
+distinguish processing zero padding from dropping it.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_crc32c.py -f -v \
@@ -252,6 +257,37 @@ transfers in the same comparison.
 Compare [the expected ranges and their limits](../../step-4-root-block.md#mapping-root-data).
 These are ordinary hosted calculations over invented bytes. No test
 needs to open an image or start the lab.
+
+## Check a linear root directory
+
+The [reader](../../kernel/filesystems/ext4-directory.t) consumes
+ordinary bytes. Start with the [synthetic cases](test_ext4_directory.py)
+and check the [hosted source selection](#check-a-root-partition-read).
+The isolated comparisons stage only the checksum and directory modules.
+The volume cases add the mapping, allocation and delivery checks.
+Only the board case also needs the board, driver and transport modules.
+None of these cases reads a real partition.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_directory.py -f -v \
+  Ext4Directory.test_checksum Ext4Directory.test_coverage Ext4Directory.test_seed \
+  Ext4Directory.test_marker Ext4Directory.test_shape Ext4Directory.test_format \
+  Ext4Directory.test_large Ext4Directory.test_records Ext4Directory.test_unused \
+  Ext4Directory.test_lengths Ext4Directory.test_names Ext4Directory.test_last \
+  Ext4Directory.test_maximum Ext4Directory.test_octets Ext4Directory.test_root \
+  Ext4Directory.test_anchors Ext4Directory.test_duplicates Ext4Directory.test_aliases \
+  Ext4Directory.test_late Ext4Directory.test_damaged Ext4Directory.test_profile \
+  Ext4Directory.test_root_large Ext4Directory.test_selected Ext4Directory.test_count \
+  Ext4Directory.test_missing_type Ext4Directory.test_wrong_seed Ext4Directory.test_released \
+  Ext4Directory.test_board
+```
+
+A matching checksum does not guarantee a valid record sequence.
+Compare `test_late` and `test_count` with `test_selected`. Keep
+the inode bound and the file type feature tied to the primary.
+Use [the expected rows](../../step-4-root-block.md#checking-the-first-directory-block)
+to check names, type hints and byte ends. The last row stops just
+before the checksum tail. Further blocks remain unexamined.
 
 ## Check a procfs root
 
