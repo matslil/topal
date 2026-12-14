@@ -251,12 +251,13 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   ExecImage.test_request ExecImage.test_failures ExecImage.test_source \
   ExecImage.test_target ExecImage.test_descriptors ExecImage.test_proposal \
   ExecImage.test_running ExecImage.test_files ExecImage.test_direct \
-  ExecImage.test_entry ExecImage.test_rebinding ExecImage.test_observation
+  ExecImage.test_entry ExecImage.test_empty_file ExecImage.test_rebinding ExecImage.test_observation
 ```
 
-Require twelve results. The main entry is 20481 and the interpreter
-entry is 28674. Both must survive. No descriptor should be dropped
-for an incomplete or rejected copy.
+Require thirteen results. The main entry is 20481 and the interpreter
+entry is 28674. Both must survive. An empty main file can reach the
+copy but cannot supply an entry. No descriptor should be dropped for
+an incomplete or rejected copy.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_exec_commit.py -f -v \
