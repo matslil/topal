@@ -204,3 +204,24 @@ can use 48 bits and filesystem-block units with huge files.
 Recheck these field conditions, placement and checksum coverage
 together when updating the baseline. See the [inode reader](../../design/root-block.md#tk-ext4-inode-001).
 
+## LK-CORE-EXT4-005 — Inode allocation bitmap
+
+Reviewed for Linux 7.2.9. The [group descriptor](https://docs.kernel.org/filesystems/ext4/group_descr.html)
+records the inode bitmap block separately from the table and block
+bitmap. The low checksum is at byte 26 and the high half, when present,
+at byte 58. These fields are covered by the descriptor checksum.
+The [bitmap calculation](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/bitmap.c#L19-L41) uses the metadata
+seed over the first `inodes_per_group / 8` whole bytes. The group number
+is absent. A 32-byte descriptor carries only the low 16 bits.
+[Verification](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ialloc.c#L81-L115) distinguishes a bad checksum
+from an unused slot.
+
+Each [bit](https://docs.kernel.org/filesystems/ext4/bitmaps.html)
+describes the corresponding slot within that group. The [bit order](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ext4.h#L1331-L1337)
+starts at the least significant bit of the first byte. For example,
+the [orphan reader](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ialloc.c#L1386-L1401) subtracts one from an
+inode number, selects the group and tests its bit. This is evidence
+for numbering. It does not specify a required Linux root lookup
+sequence. Recheck numbering, byte coverage and descriptor widths
+when changing the baseline. See [Topal allocation checks](../../design/root-block.md#tk-ext4-allocation-001).
+
