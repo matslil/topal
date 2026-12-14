@@ -380,3 +380,10 @@ quantum at open. Its decision is for this serialized invocation.
 Equality checks cannot authenticate a target decision, distinguish
 identical reports from separate calls or undo an actual copy. Other
 targets supply their own read limits, argument checks and error codes.
+
+TK-DEC-491 binds the slot proposal to those limits in the x86-64
+adapter. Preserve an absent proposal. Use the same transfer limit
+when opening and when checking a result. The [root member](root-block.md#tk-ext4-range-001)
+supplies the file view and bytes. The table supplies the description
+identity. A read grant, confirmation of delivery and the target's
+decision still have separate owners.
