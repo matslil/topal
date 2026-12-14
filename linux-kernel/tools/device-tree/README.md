@@ -185,6 +185,34 @@ the file keeps the same name through replacement. The old access
 decision must cease to work. A matching decision after confirmed
 startup must return all twelve bytes.
 
+## Check the process limit before file search
+
+Read the [fixed caller and observations](test_program_attempt.py).
+The process owner supplies a pending flag and, only if needed,
+the result of a fresh count check. The [startup module](../../kernel/arch/x86_64/startup/lookup.t)
+orders copying, admission, search and the open decision. The
+[directory module](../../kernel/vfs/namespace.t) checks the selected
+working directory. The [boot comparison](../../kernel/linux/boot-namespace.t)
+uses names and metadata only. Stop at source if the question concerns
+those inputs. No application file or live count is needed.
+
+For a hosted comparison, check the [runner](published_directory.py)
+and its [output checks](test_compiled_policy.py). Each case also calls
+the VFS copy directly on the alias and checks the exact returned name.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_program_attempt.py -f -v \
+  ProgramAttempt.test_limit ProgramAttempt.test_order ProgramAttempt.test_binding \
+  ProgramAttempt.test_local ProgramAttempt.test_early ProgramAttempt.test_lookup \
+  ProgramAttempt.test_stale ProgramAttempt.test_boot
+```
+
+Expect eight results. Stop on the first failure. A failed name copy
+takes priority over a pending limit failure. A continuing excess
+takes priority over a missing file. Once the excess has gone away,
+the pending flag must clear even if opening the file fails.
+See [the limits of the comparison](../../step-4-runtime-environments.md#checking-the-process-limit-before-search).
+
 ## Check the main program before reading it
 
 Start with the [open decision](test_program_open.py), [file lifetime](test_main_file.py)
@@ -224,10 +252,13 @@ open file gives a successful read of zero bytes.
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_program_input.py -f -v \
   ProgramInput.test_links ProgramInput.test_caller ProgramInput.test_file \
   ProgramInput.test_copy ProgramInput.test_owner ProgramInput.test_agreement \
-  ProgramInput.test_prefix ProgramInput.test_late ProgramInput.test_empty
+  ProgramInput.test_prefix ProgramInput.test_late ProgramInput.test_empty \
+  ProgramInput.test_attempt
 ```
 
-Expect nine results. A failed copy prevents inspection. In the
+Expect ten results. A failed copy prevents inspection. The last case
+starts with a pending process limit and covers both a continuing
+excess and a successful recheck through file release. In the
 successful case, a request for 256 bytes from offset zero returns the
 64 available bytes. A separate policy answer covers those same bytes.
 See the [report and limits](../../step-4-runtime-environments.md#opening-the-main-program).
@@ -585,14 +616,16 @@ Both checks build ordinary hosted Topal comparisons.
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_path_search.py -f -v \
   PathSearch.test_follow PathSearch.test_components PathSearch.test_order \
   PathSearch.test_search_right PathSearch.test_inventory PathSearch.test_loop \
-  PathSearch.test_delegation
+  PathSearch.test_delegation PathSearch.test_snapshot PathSearch.test_snapshot_checks
 ```
 
-Check all seven results before continuing. From `/lib`, the name `ld`
+Check all nine results before continuing. From `/lib`, the name `ld`
 selects object 6. The name `/lib64/alias` selects object 5 after two
 links. With only one follow available it fails. A delegated path keeps
 the remaining budget and the unseen suffix. A missing search decision
-must withhold the result.
+must withhold the result. The snapshot cases also check the working
+directory. A failed selection can preserve the previous directory.
+The new view must withhold its answer in that case.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_interpreter_lookup.py -f -v \
