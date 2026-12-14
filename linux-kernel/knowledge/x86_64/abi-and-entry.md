@@ -741,6 +741,46 @@ does not provide either. Its pair count and order are local choices.
 When updating the baseline, recheck required and conditional tags,
 word widths, pointer targets, payload lifetimes and termination.
 
+## LK-X64-AUXV-002 — Native pair order and conditions
+
+For the ordinary native x86-64 ELF path on Linux 7.2.9, the
+[architecture entries](https://github.com/gregkh/linux/blob/v7.2.9/arch/x86/include/asm/elf.h#L329-L335)
+come first. An enabled vDSO supplies [tag 33](https://github.com/gregkh/linux/blob/v7.2.9/arch/x86/include/uapi/asm/auxvec.h#L9-L12).
+The minimum signal stack size follows with tag 51 even without
+a vDSO. This [kernel requirement](https://docs.kernel.org/arch/x86/elf_auxvec.html)
+depends on the machine. Native 64-bit applications do not get
+the 32-bit `AT_SYSINFO` entry.
+
+Read the [generic order](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L245-L298)
+with the [tag numbers](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/linux/auxvec.h#L9-L42)
+and [main and interpreter roles](#lk-x64-elf-008--placement-and-entry-roles).
+Order is a baseline observation. Applications can look up entries
+by type with [getauxval](https://man7.org/linux/man-pages/man3/getauxval.3.html).
+
+| Group in order | Native values |
+| --- | --- |
+| Machine | First [feature mask](https://github.com/gregkh/linux/blob/v7.2.9/arch/x86/include/asm/elf.h#L236-L249), [page size](https://github.com/gregkh/linux/blob/v7.2.9/arch/x86/include/asm/elf.h#L219-L226), [accounting rate](https://github.com/gregkh/linux/blob/v7.2.9/include/asm-generic/param.h#L8-L10) of [100](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/asm-generic/param.h#L5-L7) |
+| Files | Main table address, entry width, count, interpreter displacement, [preserve-argument-zero flag](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/linux/binfmts.h#L22-L23), main entry |
+| Process | Real and effective user IDs, real and effective group IDs in the target user namespace, secure-execution indicator |
+| Payloads and features | Random byte address, second feature mask, execution filename address and platform address |
+| Conditional tail | Executable descriptor if supplied, then both restartable sequence entries if configured |
+| End | Zero type and zero value |
+
+The [interpreter displacement](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L684-L703)
+is an unsigned native word. A downward shift has its value
+modulo 2⁶⁴. Descriptor zero is distinct from an absent descriptor.
+The [restartable sequence layout](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/linux/rseq.h#L175-L208)
+puts the end marker at byte 33. The [allocation alignment](https://github.com/gregkh/linux/blob/v7.2.9/include/linux/rseq.h#L163-L173)
+uses the [next power of two](https://github.com/gregkh/linux/blob/v7.2.9/include/linux/bitops.h#L216-L222),
+64 bytes. These are specific to this revision. Native x86-64
+defines two feature masks and no separate [base platform](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L155-L162).
+
+The resulting vector contains 20 to 24 pairs including termination.
+Recheck the architecture prefix, generic conditions, target word
+width, mask definitions and restartable sequence structure when
+changing the baseline. The [general Topal path](../../design/elf-auxiliary.md)
+keeps the fixed nineteen-pair static qualification separate.
+
 ## LK-X64-SIGNAL-001 — Signal frame and restart boundary
 
 Signal delivery changes a running user context. It selects the normal or
