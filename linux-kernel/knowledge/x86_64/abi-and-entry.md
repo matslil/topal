@@ -684,6 +684,35 @@ profile restrictions before any use. They do not predict Linux's
 error order or mapping outcomes. Recheck field widths, alignment,
 the table translation and both limits when changing the baseline.
 
+## LK-X64-ELF-008 — Placement and entry roles
+
+For native x86-64 on Linux 7.2.9, distinguish the first page
+of a load from the [base address](https://gabi.xinuos.com/elf/07-pheader.html#base-address)
+of the file. The displacement is the difference between the
+actual first page and its declared page address. Each segment of
+the same file moves by the same amount. The main executable and
+the interpreter can have different displacements.
+
+The [main file choice](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L1064-L1108)
+keeps `ET_EXEC` at its declared addresses. For `ET_DYN`, an
+[initial placement](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L1110-L1203)
+depends on the interpreter, alignment, address selection and the
+first mapping result. The [file mapping path](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L381-L400)
+can temporarily require the entire span. Permanent load coverage
+alone cannot establish that this step will succeed. The
+[interpreter path](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L653-L720)
+also derives its own displacement and checks final ranges.
+
+The [entry choice](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L1245-L1297)
+uses the adjusted interpreter entry when present and the adjusted
+main entry otherwise. In both cases the [auxiliary vector](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L253-L260)
+identifies the main `AT_ENTRY`, `AT_PHDR`, `AT_PHENT` and `AT_PHNUM`.
+`AT_BASE` is the interpreter displacement, zero without an interpreter.
+Recheck both roles, target page size, alignment and the initial span
+reservation on a baseline change. The [Topal calculation](../../design/elf-placement.md)
+checks proposed final positions. Choosing those positions and making
+mappings are separate obligations.
+
 ## LK-X64-AUXV-001 — ELF startup information
 
 For Linux 7.2.9 on native x86-64, the auxiliary vector follows the
