@@ -33,6 +33,20 @@ deliver is drivers block-read block-delivery
 """
 
 
+PRIMARY_READ = """
+current is (volume, 11)
+window is read (volume, plan (11, 1024))
+first-read is ask window
+left is header select-index (0 .. 512)
+right is header select-index (512 .. 1024)
+one is receive ((first-read, project first-read), (Some 0, left))
+again is finish (window, one)
+second-read is ask again
+two is receive ((second-read, project second-read), (Some 0, right))
+done is finish (again, two)
+"""
+
+
 def geometry(region=REGION, *, size=4096, blocks=512, first=0, groups=4,
              span=128, inode=256, descriptor=64, incompatible=0xC2):
     return "PrimaryGeometry " + display((
@@ -103,17 +117,7 @@ class Ext4(HeaderComparison):
             ("decode (current, deliver (done, owner))", geometry()),
             ("decode ((volume, 12), deliver (done, owner))", ABSENT),
             ("ask (read (volume, plan (11, 1023)))", "None"),
-        ], """
-current is (volume, 11)
-window is read (volume, plan (11, 1024))
-first-read is ask window
-left is header select-index (0 .. 512)
-right is header select-index (512 .. 1024)
-one is receive ((first-read, project first-read), (Some 0, left))
-again is finish (window, one)
-second-read is ask again
-two is receive ((second-read, project second-read), (Some 0, right))
-done is finish (again, two)
+        ], PRIMARY_READ + """
 failed is finish (again, two with (status is Some 1))
 """, board=True)
 
