@@ -1,0 +1,116 @@
+"""TK-EXT4-INODE-001. Invented records for one selected ext4 group."""
+
+import unittest
+
+from test_crc32c import crc32c
+from test_device_tree import Some, display
+from test_ext4 import PRIMARY_READ, REGION, HeaderComparison
+from test_ext4_descriptor import CHECK, LOCATE, SEED, observation
+from test_ext4_integrity import sealed
+
+
+TABLE = "table is filesystems ext4 inode-table\n"
+ROOT_TABLE = 8
+INVALID = "InvalidTable"
+UNSUPPORTED = "UnsupportedTable"
+UNAVAILABLE = "UnavailableTable"
+
+
+def descriptor(group=0, *, bitmap=2, allocation=3, start=ROOT_TABLE, flags=4,
+               width=64, seed=SEED):
+    data = bytearray(width)
+    for offset, block in ((0, bitmap), (4, allocation), (8, start)):
+        data[offset:offset + 4] = (block % 2**32).to_bytes(4, "little")
+        if width >= 64:
+            data[offset + 32:offset + 36] = (block >> 32).to_bytes(4, "little")
+    data[18:20] = flags.to_bytes(2, "little")
+    residue = crc32c(group.to_bytes(4, "little") + data, seed)
+    data[30:32] = (residue & 0xFFFF).to_bytes(2, "little")
+    return bytes(data)
+
+
+def table_fields(start=ROOT_TABLE, *, group=0, size=4096, per_group=64,
+                 width=256, incompatible=0xC2, readonly=0x46B, seed=SEED, region=REGION):
+    return (region, (11, 12, group), (start * size, per_group, width),
+            (size, incompatible, readonly, seed))
+
+
+def ready(*args, **kwargs):
+    return "ReadyTable " + display(table_fields(*args, **kwargs))
+
+
+class Ext4Inode(HeaderComparison):
+    def bind(self, name, data):
+        bindings = []
+        sample = self.bind_bytes(name, data, bindings)
+        bindings.append(f"{name} is {sample}")
+        return "\n".join(bindings) + "\n"
+
+    def tables(self, rows, *, changes=None, group=0, offset=4096):
+        source = LOCATE + CHECK + TABLE
+        cases = []
+        for i, (data, expected) in enumerate(rows):
+            name = f"desc{i}"
+            source += self.bind(name, data)
+            value = observation(name, group=group, offset=offset, count=len(data))
+            cases.append((f"table ({value})", expected))
+        self.compare_headers(cases, source, fields={"header": sealed(changes)})
+
+    def test_bounds(self):
+        self.tables([
+            (descriptor(), ready()),
+            (descriptor(start=124), ready(124)),
+            (descriptor(start=125), INVALID),
+            (descriptor(start=2**32 + 8), INVALID),
+            (descriptor(bitmap=0), INVALID),
+            (descriptor(allocation=1), INVALID),
+        ])
+
+    def test_overlap(self):
+        self.tables([
+            (descriptor(bitmap=3), INVALID),
+            (descriptor(bitmap=8), INVALID),
+            (descriptor(allocation=11), INVALID),
+            (descriptor(bitmap=7, allocation=12), ready()),
+            (descriptor(flags=1), UNSUPPORTED),
+            (descriptor(1), UNAVAILABLE),
+        ])
+
+    def test_reservation(self):
+        self.tables([
+            (descriptor(), INVALID),
+            (descriptor(bitmap=6, allocation=7), ready()),
+            (descriptor(bitmap=12, allocation=13, start=5), INVALID),
+        ], changes={206: 4})
+
+    def test_creator(self):
+        self.tables([(descriptor(), UNSUPPORTED)], changes={72: 1})
+
+    def test_fraction(self):
+        self.tables([(descriptor(), INVALID)], changes={0: 260, 40: 65})
+
+    def test_flexible(self):
+        self.tables([
+            (descriptor(1), ready(group=1, incompatible=0x2C2)),
+            (descriptor(1, start=508), ready(508, group=1, incompatible=0x2C2)),
+            (descriptor(1, start=509), INVALID),
+        ], group=1, offset=4160, changes={96: 0x2C2})
+
+    def test_last(self):
+        # The last group occupies blocks [384, 396) even though its span is 128.
+        self.tables([
+            (descriptor(3, bitmap=384, allocation=385, start=392), ready(392, group=3)),
+            (descriptor(3, bitmap=383, allocation=385, start=392), INVALID),
+            (descriptor(3, bitmap=384, allocation=385, start=393), INVALID),
+        ], group=3, offset=4288, changes={4: 396})
+
+    def test_small(self):
+        self.tables([
+            (descriptor(bitmap=3, allocation=4, width=32),
+             ready(size=1024, width=128, incompatible=0x42)),
+            (descriptor(bitmap=3, allocation=4, start=122, width=32), INVALID),
+        ], changes={20: 1, 24: 0, 28: 0, 88: 128, 96: 0x42}, offset=2048)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -68,7 +68,7 @@ def header_bytes(changes):
     # Fixed offsets from the storage layout, independent of the decoder.
     values = bytearray(1024)
     for offset, value in (FIELDS | changes).items():
-        size = {56: 2, 88: 2, 254: 2, 373: 1, 1019: 1}.get(offset, 4)
+        size = {56: 2, 88: 2, 206: 2, 254: 2, 373: 1, 1019: 1}.get(offset, 4)
         values[offset:offset + size] = value.to_bytes(size, "little")
     return bytes(values)
 
@@ -79,7 +79,7 @@ class HeaderComparison(PublishedComparison):
         bindings, parts = [], []
         # Share the zero padding, keeping all 1024 bytes in each comparison.
         position = 0
-        for start, stop in ((0, 120), (254, 256), (336, 340), (373, 374),
+        for start, stop in ((0, 120), (206, 208), (254, 256), (336, 340), (373, 374),
                             (624, 628), (1019, 1024)):
             if start > position:
                 self.assertFalse(any(values[position:start]))
