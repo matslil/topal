@@ -273,3 +273,59 @@ pub program-key is fn (
   opening
     ApprovedProgram data then Some data
     otherwise absent
+
+# TK-X64-EXEC-INSPECT-001. The process owner supplies a current
+# identity only after preparation. Keep the private file and approval
+# in agreement even if a different spelling reaches the same object.
+held-key is fn (
+  (source : (Int, Int, Int, Int, Int, Int), name : List Int, object : Int, size : Int, mode : Int, description : Int),
+  (held : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), running : (Int, Int, Int, Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int) is None
+  chosen is (source, name, object, size, mode, description)
+  (running = source) and (held = chosen)
+    true then Some chosen
+    false then absent
+
+with-current is fn (
+  chosen : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int),
+  (held : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), running : (Int, Int, Int, Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int) is None
+  held
+    None then absent
+    Some key then held-key (chosen, (key, running))
+
+current-key is fn (
+  chosen : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int),
+  (held : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), running : Optional (Int, Int, Int, Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int) is None
+  running
+    None then absent
+    Some current then with-current (chosen, (held, current))
+
+pub program-current is fn (
+  opening : ProgramOpen,
+  live : (Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), Optional (Int, Int, Int, Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int) is None
+  opening
+    ApprovedProgram data then current-key (data, live)
+    otherwise absent
+
+copy-settings is fn (
+  (source : (Int, Int, Int, Int, Int, Int), name : List Int, object : Int, size : Int, mode : Int, description : Int), (soft : Int, staging : Int)
+) -> Record (source : Optional (Int, Int, Int, Int, Int, Int), target : Optional (Int, Int, Int), soft : Int, staging : Int, filename : List Int)
+  (source is Some source, target is Some (object, description, size), soft is soft, staging is staging, filename is name append 0)
+
+pub program-input is fn (
+  (opening : ProgramOpen, held : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int)),
+  (prepared : Optional (Int, Int, Int, Int, Int, Int), soft : Int, staging : Int)
+) -> Record (source : Optional (Int, Int, Int, Int, Int, Int), target : Optional (Int, Int, Int), soft : Int, staging : Int, filename : List Int)
+  absent : Optional (Int, Int, Int, Int, Int, Int) is None
+  missing : Optional (Int, Int, Int) is None
+  empty : List Int is Empty
+  program-current (opening, (held, prepared))
+    None then (source is absent, target is missing, soft is soft, staging is staging, filename is empty)
+    Some key then copy-settings (key, (soft, staging))
