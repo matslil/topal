@@ -134,50 +134,74 @@ pub plain-file? is fn (kind : Int, flags : Int) -> Boolean
   ordinary is ((kind = 8) and extents) and ((flags >= 0) and (flags < 4294967296))
   ordinary and (not ((compressed or encrypted) or (protected or inline)))
 
-# Compare all initialized runs with every range of the containing
-# directory before retaining the file map. Never expose an address
-# for a hole or an unwritten extent.
+# TK-DEC-493. Every directory reserves all of its physical ranges,
+# including unwritten storage. Test the whole leaf before extending
+# the chain, even when its first block is usable.
 apart? is fn (ranges : List (Int, Int), (start : Int, stop : Int)) -> Boolean
   ranges fold true { ok, (a, b) } ok and ((stop <= a) or (start >= b))
 
-without-overlap is fn (
+extend-ranges is fn (
   (next : Int, ranges : List (Int, Int), answer : Mapping, directory : List (Int, Int, Int)),
-  runs : List (Int, Int, Int)
+  ancestors : List (Int, Int)
+) -> Optional List (Int, Int)
+  absent : Optional List (Int, Int) is None
+  valid is ranges fold true { ok, interval } ok and (apart? (ancestors, interval))
+  answer
+    InitializedBlock first then retain-ranges (valid, ancestors concat ranges)
+    otherwise absent
+
+retain-ranges is fn (valid : Boolean, ranges : List (Int, Int)) -> Optional List (Int, Int)
+  absent : Optional List (Int, Int) is None
+  valid
+    true then Some ranges
+    false then absent
+
+pub directory-ranges is fn (
+  (floor : Int, blocks : Int), (bytes : List Int, ancestors : List (Int, Int))
+) -> Optional List (Int, Int)
+  absent : Optional List (Int, Int) is None
+  scan-map ((floor, blocks, 0), bytes)
+    InvalidScan then absent
+    Scanning fields then extend-ranges (fields, ancestors)
+
+# Never expose a physical address for a hole or an unwritten extent.
+without-overlap is fn (
+  ranges : List (Int, Int), runs : List (Int, Int, Int)
 ) -> Optional List (Int, Int, Int)
   absent : Optional List (Int, Int, Int) is None
   valid is runs fold true { ok, (logical, start, stop) } ok and (apart? (ranges, (start, stop)))
-  answer
-    InitializedBlock first then checked-runs (valid, runs)
-    otherwise absent
-
-checked-runs is fn (valid : Boolean, runs : List (Int, Int, Int)) -> Optional List (Int, Int, Int)
-  absent : Optional List (Int, Int, Int) is None
   valid
     true then Some runs
     false then absent
 
-check-parent is fn (parent : Scan, runs : List (Int, Int, Int)) -> Optional List (Int, Int, Int)
-  absent : Optional List (Int, Int, Int) is None
-  parent
-    InvalidScan then absent
-    Scanning fields then without-overlap (fields, runs)
-
 file-leaf is fn (
-  (next : Int, ranges : List (Int, Int), answer : Mapping, runs : List (Int, Int, Int)), parent : Scan
+  (next : Int, ranges : List (Int, Int), answer : Mapping, runs : List (Int, Int, Int)),
+  reserved : List (Int, Int)
 ) -> Optional List (Int, Int, Int)
   absent : Optional List (Int, Int, Int) is None
   answer
     ExternalTree then absent
-    otherwise check-parent (parent, runs)
+    otherwise without-overlap (reserved, runs)
+
+select-leaf is fn (scan : Scan, reserved : List (Int, Int)) -> Optional List (Int, Int, Int)
+  absent : Optional List (Int, Int, Int) is None
+  scan
+    InvalidScan then absent
+    Scanning fields then file-leaf (fields, reserved)
+
+pub member-runs is fn (
+  (floor : Int, blocks : Int), (bytes : List Int, directory-map : List Int, ancestors : List (Int, Int))
+) -> Optional List (Int, Int, Int)
+  absent : Optional List (Int, Int, Int) is None
+  directory-ranges ((floor, blocks), (directory-map, ancestors))
+    None then absent
+    Some reserved then select-leaf (scan-map ((floor, blocks, 0), bytes), reserved)
 
 pub file-runs is fn (
   (floor : Int, blocks : Int), (bytes : List Int, directory-map : List Int)
 ) -> Optional List (Int, Int, Int)
-  absent : Optional List (Int, Int, Int) is None
-  directory is scan-map ((floor, blocks, 0), directory-map)
-  scan-map ((floor, blocks, 0), bytes)
-    InvalidScan then absent
-    Scanning fields then file-leaf (fields, directory)
+  empty : List (Int, Int) is Empty
+  member-runs ((floor, blocks), (bytes, directory-map, empty))
 
 stored is fn (
   (logical : Int, skip : Int, amount : Int), (physical : Int, start : Int, stop : Int)
