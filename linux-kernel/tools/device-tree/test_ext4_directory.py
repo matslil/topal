@@ -3,14 +3,17 @@
 import struct
 import unittest
 
-from test_compiled_policy import KERNEL
+from test_block_read import request
 from test_crc32c import CHECKSUMS, CRC, crc32c
 from test_device_tree import Some, display
-from test_ext4 import FILESYSTEMS, HeaderComparison
-from test_ext4_inode import GENERATION, inode_seed
+from test_ext4 import DIRECTORY, FILESYSTEMS
+from test_ext4_blocks import (
+    FETCH, FULL_CRC, PRESENT, USED, BlockComparison, data_receipt, marked, receipt, sectors,
+)
+from test_ext4_extents import leaf as extent
+from test_ext4_inode import GENERATION, inode, inode_seed
 
 
-DIRECTORY = KERNEL / "kernel/filesystems/ext4-directory.t"
 INITIAL = inode_seed(2, GENERATION)
 GOOD = "VerifiedLeaf"
 BAD = "InvalidBlock"
@@ -51,7 +54,20 @@ def inspect(label, *, size=1024, features=0x42, flags=0x80000, seed=INITIAL):
     return f"inspect (({size}, {features}, {flags}, {seed}), {label})"
 
 
-class DirectoryComparison(HeaderComparison):
+def first(label, *, size=1024, logical=0, inodes=64, features=0x42,
+          flags=0x80000, seed=INITIAL):
+    return (f"filesystems ext4-directory first-entries (({size}, {features}, {flags}, {seed}), "
+            f"({inodes}, {logical}, {label}))")
+
+
+DOTS = [(2, 12, 2, b"."), (2, 24, 2, b"..")]
+
+
+def expected(size=1024):
+    return display(Some(DOTS + [(11, 36, 2, b"bin"), (13, size - 12, 1, b"shell")]))
+
+
+class DirectoryComparison(BlockComparison):
     def bind_block(self, label, data):
         # The middle of this invented block contains only zero padding.
         self.assertIn(len(data), (1024, 4096))
@@ -213,6 +229,138 @@ damaged is invalid concat (item select-index (1 .. 1024))
 read is filesystems ext4-directory records
 partial is item select-index (0 .. 11)
 """)
+
+    def test_root(self):
+        self.leaves([
+            (first("item", logical=1), "None"),
+            (first("item", logical=-1), "None"),
+            (first("item"), expected()),
+        ], item=sealed_leaf(entries()))
+
+    def test_anchors(self):
+        valid = entries()
+        for i, body in enumerate((
+            change(valid, 0), change(valid, 12), change(valid, 20),
+            change(valid, 7), record(0, b"", 0, 12) + valid[12:],
+            record(2, b".", 2, 1012),
+        )):
+            if i:
+                self.new_workspace()
+            try:
+                self.leaves([(first("item"), "None")], item=sealed_leaf(body))
+            except Exception as error:
+                error.add_note(f"root positions, row {i}")
+                raise
+
+    def test_duplicates(self):
+        base = entries()[:36]
+        self.leaves([
+            (first("ordinary"), "None"),
+            (first("special"), "None"),
+        ], ordinary=sealed_leaf(base + record(20, b"bin", 1, 976)),
+            special=sealed_leaf(base + record(2, b".", 2, 976)))
+
+    def test_aliases(self):
+        body = (record(2, b".", 0) + record(2, b"..", 0) + record(7, b"a", 1)
+                + record(0, b"a", 1) + record(7, b"A", 1, 964))
+        self.leaves([
+            (first("item"), display(Some([
+                (2, 12, 0, b"."), (2, 24, 0, b".."), (7, 36, 1, b"a"), (7, 1012, 1, b"A"),
+            ]))),
+        ], item=sealed_leaf(body))
+
+    def test_late(self):
+        # The checksum is correct in each case.
+        self.leaves([
+            (first("short"), "None"),
+            (first("outside"), "None"),
+        ], short=sealed_leaf(change(entries(), 40)),
+            outside=sealed_leaf(entries()[:36] + record(65, b"late", 1, 976)))
+
+    def test_damaged(self):
+        self.leaves([
+            (first("broken"), "None"),
+            (first("item", seed=inode_seed(2, GENERATION + 1)), "None"),
+        ], broken=change(sealed_leaf(entries()), 32), item=sealed_leaf(entries()))
+
+    def test_profile(self):
+        self.leaves([
+            (first("item", features=0x40), "None"),
+            (first("item", flags=0x81000), "None"),
+            (first("item", inodes=12), "None"),
+            (first("item", inodes=13), expected()),
+        ], item=sealed_leaf(entries()))
+
+    def test_root_large(self):
+        self.show_stages = True
+        self.leaves([
+            (first("item", size=4096, features=0xC2), expected(4096)),
+        ], item=sealed_leaf(entries(4096)))
+
+    def selected(self, cases, data, **changes):
+        self.show_stages = True
+        source = FETCH + self.bind_block("leaf", data) + f"""
+verified is {receipt()}
+probe is (verified, 16, 1024)
+directory is {data_receipt("leaf")}
+listing is filesystems ext4 root-listing
+page is listing directory
+rows is filesystems ext4 root-rows
+"""
+        self.small(cases, extra=source, **changes)
+
+    def test_selected(self):
+        data = sealed_leaf(entries())
+        retained = f"ObservedDirectoryBlock ({PRESENT}, 16, {display(data)})"
+        self.selected([
+            (f"listing ({data_receipt('leaf', ticket=15)})", "UnavailableListing"),
+            ("rows page", expected()),
+            ("page", f"ListedRootBlock ({retained}, {expected().removeprefix('Some ')})"),
+        ], data)
+
+    def test_count(self):
+        # The primary declares 64 inodes, even with a correct CRC for 65.
+        bad = entries()[:36] + record(65, b"shell", 1, 976)
+        self.selected([("rows page", "None")], sealed_leaf(bad))
+
+    def test_missing_type(self):
+        self.selected([("page", "UnavailableListing")], sealed_leaf(entries()),
+                      features=0x40)
+
+    def test_wrong_seed(self):
+        self.selected([("page", "UnavailableListing")], sealed_leaf(entries(), 0))
+
+    def test_released(self):
+        self.selected([
+            ("verified", "FreeRootBlock"),
+            ("directory", "UnavailableDirectoryBlock"),
+            ("page", "UnavailableListing"),
+            ("rows page", "None"),
+        ], sealed_leaf(entries()), prefix=marked(USED - {25}))
+
+    def test_board(self):
+        data = sealed_leaf(entries(4096))
+        self.assertEqual(data[64:-12], bytes(4096 - 76))
+        setup = (self.bitmap_transfer() + self.bind("beginning", data[:64])
+                 + self.bind("checksum", data[-12:]) + """
+first-data is beginning concat (pad8 select-index (64 .. 512))
+last-data is (pad8 select-index (0 .. 500)) concat checksum
+""")
+        setup += sectors("data", "data-plan", "first-data", "pad8", "last-data", 16, 2208)
+        setup += """
+data-key is (verified, 16, 4096)
+data-owner is (7, 3, 16)
+listing is filesystems ext4 root-listing
+rows is filesystems ext4 root-rows
+missing is inspect-data (data-key, deliver (data7, data-owner))
+received is inspect-data (data-key, deliver (data8, data-owner))
+"""
+        self.root_cases([
+            ("project (ask data0)", request(2208, 1, ticket=16)),
+            ("project dataq", request(2215, 1, ticket=16)),
+            ("rows (listing missing)", "None"),
+            ("rows (listing received)", expected(4096)),
+        ], inode(mapping=extent((0, 1, 20))), setup=setup, block_crc=FULL_CRC)
 
 
 if __name__ == "__main__":

@@ -1201,3 +1201,69 @@ pub directory-block is fn (
   matched-block (selection, delivery)
     None then UnavailableDirectoryBlock
     Some info then directory-bytes (allocation, info)
+
+# TK-DEC-475. Project only facts from this delivery into the plain
+# directory decoder. Keep the delivery with the resulting block page.
+pub RootListing is Union
+  UnavailableListing
+  ListedRootBlock : (DirectoryBlock, List (Int, Int, Int, List Int))
+
+LeafInput is Union
+  NoLeaf
+  ReadyLeaf : ((Int, Int, Int, Int), (Int, Int, List Int))
+
+leaf-fields is fn (
+  (size : Int, first : Int, limit : Int, span : Int, floor : Int, features : Int, inodes : Int),
+  (flags : Int, logical : Int, initial : Int, bytes : List Int)
+) -> LeafInput
+  ReadyLeaf ((size, features, flags, initial), (inodes, logical, bytes))
+
+leaf-position is fn (
+  (length : Int, flags : Int, logical : Int, physical : Int),
+  (layout : (Int, Int, Int, Int, Int, Int, Int), initial : Int, bytes : List Int)
+) -> LeafInput
+  leaf-fields (layout, (flags, logical, initial, bytes))
+
+leaf-context is fn (
+  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), checks : (Int, Int, Int, Int), mapping : (Int, Int, Int, Int)), bytes : List Int
+) -> LeafInput
+  leaf-position (mapping, (layout, inode-initial checks, bytes))
+
+leaf-allocation is fn ((plan : BlockPlan, ticket : Int), bytes : List Int) -> LeafInput
+  plan
+    MappedRootBlock fields then leaf-context (fields, bytes)
+    otherwise NoLeaf
+
+leaf-record is fn ((allocation : BlockAllocation, ticket : Int, bytes : List Int)) -> LeafInput
+  allocation
+    AllocatedRootBlock known then leaf-allocation (known, bytes)
+    otherwise NoLeaf
+
+directory-input is fn (block : DirectoryBlock) -> LeafInput
+  block
+    ObservedDirectoryBlock observed then leaf-record observed
+    otherwise NoLeaf
+
+read-leaf is fn (
+  (context : (Int, Int, Int, Int), source : (Int, Int, List Int))
+) -> Optional List (Int, Int, Int, List Int)
+  filesystems ext4-directory first-entries (context, source)
+
+listing is fn (block : DirectoryBlock, result : Optional List (Int, Int, Int, List Int)) -> RootListing
+  result
+    None then UnavailableListing
+    Some rows then ListedRootBlock (block, rows)
+
+pub root-listing is fn (block : DirectoryBlock) -> RootListing
+  directory-input block
+    NoLeaf then UnavailableListing
+    ReadyLeaf fields then listing (block, read-leaf fields)
+
+listed is fn ((block : DirectoryBlock, rows : List (Int, Int, Int, List Int))) -> Optional List (Int, Int, Int, List Int)
+  Some rows
+
+pub root-rows is fn (page : RootListing) -> Optional List (Int, Int, Int, List Int)
+  absent : Optional List (Int, Int, Int, List Int) is None
+  page
+    UnavailableListing then absent
+    ListedRootBlock observed then listed observed

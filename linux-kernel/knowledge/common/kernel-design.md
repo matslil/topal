@@ -286,6 +286,12 @@ a full block stride cannot leave room for the checksum. Entries must
 be 4-byte aligned, fit their names and stay inside their block. Inode
 numbers cannot exceed the filesystem's inode count.
 
+Linux checks the [leading entries](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/namei.c#L3080-L3109)
+in their physical positions. The first names the directory itself.
+The next names its parent. The Topal root check expects inode 2
+in both positions. Repeated inode numbers for distinct ordinary
+names can represent hard links.
+
 [TK-EXT4-DIRECTORY-001](../../design/root-block.md#tk-ext4-directory-001)
 limits these rules to plain leaves. Check the [file type and extra data features](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ext4.h#L2196-L2211)
 and [inode flags](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ext4.h#L494-L512)

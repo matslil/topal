@@ -108,7 +108,7 @@ def sectors(label, selection, first, middle, last, ticket, sector):
 """
 
 
-class Ext4Blocks(VolumeComparison):
+class BlockComparison(VolumeComparison):
     def volume(self, data, **changes):
         row = descriptor(bitmap_crc=BITMAP_CRC, **changes)
         return (self.from_volume(BITS, row=row) + self.bind("item", data)
@@ -118,6 +118,48 @@ class Ext4Blocks(VolumeComparison):
         self.compare_headers(cases, self.volume(data, **fields) + setup,
                              fields={"header": sealed(changes or {})}, board=True)
 
+    def small(self, cases, *, prefix=PREFIX, extra="", features=0x42):
+        row = descriptor(bitmap=3, allocation=4, bitmap_crc=BITMAP_CRC,
+                         block_crc=crc32c(prefix, SEED), width=32)
+        data = inode(mapping=leaf((0, 1, 25)), size=1024, sectors=2)
+        source = (self.bind("desc", row) + self.bind("bits", BITS)
+                  + self.bind("item", data) + self.bind("prefix", prefix))
+        setup = source + ONES + """
+primary is decode (current, Some (facts, 11, 1024, 1024, header))
+check is filesystems ext4 group-descriptor
+group is check ((primary, 0, 12, 32), Some (facts, 12, 2048, 32, desc))
+inspect is filesystems ext4 inode-bitmap
+observed is inspect ((group, 13, 8), Some (facts, 13, 4096, 8, bits))
+load-root is filesystems ext4 allocated-root
+entry is load-root ((observed, 14, 256), Some (facts, 14, 8448, 256, item))
+locate is filesystems ext4 root-block
+bitmap is prefix concat (ones9 select-index (8 .. 1024))
+""" + VERIFY + extra
+        self.compare_headers(cases, setup, fields={"header": sealed(SMALL | {96: features})})
+
+    def board_context(self):
+        self.show_stages = True
+        return self.bind("prefix", FULL) + ONES + VERIFY + FETCH + """
+mask-owner is (7, 3, 15)
+mask-key is (candidate, 15, 4096)
+indices is collect (1 iterate ({ i } i + 1) take-while ({ i } i < 7))
+expected-sector is fn (ticket : Int, sector : Int) -> Optional (Int, Int, Int, Int, Int)
+  Some (7, 3, ticket, sector, 1)
+"""
+
+    def bitmap_transfer(self):
+        source = self.board_context() + """
+first-mask is prefix concat (ones8 select-index (16 .. 512))
+"""
+        source += sectors("mask", "(bitmap-read (candidate, (15, 4096)))",
+                          "first-mask", "ones8", "ones8", 15, 2064)
+        return source + """
+verified is check-block (mask-key, deliver (mask8, mask-owner))
+data-plan is fetch (verified, (16, 4096))
+"""
+
+
+class Ext4Blocks(BlockComparison):
     def test_location(self):
         self.root_cases([
             ("locate (entry, 0)", mapped(size=12288)),
@@ -164,25 +206,6 @@ class Ext4Blocks(VolumeComparison):
             ("locate (load-root (key, deliver (failed, inode-owner)), 0)", ABSENT),
             ("locate (entry, 0)", ABSENT),
         ], inode(mapping=leaf((0, 1, 20))), flags=6)
-
-    def small(self, cases, *, prefix=PREFIX, extra=""):
-        row = descriptor(bitmap=3, allocation=4, bitmap_crc=BITMAP_CRC,
-                         block_crc=crc32c(prefix, SEED), width=32)
-        data = inode(mapping=leaf((0, 1, 25)), size=1024, sectors=2)
-        source = (self.bind("desc", row) + self.bind("bits", BITS)
-                  + self.bind("item", data) + self.bind("prefix", prefix))
-        setup = source + ONES + """
-primary is decode (current, Some (facts, 11, 1024, 1024, header))
-check is filesystems ext4 group-descriptor
-group is check ((primary, 0, 12, 32), Some (facts, 12, 2048, 32, desc))
-inspect is filesystems ext4 inode-bitmap
-observed is inspect ((group, 13, 8), Some (facts, 13, 4096, 8, bits))
-load-root is filesystems ext4 allocated-root
-entry is load-root ((observed, 14, 256), Some (facts, 14, 8448, 256, item))
-locate is filesystems ext4 root-block
-bitmap is prefix concat (ones9 select-index (8 .. 1024))
-""" + VERIFY + extra
-        self.compare_headers(cases, setup, fields={"header": sealed(SMALL)})
 
     def test_bitmap(self):
         self.small([
@@ -274,27 +297,6 @@ bitmap is prefix concat (ones11 select-index (16 .. 4096))
             ("fetch (verified, (16, 1024))", "None"),
             (data_receipt(), NO_DATA),
         ], prefix=marked(USED - {25}), extra=TAKE)
-
-    def board_context(self):
-        self.show_stages = True
-        return self.bind("prefix", FULL) + ONES + VERIFY + FETCH + """
-mask-owner is (7, 3, 15)
-mask-key is (candidate, 15, 4096)
-indices is collect (1 iterate ({ i } i + 1) take-while ({ i } i < 7))
-expected-sector is fn (ticket : Int, sector : Int) -> Optional (Int, Int, Int, Int, Int)
-  Some (7, 3, ticket, sector, 1)
-"""
-
-    def bitmap_transfer(self):
-        source = self.board_context() + """
-first-mask is prefix concat (ones8 select-index (16 .. 512))
-"""
-        source += sectors("mask", "(bitmap-read (candidate, (15, 4096)))",
-                          "first-mask", "ones8", "ones8", 15, 2064)
-        return source + """
-verified is check-block (mask-key, deliver (mask8, mask-owner))
-data-plan is fetch (verified, (16, 4096))
-"""
 
     def test_board_bitmap(self):
         source = self.bitmap_transfer()

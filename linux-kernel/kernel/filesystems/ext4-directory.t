@@ -26,36 +26,46 @@ little is fn ((bytes : List Int, start : Int, width : Int)) -> Int
   field is bytes select-index (start .. (start + width))
   value (field fold (0, 1) { (n, scale), b } (n + (scale * b), scale * 256))
 
-matches is fn (expected : Int, measured : Int) -> Integrity
+# Keep the exact prefix covered by CRC-32C for the record scan.
+CheckedLeaf is Union
+  RejectedLeaf : Integrity
+  AcceptedLeaf : List Int
+
+matches is fn ((expected : Int, measured : Int), bytes : List Int) -> CheckedLeaf
   expected = measured
-    true then VerifiedLeaf
-    false then WrongChecksum
+    true then AcceptedLeaf bytes
+    false then RejectedLeaf WrongChecksum
 
-measure is fn ((seed : Int, expected : Int), bytes : List Int) -> Integrity
+measure is fn ((seed : Int, expected : Int), bytes : List Int) -> CheckedLeaf
   checksums crc32c crc32c (seed, bytes)
-    None then InvalidBlock
-    Some residue then matches (expected, residue)
+    None then RejectedLeaf InvalidBlock
+    Some residue then matches ((expected, residue), bytes)
 
-check-tail is fn ((seed : Int, end : Int, bytes : List Int), tail : List Int) -> Integrity
+check-tail is fn ((seed : Int, end : Int, bytes : List Int), tail : List Int) -> CheckedLeaf
   octets is tail fold true { ok, b } ok and ((b >= 0) and (b < 256))
   reserved is ((little (tail, 0, 4)) = 0) and ((little (tail, 6, 1)) = 0)
   marker is ((little (tail, 4, 2)) = 12) and ((little (tail, 7, 1)) = 222)
   octets and (reserved and marker)
-    false then InvalidTail
+    false then RejectedLeaf InvalidTail
     true then measure ((seed, little (tail, 8, 4)), bytes select-index (0 .. end))
 
-check-format is fn ((size : Int, features : Int, flags : Int, seed : Int), bytes : List Int) -> Integrity
+check-format is fn ((size : Int, features : Int, flags : Int, seed : Int), bytes : List Int) -> CheckedLeaf
   end is size - 12
   plain? (features, flags)
-    false then UnsupportedDirectory
+    false then RejectedLeaf UnsupportedDirectory
     true then check-tail ((seed, end, bytes), bytes select-index (end .. size))
 
-pub inspect is fn ((size : Int, features : Int, flags : Int, seed : Int), bytes : List Int) -> Integrity
+checked-leaf is fn ((size : Int, features : Int, flags : Int, seed : Int), bytes : List Int) -> CheckedLeaf
   exact is (valid-size? size) and ((entry-count bytes) = size)
   words is ((features >= 0) and (features < 4294967296)) and ((flags >= 0) and (flags < 4294967296))
   exact and words
-    false then InvalidBlock
+    false then RejectedLeaf InvalidBlock
     true then check-format ((size, features, flags, seed), bytes)
+
+pub inspect is fn (context : (Int, Int, Int, Int), bytes : List Int) -> Integrity
+  checked-leaf (context, bytes)
+    RejectedLeaf reason then reason
+    AcceptedLeaf body then VerifiedLeaf
 
 # TK-DEC-474. Consume a record area in one forward pass. A row is
 # (inode, exclusive byte end, file type hint, name). Retain an empty
@@ -154,14 +164,82 @@ scan-records is fn ((inodes : Int, limit : Int), bytes : List Int) -> Optional L
     Header fields then finished (fields, limit)
     otherwise absent
 
-# This projection checks the record layout alone. A caller must
-# separately verify the block and root identity before using any name.
-pub records is fn (inodes : Int, bytes : List Int) -> Optional List (Int, Int, Int, List Int)
+# Both callers establish the octet range. The full leaf check does
+# this inside crc32c before it can return a checksum.
+bounded-records is fn (inodes : Int, bytes : List Int) -> Optional List (Int, Int, Int, List Int)
   absent : Optional List (Int, Int, Int, List Int) is None
   limit is entry-count bytes
   size is (limit >= 12) and (limit <= 65524)
   count is (inodes >= 2) and (inodes < 4294967296)
-  octets is bytes fold true { ok, b } ok and ((b >= 0) and (b < 256))
-  count and (size and octets)
+  count and size
     false then absent
     true then scan-records ((inodes, limit), bytes)
+
+# This projection checks the record layout alone. A caller must
+# separately verify the block and root identity before using any name.
+pub records is fn (inodes : Int, bytes : List Int) -> Optional List (Int, Int, Int, List Int)
+  absent : Optional List (Int, Int, Int, List Int) is None
+  octets is bytes fold true { ok, b } ok and ((b >= 0) and (b < 256))
+  octets
+    false then absent
+    true then bounded-records (inodes, bytes)
+
+# TK-DEC-475. Check the physical positions of dot and dot-dot before
+# dropping unused slots. File type zero means the type is unknown.
+anchor? is fn ((position : Int, inode : Int, kind : Int, name : List Int)) -> Boolean
+  empty : List Int is Empty
+  dot is empty append 46
+  here is (position = 0) and (name = dot)
+  parent is (position = 1) and (name = (dot append 46))
+  directory is (kind = 0) or (kind = 2)
+  (inode = 2) and (directory and (here or parent))
+
+keep-name is fn (
+  (position : Int, rows : List (Int, Int, Int, List Int), valid : Boolean),
+  (inode : Int, end : Int, kind : Int, name : List Int)
+) -> (Int, List (Int, Int, Int, List Int), Boolean)
+  unique is rows fold true { ok, (other, stop, hint, key) } ok and (not (key = name))
+  proper is (position >= 2) or (anchor? (position, inode, kind, name))
+  next is rows append (inode, end, kind, name)
+  (position + 1, next, valid and (unique and proper))
+
+include-slot is fn (
+  (position : Int, rows : List (Int, Int, Int, List Int), valid : Boolean),
+  (inode : Int, end : Int, kind : Int, name : List Int)
+) -> (Int, List (Int, Int, Int, List Int), Boolean)
+  inode = 0
+    true then (position + 1, rows, valid and (position >= 2))
+    false then keep-name ((position, rows, valid), (inode, end, kind, name))
+
+complete-root is fn ((count : Int, rows : List (Int, Int, Int, List Int), valid : Boolean)) -> Optional List (Int, Int, Int, List Int)
+  absent : Optional List (Int, Int, Int, List Int) is None
+  valid and (count >= 2)
+    false then absent
+    true then Some rows
+
+first-rows is fn (slots : List (Int, Int, Int, List Int)) -> Optional List (Int, Int, Int, List Int)
+  empty : List (Int, Int, Int, List Int) is Empty
+  final is slots fold (0, empty, true) { state, slot } include-slot (state, slot)
+  complete-root final
+
+checked-rows is fn (inodes : Int, bytes : List Int) -> Optional List (Int, Int, Int, List Int)
+  absent : Optional List (Int, Int, Int, List Int) is None
+  bounded-records (inodes, bytes)
+    None then absent
+    Some slots then first-rows slots
+
+first-block is fn (
+  context : (Int, Int, Int, Int), (inodes : Int, bytes : List Int)
+) -> Optional List (Int, Int, Int, List Int)
+  absent : Optional List (Int, Int, Int, List Int) is None
+  checked-leaf (context, bytes)
+    AcceptedLeaf body then checked-rows (inodes, body)
+    otherwise absent
+
+pub first-entries is fn (
+  context : (Int, Int, Int, Int), (inodes : Int, logical : Int, bytes : List Int)
+) -> Optional List (Int, Int, Int, List Int)
+  absent : Optional List (Int, Int, Int, List Int) is None
+  logical = 0
+    false then absent
+    true then first-block (context, (inodes, bytes))
