@@ -282,3 +282,60 @@ from the same image, attest random quality or global generation freshness,
 or establish live access, atomic publication, installation and erasure.
 No guest ran. The [paused diagnostic](step-4-status.md#diagnostic-handoff)
 remains separate from these results.
+
+## Replacing an ordinary program
+
+[TK-DEC-431 to 436](design/exec-input.md) connect the calling image,
+the proposed ELF layout and the descriptor table. The [three test
+groups](tools/device-tree/README.md#check-ordinary-elf-input-and-replacement)
+use invented byte strings, identities, address ranges and decisions.
+No file named in the fixture is opened on the host.
+
+- The [copy checks](tools/device-tree/test_exec_input.py) cover pointer
+  space, empty arguments, exact exhaustion, duplicate entries and
+  high octets. One copy has nine arguments and seventeen environment
+  entries. The scalar checks use x86-64 limits. A one-byte model page
+  makes it possible to distinguish an inaccessible terminator from
+  a string already too long using a short list.
+- The [entry checks](tools/device-tree/test_exec_image.py) distinguish
+  a definite error for the original caller from missing observations.
+  The original image remains current while the replacement is planned.
+  Both retained files must match the placement in order. The main entry
+  is 20481 and the interpreter starts at 28674 in the example.
+- The [commit checks](tools/device-tree/test_exec_commit.py) follow
+  `/bin/demo` from the copy to an entry at 65040. Moving the lower
+  bound to 65041 prevents preparation and leaves descriptor zero
+  untouched. A changed table, missing release report or mismatched
+  approval also preserves the original state. A successful decision
+  removes the marked descriptor and waits for confirmation. A matching
+  startup failure is terminal. A separate case changes the calling
+  thread ID to 47 and expects both successor IDs to be 42.
+- The combined procfs case expects all 384 auxiliary bytes from the
+  proposed stack for the confirmed generation and an authorized open.
+  It withholds the file for a denied open and for both the original and
+  waiting images. Changing any one of the six confirmed fields also
+  withholds the vector.
+
+During development the parser rejected a nested parameter pattern.
+The copy now unpacks each argument separately. A fixture also reused
+a library name as a binding and another omitted a required module.
+The tests now select the dependencies explicitly. The hosted compiler
+rejected a [nested target result](design/topal-gap-analysis.md#returning-the-old-image-and-the-new-file)
+and [equality on an optional identity](design/topal-gap-analysis.md#comparing-the-source-of-a-proposed-replacement).
+The revised functions preserve the same fields using existing Topal
+forms. No compiler or language change was required.
+
+All 42 hosted cases passed in both interpreter modes and at `-O0` and
+`-O2` with 512 MiB and swap disabled. The total includes 13 input,
+12 entry and 12 commit cases plus five [static checks](tools/device-tree/test_process_image.py)
+for selection, copy and retry, owner decision, startup and three
+generations.
+
+I treated replacement and conditional disclosure as high risk and
+reviewed the order of checks, state preserved on refusal and data
+visible after confirmation. The owner must serialize changes, retain
+one exact proposal, ensure fresh generations and independently check
+permission and backing. The cases assume stable inputs. They cannot
+verify live access, thread teardown, mapping, stack installation,
+erasure or actual startup. No guest ran. The [paused diagnostic](step-4-status.md#diagnostic-handoff)
+remains separate.
