@@ -623,3 +623,108 @@ pub root-directory is fn (inode : Inode) -> Root
   inode
     ChecksummedInode observed then root-table (inode, observed)
     otherwise UnavailableRoot
+
+# TK-DEC-466. Only the inode bitmap bytes covered by the checksum
+# belong to this request. Leave the block padding to the block reader.
+pub InodeMap is Union
+  UnavailableMap
+  BadBitmapChecksum
+  CheckedMap : (Descriptor, InodeTable, Int, List Int)
+
+bitmap-length is fn ((start : Int, count : Int, width : Int)) -> Int
+  (count % 8) = 0
+    true then divide (count, 8)
+    false then 0
+
+fresh-ticket? is fn ((prior : Int, descriptor : Int, group : Int), ticket : Int) -> Boolean
+  (ticket > 0) and ((not (ticket = prior)) and (not (ticket = descriptor)))
+
+bitmap-range is fn (
+  (region : (Int, Int, Int, Int, Int, Int), block : Int, length : Int, ticket : Int, space : Int),
+  (size : Int, incompatible : Int, readonly : Int, seed : Int)
+) -> Selection
+  request is (ticket, block * size, length, space)
+  (length > 0) and (length <= space)
+    true then SelectedRange (region, request, seed)
+    false then NoSelection
+
+bitmap-location is fn (
+  (region : (Int, Int, Int, Int, Int, Int), identity : (Int, Int, Int), slots : (Int, Int, Int), context : (Int, Int, Int, Int)),
+  (block : Int, ticket : Int, space : Int)
+) -> Selection
+  fresh-ticket? (identity, ticket)
+    false then NoSelection
+    true then bitmap-range ((region, block, bitmap-length slots, ticket, space), context)
+
+bitmap-plan is fn (
+  table : InodeTable, (bytes : List Int, ticket : Int, space : Int)
+) -> Selection
+  table
+    ReadyTable fields then bitmap-location (fields, (pointer (bytes, 4), ticket, space))
+    otherwise NoSelection
+
+bitmap-selection is fn (
+  (primary : Primary, group : Int, serial : Int, bytes : List Int),
+  (table : InodeTable, ticket : Int, space : Int)
+) -> Selection
+  bitmap-plan (table, (bytes, ticket, space))
+
+pub inode-bitmap-read is fn (
+  descriptor : Descriptor, (ticket : Int, space : Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+  descriptor
+    ChecksummedDescriptor row then selected-request (bitmap-selection (row, (inode-table descriptor, ticket, space)))
+    otherwise absent
+
+bitmap-match? is fn (bytes : List Int, residue : Int) -> Boolean
+  low is (little (bytes, 26, 2)) = (residue % 65536)
+  (entry-count bytes) >= 60
+    false then low
+    true then low and ((little (bytes, 58, 2)) = (divide (residue, 65536)))
+
+compare-bitmap is fn (
+  (descriptor : Descriptor, table : InodeTable, ticket : Int, bitmap : List Int),
+  (row : List Int, residue : Int)
+) -> InodeMap
+  bitmap-match? (row, residue)
+    false then BadBitmapChecksum
+    true then CheckedMap (descriptor, table, ticket, bitmap)
+
+measure-bitmap is fn (
+  (descriptor : Descriptor, table : InodeTable, row : List Int),
+  (seed : Int, ticket : Int, bitmap : List Int)
+) -> InodeMap
+  checksums crc32c crc32c (seed, bitmap)
+    None then UnavailableMap
+    Some residue then compare-bitmap ((descriptor, table, ticket, bitmap), (row, residue))
+
+bitmap-receipt is fn (
+  (descriptor : Descriptor, table : InodeTable, row : List Int, delivery : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)),
+  expected : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), Int)
+) -> InodeMap
+  match-record (expected, delivery)
+    None then UnavailableMap
+    Some matched then measure-bitmap ((descriptor, table, row), matched)
+
+from-bitmap is fn (
+  (primary : Primary, group : Int, serial : Int, bytes : List Int),
+  (source : Descriptor, table : InodeTable, ticket : Int, space : Int, delivery : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
+) -> InodeMap
+  bitmap-plan (table, (bytes, ticket, space))
+    SelectedRange expected then bitmap-receipt ((source, table, bytes, delivery), expected)
+    otherwise UnavailableMap
+
+bitmap-source is fn (
+  (descriptor : Descriptor, ticket : Int, space : Int), delivery : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
+) -> InodeMap
+  descriptor
+    ChecksummedDescriptor row then from-bitmap (row, (descriptor, inode-table descriptor, ticket, space, delivery))
+    otherwise UnavailableMap
+
+pub inode-bitmap is fn (
+  (descriptor : Descriptor, ticket : Int, space : Int), delivery : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
+) -> InodeMap
+  delivery
+    None then UnavailableMap
+    Some observed then bitmap-source ((descriptor, ticket, space), observed)
