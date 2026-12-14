@@ -47,7 +47,11 @@ For example, a Python test can include compiler diagnostics in its
 failure message or display both byte sequences. Use [invented values](../topal-debug/references/toolchain.md#check-arithmetic-and-delivery-with-data)
 even for the expected answer. If a failure would reveal private
 state, stay with source review or isolate the comparison on fixed data.
-Report the case, field and difference without copying private output.
+Check the reporting helper too. A fallback that prints the last lines
+of a failed run can expose the whole command or the input. Report the
+case, [last confirmed stage](../topal-debug/references/toolchain.md#unexpected-hosted-exit)
+and first missing or differing result. Keep raw output private even
+when the report is incomplete.
 
 For Cargo, review the package, target, enabled features and build steps
 separately from the test body. Even a list request can compile a target
