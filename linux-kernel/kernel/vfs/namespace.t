@@ -631,6 +631,30 @@ pub namespace-copied? is fn (path : CopiedPath) -> Boolean
     PathBytes bytes then true
     otherwise false
 
+# TK-X64-EXEC-LOOKUP-001. Stop after copying a name. The owner
+# checks whether it may proceed before any directory search.
+pub namespace-program-name is fn (
+  prefix : Optional List Int,
+  settings : Record (limit : Int, inaccessible : Int, missing : Int, too-long : Int)
+) -> Record (name : Optional List Int, error : Optional Int)
+  unknown-name : Optional List Int is None
+  unknown-error : Optional Int is None
+  report is (name is unknown-name, error is unknown-error)
+  prefix
+    None then report
+    Some bytes then program-prefix ((bytes, settings), report)
+
+program-prefix is fn (
+  (bytes : List Int, settings : Record (limit : Int, inaccessible : Int, missing : Int, too-long : Int)),
+  report : Record (name : Optional List Int, error : Optional Int)
+) -> Record (name : Optional List Int, error : Optional Int)
+  namespace-copy (bytes, settings limit)
+    PathBytes value then report with (name is Some value)
+    EmptyPath then report with (error is Some (settings missing))
+    IncompletePath then report with (error is Some (settings inaccessible))
+    PathTooLong then report with (error is Some (settings too-long))
+    InvalidPathInput then report
+
 # TK-LINUX-EXEC-NAME-001. An exact spelling selects a local file.
 # Retain its identity and copied name together. Invalid observations
 # cannot be reported as application errors.
