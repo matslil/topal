@@ -132,13 +132,19 @@ advance is fn (
     true then FinalWindow (key, ReadBytes gathered)
     false then WaitingWindow (key, next, stop, unit, maximum, gathered)
 
+# Reuse the validated list when the entire reply belongs to this read.
+portion is fn (bytes : List Int, (skip : Int, end : Int, length : Int)) -> List Int
+  (skip = 0) and (end = length)
+    true then bytes
+    false then bytes select-index (skip .. end)
+
 consume is fn (
   (key : ((Int, Int, Int), (Int, Int, Int, Int, Int, Int)), position : Int, stop : Int, unit : Int, maximum : Int, prefix : List Int),
   (start : Int, length : Int, bytes : List Int)
 ) -> ReadWindow
   next is minimum (stop, start + length)
   skip is position - start
-  selected is bytes select-index (skip .. (next - start))
+  selected is portion (bytes, (skip, next - start, length))
   advance ((key, next, stop, unit, maximum), prefix concat selected)
 
 check-bytes is fn (
