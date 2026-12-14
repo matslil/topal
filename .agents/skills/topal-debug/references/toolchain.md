@@ -169,6 +169,21 @@ evidence about the generated program or guest behavior.
 
 ### Isolate a systems compiler decision
 
+Read the failing expression and the stage in the saved report first.
+For example, a hosted comparison reported `E-COMPILER-UNSUPPORTED`
+for a decision matcher during compilation at `-O0`. The subject was
+`true` and the first rule compared it with a computed Boolean.
+Follow `analyze_decision` to `analyze_boolean_decision` in the
+[compiler model](../../../../src/topal-language/src/compiler_model/analyzer_closes_proven_mutual_bounded_cycle.rs).
+That path accepts literal Boolean patterns and `otherwise`. The
+comparison reaches the unsupported matcher branch. This explains
+the rejection without compiling again or inspecting a running system.
+
+Check the runner's failure path before reporting which stages ran.
+A compiler error alone says nothing about another profile or the cause
+of a separate safety interruption. If a pause applies, keep it in force
+even when the source explains a build failure.
+
 If a pure function passes hosted tests but a systems profile rejects it,
 check the declared types, supported operators and allocation rules for
 that profile. Locate the first failing stage. A type or bounds question
