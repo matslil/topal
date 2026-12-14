@@ -366,6 +366,43 @@ inode-owner is (7, 3, 13)
 key is (selected, 2, 13, 256)
 """, fields={"header": sealed()}, board=True)
 
+    def summaries(self, rows, *, changes=None):
+        setup = READ + "summary is filesystems ext4 inode-summary\n"
+        cases = []
+        for i, (fields, expected) in enumerate(rows):
+            name = f"object{i}"
+            setup += self.bind(name, inode(**fields))
+            answer = "None" if expected is None else display(Some(expected))
+            cases.append((f"summary ({delivered(name)})", answer))
+        self.with_table(cases, setup, changes=changes)
+
+    def test_summary(self):
+        # The regular-file high word applies even without LARGEDIR.
+        # All rows have valid checksums, including the refused ones.
+        regular = dict(mode=0o100640, size=2**63 - 1)
+        self.summaries([
+            (regular, (8, 0o100640, 2, 2**63 - 1, 0x80000, GENERATION)),
+            (regular | dict(size=2**63), None),
+            (regular | dict(links=0), None),
+            (regular | dict(mode=0o30000), None),
+            (regular | dict(flags=0x280000), None),
+        ])
+
+    def test_types(self):
+        # Classify the metadata only. No device or link is followed.
+        self.summaries([
+            (dict(mode=mode, size=2**32 + 3, flags=0),
+             (kind, mode, 2, 3, 0, GENERATION))
+            for mode, kind in ((0o10600, 1), (0o20600, 2), (0o40755, 4),
+                               (0o60600, 6), (0o120777, 10), (0o140600, 12))
+        ])
+
+    def test_large_directory(self):
+        self.summaries([
+            (dict(size=2**32 + 64), (4, 0o40755, 2, 2**32 + 64, 0x80000, GENERATION)),
+            (dict(size=2**63), None),
+        ], changes={96: 0x40C2})
+
 
 if __name__ == "__main__":
     unittest.main()

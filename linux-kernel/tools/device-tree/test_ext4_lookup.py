@@ -8,7 +8,7 @@ from test_ext4_blocks import USED, marked
 from test_ext4_descriptor import SEED
 from test_ext4_directory import DirectoryComparison, record, sealed_leaf
 from test_ext4_extents import leaf
-from test_ext4_inode import inode
+from test_ext4_inode import GENERATION, changed, inode
 from test_ext4_integrity import checksummed, sealed
 from test_ext4_iteration import DATA_ONE, DATA_TWO, HEAD, MAP_ONE, MAP_TWO, TAIL, WALK
 
@@ -32,6 +32,16 @@ PRIMARY = """
 primary is decode (current, Some (facts, 11, 1024, 1024, header))
 ordinary? is filesystems ext4 ordinary-inode?
 """
+
+
+TARGET = """
+inspect-target is filesystems ext4 member-target
+view is filesystems ext4 target-info
+"""
+
+
+def target(lookup="selected", data="object"):
+    return f"view (inspect-target (({lookup}, 17, 256), Some (facts, 17, 11264, 256, {data})))"
 
 
 class Ext4Lookup(DirectoryComparison):
@@ -147,6 +157,54 @@ refusals is tickets fold answers { results, n } results append (refused? (slot (
             ("slot (selected, (17, 256))", "None"),
             ("found? (lookup (complete, other))", "Some false"),
         ], bits=marked({2, 8}), data=sealed_leaf(body))
+
+    def test_target(self):
+        # Both names refer to the same inode. The second lacks a hint.
+        meta = (8, 0o100755, 2, 2**32 + 7, 0x80000, GENERATION)
+        data = inode(13, mode=meta[1], size=meta[3])
+        self.selected([
+            (target(), display(Some((b"shell", 13, 8, meta)))),
+            (target("alias"), display(Some((b"alt", 13, 0, meta)))),
+        ], TARGET + self.bind("object", data) + "alias is lookup (complete, alt)\n")
+
+    def test_hint(self):
+        # The directory says "regular". The inode describes a directory.
+        data = inode(13, generation=76)
+        meta = (4, 0o40755, 2, 4096, 0x80000, 76)
+        self.selected([
+            (target(), display(Some((b"shell", 13, 8, meta)))),
+            (target("absent"), "None"),
+        ], TARGET + self.bind("object", data) + "absent is lookup (complete, other)\n")
+
+    def test_receipt(self):
+        # Every row carries valid data. Check each failure independently
+        # and end with the exact request and receipt.
+        self.selected([
+            ("answers", display([False] * 5 + [True])),
+        ], TARGET + self.bind("object", inode(13)) + """
+present? is fn (value : Optional (List Int, Int, Int, (Int, Int, Int, Int, Int, Int))) -> Boolean
+  value
+    None then false
+    Some result then true
+rows : List (Int, Int, Int, Int, Int) is Empty
+stale is rows append (17, 256, 16, 11264, 256)
+reused is stale append (16, 256, 16, 11264, 256)
+wrong is reused append (17, 256, 17, 10752, 256)
+short is wrong append (17, 256, 17, 11264, 255)
+small is short append (17, 255, 17, 11264, 256)
+control is small append (17, 256, 17, 11264, 256)
+empty : List Boolean is Empty
+answers is control fold empty { results, (n, k, reply, offset, width) } results append (present? (view (inspect-target ((selected, n, k), Some (facts, reply, offset, width, object)))))
+""")
+
+    def test_checksum(self):
+        data = inode(13)
+        self.selected([
+            (target(data="damaged"), "None"),
+            (target(data="other-inode"), "None"),
+            (target(), display(Some((b"shell", 13, 8, (4, 0o40755, 2, 4096, 0x80000, GENERATION))))),
+        ], TARGET + self.bind("object", data) + self.bind("damaged", changed(data, 255))
+            + self.bind("other-inode", inode(11)))
 
 
 if __name__ == "__main__":

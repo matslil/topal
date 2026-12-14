@@ -1588,15 +1588,20 @@ pub member-found? is fn (lookup : RootLookup) -> Optional Boolean
     MissingMember then Some false
     SelectedMember fields then Some true
 
+member-table is fn (
+  (entry : RootEntry, tickets : List Int, number : Int), ticket : Int
+) -> InodeTable
+  observation is selected-map (entry, number)
+  tickets contains-entry ticket
+    true then UnavailableTable
+    false then allocated-table (observation, (number, ticket))
+
 member-slot is fn (
   (entry : RootEntry, tickets : List Int, name : List Int, number : Int, hint : Int),
   (ticket : Int, space : Int)
 ) -> Selection
-  observation is selected-map (entry, number)
-  table is allocated-table (observation, (number, ticket))
-  tickets contains-entry ticket
-    true then NoSelection
-    false then inode-selection (table, (number, ticket, space))
+  table is member-table ((entry, tickets, number), ticket)
+  inode-selection (table, (number, ticket, space))
 
 pub member-read is fn (
   lookup : RootLookup, input : (Int, Int)
@@ -1604,3 +1609,102 @@ pub member-read is fn (
   lookup
     SelectedMember fields then selected-request (member-slot (fields, input))
     otherwise selected-request NoSelection
+
+# TK-DEC-481. Verify the mode independently of the directory hint.
+# A Linux mode's high nibble is its DT_* type.
+known-kind? is fn (kind : Int) -> Boolean
+  special is ((kind = 1) or (kind = 2)) or ((kind = 6) or (kind = 12))
+  ordinary is (kind = 4) or ((kind = 8) or (kind = 10))
+  special or ordinary
+
+member-length is fn (bytes : List Int, (kind : Int, incompatible : Int)) -> Int
+  kind = 8
+    true then (word (bytes, 4)) + ((word (bytes, 108)) * 4294967296)
+    false then directory-size (bytes, incompatible)
+
+member-fields is fn (
+  bytes : List Int, (size : Int, incompatible : Int, readonly : Int, seed : Int)
+) -> Optional (Int, Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int, Int) is None
+  mode is little (bytes, 0, 2)
+  kind is divide (mode, 4096)
+  links is little (bytes, 26, 2)
+  flags is word (bytes, 32)
+  length is member-length (bytes, (kind, incompatible))
+  active is (links > 0) and (known-kind? kind)
+  attribute is (flags % 4194304) >= 2097152
+  active and ((not attribute) and (length < 9223372036854775808))
+    false then absent
+    true then Some (kind, mode, links, length, flags, word (bytes, 100))
+
+member-layout is fn (
+  (region : (Int, Int, Int, Int, Int, Int), identity : (Int, Int, Int), slots : (Int, Int, Int), context : (Int, Int, Int, Int)),
+  bytes : List Int
+) -> Optional (Int, Int, Int, Int, Int, Int)
+  member-fields (bytes, context)
+
+member-info is fn (
+  (table : InodeTable, number : Int, ticket : Int, seed : Int, bytes : List Int)
+) -> Optional (Int, Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int, Int) is None
+  table
+    ReadyTable fields then member-layout (fields, bytes)
+    otherwise absent
+
+# This projection checks metadata only. It does not establish allocation.
+pub inode-summary is fn (inode : Inode) -> Optional (Int, Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int, Int) is None
+  inode
+    ChecksummedInode fields then member-info fields
+    otherwise absent
+
+pub MemberTarget is Union
+  UnavailableTarget
+  VerifiedTarget : (RootLookup, Inode, (Int, Int, Int, Int, Int, Int))
+
+verified-target is fn ((lookup : RootLookup, inode : Inode), result : Optional (Int, Int, Int, Int, Int, Int)) -> MemberTarget
+  result
+    None then UnavailableTarget
+    Some facts then VerifiedTarget (lookup, inode, facts)
+
+member-inode is fn (
+  (entry : RootEntry, tickets : List Int, name : List Int, number : Int, hint : Int),
+  (ticket : Int, space : Int, delivery : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
+) -> Inode
+  table is member-table ((entry, tickets, number), ticket)
+  inode-record ((table, number, ticket, space), delivery)
+
+read-member is fn (
+  (lookup : RootLookup, ticket : Int, space : Int),
+  delivery : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
+) -> Inode
+  lookup
+    SelectedMember fields then member-inode (fields, (ticket, space, delivery))
+    otherwise UnavailableInode
+
+pub member-target is fn (
+  (lookup : RootLookup, ticket : Int, space : Int),
+  delivery : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
+) -> MemberTarget
+  inode is read-member ((lookup, ticket, space), delivery)
+  verified-target ((lookup, inode), inode-summary inode)
+
+named-target is fn (
+  (entry : RootEntry, tickets : List Int, name : List Int, number : Int, hint : Int),
+  facts : (Int, Int, Int, Int, Int, Int)
+) -> Optional (List Int, Int, Int, (Int, Int, Int, Int, Int, Int))
+  Some (name, number, hint, facts)
+
+target-fields is fn (
+  (lookup : RootLookup, inode : Inode, facts : (Int, Int, Int, Int, Int, Int))
+) -> Optional (List Int, Int, Int, (Int, Int, Int, Int, Int, Int))
+  absent : Optional (List Int, Int, Int, (Int, Int, Int, Int, Int, Int)) is None
+  lookup
+    SelectedMember selected then named-target (selected, facts)
+    otherwise absent
+
+pub target-info is fn (target : MemberTarget) -> Optional (List Int, Int, Int, (Int, Int, Int, Int, Int, Int))
+  absent : Optional (List Int, Int, Int, (Int, Int, Int, Int, Int, Int)) is None
+  target
+    UnavailableTarget then absent
+    VerifiedTarget fields then target-fields fields
