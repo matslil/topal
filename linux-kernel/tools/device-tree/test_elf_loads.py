@@ -51,7 +51,29 @@ def rejected(index, reason):
     return f"RejectedLoad ({index}, {reason})"
 
 
-class ElfLoads(FileComparison):
+class LoadComparison(FileComparison):
+    def two_files(self):
+        # Both views describe data only. No entry is executable.
+        data = header(3, count=2) + row(3, 176, 3) + load_data(0, 0, 179, 300, 4096) + b"ld\0"
+        peer = header(3) + load_data(0, 8192, 120, 120, 4096)
+        return (self.opened(data) + FILES + INPUTS + """
+name-view is window (live, (ref, limit, request (progress records)))
+named is finish-name (records, name-view)
+""" + second_file(self, peer) + PAIR + """
+complete is pair (named, (completed, current))
+ready is files (selected, (complete, Some (5, 42, 1)))
+main-rows is main-input (ready, owner)
+peer-rows is peer-input (ready, current)
+""")
+
+    def compare_layout(self, body, expected, *, paired=False):
+        source = PROGRAM + (READER if paired else WINDOW) + PREFIX + INTERVALS + body
+        self.compare_text(source, LINUX_LIBRARY + POLICY + VFS_LIBRARY,
+                          [TABLE, SELECTION, LOADS, FILE],
+                          "(" + ", ".join(expected) + ")", check_file=True)
+
+
+class ElfLoads(LoadComparison):
     def compare_rows(self, cases, *, summary=False):
         # Only the fixed numeric records defined below are input literals.
         source, calls, expected = [INTERVALS], [], []
@@ -104,20 +126,6 @@ virtual is state (snapshot ((65535, 2), Some (41, 8, samplemain)))
   main-input (ready, Some (8, 42, 120)), main-input (ready, Some (9, 41, 120))
 )
 """, [display(Some((8, 41, 120, 2, 0, 64, 1, []))), display(Some((8, 41, 120))), *(["None"] * 6)])
-
-    def two_files(self):
-        # Both views describe data only. No entry is executable.
-        data = header(3, count=2) + row(3, 176, 3) + load_data(0, 0, 179, 300, 4096) + b"ld\0"
-        peer = header(3) + load_data(0, 8192, 120, 120, 4096)
-        return (self.opened(data) + FILES + INPUTS + """
-name-view is window (live, (ref, limit, request (progress records)))
-named is finish-name (records, name-view)
-""" + second_file(self, peer) + PAIR + """
-complete is pair (named, (completed, current))
-ready is files (selected, (complete, Some (5, 42, 1)))
-main-rows is main-input (ready, owner)
-peer-rows is peer-input (ready, current)
-""")
 
     def test_two_files(self):
         self.compare_files(self.two_files() + """
@@ -236,12 +244,6 @@ stale is Some (8, 41, empty, 5, 120, 365, 42)
             expected = span(info, 0, 16384, 56, False, table, page=16384, alignment=16384)
             cases.append((info, rows, (16384, 65536), expected))
         self.compare_rows(cases, summary=True)
-
-    def compare_layout(self, body, expected, *, paired=False):
-        source = PROGRAM + (READER if paired else WINDOW) + PREFIX + INTERVALS + body
-        self.compare_text(source, LINUX_LIBRARY + POLICY + VFS_LIBRARY,
-                          [TABLE, SELECTION, LOADS, FILE],
-                          "(" + ", ".join(expected) + ")", check_file=True)
 
     def test_layout(self):
         main = (8, 41, 179, 3, 0, 64, 2)
