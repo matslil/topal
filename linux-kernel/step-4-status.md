@@ -197,9 +197,11 @@ agree with the delivered record. The [group descriptor check](step-4-root-block.
 uses that seed, the group number and the exact delivered record.
 The [inode reader](step-4-root-block.md#selecting-the-root-inode)
 checks the selected group's bitmap and table locations, the inode
-checksum and the dimensions of inode 2. Partition discovery, queue
-operation, allocation checks, directory traversal, full filesystem
-validation and a live root mount remain open.
+checksum and the dimensions of inode 2. The [allocation check](step-4-root-block.md#checking-root-allocation)
+requires its bit to be set in the verified inode bitmap before both
+request and delivery. Partition discovery, queue operation, data
+block allocation, directory traversal, full filesystem validation
+and a live root mount remain open.
 
 The [ELF interpreter decision](step-4-elf-interpreter.md) now reads
 the table fields, program entries and selected name from one retained

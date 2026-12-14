@@ -224,3 +224,51 @@ The fixtures do not establish allocation, block mapping or directory
 contents. Live I/O, journal recovery, supported features, ownership
 and mounting remain open. No disk image or VM was used and the
 [private diagnostic](step-4-status.md#diagnostic-handoff) stays paused.
+
+## Checking root allocation
+
+TK-DEC-466 through TK-DEC-468 use the [bitmap](knowledge/common/kernel-design.md#lk-core-ext4-005--inode-allocation-bitmap)
+from the [same descriptor](design/root-block.md#tk-ext4-allocation-001)
+that supplied the inode table. The bitmap check for 64 slots covers
+eight bytes. For `82 01 00 00 00 00 00 80` and seed `0xB720167D`,
+independent reflected CRC and the polynomial division in the fixture
+gave `0xCBF758E3`. A 32-byte descriptor carries `0x58E3`. A 64-byte
+descriptor must match both halves.
+
+The first compact comparison failed because the fixture started from
+all ones. I corrected the fixture and both single-bit rejection cases
+to use the filesystem seed. The explicit zero seed case also passed.
+The comparison refuses a table with a partial final bitmap byte.
+This leaves such layouts unsupported.
+
+| Synthetic observation | Allocation answer | Slot read |
+| --- | --- | --- |
+| Missing or failed verification | Unknown | None |
+| Outside the current group | Unknown | None |
+| Matching checksum, bit clear | Free | None |
+| Matching checksum, bit set | Allocated | Requires fresh ticket and enough space |
+
+The [two board cases](tools/device-tree/README.md#check-a-root-allocation)
+reuse the [primary and group reads](#selecting-the-root-inode).
+Both request sector 2072 under ticket 13. Only the set bit permits
+a request at sector 2112 under ticket 14. The [reader](kernel/filesystems/ext4.t)
+preserves the checked bitmap with the resulting directory. With
+a clear bit, even an independently supplied complete matching inode
+produces no root entry. Tests also check the second group's numbering
+and the transition between adjacent bitmap bytes.
+
+A missing bitmap returned an unknown answer. With a verified, set
+bit, an ordinary file passed the inode check and failed the directory
+check. A changed inode checksum also yielded no root. The interpreter
+rejected `Optional (InodeMap, Root)` as an unsupported result type.
+The reader now uses the explicit `RootEntry` union to preserve both
+observations on success. No language rule or tool changed.
+
+Across these stages all 17 allocation cases and the three repeated
+inode cases (board, bounds, generation) passed in both interpreter
+modes and both hosted compiler profiles under the 512 MiB limit with
+swap disabled. This was a high-risk self-review of bit order, width,
+checksum input, provenance and ticket reuse. Live reads, allocation
+of data blocks, directory contents, recovery, ownership and mounting
+remain open. The [private diagnostic](step-4-status.md#diagnostic-handoff)
+stays paused. No disk image or VM was used.

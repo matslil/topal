@@ -185,6 +185,29 @@ Compare the [recorded results](../../step-4-root-block.md#selecting-the-root-ino
 All requests and replies are ordinary Topal values. A successful root
 observation establishes neither allocation nor directory contents.
 
+## Check a root allocation
+
+The [bitmap comparisons](test_ext4_allocation.py) use the
+[synthetic inode inputs](#check-the-inode-table-and-root-directory).
+Check the 32-byte and 64-byte descriptors separately. The calculated
+CRC must start at the metadata seed in both cases. After a successful
+bitmap check, distinguish a free slot from an unavailable answer.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_allocation.py -f -v \
+  Ext4Allocation.test_request Ext4Allocation.test_integrity Ext4Allocation.test_delivery \
+  Ext4Allocation.test_compact Ext4Allocation.test_seed Ext4Allocation.test_table \
+  Ext4Allocation.test_partial Ext4Allocation.test_bits Ext4Allocation.test_next \
+  Ext4Allocation.test_plan Ext4Allocation.test_unknown Ext4Allocation.test_free \
+  Ext4Allocation.test_load Ext4Allocation.test_board Ext4Allocation.test_unallocated \
+  Ext4Allocation.test_not_a_directory Ext4Allocation.test_missing
+```
+
+Compare the [two board cases](../../step-4-root-block.md#checking-root-allocation).
+Both should request the inode bitmap. Only the set bit permits an
+inode read. The free-slot control also supplies the same synthetic
+inode directly to the result check. It should still yield no root.
+
 ## Check a procfs root
 
 Read the [inventory](test_proc_directory.py), [open and listing cases](test_proc_open.py)
