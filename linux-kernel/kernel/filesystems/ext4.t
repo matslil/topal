@@ -259,3 +259,87 @@ pub descriptor-read is fn (
   selection (primary, input)
     SelectedRange found then read-range found
     otherwise absent
+
+# TK-DEC-460. Bind the exact observation to the source used to
+# calculate the metadata seed. A checksum never grants authority.
+pub Descriptor is Union
+  UnavailableDescriptor
+  UnsupportedDescriptorLayout
+  BadDescriptorChecksum
+  ChecksummedDescriptor : (Primary, Int, Int, List Int)
+
+group-prefix is fn (group : Int) -> List Int
+  empty : List Int is Empty
+  a is group % 256
+  b is (divide (group, 256)) % 256
+  c is (divide (group, 65536)) % 256
+  d is (divide (group, 16777216)) % 256
+  (((empty append a) append b) append c) append d
+
+measure-group is fn (
+  (primary : Primary, group : Int, ticket : Int),
+  (seed : Int, width : Int, bytes : List Int)
+) -> Descriptor
+  prefix is (group-prefix group) concat (bytes select-index (0 .. 30))
+  data is ((prefix append 0) append 0) concat (bytes select-index (32 .. width))
+  measured is checksums crc32c crc32c (seed, data)
+  check-group ((primary, group, ticket, bytes), measured)
+
+check-group is fn (
+  (primary : Primary, group : Int, ticket : Int, bytes : List Int), measured : Optional Int
+) -> Descriptor
+  measured
+    None then UnavailableDescriptor
+    Some residue then compare-group ((primary, group, ticket, bytes), residue)
+
+compare-group is fn (
+  (primary : Primary, group : Int, ticket : Int, bytes : List Int), residue : Int
+) -> Descriptor
+  (residue % 65536) = (little (bytes, 30, 2))
+    false then BadDescriptorChecksum
+    true then ChecksummedDescriptor (primary, group, ticket, bytes)
+
+validate-group is fn (
+  (primary : Primary, group : Int, ticket : Int),
+  (seed : Int, width : Int, bytes : List Int)
+) -> Descriptor
+  valid is bytes fold true { ok, b } ok and ((b >= 0) and (b < 256))
+  valid
+    false then UnavailableDescriptor
+    true then measure-group ((primary, group, ticket), (seed, width, bytes))
+
+exact-record? is fn (
+  (ticket : Int, start : Int, width : Int, space : Int),
+  (serial : Int, offset : Int, count : Int, length : Int)
+) -> Boolean
+  (ticket = serial) and ((start = offset) and ((width = count) and (count = length)))
+
+match-group is fn (
+  (primary : Primary, group : Int, region : (Int, Int, Int, Int, Int, Int), request : (Int, Int, Int, Int), seed : Int),
+  (observed : (Int, Int, Int, Int, Int, Int), serial : Int, offset : Int, count : Int, bytes : List Int)
+) -> Descriptor
+  matches is exact-record? (request, (serial, offset, count, entry-count bytes))
+  (region = observed) and matches
+    false then UnavailableDescriptor
+    true then validate-group ((primary, group, serial), (seed, count, bytes))
+
+from-group is fn (
+  (primary : Primary, group : Int, delivery : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)),
+  (region : (Int, Int, Int, Int, Int, Int), request : (Int, Int, Int, Int), seed : Int)
+) -> Descriptor
+  match-group ((primary, group, region, request, seed), delivery)
+
+from-selection is fn (
+  (primary : Primary, group : Int, delivery : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)), selected : Selection
+) -> Descriptor
+  selected
+    NoSelection then UnavailableDescriptor
+    DistributedTable then UnsupportedDescriptorLayout
+    SelectedRange expected then from-group ((primary, group, delivery), expected)
+
+pub group-descriptor is fn (
+  (primary : Primary, group : Int, ticket : Int, space : Int), delivery : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
+) -> Descriptor
+  delivery
+    None then UnavailableDescriptor
+    Some observed then from-selection ((primary, group, observed), selection (primary, (group, ticket, space)))
