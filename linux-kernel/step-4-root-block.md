@@ -483,3 +483,122 @@ inode allocation and type, a stable filesystem view, recovery, real
 device reads and mounting unverified. No disk image or VM was used.
 The [private diagnostic](step-4-status.md#diagnostic-handoff) remains
 paused.
+
+## Walking the linear root
+
+[TK-EXT4-ITERATION-001](design/root-block.md#tk-ext4-iteration-001)
+connects a complete root directory to the measured VFS listing. See
+the [fixed examples](tools/device-tree/README.md#check-a-linear-root-walk)
+for the hosted inputs and [Linux iteration rules](knowledge/common/kernel-design.md#lk-core-ext4-008--linear-directory-iteration)
+for the choice of iterator. The earlier [block observation](#checking-the-first-directory-block)
+can identify names in a one-block plain leaf even when hash ordering
+prevents a linear listing.
+
+### Starts and continuation positions
+
+TK-DEC-476 keeps the absolute start of each active slot. The next
+active start closes the previous row. Only the inode length can
+close the last one. The [directory reader](kernel/filesystems/ext4-directory.t)
+translates all eight ext4 type values without deriving permissions
+or target identity from a hint.
+
+| Name | Inode | Slot start | Linux cookie | Linux type | x86-64 width |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `.` | 2 | 0 | 12 | 4 | 24 |
+| `..` | 2 | 12 | 36 | 4 | 24 |
+| `bin` | 11 | 36 | 1036 | 4 | 24 |
+| `shell` | 13 | 1036 | 1052 | 8 | 32 |
+| `alt` | 13 | 1052 | 2048 | 0 | 24 |
+
+Here `bin` ends at 48. A free slot occupies the rest of the
+record area, a checksum tail closes block zero, and block one begins
+with a 12-byte free slot. The next visible start is 1036. A second
+name for inode 13 carries an unknown hint. Repeating an active name
+anywhere, including a later `.` or `..`, invalidates the walk.
+
+### One root throughout
+
+TK-DEC-477 begins with the [allocated root](kernel/filesystems/ext4.t).
+The [two-block input](tools/device-tree/test_ext4_iteration.py) maps
+the two logical blocks to physical blocks 25 and 29. After tickets
+11 through 14 for the initial metadata, the reader selects the
+following 1024-byte ranges relative to the partition.
+
+| Ticket | Offset | Selection |
+| ---: | ---: | --- |
+| 15 | 3072 | Allocation bitmap for block 25 |
+| 16 | 25600 | First directory block |
+| 17 | 3072 | Allocation bitmap for block 29 |
+| 18 | 29696 | Second directory block |
+
+The owner supplies the same ticket and capacity for request and
+receipt. The walk recomputes the range from its retained state,
+rejects previous tickets and checks each delivery. `root-walk-rows`
+returns no listing until the complete sequence succeeds. The caller
+can distinguish failure from a pending request with `root-walk-failed?`.
+The values alone cannot establish that the caller retained a single
+live request or that the storage was stable during both reads.
+
+The one-block control retains a usable mapping for block 25 with
+the compatible index feature enabled. The walk declines the linear
+request. With the feature clear, the same contents yield three names,
+ending with cookie 1024. The two-block case uses the feature with
+the inode index flag clear. Removing the allocation for block 29
+stops the walk before the second data request. A valid checksum on
+a second occurrence of `bin` still leaves every row unavailable.
+
+### Returning the measured pages
+
+TK-DEC-478 passes the resulting rows through the
+[VFS directory owner](kernel/vfs/directory.t) and
+[x86-64 encoder](kernel/arch/x86_64/vfs/dirent64.t).
+The test compares every offered byte to a separately
+[packed record](tools/device-tree/test_dirent64.py).
+
+| Request | Expected result | Next VFS index |
+| --- | --- | ---: |
+| 48 bytes, confirmation of only 47 | Retain the original position | 0 |
+| Repeat for 48 bytes | `.` and `..` | 2 |
+| 56 bytes | `bin` and `shell` from separate extents | 4 |
+| 24 bytes | `alt` | 5 |
+| Another 48 bytes | End of directory | 5 |
+
+The first attempt supplied the VFS staging arguments in the wrong
+shape. The corrected caller passes both values together to the
+staging function and gives the single resulting page to the encoder.
+These confirmations are synthetic. They do not establish that a
+user process received the bytes.
+
+### Validation
+
+The initial source used a nested parameter pattern the parser
+rejected. The compiler required explicit `Int` bindings for the
+offset and position used in the fold. The interpreter needed named
+union values unpacked as separate parameters. The first two-block
+walk also exceeded the interpreter stack. The walk now returns from
+the leaf decoder before resolving another extent, preserving the
+same block map and inputs. The passing examples establish no general
+stack bound.
+
+Two versions of `test_receipt` stopped with code 241 after the file
+interpreter result. Neither report confirms the first compiler build
+or explains the exit. One version requested the full failed state.
+The next asked only whether each walk failed. The final comparison
+uses one receiver for a table of returned values, with separate
+outcomes for the stale generation, wrong location, wrong count,
+reused ticket and a matching control. It checks a missing receipt
+separately. No memory, swap or deadline setting changed.
+
+All 16 iteration cases passed, as did the earlier bitmap, block
+delivery and first-block listing cases that share the volume fixture.
+Each of the 19 cases passed both interpreter entry points and the
+hosted `-O0` and `-O2` comparisons under a 512 MiB limit with zero swap.
+
+High-risk self-review covered the choice of iterator, whole-file
+offsets, stale and repeated replies, completion of every allocated
+block and the encoded records. The retained values assume a trusted
+owner. Indexed iteration, target inode checks, stable media, other
+groups, a live root mount and user delivery remain unverified. Name
+and ticket comparisons still require work proportional to the prior
+entries for each insertion. No disk image, guest or private diagnostic
+was used.
