@@ -1267,3 +1267,213 @@ pub root-rows is fn (page : RootListing) -> Optional List (Int, Int, Int, List I
   page
     UnavailableListing then absent
     ListedRootBlock observed then listed observed
+
+# TK-DEC-477. A walk retains its next read and all the earlier
+# tickets. Empty, failed and unfinished walks cannot offer a listing.
+WalkRead is Union
+  NeedMap : BlockPlan
+  NeedData : BlockAllocation
+
+pub RootWalk is Union
+  UnavailableWalk
+  BetweenBlocks : (RootEntry, Int, Int, List Int, List (Int, Int, Int, List Int))
+  ReadingRoot : (RootEntry, Int, Int, List Int, List (Int, Int, Int, List Int), WalkRead)
+  CompleteRoot : (RootEntry, List Int, List (Int, Int, Int, List Int))
+
+walk-plan is fn (
+  (entry : RootEntry, logical : Int, length : Int, tickets : List Int, starts : List (Int, Int, Int, List Int)),
+  plan : BlockPlan
+) -> RootWalk
+  plan
+    MappedRootBlock fields then ReadingRoot (entry, logical, length, tickets, starts, NeedMap plan)
+    otherwise UnavailableWalk
+
+walk-features is fn (
+  (region : (Int, Int, Int, Int, Int, Int), ticket : Int, size : Int, blocks : Int, first : Int, groups : Int, span : Int, per-group : Int, width : Int, descriptor : Int, compatible : Int, incompatible : Int, readonly : Int)
+) -> Optional (Int, Int, Int)
+  Some (size, compatible, incompatible)
+
+walk-primary is fn (
+  (facts : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), seed : Int, creator : Int, reserved : Int)
+) -> Optional (Int, Int, Int)
+  walk-features facts
+
+walk-descriptor is fn ((primary : Primary, group : Int, serial : Int, row : List Int)) -> Optional (Int, Int, Int)
+  absent : Optional (Int, Int, Int) is None
+  primary
+    ChecksummedGeometry info then walk-primary info
+    otherwise absent
+
+walk-table is fn ((descriptor : Descriptor, table : InodeTable, serial : Int, bitmap : List Int)) -> Optional (Int, Int, Int)
+  absent : Optional (Int, Int, Int) is None
+  descriptor
+    ChecksummedDescriptor row then walk-descriptor row
+    otherwise absent
+
+walk-format is fn (observation : InodeMap) -> Optional (Int, Int, Int)
+  absent : Optional (Int, Int, Int) is None
+  observation
+    CheckedMap info then walk-table info
+    otherwise absent
+
+walk-size is fn (
+  (inode : Inode, mode : Int, links : Int, length : Int, sectors : Int, flags : Int, generation : Int),
+  (size : Int, compatible : Int, incompatible : Int)
+) -> Optional Int
+  absent : Optional Int is None
+  linear is filesystems ext4-directory linear? ((size, compatible, incompatible), (length, flags))
+  linear and (units-fit? (length, size))
+    true then Some length
+    false then absent
+
+walk-length is fn (directory : Root, facts : (Int, Int, Int)) -> Optional Int
+  absent : Optional Int is None
+  directory
+    DirectoryRoot info then walk-size (info, facts)
+    otherwise absent
+
+walk-origin is fn ((observation : InodeMap, directory : Root)) -> Optional Int
+  absent : Optional Int is None
+  walk-format observation
+    None then absent
+    Some facts then walk-length (directory, facts)
+
+begin-walk is fn (entry : RootEntry, length : Optional Int) -> RootWalk
+  tickets : List Int is Empty
+  rows : List (Int, Int, Int, List Int) is Empty
+  length
+    None then UnavailableWalk
+    Some size then walk-plan ((entry, 0, size, tickets, rows), root-block (entry, 0))
+
+pub root-walk is fn (entry : RootEntry) -> RootWalk
+  entry
+    AllocatedDirectory fields then begin-walk (entry, walk-origin fields)
+    otherwise UnavailableWalk
+
+walk-request is fn (
+  (entry : RootEntry, logical : Int, length : Int, tickets : List Int, starts : List (Int, Int, Int, List Int), action : WalkRead),
+  (ticket : Int, space : Int)
+) -> Selection
+  tickets contains-entry ticket
+    true then NoSelection
+    false then current-read (action, (ticket, space))
+
+current-read is fn (action : WalkRead, input : (Int, Int)) -> Selection
+  action
+    NeedMap plan then select-bitmap (plan, input)
+    NeedData allocation then directory-selection (allocation, input)
+
+pub root-walk-read is fn (
+  walk : RootWalk, input : (Int, Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  walk
+    ReadingRoot pending then selected-request (walk-request (pending, input))
+    otherwise selected-request NoSelection
+
+after-map is fn (
+  (entry : RootEntry, logical : Int, length : Int, tickets : List Int, starts : List (Int, Int, Int, List Int)),
+  result : BlockAllocation
+) -> RootWalk
+  result
+    AllocatedRootBlock checked then ReadingRoot (entry, logical, length, tickets, starts, NeedData result)
+    otherwise UnavailableWalk
+
+advance-walk is fn (
+  (entry : RootEntry, logical : Int, length : Int, tickets : List Int, size : Int),
+  rows : List (Int, Int, Int, List Int)
+) -> RootWalk
+  next is logical + 1
+  (next * size) = length
+    true then CompleteRoot (entry, tickets, filesystems ext4-directory with-cookies (rows, length))
+    false then BetweenBlocks (entry, next, length, tickets, rows)
+
+after-leaf is fn (
+  (entry : RootEntry, logical : Int, length : Int, tickets : List Int, size : Int),
+  rows : Optional List (Int, Int, Int, List Int)
+) -> RootWalk
+  rows
+    None then UnavailableWalk
+    Some active then advance-walk ((entry, logical, length, tickets, size), active)
+
+walk-leaf is fn (
+  (entry : RootEntry, logical : Int, length : Int, tickets : List Int, starts : List (Int, Int, Int, List Int)),
+  (context : (Int, Int, Int, Int), source : (Int, Int, List Int))
+) -> RootWalk
+  state is (entry, logical, length, tickets, leaf-size context)
+  after-leaf (state, accumulate-leaf (source, (context, starts)))
+
+leaf-size is fn ((size : Int, features : Int, flags : Int, seed : Int)) -> Int
+  size
+
+accumulate-leaf is fn (
+  (inodes : Int, logical : Int, bytes : List Int),
+  (context : (Int, Int, Int, Int), starts : List (Int, Int, Int, List Int))
+) -> Optional List (Int, Int, Int, List Int)
+  filesystems ext4-directory append-linear ((context, inodes, logical, bytes), starts)
+
+after-data is fn (
+  (entry : RootEntry, logical : Int, length : Int, tickets : List Int, starts : List (Int, Int, Int, List Int)),
+  leaf : LeafInput
+) -> RootWalk
+  leaf
+    NoLeaf then UnavailableWalk
+    ReadyLeaf fields then walk-leaf ((entry, logical, length, tickets, starts), fields)
+
+consume-walk is fn (
+  (entry : RootEntry, logical : Int, length : Int, tickets : List Int, starts : List (Int, Int, Int, List Int), action : WalkRead),
+  (seed : Int, ticket : Int, bytes : List Int)
+) -> RootWalk
+  state is (entry, logical, length, tickets append ticket, starts)
+  info is (seed, ticket, bytes)
+  action
+    NeedMap plan then after-map (state, block-receipt (plan, info))
+    NeedData allocation then after-data (state, directory-input (directory-bytes (allocation, info)))
+
+accept-walk is fn (
+  (entry : RootEntry, logical : Int, length : Int, tickets : List Int, starts : List (Int, Int, Int, List Int), action : WalkRead),
+  (input : (Int, Int), delivery : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
+) -> RootWalk
+  pending is (entry, logical, length, tickets, starts, action)
+  selection is walk-request (pending, input)
+  matched-block (selection, delivery)
+    None then UnavailableWalk
+    Some reply then consume-walk (pending, reply)
+
+# Leave the decoder before entering the extent lookup for the next
+# block. The intermediate position is internal to one return.
+resume-block is fn (
+  (entry : RootEntry, logical : Int, length : Int, tickets : List Int, starts : List (Int, Int, Int, List Int))
+) -> RootWalk
+  plan is root-block (entry, logical)
+  walk-plan ((entry, logical, length, tickets, starts), plan)
+
+resume-walk is fn (walk : RootWalk) -> RootWalk
+  walk
+    BetweenBlocks fields then resume-block fields
+    otherwise walk
+
+pub root-walk-return is fn (
+  (walk : RootWalk, ticket : Int, space : Int),
+  delivery : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
+) -> RootWalk
+  walk
+    ReadingRoot pending then resume-walk (accept-walk (pending, ((ticket, space), delivery)))
+    otherwise UnavailableWalk
+
+walk-rows is fn (
+  (entry : RootEntry, tickets : List Int, rows : List (Int, Int, Int, List Int))
+) -> Optional List (Int, Int, Int, List Int)
+  Some rows
+
+pub root-walk-rows is fn (walk : RootWalk) -> Optional List (Int, Int, Int, List Int)
+  absent : Optional List (Int, Int, Int, List Int) is None
+  walk
+    CompleteRoot fields then walk-rows fields
+    otherwise absent
+
+# Distinguish an invalid walk from an unfinished walk without
+# exposing intermediate names, inode bytes or the current allocation.
+pub root-walk-failed? is fn (walk : RootWalk) -> Boolean
+  walk
+    UnavailableWalk then true
+    otherwise false

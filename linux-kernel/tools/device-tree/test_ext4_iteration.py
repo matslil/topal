@@ -3,7 +3,11 @@
 import unittest
 
 from test_device_tree import Some, display
+from test_ext4 import REGION
+from test_ext4_blocks import SMALL_PLAN, USED, marked
 from test_ext4_directory import DirectoryComparison, INITIAL, change, record, sealed_leaf
+from test_ext4_extents import leaf
+from test_ext4_inode import inode
 
 
 HEAD = sealed_leaf(record(2, b".", 2) + record(2, b"..", 2) + record(0, b"", 0, 12)
@@ -20,6 +24,24 @@ extend is filesystems ext4-directory append-linear
 cookies is filesystems ext4-directory with-cookies
 empty : List (Int, Int, Int, List Int) is Empty
 """
+
+
+WALK = """
+begin is filesystems ext4 root-walk
+ask is filesystems ext4 root-walk-read
+receive is filesystems ext4 root-walk-return
+visible is filesystems ext4 root-walk-rows
+failed? is filesystems ext4 root-walk-failed?
+start is begin entry
+"""
+MAP_ONE = "mapped-one is receive ((start, 15, 1024), Some (facts, 15, 3072, 1024, bitmap))\n"
+DATA_ONE = "read-one is receive ((mapped-one, 16, 1024), Some (facts, 16, 25600, 1024, first))\n"
+MAP_TWO = "mapped-two is receive ((read-one, 17, 1024), Some (facts, 17, 3072, 1024, bitmap))\n"
+DATA_TWO = "read-two is receive ((mapped-two, 18, 1024), Some (facts, 18, 29696, 1024, second))\n"
+
+
+def plan(ticket, block):
+    return display(Some((REGION, (ticket, 1024 * block, 1024, 1024))))
 
 
 class Ext4Iteration(DirectoryComparison):
@@ -72,6 +94,110 @@ class Ext4Iteration(DirectoryComparison):
         self.compare_directory([
             ("cookies (prior, 96)", display(expected)),
         ], COLLECT + self.bind_rows("prior", kinds))
+
+    def walk(self, cases, steps="", *, blocks=2, allocated=True, second=TAIL,
+             **options):
+        self.show_stages = True
+        source = WALK
+        if DATA_ONE in steps:
+            source += self.bind_block("first", HEAD)
+        if DATA_TWO in steps:
+            source += self.bind_block("second", second)
+        mapping = leaf((0, 1, 25), (1, 1, 29)) if blocks == 2 else leaf((0, 1, 25))
+        root = inode(mapping=mapping, size=1024 * blocks, sectors=2 * blocks)
+        prefix = marked(USED | ({29} if allocated and blocks == 2 else set()))
+        self.small(cases, extra=source + steps, prefix=prefix, root=root, **options)
+
+    def test_select(self):
+        self.walk([
+            ("visible start", "None"),
+            ("ask (start, (14, 1024))", "None"),
+            ("ask (start, (15, 1023))", "None"),
+            ("ask (start, (15, 1024))", plan(15, 3)),
+            ("ask (mapped-one, (15, 1024))", "None"),
+            ("ask (mapped-one, (16, 1024))", plan(16, 25)),
+        ], MAP_ONE)
+
+    def test_hash(self):
+        self.walk([
+            ("candidate", SMALL_PLAN),
+            ("ask (start, (15, 1024))", "None"),
+            ("visible start", "None"),
+        ], blocks=1)
+
+    def test_single(self):
+        self.walk([
+            ("ask (start, (15, 1024))", plan(15, 3)),
+            ("visible read-one", display(Some(LINUX[:2] + [(11, 1024, 4, b"bin")]))),
+            ("ask (read-one, (17, 1024))", "None"),
+        ], MAP_ONE + DATA_ONE, blocks=1, compatible=0x1C)
+
+    def test_walk(self):
+        self.walk([
+            ("visible read-one", "None"),
+            ("ask (read-one, (15, 1024))", "None"),
+            ("ask (read-one, (16, 1024))", "None"),
+            ("ask (read-one, (17, 1024))", plan(17, 3)),
+            ("visible mapped-two", "None"),
+            ("ask (mapped-two, (16, 1024))", "None"),
+            ("ask (mapped-two, (18, 1024))", plan(18, 29)),
+            ("visible read-two", display(Some(LINUX))),
+            ("ask (read-two, (19, 1024))", "None"),
+        ], MAP_ONE + DATA_ONE + MAP_TWO + DATA_TWO)
+
+    def test_receipt(self):
+        # Use the same receiver for each reply. Keep every failure
+        # individually observable, including the absent receipt.
+        self.walk([
+            ("ask (mapped-one, (16, 1024))", plan(16, 25)),
+            ("failed? mapped-one", "false"),
+            ("failed? (receive ((mapped-one, 16, 1024), absent))", "true"),
+            ("outcomes", display([1, 1, 1, 1, 0])),
+        ], MAP_ONE + self.bind_block("item-data", HEAD) + """
+absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int) is None
+flag is fn (failed : Boolean) -> Int
+  failed
+    true then 1
+    false then 0
+empty : List Int is Empty
+checks : List (Int, Int, Int, Int) is Empty
+stale is checks append (4, 16, 25600, 1024)
+wrong is stale append (3, 16, 29696, 1024)
+short is wrong append (3, 16, 25600, 1023)
+reused is short append (3, 15, 25600, 1024)
+control is reused append (3, 16, 25600, 1024)
+delivery is fn (
+  (generation : Int, serial : Int, offset : Int, count : Int), data : List Int
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
+  Some ((7, generation, 1048576, 2097152, 512, 512), serial, offset, count, data)
+outcomes is control fold empty { results, (g, n, p, k) } results append (flag (failed? (receive ((mapped-one, n, 1024), delivery ((g, n, p, k), item-data)))))
+""")
+
+    def test_replay(self):
+        self.walk([
+            ("ask (read-one, (17, 1024))", plan(17, 3)),
+            ("failed? read-one", "false"),
+            ("failed? (receive ((read-one, 15, 1024), replay))", "true"),
+            ("failed? (receive ((read-one, 17, 1024), replay))", "true"),
+        ], MAP_ONE + DATA_ONE + "replay is Some (facts, 15, 3072, 1024, bitmap)\n")
+
+    def test_free(self):
+        self.walk([
+            ("ask (read-one, (17, 1024))", plan(17, 3)),
+            ("failed? mapped-two", "true"),
+            ("visible mapped-two", "None"),
+            ("ask (mapped-two, (18, 1024))", "None"),
+        ], MAP_ONE + DATA_ONE + MAP_TWO, allocated=False)
+
+    def test_invalid_last(self):
+        # The second block is checksummed, but reuses an active name.
+        duplicate = sealed_leaf(record(19, b"bin", 1, 1012))
+        self.walk([
+            ("ask (mapped-two, (18, 1024))", plan(18, 29)),
+            ("visible read-one", "None"),
+            ("failed? read-two", "true"),
+            ("visible read-two", "None"),
+        ], MAP_ONE + DATA_ONE + MAP_TWO + DATA_TWO, second=duplicate)
 
 
 if __name__ == "__main__":
