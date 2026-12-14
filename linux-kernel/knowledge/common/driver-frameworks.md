@@ -123,6 +123,30 @@ negotiated device protocol, typed virtqueues, and functional publication. No
 feature-dependent queue or configuration access is legal before negotiation;
 reset/removal invalidates the session and every derived queue capability.
 
+## LK-DRIVER-BLOCK-001 — Partition reads over modern virtio
+
+Reviewed for Linux 7.2.9 and the [Step 3 devices](../x86_64/platform-and-board.md#lk-x64-virtio-001--qualified-initial-virtual-device-set).
+The [VIRTIO 1.2 specification, sections 5.2.4 to 5.2.6](https://docs.oasis-open.org/virtio/virtio/v1.2/virtio-v1.2.html)
+defines capacity and the read position in units of 512 bytes. A
+negotiated block size does not change those units. The transfer length
+is a multiple of 512 bytes. The device reports success, I/O error or
+unsupported request in the final status byte (0, 1 or 2).
+
+The Linux [block layer](https://github.com/gregkh/linux/blob/v7.2.9/block/blk-core.c#L599-L635)
+checks the range within the partition before adding its start sector.
+The [driver](https://github.com/gregkh/linux/blob/v7.2.9/drivers/block/virtio_blk.c#L250-L260)
+uses the resulting disk position. [Queue limits](https://github.com/gregkh/linux/blob/v7.2.9/drivers/block/virtio_blk.c#L1279-L1293)
+cover segment sizes and logical block size separately. Queue depth alone
+does not determine the maximum transfer size. The [capacity and block
+size fields](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/linux/virtio_blk.h#L60-L76)
+belong to the device protocol. The partition location is a separate
+discovery result.
+
+For [Topal reads](../../design/root-block.md), recheck units, status
+handling, queue restrictions and partition translation when the baseline
+changes. These are storage dependencies for filesystem I/O. They do
+not prescribe an application ABI for raw disk access.
+
 ## LK-DRIVER-FUNCTIONAL-001 — Userspace-facing frameworks
 
 Functional subsystems translate device completion into stable UAPI. Initial
