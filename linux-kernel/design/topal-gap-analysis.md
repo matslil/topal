@@ -406,6 +406,17 @@ all six source fields together and returns the three target fields
 alongside them in the same optional value. The [comparison](../tools/device-tree/test_exec_image.py)
 checks the full result. No language rule or compiler behavior changed.
 
+### Comparing the source of a proposed replacement
+
+For the [program replacement](exec-input.md#tk-vfs-program-image-001)
+both interpreters compared the optional running identity directly.
+The first hosted build rejected equality on an optional six-integer
+payload. The [equality check](../../src/topal-language/src/compiler_model/known_constraint_predicate.rs)
+admits structural equality of the six integers but only selected
+optional types. The [descriptor owner](../kernel/vfs/descriptors.t)
+now matches the running state explicitly and then compares all six
+fields. A waiting or ended image cannot satisfy the check.
+
 ### Folding a path over a Device Tree
 
 The [file service](device-tree-files.md) uses `List List Int` for component

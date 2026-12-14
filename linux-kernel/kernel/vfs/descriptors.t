@@ -481,6 +481,7 @@ pub ProcessImage is Union
   NoProcessImage
   RunningImage : (Int, Int, Int, Int, Int, Int)
   StartingImage : ((Int, Int, Int, Int, Int, Int), Int)
+  StartingProgram : (Int, Int, Int, Int, Int, Int)
   EndedImage
 
 match-member is fn (
@@ -670,7 +671,113 @@ started-image is fn (identity : (Int, Int, Int, Int, Int, Int), success : Boolea
 pub slots-confirm-startup is fn (image : ProcessImage, receipt : (Int, Int, Boolean)) -> ProcessImage
   image
     StartingImage identity then finish-startup (identity, receipt)
+    StartingProgram next then confirm-program (next, receipt)
     otherwise image
+
+# TK-VFS-PROGRAM-IMAGE-001. The target need not be the old program.
+# Carry its description through approval even if the object is unchanged.
+pub ProgramChange is Union
+  NoProgramChange
+  PendingProgram : (((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int), ImagePreparation)
+
+valid-source? is fn (
+  (life : Int, generation : Int, pid : Int, tid : Int, object : Int, size : Int),
+  fresh : Int
+) -> Boolean
+  labels is (life > 0) and (generation > 0)
+  process is (pid > 0) and (tid > 0)
+  file is (object > 0) and (size > 0)
+  (labels and process) and (file and ((fresh > 0) and (not (fresh = generation))))
+
+program-generation is fn ((life : Int, generation : Int, pid : Int, tid : Int, object : Int, size : Int)) -> Int
+  generation
+
+program-change is fn (
+  (image : ProcessImage, table : DescriptorTable),
+  (source : (Int, Int, Int, Int, Int, Int), object : Int, description : Int, size : Int, fresh : Int)
+) -> ProgramChange
+  key is (source, object, description, size, fresh)
+  program-current? (image, key)
+    false then NoProgramChange
+    true then PendingProgram (key, slots-prepare-image (table, (Some (program-generation source), Some true)))
+
+pub slots-prepare-program is fn (
+  (image : ProcessImage, table : DescriptorTable),
+  entry : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)
+) -> ProgramChange
+  entry
+    None then NoProgramChange
+    Some key then program-change ((image, table), key)
+
+program-releases is fn (
+  (key : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int), prepared : ImagePreparation)
+) -> List (Int, Int, Int, Boolean)
+  slots-image-releases prepared
+
+pub slots-program-releases is fn (pending : ProgramChange) -> List (Int, Int, Int, Boolean)
+  none : List (Int, Int, Int, Boolean) is Empty
+  pending
+    NoProgramChange then none
+    PendingProgram data then program-releases data
+
+# The process owner confirms the thread-group transition before this
+# image can run. Both IDs in the successor are the process ID.
+wait-program is fn (
+  (life : Int, generation : Int, pid : Int, tid : Int, old : Int, length : Int),
+  (object : Int, size : Int, fresh : Int, plan : SlotPlan)
+) -> ImageOutcome
+  ImageDecision (StartingProgram (life, fresh, pid, pid, object, size), plan)
+
+apply-program is fn (
+  (image : ProcessImage, table : DescriptorTable, prepared : ImagePreparation, report : SlotReport),
+  (source : (Int, Int, Int, Int, Int, Int), object : Int, description : Int, size : Int, fresh : Int)
+) -> ImageOutcome
+  plan is slots-finish-image (table, (prepared, Some (program-generation source), report))
+  slots-reply plan
+    ImageReplaced then wait-program (source, (object, size, fresh, plan))
+    otherwise reject-replacement (image, table)
+
+authorize-program is fn (
+  (image : ProcessImage, table : DescriptorTable, report : SlotReport, approved : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)),
+  (key : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int), prepared : ImagePreparation)
+) -> ImageOutcome
+  (key = approved) and (program-current? (image, key))
+    false then reject-replacement (image, table)
+    true then apply-program ((image, table, prepared, report), key)
+
+program-current? is fn (
+  image : ProcessImage,
+  (source : (Int, Int, Int, Int, Int, Int), object : Int, description : Int, size : Int, fresh : Int)
+) -> Boolean
+  target is ((object > 0) and (description > 0)) and (size > 0)
+  image
+    RunningImage current then (source = current) and (target and (valid-source? (source, fresh)))
+    otherwise false
+
+finish-program is fn (
+  (image : ProcessImage, table : DescriptorTable, report : SlotReport, pending : ProgramChange),
+  approved : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)
+) -> ImageOutcome
+  pending
+    NoProgramChange then reject-replacement (image, table)
+    PendingProgram data then authorize-program ((image, table, report, approved), data)
+
+pub slots-finish-program is fn (
+  (image : ProcessImage, table : DescriptorTable),
+  (pending : ProgramChange, report : SlotReport, approved : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int))
+) -> ImageOutcome
+  approved
+    None then reject-replacement (image, table)
+    Some key then finish-program ((image, table, report, pending), key)
+
+confirm-program is fn (
+  (life : Int, generation : Int, pid : Int, tid : Int, object : Int, size : Int),
+  (owner : Int, expected : Int, success : Boolean)
+) -> ProcessImage
+  identity is (life, generation, pid, tid, object, size)
+  (life = owner) and (generation = expected)
+    false then StartingProgram identity
+    true then started-image (identity, success)
 
 # TK-VFS-DESCRIPTOR-CONTROL-001. A valid request selects exactly one
 # action. Inspect the live row before interpreting the action fields.
