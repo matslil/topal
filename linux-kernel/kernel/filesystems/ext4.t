@@ -1708,3 +1708,278 @@ pub target-info is fn (target : MemberTarget) -> Optional (List Int, Int, Int, (
   target
     UnavailableTarget then absent
     VerifiedTarget fields then target-fields fields
+
+# TK-DEC-483. Build the layout from the same directory lookup and
+# checked target inode. Only the name lookup supplies earlier tickets.
+FileSource is Union
+  NoFileSource
+  FileOrigin : (RootLayout, List Int, List Int)
+
+parent-bytes is fn (
+  (table : InodeTable, number : Int, ticket : Int, seed : Int, bytes : List Int)
+) -> List Int
+  bytes select-index (40 .. 100)
+
+parent-record is fn (
+  (inode : Inode, mode : Int, links : Int, length : Int, sectors : Int, flags : Int, generation : Int)
+) -> List Int
+  empty : List Int is Empty
+  inode
+    ChecksummedInode fields then parent-bytes fields
+    otherwise empty
+
+parent-map is fn ((observation : InodeMap, directory : Root)) -> List Int
+  empty : List Int is Empty
+  directory
+    DirectoryRoot fields then parent-record fields
+    otherwise empty
+
+containing-map is fn (entry : RootEntry) -> List Int
+  empty : List Int is Empty
+  entry
+    AllocatedDirectory fields then parent-map fields
+    otherwise empty
+
+file-record is fn (
+  (table : InodeTable, number : Int, ticket : Int, seed : Int, bytes : List Int),
+  (entry : RootEntry, tickets : List Int, expected : Int, length : Int, flags : Int)
+) -> FileSource
+  inode is (table, number, ticket, seed, bytes)
+  observation is selected-map (entry, expected)
+  layout is record-run (inode, (observation, 0, length, flags))
+  (number = expected) and (not (tickets contains-entry ticket))
+    false then NoFileSource
+    true then FileOrigin (layout, containing-map entry, tickets append ticket)
+
+file-member is fn (
+  (entry : RootEntry, tickets : List Int, name : List Int, number : Int, hint : Int),
+  (inode : Inode, length : Int, flags : Int)
+) -> FileSource
+  inode
+    ChecksummedInode fields then file-record (fields, (entry, tickets, number, length, flags))
+    otherwise NoFileSource
+
+file-lookup is fn (
+  (lookup : RootLookup, inode : Inode),
+  (kind : Int, mode : Int, links : Int, length : Int, flags : Int, generation : Int)
+) -> FileSource
+  kind = 8
+    false then NoFileSource
+    true then regular-lookup (lookup, (inode, length, flags))
+
+regular-lookup is fn (lookup : RootLookup, (inode : Inode, length : Int, flags : Int)) -> FileSource
+  lookup
+    SelectedMember fields then file-member (fields, (inode, length, flags))
+    otherwise NoFileSource
+
+file-origin is fn (
+  (lookup : RootLookup, inode : Inode, facts : (Int, Int, Int, Int, Int, Int))
+) -> FileSource
+  file-lookup ((lookup, inode), facts)
+
+file-source is fn (target : MemberTarget) -> FileSource
+  target
+    VerifiedTarget fields then file-origin fields
+    otherwise NoFileSource
+
+# Each piece retains the original target, all consumed tickets, the
+# absolute position and the remaining request including this piece.
+FileCursor is Union
+  ReadingMember : (MemberTarget, List Int, Int, Int)
+
+pub FileRead is Union
+  UnavailableFileRead
+  WaitingFile : (FileCursor, Int, Int, WalkRead)
+  FilePiece : (FileCursor, List Int)
+
+piece-plan is fn (
+  (cursor : FileCursor, skip : Int, amount : Int),
+  plan : BlockPlan
+) -> FileRead
+  plan
+    MappedRootBlock fields then WaitingFile (cursor, skip, amount, NeedMap plan)
+    otherwise UnavailableFileRead
+
+file-piece is fn (
+  (cursor : FileCursor, region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), checks : (Int, Int, Int, Int), length : Int, flags : Int),
+  (logical : Int, skip : Int, amount : Int, stored : Boolean, physical : Int, start : Int, stop : Int)
+) -> FileRead
+  basis is (region, tickets, layout, metadata, checks, length, flags, logical)
+  stored
+    false then FilePiece (cursor, zeros amount)
+    true then piece-plan ((cursor, skip, amount), local-run (basis, (physical, start, stop)))
+
+zeros is fn (amount : Int) -> List Int
+  empty : List Int is Empty
+  indices is collect (0 iterate ({ i } i + 1) take-while ({ i } i < amount))
+  indices fold empty { result, i } result prepend 0
+
+file-bounds is fn (
+  (size : Int, first : Int, limit : Int, span : Int, floor : Int, features : Int, inodes : Int),
+  (blocks : Int, length : Int, flags : Int)
+) -> (Int, Int, Int, Int, Int, Int)
+  (floor, blocks, size, 8, length, flags)
+
+# Return the layout before decoding either extent leaf.
+FileWindow is Union
+  NoWindow
+  PreparedWindow : (FileCursor, ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), (Int, Int, Int, Int, Int, Int), (Int, Int, List Int, List Int))
+
+apply-piece is fn (
+  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), checks : (Int, Int, Int, Int), length : Int, flags : Int),
+  (cursor : FileCursor, result : (Int, Int, Int, Boolean, Int, Int, Int))
+) -> FileRead
+  file-piece ((cursor, region, tickets, layout, metadata, checks, length, flags), result)
+
+read-window is fn (
+  (cursor : FileCursor, context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), bounds : (Int, Int, Int, Int, Int, Int), maps : (Int, Int, List Int, List Int))
+) -> FileRead
+  filesystems ext4-extents file-window (bounds, maps)
+    None then UnavailableFileRead
+    Some result then apply-piece (context, (cursor, result))
+
+map-file is fn (
+  (region : (Int, Int, Int, Int, Int, Int), history : (Int, Int, Int), layout : (Int, Int, Int, Int, Int, Int, Int), ranges : (Int, Int, Int, Int), residues : (Int, Int, Int), blocks : Int),
+  (cursor : FileCursor, directory-map : List Int, length : Int, flags : Int, ticket : Int, initial : Int, bytes : List Int)
+) -> FileWindow
+  bounds is file-bounds (layout, (blocks, length, flags))
+  maps is cursor-maps (cursor, (bytes, directory-map))
+  origin is (region, four (history, ticket), layout, table-end ranges, four (residues, initial), length, flags)
+  PreparedWindow (cursor, origin, bounds, maps)
+
+file-address is fn (
+  (context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int), Int), record : (Int, Int, Int, Int, Int, List Int)),
+  (cursor : FileCursor, directory-map : List Int)
+) -> FileWindow
+  file-location ((context, cursor, directory-map), record)
+
+file-location is fn (
+  (context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int), Int), cursor : FileCursor, directory-map : List Int),
+  (logical : Int, length : Int, flags : Int, ticket : Int, initial : Int, bytes : List Int)
+) -> FileWindow
+  map-file (context, (cursor, directory-map, length, flags, ticket, initial, bytes))
+
+cursor-maps is fn (cursor : FileCursor, maps : (List Int, List Int)) -> (Int, Int, List Int, List Int)
+  cursor
+    ReadingMember fields then file-interval (fields, maps)
+
+file-interval is fn (
+  (target : MemberTarget, tickets : List Int, position : Int, count : Int),
+  (bytes : List Int, directory-map : List Int)
+) -> (Int, Int, List Int, List Int)
+  (position, count, bytes select-index (40 .. 100), directory-map)
+
+open-piece is fn (
+  (layout : RootLayout, directory-map : List Int, initial : List Int),
+  (target : MemberTarget, prior : List Int, position : Int, count : Int)
+) -> FileWindow
+  tickets is file-history (initial, prior)
+  cursor is ReadingMember (target, tickets, position, count)
+  layout
+    NoLayout then NoWindow
+    ReadyLayout data then file-address (data, (cursor, directory-map))
+
+file-history is fn (initial : List Int, prior : List Int) -> List Int
+  empty? prior
+    true then initial
+    false then prior
+
+prepare-file is fn (
+  (target : MemberTarget, prior : List Int, position : Int, count : Int)
+) -> FileWindow
+  file-source target
+    NoFileSource then NoWindow
+    FileOrigin fields then open-piece (fields, (target, prior, position, count))
+
+begin-file is fn ((target : MemberTarget, prior : List Int, position : Int, count : Int)) -> FileRead
+  prepare-file (target, prior, position, count)
+    NoWindow then UnavailableFileRead
+    PreparedWindow fields then read-window fields
+
+pub file-read is fn (target : MemberTarget, (position : Int, count : Int)) -> FileRead
+  empty : List Int is Empty
+  begin-file (target, empty, position, count)
+
+pending-file is fn (
+  (target : MemberTarget, tickets : List Int, position : Int, count : Int),
+  (action : WalkRead, ticket : Int, space : Int)
+) -> Selection
+  tickets contains-entry ticket
+    true then NoSelection
+    false then current-read (action, (ticket, space))
+
+file-selection is fn (
+  (cursor : FileCursor, skip : Int, amount : Int, action : WalkRead),
+  (ticket : Int, space : Int)
+) -> Selection
+  cursor
+    ReadingMember fields then pending-file (fields, (action, ticket, space))
+
+pub file-request is fn (
+  state : FileRead, input : (Int, Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  state
+    WaitingFile fields then selected-request (file-selection (fields, input))
+    otherwise selected-request NoSelection
+
+after-file-map is fn (
+  (cursor : FileCursor, skip : Int, amount : Int),
+  allocation : BlockAllocation
+) -> FileRead
+  allocation
+    AllocatedRootBlock fields then WaitingFile (cursor, skip, amount, NeedData allocation)
+    otherwise UnavailableFileRead
+
+accept-file-block is fn (
+  (target : MemberTarget, tickets : List Int, position : Int, count : Int),
+  (skip : Int, amount : Int, action : WalkRead, seed : Int, ticket : Int, bytes : List Int)
+) -> FileRead
+  cursor is ReadingMember (target, tickets append ticket, position, count)
+  action
+    NeedMap plan then after-file-map ((cursor, skip, amount), block-receipt (plan, (seed, ticket, bytes)))
+    NeedData allocation then FilePiece (cursor, bytes select-index (skip .. (skip + amount)))
+
+file-receipt is fn (
+  (cursor : FileCursor, skip : Int, amount : Int, action : WalkRead),
+  (seed : Int, ticket : Int, bytes : List Int)
+) -> FileRead
+  cursor
+    ReadingMember fields then accept-file-block (fields, (skip, amount, action, seed, ticket, bytes))
+
+await-file is fn (
+  (cursor : FileCursor, skip : Int, amount : Int, action : WalkRead),
+  (input : (Int, Int), delivery : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
+) -> FileRead
+  pending is (cursor, skip, amount, action)
+  selection is file-selection (pending, input)
+  matched-block (selection, delivery)
+    None then UnavailableFileRead
+    Some result then file-receipt (pending, result)
+
+pub file-return is fn (
+  (state : FileRead, ticket : Int, space : Int),
+  delivery : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
+) -> FileRead
+  state
+    WaitingFile fields then await-file (fields, ((ticket, space), delivery))
+    otherwise UnavailableFileRead
+
+cursor-result is fn ((cursor : FileCursor, bytes : List Int)) -> Optional (Int, List Int)
+  cursor
+    ReadingMember fields then file-result (fields, bytes)
+
+file-result is fn (
+  (target : MemberTarget, tickets : List Int, position : Int, count : Int), bytes : List Int
+) -> Optional (Int, List Int)
+  Some (position, bytes)
+
+pub file-bytes is fn (state : FileRead) -> Optional (Int, List Int)
+  absent : Optional (Int, List Int) is None
+  state
+    FilePiece fields then cursor-result fields
+    otherwise absent
+
+pub file-failed? is fn (state : FileRead) -> Boolean
+  state
+    UnavailableFileRead then true
+    otherwise false

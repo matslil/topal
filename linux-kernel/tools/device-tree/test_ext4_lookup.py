@@ -44,7 +44,24 @@ def target(lookup="selected", data="object"):
     return f"view (inspect-target (({lookup}, 17, 256), Some (facts, 17, 11264, 256, {data})))"
 
 
-class Ext4Lookup(DirectoryComparison):
+class LookupComparison(DirectoryComparison):
+    def selected(self, cases, extra="", *, bits=MEMBERS, data=ONE, multiple=False, blocks=()):
+        self.show_stages = True
+        source = WALK + self.bind_block("first", HEAD if multiple else data)
+        source += MAP_ONE + DATA_ONE
+        if multiple:
+            source += self.bind_block("second", TAIL) + MAP_TWO + DATA_TWO
+        source += "complete is " + ("read-two" if multiple else "read-one") + "\n"
+        source += self.bind("bin", b"bin") + self.bind("shell", b"shell") + self.bind("alt", b"alt")
+        source += self.bind("other", b"Bin") + self.bind("dot", b".") + LOOKUP
+        fields = {"prefix": marked(USED.union(blocks))}
+        if multiple:
+            fields["root"] = inode(mapping=leaf((0, 1, 25), (1, 1, 29)), size=2048, sectors=4)
+            fields["prefix"] = marked(USED.union(blocks, {29}))
+        self.small(cases, bits=bits, extra=source + extra, compatible=0x1C, **fields)
+
+
+class Ext4Lookup(LookupComparison):
     def test_reserved(self):
         protected = (17, 26, 19, 255, 173, 51)
         fields = dict(zip((84, 224, 576, 580, 620, 640), protected, strict=True))
@@ -97,21 +114,6 @@ class Ext4Lookup(DirectoryComparison):
             ("find (rows, name)", "Some (true, 64, 10)"),
             ("find (rows, name append 1)", "None"),
         ], source)
-
-    def selected(self, cases, extra="", *, bits=MEMBERS, data=ONE, multiple=False):
-        self.show_stages = True
-        source = WALK + self.bind_block("first", HEAD if multiple else data)
-        source += MAP_ONE + DATA_ONE
-        if multiple:
-            source += self.bind_block("second", TAIL) + MAP_TWO + DATA_TWO
-        source += "complete is " + ("read-two" if multiple else "read-one") + "\n"
-        source += self.bind("bin", b"bin") + self.bind("shell", b"shell") + self.bind("alt", b"alt")
-        source += self.bind("other", b"Bin") + self.bind("dot", b".") + LOOKUP
-        fields = {}
-        if multiple:
-            fields["root"] = inode(mapping=leaf((0, 1, 25), (1, 1, 29)), size=2048, sectors=4)
-            fields["prefix"] = marked(USED | {29})
-        self.small(cases, bits=bits, extra=source + extra, compatible=0x1C, **fields)
 
     def test_names(self):
         self.selected([
