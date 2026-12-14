@@ -1,4 +1,5 @@
 use language (version is v0.1)
+use library policy (version is v0.1)
 
 # TK-X64-ELF-AUXV-001. All addresses are ABI values supplied by the
 # layout and stack owners. None is used for a memory access.
@@ -33,3 +34,133 @@ pub auxiliary-file-fields is fn (startup : Optional (Int, Int, Int, Int, Int, In
   startup
     None then no-fields ()
     Some data then file-fields data
+
+# LK-X64-AUXV-002. The reports distinguish unavailable observations
+# from a known absence of the vDSO, descriptor or restartable sequences.
+no-vector is fn () -> Optional List (Int, Int)
+  absent : Optional List (Int, Int) is None
+  absent
+
+small-word? is fn (value : Int) -> Boolean
+  (value >= 0) and (value < 4294967296)
+
+indicator is fn (enabled : Boolean) -> Int
+  enabled
+    true then 1
+    false then 0
+
+vdso? is fn (observed : Optional Int) -> Boolean
+  observed
+    None then true
+    Some address then (word? address) and ((address % 4096) = 0)
+
+descriptor? is fn (observed : Optional Int) -> Boolean
+  observed
+    None then true
+    Some descriptor then (descriptor >= 0) and (descriptor < 2147483648)
+
+machine? is fn ((first : Int, second : Int, minimum : Int, vdso : Optional Int, restart : Boolean)) -> Boolean
+  masks is (small-word? first) and (small-word? second)
+  stack is (minimum > 0) and (word? minimum)
+  masks and (stack and (vdso? vdso))
+
+task? is fn ((user : Int, effective : Int, group : Int, active : Int, secure : Boolean, preserve : Boolean, fd : Optional Int)) -> Boolean
+  users is (small-word? user) and (small-word? effective)
+  groups is (small-word? group) and (small-word? active)
+  (users and groups) and (descriptor? fd)
+
+payloads? is fn ((random : Int, filename : Int, platform : Int)) -> Boolean
+  (extent? (random, 16)) and ((extent? (filename, 1)) and (extent? (platform, 7)))
+
+# A configured vDSO comes before the minimum signal stack requirement.
+architecture is fn (vdso : Optional Int, minimum : Int) -> List (Int, Int)
+  initial : List (Int, Int) is Empty
+  vdso
+    None then initial append (51, minimum)
+    Some address then initial append (33, address) append (51, minimum)
+
+file-entries is fn (
+  (prefix : List (Int, Int), mask : Int, preserve : Boolean),
+  (page : Int, table : Int, width : Int, count : Int, base : Int, entry : Int)
+) -> List (Int, Int)
+  machine is prefix append (16, mask) append (6, page) append (17, 100)
+  headers is machine append (3, table) append (4, width) append (5, count)
+  headers append (7, base) append (8, indicator preserve) append (9, entry)
+
+payload-entries is fn (
+  (entries : List (Int, Int), mask : Int),
+  (random : Int, filename : Int, platform : Int)
+) -> List (Int, Int)
+  entries append (25, random) append (26, mask) append (31, filename) append (15, platform)
+
+descriptor-entry is fn (entries : List (Int, Int), fd : Optional Int) -> List (Int, Int)
+  fd
+    None then entries
+    Some descriptor then entries append (2, descriptor)
+
+terminate is fn (entries : List (Int, Int), restart : Boolean) -> Optional List (Int, Int)
+  restart
+    false then Some (entries append (0, 0))
+    true then Some (entries append (27, 33) append (28, 64) append (0, 0))
+
+task-entries is fn (
+  (prefix : List (Int, Int), first : Int, second : Int, restart : Boolean, fields : (Int, Int, Int, Int, Int, Int), locations : (Int, Int, Int)),
+  (user : Int, effective : Int, group : Int, active : Int, secure : Boolean, preserve : Boolean, fd : Optional Int)
+) -> Optional List (Int, Int)
+  image is file-entries ((prefix, first, preserve), fields)
+  users is image append (11, user) append (12, effective)
+  ids is users append (13, group) append (14, active) append (23, indicator secure)
+  rest is payload-entries ((ids, second), locations)
+  terminate (descriptor-entry (rest, fd), restart)
+
+machine-entries is fn (
+  (first : Int, second : Int, minimum : Int, vdso : Optional Int, restart : Boolean),
+  (fields : (Int, Int, Int, Int, Int, Int), task : (Int, Int, Int, Int, Boolean, Boolean, Optional Int), locations : (Int, Int, Int))
+) -> Optional List (Int, Int)
+  prefix is architecture (vdso, minimum)
+  task-entries ((prefix, first, second, restart, fields, locations), task)
+
+vector-entries is fn (
+  (fields : (Int, Int, Int, Int, Int, Int), machine : (Int, Int, Int, Optional Int, Boolean), task : (Int, Int, Int, Int, Boolean, Boolean, Optional Int)),
+  locations : (Int, Int, Int)
+) -> Optional List (Int, Int)
+  (machine? machine) and ((task? task) and (payloads? locations))
+    false then no-vector ()
+    true then machine-entries (machine, (fields, task, locations))
+
+with-task is fn (
+  (fields : (Int, Int, Int, Int, Int, Int), machine : (Int, Int, Int, Optional Int, Boolean), task : (Int, Int, Int, Int, Boolean, Boolean, Optional Int)),
+  locations : Optional (Int, Int, Int)
+) -> Optional List (Int, Int)
+  locations
+    None then no-vector ()
+    Some data then vector-entries ((fields, machine, task), data)
+
+with-machine is fn (
+  (fields : (Int, Int, Int, Int, Int, Int), machine : (Int, Int, Int, Optional Int, Boolean)), report : Record (machine : Optional (Int, Int, Int, Optional Int, Boolean), task : Optional (Int, Int, Int, Int, Boolean, Boolean, Optional Int), payloads : Optional (Int, Int, Int))
+) -> Optional List (Int, Int)
+  report task
+    None then no-vector ()
+    Some task then with-task ((fields, machine, task), report payloads)
+
+with-fields is fn (
+  fields : (Int, Int, Int, Int, Int, Int), report : Record (machine : Optional (Int, Int, Int, Optional Int, Boolean), task : Optional (Int, Int, Int, Int, Boolean, Boolean, Optional Int), payloads : Optional (Int, Int, Int))
+) -> Optional List (Int, Int)
+  report machine
+    None then no-vector ()
+    Some machine then with-machine ((fields, machine), report)
+
+pub native-auxiliary is fn (
+  startup : Optional (Int, Int, Int, Int, Int, Int), report : Record (machine : Optional (Int, Int, Int, Optional Int, Boolean), task : Optional (Int, Int, Int, Int, Boolean, Boolean, Optional Int), payloads : Optional (Int, Int, Int))
+) -> Optional List (Int, Int)
+  auxiliary-file-fields startup
+    None then no-vector ()
+    Some fields then with-fields (fields, report)
+
+pub native-auxv-bytes is fn (
+  startup : Optional (Int, Int, Int, Int, Int, Int), report : Record (machine : Optional (Int, Int, Int, Optional Int, Boolean), task : Optional (Int, Int, Int, Int, Boolean, Boolean, Optional Int), payloads : Optional (Int, Int, Int))
+) -> Optional List Int
+  missing : Optional List Int is None
+  native-auxiliary (startup, report)
+    None then missing
+    Some pairs then policy exec-auxiliary encode-auxv pairs
