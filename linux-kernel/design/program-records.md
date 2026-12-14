@@ -10,7 +10,10 @@ requires looking beyond the first name entry.
 
 TK-DEC-411 retains the complete byte list accepted by the main table
 reader. Match the window to the outstanding request once. Keep the
-reader's step with those same bytes. With no requested interpreter
+reader's step with those same bytes. [TK-DEC-416](elf-files.md#tk-x64-elf-files-001)
+also keeps their original file offset through both direct and paired
+completion, so equal lengths cannot hide a different starting point.
+With no requested interpreter
 the main records are ready. With a name request keep the table pending
 until the matching name window has been checked. Project the next step
 to the existing lookup and admission path. A stale report, a read

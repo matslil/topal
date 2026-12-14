@@ -62,14 +62,14 @@ named is finish-name (records, name-view)
         item = row(0, 0, 0)
         self.compare_records(self.main_records([item]) + """
 (records, step, request step, progress named)
-""", [f"MainReady ({DIRECT}, {display(item)})", DIRECT, "None", UNKNOWN])
+""", [f"MainReady ({DIRECT}, {display((64, item))})", DIRECT, "None", UNKNOWN])
 
     def test_named(self):
         item = row(3, 120, 3)
         self.compare_records(self.main_records([item], b"ld\0") + """
 d is progress named
 (step, for-lookup step, named, d, for-lookup d, progress (finish-name (named, name-view)))
-""", [name_read(120, 3), "None", f"MainReady ({name(b'ld')}, {display(item)})",
+""", [name_read(120, 3), "None", f"MainReady ({name(b'ld')}, {display((64, item))})",
              name(b"ld"), display(Some((8, 41, b"ld"))), UNKNOWN])
 
     def test_windows(self):
@@ -172,7 +172,7 @@ changed is finish-name (different, name-view with (ticket is request (progress d
         item = declaration(6)
         self.compare_records(self.main_records([item]) + """
 (direct records, direct named)
-""", [f"DirectTables ((8, 41), {display(item)}, OrdinaryStack 6)", MISSING])
+""", [f"DirectTables ((8, 41), {display((64, item))}, OrdinaryStack 6)", MISSING])
 
     def test_pair(self):
         # A declaration in the interpreter cannot override the main one.
@@ -188,7 +188,7 @@ closed is release held
   complete, direct named, pair (records, (completed, current)),
   pair (named, (next, current)), pair (named, (completed, held-key closed)), closed
 )
-""", [f"PairedTables ({display(key)}, {display(main)}, {display(head)}, {display(second)}, OrdinaryStack 6)",
+""", [f"PairedTables ({display(key)}, {display((64, main))}, {display(head)}, {display(second)}, OrdinaryStack 6)",
              *([MISSING] * 4), "RetentionReleased"])
 
     def test_pair_binding(self):
@@ -255,7 +255,7 @@ current is held-key held
 complete is pair (named, (completed, current))
 (issued, complete, release held)
 """
-        expected = (f"PairedTables ({display(key)}, {display(b''.join(main))}, "
+        expected = (f"PairedTables ({display(key)}, {display((64, b''.join(main)))}, "
                     f"{display(head)}, {display(second)}, DefaultStack)")
         self.compare_text(source, LINUX_LIBRARY + POLICY + VFS_LIBRARY,
                           [TABLE, SELECTION, FILE, TREE],
