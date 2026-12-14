@@ -615,6 +615,38 @@ The [Topal decisions](../../design/program-records.md) retain both
 tables and scope the callback behavior to the native x86-64 adapter.
 Recheck selectors and loader ordering at a baseline change.
 
+## LK-X64-ELF-006 — Main prefix and image types
+
+Linux 7.2.9 [reads the prefix](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L1646-L1656)
+once at offset zero into a cleared [256-byte buffer](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/linux/binfmts.h#L19).
+A short successful read leaves the suffix zero. A [read failure](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L1697-L1728)
+precedes the security check, which precedes format selection. A
+handler can decline with `ENOEXEC` while another format is still
+possible. A decision about this handler alone cannot settle `execve`.
+
+The [native ELF handler](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L855-L871)
+checks the signature, [type 2 or 3](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/linux/elf.h#L74-L75),
+[native machine](https://github.com/gregkh/linux/blob/v7.2.9/arch/x86/include/asm/elf.h#L142-L147)
+and [file mapping support](https://github.com/gregkh/linux/blob/v7.2.9/include/linux/fs.h#L2042-L2053)
+before reading the main table. Exactly one of the two supported
+mapping hooks must be available. That file property cannot establish
+a caller's rights. Arm64 has a [different machine predicate](https://github.com/gregkh/linux/blob/v7.2.9/arch/arm64/include/asm/elf.h#L97).
+
+In [ELF64](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/linux/elf.h#L234-L249)
+the type at 16 occupies two bytes. The unrelocated entry at 24 and
+table offset at 32 occupy eight each. The native handler does not
+test every [identification and version field](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/linux/elf.h#L356-L379).
+Keep the supported [Topal profile](#lk-x64-process-001--elf-initial-process-state-and-tls)
+separate from that initial decision.
+
+For the interpreter the [early checks](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L957-L972)
+precede its table read. The [type and mapping support](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L645-L673)
+are checked [later](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L1245-L1269),
+after [the transition](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L1008-L1015)
+and main load processing. Do not turn that later failure into an
+early table error. Recheck both orderings, helper predicates and
+field widths on refresh. See the [Topal decisions](../../design/elf-files.md).
+
 ## LK-X64-AUXV-001 — ELF startup information
 
 For Linux 7.2.9 on native x86-64, the auxiliary vector follows the
