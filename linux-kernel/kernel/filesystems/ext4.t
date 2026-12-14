@@ -272,20 +272,20 @@ pub Descriptor is Union
   BadDescriptorChecksum
   ChecksummedDescriptor : (Primary, Int, Int, List Int)
 
-group-prefix is fn (group : Int) -> List Int
+little-word is fn (number : Int) -> List Int
   empty : List Int is Empty
-  a is group % 256
-  b is (divide (group, 256)) % 256
-  c is (divide (group, 65536)) % 256
-  d is (divide (group, 16777216)) % 256
+  a is number % 256
+  b is (divide (number, 256)) % 256
+  c is (divide (number, 65536)) % 256
+  d is (divide (number, 16777216)) % 256
   (((empty append a) append b) append c) append d
 
 measure-group is fn (
-  (primary : Primary, group : Int, ticket : Int),
-  (seed : Int, width : Int, bytes : List Int)
+  (primary : Primary, group : Int),
+  (seed : Int, ticket : Int, bytes : List Int)
 ) -> Descriptor
-  prefix is (group-prefix group) concat (bytes select-index (0 .. 30))
-  data is ((prefix append 0) append 0) concat (bytes select-index (32 .. width))
+  prefix is (little-word group) concat (bytes select-index (0 .. 30))
+  data is ((prefix append 0) append 0) concat (bytes select-index (32 .. (entry-count bytes)))
   measured is checksums crc32c crc32c (seed, data)
   check-group ((primary, group, ticket, bytes), measured)
 
@@ -303,35 +303,40 @@ compare-group is fn (
     false then BadDescriptorChecksum
     true then ChecksummedDescriptor (primary, group, ticket, bytes)
 
-validate-group is fn (
-  (primary : Primary, group : Int, ticket : Int),
-  (seed : Int, width : Int, bytes : List Int)
-) -> Descriptor
-  valid is bytes fold true { ok, b } ok and ((b >= 0) and (b < 256))
-  valid
-    false then UnavailableDescriptor
-    true then measure-group ((primary, group, ticket), (seed, width, bytes))
-
 exact-record? is fn (
   (ticket : Int, start : Int, width : Int, space : Int),
   (serial : Int, offset : Int, count : Int, length : Int)
 ) -> Boolean
   (ticket = serial) and ((start = offset) and ((width = count) and (count = length)))
 
-match-group is fn (
-  (primary : Primary, group : Int, region : (Int, Int, Int, Int, Int, Int), request : (Int, Int, Int, Int), seed : Int),
+# A descriptor and an inode make the same demand on a delivery.
+# Check the range and the actual length before traversing the bytes.
+received is fn (
+  (seed : Int, ticket : Int, bytes : List Int)
+) -> Optional (Int, Int, List Int)
+  absent : Optional (Int, Int, List Int) is None
+  valid is bytes fold true { ok, b } ok and ((b >= 0) and (b < 256))
+  valid
+    false then absent
+    true then Some (seed, ticket, bytes)
+
+match-record is fn (
+  (region : (Int, Int, Int, Int, Int, Int), request : (Int, Int, Int, Int), seed : Int),
   (observed : (Int, Int, Int, Int, Int, Int), serial : Int, offset : Int, count : Int, bytes : List Int)
-) -> Descriptor
+) -> Optional (Int, Int, List Int)
+  absent : Optional (Int, Int, List Int) is None
   matches is exact-record? (request, (serial, offset, count, entry-count bytes))
   (region = observed) and matches
-    false then UnavailableDescriptor
-    true then validate-group ((primary, group, serial), (seed, count, bytes))
+    false then absent
+    true then received (seed, serial, bytes)
 
 from-group is fn (
   (primary : Primary, group : Int, delivery : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)),
-  (region : (Int, Int, Int, Int, Int, Int), request : (Int, Int, Int, Int), seed : Int)
+  expected : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), Int)
 ) -> Descriptor
-  match-group ((primary, group, region, request, seed), delivery)
+  match-record (expected, delivery)
+    None then UnavailableDescriptor
+    Some matched then measure-group ((primary, group), matched)
 
 from-selection is fn (
   (primary : Primary, group : Int, delivery : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)), selected : Selection
@@ -473,3 +478,88 @@ pub inode-read is fn (
   table : InodeTable, input : (Int, Int, Int)
 ) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
   selected-request (inode-selection (table, input))
+
+# TK-DEC-464. Carry the original slot and its own metadata seed.
+pub Inode is Union
+  UnavailableInode
+  InvalidInodeExtension
+  BadInodeChecksum
+  ChecksummedInode : (InodeTable, Int, Int, Int, List Int)
+
+extra-size is fn (bytes : List Int) -> Int
+  (entry-count bytes) = 128
+    true then 0
+    false then little (bytes, 128, 2)
+
+# A missing high field leaves the bytes at 130 and 131 intact.
+inode-data is fn (bytes : List Int, high : Boolean) -> List Int
+  prefix is bytes select-index (0 .. 124)
+  cleared is (prefix append 0) append 0
+  high
+    false then cleared concat (bytes select-index (126 .. (entry-count bytes)))
+    true then clear-high (cleared concat (bytes select-index (126 .. 130)), bytes)
+
+clear-high is fn (prefix : List Int, bytes : List Int) -> List Int
+  ((prefix append 0) append 0) concat (bytes select-index (132 .. (entry-count bytes)))
+
+inode-match? is fn (bytes : List Int, (residue : Int, high : Boolean)) -> Boolean
+  low is (little (bytes, 124, 2)) = (residue % 65536)
+  high
+    false then low
+    true then low and ((little (bytes, 130, 2)) = (divide (residue, 65536)))
+
+compare-inode is fn (
+  (table : InodeTable, number : Int, ticket : Int, seed : Int, bytes : List Int),
+  (residue : Int, high : Boolean)
+) -> Inode
+  inode-match? (bytes, (residue, high))
+    false then BadInodeChecksum
+    true then ChecksummedInode (table, number, ticket, seed, bytes)
+
+measure-inode is fn (
+  (table : InodeTable, number : Int, ticket : Int, bytes : List Int),
+  (seed : Int, high : Boolean)
+) -> Inode
+  checksums crc32c crc32c (seed, inode-data (bytes, high))
+    None then UnavailableInode
+    Some residue then compare-inode ((table, number, ticket, seed, bytes), (residue, high))
+
+seed-inode is fn (
+  (table : InodeTable, number : Int, ticket : Int, bytes : List Int),
+  (initial : Int, extra : Int)
+) -> Inode
+  prefix is (little-word number) concat (bytes select-index (100 .. 104))
+  checksums crc32c crc32c (initial, prefix)
+    None then UnavailableInode
+    Some seed then measure-inode ((table, number, ticket, bytes), (seed, extra >= 4))
+
+inspect-slot is fn (
+  (table : InodeTable, number : Int), (initial : Int, ticket : Int, bytes : List Int)
+) -> Inode
+  extra is extra-size bytes
+  valid is ((extra % 4) = 0) and ((128 + extra) <= (entry-count bytes))
+  valid
+    false then InvalidInodeExtension
+    true then seed-inode ((table, number, ticket, bytes), (initial, extra))
+
+from-slot is fn (
+  (table : InodeTable, number : Int, delivery : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)),
+  expected : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), Int)
+) -> Inode
+  match-record (expected, delivery)
+    None then UnavailableInode
+    Some matched then inspect-slot ((table, number), matched)
+
+from-table is fn (
+  (table : InodeTable, number : Int, observed : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)), selected : Selection
+) -> Inode
+  selected
+    SelectedRange expected then from-slot ((table, number, observed), expected)
+    otherwise UnavailableInode
+
+pub inode-record is fn (
+  (table : InodeTable, number : Int, ticket : Int, space : Int), delivery : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
+) -> Inode
+  delivery
+    None then UnavailableInode
+    Some observed then from-table ((table, number, observed), inode-selection (table, (number, ticket, space)))
