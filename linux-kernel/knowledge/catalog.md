@@ -50,6 +50,7 @@ in the linked record has been examined. None means implemented or qualified.
 | `LK-X64-SYSCALL-001` | syscall register/error contract | x86-64 | reviewed | [x86-64 ABI](x86_64/abi-and-entry.md) |
 | `LK-X64-EXEC-001` | argument and environment vectors | Linux 7.2.9/x86-64 | reviewed | [vectors](x86_64/abi-and-entry.md#lk-x64-exec-001--argument-and-environment-vectors) |
 | `LK-X64-EXEC-002` | copied executable name and AT_EXECFN | Linux 7.2.9/x86-64 | reviewed | [pathname](x86_64/abi-and-entry.md#lk-x64-exec-002--executable-pathname) |
+| `LK-X64-EXEC-003` | ordinary vector copy order and stack-dependent limits | Linux 7.2.9/native x86-64 | reviewed | [input limits](x86_64/abi-and-entry.md#lk-x64-exec-003--ordinary-vector-copy-and-limits) |
 | `LK-X64-ELF-001` | main ELF program table and interpreter name | Linux 7.2.9/x86-64 | reviewed | [Interpreter selection](x86_64/abi-and-entry.md#lk-x64-elf-001--selecting-an-elf-interpreter) |
 | `LK-X64-ELF-002` | interpreter pathname and execution checks | Linux 7.2.9/x86-64 | reviewed | [Interpreter lookup](x86_64/abi-and-entry.md#lk-x64-elf-002--opening-the-selected-interpreter) |
 | `LK-X64-ELF-003` | interpreter file lifetime and first read | Linux 7.2.9/x86-64 | reviewed | [Interpreter header](x86_64/abi-and-entry.md#lk-x64-elf-003--reading-the-interpreter-header) |
