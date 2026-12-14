@@ -695,40 +695,42 @@ pub interpreter-table-read is fn (
     ReadInterpreterTable data then table-observed (data, (report, error))
     otherwise UnknownInterpreterTable
 
-# TK-X64-ELF-MAIN-RECORDS-001. Keep exactly the bytes accepted by
-# program-window. Name selection consumes only part of their meaning.
+# TK-X64-ELF-MAIN-RECORDS-001. Keep the requested offset with the
+# accepted bytes. Two tables on the same file can have the same size.
 pub MainProgram is Union
   NoMainRecords : ProgramStep
-  MainNeedsName : (ProgramStep, List Int)
-  MainReady : (ProgramStep, List Int)
+  MainNeedsName : (ProgramStep, (Int, List Int))
+  MainReady : (ProgramStep, (Int, List Int))
 
-captured-table is fn (step : ProgramStep, bytes : List Int) -> MainProgram
+captured-table is fn (step : ProgramStep, block : (Int, List Int)) -> MainProgram
   step
-    NoInterpreterRequested image then MainReady (step, bytes)
-    ReadInterpreterName request then MainNeedsName (step, bytes)
+    NoInterpreterRequested image then MainReady (step, block)
+    ReadInterpreterName request then MainNeedsName (step, block)
     otherwise NoMainRecords step
 
-capture-result is fn (step : ProgramStep, observed : Optional List Int) -> MainProgram
+capture-result is fn (
+  (image : (Int, Int), offset : Int, count : Int), (step : ProgramStep, observed : Optional List Int)
+) -> MainProgram
   observed
     None then NoMainRecords MissingProgramEvidence
-    Some bytes then captured-table (step, bytes)
+    Some bytes then captured-table (step, (offset, bytes))
 
 pub program-table-records is fn (
   step : ProgramStep, report : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
 ) -> MainProgram
   step
-    ReadProgramTable data then capture-result (program-window (step, report), report bytes)
+    ReadProgramTable data then capture-result (data, (program-window (step, report), report bytes))
     otherwise NoMainRecords MissingProgramEvidence
 
-captured-name is fn (step : ProgramStep, bytes : List Int) -> MainProgram
+captured-name is fn (step : ProgramStep, block : (Int, List Int)) -> MainProgram
   step
-    InterpreterPath data then MainReady (step, bytes)
+    InterpreterPath data then MainReady (step, block)
     otherwise NoMainRecords step
 
 capture-name is fn (
-  (step : ProgramStep, bytes : List Int), report : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+  (step : ProgramStep, block : (Int, List Int)), report : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
 ) -> MainProgram
-  captured-name (program-window (step, report), bytes)
+  captured-name (program-window (step, report), block)
 
 pub program-name-records is fn (
   main : MainProgram, report : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
@@ -737,7 +739,7 @@ pub program-name-records is fn (
     MainNeedsName data then capture-name (data, report)
     otherwise NoMainRecords MissingProgramEvidence
 
-captured-step is fn ((step : ProgramStep, bytes : List Int)) -> ProgramStep
+captured-step is fn ((step : ProgramStep, block : (Int, List Int))) -> ProgramStep
   step
 
 pub program-progress is fn (main : MainProgram) -> ProgramStep
@@ -763,7 +765,7 @@ main-checked is fn (
   Some (object, version, 0)
 
 checked-records is fn (
-  (step : ProgramStep, table : List Int),
+  (step : ProgramStep, block : (Int, List Int)),
   key : (Int, Int, List Int, Int, Int, Int, Int)
 ) -> Optional (Int, Int, Int)
   missing : Optional (Int, Int, Int) is None
@@ -804,7 +806,7 @@ stack-flags is fn (flags : Int) -> StackDeclaration
     true then OrdinaryStack flags
     false then UnsupportedStack flags
 
-stack-records is fn ((step : ProgramStep, bytes : List Int)) -> StackDeclaration
+stack-block is fn ((offset : Int, bytes : List Int)) -> StackDeclaration
   size : Int is entry-count bytes
   offsets is collect (0 iterate ({ i } i + 56) take-while ({ i } i < size))
   absent : Optional Int is None
@@ -812,6 +814,9 @@ stack-records is fn ((step : ProgramStep, bytes : List Int)) -> StackDeclaration
   last
     None then DefaultStack
     Some flags then stack-flags flags
+
+stack-records is fn ((step : ProgramStep, block : (Int, List Int))) -> StackDeclaration
+  stack-block block
 
 pub program-stack is fn (main : MainProgram) -> StackDeclaration
   main
@@ -823,21 +828,21 @@ pub program-stack is fn (main : MainProgram) -> StackDeclaration
 pub ProgramTables is Union
   MissingTables
   OutsideStackProfile : Int
-  DirectTables : ((Int, Int), List Int, StackDeclaration)
-  PairedTables : ((Int, Int, List Int, Int, Int, Int, Int), List Int, List Int, List Int, StackDeclaration)
+  DirectTables : ((Int, Int), (Int, List Int), StackDeclaration)
+  PairedTables : ((Int, Int, List Int, Int, Int, Int, Int), (Int, List Int), List Int, List Int, StackDeclaration)
 
 direct-stack is fn (
-  (image : (Int, Int), bytes : List Int), stack : StackDeclaration
+  (image : (Int, Int), block : (Int, List Int)), stack : StackDeclaration
 ) -> ProgramTables
   stack
     UnknownStack then MissingTables
     UnsupportedStack flags then OutsideStackProfile flags
-    DefaultStack then DirectTables (image, bytes, stack)
-    OrdinaryStack flags then DirectTables (image, bytes, stack)
+    DefaultStack then DirectTables (image, block, stack)
+    OrdinaryStack flags then DirectTables (image, block, stack)
 
-direct-program is fn ((step : ProgramStep, bytes : List Int)) -> ProgramTables
+direct-program is fn ((step : ProgramStep, block : (Int, List Int))) -> ProgramTables
   step
-    NoInterpreterRequested image then direct-stack ((image, bytes), stack-records (step, bytes))
+    NoInterpreterRequested image then direct-stack ((image, block), stack-block block)
     otherwise MissingTables
 
 pub program-direct-tables is fn (main : MainProgram) -> ProgramTables
@@ -846,7 +851,7 @@ pub program-direct-tables is fn (main : MainProgram) -> ProgramTables
     otherwise MissingTables
 
 paired-stack is fn (
-  (key : (Int, Int, List Int, Int, Int, Int, Int), main : List Int, header : List Int, table : List Int),
+  (key : (Int, Int, List Int, Int, Int, Int, Int), main : (Int, List Int), header : List Int, table : List Int),
   stack : StackDeclaration
 ) -> ProgramTables
   stack
@@ -856,27 +861,27 @@ paired-stack is fn (
     OrdinaryStack flags then PairedTables (key, main, header, table, stack)
 
 paired-program is fn (
-  (step : ProgramStep, main : List Int),
+  (step : ProgramStep, main : (Int, List Int)),
   (key : (Int, Int, List Int, Int, Int, Int, Int), header : List Int, table : List Int)
 ) -> ProgramTables
   same-main? (key, interpreter-lookup step)
     false then MissingTables
-    true then paired-stack ((key, main, header, table), stack-records (step, main))
+    true then paired-stack ((key, main, header, table), stack-block main)
 
 current-pair is fn (
   (key : (Int, Int, List Int, Int, Int, Int, Int), header : List Int, table : List Int),
-  (step : ProgramStep, bytes : List Int, current : Optional (Int, Int, List Int, Int, Int, Int, Int))
+  (step : ProgramStep, block : (Int, List Int), current : Optional (Int, Int, List Int, Int, Int, Int, Int))
 ) -> ProgramTables
   matching-key? (key, current)
     false then MissingTables
-    true then paired-program ((step, bytes), (key, header, table))
+    true then paired-program ((step, block), (key, header, table))
 
 paired-records is fn (
   (interpreter : InterpreterTable, current : Optional (Int, Int, List Int, Int, Int, Int, Int)),
-  (step : ProgramStep, bytes : List Int)
+  (step : ProgramStep, block : (Int, List Int))
 ) -> ProgramTables
   interpreter
-    InterpreterTableData data then current-pair (data, (step, bytes, current))
+    InterpreterTableData data then current-pair (data, (step, block, current))
     otherwise MissingTables
 
 pub program-paired-tables is fn (
