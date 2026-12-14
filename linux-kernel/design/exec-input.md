@@ -33,6 +33,59 @@ spelling with its terminator for `AT_EXECFN`. The 4096-byte bound,
 40-link budget and error numbers belong to the ABI adapter. Other
 targets can reuse the same VFS operations with their own settings.
 
+## TK-X64-EXEC-OPEN-001
+
+TK-DEC-439 preserves [the order of file and input checks](../knowledge/x86_64/abi-and-entry.md#lk-x64-elf-006--main-prefix-and-image-types).
+An admitted regular file of length zero still takes part in argument
+copying. Report a copy error before inspecting the format. A successful
+copy can lead to a short or empty prefix. It cannot turn an empty file
+into an ELF entry proposal. Keep the positive size requirement on the
+running source and the successor.
+
+TK-DEC-440 requires the execution owner to return the same six caller
+fields, spelling, selected object, length and mode as the pending
+[lookup](#tk-x64-exec-lookup-001). Check the running identity again
+before accepting either outcome. A zero status requires one fresh,
+positive private description. A negative Linux error requires none.
+Keep that error with the original caller. Conflicting or missing
+answers withhold the decision. The owner must have checked the actual
+credentials, file and mount permissions, and exclusion of writers.
+Only the owner can attest these conditions. Mode bits alone cannot.
+
+## TK-VFS-MAIN-FILE-001
+
+TK-DEC-441 keeps the main program in a private [regular file](immutable-file-description.md#tk-vfs-immutable-read-001).
+Match the approved selection against the backing owner's description
+identity and full metadata. Require the exact length and valid octets
+from the same immutable view. The owner must prevent identity reuse,
+retain that view and serialize operations. No application descriptor,
+alias, position update or read permission follows from this acquisition.
+
+Keep the complete selection until release. Use the same private
+reference for [positional windows](immutable-file-description.md#tk-vfs-immutable-window-001)
+and as the origin of [interpreter retention](interpreter-file.md#tk-vfs-retained-file-001).
+Retain an interpreter separately even when both names select the
+same object. Release each reference exactly once when its last
+consumer finishes, including on failure. Only the current state may
+be used. A released main file supplies no identity, bytes or new
+retention. A previously acquired second reference remains independent.
+
+## TK-X64-EXEC-INSPECT-001
+
+TK-DEC-442 derives the [input request](#tk-x64-exec-input-001) from
+the approved opening, current private file and still running caller.
+Require an exact match and successful process preparation. Use the
+original spelling with one NUL. Never obtain a second filename,
+object or size from a vector provider.
+
+TK-DEC-443 allows the [first prefix read](elf-files.md#tk-x64-elf-prefix-001)
+only after a complete copy and a matching post-copy owner decision.
+Recheck the running image, retained selection and copied spelling.
+A refusal reports the observed negative error for the original caller.
+Keep the later policy decision on the actual prefix separate. Other
+targets can use the same private reference with their own file format,
+permission reports and error conventions.
+
 ## TK-LINUX-EXEC-INPUT-001
 
 TK-DEC-431 separates the count and space calculation from byte
