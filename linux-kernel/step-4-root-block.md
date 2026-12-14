@@ -863,3 +863,119 @@ the shared position on failure. The inputs model an authorized
 owner, stable storage and an exact copy receipt. Live credentials,
 global block ownership, native destination validation and actual
 user transfer remain unverified. No guest or disk image was used.
+
+## Walking below the root
+
+[TK-DEC-492 to 494](design/root-block.md#tk-ext4-descent-001) extend
+the linear walk one authorized component at a time. The
+[synthetic directory](tools/device-tree/test_ext4_descent.py) has
+inode 11. Its first two physical entries must name 11 and 2. A
+deleted slot before either name fails the check. The root still
+requires 2 and 2. The reader checks the child's own checksum and
+requires the original pair when appending later blocks.
+
+The [extent reader](kernel/filesystems/ext4-extents.t) checks every
+range in the new directory against every ancestor. An initialized
+first block at 27 cannot justify a later unwritten range that includes
+the root block at 25. An ordinary file can supply zeros from a hole or
+an unwritten extent without reading any physical data. Every initialized
+run must avoid both the immediate directory and older ancestors.
+Intervals that touch only at an endpoint are disjoint.
+
+In the [combined comparison](tools/device-tree/test_ext4_walk.py)
+the root lookup of `bin` selects slot 11 at byte 10752. The owner
+supplies a separate traversal grant for those partition and inode
+facts. The expected sequence after the first six tickets is
+
+| Ticket | Observation | Byte offset in the partition |
+| --- | --- | ---: |
+| 17 | Inode for `bin` | 10752 |
+| 18 | Allocation bitmap | 3072 |
+| 19 | Directory block 27 | 27648 |
+| 20 | Proposed inode read for `shell` | 11264 |
+
+### Checked compiler types
+
+The [compiler model](../src/topal-language/src/compiler_model/model.rs)
+used to copy the alternatives of every nested sum when cloning a
+checked type. It now shares an immutable slice per declaration.
+Rust callers constructing `CompilerSumType` from a vector convert it
+with `.into()`. The [constructor](../src/topal-language/src/compiler_model/collect_interface_sources.rs)
+still checks all payloads before installing a declaration.
+The [compiler test](../src/topal-language/src/compiler_model/tests/models_fundamental_layout_policy_values_as_distinct_nominal_enums.rs)
+checks sharing through two uses of `Change` and both paths to its
+nested `Progress` payload. Separate modules still have distinct
+nominal identities. The [tag order and representation](../spec/compiler.md#topal-compiler-sum-001--sealed-nominal-sum-lowering)
+are unchanged.
+
+The eight selected compiler model tests cover nominal decisions,
+nested payloads, contextual products, equality, invalid matches,
+module scope, variants and private helpers. Four code generation tests
+check the nominal aggregate and its debug information, product rows,
+nested lists and a string fold. All twelve passed under the approved
+1455 MiB compiler budget with swap disabled.
+
+### Directory walk validation
+
+The first implementation returned a tuple of two named unions. The
+interpreter rejected that result and an undestructured tuple parameter.
+The reader now binds those fields explicitly. Two root name comparisons
+and two child path comparisons ended with code 241 after both interpreter
+checks and before the first confirmed compiler build. The cause remains
+unknown. Sharing repeated zero padding in the lookup fixtures and
+sharing checked sum declarations each left an incomplete comparison.
+
+The [implementation](kernel/filesystems/ext4.t) originally put the
+same directory information in separate root and child alternatives.
+Each alternative with a payload occupies a distinct slot under
+[`TOPAL-COMP-SUM-001`](../src/topal-compiler/se-requirements.md#topal-comp-sum-001--private-nominal-union-and-variant-values).
+Using one directory representation left a separate timeout at the
+60-second `-O0` build deadline. The walk now stores its directory
+once and keeps its progress in the action. Only the end action can
+publish cookies or answer a lookup. The full path comparison then
+passed both interpreters and both hosted compiler profiles without
+changing the deadline or the 512 MiB limit.
+
+The grant, parent, loop and overlap comparisons distinguish a bad
+grant, an inconsistent directory and a missing name. With an absent
+grant or a changed generation the walk cannot start. A checksummed
+block naming inode 13 as its parent fails at receipt. Links back to
+either directory are unavailable for ordinary descent. A missing
+`Bin` alongside a live `bin` produces a definite miss.
+
+The file cases share the same first block, 30, and ask for one byte
+at offset zero. Each checks both the regular view of inode 13 and
+the absence of a directory view. The containing directory and its
+ancestors come from the completed walk. A later run at 25 overlaps
+the root even though it misses the immediate directory. A run at 27
+overlaps the immediate directory. A run at 26 is disjoint. Only the
+last map should allow a request for the bitmap with ticket 21.
+
+In two early comparisons of all three file maps together both
+interpreters passed and the `-O0` artifact matched its manifest.
+Each ended with code 241 without a confirmed compiled result.
+An isolated case for block 26 ended with the same code after the
+interpreter results, before the first confirmed build. The current
+file window retains just the containing map and ancestor ranges
+for extent validation. The cursor still retains the complete target.
+The [three separate comparisons](tools/device-tree/README.md#check-a-child-directory)
+use a fresh application for each map. The original combined run
+remains unverified.
+
+All 13 new hosted cases and 17 regressions passed in stages under
+512 MiB with swap disabled. Each case compared both interpreter
+entry points and hosted x86-64 results at `-O0` and `-O2`. The
+regressions covered four root directory cases, six extent cases,
+four iteration cases including a two-block walk, exact name lookup,
+a partial file read and [descriptor publication](step-4-source-descriptors.md#reading-a-regular-root-member-through-a-descriptor).
+The final three file cases each verified the regular view and
+the expected refusal or exact next request. The final descriptor
+comparison still read `ab` and requested the next bytes at offset 2.
+
+I treated this as high risk and reviewed grant matching, ancestor
+identity, ticket reuse, reserved intervals, publication only at EOF
+and separation of directory and file states. This was self-review.
+The checked caller assumes a stable view and an authorized owner.
+General path resolution, live permission checks, global allocation,
+physical delivery and a mounted root remain open. No image, VM or
+private diagnostic was used.

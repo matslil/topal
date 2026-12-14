@@ -208,7 +208,11 @@ keeps the same root for successive blocks and supplies a listing
 only at EOF. [Ordinary root lookup](step-4-root-block.md#looking-up-a-root-member)
 distinguishes a missing component from an unavailable lookup and
 verifies an allocated target in the same group. The inode mode
-supplies its type. [Regular file reads](step-4-root-block.md#reading-a-regular-file)
+supplies its type. A [child directory walk](step-4-root-block.md#walking-below-the-root)
+checks the traversal grant, the current and parent inode numbers,
+visited directories, reserved ranges and all previous tickets. The
+synthetic `bin/shell` example reaches the second component's inode request.
+[Regular file reads](step-4-root-block.md#reading-a-regular-file)
 clip each piece to the request, block and file size. Holes and unwritten
 extents supply zeros. Initialized data requires a new bitmap check and a
 matching block reply. The [VFS range owner](step-4-root-block.md#delivering-a-regular-file-read)
