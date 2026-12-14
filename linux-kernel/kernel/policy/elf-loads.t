@@ -215,3 +215,98 @@ pub load-span is fn (layout : LoadIntervals) -> LoadSpan
   layout
     CheckedLoads data then checked-span data
     otherwise MissingSpan
+
+# TK-LINUX-ELF-PLACEMENT-001. A proposal names one file version and
+# the first page in the final layout. It does not choose an address.
+pub PlacementIssue is Enum (PositionReady, UnavailableLoads, DifferentFile, InvalidDomain, FixedPosition, PositionAlignment, PositionBounds)
+
+pub FilePlacement is Union
+  MissingPlacement
+  RefusedPosition : PlacementIssue
+  FilePages : ((Int, Int, Int, Int, Int, Int, Int), Int, Int, Optional Int, Optional (Int, Boolean), List (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int))
+
+shift-interval is fn (
+  shift : Int, (index : Int, flags : Int, offset : Int, stop : Int, start : Int, zero : Int, end : Int, low : Int, high : Int, alignment : Int)
+) -> (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int)
+  (index, flags, offset, stop, start + shift, zero + shift, end + shift, low + shift, high + shift, alignment)
+
+shift-table is fn (shift : Int, (address : Int, complete : Boolean)) -> (Int, Boolean)
+  (address + shift, complete)
+
+shift-location is fn (shift : Int, table : Optional (Int, Boolean)) -> Optional (Int, Boolean)
+  table
+    None then table
+    Some data then Some (shift-table (shift, data))
+
+shift-entry is fn ((address : Int, shift : Int), covered : Boolean) -> Optional Int
+  absent : Optional Int is None
+  covered
+    false then absent
+    true then Some (address + shift)
+
+shift-pages is fn (
+  (info : (Int, Int, Int, Int, Int, Int, Int), page : Int, shift : Int, entry : Int, covered : Boolean, table : Optional (Int, Boolean)),
+  rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int)
+) -> FilePlacement
+  initial : List (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int) is Empty
+  placed is rows fold initial { pages, row } pages append (shift-interval (shift, row))
+  observed is shift-entry ((entry, shift), covered)
+  FilePages (info, page, shift, observed, shift-location (shift, table), placed)
+
+placement-check is fn (prior : PlacementIssue, (bad : Boolean, reason : PlacementIssue)) -> PlacementIssue
+  bad and (prior = PositionReady)
+    true then reason
+    false then prior
+
+# page and alignment come from the checked sequence. The first page
+# and the highest exclusive end bound all the translated intervals.
+propose-position is fn (
+  (object : Int, version : Int, size : Int, kind : Int, entry : Int, position : Int, count : Int),
+  (page : Int, low : Int, high : Int, alignment : Int, covered : Boolean, table : Optional (Int, Boolean), rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), owner : Int, description : Int, first : Int, minimum : Int, ceiling : Int)
+) -> FilePlacement
+  info is (object, version, size, kind, entry, position, count)
+  shift is first - low
+  matches is (owner = object) and (description = version)
+  domain is ((minimum >= 0) and (minimum < ceiling)) and (congruent? ((minimum, 0), page))
+  fixed is (kind = 2) and (not (shift = 0))
+  aligned is congruent? ((first, low), alignment)
+  fits is (minimum <= first) and ((high + shift) <= ceiling)
+  identity is placement-check (PositionReady, (not matches, DifferentFile))
+  limits is placement-check (identity, (not domain, InvalidDomain))
+  movement is placement-check (limits, (fixed, FixedPosition))
+  boundary is placement-check (movement, (not aligned, PositionAlignment))
+  decision is placement-check (boundary, (not fits, PositionBounds))
+  decision
+    PositionReady then shift-pages ((info, page, shift, entry, covered, table), rows)
+    otherwise RefusedPosition decision
+
+position-span is fn (
+  (info : (Int, Int, Int, Int, Int, Int, Int), page : Int, low : Int, high : Int, end : Int, alignment : Int, covered : Boolean, table : Optional (Int, Boolean)),
+  (rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), owner : Int, description : Int, first : Int, minimum : Int, ceiling : Int)
+) -> FilePlacement
+  propose-position (info, (page, low, high, alignment, covered, table, rows, owner, description, first, minimum, ceiling))
+
+position-rows is fn (
+  (info : (Int, Int, Int, Int, Int, Int, Int), page : Int, rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  (owner : Int, description : Int, first : Int, minimum : Int, ceiling : Int)
+) -> FilePlacement
+  summary is summarize (info, (page, rows))
+  summary
+    MissingSpan then RefusedPosition UnavailableLoads
+    SpanData data then position-span (data, (rows, owner, description, first, minimum, ceiling))
+
+position-file is fn (
+  (owner : Int, description : Int, first : Int), (input : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)), page : Int, minimum : Int, ceiling : Int)
+) -> FilePlacement
+  checked is load-intervals (input, (page, ceiling))
+  checked
+    MissingLoadInput then MissingPlacement
+    CheckedLoads data then position-rows (data, (owner, description, first, minimum, ceiling))
+    otherwise RefusedPosition UnavailableLoads
+
+pub propose-pages is fn (
+  input : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)), (offer : Optional (Int, Int, Int), page : Int, minimum : Int, ceiling : Int)
+) -> FilePlacement
+  offer
+    None then MissingPlacement
+    Some data then position-file (data, (input, page, minimum, ceiling))
