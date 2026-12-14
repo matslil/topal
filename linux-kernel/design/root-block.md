@@ -292,3 +292,31 @@ short page spanning the block boundary and EOF. Keep storage offsets
 out of the internal cursor and preserve target-independent name bytes.
 These checks do not authorize a mount or establish target allocation,
 permissions, live I/O or copy completion.
+
+## TK-EXT4-LOOKUP-001
+
+TK-DEC-479 retains the first ordinary inode number and five internal
+file numbers from the [checked primary](#tk-ext4-checksum-001).
+Use the revision-specific threshold and exclude each internal
+number before ordinary slot selection. Do not apply this policy to
+the dedicated root reader or the raw inode format checks.
+
+TK-DEC-480 looks up one exact component in a
+[complete linear root](#tk-ext4-iteration-001). Require 1 to 255
+nonzero octets excluding slash. Leave dot components to the path
+walker. Distinguish an absent name from a malformed request,
+unavailable listing, reserved target or missing allocation evidence.
+Resolve a hit against the same root's inode map. Use the existing
+[slot checks](#tk-ext4-allocation-001) and a fresh ticket distinct
+from the root and all directory reads. Never select by the directory
+cookie or a caller-provided inode number.
+
+TK-DEC-481 rechecks the request on delivery. Require the exact slot,
+its own identity-dependent checksum, a live link count and an ordinary
+[mode and size](../knowledge/common/kernel-design.md#lk-core-ext4-009--ordinary-directory-targets).
+Keep the selected name and hint, root origin, target inode, generation,
+mode, links, flags and length together. The mode supplies the actual
+type even when the directory hint is unknown or disagrees. This is
+metadata evidence. The owner must still check access and stability.
+Other groups, symlink contents, file data, mounts, device operations
+and publication in the VFS require separate checks.
