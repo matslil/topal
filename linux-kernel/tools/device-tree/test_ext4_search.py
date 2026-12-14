@@ -63,7 +63,7 @@ start is search (entry, wanted)
 """
 
 
-class Ext4Search(LookupComparison):
+class SearchComparison(LookupComparison):
     show_stages = True
 
     def search(self, cases, extra="", *, name=b"bin", last=None, bits=MEMBERS, blocks=()):
@@ -80,6 +80,26 @@ class Ext4Search(LookupComparison):
         self.small(cases, bits=bits, prefix=marked(used), compatible=0x3C, root=root,
                    extra=source + extra)
 
+    def child(self, cases, extra="", *, data=None):
+        item = inode(CHILD, size=1024, sectors=2, mapping=leaf((0, 1, 27)))
+        source = self.bind("child-record", item) + self.bind("shell", b"shell") + f"""
+inspect-target is filesystems ext4 member-target
+find-child is filesystems ext4 member-search
+parent-name is match-name read-one
+child is inspect-target ((parent-name, 17, 256), Some (facts, 17, 10752, 256, child-record))
+grant is {display(Some(VERSION))}
+"""
+        if data is not None:
+            source += self.bind_block("child-data", data) + """
+pending is find-child (child, (grant, shell))
+checked is receive ((pending, 18, 1024), Some (facts, 18, 3072, 1024, bitmap))
+done is receive ((checked, 19, 1024), Some (facts, 19, 27648, 1024, child-data))
+file is match-name done
+"""
+        self.search(cases, source + extra, blocks=(27,))
+
+
+class Ext4Search(SearchComparison):
     def test_root(self):
         self.search([
             ("failed? (list-root entry)", "true"),
@@ -144,24 +164,6 @@ dot is empty append 46
             ("found? (match-name read-two)", "None"),
         ], last=sealed_leaf(record(13, b"bin", 1, 1012)))
 
-    def child(self, cases, extra="", *, data=None):
-        item = inode(CHILD, size=1024, sectors=2, mapping=leaf((0, 1, 27)))
-        source = self.bind("child-record", item) + self.bind("shell", b"shell") + f"""
-inspect-target is filesystems ext4 member-target
-find-child is filesystems ext4 member-search
-parent-name is match-name read-one
-child is inspect-target ((parent-name, 17, 256), Some (facts, 17, 10752, 256, child-record))
-grant is {display(Some(VERSION))}
-"""
-        if data is not None:
-            source += self.bind_block("child-data", data) + """
-pending is find-child (child, (grant, shell))
-checked is receive ((pending, 18, 1024), Some (facts, 18, 3072, 1024, bitmap))
-done is receive ((checked, 19, 1024), Some (facts, 19, 27648, 1024, child-data))
-file is match-name done
-"""
-        self.search(cases, source + extra, blocks=(27,))
-
     def test_child(self):
         self.child([
             ("ask (pending, (17, 1024))", "None"),
@@ -201,10 +203,28 @@ refusals is control fold answers {{ results, pair }} results append (failed? (fi
         meta = (4, 0o40755, 2, 4096, 0x80000, 76)
         self.child([
             ("filesystems ext4 target-info object", display(Some((b"shell", 13, 8, meta)))),
+            ("filesystems ext4 target-path child", display(Some(b"bin"))),
+            ("filesystems ext4 target-path object", display(Some(b"bin/shell"))),
             ("filesystems ext4 member-view object", "None"),
         ], self.bind("record", item) + """
 object is inspect-target ((file, 20, 256), Some (facts, 20, 11264, 256, record))
 """, data=directory())
+
+    def test_alias(self):
+        # A listing can also supply the selection. Both names refer to
+        # one slot. Only the completed lookup determines the suffix.
+        self.selected([
+            ("path main", display(Some(b"shell"))),
+            ("path alias", display(Some(b"alt"))),
+            ("path missing", "None"),
+        ], self.bind("record", inode(13)) + """
+path is filesystems ext4 target-path
+inspect-target is filesystems ext4 member-target
+received is Some (facts, 17, 11264, 256, record)
+main is inspect-target ((selected, 17, 256), received)
+alias is inspect-target ((lookup (complete, alt), 17, 256), received)
+missing is inspect-target ((lookup (complete, other), 17, 256), received)
+""")
 
 
 if __name__ == "__main__":
