@@ -2,8 +2,12 @@
 
 import unittest
 
+from test_block_read import request
 from test_crc32c import crc32c
-from test_ext4 import ABSENT, BAD, HeaderComparison, geometry, header_bytes
+from test_device_tree import display
+from test_ext4 import (
+    ABSENT, BAD, PRIMARY_READ, REGION, HeaderComparison, geometry, header_bytes,
+)
 
 
 METADATA = {
@@ -21,6 +25,11 @@ def sealed(changes=None):
 
 def decode(name):
     return f"decode (current, Some (facts, 11, 1024, 1024, {name}))"
+
+
+def checksummed(seed, incompatible=0xC2):
+    facts = (REGION, 11, 4096, 512, 0, 4, 128, 64, 256, 64, 0x3C, incompatible, 0x46B)
+    return "ChecksummedGeometry " + display((facts, seed))
 
 
 class Ext4Integrity(HeaderComparison):
@@ -61,6 +70,37 @@ class Ext4Integrity(HeaderComparison):
         self.compare_headers([(decode("oversized"), BAD)], fields={
             "oversized": sealed({4: 513}),
         })
+
+    def test_uuid(self):
+        # The stored seed field is covered, but its value is unused here.
+        uuid = bytes.fromhex("00112233445566778899aabbccddeeff")
+        self.compare_headers([(decode("valid"), checksummed(crc32c(uuid)))], fields={
+            "valid": sealed({624: 0x10203040}),
+        })
+
+    def test_explicit(self):
+        self.compare_headers([(decode("valid"), checksummed(0x89ABCDEF, 0x20C2))],
+                             fields={"valid": sealed({96: 0x20C2, 624: 0x89ABCDEF})})
+
+    def test_zero(self):
+        self.compare_headers([(decode("valid"), checksummed(0, 0x20C2))],
+                             fields={"valid": sealed({96: 0x20C2, 624: 0})})
+
+    def test_seed_change(self):
+        # The checksum cannot be reused after changing a covered field.
+        self.compare_headers([(decode("changed"), MISMATCH)], fields={
+            "changed": sealed({96: 0x20C2, 624: 0xFFFFFFFF}) | {624: 0},
+        })
+
+    def test_board(self):
+        uuid = bytes.fromhex("00112233445566778899aabbccddeeff")
+        self.compare_headers([
+            ("project first-read", request(2050, 1)),
+            ("project second-read", request(2051, 1)),
+            ("decode (current, deliver (again, owner))", ABSENT),
+            ("decode (current, deliver (done, owner))", checksummed(crc32c(uuid))),
+            ("decode (current, deliver (done, (7, 4, 11)))", ABSENT),
+        ], PRIMARY_READ, fields={"header": sealed()}, board=True)
 
 
 if __name__ == "__main__":

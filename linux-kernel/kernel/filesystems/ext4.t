@@ -11,6 +11,7 @@ pub Primary is Union
   InvalidGeometry
   UnsupportedLayout
   PrimaryGeometry : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int)
+  ChecksummedGeometry : (((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), Int)
 
 pub primary-read is fn (ticket : Int, space : Int) -> (Int, Int, Int, Int)
   (ticket, 1024, 1024, space)
@@ -129,6 +130,25 @@ layout is fn ((region : (Int, Int, Int, Int, Int, Int), ticket : Int, bytes : Li
     true then InvalidGeometry
     false then ordinary ((region, ticket, bytes), exponent)
 
+# TK-DEC-458. Only later metadata uses this seed. Preserve an
+# explicit zero, otherwise compute the residue of the UUID alone.
+metadata-seed is fn (bytes : List Int) -> Optional Int
+  ((word (bytes, 96)) % 16384) >= 8192
+    true then Some (word (bytes, 624))
+    false then checksums crc32c crc32c (4294967295, bytes select-index (104 .. 120))
+
+attach-seed is fn (
+  facts : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), seed : Optional Int
+) -> Primary
+  seed
+    None then UnavailablePrimary
+    Some value then ChecksummedGeometry (facts, value)
+
+checked-layout is fn (result : Primary, bytes : List Int) -> Primary
+  result
+    PrimaryGeometry facts then attach-seed (facts, metadata-seed bytes)
+    otherwise result
+
 # TK-EXT4-CHECKSUM-001. The primary residue covers all 1020 bytes
 # before the stored word, including the UUID and the explicit seed.
 compare-primary is fn (
@@ -136,7 +156,7 @@ compare-primary is fn (
 ) -> Primary
   measured = (word (bytes, 1020))
     false then BadPrimaryChecksum
-    true then layout (region, ticket, bytes)
+    true then checked-layout (layout (region, ticket, bytes), bytes)
 
 measure-primary is fn ((region : (Int, Int, Int, Int, Int, Int), ticket : Int, bytes : List Int)) -> Primary
   checksums crc32c crc32c (4294967295, bytes select-index (0 .. 1020))
