@@ -32,6 +32,7 @@ Choose one row for the question at hand. Stop if evidence is missing.
 | Does a saved result cover this source file? | [Read the saved digest and hash that file](../../../linux-kernel/labs/qemu/x86_64/debugging.md#compare-a-saved-boot-to-one-source-file). | Match, mismatch or unavailable. Leave the producer idle. |
 | Did the two Linux boots record container success? | [Check the saved marker lines](../../../linux-kernel/labs/qemu/x86_64/debugging.md#check-the-records-first) as data. | Confirmed or unconfirmed for that report. Leave the VM and container engines idle. |
 | Where did a Topal expression get its value? | Read the saved [source trace](references/toolchain.md#source-behavior) as text. Both `topal --test` and `topal-debug --script` start new sessions. | The first differing binding or rule, or the end of the trace. |
+| Did a bounded workload start? | Match the [saved report to the runner source](references/toolchain.md#check-one-validation-scope). A budget line can precede a failed launch. | Last confirmed stage. Leave missing evidence open. |
 | Which bytes should a caller receive? | [Compare a pure encoder with a fixed record](references/toolchain.md#check-a-guest-record-as-data). Keep paths and handles as data. | The first differing field or complete byte agreement. Actual transfer stays open. |
 | Why did a compiler reject an input? | Compare the existing diagnostic with the [owning compiler check](references/toolchain.md#isolate-a-systems-compiler-decision). | The disputed condition or a specific missing observation. |
 
@@ -80,7 +81,6 @@ test over synthetic records.
    | A descriptor range, byte count or cursor disagrees | [Check arithmetic and delivery with data](references/toolchain.md#check-arithmetic-and-delivery-with-data) |
    | Native-only difference, optimization or resource regression | [Compiler and resource comparisons](references/toolchain.md#compiled-behavior-and-cost) |
    | Whether a refused budget prevents a launch | [Check the runner with mocks](references/toolchain.md#check-a-refusal-without-starting-a-command) |
-   | A bounded command stops without a test result | [Check one validation scope](references/toolchain.md#check-one-validation-scope) |
    | Interpreter reports a stack overflow | [Check the call chain and the last completed stage](references/toolchain.md#interpreter-stack-failures) |
    | A hosted comparison ends without an answer | [Locate the failed stage in the test report](references/toolchain.md#unexpected-hosted-exit) |
    | Timeout in an ordinary hosted test | [Identify which stage timed out](references/toolchain.md#hosted-test-timeouts) |
