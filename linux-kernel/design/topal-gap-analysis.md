@@ -332,6 +332,27 @@ this property, nested optional values and product patterns in a fold.
 The increment leaves other field types, whole-list equality and sequence
 containment for these new products outside its supported subset.
 
+### Hosted ELF file decisions
+
+The [x86-64 reader](elf-files.md) exposed three tool limits. All three
+decisions can be expressed in existing Topal.
+
+* The [compiler equality check](../../src/topal-language/src/compiler_model/known_constraint_predicate.rs)
+  accepts a five-integer request but rejects equality on its `Optional`
+  wrapper. The reader requires both requests to exist and compares
+  the two complete products. Two absent requests cannot match.
+* The compiler rejected the nested function result
+  `Optional ((Int, Int), List Int)`. A three-field result carries the
+  same object, description and bytes as `Optional (Int, Int, List Int)`.
+* The [interpreter](../../src/topal-language/src/source/execution.rs)
+  rejected a parameter classified as a tuple containing the named
+  `ProgramTables` union. Binding the fields of the parameter separately
+  makes that type visible to the existing union check.
+
+The [hosted comparisons](../tools/device-tree/README.md#check-the-main-prefix-and-file-types)
+exercise the resulting decisions. The original forms remain toolchain
+gaps. None of these observations qualifies a freestanding file reader.
+
 ### Folding a path over a Device Tree
 
 The [file service](device-tree-files.md) uses `List List Int` for component

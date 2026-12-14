@@ -185,6 +185,36 @@ the file keeps the same name through replacement. The old access
 decision must cease to work. A matching decision after confirmed
 startup must return all twelve bytes.
 
+## Check the main prefix and file types
+
+Review the [fixed inputs](test_elf_files.py), [table fixtures](test_program_records.py)
+and [hosted comparison](published_directory.py). The three Topal modules
+are the [native format reader](../../kernel/arch/x86_64/linux/elf64-programs.t),
+[interpreter selection](../../kernel/policy/elf-interpreter.t)
+and [immutable file owner](../../kernel/vfs/immutable-file.t).
+Header fields, names, contents, policy decisions and file support
+are invented. The rows contain no load segments or code. Keep the
+fixtures as data. No input file is selected from the host or guest.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_elf_files.py -f -v \
+  ElfFiles.test_interpreted ElfFiles.test_interpreter_type ElfFiles.test_interpreter_support \
+  ElfFiles.test_interpreter_profile ElfFiles.test_single ElfFiles.test_position \
+  ElfFiles.test_overlap ElfFiles.test_profile ElfFiles.test_handler \
+  ElfFiles.test_policy ElfFiles.test_support ElfFiles.test_order \
+  ElfFiles.test_short ElfFiles.test_invalid ElfFiles.test_errors \
+  ElfFiles.test_empty ElfFiles.test_prefix ElfFiles.test_binding
+```
+
+Check all eighteen named results. The first case must retain both
+entry values and the original table position. A later missing
+reference withholds a new pair. A bad interpreter type still permits
+the earlier interpreter table request. For the main file, check
+the [order of evidence](../../design/elf-files.md) before comparing
+the table. An unknown policy result, a refusal and a format decline
+have different meanings. The short case also checks a field whose
+high byte was absent. Live access decisions and mappings remain open.
+
 ## Check the main and interpreter records together
 
 Review the [fixed records](test_program_records.py) and [hosted
