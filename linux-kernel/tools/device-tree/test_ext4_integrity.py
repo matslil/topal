@@ -27,9 +27,9 @@ def decode(name):
     return f"decode (current, Some (facts, 11, 1024, 1024, {name}))"
 
 
-def checksummed(seed, incompatible=0xC2):
+def checksummed(seed, incompatible=0xC2, *, creator=0, reserved=0):
     facts = (REGION, 11, 4096, 512, 0, 4, 128, 64, 256, 64, 0x3C, incompatible, 0x46B)
-    return "ChecksummedGeometry " + display((facts, seed))
+    return "ChecksummedGeometry " + display((facts, seed, creator, reserved))
 
 
 class Ext4Integrity(HeaderComparison):
@@ -74,8 +74,9 @@ class Ext4Integrity(HeaderComparison):
     def test_uuid(self):
         # The stored seed field is covered, but its value is unused here.
         uuid = bytes.fromhex("00112233445566778899aabbccddeeff")
-        self.compare_headers([(decode("valid"), checksummed(crc32c(uuid)))], fields={
-            "valid": sealed({624: 0x10203040}),
+        expected = checksummed(crc32c(uuid), creator=1, reserved=0x102)
+        self.compare_headers([(decode("valid"), expected)], fields={
+            "valid": sealed({72: 1, 206: 0x102, 624: 0x10203040}),
         })
 
     def test_explicit(self):

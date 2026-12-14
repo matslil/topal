@@ -11,7 +11,7 @@ pub Primary is Union
   InvalidGeometry
   UnsupportedLayout
   PrimaryGeometry : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int)
-  ChecksummedGeometry : (((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), Int)
+  ChecksummedGeometry : (((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int)
 
 pub primary-read is fn (ticket : Int, space : Int) -> (Int, Int, Int, Int)
   (ticket, 1024, 1024, space)
@@ -138,15 +138,16 @@ metadata-seed is fn (bytes : List Int) -> Optional Int
     false then checksums crc32c crc32c (4294967295, bytes select-index (104 .. 120))
 
 attach-seed is fn (
-  facts : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), seed : Optional Int
+  facts : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int),
+  (seed : Optional Int, creator : Int, reserved : Int)
 ) -> Primary
   seed
     None then UnavailablePrimary
-    Some value then ChecksummedGeometry (facts, value)
+    Some value then ChecksummedGeometry (facts, value, creator, reserved)
 
 checked-layout is fn (result : Primary, bytes : List Int) -> Primary
   result
-    PrimaryGeometry facts then attach-seed (facts, metadata-seed bytes)
+    PrimaryGeometry facts then attach-seed (facts, (metadata-seed bytes, word (bytes, 72), little (bytes, 206, 2)))
     otherwise result
 
 # TK-EXT4-CHECKSUM-001. The primary residue covers all 1020 bytes
@@ -237,7 +238,7 @@ group-range is fn (
     true then choose-range (valid, SelectedRange (region, request, seed))
 
 select-group is fn (
-  (facts : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), seed : Int),
+  (facts : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), seed : Int, creator : Int, reserved : Int),
   (group : Int, ticket : Int, space : Int)
 ) -> Selection
   group-range (facts, (seed, group, ticket, space))
@@ -343,3 +344,85 @@ pub group-descriptor is fn (
   delivery
     None then UnavailableDescriptor
     Some observed then from-selection ((primary, group, observed), selection (primary, (group, ticket, space)))
+
+# TK-DEC-462. Keep the table observation without granting access to
+# any device. The tuple carries the region, two tickets and group,
+# start in bytes and slot dimensions, then filesystem context.
+pub InodeTable is Union
+  UnavailableTable
+  UnsupportedTable
+  InvalidTable
+  ReadyTable : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int), (Int, Int, Int), (Int, Int, Int, Int))
+
+pointer is fn (bytes : List Int, field : Int) -> Int
+  low is word (bytes, field)
+  (entry-count bytes) >= 64
+    true then low + ((word (bytes, field + 32)) * 4294967296)
+    false then low
+
+# Both the group and the table use exclusive ends.
+bitmap? is fn (block : Int, (lower : Int, upper : Int, start : Int, stop : Int)) -> Boolean
+  inside is (block >= lower) and (block < upper)
+  inside and ((block < start) or (block >= stop))
+
+separate? is fn (
+  (bitmap : Int, allocation : Int, start : Int, count : Int),
+  (lower : Int, upper : Int, metadata-end : Int)
+) -> Boolean
+  stop is start + count
+  fits is ((start >= lower) and (stop <= upper)) and (count > 0)
+  limits is (lower, upper, start, stop)
+  independent is (not (bitmap = allocation)) and ((bitmap? (bitmap, limits)) and (bitmap? (allocation, limits)))
+  later is (bitmap >= metadata-end) and ((allocation >= metadata-end) and (start >= metadata-end))
+  fits and (independent and later)
+
+group-limits is fn (
+  (first : Int, span : Int, blocks : Int, group : Int),
+  (flexible : Boolean, metadata-end : Int)
+) -> (Int, Int, Int)
+  start is first + (group * span)
+  flexible
+    true then (first, blocks, metadata-end)
+    false then (start, group-end (start + span, blocks), metadata-end)
+
+group-end is fn (stop : Int, blocks : Int) -> Int
+  stop <= blocks
+    true then stop
+    false then blocks
+
+locate-table is fn (
+  (region : (Int, Int, Int, Int, Int, Int), prior : Int, size : Int, blocks : Int, first : Int, groups : Int, span : Int, per-group : Int, inode : Int, width : Int, compatible : Int, incompatible : Int, readonly : Int),
+  (seed : Int, reserved : Int, group : Int, ticket : Int, bytes : List Int)
+) -> InodeTable
+  descriptors is divide (((groups * width) + size) - 1, size)
+  metadata-end is ((first + 1) + descriptors) + reserved
+  flexible is (incompatible % 1024) >= 512
+  limits is group-limits ((first, span, blocks, group), (flexible, metadata-end))
+  total is per-group * inode
+  start is pointer (bytes, 8)
+  ranges is (pointer (bytes, 0), pointer (bytes, 4), start, divide (total, size))
+  valid is (reserved <= (divide (size, 4))) and (units-fit? (total, size))
+  valid and (separate? (ranges, limits))
+    false then InvalidTable
+    true then ReadyTable (region, (prior, ticket, group), (start * size, per-group, inode), (size, incompatible, readonly, seed))
+
+table-layout is fn (
+  (facts : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), seed : Int, creator : Int, reserved : Int),
+  (group : Int, ticket : Int, bytes : List Int)
+) -> InodeTable
+  initialized is ((little (bytes, 18, 2)) % 2) = 0
+  (creator = 0) and initialized
+    false then UnsupportedTable
+    true then locate-table (facts, (seed, reserved, group, ticket, bytes))
+
+descriptor-table is fn (
+  (primary : Primary, group : Int, ticket : Int, bytes : List Int)
+) -> InodeTable
+  primary
+    ChecksummedGeometry verified then table-layout (verified, (group, ticket, bytes))
+    otherwise UnavailableTable
+
+pub inode-table is fn (descriptor : Descriptor) -> InodeTable
+  descriptor
+    ChecksummedDescriptor observed then descriptor-table observed
+    otherwise UnavailableTable
