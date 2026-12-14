@@ -1,4 +1,5 @@
 use language (version is v0.1)
+use library vfs (version is v0.1)
 
 # TK-X64-EXEC-LOOKUP-001. Retain the caller even on a definite
 # name error. A copied name alone does not permit a file search.
@@ -329,3 +330,73 @@ pub program-input is fn (
   program-current (opening, (held, prepared))
     None then (source is absent, target is missing, soft is soft, staging is staging, filename is empty)
     Some key then copy-settings (key, (soft, staging))
+
+# TK-X64-EXEC-ADMISSION-001. Copy the name before consulting the
+# process limit. A negative decision leaves the pending flag alone.
+pub ProgramAdmission is Union
+  UnknownAdmission
+  AdmissionError : ((Int, Int, Int, Int, Int, Int), Int)
+  AdmittedName : ((Int, Int, Int, Int, Int, Int), List Int)
+
+recheck-limit is fn (
+  (source : (Int, Int, Int, Int, Int, Int), name : List Int), over : Optional Boolean
+) -> ProgramAdmission
+  over
+    None then UnknownAdmission
+    Some excess then limit-answer ((source, name), excess)
+
+limit-answer is fn (
+  (source : (Int, Int, Int, Int, Int, Int), name : List Int), excess : Boolean
+) -> ProgramAdmission
+  excess
+    true then AdmissionError (source, -11)
+    false then AdmittedName (source, name)
+
+pending-limit is fn (
+  (source : (Int, Int, Int, Int, Int, Int), name : List Int), (pending : Boolean, over : Optional Boolean)
+) -> ProgramAdmission
+  pending
+    false then AdmittedName (source, name)
+    true then recheck-limit ((source, name), over)
+
+limit-state is fn (
+  copied : ((Int, Int, Int, Int, Int, Int), List Int), (pending : Optional Boolean, over : Optional Boolean)
+) -> ProgramAdmission
+  pending
+    None then UnknownAdmission
+    Some flag then pending-limit (copied, (flag, over))
+
+limit-owner is fn (
+  (source : (Int, Int, Int, Int, Int, Int), name : List Int),
+  (current : (Int, Int, Int, Int, Int, Int), pending : Optional Boolean, over : Optional Boolean)
+) -> ProgramAdmission
+  source = current
+    false then UnknownAdmission
+    true then limit-state ((source, name), (pending, over))
+
+account is fn (
+  copied : ((Int, Int, Int, Int, Int, Int), List Int), limits : Record (source : Optional (Int, Int, Int, Int, Int, Int), pending : Optional Boolean, over : Optional Boolean)
+) -> ProgramAdmission
+  limits source
+    None then UnknownAdmission
+    Some current then limit-owner (copied, (current, limits pending, limits over))
+
+pub program-admit is fn (
+  (caller : Optional (Int, Int, Int, Int, Int, Int), readable : Optional List Int), limits : Record (source : Optional (Int, Int, Int, Int, Int, Int), pending : Optional Boolean, over : Optional Boolean)
+) -> ProgramAdmission
+  report is vfs namespace namespace-program-name (readable, name-settings ())
+  program-name (caller, report)
+    NoProgramName then UnknownAdmission
+    ProgramNameError failure then AdmissionError failure
+    CopiedProgramName data then account (data, limits)
+
+cleared is fn ((source : (Int, Int, Int, Int, Int, Int), name : List Int)) -> Optional (Int, Int, Int, Int, Int, Int)
+  Some source
+
+# The owner applies this update before search, including on an eventual
+# lookup or open failure. An absent directive cannot authorize a search.
+pub program-clear-limit is fn (admission : ProgramAdmission) -> Optional (Int, Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int, Int) is None
+  admission
+    AdmittedName data then cleared data
+    otherwise absent
