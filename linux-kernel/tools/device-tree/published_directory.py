@@ -63,10 +63,12 @@ class PublishedComparison(BytesComparison):
         (self.app / "application.t").write_text(PREAMBLE + body, encoding="utf-8")
         command = [TOPAL, "--library-root", self.app]
         self.assertEqual(self.output([*command, self.app]), expected)
+        self.checked("directory result")
         if check_file:
             script = self.work / "caller.t"
             script.write_text(PREAMBLE + libraries + body, encoding="utf-8")
             self.assertEqual(self.output([*command, script]), expected)
+            self.checked("file result")
         self.compare_profiles(body, libraries, dependencies, expected)
 
     def stage_modules(self, modules):

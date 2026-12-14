@@ -43,6 +43,14 @@ def example_call(text):
 
 
 class HostedComparison(unittest.TestCase):
+    show_stages = False
+
+    def checked(self, stage):
+        # A stopped test may never reach its final assertion. Only use
+        # fixed stage labels here, never a command, input or tool output.
+        if self.show_stages:
+            print(f"[checked {stage}] ", end="", flush=True)
+
     def output(self, command, source=""):
         result = subprocess.run(
             command, cwd=ROOT, input=source.encode(), capture_output=True, timeout=60,
@@ -55,6 +63,7 @@ class HostedComparison(unittest.TestCase):
         source = module.read_text(encoding="utf-8") + f"\n{expression}\n"
         expected = (answer + "\n").encode()
         self.assertEqual(self.output([TOPAL], source), expected)
+        self.checked("interpreter result")
         CACHE.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=CACHE, prefix="hosted-policy-") as work:
             app = Path(work) / module.name
@@ -72,6 +81,7 @@ class HostedComparison(unittest.TestCase):
             try:
                 output = source.with_name(f"{source.stem}-O{level}")
                 self.assertEqual(self.output(self.compiler_command(level, output, source)), b"")
+                self.checked(f"-O{level} build")
                 self.check_output(output, source_digest, dependencies, level, expected)
             except Exception as error:
                 error.add_note(f"hosted comparison stopped at -O{level}")
@@ -90,7 +100,9 @@ class HostedComparison(unittest.TestCase):
         with output.open("rb") as stream:
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
         self.assertEqual(metadata["native_slices"], [{"kind": "executable", "sha256": digest}])
+        self.checked(f"-O{level} artifact")
         self.assertEqual(self.output([output]), expected)
+        self.checked(f"-O{level} result")
 
     def check_row(self, inputs, decisions):
         calls = ",\n  ".join(example_call(text) for text in inputs)
