@@ -144,3 +144,35 @@ The transfer may include block padding. Only the exact delivered
 descriptor participates in the checksum. These observations confer no
 authority. The bitmap and inode table locations, journal state, mount
 features and stability of the underlying storage need separate checks.
+
+## TK-EXT4-INODE-001
+
+TK-DEC-462 keeps the creator and descriptor growth reservation with
+the [checksummed primary](#tk-ext4-checksum-001). Use only a verified
+ordinary descriptor for its group. Select the [Linux layout](../knowledge/common/kernel-design.md#lk-core-ext4-004--inode-tables-and-root-selection)
+and decline an unused inode table. Check the entire table and both
+bitmaps against the applicable group or filesystem range, excluding
+the primary, its descriptor blocks and reservation. Reject overlap
+among these three objects and decline a fractional table block.
+Retain the source region, previous tickets, group, table byte start,
+inode dimensions, block size, feature words and seed together.
+
+TK-DEC-463 accepts a positive one-based inode number in this group,
+a positive ticket distinct from the primary and descriptor tickets,
+and space for a whole inode. Select exactly one slot. Match the entire
+delivery to the recomputed read before interpreting any field. These
+checks do not allocate tickets or prove an inode is in use.
+
+TK-DEC-464 verifies the extension boundary and the checksum of the
+complete slot. Preserve the inode seed separately for later metadata,
+together with the table observation, number, ticket and original bytes.
+A missing high checksum field changes the width of the comparison
+and which bytes receive zero substitution.
+
+TK-DEC-465 checks root identity, links, directory type, positive size
+and allocated sectors. Retain the flags and generation for subsequent
+directory interpretation. Exercise the sequence from the selected
+root volume through three distinct tickets. This observation cannot
+publish a directory. Allocation bitmaps, all other groups and backups,
+feature compatibility, recovery, directory contents, stable storage
+and live device ownership remain separate obligations.

@@ -161,3 +161,46 @@ When updating the baseline, recheck placement, [field widths](https://github.com
 and both checksum algorithms before revising the
 [reader](../../design/root-block.md#tk-ext4-descriptor-001).
 
+## LK-CORE-EXT4-004 — Inode tables and root selection
+
+Reviewed for Linux 7.2.9 with ordinary groups and metadata checksums.
+The [superblock](https://docs.kernel.org/filesystems/ext4/super.html)
+records the creator at byte 72 and the number of blocks reserved
+for descriptor growth at byte 206. The [primary metadata span](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/balloc.c#L923-L947)
+includes those blocks after the descriptor table. Check the
+[reservation limit](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/super.c#L4824-L4829) of one quarter of the
+block size in bytes.
+
+The [group pointers](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/super.c#L328-L350) for block bitmap, inode
+bitmap and inode table occupy the first three little-endian words.
+[Wide descriptors](https://docs.kernel.org/filesystems/ext4/group_descr.html)
+add high words starting at byte 32. [Bounds](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/super.c#L3309-L3426)
+normally follow the group, clipped at the filesystem end. With
+[flexible groups](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ext4.h#L2198-L2209) (0x200) these structures
+can live in other groups. The [uninitialized flag](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ext4.h#L445-L449)
+in the descriptor identifies an unused inode table and bitmap.
+[Table size](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/super.c#L5301-L5322) depends on the number of
+inodes per block. [Addressing](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/inode.c#L4892-L4914) uses inode
+number minus one to find the group and the slot in its table.
+
+For the [Linux creator](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ext4.h#L2130-L2135), the
+[inode checksum](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/inode.c#L60-L109) starts from the metadata
+seed continued over the four-byte little-endian inode number and
+generation. Check the [extension size and seed](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/inode.c#L5379-L5406)
+before interpreting optional fields. In a slot larger than 128 bytes,
+the extension length at byte 128 must fit and be a multiple of four.
+For the [on-disk fields](https://docs.kernel.org/filesystems/ext4/inodes.html),
+zero the low checksum at 124 and the high half at 130 only when the
+extension includes it. Include the whole slot. Compare just the low
+half if the high field is absent. Bytes 130 and 131 in an extended
+slot with zero extension length still participate as data.
+
+The [root directory](https://docs.kernel.org/filesystems/ext4/special_inodes.html)
+is inode 2. Linux checks [allocation](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/inode.c#L5437-L5456),
+[directory type, block count and size](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/super.c#L5600-L5616).
+The [directory size](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ext4.h#L3502-L3511) uses the high word
+when large directories are enabled. The [block count](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/inode.c#L5169-L5187)
+can use 48 bits and filesystem-block units with huge files.
+Recheck these field conditions, placement and checksum coverage
+together when updating the baseline. See the [inode reader](../../design/root-block.md#tk-ext4-inode-001).
+
