@@ -11,6 +11,7 @@ from test_device_tree import display
 
 
 EXT4 = KERNEL / "kernel/filesystems/ext4.t"
+EXTENTS = KERNEL / "kernel/filesystems/ext4-extents.t"
 FILESYSTEMS = "use library filesystems (version is v0.1)\n"
 REGION = (7, 3, 1048576, 2097152, 512, 512)
 LARGE = (7, 3, 1048576, 2097152, 4096, 4096)
@@ -99,15 +100,16 @@ class HeaderComparison(PublishedComparison):
         source = HEADER + (ROOT if board else DATA)
         for label, changes in (fields or {"header": {}}).items():
             source += self.header(label, changes)
-        # Select the checksum module explicitly in both interpreter modes.
+        # Select both dependencies explicitly in both interpreter modes.
         control = ("checksums crc32c crc32c (0, zero)", "Some 0")
-        calls, expected = zip(control, *cases, strict=True)
+        leaf = ("filesystems ext4-extents initialized ((2, 8, 0), zero)", "None")
+        calls, expected = zip(control, leaf, *cases, strict=True)
         body = source + setup + "\n(\n  " + ",\n  ".join(calls) + "\n)\n"
         libraries = CHECKSUMS + FILESYSTEMS
-        modules = [CRC, EXT4]
+        modules = [CRC, EXT4, EXTENTS]
         if board:
             libraries = PROFILE + CHECKSUMS + DRIVERS + FILESYSTEMS + TRANSPORT
-            modules = [BOARD, CRC, BLOCK, EXT4, VIRTIO]
+            modules = [BOARD, CRC, BLOCK, EXT4, EXTENTS, VIRTIO]
         self.compare_text(body, libraries, modules, "(" + ", ".join(expected) + ")",
                           check_file=True)
 

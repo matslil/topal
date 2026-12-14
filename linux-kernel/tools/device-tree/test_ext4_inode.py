@@ -18,15 +18,17 @@ UNAVAILABLE = "UnavailableTable"
 
 
 def descriptor(group=0, *, bitmap=2, allocation=3, start=ROOT_TABLE, flags=4,
-               width=64, seed=SEED, bitmap_crc=0):
+               width=64, seed=SEED, bitmap_crc=0, block_crc=0):
     data = bytearray(width)
     for offset, block in ((0, bitmap), (4, allocation), (8, start)):
         data[offset:offset + 4] = (block % 2**32).to_bytes(4, "little")
         if width >= 64:
             data[offset + 32:offset + 36] = (block >> 32).to_bytes(4, "little")
     data[18:20] = flags.to_bytes(2, "little")
+    data[24:26] = (block_crc & 0xFFFF).to_bytes(2, "little")
     data[26:28] = (bitmap_crc & 0xFFFF).to_bytes(2, "little")
     if width >= 64:
+        data[56:58] = (block_crc >> 16).to_bytes(2, "little")
         data[58:60] = (bitmap_crc >> 16).to_bytes(2, "little")
     residue = crc32c(group.to_bytes(4, "little") + data, seed)
     data[30:32] = (residue & 0xFFFF).to_bytes(2, "little")
@@ -59,7 +61,7 @@ def inode_seed(number, generation, seed=SEED):
 
 
 def inode(number=2, *, width=256, extra=32, generation=GENERATION, seed=SEED,
-          mode=0o40755, links=2, size=4096, sectors=8, flags=0x80000):
+          mode=0o40755, links=2, size=4096, sectors=8, flags=0x80000, mapping=None):
     raw = bytearray(width)
     for offset, length, value in (
         (0, 2, mode), (4, 4, size % 2**32), (26, 2, links),
@@ -71,6 +73,10 @@ def inode(number=2, *, width=256, extra=32, generation=GENERATION, seed=SEED,
         raw[128:130] = extra.to_bytes(2, "little")
         if not extra:
             raw[130:132] = b"\x7f\x87"
+    if mapping is not None:
+        if len(mapping) != 60:
+            raise ValueError("the inode block map occupies 60 bytes")
+        raw[40:100] = mapping
     raw[-1] = 0x53
     checksum = crc32c(raw, inode_seed(number, generation, seed))
     raw[124:126] = (checksum & 0xFFFF).to_bytes(2, "little")
