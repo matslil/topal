@@ -36,6 +36,7 @@ Choose one row for the question at hand. Stop if evidence is missing.
 | Which decisions did the interpreter record? | [Compare the saved fields](references/toolchain.md#read-a-saved-trace) in order. Both `topal --test` and `topal-debug --script` start new sessions. | First difference or missing observation. Check the returned value separately. |
 | Did a bounded workload start? | Match the [saved report to the runner source](references/toolchain.md#check-one-validation-scope). A budget line can precede a failed launch. | Last confirmed stage. Leave missing evidence open. |
 | Which bytes should a caller receive? | [Compare a pure encoder with a fixed record](references/toolchain.md#check-a-guest-record-as-data). Keep paths and handles as data. | The first differing field or complete byte agreement. Actual transfer stays open. |
+| Where should a filesystem read start? | [Work out the slot from a synthetic table](references/toolchain.md#check-a-storage-request-on-paper). | Offset or refusal. Leave disks, images and mounts alone. |
 | Why did a compiler reject an input? | Compare the existing diagnostic with the [owning compiler check](references/toolchain.md#isolate-a-systems-compiler-decision). | The disputed condition or a specific missing observation. |
 
 For a saved result, follow the missing or stale input path in source.
