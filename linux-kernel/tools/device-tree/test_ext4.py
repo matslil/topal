@@ -11,6 +11,7 @@ from test_device_tree import display
 
 
 EXT4 = KERNEL / "kernel/filesystems/ext4.t"
+DIRECTORY = KERNEL / "kernel/filesystems/ext4-directory.t"
 EXTENTS = KERNEL / "kernel/filesystems/ext4-extents.t"
 FILESYSTEMS = "use library filesystems (version is v0.1)\n"
 REGION = (7, 3, 1048576, 2097152, 512, 512)
@@ -100,16 +101,18 @@ class HeaderComparison(PublishedComparison):
         source = HEADER + (ROOT if board else DATA)
         for label, changes in (fields or {"header": {}}).items():
             source += self.header(label, changes)
-        # Select both dependencies explicitly in both interpreter modes.
+        # Select all dependencies explicitly in both interpreter modes.
         control = ("checksums crc32c crc32c (0, zero)", "Some 0")
         leaf = ("filesystems ext4-extents initialized ((2, 8, 0), zero)", "None")
-        calls, expected = zip(control, leaf, *cases, strict=True)
+        directory = ("filesystems ext4-directory inspect ((1024, 66, 524288, 0), zero)",
+                     "InvalidBlock")
+        calls, expected = zip(control, leaf, directory, *cases, strict=True)
         body = source + setup + "\n(\n  " + ",\n  ".join(calls) + "\n)\n"
         libraries = CHECKSUMS + FILESYSTEMS
-        modules = [CRC, EXT4, EXTENTS]
+        modules = [CRC, EXT4, DIRECTORY, EXTENTS]
         if board:
             libraries = PROFILE + CHECKSUMS + DRIVERS + FILESYSTEMS + TRANSPORT
-            modules = [BOARD, CRC, BLOCK, EXT4, EXTENTS, VIRTIO]
+            modules = [BOARD, CRC, BLOCK, EXT4, DIRECTORY, EXTENTS, VIRTIO]
         self.compare_text(body, libraries, modules, "(" + ", ".join(expected) + ")",
                           check_file=True)
 
