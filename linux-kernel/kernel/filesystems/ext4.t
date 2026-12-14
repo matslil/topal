@@ -1786,6 +1786,41 @@ pub inode-summary is fn (inode : Inode) -> Optional (Int, Int, Int, Int, Int, In
     ChecksummedInode fields then member-info fields
     otherwise absent
 
+# TK-DEC-498. The short form stores bytes in place of a block map.
+# Only no-dump and no-atime may be set. Reject both halves of a
+# nonzero sector count or external attribute block.
+short-link? is fn (bytes : List Int) -> Boolean
+  kind is divide (little (bytes, 0, 2), 4096)
+  live is (kind = 10) and ((little (bytes, 26, 2)) > 0)
+  flags is word (bytes, 32)
+  allowed is (flags < 256) and ((flags % 64) = 0)
+  low is ((word (bytes, 28)) = 0) and ((word (bytes, 104)) = 0)
+  high is ((word (bytes, 116)) = 0) and ((word (bytes, 108)) = 0)
+  (live and allowed) and (low and high)
+
+short-text is fn (bytes : List Int, length : Int) -> Optional List Int
+  absent : Optional List Int is None
+  stop is 40 + length
+  text is bytes select-index (40 .. stop)
+  (not (text contains-entry 0)) and ((little (bytes, stop, 1)) = 0)
+    true then Some text
+    false then absent
+
+link-record is fn (
+  (table : InodeTable, number : Int, ticket : Int, seed : Int, bytes : List Int)
+) -> Optional List Int
+  absent : Optional List Int is None
+  length is word (bytes, 4)
+  (short-link? bytes) and ((length > 0) and (length < 60))
+    true then short-text (bytes, length)
+    false then absent
+
+pub inode-link is fn (inode : Inode) -> Optional List Int
+  absent : Optional List Int is None
+  inode
+    ChecksummedInode fields then link-record fields
+    otherwise absent
+
 pub MemberTarget is Union
   UnavailableTarget
   VerifiedTarget : (RootLookup, Inode, (Int, Int, Int, Int, Int, Int))
