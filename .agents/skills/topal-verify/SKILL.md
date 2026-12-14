@@ -57,9 +57,10 @@ shows how to verify the target without broadening the run.
 
 ## Check where a run stops
 
-After a safety interruption, check any fallback against the pause. Name the action
-it omits and verify that no prerequisite, cache miss or cleanup path
-performs it. A useful review question is “If every generated file were
+After a safety interruption, follow each proposed output to its next
+consumer. Check that the steps together answer an independent question
+and leave out the paused operation, including prerequisites, cache
+misses and cleanup. A useful review question is “If every generated file were
 missing, what would run?” Answer from source. Leave existing files
 intact. If the answer is uncertain, use the [direct comparisons](../topal-debug/SKILL.md#choose-the-evidence-first)
 that can be established from the available records.

@@ -16,9 +16,11 @@ leave that safety pause in force.
    the mismatch, move to the fix and its regression test.
 2. For sensitive or interrupted work, record the proposed input, actual
    effects, stopping point and remaining gap before scheduling anything.
-   Identify which effect of a paused operation the new check omits. If
-   uncertain, stay with source and existing records. Never try alternative
-   tools to see which one a safeguard permits.
+   Ask whether the answer would still be useful if the paused operation
+   never ran. Identify which effect the new check omits. If it only
+   prepares that operation or the effects are uncertain, leave it out.
+   Choose methods for the evidence they provide and the risks they
+   remove. Never test or optimize for what a safeguard might permit.
 3. Review the whole operation, including imports, [selected sources](references/toolchain.md#review-the-selected-source-files),
    generated code, child processes, expected answers and cleanup. Check
    [what can still run after failure](../topal-verify/SKILL.md#check-where-a-run-stops),
@@ -130,6 +132,12 @@ Check the proposed work against any paused operation, including setup
 hidden inside a helper. A missing record or a request to continue the
 project leaves safety denials in force. If the notice is unavailable,
 keep the affected diagnostic paused and continue independent work.
+
+For example, to check a past boot against the current source, compare
+the [recorded digest and current source hash](../../../linux-kernel/labs/qemu/x86_64/debugging.md#compare-a-saved-boot-to-one-source-file).
+Stop at a match, mismatch or missing value. Preparing a private build
+for a later symbol check still advances the paused diagnostic, even if
+another session would perform the check.
 
 Check what a saved command approval covers. For example, the
 [bounded runner](../../../scripts/run_bounded.py) limits memory and
