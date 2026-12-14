@@ -457,3 +457,44 @@ answer cannot replace a lookup error or become a successful zero count.
 The VFS checks the reply, clips the bytes and requires its own access
 decision and delivery receipt. Live mount stability, actual permission
 checks, longer links, link traversal and native delivery remain open.
+
+## TK-EXT4-OPEN-001
+
+TK-DEC-501 binds one [delegated open](source-boot-open.md#tk-vfs-open-delegation-001)
+to a [verified member](#tk-ext4-lookup-001). The serialized owner
+retains the directory grants, credentials and stable mount. It supplies
+the whole delegation and a separate decision identifying that request
+and the nine fields of the object view. Check the positive mount and
+proposal, exact suffix, flags, nonnegative allowance and version. The
+decision covers this step only. It must authorize reading a regular
+file or following and searching from a link when that step is needed.
+Only the existing read-only profile is supported here. A missing
+or mismatched decision, an unsupported object or a write request
+leaves the operation unresolved. Never infer permission from inode mode.
+
+For a supported regular file, either final follow choice and a zero
+allowance are valid. A directory requirement gives a non-directory
+error. Otherwise retain the proposal and both the observed and
+granted views for the [range owner](immutable-file-description.md#tk-vfs-range-descriptor-001).
+Require the original slot proposal there as well. The table still
+checks the description receipt before publication. Keep the error
+numbers and transfer limits with the target adapter.
+
+TK-DEC-502 follows one [relative final link](../knowledge/common/kernel-design.md#lk-core-vfs-002--a-relative-link-at-open)
+at a time. With final following disabled, require a non-directory
+error for a directory request and a link error otherwise. With
+following enabled, exhaustion gives a link error before testing the
+destination. For a supported [short link](#tk-ext4-link-001), use
+the entire text as one ordinary component. Reuse the containing
+directory and its verified ancestor exclusions. Replace the old
+query, restart at block zero and retain every earlier ticket,
+including the link inode read. Never treat a link as a subdirectory.
+
+Keep the mount, description proposal and flags. Replace only the
+last name in the delegated suffix and subtract one from the allowance.
+An unfinished search has no file backing or descriptor result. The
+next selected member requires its own matching decision. A repeated
+link spends the same allowance again. The owner must use the returned
+request and walk together. Absolute text, dots, multiple components,
+trailing slashes, intermediate links and other storage forms require
+further resolution. Leave them pending without a fabricated error.
