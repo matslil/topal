@@ -410,3 +410,23 @@ Resolving a caller's `..` still requires its namespace and mount context.
 Recheck directory initialization, lookup and [iteration](#lk-core-ext4-008--linear-directory-iteration)
 on a baseline change.
 
+## LK-CORE-EXT4-012 — Lookup and iteration
+
+Reviewed against Linux 7.2.9 for ordinary names in a block-backed
+[plain directory](https://docs.kernel.org/filesystems/ext4/directory.html).
+For [name lookup](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/namei.c#L1536-L1584)
+the [index predicate](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ext4.h#L2616-L2617)
+requires both the filesystem feature and the directory inode flag.
+With the feature alone the plain [block search](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/namei.c#L1611-L1644)
+can still find a name. On that same filesystem the
+[iterator](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/dir.c#L37-L55)
+can select hash order for a one-block directory without the flag.
+Its [fallback rules](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/dir.c#L147-L164)
+are specific to iteration.
+
+[Topal search](../../design/root-block.md#tk-ext4-search-001) checks
+the whole plain directory for duplicates and consistency, even after
+the requested entry. Linux can return a hit earlier. Keep this
+difference explicit. Recheck both predicates and the checksum and
+fallback paths when updating the baseline.
+

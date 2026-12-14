@@ -397,3 +397,29 @@ The caller supplies one authorized descent at a time and retains
 the stable mount and credentials. This interface cannot interpret
 parent traversal, symlinks, mount crossings, indexed directories
 or changes to the namespace. No storage observation grants access.
+
+## TK-EXT4-SEARCH-001
+
+TK-DEC-495 separates [one exact name](../knowledge/common/kernel-design.md#lk-core-ext4-012--lookup-and-iteration)
+from an ordered listing. A plain block-backed inode without the index
+flag may be searched even when the filesystem supports directory
+indexing. Keep all existing feature, length and format checks. Refuse
+an indexed inode, including one on a filesystem without the feature.
+Accept only an [ordinary component](#tk-ext4-lookup-001). Translate
+the matched type hint exactly once. Never infer the inode type from it.
+
+TK-DEC-496 binds the root search to that name before requesting a
+bitmap. Check [every block](#tk-ext4-iteration-001) and both leading
+identities. At exact EOF keep the requested name and its match or
+definite miss. Release the intermediate rows. Supply no listing, byte
+cookies or second lookup on a search result. Refuse an incomplete
+or invalid search. Keep the existing linear iterator and its cookie
+restrictions, including the refusal to list one block in hash order.
+
+TK-DEC-497 applies the same search to a [granted child](#tk-ext4-descent-001).
+Each descent explicitly selects a new name or a listing. Never inherit
+the parent's query. Preserve the checked allocation, ancestor exclusions,
+freshness and grant conditions across the transition. A successful
+search selects the same inode request as a listing lookup, with the
+same tickets and target checks. Neither result grants access. Indexed
+nodes, hash cookies and namespace changes remain separate obligations.
