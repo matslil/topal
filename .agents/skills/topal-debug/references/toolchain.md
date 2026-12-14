@@ -430,50 +430,42 @@ domain-wide measurements. Preserve existing baselines during diagnosis.
 To check whether a low memory budget stops validation, inspect the
 [runner](../../../../scripts/run_bounded.py) and its [tests](../../../../scripts/run_bounded_test.py).
 In `main`, budget calculation precedes the scope message and the only
-launch through `subprocess.run`. The test replaces that call and the
+launch through `subprocess.run`. The tests replace that call and the
 memory reading before entering `main`. Only a temporary lock file is
-needed. Check that this is still true before selecting the two methods.
+needed. Check that this is still true before selecting the three methods.
 
 ```sh
 rtk proxy python3 -B scripts/run_bounded_test.py -f -v \
   MemoryBudgetTests.test_refused_budget_stops_before_launch \
+  MemoryBudgetTests.test_budget_message_can_precede_a_failed_launch \
   MemoryBudgetTests.test_budget_message_identifies_only_the_selected_scope
 ```
 
 With 8 GiB total and 1 GiB available, expect a refusal, no scope
-identifier and zero mock calls. With 4 GiB available, expect one mock
-call and the same scope in the diagnostic and the request. Stop here.
-These synthetic observations check the runner's decision. They cannot
-explain a prior interruption or authorize retrying the original workload.
+identifier and zero mock calls. With 4 GiB available, the mock raises
+`FileNotFoundError` in the second test. In the third, `main` returns
+the simulated exit code 17. Both capture a scope and call the mock
+once. Neither starts a process.
+Stop here. These tests cannot explain a prior interruption.
 
 ## Check one validation scope
 
-The [bounded runner](../../../../scripts/run_bounded.py) prints the
-effective budget and `scope=` on stderr before requesting a scope.
-Keep this line with the last completed stage. It identifies the request.
-It cannot establish that the command started or explain an exit code.
+Use the saved validation report and the [runner source](../../../../scripts/run_bounded.py).
+Find the last confirmed stage. Keep the scope identifier private.
+Treat it as data. Leave host logs, private work directories and the
+original workload alone.
 
-If budget exhaustion is in question, check only the named scope in
-the current user's journal. Substitute the exact printed value,
-including `.scope`, for `SCOPE`.
+| Saved observation | What it establishes |
+| --- | --- |
+| The runner refused the budget with `insufficient available memory`. | The workload never started. |
+| Only the budget and `scope=` line is available. | The runner chose a budget. It prints this line before the launch attempt. Startup is unknown. |
+| An interpreter comparison failed before compilation. | That comparison ran. Neither compiler profile is verified by it. |
+| A saved resource report records `oom-kill` for this exact scope. | Validation failed in that scope. A peak, a return code alone or another scope cannot establish this. |
 
-```sh
-rtk proxy journalctl --user --unit=SCOPE --no-pager -n 5 --grep 'memory peak|oom-kill'
-```
-
-Stop after reading the resource summary or learning it is unavailable.
-A reported `oom-kill` fails validation. A peak alone does not establish
-why execution stopped. If the scope name or record is missing, leave the
-reason open. Keep local identifiers and raw logs out of the PR.
-Preserve any separate safety notice and its pause.
-
-Check the runner's call order before attributing the result to a tool.
-For example, the hosted directory comparison writes the compiler input
-only after checking the interpreter reply. If a surviving private test
-directory has the application but no compiler input, neither compiler
-profile has been verified. Inspect the size of immutable data copied
-by each declaration or call before changing a fixture. After correcting
-a resource problem, compare the same permitted case under the same cap.
+If evidence is missing, report the gap and stop. For a question about
+the runner itself, use the [mocked comparison](#check-a-refusal-without-starting-a-command).
+Keep a separate [safety interruption](../SKILL.md#resume-from-evidence)
+paused regardless of the resource result.
 
 ## Unexpected hosted exit
 

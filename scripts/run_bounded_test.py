@@ -49,6 +49,15 @@ class MemoryBudgetTests(unittest.TestCase):
             launch.assert_not_called()
             self.assertNotIn("scope=", log.getvalue())
 
+    def test_budget_message_can_precede_a_failed_launch(self) -> None:
+        with self.simulated_run(4 * RUN_BOUNDED.GIB) as (launch, log):
+            launch.side_effect = FileNotFoundError("fixture launcher unavailable")
+            with self.assertRaisesRegex(FileNotFoundError, "fixture launcher unavailable"):
+                RUN_BOUNDED.main()
+            launch.assert_called_once()
+            self.assertIn("scope=", log.getvalue())
+            self.assertNotIn("fixture", log.getvalue())
+
     def test_budget_message_identifies_only_the_selected_scope(self) -> None:
         with self.simulated_run(4 * RUN_BOUNDED.GIB) as (launch, log):
             launch.return_value.returncode = 17

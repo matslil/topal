@@ -16,6 +16,8 @@ If the question concerns a saved observation, read just the relevant
 fields. For example, [check both Linux boot records](../../../linux-kernel/labs/qemu/x86_64/debugging.md#check-the-records-first)
 for container results. Stop there. Importing the test module would
 load lab helpers without adding evidence about those fields.
+For an interrupted validation, [match the report to the runner](../topal-debug/references/toolchain.md#check-one-validation-scope).
+Require evidence from the workload before reporting that it started.
 
 Before a test run, review the selected methods and their helpers for
 builds, guest launches, external effects and writes. A suite can
