@@ -352,6 +352,46 @@ Check the outcome for each ticket. A two-block walk uses tickets
 space. An absent name, an unavailable lookup and a selected name
 awaiting a valid inode reply are different outcomes.
 
+## Check a child directory
+
+Start with the [synthetic directory records](test_ext4_descent.py)
+and [walk](test_ext4_walk.py). The names `bin` and `shell` are lists
+of bytes. No program with those names is opened or started. The
+fixture supplies all grant fields, reply tickets and checksummed
+blocks. The [expected offsets](../../step-4-root-block.md#walking-below-the-root)
+can be checked from the table start and slot width alone.
+
+Review the [hosted comparisons](#check-the-published-directory-modules)
+before running a case. The first three use the checksum and directory
+readers. The two range cases use only the extent reader. The combined
+walk adds the same filesystem modules as the root lookup.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_descent.py -f -v \
+  Ext4Descent.test_anchors Ext4Descent.test_positions Ext4Descent.test_continuation \
+  Ext4Descent.test_ranges Ext4Descent.test_members
+```
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_walk.py -f -v \
+  Ext4Walk.test_path Ext4Walk.test_grant Ext4Walk.test_parent Ext4Walk.test_loop \
+  Ext4Walk.test_overlap Ext4Walk.test_ancestor Ext4Walk.test_containing Ext4Walk.test_adjacent
+```
+
+In the complete example a fresh ticket 20 selects byte 11264.
+Tickets 11 through 19 have already been used. A stale grant or
+an overlapping directory must prevent the next bitmap request.
+A wrong parent invalidates the result even with the correct checksum.
+A component naming an ancestor is unavailable. An ordinary absent
+name in a valid listing has a definite negative answer.
+
+For the three file cases the target's first run is always at 30. A later
+run at 25 overlaps the root. One at 27 overlaps the child. Both
+must prevent the read even when the caller requests only the first
+byte. A run at 26 must allow the read to start. The next request
+asks for the bitmap at byte 3072 with ticket 21. This checks map
+selection only. No file data has arrived.
+
 ## Check a regular file read
 
 Start with [the selected inode](#check-a-root-member) and
