@@ -203,7 +203,9 @@ request and delivery. The [root block reader](step-4-root-block.md#mapping-root-
 checks inode-resident extents and group zero allocation before
 accepting one full synthetic directory block. The [directory reader](step-4-root-block.md#checking-the-first-directory-block)
 checks the first linear root block and retains its origin with the
-names. Further blocks, indexed directories, target inode checks,
+names. The [linear walk](step-4-root-block.md#walking-the-linear-root)
+keeps the same root for successive blocks and supplies a listing
+only at EOF. Indexed directories, target inode checks,
 external extent nodes, other groups, partition discovery, queue
 operation, full filesystem validation and a live root mount remain open.
 

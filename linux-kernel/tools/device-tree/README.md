@@ -289,6 +289,37 @@ Use [the expected rows](../../step-4-root-block.md#checking-the-first-directory-
 to check names, type hints and byte ends. The last row stops just
 before the checksum tail. Further blocks remain unexamined.
 
+## Check a linear root walk
+
+Start with the [two fixed blocks](test_ext4_iteration.py). The
+first contains an unused slot before `bin` and another at its end.
+The second begins with an unused slot before `shell`. The next live
+name after `bin` is at 1024 + 12. Compare the [expected positions](../../step-4-root-block.md#walking-the-linear-root)
+before running anything. These examples cannot identify the contents
+of any actual filesystem.
+
+For a Topal comparison, review [the source selection](#check-a-linear-root-directory).
+The first seven methods use the checksum and directory modules. The
+walk cases add the ext4 reader and extent decoder. Only `test_pages`
+adds the [VFS owner](../../kernel/vfs/directory.t) and
+[x86-64 encoder](../../kernel/arch/x86_64/vfs/dirent64.t).
+All inputs and receipts are invented. The test only computes values.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_iteration.py -f -v \
+  Ext4Iteration.test_positions Ext4Iteration.test_gap Ext4Iteration.test_unused \
+  Ext4Iteration.test_duplicate Ext4Iteration.test_late Ext4Iteration.test_cookies \
+  Ext4Iteration.test_types Ext4Iteration.test_select Ext4Iteration.test_hash \
+  Ext4Iteration.test_single Ext4Iteration.test_walk Ext4Iteration.test_receipt \
+  Ext4Iteration.test_replay Ext4Iteration.test_free Ext4Iteration.test_invalid_last \
+  Ext4Iteration.test_pages
+```
+
+Keep the type hint, inode number, next cookie and byte count separate.
+A missing second allocation and a duplicate in the second block both
+withhold the complete listing. An unavailable listing must never
+become an empty directory at the VFS boundary.
+
 ## Check a procfs root
 
 Read the [inventory](test_proc_directory.py), [open and listing cases](test_proc_open.py)
