@@ -419,6 +419,15 @@ pub descriptor-read-result is fn (plan : DescriptorRead, result : Record (refere
     false then absent
     true then read-result (plan, reply)
 
+# TK-X64-RANGE-READ-001. Return the report used for this decision.
+# The owner still holds the old position until publication.
+pub descriptor-read-return is fn (
+  plan : DescriptorRead,
+  result : Record (reference : Optional (Int, Int), offset : Optional Int, count : Int, bytes : Optional List Int, invalid : Boolean, refused : Boolean, untouched : Boolean)
+) -> Record (reference : Optional (Int, Int), offset : Optional Int, count : Int, bytes : Optional List Int, invalid : Boolean, refused : Boolean, untouched : Boolean, value : Optional Int)
+  value is descriptor-read-result (plan, result)
+  (reference is result reference, offset is result offset, count is result count, bytes is result bytes, invalid is result invalid, refused is result refused, untouched is result untouched, value is value)
+
 # TK-X64-SNAPSHOT-READ-001. A short piece can only end a transfer.
 # The owner already checked the bytes against the original proposal.
 snapshot-step is fn (

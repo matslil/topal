@@ -69,6 +69,13 @@ ready is accept (partial, Some (view, 2, more-bytes))
 complete is confirm (ready, Some (first-bytes concat more-bytes))
 """
 
+PUBLISH = """
+decide is vfs descriptor-arguments descriptor-read-return
+publish is vfs immutable-file range-publish
+current-file is vfs immutable-file range-published-state
+value is vfs immutable-file range-published-value
+"""
+
 
 class RangeDescriptor(PublishedComparison):
     def compare_ranges(self, body, *expected):
@@ -151,6 +158,86 @@ wrong is confirm (ready, Some (more-bytes concat first-bytes))
  number (read, outcome (confirm (ready, missing))),
  number (read, outcome wrong), number (read, outcome complete))
 """, "None", "None", "None", "None", "Some 5")
+
+    def test_publication(self):
+        self.compare_ranges(ALIASES + CALL + PUBLISH + """
+other is begin-read (file, (command positional, Some 3))
+result-at is confirm (accept (other, Some (view, 2, more-bytes)), Some more-bytes)
+first is publish (result-at, decide (positional, outcome result-at))
+small is route (words (4, 0, 2, nothing), (initial-owners, selected))
+initial is begin-read (current-file first, (command small, Some 2))
+two is confirm (accept (initial, Some (view, 0, first-bytes)), Some first-bytes)
+taken is publish (two, decide (small, outcome two))
+rest is route (words (5, 0, 7, nothing), (initial-owners, second))
+again is begin-read (current-file taken, (command rest, Some 3))
+three is confirm (accept (again, Some (view, 2, more-bytes)), Some more-bytes)
+last is publish (three, decide (rest, outcome three))
+end is begin-read (current-file last, (command read, nothing))
+empty-read is confirm (end, missing)
+zero is publish (empty-read, decide (read, outcome empty-read))
+(value first, window initial, value taken, window again, value last, window end, value zero)
+""", "Some 3", display(Some((VIEW, 0, 2))), "Some 2", display(Some((VIEW, 2, 3))),
+                            "Some 3", "None", "Some 0")
+
+    def test_decision(self):
+        # A correct copy cannot move the alias on a rejected decision.
+        self.compare_ranges(ALIASES + CALL + OFFER + PUBLISH + """
+checked is decide (read, outcome complete)
+stale is publish (complete, decide (positional, outcome complete))
+altered is checked with (bytes is Some (more-bytes concat first-bytes))
+wrong is publish (complete, altered)
+short is publish (complete, checked with (value is Some 4))
+a is begin-read (current-file stale, (command read, Some 5))
+b is begin-read (current-file wrong, (command read, Some 5))
+c is begin-read (current-file short, (command read, Some 5))
+(value stale, value wrong, value short, window a, window b, window c,
+ value (publish (complete, checked)))
+""", "None", "None", "None", *([display(Some((VIEW, 0, 5)))] * 3), "Some 5")
+
+    def test_report(self):
+        changes = [
+            "reference is alias", "offset is Some 0", "count is 5", "bytes is missing",
+            "invalid is true", "refused is true", "untouched is true", "value is nothing",
+        ]
+        comparisons = [f"value (publish (complete, checked with ({change})))" for change in changes]
+        self.compare_ranges(ALIASES + CALL + OFFER + PUBLISH + """
+checked is decide (read, outcome complete)
+(value (publish (complete, checked)),
+ """ + ",\n ".join(comparisons) + ")", "Some 5", *(["None"] * len(changes)))
+
+    def test_errors(self):
+        self.compare_ranges(ALIASES + CALL + PUBLISH + f"""
+bad is route (words (4, {END}, 1, Some maximum), (initial-owners, selected))
+overflow is route (words (4, 0, 1, Some maximum), (initial-owners, selected))
+immediate is confirm (begin-read (file, (command bad, nothing)), missing)
+signed is confirm (begin-read (file, (command overflow, nothing)), missing)
+short is confirm (begin-read (file, (command read, Some 4)), missing)
+early is decide (bad, outcome immediate)
+error is decide (overflow, outcome signed)
+failed is decide (read, outcome short)
+last is publish (short, failed)
+again is begin-read (current-file last, (command read, Some 5))
+(value (publish (immediate, early)), value (publish (signed, error)), value last, window again,
+ value (publish (immediate, early with (value is Some 1))),
+ value (publish (signed, error with (value is Some 0))),
+ value (publish (short, failed with (value is Some 5))))
+""", "Some -14", "Some -22", "Some -14", display(Some((VIEW, 0, 5))),
+                            "None", "None", "None")
+
+    def test_failed_receipt(self):
+        self.compare_ranges(ALIASES + CALL + OFFER + PUBLISH + """
+absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int) is None
+failed is confirm (accept (partial, absent), missing)
+short is confirm (ready, Some first-bytes)
+failure is decide (read, outcome failed)
+refused is decide (read, outcome short)
+lost is publish (failed, failure)
+bad is publish (short, refused)
+next-call is begin-read (current-file bad, (command read, Some 5))
+(value lost, value bad, window next-call,
+ value (publish (failed, failure with (value is Some -14))),
+ value (publish (short, refused with (value is Some 0))))
+""", "None", "None", display(Some((VIEW, 0, 5))), "None", "None")
 
 
 if __name__ == "__main__":
