@@ -56,3 +56,112 @@ pub inspect is fn ((size : Int, features : Int, flags : Int, seed : Int), bytes 
   exact and words
     false then InvalidBlock
     true then check-format ((size, features, flags, seed), bytes)
+
+# TK-DEC-474. Consume a record area in one forward pass. A row is
+# (inode, exclusive byte end, file type hint, name). Retain an empty
+# row for each unused slot until the first two positions are checked.
+Scan is Union
+  InvalidRecord
+  Header : (Int, List Int, List (Int, Int, Int, List Int))
+  Name : (Int, Int, Int, Int, Int, List Int, List (Int, Int, Int, List Int))
+  Skip : (Int, Int, List (Int, Int, Int, List Int))
+
+begin-header is fn (offset : Int, rows : List (Int, Int, Int, List Int)) -> Scan
+  empty : List Int is Empty
+  Header (offset, empty, rows)
+
+padding is fn ((end : Int, count : Int, rows : List (Int, Int, Int, List Int))) -> Scan
+  count = 0
+    true then begin-header (end, rows)
+    false then Skip (end, count, rows)
+
+slot is fn (
+  (inode : Int, end : Int, kind : Int, length : Int, width : Int),
+  rows : List (Int, Int, Int, List Int)
+) -> Scan
+  empty : List Int is Empty
+  inode = 0
+    true then padding (end, width - 8, rows append (0, end, 0, empty))
+    false then Name (inode, end, kind, length, (width - 8) - length, empty, rows)
+
+# A full-block length or a high length bit cannot fit before the
+# 12-byte checksum tail, even in a 64 KiB block.
+start-record is fn (
+  (start : Int, bytes : List Int, rows : List (Int, Int, Int, List Int)),
+  (inodes : Int, limit : Int)
+) -> Scan
+  inode is little (bytes, 0, 4)
+  width is little (bytes, 4, 2)
+  length is little (bytes, 6, 1)
+  kind is little (bytes, 7, 1)
+  end is start + width
+  aligned is (width >= 12) and ((width % 4) = 0)
+  fits is (end <= limit) and ((8 + length) <= width)
+  valid is (inode = 0) or ((length > 0) and (kind < 8))
+  (aligned and fits) and (valid and (inode <= inodes))
+    false then InvalidRecord
+    true then slot ((inode, end, kind, length, width), rows)
+
+read-header is fn (
+  (start : Int, bytes : List Int, rows : List (Int, Int, Int, List Int)),
+  (byte : Int, inodes : Int, limit : Int)
+) -> Scan
+  fields is bytes append byte
+  (entry-count fields) = 8
+    false then Header (start, fields, rows)
+    true then start-record ((start, fields, rows), (inodes, limit))
+
+read-name is fn (
+  (inode : Int, end : Int, kind : Int, left : Int, skip : Int, name : List Int, rows : List (Int, Int, Int, List Int)),
+  byte : Int
+) -> Scan
+  (byte = 0) or (byte = 47)
+    true then InvalidRecord
+    false then extend ((inode, end, kind, left, skip), (name append byte, rows))
+
+extend is fn (
+  (inode : Int, end : Int, kind : Int, left : Int, skip : Int),
+  (name : List Int, rows : List (Int, Int, Int, List Int))
+) -> Scan
+  left = 1
+    false then Name (inode, end, kind, left - 1, skip, name, rows)
+    true then padding (end, skip, rows append (inode, end, kind, name))
+
+skip-byte is fn ((end : Int, left : Int, rows : List (Int, Int, Int, List Int))) -> Scan
+  padding (end, left - 1, rows)
+
+advance is fn (scan : Scan, (byte : Int, inodes : Int, limit : Int)) -> Scan
+  scan
+    InvalidRecord then InvalidRecord
+    Header fields then read-header (fields, (byte, inodes, limit))
+    Name fields then read-name (fields, byte)
+    Skip fields then skip-byte fields
+
+finished is fn (
+  (offset : Int, header : List Int, rows : List (Int, Int, Int, List Int)), limit : Int
+) -> Optional List (Int, Int, Int, List Int)
+  absent : Optional List (Int, Int, Int, List Int) is None
+  (offset = limit) and ((entry-count header) = 0)
+    true then Some rows
+    false then absent
+
+scan-records is fn ((inodes : Int, limit : Int), bytes : List Int) -> Optional List (Int, Int, Int, List Int)
+  absent : Optional List (Int, Int, Int, List Int) is None
+  empty : List (Int, Int, Int, List Int) is Empty
+  initial is begin-header (0, empty)
+  final is bytes fold initial { state, b } advance (state, (b, inodes, limit))
+  final
+    Header fields then finished (fields, limit)
+    otherwise absent
+
+# This projection checks the record layout alone. A caller must
+# separately verify the block and root identity before using any name.
+pub records is fn (inodes : Int, bytes : List Int) -> Optional List (Int, Int, Int, List Int)
+  absent : Optional List (Int, Int, Int, List Int) is None
+  limit is entry-count bytes
+  size is (limit >= 12) and (limit <= 65524)
+  count is (inodes >= 2) and (inodes < 4294967296)
+  octets is bytes fold true { ok, b } ok and ((b >= 0) and (b < 256))
+  count and (size and octets)
+    false then absent
+    true then scan-records ((inodes, limit), bytes)
