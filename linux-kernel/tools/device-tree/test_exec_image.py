@@ -2,22 +2,25 @@
 
 import unittest
 
-from published_directory import PublishedComparison, VFS_LIBRARY
+from published_directory import LINUX_LIBRARY, PublishedComparison, VFS_LIBRARY
 from test_device_tree import Some, display
-from test_elf_auxiliary import START
+from test_elf_auxiliary import AUXILIARY, NATIVE, START
 from test_elf_placement import INTERVALS, LOADS, PAIR
+from test_elf_stack import FILENAME, LARGE, RANDOM
 from test_exec_input import INPUT, LIMITS, POLICY, VECTORS
 
 
 ADAPTER = INPUT.parents[1] / "arch/x86_64/startup/exec.t"
 STARTUP_LIBRARY = "use library startup (version is v0.1)\n"
-LIBRARIES = POLICY + STARTUP_LIBRARY
-MODULES = [INPUT, ADAPTER]
+LIBRARIES = LINUX_LIBRARY + POLICY + STARTUP_LIBRARY
+MODULES = [NATIVE, AUXILIARY, INPUT, ADAPTER]
 DESCRIPTORS = INPUT.parents[1] / "vfs/descriptors.t"
-PLANS = [LOADS, INPUT, ADAPTER]
+PLANS = [NATIVE, LOADS, AUXILIARY, INPUT, ADAPTER]
 SOURCE = (31, 7, 42, 42, 5, 2024544)
 TARGET = (8, 41, 32768)
 SAMPLE = LIMITS + VECTORS + f"""
+entry-stack is linux elf64-auxiliary image-stack
+codec is policy exec-auxiliary encode-auxv
 submit is startup exec request-input
 decision is startup exec request-decision
 selection is startup exec request-selection
@@ -43,6 +46,24 @@ receipt is (selection is selection good, running is original, successor is Some 
 matched is bind (placed, receipt)
 """
 PROPOSAL = Some((SOURCE, *TARGET, (31, 8, *START)))
+PROGRAM = POSITION + f"""
+stage is startup exec plan-entry
+path : List Int is {display(FILENAME)}
+random : List Int is {display(RANDOM)}
+variable : List Int is {display(b'K=A')}
+octets is (empty append 255) append 128
+argv is Some ((rows append blank) append (octets, end), end)
+envp is Some ((rows append (variable, end)) append blank, end)
+program is submit (accepted with (filename is path), (argv, envp))
+proposal is bind (placed, receipt with (selection is selection program))
+cpu is Some (2147483649, 2, 4096, Some 32768, true)
+ids is Some (101, 102, 103, 104, true, true, Some 0)
+observed is (owner is (31, 8), low is 61440, high is 65536, adjustment is 0, machine is cpu, task is ids, entropy is random)
+ready is stage ((program, proposal), observed)
+"""
+PREPARED = ("PreparedEntry (" + display(SOURCE) + ", " + display(TARGET)
+            + ", 28674, " + LARGE.removeprefix("StackImage ") + ")")
+NO_ENTRY = "NoEntryProposal"
 COPIED = "CopiedRequest " + display((SOURCE, TARGET, bytes(1), b"", b"x\0"))
 UNKNOWN = "UnconfirmedRequest"
 FAILURES = """
@@ -198,6 +219,40 @@ missing : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int,
 solo is layout ((one, main, missing), direct)
 failed is layout ((both, main, missing), region)
 """)
+
+    def compare_entries(self, cases, setup=""):
+        calls, replies = zip(*cases, strict=True)
+        body = PROGRAM + setup + "(\n" + ",\n".join(calls) + ")\n"
+        self.compare_text(body, LIBRARIES, PLANS, "(" + ", ".join(replies) + ")", check_file=True)
+
+    def test_entry(self):
+        self.compare_entries([
+            ("ready", PREPARED),
+            ("stage ((program, proposal), observed with (low is 65041))", NO_ENTRY),
+        ])
+
+    def test_rebinding(self):
+        self.compare_entries([
+            ("stage ((bad, proposal), observed)", NO_ENTRY),
+            ("stage ((lost, proposal), observed)", NO_ENTRY),
+            ("stage ((changed, proposal), observed)", NO_ENTRY),
+            ("stage ((old, proposal), observed)", NO_ENTRY),
+            ("stage ((program, refused), observed)", NO_ENTRY),
+            ("ready", PREPARED),
+        ], FAILURES + """
+changed is submit (accepted with (target is Some (8, 43, 32768)), minimal)
+old is submit (accepted with (source is Some (31, 6, 42, 42, 5, 2024544)), minimal)
+refused is bind (placed, receipt with (files is main-key))
+""")
+
+    def test_observation(self):
+        self.compare_entries([
+            ("stage ((program, proposal), observed with (owner is (31, 7)))", NO_ENTRY),
+            ("stage ((program, proposal), observed with (owner is (31, 9)))", NO_ENTRY),
+            ("stage ((program, proposal), observed with (owner is (30, 8)))", NO_ENTRY),
+            ("stage ((program, proposal), observed with (entropy is empty))", NO_ENTRY),
+            ("ready", PREPARED),
+        ])
 
 
 if __name__ == "__main__":
