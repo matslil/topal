@@ -185,6 +185,39 @@ the file keeps the same name through replacement. The old access
 decision must cease to work. A matching decision after confirmed
 startup must return all twelve bytes.
 
+## Check file and memory intervals
+
+Review the [numeric cases](test_elf_loads.py), [hosted comparison](published_directory.py)
+and [interval policy](../../kernel/policy/elf-loads.t). The reader cases
+also use the [native format reader](../../kernel/arch/x86_64/linux/elf64-programs.t),
+[interpreter selection](../../kernel/policy/elf-interpreter.t)
+and [file owner](../../kernel/vfs/immutable-file.t). Their invented
+tables describe data only. The BusyBox case takes numbers from the
+[recorded intervals](../../knowledge/x86_64/static-busybox-launch.md)
+and [auxiliary vector](../../kernel/arch/x86_64/policy/exec-auxiliary.t).
+The runner compiles, checks and runs only the hosted comparison.
+It never opens the BusyBox binary, maps the described segments or
+starts a guest.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_elf_loads.py -f -v \
+  ElfLoads.test_fields ElfLoads.test_owner ElfLoads.test_two_files \
+  ElfLoads.test_intervals ElfLoads.test_bounds ElfLoads.test_widths \
+  ElfLoads.test_alignment ElfLoads.test_order ElfLoads.test_limits \
+  ElfLoads.test_metadata ElfLoads.test_span ElfLoads.test_entry \
+  ElfLoads.test_translation ElfLoads.test_zero_address ElfLoads.test_layout \
+  ElfLoads.test_direct ElfLoads.test_recorded_intervals
+```
+
+Check all seventeen results. Require the first rejected row even
+when later rows are valid. A zero-byte file interval can supply a
+nonempty zero tail. The last translation of the table's first byte
+must carry its own coverage answer. Neither missing coverage nor a
+valid address of zero means that the reader should fetch more bytes.
+The two-file case must lose the interpreter input after release.
+Stop at these observations. The [scope and remaining checks](../../step-4-elf-interpreter.md#checking-load-intervals)
+include the distinction between declared spans and actual placement.
+
 ## Check the main prefix and file types
 
 Review the [fixed inputs](test_elf_files.py), [table fixtures](test_program_records.py)

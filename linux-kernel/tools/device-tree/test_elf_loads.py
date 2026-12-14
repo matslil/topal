@@ -3,9 +3,11 @@
 import struct
 import unittest
 
+from published_directory import LINUX_LIBRARY, VFS_LIBRARY
 from test_device_tree import Some, display
-from test_elf_files import FILES, FileComparison, header
-from test_elf_interpreter import POLICY, SELECTION, row
+from test_elf_files import FILES, PREFIX, FileComparison, header
+from test_elf_interpreter import FILE, POLICY, PROGRAM, SELECTION, TABLE, WINDOW, row
+from test_interpreter_header import READER
 from test_program_records import PAIR, second_file
 
 
@@ -234,6 +236,56 @@ stale is Some (8, 41, empty, 5, 120, 365, 42)
             expected = span(info, 0, 16384, 56, False, table, page=16384, alignment=16384)
             cases.append((info, rows, (16384, 65536), expected))
         self.compare_rows(cases, summary=True)
+
+    def compare_layout(self, body, expected, *, paired=False):
+        source = PROGRAM + (READER if paired else WINDOW) + PREFIX + INTERVALS + body
+        self.compare_text(source, LINUX_LIBRARY + POLICY + VFS_LIBRARY,
+                          [TABLE, SELECTION, LOADS, FILE],
+                          "(" + ", ".join(expected) + ")", check_file=True)
+
+    def test_layout(self):
+        main = (8, 41, 179, 3, 0, 64, 2)
+        peer = (5, 42, 120, 3, 0, 64, 1)
+        self.compare_layout(self.two_files() + """
+bounds is (4096, 65536)
+released is release held
+later is peer-input (ready, held-key released)
+(
+  span (check-loads (main-rows, bounds)), span (check-loads (peer-rows, bounds)),
+  span (check-loads (later, bounds)), released
+)
+""", [span(main, 0, 4096, 300, False, (64, True)),
+             span(peer, 8192, 12288, 8312, False, (8256, True)),
+             "MissingSpan", "RetentionReleased"], paired=True)
+
+    def test_direct(self):
+        data = header() + load_data(0, 4096, 120, 121, 4096)
+        main = (8, 41, 120, 2, 0, 64, 1)
+        self.compare_layout(self.opened(data) + DIRECT + """
+bounds is (4096, 65536)
+closed is state (drop (live, ref))
+later is main-input (ready, measure (closed, ref))
+(span (check-loads (main-rows, bounds)), span (check-loads (later, bounds)))
+""", [span(main, 4096, 8192, 4217, False, (4160, True)), "MissingSpan"])
+
+    def test_recorded_intervals(self):
+        # Numeric intervals from knowledge/x86_64/static-busybox-launch.md.
+        # The file keys and ordinal indices are invented. The table offset
+        # follows from the recorded auxiliary address and first interval.
+        info = (8, 41, 2024544, 2, 0x4A6580, 64, 11)
+        text = 0x18C285 - 0x1000
+        data = 0x1E4040 - 0x18D000
+        rows = [
+            (0, 4, 0, 0x400000, 0x6E0, 0x6E0, 4096),
+            (1, 5, 0x1000, 0x401000, text, text, 4096),
+            (2, 4, 0x18D000, 0x58D000, data, data, 4096),
+            (3, 6, 0x1E4660, 0x5E5660, 0x1EDD88 - 0x1E4660, 0x5F61C8 - 0x5E5660, 4096),
+        ]
+        expected = span(info, 0x400000, 0x5F7000, 0x5F61C8, True, (0x400040, True))
+        self.compare_rows([
+            (info, rows, (4096, 0x5F7000), expected),
+            (info, rows, (4096, 0x5F6000), "MissingSpan"),
+        ], summary=True)
 
 
 if __name__ == "__main__":

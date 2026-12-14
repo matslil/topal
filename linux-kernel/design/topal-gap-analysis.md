@@ -353,6 +353,28 @@ The [hosted comparisons](../tools/device-tree/README.md#check-the-main-prefix-an
 exercise the resulting decisions. The original forms remain toolchain
 gaps. None of these observations qualifies a freestanding file reader.
 
+### Hosted load calculations
+
+The [load interval policy](elf-loads.md) uses ordinary Topal.
+Three early forms illustrate how to localize a rejection.
+
+* Both interpreter entry points accepted a `true` subject with
+  comparisons to computed Booleans. The [compiler](../../src/topal-language/src/compiler_model/analyzer_closes_proven_mutual_bounded_cycle.rs)
+  rejected the first matcher at `-O0`. Each check now uses literal
+  branches on its condition and retains the earliest failure.
+* An equality on two dynamic remainders also failed at `-O0`.
+  Without a local nonzero proof the [compiler](../../src/topal-language/src/compiler_model/analyzer_analyze_range_observation.rs)
+  classifies modulo as [fallible arithmetic](../../spec/compiler.md#topal-compiler-result-001--dynamic-arithmetic-result-representation).
+  The earlier check on the page size in the caller was insufficient.
+  The helpers now decide `width = 0` before using `%`.
+* The first interpreter run for the span rejected a nested parameter
+  pattern at the first inner type annotation. A flat fold parameter
+  can carry the entry, table bounds and optional translation together.
+
+The [hosted cases](../tools/device-tree/README.md#check-file-and-memory-intervals)
+exercise these forms without changing the language or claiming
+support for the rejected expressions.
+
 ### Folding a path over a Device Tree
 
 The [file service](device-tree-files.md) uses `List List Int` for component
