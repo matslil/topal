@@ -320,3 +320,29 @@ type even when the directory hint is unknown or disagrees. This is
 metadata evidence. The owner must still check access and stability.
 Other groups, symlink contents, file data, mounts, device operations
 and publication in the VFS require separate checks.
+
+## TK-EXT4-FILE-001
+
+TK-DEC-482 selects the next [file interval](../knowledge/common/kernel-design.md#lk-core-ext4-010--regular-file-contents)
+from a byte position and count. Require a plain regular file with
+inode-resident extents. Limit each answer by the request, EOF and
+the next filesystem block boundary. A valid zero count or EOF gives
+an empty answer. A hole or unwritten extent supplies zeros only
+within that interval. Invalid or external mappings are unavailable.
+
+TK-DEC-483 starts from the [verified target](#tk-ext4-lookup-001).
+Retain its name, inode, root and earlier tickets. For initialized
+data, exclude overlaps with the containing directory's inode-resident
+runs as well as [known metadata](#tk-ext4-block-001). Require a
+fresh block bitmap receipt and a set allocation bit before asking
+for a data block. Match the complete block before exposing only
+the selected bytes. A failed transfer cannot supply zeros or EOF.
+
+TK-DEC-484 keeps the same target, remaining count and ticket history
+across successive pieces. The owner advances explicitly, at most
+one block per piece. A subsequent failure supplies no more bytes.
+The provider never commits a shared descriptor position. The VFS
+owner must establish access, retain a stable view and account for
+actual user delivery. These values alone cannot establish global
+ownership of filesystem blocks, journal recovery or data integrity.
+There is no architecture-specific address or user pointer here.

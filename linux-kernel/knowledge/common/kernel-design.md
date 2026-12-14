@@ -365,3 +365,27 @@ field offsets, reservation rules, mode and link semantics on a
 baseline change. Other name encodings, mount traversal, recovery,
 data validity and user-visible error mapping need separate review.
 
+## LK-CORE-EXT4-010 — Regular file contents
+
+Reviewed for Linux 7.2.9 and a stable regular file. A successful
+[read](https://man7.org/linux/man-pages/man2/read.2.html) may be short.
+At or past EOF the file supplies no bytes. The [file data path](https://github.com/gregkh/linux/blob/v7.2.9/mm/filemap.c#L2817-L2835)
+limits the copy by both the request and current file size. Neither the
+rest of a block nor an adjacent extent extends the file.
+
+The [ext4 mapping classification](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/inode.c#L3529-L3545)
+distinguishes allocated unwritten storage from mapped data and holes.
+[Reads of both holes and unwritten ranges](https://github.com/gregkh/linux/blob/v7.2.9/fs/iomap/direct-io.c#L632-L644)
+supply [zero bytes](https://github.com/gregkh/linux/blob/v7.2.9/fs/iomap/direct-io.c#L590-L600) up to the
+applicable boundary. A missing extent node, rejected bitmap or failed
+transfer gives no evidence of a hole. Recheck
+[inode representation flags](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ext4.h#L483-L512)
+before interpreting a block as plain file data. Encrypted, compressed,
+inline and verity-protected contents have additional requirements.
+
+The [Topal provider](../../design/root-block.md#tk-ext4-file-001)
+uses these byte semantics with the [existing extent format](#lk-core-ext4-006--extents-and-block-allocation).
+It does not implement Linux direct I/O or its alignment contract.
+Recheck EOF, zero-fill and representation rules when updating the
+baseline. Concurrent updates and partial user copies remain separate.
+
