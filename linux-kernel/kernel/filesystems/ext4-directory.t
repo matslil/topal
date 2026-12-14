@@ -403,3 +403,25 @@ pub component is fn (
   ordinary-component? name
     false then absent
     true then unique-match (rows fold (0, 0, 0, name) { state, row } find-name (state, row))
+
+# TK-DEC-495. A filesystem can support indexing without an index
+# in this inode. Only iteration needs the one-block hash-order test.
+pub searchable? is fn ((features : Int, flags : Int), name : List Int) -> Boolean
+  words is ((features >= 0) and (features < 4294967296)) and ((flags >= 0) and (flags < 4294967296))
+  words and ((plain? (features, flags)) and (ordinary-component? name))
+
+search-hint is fn ((found : Boolean, number : Int, hint : Int)) -> Optional (Boolean, Int, Int)
+  absent : Optional (Boolean, Int, Int) is None
+  (hint >= 0) and (hint < 8)
+    false then absent
+    true then Some (found, number, linux-type hint)
+
+# The walk supplies checked starts with ext4 hints. A returned
+# lookup carries the Linux hint but no directory position.
+pub search-starts is fn (
+  starts : List (Int, Int, Int, List Int), name : List Int
+) -> Optional (Boolean, Int, Int)
+  absent : Optional (Boolean, Int, Int) is None
+  component (starts, name)
+    None then absent
+    Some result then search-hint result
