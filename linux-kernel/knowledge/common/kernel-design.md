@@ -455,3 +455,24 @@ observe the final link itself. Keep relative names, slashes and arbitrary
 nonzero bytes. Return at most the requested prefix without a terminator.
 Following the text for another operation requires a separate path walk.
 
+## LK-CORE-VFS-002 — A relative link at open
+
+Reviewed for Linux 7.2.9. For an ordinary existing file, the
+[last component](https://github.com/gregkh/linux/blob/v7.2.9/fs/namei.c#L2104-L2127)
+can send an [open](https://github.com/gregkh/linux/blob/v7.2.9/fs/namei.c#L4855-L4864)
+back to pathname lookup. Follow a relative link from its containing
+directory. A leading slash requires [root selection](https://github.com/gregkh/linux/blob/v7.2.9/fs/namei.c#L2023-L2086).
+For example, resolving `bin/sh` with text `busybox` continues in
+`bin`, even if the caller's working directory is elsewhere.
+The [walk](https://docs.kernel.org/filesystems/path-lookup.html)
+has one [shared count](https://github.com/gregkh/linux/blob/v7.2.9/fs/namei.c#L1979-L1985)
+across expansions. Reaching a regular file after the last permitted
+expansion can still succeed.
+
+On baseline refresh recheck the [final flags and error precedence](../x86_64/abi-and-entry.md#lk-x64-open-link-001--opening-a-directory-link),
+mount restrictions and follow permission before using this rule.
+The [ext4 owner](../../design/root-block.md#tk-ext4-open-001) needs
+both the containing directory and an independent decision for the
+new object. Directory search, permission to follow a link and read
+access to the destination are distinct obligations.
+
