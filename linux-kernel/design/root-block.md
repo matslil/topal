@@ -1,0 +1,68 @@
+# Reading a partition on the reference board
+
+[TK-MAP-BLOCK-001 and TK-MAP-VIRTIO-001](linux-to-topal-mapping.md#devices-firmware-and-power)
+separate the [device session](topal-kernel-architecture.md#tk-kernel-driver-001--devices-and-drivers)
+from filesystem requests. A read of a few filesystem bytes can span
+several device transfers. Only the exact requested bytes belong to
+the filesystem. Preserve [Linux partition boundaries and virtio sector units](../knowledge/common/driver-frameworks.md#lk-driver-block-001--partition-reads-over-modern-virtio)
+throughout.
+
+## TK-BLOCK-READ-001
+
+TK-DEC-450 uses a partition observation of device, generation, base
+in bytes, length in bytes, logical alignment and effective transfer
+limit in bytes. Its owner has checked the extent against the disk.
+All labels, length, alignment and transfer limit are positive. The
+base is nonnegative. Both ends must align. Round the transfer limit
+down to a whole logical block. Require at least one block.
+
+Accept a fresh ticket, partition-relative offset and count, and the
+owner's available result space. Reject negative values, a count beyond
+the space or an end beyond the partition. Empty reads through the
+exclusive end complete immediately. Use exact arithmetic for all sums.
+Plan one transfer at a time. Round the current position down and the
+exclusive end up. Trim the aligned request to the effective limit.
+Keep device, generation, ticket, absolute byte position and transfer
+length together. The queue owner must separately reserve aligned staging
+space and serialize the cursor.
+
+TK-DEC-451 requires a completion for that exact transfer. An absent or
+different identity cannot advance the cursor. On a matching completion,
+distinguish success, I/O failure, unsupported operation and invalid
+evidence. Only a successful, complete sequence of octets permits
+slicing. Check the entire transfer, including bytes outside the slice.
+Retain only the intersection with the requested interval. A failure
+after partial success exposes no prefix. Deliver the result only to
+the matching device, generation and ticket. Terminal states ignore
+further replies.
+
+## TK-VIRTIO-BLOCK-001
+
+TK-DEC-452 accepts a bound storage session and a partition observation
+from the same device generation. Both use sectors for capacity and
+partition location. The session supplies the validated logical block
+size and a byte limit derived from the queue, segment and staging
+constraints. Apply the disk bound in sectors before converting the
+partition to bytes. Preserve the protocol's 512-byte unit even for a
+4096-byte logical block. Translate only whole, nonempty transfers.
+Bind the reply to its original range before returning a byte position
+to the portable reader. Preserve the three defined outcomes separately.
+Unexpected status or missing status for a returned operation is invalid.
+
+## TK-X64-Q35-ROOT-001
+
+TK-DEC-453 selects the [manifest](../labs/qemu/x86_64/manifest.json)
+root disk at PCI 00:03.0 with 12 GiB and partition one. The second
+block device at 00:06.0 supplies the cloud-init seed. It cannot stand
+in for the root disk. The board receives already identified modern
+virtio block sessions. Neither a device name nor a PCI address grants
+authority. The partition start and size come from the partition owner,
+never from a guessed offset in the image. Other boards supply their own
+selection and transports. The byte reader is independent of both.
+
+The live owners must still discover and bind devices, validate partition
+tables and queue limits, assign fresh tickets, transfer and reclaim
+buffers, handle reset and cancellation, and discard private bytes on
+failure. Removal must close admission and drain transfers before reuse.
+The read decision creates no queue, mapping or disk access. Writes,
+flush, discard, filesystem mounting and distribution boot remain open.
