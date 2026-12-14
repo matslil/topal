@@ -338,9 +338,15 @@ fresh block bitmap receipt and a set allocation bit before asking
 for a data block. Match the complete block before exposing only
 the selected bytes. A failed transfer cannot supply zeros or EOF.
 
-TK-DEC-484 keeps the same target, remaining count and ticket history
-across successive pieces. The owner advances explicitly, at most
-one block per piece. A subsequent failure supplies no more bytes.
+TK-DEC-484 validates both leaf maps once. Keep at most four initialized
+runs. Reject the file if any such run overlaps a directory run, even
+when the first requested bytes are elsewhere. Omit unwritten storage
+from the retained data addresses. Keep the same target, remaining count
+and ticket history across pieces. The owner advances explicitly, at most
+one block per piece. For an owner assembling a range, provide a
+checked advance that matches the exact piece position and bytes
+before selecting another piece. A mismatch or subsequent failure
+supplies no more bytes. This check covers local assembly only.
 The provider never commits a shared descriptor position. The VFS
 owner must establish access, retain a stable view and account for
 actual user delivery. These values alone cannot establish global

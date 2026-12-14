@@ -11,7 +11,7 @@ pub Mapping is Union
 
 Scan is Union
   InvalidScan
-  Scanning : (Int, List (Int, Int), Mapping)
+  Scanning : (Int, List (Int, Int), Mapping, List (Int, Int, Int))
 
 value is fn ((total : Int, scale : Int)) -> Int
   total
@@ -35,10 +35,17 @@ covered is fn ((delta : Int, encoded : Int, start : Int, stop : Int)) -> Mapping
     true then UnwrittenExtent
     false then InitializedBlock (start + delta, start, stop)
 
+keep-run is fn (
+  runs : List (Int, Int, Int), (logical : Int, encoded : Int, start : Int, stop : Int)
+) -> List (Int, Int, Int)
+  encoded > 32768
+    true then runs
+    false then runs append (logical, start, stop)
+
 # A later entry can invalidate an earlier match. Keep every physical
 # interval in this leaf, including unwritten storage.
 advance is fn (
-  (next : Int, ranges : List (Int, Int), answer : Mapping),
+  (next : Int, ranges : List (Int, Int), answer : Mapping, runs : List (Int, Int, Int)),
   (logical : Int, encoded : Int, start : Int, floor : Int, blocks : Int, wanted : Int)
 ) -> Scan
   count is run-length encoded
@@ -49,7 +56,7 @@ advance is fn (
   disjoint is ranges fold true { ok, (a, b) } ok and ((stop <= a) or (start >= b))
   ordered and (bounded and disjoint)
     false then InvalidScan
-    true then Scanning (after, ranges append (start, stop), choose (answer, (wanted - logical, encoded, start, stop)))
+    true then Scanning (after, ranges append (start, stop), choose (answer, (wanted - logical, encoded, start, stop)), keep-run (runs, (logical, encoded, start, stop)))
 
 step is fn (
   scan : Scan, (bytes : List Int, offset : Int, floor : Int, blocks : Int, wanted : Int)
@@ -62,14 +69,15 @@ step is fn (
     InvalidScan then InvalidScan
     Scanning fields then advance (fields, (logical, encoded, physical, floor, blocks, wanted))
 
-result is fn ((next : Int, ranges : List (Int, Int), answer : Mapping)) -> Mapping
+result is fn ((next : Int, ranges : List (Int, Int), answer : Mapping, runs : List (Int, Int, Int))) -> Mapping
   answer
 
 leaf is fn (
   (floor : Int, blocks : Int, wanted : Int), (bytes : List Int, entries : Int)
 ) -> Scan
   empty : List (Int, Int) is Empty
-  initial is Scanning (0, empty, ExtentHole)
+  runs : List (Int, Int, Int) is Empty
+  initial is Scanning (0, empty, ExtentHole, runs)
   indices is collect (0 iterate ({ i } i + 1) take-while ({ i } i < entries))
   indices fold initial { state, i } step (state, (bytes, 12 + (12 * i), floor, blocks, wanted))
 
@@ -86,9 +94,10 @@ header is fn (input : (Int, Int, Int), bytes : List Int) -> Scan
 
 dispatch is fn (input : (Int, Int, Int), (bytes : List Int, entries : Int, depth : Int)) -> Scan
   empty : List (Int, Int) is Empty
+  runs : List (Int, Int, Int) is Empty
   depth = 0
     true then leaf (input, (bytes, entries))
-    false then Scanning (0, empty, ExternalTree)
+    false then Scanning (0, empty, ExternalTree, runs)
 
 validate is fn (input : (Int, Int, Int), bytes : List Int) -> Scan
   valid is bytes fold true { ok, b } ok and ((b >= 0) and (b < 256))
@@ -125,20 +134,50 @@ plain-file? is fn (kind : Int, flags : Int) -> Boolean
   ordinary is ((kind = 8) and extents) and ((flags >= 0) and (flags < 4294967296))
   ordinary and (not ((compressed or encrypted) or (protected or inline)))
 
-apart? is fn (
-  (next : Int, ranges : List (Int, Int), answer : Mapping),
-  (physical : Int, start : Int, stop : Int)
-) -> Boolean
-  answer
-    InitializedBlock first then ranges fold true { ok, (a, b) } ok and ((stop <= a) or (start >= b))
-    otherwise false
+# Compare all initialized runs with every range of the containing
+# directory before retaining the file map. Never expose an address
+# for a hole or an unwritten extent.
+apart? is fn (ranges : List (Int, Int), (start : Int, stop : Int)) -> Boolean
+  ranges fold true { ok, (a, b) } ok and ((stop <= a) or (start >= b))
 
-outside-root? is fn (
-  (floor : Int, blocks : Int, directory-map : List Int), run : (Int, Int, Int)
-) -> Boolean
-  scan-map ((floor, blocks, 0), directory-map)
-    InvalidScan then false
-    Scanning fields then apart? (fields, run)
+without-overlap is fn (
+  (next : Int, ranges : List (Int, Int), answer : Mapping, directory : List (Int, Int, Int)),
+  runs : List (Int, Int, Int)
+) -> Optional List (Int, Int, Int)
+  absent : Optional List (Int, Int, Int) is None
+  valid is runs fold true { ok, (logical, start, stop) } ok and (apart? (ranges, (start, stop)))
+  answer
+    InitializedBlock first then checked-runs (valid, runs)
+    otherwise absent
+
+checked-runs is fn (valid : Boolean, runs : List (Int, Int, Int)) -> Optional List (Int, Int, Int)
+  absent : Optional List (Int, Int, Int) is None
+  valid
+    true then Some runs
+    false then absent
+
+check-parent is fn (parent : Scan, runs : List (Int, Int, Int)) -> Optional List (Int, Int, Int)
+  absent : Optional List (Int, Int, Int) is None
+  parent
+    InvalidScan then absent
+    Scanning fields then without-overlap (fields, runs)
+
+file-leaf is fn (
+  (next : Int, ranges : List (Int, Int), answer : Mapping, runs : List (Int, Int, Int)), parent : Scan
+) -> Optional List (Int, Int, Int)
+  absent : Optional List (Int, Int, Int) is None
+  answer
+    ExternalTree then absent
+    otherwise check-parent (parent, runs)
+
+pub file-runs is fn (
+  (floor : Int, blocks : Int), (bytes : List Int, directory-map : List Int)
+) -> Optional List (Int, Int, Int)
+  absent : Optional List (Int, Int, Int) is None
+  directory is scan-map ((floor, blocks, 0), directory-map)
+  scan-map ((floor, blocks, 0), bytes)
+    InvalidScan then absent
+    Scanning fields then file-leaf (fields, directory)
 
 stored is fn (
   (logical : Int, skip : Int, amount : Int), (physical : Int, start : Int, stop : Int)
@@ -148,24 +187,19 @@ stored is fn (
 unmapped is fn ((logical : Int, skip : Int, amount : Int)) -> Optional (Int, Int, Int, Boolean, Int, Int, Int)
   Some (logical, skip, amount, false, 0, 0, 0)
 
-stored-window is fn (
-  (interval : (Int, Int, Int), directory-map : (Int, Int, List Int)), run : (Int, Int, Int)
-) -> Optional (Int, Int, Int, Boolean, Int, Int, Int)
-  absent : Optional (Int, Int, Int, Boolean, Int, Int, Int) is None
-  outside-root? (directory-map, run)
-    true then stored (interval, run)
-    false then absent
-
 window is fn (
-  (interval : (Int, Int, Int), directory-map : (Int, Int, List Int)), answer : Mapping
+  interval : (Int, Int, Int), (found : Boolean, physical : Int, start : Int, stop : Int)
 ) -> Optional (Int, Int, Int, Boolean, Int, Int, Int)
-  absent : Optional (Int, Int, Int, Boolean, Int, Int, Int) is None
-  answer
-    InvalidExtent then absent
-    ExternalTree then absent
-    ExtentHole then unmapped interval
-    UnwrittenExtent then unmapped interval
-    InitializedBlock run then stored-window ((interval, directory-map), run)
+  found
+    true then stored (interval, (physical, start, stop))
+    false then unmapped interval
+
+locate is fn (
+  prior : (Boolean, Int, Int, Int), (delta : Int, start : Int, stop : Int)
+) -> (Boolean, Int, Int, Int)
+  (delta >= 0) and (delta < (stop - start))
+    false then prior
+    true then (true, start + delta, start, stop)
 
 minimum is fn (a : Int, b : Int) -> Int
   a < b
@@ -174,47 +208,49 @@ minimum is fn (a : Int, b : Int) -> Int
 
 piece is fn (
   (logical : Int, skip : Int),
-  (floor : Int, blocks : Int, size : Int, left : Int, bytes : List Int, directory-map : List Int)
+  (size : Int, left : Int, runs : List (Int, Int, Int))
 ) -> Optional (Int, Int, Int, Boolean, Int, Int, Int)
   amount is minimum (left, size - skip)
-  answer is resolve ((floor, blocks, logical), bytes)
-  window (((logical, skip, amount), (floor, blocks, directory-map)), answer)
-
-end-window is fn (answer : Mapping) -> Optional (Int, Int, Int, Boolean, Int, Int, Int)
-  absent : Optional (Int, Int, Int, Boolean, Int, Int, Int) is None
-  answer
-    InvalidExtent then absent
-    ExternalTree then absent
-    otherwise unmapped (0, 0, 0)
+  answer is runs fold (false, 0, 0, 0) { prior, (base, start, stop) } locate (prior, (logical - base, start, stop))
+  window ((logical, skip, amount), answer)
 
 file-block-size? is fn (size : Int) -> Boolean
   sizes is collect (1024 iterate ({ n } n * 2) take-while ({ n } n <= 65536))
   sizes fold false { found, n } found or (n = size)
 
 split-position is fn (
-  (position : Int, unit : Int), input : (Int, Int, Int, Int, List Int, List Int)
+  (position : Int, unit : Int, left : Int), runs : List (Int, Int, Int)
 ) -> Optional (Int, Int, Int, Boolean, Int, Int, Int)
   absent : Optional (Int, Int, Int, Boolean, Int, Int, Int) is None
   unit = 0
     true then absent
-    false then piece (position /% unit, input)
+    false then piece (position /% unit, (unit, left, runs))
 
 clip is fn (
-  (floor : Int, blocks : Int, size : Int, left : Int, position : Int),
-  (bytes : List Int, directory-map : List Int)
+  (position : Int, size : Int, left : Int), runs : List (Int, Int, Int)
 ) -> Optional (Int, Int, Int, Boolean, Int, Int, Int)
   left <= 0
-    true then end-window (resolve ((floor, blocks, 0), bytes))
-    false then split-position ((position, size), (floor, blocks, size, left, bytes, directory-map))
+    true then unmapped (0, 0, 0)
+    false then split-position ((position, size, left), runs)
 
+# The file owner supplies only the table retained from file-runs.
 pub file-window is fn (
-  (floor : Int, blocks : Int, size : Int, kind : Int, length : Int, flags : Int),
-  (position : Int, count : Int, bytes : List Int, directory-map : List Int)
+  (size : Int, kind : Int, length : Int, flags : Int),
+  (position : Int, count : Int, table : Optional List (Int, Int, Int))
 ) -> Optional (Int, Int, Int, Boolean, Int, Int, Int)
   absent : Optional (Int, Int, Int, Boolean, Int, Int, Int) is None
   valid is file-block-size? size
   fits is (length >= 0) and (length <= (size * 4294967295))
   request is ((position >= 0) and (position < 9223372036854775808)) and (count >= 0)
-  (valid and fits) and (request and (plain-file? (kind, flags)))
+  ready is (valid and fits) and (request and (plain-file? (kind, flags)))
+  table
+    None then absent
+    Some runs then checked-window ((ready, position, size, minimum (count, length - position)), runs)
+
+checked-window is fn (
+  (ready : Boolean, position : Int, size : Int, left : Int), runs : List (Int, Int, Int)
+) -> Optional (Int, Int, Int, Boolean, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Boolean, Int, Int, Int) is None
+  ready
+    true then clip ((position, size, left), runs)
     false then absent
-    true then clip ((floor, blocks, size, minimum (count, length - position), position), (bytes, directory-map))
