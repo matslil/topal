@@ -195,8 +195,11 @@ extents and records. The [checksum check](step-4-root-block.md#primary-checksum-
 retains a metadata seed only when the primary checksum and layout
 agree with the delivered record. The [group descriptor check](step-4-root-block.md#ordinary-group-descriptors)
 uses that seed, the group number and the exact delivered record.
-Partition discovery, queue operation, full filesystem validation
-and a live root mount remain open.
+The [inode reader](step-4-root-block.md#selecting-the-root-inode)
+checks the selected group's bitmap and table locations, the inode
+checksum and the dimensions of inode 2. Partition discovery, queue
+operation, allocation checks, directory traversal, full filesystem
+validation and a live root mount remain open.
 
 The [ELF interpreter decision](step-4-elf-interpreter.md) now reads
 the table fields, program entries and selected name from one retained

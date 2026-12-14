@@ -161,6 +161,30 @@ Compare the [locations and outcomes](../../step-4-root-block.md#ordinary-group-d
 The successful board case should keep the second 64-byte record
 from a 512-byte reply, including its original checksum field.
 
+## Check the inode table and root directory
+
+Review the [inode cases](test_ext4_inode.py) and the [group inputs](#check-a-group-descriptor).
+The caller stages the same Topal modules. Start with the table and
+slot boundaries, then check delivery and checksum coverage. For the
+board case, look for a fresh ticket at each stage. The last sector
+contains a complete 256-byte record in its second half.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_inode.py -f -v \
+  Ext4Inode.test_bounds Ext4Inode.test_overlap Ext4Inode.test_reservation \
+  Ext4Inode.test_creator Ext4Inode.test_fraction Ext4Inode.test_flexible \
+  Ext4Inode.test_last Ext4Inode.test_small Ext4Inode.test_positions \
+  Ext4Inode.test_next Ext4Inode.test_refused Ext4Inode.test_checksum \
+  Ext4Inode.test_extension Ext4Inode.test_low Ext4Inode.test_legacy \
+  Ext4Inode.test_delivery Ext4Inode.test_identity Ext4Inode.test_generation \
+  Ext4Inode.test_directory Ext4Inode.test_empty Ext4Inode.test_counts \
+  Ext4Inode.test_wide Ext4Inode.test_board
+```
+
+Compare the [recorded results](../../step-4-root-block.md#selecting-the-root-inode).
+All requests and replies are ordinary Topal values. A successful root
+observation establishes neither allocation nor directory contents.
+
 ## Check a procfs root
 
 Read the [inventory](test_proc_directory.py), [open and listing cases](test_proc_open.py)
