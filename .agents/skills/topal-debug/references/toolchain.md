@@ -529,8 +529,15 @@ after each successful check. For example, `[checked -O0 artifact]`
 can confirm the manifest and digest matched. Without a result label,
 the program's launch and answer remain unknown unless separately
 recorded. Verify with mocks that a failed check prints no success
-label. Keep commands, paths and payloads out of labels. Do not rerun
-an interrupted operation to fill in missing labels.
+label. Keep commands, paths and payloads out of labels.
+
+Read only the ordered labels for **one comparison** in the saved
+report. A second case or batch starts fresh. For example, if the
+first case ends in `[checked -O2 result]` and the next ends in
+`[checked -O0 artifact]`, report the second case as missing both
+compiled answers. A label inside quoted error text does not count.
+If the boundary or origin of a label is unclear, leave that stage
+unconfirmed. Do not rerun an interrupted operation to fill in gaps.
 
 Leave the failed executable and any memory dumps alone. Keep the report
 to the case name, stage, return code and expected observation. If a
