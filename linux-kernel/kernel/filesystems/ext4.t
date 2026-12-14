@@ -849,13 +849,23 @@ pub RootEntry is Union
 # its parent. The path names the current and parent inodes, all visited
 # numbers including this directory, and ranges of ancestors only.
 # The current directory still owns its checked inode and extent map.
+# TK-DEC-496. None requests iteration. Some binds one ordinary name.
 WalkEntry is Union
-  DirectoryAt : (InodeMap, Root, (Int, Int, List Int, List (Int, Int)))
+  DirectoryAt : (InodeMap, Root, (Int, Int, List Int, List (Int, Int)), Optional List Int)
 
 directory-path is fn (
-  (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int)))
+  (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int)), query : Optional List Int)
 ) -> (Int, Int, List Int, List (Int, Int))
   path
+
+directory-query is fn (
+  (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int)), query : Optional List Int)
+) -> Optional List Int
+  query
+
+entry-query is fn (entry : WalkEntry) -> Optional List Int
+  entry
+    DirectoryAt fields then directory-query fields
 
 entry-path is fn (entry : WalkEntry) -> (Int, Int, List Int, List (Int, Int))
   entry
@@ -1022,7 +1032,7 @@ entry-block is fn ((observation : InodeMap, directory : Root), logical : Int) ->
     ReadyLayout data then resolve-layout data
 
 walk-block is fn (
-  (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int))), logical : Int
+  (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int)), query : Optional List Int), logical : Int
 ) -> BlockPlan
   entry-block ((observation, directory), logical)
 
@@ -1337,6 +1347,7 @@ WalkRead is Union
   NeedData : BlockAllocation
   NextBlock
   AtEnd
+  Searched : (List Int, (Boolean, Int, Int))
 
 pub RootWalk is Union
   UnavailableWalk
@@ -1392,40 +1403,55 @@ walk-format is fn (observation : InodeMap) -> Optional (Int, Int, Int)
     CheckedMap info then walk-table info
     otherwise absent
 
+supported-walk? is fn (
+  (size : Int, compatible : Int, incompatible : Int), (length : Int, flags : Int, query : Optional List Int)
+) -> Boolean
+  query
+    None then filesystems ext4-directory linear? ((size, compatible, incompatible), (length, flags))
+    Some name then filesystems ext4-directory searchable? ((incompatible, flags), name)
+
 walk-size is fn (
   (inode : Inode, mode : Int, links : Int, length : Int, sectors : Int, flags : Int, generation : Int),
-  (size : Int, compatible : Int, incompatible : Int)
+  (size : Int, compatible : Int, incompatible : Int, query : Optional List Int)
 ) -> Optional Int
   absent : Optional Int is None
-  linear is filesystems ext4-directory linear? ((size, compatible, incompatible), (length, flags))
-  linear and (units-fit? (length, size))
+  valid is supported-walk? ((size, compatible, incompatible), (length, flags, query))
+  valid and (units-fit? (length, size))
     true then Some length
     false then absent
 
-walk-length is fn (directory : Root, facts : (Int, Int, Int)) -> Optional Int
+walk-length is fn (
+  (directory : Root, query : Optional List Int), (size : Int, compatible : Int, incompatible : Int)
+) -> Optional Int
   absent : Optional Int is None
   directory
-    DirectoryRoot info then walk-size (info, facts)
+    DirectoryRoot info then walk-size (info, (size, compatible, incompatible, query))
     otherwise absent
 
-walk-origin is fn ((observation : InodeMap, directory : Root)) -> Optional Int
+walk-origin is fn ((observation : InodeMap, directory : Root), query : Optional List Int) -> Optional Int
   absent : Optional Int is None
   walk-format observation
     None then absent
-    Some facts then walk-length (directory, facts)
+    Some facts then walk-length ((directory, query), facts)
 
-begin-walk is fn ((observation : InodeMap, directory : Root), length : Optional Int) -> RootWalk
+begin-walk is fn ((observation : InodeMap, directory : Root), query : Optional List Int) -> RootWalk
   tickets : List Int is Empty
   rows : List (Int, Int, Int, List Int) is Empty
   ranges : List (Int, Int) is Empty
-  entry is DirectoryAt (observation, directory, (2, 2, tickets append 2, ranges))
-  length
+  entry is DirectoryAt (observation, directory, (2, 2, tickets append 2, ranges), query)
+  walk-origin ((observation, directory), query)
     None then UnavailableWalk
     Some size then walk-plan ((entry, 0, size, tickets, rows), entry-block ((observation, directory), 0))
 
 pub root-walk is fn (entry : RootEntry) -> RootWalk
+  listing : Optional List Int is None
   entry
-    AllocatedDirectory fields then begin-walk (fields, walk-origin fields)
+    AllocatedDirectory fields then begin-walk (fields, listing)
+    otherwise UnavailableWalk
+
+pub root-search is fn (entry : RootEntry, name : List Int) -> RootWalk
+  entry
+    AllocatedDirectory fields then begin-walk (fields, Some name)
     otherwise UnavailableWalk
 
 walk-request is fn (
@@ -1457,13 +1483,32 @@ after-map is fn (
     AllocatedRootBlock checked then DirectoryWalk (entry, logical, length, tickets, starts, NeedData result)
     otherwise UnavailableWalk
 
+# The search consumes the same verified starts as the iterator.
+# Drop them at EOF and retain only the result for this name.
+finish-search is fn (
+  (entry : WalkEntry, next : Int, length : Int, tickets : List Int, name : List Int),
+  result : Optional (Boolean, Int, Int)
+) -> RootWalk
+  empty : List (Int, Int, Int, List Int) is Empty
+  result
+    None then UnavailableWalk
+    Some found then DirectoryWalk (entry, next, length, tickets, empty, Searched (name, found))
+
+finish-walk is fn (
+  (entry : WalkEntry, next : Int, length : Int, tickets : List Int),
+  rows : List (Int, Int, Int, List Int)
+) -> RootWalk
+  entry-query entry
+    None then DirectoryWalk (entry, next, length, tickets, filesystems ext4-directory with-cookies (rows, length), AtEnd)
+    Some name then finish-search ((entry, next, length, tickets, name), filesystems ext4-directory search-starts (rows, name))
+
 advance-walk is fn (
   (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, size : Int),
   rows : List (Int, Int, Int, List Int)
 ) -> RootWalk
   next is logical + 1
   (next * size) = length
-    true then DirectoryWalk (entry, next, length, tickets, filesystems ext4-directory with-cookies (rows, length), AtEnd)
+    true then finish-walk ((entry, next, length, tickets), rows)
     false then DirectoryWalk (entry, next, length, tickets, rows, NextBlock)
 
 after-leaf is fn (
@@ -1597,7 +1642,7 @@ eligible-map is fn (observation : InodeMap, (ordinary : Boolean, number : Int)) 
     false then UnavailableMap
 
 unvisited-map is fn (
-  (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int))), number : Int
+  (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int)), query : Optional List Int), number : Int
 ) -> InodeMap
   visited? (path, number)
     true then UnavailableMap
@@ -1645,6 +1690,23 @@ lookup-walk is fn (
 pub lookup-root is fn (walk : RootWalk, name : List Int) -> RootLookup
   walk
     DirectoryWalk fields then lookup-walk (fields, name)
+    otherwise UnavailableLookup
+
+select-search is fn (
+  (entry : WalkEntry, tickets : List Int), (name : List Int, result : (Boolean, Int, Int))
+) -> RootLookup
+  choose-member ((entry, tickets, name), result)
+
+completed-search is fn (
+  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, rows : List (Int, Int, Int, List Int), action : WalkRead)
+) -> RootLookup
+  action
+    Searched result then select-search ((entry, tickets), result)
+    otherwise UnavailableLookup
+
+pub search-result is fn (walk : RootWalk) -> RootLookup
+  walk
+    DirectoryWalk fields then completed-search fields
     otherwise UnavailableLookup
 
 pub member-found? is fn (lookup : RootLookup) -> Optional Boolean
@@ -1795,7 +1857,7 @@ parent-record is fn (
     otherwise empty
 
 parent-map is fn (
-  (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int)))
+  (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int)), query : Optional List Int)
 ) -> List Int
   empty : List Int is Empty
   directory
@@ -2280,7 +2342,8 @@ check-child is fn (
 ) -> RootWalk
   empty : List (Int, Int, Int, List Int) is Empty
   path is child-path (entry-path parent, (number, ranges))
-  entry is DirectoryAt (observation, directory, path)
+  listing : Optional List Int is None
+  entry is DirectoryAt (observation, directory, path, listing)
   filesystems ext4-extents directory-ranges (bounds, (containing-map entry, ranges))
     None then UnavailableWalk
     Some checked then walk-plan ((entry, 0, size, tickets, empty), plan)
@@ -2309,7 +2372,8 @@ start-child is fn (
 ) -> RootWalk
   child is (parent, observation, directory, number, tickets)
   plan is entry-block ((observation, directory), 0)
-  walk-origin (observation, directory)
+  listing : Optional List Int is None
+  walk-origin ((observation, directory), listing)
     None then UnavailableWalk
     Some size then plan-child (child, (size, plan))
 
