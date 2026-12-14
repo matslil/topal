@@ -6,6 +6,7 @@ from published_directory import PublishedComparison
 from test_block_read import (
     BLOCK, BOARD, DRIVERS, KERNEL, PROFILE, Q35, START, TRANSPORT, VIRTIO, request,
 )
+from test_crc32c import CHECKSUMS, CRC
 from test_device_tree import display
 
 
@@ -40,8 +41,8 @@ def geometry(region=REGION, *, size=4096, blocks=512, first=0, groups=4,
     ))
 
 
-# Only the selected record fields have a value. The rest are zero.
-# This fixture carries no valid checksum or filesystem contents.
+# The base record has no metadata check. Integrity tests populate the
+# UUID, algorithm and checksum independently before staging the source.
 FIELDS = {
     0: 256, 4: 512, 20: 0, 24: 2, 28: 2, 32: 128, 36: 128, 40: 64,
     56: 0xEF53, 76: 1, 84: 11, 88: 256, 92: 0x3C, 96: 0xC2, 100: 0x6B,
@@ -49,35 +50,49 @@ FIELDS = {
 }
 
 
-class Ext4(PublishedComparison):
+def header_bytes(changes):
+    # Fixed offsets from the storage layout, independent of the decoder.
+    values = bytearray(1024)
+    for offset, value in (FIELDS | changes).items():
+        size = {56: 2, 88: 2, 254: 2, 373: 1, 1019: 1}.get(offset, 4)
+        values[offset:offset + size] = value.to_bytes(size, "little")
+    return bytes(values)
+
+
+class HeaderComparison(PublishedComparison):
     def header(self, name, changes):
-        # Use fixed byte offsets independently of the Topal decoder.
-        values = bytearray(1024)
-        for offset, value in (FIELDS | changes).items():
-            size = 2 if offset in (56, 88, 254) else 4
-            values[offset:offset + size] = value.to_bytes(size, "little")
-        bindings = []
-        prefix = self.bind_bytes(name, bytes(values[:104]), bindings)
-        bindings.append(f"{name}-desc : List Int is {display(bytes(values[254:256]))}")
-        bindings.append(f"{name}-high : List Int is {display(bytes(values[336:340]))}")
-        bindings.append(
-            f"{name} is {prefix} concat (pad9 select-index (104 .. 254)) "
-            f"concat {name}-desc concat (pad9 select-index (256 .. 336)) "
-            f"concat {name}-high concat (pad9 select-index (340 .. 1024))"
-        )
+        values = header_bytes(changes)
+        bindings, parts = [], []
+        # Share the zero padding, keeping all 1024 bytes in each comparison.
+        position = 0
+        for start, stop in ((0, 120), (254, 256), (336, 340), (373, 374),
+                            (624, 628), (1019, 1024)):
+            if start > position:
+                self.assertFalse(any(values[position:start]))
+                parts.append(f"(pad9 select-index ({position} .. {start}))")
+            parts.append(self.bind_bytes(f"{name}p{start}", values[start:stop], bindings))
+            position = stop
+        bindings.append(f"{name} is " + " concat ".join(parts))
         return "\n".join(bindings) + "\n"
 
     def compare_headers(self, cases, setup="", *, fields=None, board=False):
         source = HEADER + (ROOT if board else DATA)
         for label, changes in (fields or {"header": {}}).items():
             source += self.header(label, changes)
-        calls, expected = zip(*cases, strict=True)
+        # Select the checksum module explicitly in both interpreter modes.
+        control = ("checksums crc32c crc32c (0, zero)", "Some 0")
+        calls, expected = zip(control, *cases, strict=True)
         body = source + setup + "\n(\n  " + ",\n  ".join(calls) + "\n)\n"
-        libraries = PROFILE + DRIVERS + FILESYSTEMS + TRANSPORT if board else FILESYSTEMS
-        modules = [BOARD, BLOCK, EXT4, VIRTIO] if board else [EXT4]
+        libraries = CHECKSUMS + FILESYSTEMS
+        modules = [CRC, EXT4]
+        if board:
+            libraries = PROFILE + CHECKSUMS + DRIVERS + FILESYSTEMS + TRANSPORT
+            modules = [BOARD, CRC, BLOCK, EXT4, VIRTIO]
         self.compare_text(body, libraries, modules, "(" + ", ".join(expected) + ")",
                           check_file=True)
 
+
+class Ext4(HeaderComparison):
     def test_primary(self):
         self.compare_headers([
             ("plan (11, 1024)", "(11, 1024, 1024, 1024)"),
