@@ -2,15 +2,16 @@
 
 import unittest
 
-from published_directory import PublishedComparison
+from test_elf_files import header
 from test_device_tree import Some, display
 from test_elf_interpreter import POLICY
-from test_elf_loads import INTERVALS, LOADS
+from test_elf_loads import DIRECT, INTERVALS, LOADS, LoadComparison, load_data
 
 
 BASE = INTERVALS + """
 propose is policy elf-loads propose-pages
 place is policy elf-loads place-file
+layout is policy elf-loads place-program
 unused : List (Int, Int) is Empty
 no-offer : Optional (Int, Int, Int) is None
 no-input : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)) is None
@@ -37,7 +38,32 @@ def refusal(problem):
     return "RefusedPosition " + problem
 
 
-class ElfPlacement(PublishedComparison):
+PEER = (5, 42, 4096, 3, 8194, 64, 1)
+PEER_ROWS = [(0, 5, 0, 8192, 64, 120, 4096)]
+FIRST = pages(MAIN, 8192, 20481, (12352, True), PLACED)
+SECOND = pages(PEER, 8192, 16386, None, [(0, 5, 0, 64, 16384, 16448, 16504, 16384, 20480, 4096)])
+PAIR = f"""
+main is {source_rows(MAIN, ROWS)}
+peer is {source_rows(PEER, PEER_ROWS)}
+one is unused append (8, 41)
+both is one append (5, 42)
+first is Some (8, 41, 12288)
+second is Some (5, 42, 16384)
+offers is (first, second, 4096, 4096, 65536, unused)
+direct is (first, no-offer, 4096, 4096, 65536, unused)
+"""
+
+
+ORDER = """
+file-order is linux elf64-programs program-file-order
+layout is policy elf-loads place-program
+empty-pages : List (Int, Int) is Empty
+no-offer : Optional (Int, Int, Int) is None
+selected-files is file-order ready
+"""
+
+
+class ElfPlacement(LoadComparison):
     def compare_cases(self, bindings, calls, answers):
         self.assertEqual(len(calls), len(answers))
         text = BASE + bindings + "\n(\n  " + ",\n  ".join(calls) + "\n)\n"
@@ -135,6 +161,92 @@ class ElfPlacement(PublishedComparison):
             "place (main, (Some (8, 41, 4096), 4096, 0, 8192, unused append (4096, 8192)))",
             "place (main, (Some (8, 41, 4096), 4096, 0, 4096, unused append (0, 4096)))",
         ], [pages(info, 4096, None, None, data), refusal("OccupiedPage"), refusal("PositionBounds")])
+
+    def test_program(self):
+        # The second file exactly fills the gap in the example's final
+        # main pages. A temporary whole-span reservation is a separate check.
+        self.compare_cases(PAIR, [
+            "layout ((both, main, peer), offers)",
+            "layout ((one, main, no-input), direct)",
+            "layout ((both, main, no-input), direct)",
+        ], [f"PairedPages ({FIRST}, {SECOND})", f"DirectPages {FIRST}", "InvalidFileOrder"])
+
+    def test_file_order(self):
+        bindings = PAIR + """
+backwards is unused append (5, 42) append (8, 41)
+again is one append (8, 41)
+duplicate is Some (8, 41, 28672)
+"""
+        self.compare_cases(bindings, [
+            "layout ((unused, main, peer), offers)",
+            "layout ((backwards, main, peer), offers)",
+            "layout ((both append (7, 43), main, peer), offers)",
+            "layout ((again, main, main), (first, duplicate, 4096, 4096, 65536, unused))",
+            "layout ((one, main, peer), direct)",
+            "layout ((one, main, no-input), offers)",
+            "layout ((both, main, peer), direct)",
+            "layout ((both, main, no-input), offers)",
+        ], ["InvalidFileOrder"] * 8)
+
+    def test_collision(self):
+        self.compare_cases(PAIR + """
+against-main is Some (5, 42, 24576)
+busy is unused append (16384, 20480)
+first-busy is unused append (12288, 16384)
+""", [
+            "layout ((both, main, peer), (first, against-main, 4096, 4096, 65536, unused))",
+            "layout ((both, main, peer), (first, second, 4096, 4096, 65536, busy))",
+            "layout ((both, main, peer), (first, second, 4096, 4096, 65536, first-busy))",
+            "layout ((both, no-input, peer), offers)",
+            "layout ((both, peer, main), offers)",
+            "layout ((both, main, main), offers)",
+        ], ["InterpreterNotPlaced RefusedPosition OccupiedPage"] * 2
+             + ["MainNotPlaced RefusedPosition OccupiedPage", "MainNotPlaced MissingPlacement",
+                "MainNotPlaced RefusedPosition DifferentFile",
+                "InterpreterNotPlaced RefusedPosition DifferentFile"])
+
+    def test_same_object(self):
+        info = (8, 42, *MAIN[2:])
+        bindings = PAIR + f"""
+other is {source_rows(info, ROWS)}
+reopened is one append (8, 42)
+later is Some (8, 42, 28672)
+"""
+        placed = [(0, 4, 0, 232, 28672, 28904, 28972, 28672, 32768, 4096),
+                  (2, 5, 4097, 4099, 36865, 36867, 40961, 36864, 45056, 8192)]
+        other = pages(info, 24576, 36865, (28736, True), placed)
+        self.compare_cases(bindings, [
+            "layout ((reopened, main, other), (first, later, 4096, 4096, 65536, unused))",
+            "layout ((reopened, main, main), (first, later, 4096, 4096, 65536, unused))",
+        ], [f"PairedPages ({FIRST}, {other})", "InterpreterNotPlaced RefusedPosition DifferentFile"])
+
+    def test_paired_reader(self):
+        main = pages((8, 41, 179, 3, 0, 64, 2), 4096, None, (4160, True),
+                     [(1, 4, 0, 179, 4096, 4275, 4396, 4096, 8192, 4096)])
+        peer = pages((5, 42, 120, 3, 0, 64, 1), 0, None, (8256, True),
+                     [(0, 4, 0, 120, 8192, 8312, 8312, 8192, 12288, 4096)])
+        self.compare_layout(self.two_files() + ORDER + """
+positions is (Some (8, 41, 4096), Some (5, 42, 8192), 4096, 4096, 12288, empty-pages)
+chosen is layout ((selected-files, main-rows, peer-rows), positions)
+released is release held
+later is peer-input (ready, held-key released)
+(selected-files, chosen, layout ((selected-files, main-rows, later), positions), released)
+""", [display([(8, 41), (5, 42)]), f"PairedPages ({main}, {peer})",
+             "InvalidFileOrder", "RetentionReleased"], paired=True)
+
+    def test_single_reader(self):
+        data = header() + load_data(0, 4096, 120, 121, 4096)
+        main = pages((8, 41, 120, 2, 0, 64, 1), 0, None, (4160, True),
+                     [(0, 4, 0, 120, 4096, 4216, 4217, 4096, 8192, 4096)])
+        self.compare_layout(self.opened(data) + DIRECT + ORDER + """
+positions is (Some (8, 41, 4096), no-offer, 4096, 4096, 8192, empty-pages)
+no-selection : Optional (Int, Int, List Int, Int, Int, Int, Int) is None
+peer-rows is peer-input (ready, no-selection)
+chosen is layout ((selected-files, main-rows, peer-rows), positions)
+closed is state (drop (live, ref))
+later is main-input (ready, measure (closed, ref))
+(selected-files, chosen, layout ((selected-files, later, peer-rows), positions))
+""", [display([(8, 41)]), f"DirectPages {main}", "MainNotPlaced MissingPlacement"])
 
 
 if __name__ == "__main__":

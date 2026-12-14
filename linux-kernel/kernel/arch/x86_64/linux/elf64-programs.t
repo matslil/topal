@@ -1301,3 +1301,41 @@ pub program-interpreter-loads is fn (
   files
     TwoFiles data then second-loads (data, current)
     otherwise no-load-input ()
+
+# TK-LINUX-ELF-PROGRAM-001. Derive the required identities before
+# observing which file references are still current.
+direct-order is fn ((image : (Int, Int), block : (Int, List Int), stack : StackDeclaration)) -> List (Int, Int)
+  initial : List (Int, Int) is Empty
+  initial append image
+
+single-order is fn ((facts : (Int, Int, Int, Int), tables : ProgramTables)) -> List (Int, Int)
+  initial : List (Int, Int) is Empty
+  tables
+    DirectTables data then direct-order data
+    otherwise initial
+
+key-order is fn (
+  (object : Int, version : Int, name : List Int, selected : Int, size : Int, mode : Int, description : Int)
+) -> List (Int, Int)
+  initial : List (Int, Int) is Empty
+  initial append (object, version) append (selected, description)
+
+paired-order is fn (
+  (key : (Int, Int, List Int, Int, Int, Int, Int), block : (Int, List Int), header : List Int, table : List Int, stack : StackDeclaration)
+) -> List (Int, Int)
+  key-order key
+
+two-file-order is fn (
+  (first : (Int, Int, Int, Int), second : (Int, Int, Int, Int), tables : ProgramTables)
+) -> List (Int, Int)
+  initial : List (Int, Int) is Empty
+  tables
+    PairedTables data then paired-order data
+    otherwise initial
+
+pub program-file-order is fn (files : ProgramFiles) -> List (Int, Int)
+  initial : List (Int, Int) is Empty
+  files
+    SingleFile data then single-order data
+    TwoFiles data then two-file-order data
+    otherwise initial

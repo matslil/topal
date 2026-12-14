@@ -353,3 +353,95 @@ pub place-file is fn (
   proposed
     FilePages data then checked-position (proposed, placement-issue (data, (minimum, ceiling, occupied)))
     otherwise proposed
+
+# TK-LINUX-ELF-PROGRAM-001. A direct selection expects one file and
+# no second offer. Missing evidence for a pair never selects that case.
+pub ProgramPlacement is Union
+  InvalidFileOrder
+  MainNotPlaced : FilePlacement
+  InterpreterNotPlaced : FilePlacement
+  DirectPages : FilePlacement
+  PairedPages : (FilePlacement, FilePlacement)
+
+description-id is fn ((object : Int, description : Int)) -> Int
+  description
+
+offered-file is fn ((object : Int, description : Int, first : Int)) -> (Int, Int)
+  (object, description)
+
+same-offer? is fn (expected : (Int, Int), offer : Optional (Int, Int, Int)) -> Boolean
+  offer
+    None then false
+    Some data then expected = (offered-file data)
+
+second-offer? is fn (
+  (first : (Int, Int), second : (Int, Int), tail : List (Int, Int)),
+  (peer : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)), offer : Optional (Int, Int, Int))
+) -> Boolean
+  distinct is not ((description-id first) = (description-id second))
+  matches is (empty? tail) and (same-offer? (second, offer))
+  peer
+    None then false
+    Some data then distinct and matches
+
+only-main? is fn (peer : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)), offer : Optional (Int, Int, Int)) -> Boolean
+  absent is no-proposal? offer
+  peer
+    None then absent
+    Some data then false
+
+no-proposal? is fn (offer : Optional (Int, Int, Int)) -> Boolean
+  offer
+    None then true
+    Some data then false
+
+after-first? is fn (
+  (first : (Int, Int), rest : List (Int, Int), main : Optional (Int, Int, Int)),
+  (peer : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)), offer : Optional (Int, Int, Int))
+) -> Boolean
+  selected is same-offer? (first, main)
+  rest
+    Empty then selected and (only-main? (peer, offer))
+    Entry (second, tail) then selected and (second-offer? ((first, second, tail), (peer, offer)))
+
+order-matches? is fn (
+  order : List (Int, Int), (main : Optional (Int, Int, Int), peer : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)), offer : Optional (Int, Int, Int))
+) -> Boolean
+  order
+    Empty then false
+    Entry (first, rest) then after-first? ((first, rest, main), (peer, offer))
+
+# Retain the gaps in the main image. Occupancy includes every complete
+# load page and all ranges already held by other owners.
+include-pages is fn (
+  occupied : List (Int, Int),
+  (info : (Int, Int, Int, Int, Int, Int, Int), page : Int, shift : Int, entry : Optional Int, table : Optional (Int, Boolean), rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> List (Int, Int)
+  rows fold occupied { ranges, (index, flags, offset, stop, start, zero, end, low, high, alignment) } ranges append (low, high)
+
+joined-pages is fn (first : FilePlacement, second : FilePlacement) -> ProgramPlacement
+  second
+    FilePages data then PairedPages (first, second)
+    otherwise InterpreterNotPlaced second
+
+place-interpreter is fn (
+  first : FilePlacement, (peer : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)), offer : Optional (Int, Int, Int), page : Int, minimum : Int, ceiling : Int, occupied : List (Int, Int))
+) -> ProgramPlacement
+  peer
+    None then DirectPages first
+    Some data then joined-pages (first, place-file (peer, (offer, page, minimum, ceiling, occupied)))
+
+after-main is fn (
+  first : FilePlacement, (peer : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)), offer : Optional (Int, Int, Int), page : Int, minimum : Int, ceiling : Int, occupied : List (Int, Int))
+) -> ProgramPlacement
+  first
+    FilePages data then place-interpreter (first, (peer, offer, page, minimum, ceiling, include-pages (occupied, data)))
+    otherwise MainNotPlaced first
+
+pub place-program is fn (
+  (order : List (Int, Int), main : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)), peer : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int))),
+  (first : Optional (Int, Int, Int), second : Optional (Int, Int, Int), page : Int, minimum : Int, ceiling : Int, occupied : List (Int, Int))
+) -> ProgramPlacement
+  order-matches? (order, (first, peer, second))
+    false then InvalidFileOrder
+    true then after-main (place-file (main, (first, page, minimum, ceiling, occupied)), (peer, second, page, minimum, ceiling, occupied))
