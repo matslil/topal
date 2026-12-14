@@ -563,3 +563,63 @@ pub inode-record is fn (
   delivery
     None then UnavailableInode
     Some observed then from-table ((table, number, observed), inode-selection (table, (number, ticket, space)))
+
+# TK-DEC-465. Root identity and preliminary directory dimensions.
+# Keep the checked inode with mode, links, bytes, 512-byte sectors,
+# flags and generation. No directory contents have been read yet.
+pub Root is Union
+  UnavailableRoot
+  InvalidRoot
+  DirectoryRoot : (Inode, Int, Int, Int, Int, Int, Int)
+
+directory-size is fn (bytes : List Int, incompatible : Int) -> Int
+  low is word (bytes, 4)
+  (incompatible % 32768) >= 16384
+    false then low
+    true then low + ((word (bytes, 108)) * 4294967296)
+
+sector-count is fn (count : Int, (flags : Int, size : Int)) -> Int
+  (flags % 524288) >= 262144
+    true then count * (divide (size, 512))
+    false then count
+
+directory-sectors is fn (bytes : List Int, (readonly : Int, size : Int, flags : Int)) -> Int
+  low is word (bytes, 28)
+  high is little (bytes, 116, 2)
+  (readonly % 16) >= 8
+    false then low
+    true then sector-count (low + (high * 4294967296), (flags, size))
+
+root-fields is fn (
+  (inode : Inode, bytes : List Int),
+  (size : Int, incompatible : Int, readonly : Int, initial : Int)
+) -> Root
+  mode is little (bytes, 0, 2)
+  links is little (bytes, 26, 2)
+  flags is word (bytes, 32)
+  length is directory-size (bytes, incompatible)
+  sectors is directory-sectors (bytes, (readonly, size, flags))
+  directory is (mode >= 16384) and (mode < 20480)
+  positive is (length > 0) and (length < 9223372036854775808)
+  (directory and positive) and ((links > 0) and (sectors > 0))
+    false then InvalidRoot
+    true then DirectoryRoot (inode, mode, links, length, sectors, flags, word (bytes, 100))
+
+root-context is fn (
+  (inode : Inode, number : Int, bytes : List Int), (region : (Int, Int, Int, Int, Int, Int), identity : (Int, Int, Int), slots : (Int, Int, Int), context : (Int, Int, Int, Int))
+) -> Root
+  number = 2
+    false then InvalidRoot
+    true then root-fields ((inode, bytes), context)
+
+root-table is fn (
+  inode : Inode, (table : InodeTable, number : Int, ticket : Int, seed : Int, bytes : List Int)
+) -> Root
+  table
+    ReadyTable fields then root-context ((inode, number, bytes), fields)
+    otherwise UnavailableRoot
+
+pub root-directory is fn (inode : Inode) -> Root
+  inode
+    ChecksummedInode observed then root-table (inode, observed)
+    otherwise UnavailableRoot
