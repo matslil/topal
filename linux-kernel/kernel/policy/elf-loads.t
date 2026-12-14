@@ -149,3 +149,69 @@ pub load-intervals is fn (
   input
     None then MissingLoadInput
     Some data then inspect (data, limits)
+
+# TK-LINUX-ELF-SPAN-001. A span summarizes the rows from load-intervals.
+# Gaps between them carry no coverage. A matching first table byte and
+# a complete file-backed table are distinct observations.
+pub LoadSpan is Union
+  MissingSpan
+  SpanData : ((Int, Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Boolean, Optional (Int, Boolean))
+
+at-least is fn (minimum : Int, value : Int) -> Int
+  value > minimum
+    true then value
+    false then minimum
+
+first-page is fn (first : Int, low : Int) -> Int
+  first < 0
+    true then low
+    false then first
+
+# When two file intervals cover the first byte the later one supplies
+# both the translation and the whole-table answer, even when shorter.
+table-location is fn (
+  (prior : Optional (Int, Boolean), position : Int, limit : Int),
+  (offset : Int, stop : Int, start : Int)
+) -> Optional (Int, Boolean)
+  (offset <= position) and (position < stop)
+    true then Some (start + (position - offset), limit <= stop)
+    false then prior
+
+extend-span is fn (
+  (first : Int, last : Int, end : Int, largest : Int, found : Boolean, table : Optional (Int, Boolean), entry : Int, position : Int, limit : Int),
+  (index : Int, flags : Int, offset : Int, stop : Int, start : Int, zero : Int, top : Int, low : Int, high : Int, alignment : Int)
+) -> (Int, Int, Int, Int, Boolean, Optional (Int, Boolean), Int, Int, Int)
+  inside is (start <= entry) and (entry < top)
+  covered is found or (inside and ((flags % 2) = 1))
+  location is table-location ((table, position, limit), (offset, stop, start))
+  # Accepted intervals are ordered and share no pages. The last row
+  # supplies both the highest page end and the exact memory end.
+  (first-page (first, low), high, top, at-least (largest, alignment), covered, location, entry, position, limit)
+
+span-result is fn (
+  (info : (Int, Int, Int, Int, Int, Int, Int), page : Int),
+  (first : Int, last : Int, end : Int, largest : Int, found : Boolean, table : Optional (Int, Boolean), entry : Int, position : Int, limit : Int)
+) -> LoadSpan
+  first < 0
+    true then MissingSpan
+    false then SpanData (info, page, first, last, end, largest, found, table)
+
+summarize is fn (
+  (object : Int, version : Int, size : Int, kind : Int, entry : Int, position : Int, count : Int),
+  (page : Int, rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> LoadSpan
+  absent : Optional (Int, Boolean) is None
+  limit is position + (56 * count)
+  initial is (-1, 0, 0, page, false, absent, entry, position, limit)
+  result is rows fold initial { state, row } extend-span (state, row)
+  span-result (((object, version, size, kind, entry, position, count), page), result)
+
+checked-span is fn (
+  (info : (Int, Int, Int, Int, Int, Int, Int), page : Int, rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> LoadSpan
+  summarize (info, (page, rows))
+
+pub load-span is fn (layout : LoadIntervals) -> LoadSpan
+  layout
+    CheckedLoads data then checked-span data
+    otherwise MissingSpan

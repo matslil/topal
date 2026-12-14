@@ -11,7 +11,8 @@ from test_program_records import PAIR, second_file
 
 LOADS = SELECTION.with_name("elf-loads.t")
 INTERVALS = """
-check is policy elf-loads load-intervals
+check-loads is policy elf-loads load-intervals
+span is policy elf-loads load-span
 empty-rows : List (Int, Int, Int, Int, Int, Int, Int) is Empty
 """
 UNKNOWN = "MissingLoadInput"
@@ -39,6 +40,11 @@ def checked(info, page, rows):
     return "CheckedLoads " + display((info, page, rows))
 
 
+def span(info, first, last, end, executable, translation, *, alignment=4096, page=4096):
+    table = None if translation is None else Some(translation)
+    return "SpanData " + display((info, page, first, last, end, alignment, executable, table))
+
+
 def rejected(index, reason):
     return f"RejectedLoad ({index}, {reason})"
 
@@ -51,8 +57,8 @@ class ElfLoads(FileComparison):
             entries = "empty-rows" + "".join(" append " + display(item) for item in rows)
             source.append(f"rows{i} is {entries}")
             fields = ", ".join(str(value) for value in info)
-            source.append(f"result{i} is check (Some ({fields}, rows{i}), {display(limits)})")
-            calls.append(f"result{i}")
+            source.append(f"result{i} is check-loads (Some ({fields}, rows{i}), {display(limits)})")
+            calls.append(f"span result{i}" if summary else f"result{i}")
             expected.append(answer)
         source.append("(\n  " + ",\n  ".join(calls) + "\n)")
         self.compare_text("\n".join(source) + "\n", POLICY, [LOADS],
@@ -184,6 +190,50 @@ stale is Some (8, 41, empty, 5, 120, 365, 42)
             (8, 41, 99999, 3, 0, 64, 1171),
         ]
         self.compare_rows([(info, [], LIMITS, UNKNOWN) for info in invalid])
+
+    def test_span(self):
+        first = (0, 4, 0, 0, 344, 500, 8192)
+        last = (3, 5, 0, 8192, 1, 150, 0)
+        expected = span(INFO, 0, 12288, 8342, False, (64, True), alignment=8192)
+        self.compare_rows([
+            (INFO, [first, last], LIMITS, expected),
+            (INFO, [], LIMITS, "MissingSpan"),
+            (INFO, [first, first], LIMITS, "MissingSpan"),
+            (INFO, [first], (0, 4096), "MissingSpan"),
+        ], summary=True)
+
+    def test_entry(self):
+        # The second byte falls in the zero tail. Entry coverage is
+        # only an observation about memory extent and flags.
+        rows = [(0, 5, 0, 4096, 1, 2, 1), (2, 4, 65, 8257, 1, 1, 1)]
+        cases = []
+        for entry, found in [(4095, False), (4096, True), (4097, True), (4098, False),
+                             (8192, False), (8257, False)]:
+            info = (8, 41, 32768, 3, entry, 64, 5)
+            cases.append((info, rows, LIMITS, span(info, 4096, 12288, 8258, found, None)))
+        self.compare_rows(cases, summary=True)
+
+    def test_translation(self):
+        full = (0, 4, 0, 0, 344, 500, 4096)
+        short = (2, 4, 0, 4096, 343, 500, 0)
+        absent = (3, 4, 0, 8192, 64, 500, 1)
+        other = (4, 4, 64, 12352, 280, 280, 4096)
+        self.compare_rows([
+            (INFO, [full, short], LIMITS, span(INFO, 0, 8192, 4596, False, (4160, False))),
+            (INFO, [short, absent], LIMITS, span(INFO, 4096, 12288, 8692, False, (4160, False))),
+            (INFO, [full, absent], LIMITS, span(INFO, 0, 12288, 8692, False, (64, True))),
+            (INFO, [short, other], LIMITS, span(INFO, 4096, 16384, 12632, False, (12352, True))),
+            (INFO, [absent], LIMITS, span(INFO, 8192, 12288, 8692, False, None)),
+        ], summary=True)
+
+    def test_zero_address(self):
+        info = (8, 41, 32768, 3, 4097, 16384, 1)
+        cases = []
+        for count, table in [(0, None), (1, (0, False)), (55, (0, False)), (56, (0, True))]:
+            rows = [(0, 4, 16384, 0, count, 56, 1)]
+            expected = span(info, 0, 16384, 56, False, table, page=16384, alignment=16384)
+            cases.append((info, rows, (16384, 65536), expected))
+        self.compare_rows(cases, summary=True)
 
 
 if __name__ == "__main__":
