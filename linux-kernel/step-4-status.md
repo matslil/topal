@@ -215,9 +215,11 @@ The [ordinary replacement](step-4-runtime-environments.md#replacing-an-ordinary-
 checks stack-dependent input limits, changes the main file and
 descriptor table together, then waits for startup confirmation
 before offering the saved vector to procfs. These are hosted
-comparisons on synthetic observations. Main file selection, live
-resolution and rights, address selection, temporary reservations,
-mapping, stack installation and dynamic startup remain open.
+comparisons on synthetic observations. [Main file lookup](step-4-runtime-environments.md#looking-up-the-main-executable)
+now carries the caller and original spelling through local link
+traversal to a proposed execution check. Live resolution and rights,
+file acquisition, address selection, temporary reservations, mapping,
+stack installation and dynamic startup remain open.
 
 Work can continue independently on the [hosted Device Tree comparisons](tools/device-tree/README.md#compare-the-hosted-compiler-and-interpreter).
 The [file checks](tools/device-tree/README.md#check-a-property-file)

@@ -60,3 +60,117 @@ pub program-name is fn (
   caller
     None then NoProgramName
     Some source then from-caller (source, report)
+
+# Only an owner who has checked the process limit supplies the
+# admitted running identity. Keep both identities in the comparison.
+qualify is fn (
+  (life : Int, generation : Int, pid : Int, tid : Int, object : Int, size : Int),
+  bytes : List Int
+) -> Optional (Int, Int, List Int)
+  Some (life, generation, bytes)
+
+no-origin is fn () -> Optional (Int, Int, List Int)
+  absent : Optional (Int, Int, List Int) is None
+  absent
+
+from-copy is fn (
+  (source : (Int, Int, Int, Int, Int, Int), bytes : List Int),
+  current : (Int, Int, Int, Int, Int, Int)
+) -> Optional (Int, Int, List Int)
+  source = current
+    true then qualify (source, bytes)
+    false then no-origin ()
+
+for-current is fn (
+  name : ProgramName, current : (Int, Int, Int, Int, Int, Int)
+) -> Optional (Int, Int, List Int)
+  name
+    CopiedProgramName data then from-copy (data, current)
+    otherwise no-origin ()
+
+search-origin is fn (
+  name : ProgramName, admitted : Optional (Int, Int, Int, Int, Int, Int)
+) -> Optional (Int, Int, List Int)
+  admitted
+    None then no-origin ()
+    Some current then for-current (name, current)
+
+pub program-search is fn (
+  name : ProgramName, admitted : Optional (Int, Int, Int, Int, Int, Int)
+) -> Record (origin : Optional (Int, Int, List Int), budget : Int, denied : Int, missing : Int, not-directory : Int, too-long : Int, loop-code : Int, directory : Int)
+  (origin is search-origin (name, admitted), budget is 40, denied is -13, missing is -2, not-directory is -20, too-long is -36, loop-code is -40, directory is -13)
+
+pub ProgramTarget is Union
+  UnconfirmedTarget
+  ProgramSearchError : ((Int, Int, Int, Int, Int, Int), Int)
+  CheckProgram : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int)
+
+check-regular is fn (
+  (source : (Int, Int, Int, Int, Int, Int), bytes : List Int),
+  (object : Int, size : Int, mode : Int)
+) -> ProgramTarget
+  regular is (object > 0) and (size >= 0)
+  regular and ((mode >= 0) and (mode < 4096))
+    true then CheckProgram (source, bytes, object, size, mode)
+    false then UnconfirmedTarget
+
+failed is fn (source : (Int, Int, Int, Int, Int, Int), code : Int) -> ProgramTarget
+  name is (code = -2) or (code = -36)
+  directory is (code = -13) or (code = -20)
+  name or (directory or (code = -40))
+    true then ProgramSearchError (source, code)
+    false then UnconfirmedTarget
+
+selected-file is fn (
+  (source : (Int, Int, Int, Int, Int, Int), bytes : List Int),
+  (selected : Optional (Int, Int, Int), error : Optional Int)
+) -> ProgramTarget
+  error
+    None then selected-facts ((source, bytes), selected)
+    Some code then no-facts ((source, code), selected)
+
+selected-facts is fn (
+  original : ((Int, Int, Int, Int, Int, Int), List Int), selected : Optional (Int, Int, Int)
+) -> ProgramTarget
+  selected
+    None then UnconfirmedTarget
+    Some facts then check-regular (original, facts)
+
+no-facts is fn (
+  (source : (Int, Int, Int, Int, Int, Int), code : Int), selected : Optional (Int, Int, Int)
+) -> ProgramTarget
+  selected
+    None then failed (source, code)
+    Some facts then UnconfirmedTarget
+
+confirm-report is fn (
+  (source : (Int, Int, Int, Int, Int, Int), observed : (Int, Int, List Int), selected : Optional (Int, Int, Int), error : Optional Int),
+  (life : Int, generation : Int, bytes : List Int)
+) -> ProgramTarget
+  observed = (life, generation, bytes)
+    true then selected-file ((source, bytes), (selected, error))
+    false then UnconfirmedTarget
+
+match-reply is fn (
+  (name : ProgramName, source : (Int, Int, Int, Int, Int, Int)),
+  (observed : (Int, Int, List Int), selected : Optional (Int, Int, Int), error : Optional Int)
+) -> ProgramTarget
+  for-current (name, source)
+    None then UnconfirmedTarget
+    Some expected then confirm-report ((source, observed, selected, error), expected)
+
+for-request is fn (
+  (name : ProgramName, source : (Int, Int, Int, Int, Int, Int)),
+  report : Record (origin : Optional (Int, Int, List Int), selected : Optional (Int, Int, Int), error : Optional Int)
+) -> ProgramTarget
+  report origin
+    None then UnconfirmedTarget
+    Some observed then match-reply ((name, source), (observed, report selected, report error))
+
+pub program-target is fn (
+  (name : ProgramName, admitted : Optional (Int, Int, Int, Int, Int, Int)),
+  report : Record (origin : Optional (Int, Int, List Int), selected : Optional (Int, Int, Int), error : Optional Int)
+) -> ProgramTarget
+  admitted
+    None then UnconfirmedTarget
+    Some current then for-request ((name, current), report)

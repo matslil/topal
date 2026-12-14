@@ -185,6 +185,33 @@ the file keeps the same name through replacement. The old access
 decision must cease to work. A matching decision after confirmed
 startup must return all twelve bytes.
 
+## Check the main executable name
+
+For a question about spelling, start with the [fixed records](test_exec_lookup.py)
+and [directory view](test_path_search.py). The starting directory is
+object 2. A relative `ld` selects object 6. The two links in
+`/lib64/alias` select object 5. The submitted spelling stays with the
+selection. Stop there if the question concerns the fixture alone.
+
+For a comparison, check the [x86-64 adapter](../../kernel/arch/x86_64/startup/lookup.t),
+[VFS](../../kernel/vfs/namespace.t) and [hosted runner](published_directory.py).
+The names are byte lists supplied to pure functions. No program
+described by these records is opened or run.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_exec_lookup.py -f -v \
+  ExecLookup.test_readable ExecLookup.test_identity ExecLookup.test_inconsistent \
+  ExecLookup.test_boundary ExecLookup.test_short ExecLookup.test_missing ExecLookup.test_beyond \
+  ExecLookup.test_follow ExecLookup.test_admission ExecLookup.test_report \
+  ExecLookup.test_selection ExecLookup.test_failures ExecLookup.test_loop
+```
+
+Expect thirteen results. Each full-length case has its own comparison.
+A terminator at byte 4096 leaves 4095 name bytes. An unreadable byte
+there gives `EFAULT`. A readable nonzero byte there gives `ENAMETOOLONG`
+even if a terminator follows. A valid selection still needs permission
+and an immutable reference. See the [limits of these cases](../../step-4-runtime-environments.md#looking-up-the-main-executable).
+
 ## Check ordinary ELF input and replacement
 
 Read the [fixed input cases](test_exec_input.py), [placement and
