@@ -428,8 +428,8 @@ See [execve errors](https://man7.org/linux/man-pages/man2/execve.2.html).
 The [pathname bound](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/linux/limits.h#L13)
 is 4096 bytes including the terminator. After copying the name,
 the [common path](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L1843-L1856)
-can still refuse the process limit check before preparing the
-executable. [Preparation](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L1447-L1455)
+can still return `EAGAIN` if a pending process limit check fails.
+[Preparation](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L1447-L1455)
 [opens the file](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L769-L805)
 before counting argument slots. For ordinary `execve`, use the
 [local search rules](#lk-x64-elf-002--opening-the-selected-interpreter)

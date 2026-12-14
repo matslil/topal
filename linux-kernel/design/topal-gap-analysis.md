@@ -417,6 +417,17 @@ optional types. The [descriptor owner](../kernel/vfs/descriptors.t)
 now matches the running state explicitly and then compares all six
 fields. A waiting or ended image cannot satisfy the check.
 
+### Selecting the origin of a search request
+
+Both interpreter modes accepted `(query (spelled, missing)) origin`
+in the [main file tests](../tools/device-tree/test_exec_lookup.py).
+The hosted compiler reported `E-COMPILER-UNSUPPORTED` at `-O0`.
+Its [field selection check](../../src/topal-language/src/compiler_model/analyzer_analyze_function_value_chain.rs)
+recognizes a labeled product or a name bound to a record. The result
+of this call is neither syntactic form. Binding the request once and
+then reading `origin` keeps the same check for every changed caller.
+No compiler or language change was needed.
+
 ### Folding a path over a Device Tree
 
 The [file service](device-tree-files.md) uses `List List Int` for component

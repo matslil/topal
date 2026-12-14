@@ -339,3 +339,51 @@ permission and backing. The cases assume stable inputs. They cannot
 verify live access, thread teardown, mapping, stack installation,
 erasure or actual startup. No guest ran. The [paused diagnostic](step-4-status.md#diagnostic-handoff)
 remains separate.
+
+## Looking up the main executable
+
+[TK-DEC-437 and 438](design/exec-input.md#tk-x64-exec-lookup-001) use
+a stable readable prefix and the existing VFS component walk. The
+[hosted checks](tools/device-tree/README.md#check-the-main-executable-name)
+pass byte lists to ordinary functions. All identities and directory
+entries are invented.
+
+The first directory comparison of four long inputs together timed
+out after 60 seconds. I used [separate comparisons](step-4-source-open.md#where-an-open-can-stop)
+for each result under the same time and memory limits. With 4095
+nonzero bytes, a final NUL fits. A failed next read gives `EFAULT`.
+With 4096 nonzero bytes
+both the unterminated case and the case with a later NUL give
+`ENAMETOOLONG`. The first comparison remains a timeout. These checks
+establish individual results only.
+
+The [fixture](tools/device-tree/test_path_search.py) has two different
+files named `ld`. The relative spelling selects object 6. The name
+`/lib64/alias` follows two links and selects object 5. The direct name
+`/usr/lib/ld` also selects object 5. Despite the equal file metadata,
+the direct request cannot consume the alias reply. Missing permission
+observations and a delegated suffix leave the target unknown.
+
+The admission test initially [selected a field directly on a call](design/topal-gap-analysis.md#selecting-the-origin-of-a-search-request).
+The first compiler profile rejected that form after both interpreter
+modes passed. The test now names the same request before reading its
+origin.
+
+All 23 cases passed in both interpreter modes and in the two hosted
+compiler profiles at `-O0` and `-O2` under 512 MiB with swap disabled.
+The [new cases](tools/device-tree/test_exec_lookup.py) cover seven
+copy checks at `9a06d4af2760` and six search checks after adding
+lookup. I also ran all seven [local search cases](tools/device-tree/test_path_search.py)
+and three [static checks](tools/device-tree/test_exec_path.py) for
+exact spelling, the shorter copy bound and namespace identity.
+
+I treated the boundary between search and execution as high risk.
+I reviewed copy failures, the six caller fields, stale positive and
+negative replies, and the independence of directory search and file
+admission. The process owner must serialize requests and retain
+the same namespace and credentials. The search report alone cannot
+distinguish two requests for the same name within one generation.
+The owner also supplies the result of the process limit check. This
+stage proposes a check. It cannot grant execution, pin a file, or
+show that the file reaches the input copy. No guest ran. The
+[diagnostic handoff](step-4-status.md#diagnostic-handoff) still applies.
