@@ -89,8 +89,9 @@ Check that the filesystem covers its primary record, fits its partition
 and uses whole logical blocks.
 
 For the ordinary non-bigalloc layout check cluster agreement, first
-data block, block and inode bitmap capacities, inode size, descriptor
-size, group count including a partial final group, and total inodes.
+data block, block and inode bitmap capacities, first ordinary inode,
+inode size, descriptor size, group count including a partial final
+group, and total inodes.
 Keep all three feature words alongside the preliminary dimensions.
 Do not interpret a bigalloc layout as ordinary groups. The result
 cannot authorize a mount. Feature compatibility, addressability,
