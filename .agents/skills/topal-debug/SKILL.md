@@ -131,6 +131,15 @@ hidden inside a helper. A missing record or a request to continue the
 project leaves safety denials in force. If the notice is unavailable,
 keep the affected diagnostic paused and continue independent work.
 
+Check what a saved command approval covers. For example, the
+[bounded runner](../../../scripts/run_bounded.py) limits memory and
+passes the command after `--` to the launcher. Inspect that command,
+its inputs and its children before using an existing permission or
+requesting sandbox access. If the task is to verify a recorded memory
+limit, read the [saved budget line](references/toolchain.md#check-one-validation-scope)
+and stop. If a child would repeat a paused build, leave the entire
+invocation unrun even when the launcher is already permitted.
+
 When the gap spans sessions, leave a short, sanitized note in the existing
 task status or review. Identify the paused operation, evidence and revision
 actually checked, unresolved claim and next independent check. Omit commands
