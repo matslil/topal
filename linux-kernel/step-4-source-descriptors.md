@@ -582,6 +582,74 @@ leave live permission checks, actual copying, concurrent access,
 partial transfers, terminal erasure and a fresh kernel boot open.
 No guest was built or run for these checks.
 
+## Reading a regular root member through a descriptor
+
+[TK-DEC-488](design/immutable-file-description.md#tk-vfs-range-descriptor-001)
+uses the [descriptor table](kernel/vfs/descriptors.t) to allocate a
+slot after the four inherited descriptions. The [range owner](kernel/vfs/immutable-file.t)
+returns the reference only after it accepts the grant. In the
+[slot comparisons](tools/device-tree/test_range_descriptor.py),
+slot 4 holds description 5 with serial 1. Duplicating it into slot 5
+gives serial 2. Both references observe inode 13, five bytes, mode
+`0644` and two links. Closing slot 4 leaves serial 2 live. A new
+open can reuse slot 4 with description 6. Neither owner accepts
+the other description's reference. An absent grant leaves slot 4
+unassigned in the initial table.
+
+TK-DEC-489 keeps the request from [the read adapter](#reading-through-a-descriptor)
+through all pieces and the copy receipt. With a seven-byte request
+for this file, the sequential result is five bytes. A positional
+request at 2 gets three. The adapter rejects swapped reports even
+when the requested count is the same. No capacity is needed for
+EOF. A known short capacity and missing evidence for a positive
+read have different results.
+
+[TK-DEC-490](design/immutable-file-description.md#tk-x64-range-read-001)
+returns the checked report with the signed number. A positional
+three-byte read at 2 leaves the next sequential request at zero.
+An accepted two-byte read moves the alias to 2. A three-byte read
+through that alias then reaches EOF. An absent decision, stale
+request, changed content of the same length or incorrect number
+cannot publish the new position. A missing provider piece or a
+short copy receipt cannot stand in for EOF or a confirmed error.
+
+TK-DEC-491 supplies the x86-64 read limits with the table's proposal.
+The [combined comparison](tools/device-tree/README.md#check-a-root-member-through-a-descriptor)
+uses the [regular root member](step-4-root-block.md#delivering-a-regular-file-read).
+It takes the view from the checked inode, the grant and receipt from
+the test and the assigned identity from the table. The first two bytes
+of a five-byte file gave `ab`, a result of 2 and the next
+request at offset 2.
+
+### Verification of descriptor reads from a root member
+
+The initial combined case confirmed both interpreter results and
+ended with code 241. No label confirmed the first compiler build.
+The [stage labels](../.agents/skills/topal-debug/references/toolchain.md#unexpected-hosted-exit)
+cannot establish the cause. The fixture generated separate literals
+for long runs of zeros in the two inodes and other records. The
+[revised fixture](tools/device-tree/test_ext4_vfs.py) selects runs of
+eight or more zeros from the existing 1024-byte padding. Each record
+keeps its original length, contents, checksums and offsets. The
+requests, returned bytes, limit and timeout are unchanged.
+
+All eleven descriptor cases, the combined read and the three earlier
+ext4 delivery, sparse and stale cases passed the directory and file
+interpreter comparisons and hosted x86-64 at `-O0` and `-O2`.
+The [dense owner tests](tools/device-tree/test_descriptors.py) for
+file owners and refusal passed, along with three [descriptor tests](tools/device-tree/test_descriptor_read.py)
+for aliases, binding and receipts and two [snapshot tests](tools/device-tree/test_snapshot_read.py)
+for pieces and publication. The dense cases use the directory
+interpreter. The snapshot cases use both entry points. All use both
+compiler profiles under the same 512 MiB limit with zero swap.
+
+High-risk self-review covered slot reuse, mismatched owner reports,
+the association of each read with a single target decision and
+preservation of the shared position. The fixture represents credentials
+and storage stability by a supplied grant and fixed input. Actual
+permission checks, writable destinations, live copies, erasure and
+publication in a running kernel remain open.
+
 ## Limits
 
 The examples start from explicit values. The caller supplies an admitted
