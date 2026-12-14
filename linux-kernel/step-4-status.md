@@ -206,9 +206,12 @@ unrelocated entries with the tables. The [load calculations](step-4-elf-interpre
 preserve file and memory intervals, zero tails, entry coverage and
 table translations for each file. The [placement policy](step-4-elf-interpreter.md#checking-proposed-positions)
 checks final page positions against occupied ranges and retains
-both the main and initial entry observations. Main file selection,
-live resolution and rights, address selection, temporary reservations,
-mapping and dynamic startup remain open.
+both the main and initial entry observations. The [ordinary auxiliary
+vector](step-4-elf-interpreter.md#retaining-the-native-auxiliary-vector)
+connects those observations to the procfs snapshot offer for the same
+image. Main file selection, live resolution and rights, address selection,
+temporary reservations, mapping, stack installation and dynamic startup
+remain open.
 
 Work can continue independently on the [hosted Device Tree comparisons](tools/device-tree/README.md#compare-the-hosted-compiler-and-interpreter).
 The [file checks](tools/device-tree/README.md#check-a-property-file)

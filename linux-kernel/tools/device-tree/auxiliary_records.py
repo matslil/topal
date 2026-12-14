@@ -1,0 +1,31 @@
+"""Fixed procfs caller and independent x86-64 auxiliary byte expectations."""
+
+import struct
+
+from test_device_tree import display
+
+
+def encoded(pairs):
+    return b"".join(struct.pack("<QQ", tag, value) for tag, value in pairs)
+
+
+GROUP = (7, 9, 42, 42, 5, False)
+THREAD = (*GROUP[:-1], True)
+CALLER = f"""
+inventory is linux boot-namespace boot-proc-root
+caller is linux boot-namespace boot-proc-caller
+select-file is linux boot-namespace boot-proc-auxv
+identify is linux boot-namespace boot-proc-auxv-target
+authorize is linux boot-namespace boot-proc-auxv-open
+backing is linux boot-namespace boot-proc-auxv-file
+outcome-for is linux boot-namespace boot-proc-auxv-outcome
+unpublished : Optional (Int, Int) is None
+stat-name : List Int is {display(b"stat")}
+defaults : List (Int, Int, List Int) is Empty
+groups : List (Int, Int) is Empty
+view is inventory ((7, 9, 4194304, unpublished), (defaults append (8, 8, stat-name), 40, 41, groups append (42, 51)))
+current-task is caller (view, (9, Some (42, 42, 1)))
+self-name : List Int is {display(b"self/auxv")}
+delegation is Some (7, Some self-name, 5, false, false, true, 40)
+selected is select-file (current-task, delegation)
+"""

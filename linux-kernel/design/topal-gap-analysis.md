@@ -375,6 +375,22 @@ The [hosted cases](../tools/device-tree/README.md#check-file-and-memory-interval
 exercise these forms without changing the language or claiming
 support for the rejected expressions.
 
+### Retaining placed file identities
+
+The first [image receipt](elf-auxiliary.md#tk-linux-elf-auxv-image-001)
+used `Optional (Int, Int, List (Int, Int, Int))`. The interpreter
+accepted both callers. The [compiler](../../src/topal-language/src/compiler_model/known_constraint_predicate.rs)
+rejected this payload at `-O0`. Its [product classifier](../../src/topal-language/src/compiler_model/function_body_context_member_span.rs)
+excludes the specialized three-integer row from general inline
+products. The outer optional product does not list it separately
+among the supported list elements.
+
+The receipt now keeps the optional lifetime and generation together
+and the ordered file list in a separate field. Both must match
+the transaction. The [tests](../tools/device-tree/test_elf_auxiliary.py)
+include a missing owner and a missing interpreter. No compiler
+or core language change was needed.
+
 ### Folding a path over a Device Tree
 
 The [file service](device-tree-files.md) uses `List List Int` for component

@@ -1,8 +1,8 @@
 """LK-PROC-AUXV-001. All process data, IDs and access reports are fixtures."""
 
-import struct
 import unittest
 
+from auxiliary_records import CALLER, GROUP, THREAD, encoded
 from published_directory import LINUX_LIBRARY, VFS_LIBRARY, PublishedComparison
 from test_descriptor_arguments import ADAPTER
 from test_descriptor_read import DELIVERY
@@ -15,10 +15,6 @@ from test_namespace import BOOT, TREE
 from test_open_flags import FLAGS, NOFOLLOW
 
 
-def encoded(pairs):
-    return b"".join(struct.pack("<QQ", tag, value) for tag, value in pairs)
-
-
 VECTOR = encoded(PAIRS)
 SAVE = EMPTY_FIRST + REPLACE + """
 save is linux exec-layout exec-auxv
@@ -29,26 +25,6 @@ running is confirm (waiting, (31, 8, true))
 RESTORED = SETUP + SAVE
 
 
-GROUP = (7, 9, 42, 42, 5, False)
-THREAD = (*GROUP[:-1], True)
-CALLER = f"""
-inventory is linux boot-namespace boot-proc-root
-caller is linux boot-namespace boot-proc-caller
-select-file is linux boot-namespace boot-proc-auxv
-identify is linux boot-namespace boot-proc-auxv-target
-authorize is linux boot-namespace boot-proc-auxv-open
-backing is linux boot-namespace boot-proc-auxv-file
-outcome-for is linux boot-namespace boot-proc-auxv-outcome
-unpublished : Optional (Int, Int) is None
-stat-name : List Int is {display(b"stat")}
-defaults : List (Int, Int, List Int) is Empty
-groups : List (Int, Int) is Empty
-view is inventory ((7, 9, 4194304, unpublished), (defaults append (8, 8, stat-name), 40, 41, groups append (42, 51)))
-current-task is caller (view, (9, Some (42, 42, 1)))
-self-name : List Int is {display(b"self/auxv")}
-delegation is Some (7, Some self-name, 5, false, false, true, 40)
-selected is select-file (current-task, delegation)
-"""
 ACCESS = f"""
 image is Some (31, 8, 42, 42, 5, 2024544)
 access is Some ({display(GROUP)}, (31, 8, 72, true))
