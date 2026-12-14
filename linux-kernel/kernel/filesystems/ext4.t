@@ -728,3 +728,75 @@ pub inode-bitmap is fn (
   delivery
     None then UnavailableMap
     Some observed then bitmap-source ((descriptor, ticket, space), observed)
+
+# TK-DEC-467. Unknown, free and allocated are distinct observations.
+# Bits within each byte run from the low bit to the high bit.
+bit-set? is fn (bytes : List Int, index : Int) -> Boolean
+  position is index % 8
+  steps is collect (0 iterate ({ i } i + 1) take-while ({ i } i < position))
+  mask is steps fold 1 { power, step } power * 2
+  byte is little (bytes, divide (index, 8), 1)
+  ((divide (byte, mask)) % 2) = 1
+
+inode-bit is fn (
+  (prior : Int, serial : Int, group : Int),
+  (number : Int, bitmap : List Int)
+) -> Optional Boolean
+  absent : Optional Boolean is None
+  count is (entry-count bitmap) * 8
+  index is (number - 1) - (group * count)
+  (index >= 0) and (index < count)
+    false then absent
+    true then Some (bit-set? (bitmap, index))
+
+in-table is fn (
+  (region : (Int, Int, Int, Int, Int, Int), identity : (Int, Int, Int), slots : (Int, Int, Int), context : (Int, Int, Int, Int)),
+  (number : Int, bitmap : List Int)
+) -> Optional Boolean
+  absent : Optional Boolean is None
+  (bitmap-length slots) = (entry-count bitmap)
+    false then absent
+    true then inode-bit (identity, (number, bitmap))
+
+allocated is fn (
+  (descriptor : Descriptor, table : InodeTable, serial : Int, bitmap : List Int), number : Int
+) -> Optional Boolean
+  absent : Optional Boolean is None
+  table
+    ReadyTable fields then in-table (fields, (number, bitmap))
+    otherwise absent
+
+pub inode-allocated? is fn (observation : InodeMap, number : Int) -> Optional Boolean
+  absent : Optional Boolean is None
+  observation
+    CheckedMap info then allocated (info, number)
+    otherwise absent
+
+known-set? is fn (answer : Optional Boolean) -> Boolean
+  answer
+    None then false
+    Some present then present
+
+slot-table is fn (
+  (descriptor : Descriptor, table : InodeTable, serial : Int, bitmap : List Int), (ticket : Int, present : Boolean)
+) -> InodeTable
+  present and (not (ticket = serial))
+    true then table
+    false then UnavailableTable
+
+allocated-table is fn (observation : InodeMap, (number : Int, ticket : Int)) -> InodeTable
+  observation
+    CheckedMap info then slot-table (info, (ticket, known-set? (allocated (info, number))))
+    otherwise UnavailableTable
+
+pub allocated-read is fn (
+  observation : InodeMap, (number : Int, ticket : Int, space : Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  inode-read (allocated-table (observation, (number, ticket)), (number, ticket, space))
+
+pub allocated-inode is fn (
+  (observation : InodeMap, number : Int, ticket : Int, space : Int),
+  delivery : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
+) -> Inode
+  table is allocated-table (observation, (number, ticket))
+  inode-record ((table, number, ticket, space), delivery)

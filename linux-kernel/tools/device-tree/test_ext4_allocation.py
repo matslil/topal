@@ -6,7 +6,7 @@ from test_crc32c import crc32c
 from test_device_tree import Some, display
 from test_ext4 import REGION, HeaderComparison
 from test_ext4_descriptor import CHECK, LOCATE, SEED, checked, observation
-from test_ext4_inode import descriptor, ready
+from test_ext4_inode import accepted, descriptor, inode, ready
 from test_ext4_integrity import checksummed, sealed
 
 
@@ -16,6 +16,11 @@ BITMAP_CRC = crc32c(BITS, SEED)
 MAP = """
 plan-map is filesystems ext4 inode-bitmap-read
 check-map is filesystems ext4 inode-bitmap
+"""
+ACCESS = """
+present? is filesystems ext4 inode-allocated?
+select-inode is filesystems ext4 allocated-read
+load-inode is filesystems ext4 allocated-inode
 """
 ABSENT = "UnavailableMap"
 MISMATCH = "BadBitmapChecksum"
@@ -117,6 +122,78 @@ last is (bits select-index (0 .. 7)) append 0
             (receipt("bits", offset=4096), ABSENT),
         ], self.group_data(data=data, offset=2048),
             fields={"header": sealed({0: 16, 20: 1, 24: 0, 28: 0, 40: 4})})
+
+    def with_map(self, cases, setup="", *, bits=BITS, data=None, group=0,
+                 offset=4096, bitmap_offset=12288):
+        source = self.group_data(bits, data=data, group=group, offset=offset)
+        source += ACCESS + f"observed is {receipt('bits', offset=bitmap_offset)}\n"
+        self.compare_headers(cases, source + setup, fields={"header": sealed()})
+
+    def test_bits(self):
+        cases = []
+        for number in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 63, 64]:
+            value = number in (2, 3, 5, 8, 9, 64)
+            cases.append((f"present? (observed, {number})", display(Some(value))))
+        self.with_map(cases + [
+            ("present? (observed, 0)", "None"),
+            ("present? (observed, 65)", "None"),
+        ], bits=bytes.fromhex("9601000000000080"))
+
+    def test_next(self):
+        row = descriptor(1, bitmap=128, allocation=129, start=136, bitmap_crc=BITMAP_CRC)
+        self.with_map([
+            ("present? (observed, 64)", "None"),
+            ("present? (observed, 65)", "Some false"),
+            ("present? (observed, 66)", "Some true"),
+            ("present? (observed, 128)", "Some true"),
+            ("present? (observed, 129)", "None"),
+            ("select-inode (observed, (66, 14, 256))",
+             display(Some((REGION, (14, 557312, 256, 256))))),
+        ], data=row, group=1, offset=4160, bitmap_offset=528384)
+
+    def test_plan(self):
+        self.with_map([
+            ("select-inode (observed, (2, 14, 256))",
+             display(Some((REGION, (14, 33024, 256, 256))))),
+            ("select-inode (observed, (2, 11, 256))", "None"),
+            ("select-inode (observed, (2, 12, 256))", "None"),
+            ("select-inode (observed, (2, 13, 256))", "None"),
+            ("select-inode (observed, (2, 14, 255))", "None"),
+            ("select-inode (observed, (3, 14, 256))", "None"),
+            ("select-inode (observed, (65, 14, 256))", "None"),
+        ])
+
+    def test_unknown(self):
+        data = inode()
+        wrong = descriptor(bitmap_crc=BITMAP_CRC ^ 1)
+        self.with_map([
+            ("observed", MISMATCH),
+            ("present? (observed, 2)", "None"),
+            ("select-inode (observed, (2, 14, 256))", "None"),
+            ("load-inode ((observed, 2, 14, 256), Some (facts, 14, 33024, 256, item))",
+             "UnavailableInode"),
+        ], self.bind("item", data), data=wrong)
+
+    def test_free(self):
+        # A complete, checksummed inode cannot replace an allocation decision.
+        data = inode()
+        self.with_map([
+            ("present? (observed, 2)", "Some false"),
+            ("select-inode (observed, (2, 14, 256))", "None"),
+            ("load-inode ((observed, 2, 14, 256), Some (facts, 14, 33024, 256, item))",
+             "UnavailableInode"),
+        ], self.bind("item", data), bits=bytes(8))
+
+    def test_load(self):
+        data = inode()
+        self.with_map([
+            ("load-inode ((observed, 2, 14, 256), Some (facts, 14, 33024, 256, item))",
+             accepted(data, ticket=14)),
+            ("load-inode ((observed, 2, 13, 256), Some (facts, 13, 33024, 256, item))",
+             "UnavailableInode"),
+            ("load-inode ((observed, 2, 14, 256), Some (facts, 14, 32768, 256, item))",
+             "UnavailableInode"),
+        ], self.bind("item", data))
 
 
 if __name__ == "__main__":

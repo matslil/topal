@@ -79,9 +79,9 @@ def inode(number=2, *, width=256, extra=32, generation=GENERATION, seed=SEED,
     return bytes(raw)
 
 
-def accepted(data, number=2, *, generation=GENERATION, **fields):
+def accepted(data, number=2, *, generation=GENERATION, ticket=13, **fields):
     seed = inode_seed(number, generation, fields.get("seed", SEED))
-    return f"ChecksummedInode ({ready(**fields)}, {number}, 13, {seed}, {display(data)})"
+    return f"ChecksummedInode ({ready(**fields)}, {number}, {ticket}, {seed}, {display(data)})"
 
 
 def delivered(name, *, number=2, ticket=13, offset=33024, count=256, region="facts"):
