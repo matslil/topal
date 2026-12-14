@@ -330,3 +330,38 @@ baseline change. [TK-EXT4-ITERATION-001](../../design/root-block.md#tk-ext4-iter
 covers immutable linear results. Mutation, indexed order, signals,
 partial copies and error recovery need separate observations.
 
+## LK-CORE-EXT4-009 — Ordinary directory targets
+
+Reviewed for Linux 7.2.9 on a stable plain directory. For an
+[ordinary component](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/namei.c#L1762-L1797),
+a name can be absent, or it can refer to an invalid target. The two
+cases have different consequences. A reference back to the directory
+itself and a stale target are errors. Resolve `.` and `..` in the
+path walker with the caller's root and mount context.
+
+The [first ordinary number](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/super.c#L4562-L4573)
+is 11 at revision zero. Later revisions supply it at byte 84.
+The [valid range](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ext4.h#L1910-L1915)
+has a root exception. Ordinary [inode loading](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/inode.c#L5326-L5337)
+also excludes [special numbers](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ext4.h#L3202-L3211).
+The [primary](https://docs.kernel.org/filesystems/ext4/super.html)
+records the journal at 224, user and group quotas at 576 and 580,
+project quota at 620 and the orphan file at 640. Each is a four-byte
+little-endian number. The Topal reader also reserves a nonzero
+journal number even when it lies above the ordinary threshold.
+
+Use the [inode mode](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/linux/stat.h#L9-L16)
+to identify the object. Preserve the directory hint separately.
+Check [links](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/inode.c#L5436-L5460)
+outside orphan recovery. The [attribute inode flag](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ext4.h#L502-L507)
+conflicts with [ordinary access](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/inode.c#L5238-L5266).
+The [upper size word](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ext4.h#L3502-L3512)
+contributes for regular files or when the large-directory feature
+is set. See the [inode layout](https://docs.kernel.org/filesystems/ext4/inodes.html).
+
+[TK-EXT4-LOOKUP-001](../../design/root-block.md#tk-ext4-lookup-001)
+checks target identity separately from data and access. Revisit
+field offsets, reservation rules, mode and link semantics on a
+baseline change. Other name encodings, mount traversal, recovery,
+data validity and user-visible error mapping need separate review.
+
