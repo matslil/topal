@@ -781,6 +781,33 @@ width, mask definitions and restartable sequence structure when
 changing the baseline. The [general Topal path](../../design/elf-auxiliary.md)
 keeps the fixed nineteen-pair static qualification separate.
 
+## LK-X64-STACK-001 — Ordinary process entry
+
+For native x86-64 on Linux 7.2.9 the [execution copy](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L1869-L1896)
+places the filename above the environment strings and the argument
+strings. The [vector rules](#lk-x64-exec-001--argument-and-environment-vectors)
+apply after any empty argument insertion. Each string includes its
+terminator. The filename has its own address even if the spelling
+matches the first argument.
+
+The [x86 alignment step](https://github.com/gregkh/linux/blob/v7.2.9/arch/x86/kernel/process.c#L1020-L1025)
+can subtract a value below 8192 before rounding down to a multiple
+of 16. The [downward allocation](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L148-L153)
+places the [terminated platform name and sixteen random bytes](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L188-L231)
+below that boundary. The [entry calculation](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L293-L314)
+accounts for every native word, including the final auxiliary pair,
+and rounds the lower address down to a multiple of 16 again.
+
+In increasing address order the [initial words](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L326-L363)
+are the argument count, argument addresses, zero, environment
+addresses, zero and [auxiliary pairs](#lk-x64-auxv-002--native-pair-order-and-conditions).
+There is no gap between the last environment slot and the first tag.
+The adjustment, particular payload positions and amount of padding
+are baseline observations. Recheck the direction, alignment, word
+width, copy order and saved vector together when changing targets.
+The [Topal calculation](../../design/elf-auxiliary.md#tk-x64-elf-stack-001)
+takes an explicit window and adjustment.
+
 ## LK-X64-SIGNAL-001 — Signal frame and restart boundary
 
 Signal delivery changes a running user context. It selects the normal or
