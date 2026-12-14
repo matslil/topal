@@ -1142,3 +1142,110 @@ confirmed the five-byte file `abcde` from its exact receipt.
 Counting each case once across the staged comparisons gives 13
 link and path checks and ten regressions. All used the original
 512 MiB budget with swap disabled.
+
+## Opening an ext4 member
+
+[TK-DEC-501](design/root-block.md#tk-ext4-open-001) connects the
+[delegation](design/source-boot-open.md#tk-vfs-open-delegation-001)
+to a [range description](design/immutable-file-description.md#tk-vfs-range-descriptor-001).
+The [regular case](tools/device-tree/test_ext4_open.py) starts with
+an empty descriptor table. Opening `/disk/shell` proposes description
+1 for descriptor 0. Mount 7 receives the suffix `shell`. The two
+names `shell` and `alt` identify the same inode. A decision and
+request for `alt` cannot open the selection of `shell`. A changed
+generation also leaves the backing unavailable.
+
+In the matched case, description 1 supplied reference (1, 1) and the
+table returned descriptor 0. The range owner offered `abcde` from
+the first five bytes of block 30. A proposed description of 2 supplied
+no receipt for this selection. Completing the original proposal with
+that report left slot 0 empty and produced no return value.
+
+The direct comparisons varied every field of the delegation and
+included invalid proposals with matching grants. A directory request
+for this regular member gave -20. A final no-follow request succeeded
+with zero remaining expansions. Missing grants or requests withheld
+the backing. These checks use a synthetic permission decision from
+the owner. They cannot establish that a live task has that permission.
+
+The hosted compiler rejected comparison of the full optional
+delegation. The interpreter also rejected a helper parameter grouping
+a named union in a single tuple classifier. The reader now unpacks
+both names explicitly, compares each with the actual member path and
+checks the six scalar fields together. The compiler rejected the
+test's direct projection of `selected` on a call. The test now names
+the outcome before checking its error. The slot test checks successful
+selection through the table. All three regular cases passed both
+interpreter modes and both compiler levels at this stage.
+
+### Following the final name
+
+The [link cases](tools/device-tree/test_ext4_follow.py) use invented
+directory blocks and inode slots. For a link named `sh` pointing
+to `sh`, allow one expansion. The first lookup holds tickets 11
+through 17. The returned search needs fresh bitmap and directory
+receipts. The same inode can be selected again with ticket 20.
+Ticket 17 is no longer available. The next open has zero traversals
+left and returns a link error (-40) without another search.
+
+The combined open and the self-link case each ended with code 241
+after both interpreter results and before a confirmed first compiler
+build. The cause remains unknown. The reader now stores the selected
+directory, length and tickets with the new request. Only the call to
+resume the search maps the block. The self-link case still ended
+with code 241 at the same stage after that change alone.
+
+When only the completed page is needed, the fixture now folds the
+bitmap and directory replies through one receiver. Both tickets,
+positions, full byte lists and checksums remain distinct. The self-link
+case then passed both interpreters and the two compiler profiles.
+
+The [combined open](tools/device-tree/README.md#check-a-delegated-ext4-open)
+uses a synthetic mount at `/bin`. A request for `/bin/sh` delegates
+`sh` with one expansion available. Inode 13 contains the seven bytes
+of `busybox`. The redirected request names that file with the same
+proposal and zero expansions left. The regular file is inode 11.
+Its read requires a different decision. Reusing the link decision
+produced no backing. The correct decision, matching range owner
+and descriptor table produced descriptor 0 and reference (1, 1).
+The fixture does not contain or execute an application binary.
+
+Sharing only the first pair left another code 241 exit before
+a confirmed first build. The second pair now checks every request
+inside its fold. It withholds the reply unless the region, ticket,
+offset, size and capacity match. In particular, ticket 19 must
+select block 25. An absent reply cannot reach the expected inode
+request at byte 10752. The combined open then passed both interpreter
+entry points and both compiler levels.
+
+In the [child case](tools/device-tree/test_ext4_follow.py), `bin`
+is itself a selected directory. The link text has bytes 120, 255
+and 121. The new suffix kept `bin/` followed by all three bytes.
+Neither the directory inode ticket nor the link inode ticket could
+be reused. Ticket 22 had to select block 27, the child's block.
+The completed search confirmed a miss. An unavailable search would
+have failed this comparison.
+
+With final following disabled, the directory requirement returned
+-20 and an ordinary request returned -40. With following enabled
+and no allowance remaining, the directory request returned -40.
+An expired grant produced no redirect or lookup error. The text
+`../busybox` needs the path owner. The reader supplied no backing,
+search, redirect or synthetic error for it.
+
+The five link cases and three regular opens passed in stages against
+the final reader, including a repeat of all regular cases after adding
+the redirect. The earlier `Ext4Lookup.test_names` also passed. Its
+intermediate bitmap still supplied no lookup, and its complete listing
+retained the expected inode requests. All nine cases used the directory
+and file interpreter entry points, then artifact and result comparisons
+on hosted x86-64 at `-O0` and `-O2`. Each run kept the 512 MiB limit
+with swap disabled and the original per-command deadline.
+
+This high-risk change was self-reviewed for the distinction between
+a directory entry and its target, exact grant checks, ticket reuse,
+shared link allowance and the point where a slot becomes visible.
+Only one ordinary component per expansion is covered. Other link
+storage, parent and mount crossings, intermediate links, live mount
+stability, permission checks and native delivery remain unverified.
+The cases used no disk, guest or paused diagnostic.

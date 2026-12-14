@@ -218,7 +218,12 @@ require hash cookies. A search result supplies no listing or second lookup.
 The [short link reader](step-4-root-block.md#reading-a-short-symbolic-link)
 keeps that path separate from the text in the inode. It checks the
 mount, suffix and inode grant before replying to a delegated link read.
-Link traversal and other storage representations remain open.
+The [delegated open](step-4-root-block.md#opening-an-ext4-member)
+can use one ordinary name from a final relative link to continue in
+the containing directory. The synthetic `/bin/sh` open selects
+`busybox` under a separate grant and returns descriptor 0. No program
+was run from that file. General traversal and other link storage
+representations remain open.
 [Regular file reads](step-4-root-block.md#reading-a-regular-file)
 clip each piece to the request, block and file size. Holes and unwritten
 extents supply zeros. Initialized data requires a new bitmap check and a

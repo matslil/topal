@@ -455,8 +455,9 @@ allowance. Echo the request with zero intermediate links consumed and
 the full verified text. Supply no local file reference. An unavailable
 answer cannot replace a lookup error or become a successful zero count.
 The VFS checks the reply, clips the bytes and requires its own access
-decision and delivery receipt. Live mount stability, actual permission
-checks, longer links, link traversal and native delivery remain open.
+decision and delivery receipt. A [final link at open](#tk-ext4-open-001)
+requires its own decision. Live mount stability, actual permission
+checks, longer links, general traversal and native delivery remain open.
 
 ## TK-EXT4-OPEN-001
 
