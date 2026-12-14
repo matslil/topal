@@ -9,6 +9,28 @@ needed for the reviewed check through the [bounded runner](../../../../scripts/r
 The packages are `topal-interpreter`, `topal-debugger`, `topal-linter`,
 `topal-build` and `topal-compiler`.
 
+## Read a saved trace
+
+For a question about an earlier run, read the saved JSON Lines as
+data. Keep diagnostics separate. Never redirect a trace or console
+transcript into [the debugger](../../../../src/topal-debugger/src/main.rs).
+It can take commands from standard input with or without `--script -`.
+
+For example, to check a recording of [basic history](../../../../examples/debugger/basic-history.t),
+look for [`topal.test-trace/1`](../../../../src/topal-language/src/trace.rs)
+with both `debugging` and `testing` in `profiles`. Compare these fields
+within each event, in this order. Other events can occur between them.
+
+| Event | Rule | Detail |
+| --- | --- | --- |
+| `binding.bind` | `TOPAL-SYN-BIND-001` | `answer` |
+| `evaluation.add` | `TOPAL-NUM-ADD-001` | `Int` |
+
+A binding alone leaves the addition unconfirmed. Stop at a missing,
+malformed or conflicting record. A matching pair confirms the decisions
+shown. To confirm the result `42`, check saved stdout from the same
+run. A missing result stays unknown. See [TOPAL-INTP-MODE-003](../../../../src/topal-interpreter/se-requirements.md#topal-intp-mode-003--conformance-test-mode).
+
 ## Source behavior
 
 The [debugger](../../../../src/topal-debugger/src/main.rs) creates a fresh
@@ -21,10 +43,8 @@ as well as the script. Never use a fresh session to replay a paused workload.
 Choose one observation at a time. Stop on an unexpected result or safety
 notice. These examples use fixed, self-contained Topal programs.
 
-For an interpreter trace, expect `42` on stdout. On stderr,
-look for `binding.bind` and `evaluation.add` with rules `TOPAL-SYN-BIND-001` and
-`TOPAL-NUM-ADD-001`. Compare the event, rule and detail fields in
-`topal.test-trace/1` JSON Lines. Preserve any diagnostics separately.
+For a new interpreter run, compare stderr and stdout with the
+[expected trace fields and result](#read-a-saved-trace).
 
 ```sh
 rtk proxy target/debug/topal --test examples/debugger/basic-history.t
