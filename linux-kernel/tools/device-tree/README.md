@@ -69,6 +69,47 @@ comparing the provider's cell count with the remaining bytes. Reference
 resolution covers the three [supported lists](../../step-4-device-tree.md#provider-references).
 The reader also preserves raw property bytes.
 
+## Check a root partition read
+
+For a question about the Debian root, read only the [manifest](../../labs/qemu/x86_64/manifest.json)
+and the two saved `facts.block_devices` inventories in the [verification report](../../labs/qemu/x86_64/results/verification.json).
+Look for `topal-root` on `vda` with `/dev/vda1` mounted at `/` as ext4
+in both records. Neither inventory gives an exact partition extent.
+Stop there for a question about the recorded layout.
+
+The [block cases](test_block_read.py) use those files as data and
+invent the partition start, lengths and contents. Inspect the
+[reader](../../kernel/drivers/block-read.t), [sector conversion](../../kernel/transport/virtio-block.t),
+[board selection](../../kernel/arch/x86_64/board/q35-root.t), [hosting](published_directory.py)
+and [compiler output checks](test_compiled_policy.py) before running.
+The 18 cases check alignment, transfer order, owner changes, error
+delivery and byte selection. Stop on the first failure.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_block_read.py -f -v \
+  BlockRead.test_bounds BlockRead.test_plan BlockRead.test_refusal \
+  BlockRead.test_wide BlockRead.test_sequence BlockRead.test_status \
+  BlockRead.test_routing BlockRead.test_payload BlockRead.test_partition \
+  BlockRead.test_units BlockRead.test_transport BlockRead.test_errors \
+  BlockRead.test_root BlockRead.test_board BlockRead.test_combined \
+  BlockRead.test_last_sector BlockRead.test_delivery BlockRead.test_middle
+```
+
+The [nine filesystem cases](test_ext4.py) use an invented superblock.
+The [geometry reader](../../kernel/filesystems/ext4.t) should receive
+the same 1024 bytes from two 512-byte replies and from the middle
+of a 4096-byte reply. Neither result qualifies a mount.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4.py -f -v \
+  Ext4.test_primary Ext4.test_four_k Ext4.test_identity \
+  Ext4.test_shape Ext4.test_legacy Ext4.test_wide \
+  Ext4.test_geometry Ext4.test_groups Ext4.test_records
+```
+
+See [results and limits](../../step-4-root-block.md). No disk image,
+block device, lab runner, VM or guest program is needed.
+
 ## Check a procfs root
 
 Read the [inventory](test_proc_directory.py), [open and listing cases](test_proc_open.py)
