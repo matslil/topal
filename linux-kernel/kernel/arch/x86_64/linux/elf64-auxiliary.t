@@ -192,3 +192,56 @@ pub saved-image-auxv is fn (
   image
     None then no-saved-vector ()
     Some data then check-owner (data, (owner, report))
+
+# TK-X64-ELF-STACK-001. Walk already copied octets. Each zero ends
+# one string, including an empty one. Never read through an address.
+octet? is fn (value : Int) -> Boolean
+  (value >= 0) and (value < 256)
+
+next-string is fn (
+  (at : Int, first : Boolean, valid : Boolean, starts : List Int),
+  value : Int
+) -> (Int, Boolean, Boolean, List Int)
+  ok is valid and (octet? value)
+  first
+    true then (at + 1, value = 0, ok, starts append at)
+    false then (at + 1, value = 0, ok, starts)
+
+string-locations is fn (start : Int, bytes : List Int) -> Optional List Int
+  empty : List Int is Empty
+  result is bytes fold (start, true, true, empty) { state, value } next-string (state, value)
+  complete-strings result
+
+complete-strings is fn ((at : Int, ended : Boolean, valid : Boolean, starts : List Int)) -> Optional List Int
+  missing : Optional List Int is None
+  valid and ended
+    true then Some starts
+    false then missing
+
+vector-words is fn (arguments : List Int, environment : Optional List Int) -> Optional List Int
+  missing : Optional List Int is None
+  empty : List Int is Empty
+  count : Int is entry-count arguments
+  argv is ((empty append count) concat arguments) append 0
+  environment
+    None then missing
+    Some env then Some ((argv concat env) append 0)
+
+join-words is fn (args : Optional List Int, env : Optional List Int) -> Optional List Int
+  missing : Optional List Int is None
+  args
+    None then missing
+    Some values then vector-words (values, env)
+
+# The upper bound is the exclusive end of the packed environment.
+# The copy owner supplies at least the normalized first argument.
+pub stack-vector-words is fn (
+  (start : Int, limit : Int), (arguments : List Int, environment : List Int)
+) -> Optional List Int
+  missing : Optional List Int is None
+  env is start + (entry-count arguments)
+  fits is (env + (entry-count environment)) = limit
+  valid is ((start > 0) and (env > start)) and ((word? limit) and fits)
+  valid
+    false then missing
+    true then join-words (string-locations (start, arguments), string-locations (env, environment))
