@@ -1176,3 +1176,128 @@ pub program-files is fn (
   format
     MainTablePlan plan then file-tables (plan, (tables, hooks))
     otherwise UnknownFiles
+
+# TK-X64-ELF-LOAD-INPUT-001. Decode the accepted table in file order.
+# The seven fields are original index, flags, offset, virtual start,
+# file length, memory length and alignment. No physical field is used.
+load-fields is fn (bytes : List Int, (index : Int, at : Int)) -> (Int, Int, Int, Int, Int, Int, Int)
+  flags is little (bytes, at + 4, 4)
+  offset is little (bytes, at + 8, 8)
+  start is little (bytes, at + 16, 8)
+  stored is little (bytes, at + 32, 8)
+  memory is little (bytes, at + 40, 8)
+  alignment is little (bytes, at + 48, 8)
+  (index, flags, offset, start, stored, memory, alignment)
+
+load-entry is fn (
+  rows : List (Int, Int, Int, Int, Int, Int, Int), (bytes : List Int, index : Int)
+) -> List (Int, Int, Int, Int, Int, Int, Int)
+  at is index * 56
+  (little (bytes, at, 4)) = 1
+    true then rows append (load-fields (bytes, (index, at)))
+    false then rows
+
+load-rows is fn (bytes : List Int, count : Int) -> List (Int, Int, Int, Int, Int, Int, Int)
+  initial : List (Int, Int, Int, Int, Int, Int, Int) is Empty
+  indices is collect (0 iterate ({ i } i + 1) take-while ({ i } i < count))
+  indices fold initial { rows, index } load-entry (rows, (bytes, index))
+
+# None means no current input. A complete table may have zero loads.
+no-load-input is fn () -> Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int))
+  absent : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)) is None
+  absent
+
+load-input is fn (
+  (object : Int, version : Int, size : Int),
+  (kind : Int, entry : Int, offset : Int, count : Int, bytes : List Int)
+) -> Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int))
+  width is count * 56
+  complete is (width = (entry-count bytes)) and ((count > 0) and (count <= 1170))
+  present is (offset >= 0) and ((offset + width) <= size)
+  complete and present
+    false then no-load-input ()
+    true then Some (object, version, size, kind, entry, offset, count, load-rows (bytes, count))
+
+load-position is fn ((kind : Int, entry : Int, offset : Int, count : Int)) -> Int
+  offset
+
+same-owner? is fn (image : (Int, Int), (object : Int, version : Int, size : Int)) -> Boolean
+  image = (object, version)
+
+main-load-block is fn (
+  (image : (Int, Int), owner : (Int, Int, Int), facts : (Int, Int, Int, Int)),
+  (offset : Int, bytes : List Int)
+) -> Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int))
+  (offset = (load-position facts)) and (same-owner? (image, owner))
+    true then selected-loads ((owner, bytes), facts)
+    false then no-load-input ()
+
+direct-loads is fn (
+  (facts : (Int, Int, Int, Int), owner : (Int, Int, Int)),
+  (image : (Int, Int), block : (Int, List Int), stack : StackDeclaration)
+) -> Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int))
+  main-load-block ((image, owner, facts), block)
+
+named-loads is fn (
+  (facts : (Int, Int, Int, Int), owner : (Int, Int, Int)),
+  (key : (Int, Int, List Int, Int, Int, Int, Int), block : (Int, List Int), header : List Int, table : List Int, stack : StackDeclaration)
+) -> Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int))
+  main-load-block ((origin-image key, owner, facts), block)
+
+single-loads is fn (
+  (facts : (Int, Int, Int, Int), tables : ProgramTables), owner : (Int, Int, Int)
+) -> Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int))
+  tables
+    DirectTables data then direct-loads ((facts, owner), data)
+    otherwise no-load-input ()
+
+first-loads is fn (
+  (facts : (Int, Int, Int, Int), second : (Int, Int, Int, Int), tables : ProgramTables), owner : (Int, Int, Int)
+) -> Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int))
+  tables
+    PairedTables data then named-loads ((facts, owner), data)
+    otherwise no-load-input ()
+
+selected-main-loads is fn (files : ProgramFiles, owner : (Int, Int, Int)) -> Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int))
+  files
+    SingleFile data then single-loads (data, owner)
+    TwoFiles data then first-loads (data, owner)
+    otherwise no-load-input ()
+
+pub program-main-loads is fn (files : ProgramFiles, current : Optional (Int, Int, Int)) -> Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int))
+  current
+    None then no-load-input ()
+    Some owner then selected-main-loads (files, owner)
+
+private-owner is fn (
+  (object : Int, version : Int, name : List Int, selected : Int, size : Int, mode : Int, description : Int)
+) -> (Int, Int, Int)
+  (selected, description, size)
+
+private-loads is fn (
+  (facts : (Int, Int, Int, Int), current : Optional (Int, Int, List Int, Int, Int, Int, Int)),
+  (key : (Int, Int, List Int, Int, Int, Int, Int), block : (Int, List Int), header : List Int, table : List Int, stack : StackDeclaration)
+) -> Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int))
+  (matching-key? (key, current)) and (facts = (file-facts header))
+    false then no-load-input ()
+    true then selected-loads ((private-owner key, table), facts)
+
+selected-loads is fn (
+  (owner : (Int, Int, Int), bytes : List Int), (kind : Int, entry : Int, offset : Int, count : Int)
+) -> Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int))
+  load-input (owner, (kind, entry, offset, count, bytes))
+
+second-loads is fn (
+  (first : (Int, Int, Int, Int), facts : (Int, Int, Int, Int), tables : ProgramTables),
+  current : Optional (Int, Int, List Int, Int, Int, Int, Int)
+) -> Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int))
+  tables
+    PairedTables data then private-loads ((facts, current), data)
+    otherwise no-load-input ()
+
+pub program-interpreter-loads is fn (
+  files : ProgramFiles, current : Optional (Int, Int, List Int, Int, Int, Int, Int)
+) -> Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int))
+  files
+    TwoFiles data then second-loads (data, current)
+    otherwise no-load-input ()
