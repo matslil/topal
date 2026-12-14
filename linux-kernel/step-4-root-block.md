@@ -166,3 +166,61 @@ source record. This was self-review. Live transport, validation of
 bitmap and inode table locations, journal state, feature compatibility
 and mounting remain open. No disk image or VM was used. The
 [private diagnostic](step-4-status.md#diagnostic-handoff) stays paused.
+
+## Selecting the root inode
+
+TK-DEC-462 through TK-DEC-465 carry a [verified descriptor](#ordinary-group-descriptors)
+through [table checks and inode selection](design/root-block.md#tk-ext4-inode-001).
+The [cases](tools/device-tree/README.md#check-the-inode-table-and-root-directory)
+use invented records, including the primary, group descriptor and
+inode. The reference checksums use the separate polynomial division
+in [test_crc32c.py](tools/device-tree/test_crc32c.py).
+
+The ordinary 4096-byte layout holds 64 inodes of 256 bytes in four
+blocks. The table can start at block 124 in the first 128-block group.
+Starting at 125 crosses the boundary. The reader also rejected overlap
+with either bitmap, the primary, descriptors and reserved space. A
+nonzero high word on the table pointer moved the synthetic table
+beyond the partition. The flexible layout admitted a table outside
+its own group and still rejected one past the filesystem end. An
+uninitialized group and a different creator gave no usable table.
+
+| Observation | Result |
+| --- | --- |
+| Group 0, table at block 8 | Inodes 1, 2 and 64 at relative bytes 32768, 33024 and 48896 |
+| Group 1, table at block 136 | Inodes 65 and 128 at bytes 557056 and 573184 |
+| Wrong source, stale ticket, mismatched offset or extent, non-octet input | No inode |
+| Incorrect number at a matching location, changed generation, wrong seed or changed last byte | Checksum mismatch |
+| 256-byte slots with extension sizes 4 and 128 | Both checksum halves checked |
+| Extension sizes 6 and 132 | Rejected before checksum comparison |
+| 128-byte slot or zero extension | Only low checksum compared, all other slot bytes covered |
+
+For the synthetic Q35 volume, the [reader](kernel/filesystems/ext4.t)
+received the primary in sectors 2050 and 2051 under ticket 11 and
+group zero in sector 2056 under ticket 12. Ticket 13 selected the
+second half of sector 2112. The resulting directory observation
+retains inode 2 and reports mode `040755`, two links, 4096 bytes
+and eight sectors. The prior ticket and a failed final transfer
+returned no root. A regular file, a different inode number, a missing
+link count, empty data or zero sectors failed the directory checks.
+The size and sector tests independently vary the high fields, units
+and feature bits.
+
+The first directory caller bound `root`. Both interpreter modes
+accepted the fixture and the compiler rejected that name as a duplicate
+at `-O0`. The comparison stopped there. Using `read-root` removes
+the collision with the [root namespace](../spec/modules.md#topal-namespace-root-001--executable-root-namespace).
+This work does not resolve the tool difference or change the language.
+
+Across these stages all 23 inode, 10 primary integrity and 13 descriptor
+cases passed. Each used the directory and file interpreters and hosted
+compiler at `-O0` and `-O2`, with a 512 MiB cap and swap disabled.
+The descriptor suite ran again after the two readers began sharing
+the delivery checks. I treated the change as high risk and reviewed
+unit conversions, group bounds, overlaps, source and ticket identity,
+checksum width and the order of field validation. This was self-review.
+
+The fixtures do not establish allocation, block mapping or directory
+contents. Live I/O, journal recovery, supported features, ownership
+and mounting remain open. No disk image or VM was used and the
+[private diagnostic](step-4-status.md#diagnostic-handoff) stays paused.
