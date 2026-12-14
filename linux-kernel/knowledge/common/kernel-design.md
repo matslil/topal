@@ -299,3 +299,34 @@ before interpreting records. Review indexed nodes, alternative
 name representations and the VFS mapping separately. Recheck the
 record, checksum and feature boundaries on baseline changes.
 
+## LK-CORE-EXT4-008 — Linear directory iteration
+
+Reviewed for Linux 7.2.9 and a stable directory of whole plain
+[checksummed blocks](#lk-core-ext4-007--linear-directory-blocks).
+Distinguish the format on disk from the choice of iterator. When the
+[compatible directory index feature](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ext4.h#L2155-L2164)
+is present, even a one-block directory without the inode index flag
+can take the [hash path](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/dir.c#L37-L55).
+Keep [iterator selection and fallback](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/dir.c#L147-L164)
+separate from recognizing a plain block.
+
+For a successful [linear pass](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/dir.c#L275-L332),
+the next live entry begins at the position passed to the
+[directory callback](https://github.com/gregkh/linux/blob/v7.2.9/include/linux/fs.h#L3581-L3590).
+The [native encoder](https://github.com/gregkh/linux/blob/v7.2.9/fs/readdir.c#L341-L374)
+associates that position with the preceding entry. The
+[last returned record](https://github.com/gregkh/linux/blob/v7.2.9/fs/readdir.c#L398-L412)
+carries the stopping position. In an uninterrupted scan this is the
+next active start or the directory length at EOF. Skip free slots and
+checksum tails even across a block boundary. Applications must still
+treat the [cookie as opaque](../x86_64/abi-and-entry.md#lk-x64-dirent-layout-001--native-directory-records).
+
+The [ext4 hints](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ext4.h#L2549-L2558)
+0 through 7 [map](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ext4.h#L3002-L3012)
+to [directory types](https://github.com/gregkh/linux/blob/v7.2.9/include/linux/fs_dirent.h#L37-L44)
+0, 8, 4, 2, 6, 1, 12 and 10 respectively. Unknown stays unknown.
+Recheck these definitions, the iterator and both record writes on a
+baseline change. [TK-EXT4-ITERATION-001](../../design/root-block.md#tk-ext4-iteration-001)
+covers immutable linear results. Mutation, indexed order, signals,
+partial copies and error recovery need separate observations.
+
