@@ -429,6 +429,14 @@ The [pathname bound](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/li
 is 4096 bytes including the terminator. After copying the name,
 the [common path](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L1843-L1856)
 can still return `EAGAIN` if a pending process limit check fails.
+The [process limit recheck](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L1837-L1853)
+uses the task's pending flag. Without that flag, the count cannot
+block this step. With it, a continuing excess leaves the check pending
+and returns [error 11](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/asm-generic/errno-base.h#L15).
+Otherwise the pending flag clears before opening the file. A later
+open failure does not reinstate it. The [Topal admission](../../design/exec-input.md#tk-x64-exec-admission-001)
+requires the accounting owner's answer for a pending check.
+
 [Preparation](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L1447-L1455)
 [opens the file](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L769-L805)
 before counting argument slots. For ordinary `execve`, use the
