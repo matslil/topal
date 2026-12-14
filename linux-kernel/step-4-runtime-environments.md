@@ -532,3 +532,60 @@ accounting and permissions, commit the flag update and retain the same
 namespace through file acquisition. The tests supply these observations.
 A matching identifier alone cannot prove freshness. No guest ran.
 The [diagnostic pause](step-4-status.md#diagnostic-handoff) continues.
+
+## Carrying the process limit across attempts
+
+[TK-DEC-447 to 449](design/process-count.md) replace a supplied excess
+bit in the hosted scenario with a [Topal calculation](kernel/policy/process-count.t)
+on [ordered account rows](knowledge/x86_64/abi-and-entry.md#lk-x64-nproc-001--process-count-on-ordinary-exec).
+The owner supplies a consistent snapshot. The [startup module](kernel/arch/x86_64/startup/lookup.t)
+copies the name, requests a count if needed and returns the next task
+state. The owner installs the value from `step-account`. `program-result` checks
+the installed state and running image before returning the outcome
+for search.
+
+The [account samples](tools/device-tree/test_process_count.py) use
+counts of four, six and two. A soft limit of four and namespace
+ceilings of six and two admit this chain. Lowering the first bound
+or exceeding either parent bound reports excess. Each row has its
+own account. Changing the parent user, repeating a namespace or
+omitting the last row gives no answer. The 32-bit comparison exercises
+the arithmetic with another width. It qualifies no other target.
+
+The [attempt cases](tools/device-tree/test_exec_account.py) start
+with attempt nine on one image. The outcomes below follow separate
+branches from that state.
+
+| First observation | State for attempt ten | Other evidence |
+| --- | --- | --- |
+| Missing terminator in the readable name | Still pending | No count requested for the failed copy |
+| Four threads against three | Still pending | A fresh count against four admits the retry |
+| Four against four, then file absent | Cleared | A request for `/bin/busybox` selects the expected metadata without another count |
+| Four against four, then execution refused | Cleared | A new permission decision can admit the alias on a later attempt |
+| Incomplete count | Still pending | No error number or search authorization inferred |
+
+A receipt for another caller, attempt, namespace, user or width cannot
+clear the flag. Supplying the old state or changing the running image
+withholds the settled result. The test with boot metadata derives
+the current identity from the [process image](kernel/vfs/descriptors.t)
+and rejects a mismatched size. It opens no real file.
+
+The interpreter initially reported `E-FUNCTION-ARGUMENT-TYPE` at the
+settlement call. Naming the attempt and receipt separately in the
+parameter pattern preserved the two input pairs and let the existing
+interpreter and compiler accept the call. No language rule changed.
+
+All 23 hosted cases passed in stages with a 512 MiB limit and swap
+disabled. The [eight earlier admission cases](tools/device-tree/README.md#check-the-process-limit-before-file-search)
+passed before removal of a direct result reader. After removal, all
+[five count and nine account cases](tools/device-tree/README.md#check-a-process-count-across-attempts)
+and the [combined first read](tools/device-tree/test_program_input.py)
+passed. Each case checked the directory and file interpreter paths
+and the hosted x86-64 compiler at `-O0` and `-O2`.
+
+I treated this as high risk and reviewed the account order, signed
+bounds, stale answers, changes of caller and adoption before lookup.
+These tests establish behavior given the supplied records. Maintaining
+the counts, changing credentials, serializing the owner and enforcing
+the result on a live task remain open. No guest ran. The
+[paused diagnostic](step-4-status.md#diagnostic-handoff) remains separate.
