@@ -35,6 +35,8 @@ classes can run imports and exit successfully with no tests. If the
 runner is missing or replaces the arguments, inspect the intended
 invocation in source. Keep the selection narrow and verify the report.
 
+For `topal test`, [trace the final value](../topal-debug/references/toolchain.md#check-what-one-topal-test-can-start)
+before running a case. One selected test can start a separate application.
 For a hosted comparison, [review the selected source files](../topal-debug/references/toolchain.md#review-the-selected-source-files)
 for each tool before the first run. Verify that every supported entry
 point uses the intended fixture. Compiler metadata checked after a build
@@ -129,14 +131,28 @@ answer. Derive the expected bytes from the pinned contract and fixture.
 | Instructions or skills | Check discovery, syntax, links and authority. Walk through success, expected failure and unavailable prerequisites. Verify commands against this checkout and distinguish inspection from execution. |
 
 Run memory-intensive checks through [the bounded runner](../../../scripts/run_bounded.py),
-including Cargo formatting, builds, tests and Clippy. From the repository root,
-these examples select one Topal case and one Rust integration suite.
+including Cargo formatting, builds, tests and Clippy. For a selection
+question about the [self-check](../../../tests/standard-library/harness.t),
+use just its file from the repository root. Expect exactly its path and
+stop. A missing or unexpected result leaves selection unverified.
 
 ```sh
-rtk scripts/run_bounded.py -- target/debug/topal test --list --filter harness tests/standard-library
-rtk scripts/run_bounded.py -- target/debug/topal test --jobs 1 --exact tests/standard-library/harness.t tests/standard-library
-rtk scripts/run_bounded.py -- cargo test -p topal-lsp --test protocol
+rtk scripts/run_bounded.py --memory-limit 512M -- target/debug/topal test --list tests/standard-library/harness.t
 ```
+
+For a separate execution check, review the self-check and its result
+type first. Expect one `PASS` for that path and zero failures.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- target/debug/topal test tests/standard-library/harness.t
+```
+
+To check which diagnostic the editor test expects, read the
+[LSP transcript](../../../src/topal-lsp/tests/protocol.rs). The fixture
+sends `#` on open and expects `E-UNKNOWN-TOKEN`. That answers the
+expectation question. Verifying actual delivery would require the Rust
+integration test, which starts a [language server](../../../src/topal-lsp/src/main.rs)
+over standard input and output.
 
 Use binaries built for the revision being verified. Check the selection actually
 ran. For a failed check, inspect the baseline, expected result, setup and first
