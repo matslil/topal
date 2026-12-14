@@ -5,6 +5,34 @@ needs the [ordinary copy rules](../knowledge/x86_64/abi-and-entry.md#lk-x64-exec
 The [bounded copy](runtime-environments.md#tk-linux-exec-vectors-001)
 still serves its static profile. Keep the two contracts separate.
 
+## TK-X64-EXEC-LOOKUP-001
+
+TK-DEC-437 separates [pathname copying](../knowledge/x86_64/abi-and-entry.md#lk-x64-exec-002--executable-pathname)
+from file search for ordinary `execve`. Use the existing VFS copy over
+a stable readable prefix. Only bytes up to the first NUL or the target
+bound count. An empty name, an inaccessible next byte and exhaustion
+of the bound give distinct errors. A missing observation or malformed
+octet gives no decision. Pair the outcome with the running image.
+Only a copied name can advance to the process limit check.
+
+TK-DEC-438 uses the [local search](interpreter-lookup.md#tk-vfs-local-search-001)
+after the owner has confirmed the process can proceed. Keep the saved
+caller, namespace and permissions fixed for the duration of one request.
+Recheck the running identity before search. Use its lifetime and
+generation to qualify the spelling in the VFS report. Compare those
+fields and the original bytes before consuming either success or failure.
+Reject mixed results and unsupported error numbers. A delegated path
+requires another resolver. Missing evidence cannot imply absence.
+
+Return the original caller, original spelling, selected regular object,
+size and mode for an independent execution decision. Even a zero-length
+regular file can reach this decision. No file may supply bytes or enter
+the [vector copy](#tk-x64-exec-input-001) on this evidence alone. The
+owner must complete admission, pin the same file, and use the original
+spelling with its terminator for `AT_EXECFN`. The 4096-byte bound,
+40-link budget and error numbers belong to the ABI adapter. Other
+targets can reuse the same VFS operations with their own settings.
+
 ## TK-LINUX-EXEC-INPUT-001
 
 TK-DEC-431 separates the count and space calculation from byte

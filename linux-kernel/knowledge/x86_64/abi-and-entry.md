@@ -425,6 +425,17 @@ The [long copy](https://github.com/gregkh/linux/blob/v7.2.9/fs/namei.c#L161-L177
 bounds the search for the terminator by `PATH_MAX`.
 See [execve errors](https://man7.org/linux/man-pages/man2/execve.2.html).
 
+The [pathname bound](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/linux/limits.h#L13)
+is 4096 bytes including the terminator. After copying the name,
+the [common path](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L1843-L1856)
+can still refuse the process limit check before preparing the
+executable. [Preparation](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L1447-L1455)
+[opens the file](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L769-L805)
+before counting argument slots. For ordinary `execve`, use the
+[local search rules](#lk-x64-elf-002--opening-the-selected-interpreter)
+including final link traversal and a separate execution decision.
+The empty user name has already failed at copy time.
+
 For an ordinary [current-directory request](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L1465-L1474)
 the kernel retains the submitted name. It [copies that string](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L1869-L1874)
 for [AT_EXECFN](https://man7.org/linux/man-pages/man3/getauxval.3.html),
@@ -435,7 +446,9 @@ have distinct sources.
 
 The [bounded binding](../../design/runtime-environments.md#tk-linux-exec-name-001)
 admits one spelling and searches only the first 256 bytes. Linux also
-supports other files, aliases and relative names. Recheck name copying,
+supports other files, aliases and relative names. The
+[ordinary lookup](../../design/exec-input.md#tk-x64-exec-lookup-001)
+keeps that spelling across link expansion. Recheck name copying,
 lookup, failure order, executable identity and auxiliary data together
 when refreshing the baseline.
 
