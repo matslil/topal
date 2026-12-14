@@ -816,7 +816,7 @@ pub file-snapshot-outcome is fn (result : SnapshotReadCompletion) -> Record (ref
 
 # TK-VFS-SNAPSHOT-PUBLICATION-001. A receipt proves the offered bytes
 # in this model. The adapter must also agree to return their full count.
-same-snapshot-reference? is fn (expected : Optional (Int, Int), actual : Optional (Int, Int)) -> Boolean
+same-read-reference? is fn (expected : Optional (Int, Int), actual : Optional (Int, Int)) -> Boolean
   expected
     None then absent-reference? actual
     Some pair then same-reference? (pair, actual)
@@ -857,7 +857,7 @@ pub file-publish-snapshot is fn (
 ) -> SnapshotPublication
   expected is file-snapshot-outcome pending
   value is checked value
-  owner is same-snapshot-reference? (expected reference, checked reference)
+  owner is same-read-reference? (expected reference, checked reference)
   request is ((expected offset) = (checked offset)) and ((expected count) = (checked count))
   transfer is ((expected amount) = (checked amount)) and ((expected pieces) = (checked pieces))
   failed is ((expected invalid) = (checked invalid)) and ((expected refused) = (checked refused))
@@ -1502,3 +1502,62 @@ pub range-outcome is fn (
 ) -> Record (reference : Optional (Int, Int), offset : Optional Int, count : Int, bytes : Optional List Int, invalid : Boolean, refused : Boolean, untouched : Boolean)
   pending
     CheckedRange fields then range-report fields
+
+# TK-DEC-490. A byte receipt alone cannot commit the proposed position.
+pub RangePublication is Union
+  PublishedRange : (RangeDescription, Optional Int)
+
+published-owner is fn ((state : RangeDescription, value : Optional Int)) -> RangeDescription
+  state
+
+published-value is fn ((state : RangeDescription, value : Optional Int)) -> Optional Int
+  value
+
+pub range-published-state is fn (result : RangePublication) -> RangeDescription
+  result
+    PublishedRange fields then published-owner fields
+
+pub range-published-value is fn (result : RangePublication) -> Optional Int
+  result
+    PublishedRange fields then published-value fields
+
+range-value? is fn (
+  result : Record (reference : Optional (Int, Int), offset : Optional Int, count : Int, bytes : Optional List Int, invalid : Boolean, refused : Boolean, untouched : Boolean),
+  number : Int
+) -> Boolean
+  immediate is (result untouched) and (absent-reference? (result reference))
+  error is (result invalid) or (result refused)
+  result bytes
+    Some bytes then (entry-count bytes) = number
+    None then (immediate and (number <= 0)) or (error and (number < 0))
+
+checked-range? is fn (
+  expected : Record (reference : Optional (Int, Int), offset : Optional Int, count : Int, bytes : Optional List Int, invalid : Boolean, refused : Boolean, untouched : Boolean),
+  checked : Record (reference : Optional (Int, Int), offset : Optional Int, count : Int, bytes : Optional List Int, invalid : Boolean, refused : Boolean, untouched : Boolean, value : Optional Int)
+) -> Boolean
+  owner is same-read-reference? (expected reference, checked reference)
+  request is ((expected offset) = (checked offset)) and ((expected count) = (checked count))
+  bytes is read-confirmed? (expected bytes, checked bytes)
+  failed is ((expected invalid) = (checked invalid)) and ((expected refused) = (checked refused))
+  flags is failed and ((expected untouched) = (checked untouched))
+  same is (owner and request) and (bytes and flags)
+  checked value
+    None then false
+    Some number then same and (range-value? (expected, number))
+
+publish-call is fn (
+  (state : RangeDescription, proposed : RangeTransition, reference : Optional (Int, Int), supplied : Optional Int, count : Int),
+  (accepted : Boolean, value : Optional Int)
+) -> RangePublication
+  absent : Optional Int is None
+  accepted
+    false then PublishedRange (state, absent)
+    true then PublishedRange (range-state proposed, value)
+
+pub range-publish is fn (
+  pending : RangeReceipt,
+  checked : Record (reference : Optional (Int, Int), offset : Optional Int, count : Int, bytes : Optional List Int, invalid : Boolean, refused : Boolean, untouched : Boolean, value : Optional Int)
+) -> RangePublication
+  accepted is checked-range? (range-outcome pending, checked)
+  pending
+    CheckedRange fields then publish-call (fields, (accepted, checked value))
