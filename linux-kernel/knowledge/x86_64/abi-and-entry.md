@@ -672,6 +672,18 @@ precedes the security check, which precedes format selection. A
 handler can decline with `ENOEXEC` while another format is still
 possible. A decision about this handler alone cannot settle `execve`.
 
+For the [ordinary name](#lk-x64-exec-002--executable-pathname),
+successful open and preparation precede [argument and environment
+copying](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L1851-L1898).
+The [credential check](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L1776-L1800)
+then precedes [handler search](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L1731-L1749).
+This order matters even for a regular file of length zero. If opening
+and preparation succeeded, an inaccessible argument slot can still
+give [`EFAULT`](https://man7.org/linux/man-pages/man2/execve.2.html)
+before any attempt to identify the format. A zero-byte prefix can
+reach policy if copying and the intervening checks succeeded. See
+the [main file handoff](../../design/exec-input.md#tk-x64-exec-open-001).
+
 The [native ELF handler](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L855-L871)
 checks the signature, [type 2 or 3](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/linux/elf.h#L74-L75),
 [native machine](https://github.com/gregkh/linux/blob/v7.2.9/arch/x86/include/asm/elf.h#L142-L147)
