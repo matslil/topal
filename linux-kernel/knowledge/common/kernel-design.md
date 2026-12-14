@@ -389,3 +389,24 @@ It does not implement Linux direct I/O or its alignment contract.
 Recheck EOF, zero-fill and representation rules when updating the
 baseline. Concurrent updates and partial user copies remain separate.
 
+## LK-CORE-EXT4-011 — Child directories
+
+Reviewed for Linux 7.2.9 on a stable filesystem with
+[linear directory blocks](#lk-core-ext4-007--linear-directory-blocks).
+The [directory format](https://docs.kernel.org/filesystems/ext4/directory.html)
+associates each name with an inode. When creating a block-backed
+directory, Linux [passes the parent number](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/namei.c#L2971-L2994)
+and [writes the two leading entries](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/namei.c#L2925-L2948).
+The first names the new directory. The second names its parent.
+The [empty directory check](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/namei.c#L3080-L3109)
+checks the self number and a nonzero parent. The [ordinary lookup](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/namei.c#L1774-L1792)
+rejects an entry pointing back to its containing directory.
+
+For [Topal descent](../../design/root-block.md#tk-ext4-descent-001)
+the retained lookup also identifies the expected parent. Check both
+numbers against that traversal and keep every ancestor out of ordinary
+descent. This is a consistency check for the stable Topal view.
+Resolving a caller's `..` still requires its namespace and mount context.
+Recheck directory initialization, lookup and [iteration](#lk-core-ext4-008--linear-directory-iteration)
+on a baseline change.
+

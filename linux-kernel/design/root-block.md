@@ -365,3 +365,35 @@ Never label arbitrary bytes with the requested identity. A waiting or
 failed read has no piece to deliver. Provider acceptance and application
 delivery are separate observations. Neither confers authority to open
 a file or mount a volume.
+
+## TK-EXT4-DESCENT-001
+
+TK-DEC-492 checks the two [leading entries](../knowledge/common/kernel-design.md#lk-core-ext4-011--child-directories)
+against the current and parent inode numbers. At the root both are
+2. Below it, derive both numbers from the verified traversal. Keep
+the physical order and type checks, reject missing or duplicate
+names and retain the same pair on continuation blocks. Check every
+block using the current directory's own checksum seed.
+
+TK-DEC-493 keeps all physical ranges of ancestor directory leaves,
+including unwritten ranges. Require an initialized first block and
+disjoint ranges for each new directory. Refuse initialized file data
+overlapping any of these ranges, even if a different run supplies
+the first requested byte. Keep all existing allocation, group and
+metadata checks. This protects the traversed chain only.
+
+TK-DEC-494 starts the next [linear walk](#tk-ext4-iteration-001)
+from a [verified member](#tk-ext4-lookup-001). Require a directory
+mode, a supported layout and a matching observation from the owner
+that grants traversal. Bind the grant to the same partition, object,
+generation, size, mode bits and links as the [regular view](#tk-ext4-range-001).
+Keep directory and regular observations separate. Retain the checked
+allocation map, the ancestor inode numbers and all prior tickets,
+including the selected directory's inode ticket. Reject an ordinary
+component naming the current directory or any ancestor. Only a
+completed walk can start another lookup.
+
+The caller supplies one authorized descent at a time and retains
+the stable mount and credentials. This interface cannot interpret
+parent traversal, symlinks, mount crossings, indexed directories
+or changes to the namespace. No storage observation grants access.
