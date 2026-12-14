@@ -218,7 +218,7 @@ pub load-span is fn (layout : LoadIntervals) -> LoadSpan
 
 # TK-LINUX-ELF-PLACEMENT-001. A proposal names one file version and
 # the first page in the final layout. It does not choose an address.
-pub PlacementIssue is Enum (PositionReady, UnavailableLoads, DifferentFile, InvalidDomain, FixedPosition, PositionAlignment, PositionBounds)
+pub PlacementIssue is Enum (PositionReady, UnavailableLoads, DifferentFile, InvalidDomain, FixedPosition, PositionAlignment, PositionBounds, InvalidReservation, OccupiedPage)
 
 pub FilePlacement is Union
   MissingPlacement
@@ -310,3 +310,46 @@ pub propose-pages is fn (
   offer
     None then MissingPlacement
     Some data then position-file (data, (input, page, minimum, ceiling))
+
+# Only final pages matter for this check. Occupied intervals can be
+# unsorted, repeated or overlapping. Invalid ranges fail the whole view.
+reservation? is fn (
+  (page : Int, minimum : Int, ceiling : Int), (low : Int, high : Int)
+) -> Boolean
+  inside is (minimum <= low) and ((low < high) and (high <= ceiling))
+  inside and ((congruent? ((low, 0), page)) and (congruent? ((high, 0), page)))
+
+available? is fn (
+  occupied : List (Int, Int),
+  (index : Int, flags : Int, offset : Int, stop : Int, start : Int, zero : Int, end : Int, low : Int, high : Int, alignment : Int)
+) -> Boolean
+  occupied fold true { free, (left, right) } free and ((right <= low) or (high <= left))
+
+check-reservations is fn (
+  (rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), page : Int, minimum : Int, ceiling : Int),
+  occupied : List (Int, Int)
+) -> PlacementIssue
+  valid is occupied fold true { ok, pair } ok and (reservation? ((page, minimum, ceiling), pair))
+  free is rows fold true { ok, row } ok and (available? (occupied, row))
+  ranges is placement-check (PositionReady, (not valid, InvalidReservation))
+  placement-check (ranges, (not free, OccupiedPage))
+
+placement-issue is fn (
+  (info : (Int, Int, Int, Int, Int, Int, Int), page : Int, shift : Int, entry : Optional Int, table : Optional (Int, Boolean), rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  (minimum : Int, ceiling : Int, occupied : List (Int, Int))
+) -> PlacementIssue
+  check-reservations ((rows, page, minimum, ceiling), occupied)
+
+checked-position is fn (placement : FilePlacement, issue : PlacementIssue) -> FilePlacement
+  issue
+    PositionReady then placement
+    otherwise RefusedPosition issue
+
+pub place-file is fn (
+  input : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)),
+  (offer : Optional (Int, Int, Int), page : Int, minimum : Int, ceiling : Int, occupied : List (Int, Int))
+) -> FilePlacement
+  proposed is propose-pages (input, (offer, page, minimum, ceiling))
+  proposed
+    FilePages data then checked-position (proposed, placement-issue (data, (minimum, ceiling, occupied)))
+    otherwise proposed
