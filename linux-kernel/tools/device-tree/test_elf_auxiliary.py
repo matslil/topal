@@ -6,6 +6,7 @@ import unittest
 from published_directory import LINUX_LIBRARY, PublishedComparison
 from test_device_tree import Some, display
 from test_elf_interpreter import POLICY, TABLE
+from test_elf_placement import INTERVALS, LOADS, PAIR
 
 
 NATIVE = TABLE.with_name("elf64-auxiliary.t")
@@ -56,6 +57,28 @@ FULL = [(33, 32768)] + CORE[:8] + [(8, 1)] + CORE[9:14] + [(23, 1)] + CORE[15:] 
 
 def encoded(pairs):
     return b"".join(struct.pack("<QQ", tag, value) for tag, value in pairs)
+
+
+IMAGE = BASE + INTERVALS + """
+layout is policy elf-loads place-program
+associate is policy elf-loads image-startup
+retain is linux elf64-auxiliary saved-image-auxv
+unused : List (Int, Int) is Empty
+no-input : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)) is None
+no-offer : Optional (Int, Int, Int) is None
+""" + PAIR + """
+moved is (first, Some (5, 42, 28672), 4096, 4096, 65536, unused)
+paired is layout ((both, main, peer), moved)
+alone is layout ((one, main, no-input), direct)
+no-keys : List (Int, Int, Int) is Empty
+main-key is no-keys append (8, 41, 32768)
+keys is main-key append (5, 42, 4096)
+active is Some (31, 8, 42, 42, 8, 32768)
+accepted is Some (31, 8)
+receipt is (running is active, accepted is accepted, files is keys)
+bound is associate (paired, receipt)
+"""
+BINDINGS = [NATIVE, LOADS, AUXILIARY]
 
 
 class ElfAuxiliary(PublishedComparison):
@@ -177,6 +200,62 @@ zero is Some (101, 102, 103, 104, false, false, Some 0)
         # do not establish non-overlap or an actual target address space.
         cases.append((f"vector (program, report with (payloads is Some {display(end)}))", Some(pairs)))
         self.compare_pairs(cases)
+
+    def compare_images(self, cases, extra=""):
+        calls, expected = zip(*cases, strict=True)
+        body = IMAGE + extra + "\n(\n  " + ",\n  ".join(calls) + "\n)\n"
+        self.compare_text(body, LIBRARIES, BINDINGS, display(expected), check_file=True)
+
+    def test_identity(self):
+        self.compare_images([
+            ("bound", Some((31, 8, *START))),
+            ("associate (alone, receipt with (files is main-key))",
+             Some((31, 8, 4096, 20481, 12352, 3, 20481, 0))),
+            ("associate (alone, receipt)", None),
+            ("associate (paired, receipt with (files is main-key))", None),
+        ])
+
+    def test_versions(self):
+        changes = [
+            [(8, 41, 32768), (5, 43, 4096)],
+            [(8, 40, 32768), (5, 42, 4096)],
+            [(8, 41, 32767), (5, 42, 4096)],
+            [(8, 41, 32768), (5, 42, 4095)],
+            [(8, 41, 32768), (6, 42, 4096)],
+            [(5, 42, 4096), (8, 41, 32768)],
+            [(8, 41, 32768), (5, 42, 4096), (9, 43, 4096)],
+        ]
+        cases = []
+        for files in changes:
+            value = "no-keys" + "".join(" append " + display(item) for item in files)
+            cases.append((f"associate (paired, receipt with (files is {value}))", None))
+        self.compare_images(cases + [("bound", Some((31, 8, *START)))])
+
+    def test_successor(self):
+        self.compare_images([
+            ("associate (paired, receipt with (running is missing))", None),
+            ("associate (paired, receipt with (accepted is absent))", None),
+            ("associate (paired, receipt with (accepted is Some (31, 7)))", None),
+            ("associate (paired, receipt with (accepted is Some (30, 8)))", None),
+            ("associate (paired, receipt with (running is Some (31, 8, 42, 42, 5, 32768)))", None),
+            ("associate (paired, receipt with (running is Some (31, 8, 42, 42, 8, 32769)))", None),
+            ("associate (paired, receipt with (running is Some (31, 8, 42, 0, 8, 32768)))", None),
+            ("associate (bad, receipt)", None),
+        ], """
+absent : Optional (Int, Int) is None
+bad is layout ((both, main, no-input), moved)
+""")
+
+    def test_saved(self):
+        self.compare_images([
+            ("retain (bound, ((31, 8), complete))", Some((31, 8, encoded(FULL)))),
+            ("retain (bound, ((31, 7), complete))", None),
+            ("retain (bound, ((32, 8), complete))", None),
+            ("retain (bound, ((31, 8), complete with (task is no-task)))", None),
+            ("retain (unbound, ((31, 8), complete))", None),
+        ], OPTIONAL + """
+unbound is associate (paired, receipt with (files is main-key))
+""")
 
 
 if __name__ == "__main__":
