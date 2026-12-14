@@ -460,6 +460,38 @@ keeps that spelling across link expansion. Recheck name copying,
 lookup, failure order, executable identity and auxiliary data together
 when refreshing the baseline.
 
+## LK-X64-NPROC-001 — Process count on ordinary exec
+
+Reviewed for Linux 7.2.9 with native x86-64 callers. The
+[public limit](https://man7.org/linux/man-pages/man2/getrlimit.2.html)
+counts threads for a real user. The [deferred exec error](https://man7.org/linux/man-pages/man2/execve.2.html)
+can follow a change of real user. The [credential operation](https://github.com/gregkh/linux/blob/v7.2.9/kernel/sys.c#L536-L553)
+can mark a task for recheck. The [exec path](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L1837-L1853)
+consumes that state after the [name copy](#lk-x64-exec-002--executable-pathname)
+and before the open. It does not impose a new fork check on every
+program replacement.
+
+Linux identifies a [counter](https://github.com/gregkh/linux/blob/v7.2.9/kernel/ucount.c#L139-L145)
+by user namespace and user. A [child namespace](https://github.com/gregkh/linux/blob/v7.2.9/kernel/user_namespace.c#L83-L97)
+references its creator's account in the parent and [retains a ceiling](https://github.com/gregkh/linux/blob/v7.2.9/kernel/user_namespace.c#L133-L146).
+The [creation policy](https://github.com/gregkh/linux/blob/v7.2.9/kernel/user_namespace.c#L63-L73)
+can supply an unlimited value. [Charging a task](https://github.com/gregkh/linux/blob/v7.2.9/kernel/ucount.c#L247-L262)
+affects the complete chain. The [exec comparison](https://github.com/gregkh/linux/blob/v7.2.9/kernel/ucount.c#L328-L341)
+uses the task's current soft limit for the first account and the
+preceding child's stored ceiling for each parent. Equal counts fit.
+A negative signed count or a higher count indicates excess. The
+[stored ceilings](https://github.com/gregkh/linux/blob/v7.2.9/include/linux/user_namespace.h#L158-L167)
+and initial comparison saturate at the largest signed long.
+Native [resource limits](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/asm-generic/resource.h#L26-L28)
+use the [unsigned all-ones value](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/asm-generic/resource.h#L57-L59)
+for infinity.
+
+The [Topal accounting decision](../../design/process-count.md#tk-linux-process-count-001)
+takes an ordered observation from the counter owner. Recheck account
+selection, charging, widths, namespace creation and the point where
+the pending flag changes together when updating the baseline.
+The static stack limit query is a separate interface.
+
 ## LK-X64-EXEC-003 — Ordinary vector copy and limits
 
 For ordinary native `execve` on Linux 7.2.9 with an MMU, the

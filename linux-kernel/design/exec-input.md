@@ -52,6 +52,10 @@ the serialized process owner can supply the flag, evaluate the current
 resource limits and commit changes. Never infer the count from the
 process identifier or from the number of tasks visible to a reader.
 
+The [account owner](process-count.md#tk-x64-exec-account-001) binds a
+fresh observation to one attempt and retains the resulting flag across
+later failures.
+
 TK-DEC-445 builds a [local search view](interpreter-lookup.md#tk-vfs-local-search-001)
 from the caller's frozen directory records. Validate the tree and check
 the result of selecting the working directory. Failure can leave the
