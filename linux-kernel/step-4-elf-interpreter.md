@@ -382,3 +382,62 @@ The fixtures have no loadable segments. Live acquisition, access
 control, memory layout, deployment of either file and guest startup
 remain open. The [private diagnostic](step-4-status.md#diagnostic-handoff)
 stays paused.
+
+## Checking load intervals
+
+[TK-DEC-417](design/elf-loads.md#tk-x64-elf-load-input-001) takes
+the current object, description and size from the [main file owner](kernel/vfs/immutable-file.t).
+A closed reference supplies no record, even when a duplicate remains
+live. The [program reader](kernel/arch/x86_64/linux/elf64-programs.t)
+checks the private interpreter selection separately. In a four-record
+fixture only indices one and three describe loads. A distinct physical
+field has no effect on their offsets or virtual starts. A table with
+no loads still carries its file identity.
+
+[TK-DEC-418](design/elf-loads.md#tk-linux-elf-intervals-001) checks
+the declared fields with exact integers. A zero-byte file interval
+at the end of the file can describe one full page of memory. Starting
+one byte later fails. An end of 2⁶⁴ fails the corresponding file
+or memory check. Adjacent bytes sharing a page fail the local page
+rule. Any failure discards the partial layout and retains the original
+index. These are [profile decisions](knowledge/x86_64/abi-and-entry.md#lk-x64-elf-007--load-intervals-before-placement).
+
+[TK-DEC-419](design/elf-loads.md#tk-linux-elf-span-001) summarizes
+each accepted sequence. A gap between intervals has no
+entry coverage. With the table at offset 64 and five entries, 344
+bytes from offset zero suffice. When a later load covers just the
+first 343 bytes, the translation moves to that load and the complete
+flag becomes false. A load ending at offset 64 leaves both answers
+unchanged. A 16 KiB page example distinguishes a translation to
+zero from an absent translation.
+
+TK-DEC-420 connects the [interval policy](kernel/policy/elf-loads.t)
+to the file readers. Two non-executable synthetic tables yield
+distinct page starts of 0 and 8192, with table addresses 64 and
+8256. Release prevents a new observation using the closed reference.
+A separate arithmetic case uses only the [recorded BusyBox intervals](knowledge/x86_64/static-busybox-launch.md)
+and [auxiliary values](kernel/arch/x86_64/policy/exec-auxiliary.t).
+File keys and row numbers are invented. The result spans 503 pages
+from `0x400000` to `0x5f7000` with an exact memory end of `0x5f61c8`.
+It covers the entry and translates the complete table to `0x400040`.
+Reducing the ceiling by one page withholds the span.
+
+### Verification before placement
+
+All [17 load cases](tools/device-tree/README.md#check-file-and-memory-intervals),
+six [file controls](tools/device-tree/test_elf_files.py) and all five
+[retained-file cases](tools/device-tree/test_retained_file.py) passed
+both interpreter modes and hosted `-O0` and `-O2` under a 512 MiB limit.
+The [initial rejections](design/topal-gap-analysis.md#hosted-load-calculations)
+stopped at the first failing stage. Existing Topal supports the
+revised decisions. Three compiler unit tests using the complete
+file owner passed under the approved 1,455 MiB budget. Both budgets
+kept swap disabled.
+
+I reviewed file identity, bounds, rejection order and permission
+checks as high risk. The calculations assume the caller retains
+the original immutable versions. No span grants access or establishes
+that a mapping exists. Live file acquisition, final placement,
+relocation, storage, permissions, TLS, RELRO and startup remain open.
+The [private diagnostic](step-4-status.md#diagnostic-handoff) stays
+paused. The current kernel boot remains unverified.
