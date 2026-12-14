@@ -99,6 +99,32 @@ On updates compare these checks, feature masks, checksum rules and
 superblock selection with the [Topal geometry reader](../../design/root-block.md#tk-ext4-primary-001).
 The observation precedes any mount, journal operation or VFS publication.
 
+## LK-CORE-EXT4-002 — Primary metadata checksum
+
+Reviewed for Linux 7.2.9. The [superblock fields](https://docs.kernel.org/filesystems/ext4/super.html)
+include the metadata checksum feature in the read-only compatibility
+word (0x400), algorithm byte at 0x175, explicit seed at 0x270 and
+little-endian checksum at 0x3FC. Algorithm 1 selects CRC-32C.
+The [superblock calculation](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/super.c#L289-L315)
+uses the first 1020 bytes of this exact record, starting at all ones.
+Those bytes [already include the UUID](https://docs.kernel.org/filesystems/ext4/checksums.html).
+Do not include the stored checksum or prepend the UUID.
+
+The [Linux primitive](https://github.com/gregkh/linux/blob/v7.2.9/include/linux/crc32.h#L61-L82)
+processes the low bit first with reflected polynomial 0x82F63B78.
+[ext4](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ext4.h#L2633-L2636)
+uses the running value without a final complement. [Metadata initialization](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/super.c#L4677-L4711)
+distinguishes an unknown algorithm from a checksum mismatch. The seed
+for subsequent checks comes from the explicit field with incompatibility
+bit 0x2000, otherwise from a fresh CRC-32C of the 16 UUID bytes with
+initial value 0xFFFFFFFF when metadata checksums are enabled.
+
+Recheck [feature bits](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ext4.h#L2181-L2207),
+coverage, order and seed selection together when updating the baseline.
+See the [primary read decision](../../design/root-block.md#tk-ext4-checksum-001).
+A matching checksum detects some accidental changes. It cannot establish
+the origin of the contents or authorize their use.
+
 ## Mapping method
 
 For each subsystem, the Step 2 design records:

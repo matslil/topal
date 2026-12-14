@@ -97,3 +97,27 @@ Do not interpret a bigalloc layout as ordinary groups. The result
 cannot authorize a mount. Feature compatibility, addressability,
 metadata checksums, journal recovery, descriptor and inode validation
 and a stable filesystem view are still required.
+
+## TK-EXT4-CHECKSUM-001
+
+TK-DEC-456 supplies a portable CRC-32C fold over an unsigned 32-bit
+initial value and an ordered sequence of octets. Reject malformed input.
+An empty sequence preserves the initial value. Continue a second fold
+with the first residue to cover concatenated ranges. Follow the
+[Linux convention](../knowledge/common/kernel-design.md#lk-core-ext4-002--primary-metadata-checksum)
+for bit order and complements.
+
+TK-DEC-457 checks the algorithm and primary checksum after the
+[delivery and signature checks](#tk-ext4-primary-001), before relying
+on any geometry. Use only bytes from that delivery. A record without
+the metadata checksum feature can still describe preliminary geometry.
+Keep it distinct from a checksummed record. An unknown algorithm,
+checksum mismatch or unavailable calculation cannot supply a geometry
+or a seed for further checks.
+
+TK-DEC-458 pairs the original source and dimensions with the seed for
+subsequent metadata only on successful checksum and geometry checks.
+An explicit zero seed is meaningful. Changes to the seed field, UUID
+or other covered bytes require a new primary checksum even when that
+field is unused by later checks. A match cannot settle unsupported
+features, journal state, outstanding writes or ownership.
