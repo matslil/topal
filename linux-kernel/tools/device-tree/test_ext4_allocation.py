@@ -41,7 +41,26 @@ def expected(bits=BITS, seed=SEED, incompatible=0xC2):
     return f"CheckedMap ({group}, {table}, 13, {display(bits)})"
 
 
-class Ext4Allocation(HeaderComparison):
+class VolumeComparison(HeaderComparison):
+    def from_volume(self, bits, *, row=None):
+        if row is None:
+            row = descriptor(bitmap_crc=crc32c(bits, SEED))
+        return (MAP + ACCESS + self.bind("desc", row) + self.bind("bits", bits)
+                + GROUP_READ + """
+map-window is start (plan-map (group, (13, 8)))
+map-request is ask map-window
+map-sector is bits concat (pad8 select-index (8 .. 512))
+map-reply is receive ((map-request, project map-request), (Some 0, map-sector))
+map-done is finish (map-window, map-reply)
+map-owner is (7, 3, 13)
+observed is check-map ((group, 13, 8), deliver (map-done, map-owner))
+slot is filesystems ext4 root-read (observed, (14, 256))
+load-root is filesystems ext4 allocated-root
+key is (observed, 14, 256)
+""")
+
+
+class Ext4Allocation(VolumeComparison):
     def group_data(self, bits=BITS, *, seed=SEED, data=None, group=0, offset=4096):
         if data is None:
             data = descriptor(group, bitmap_crc=crc32c(bits, seed), seed=seed)
@@ -197,22 +216,6 @@ last is (bits select-index (0 .. 7)) append 0
             ("load-inode ((observed, 2, 14, 256), Some (facts, 14, 32768, 256, item))",
              "UnavailableInode"),
         ], self.bind("item", data))
-
-    def from_volume(self, bits):
-        row = descriptor(bitmap_crc=crc32c(bits, SEED))
-        return (MAP + ACCESS + self.bind("desc", row) + self.bind("bits", bits)
-                + GROUP_READ + """
-map-window is start (plan-map (group, (13, 8)))
-map-request is ask map-window
-map-sector is bits concat (pad8 select-index (8 .. 512))
-map-reply is receive ((map-request, project map-request), (Some 0, map-sector))
-map-done is finish (map-window, map-reply)
-map-owner is (7, 3, 13)
-observed is check-map ((group, 13, 8), deliver (map-done, map-owner))
-slot is filesystems ext4 root-read (observed, (14, 256))
-load-root is filesystems ext4 allocated-root
-key is (observed, 14, 256)
-""")
 
     def test_board(self):
         data = inode()

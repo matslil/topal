@@ -4,12 +4,10 @@ import struct
 import unittest
 
 from published_directory import PublishedComparison
-from test_compiled_policy import KERNEL
 from test_device_tree import display
-from test_ext4 import FILESYSTEMS
+from test_ext4 import EXTENTS, FILESYSTEMS
 
 
-EXTENTS = KERNEL / "kernel/filesystems/ext4-extents.t"
 BAD = "InvalidExtent"
 HOLE = "ExtentHole"
 UNWRITTEN = "UnwrittenExtent"

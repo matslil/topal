@@ -1,5 +1,6 @@
 use language (version is v0.1)
 use library checksums (version is v0.1)
+use library filesystems (version is v0.1)
 
 # TK-EXT4-PRIMARY-001. A preliminary geometry observation authorizes
 # no mount. Retain the source and feature words for the next checks.
@@ -822,3 +823,145 @@ pub allocated-root is fn (
 ) -> RootEntry
   inode is allocated-inode ((observation, 2, ticket, space), delivery)
   root-entry (observation, root-directory inode)
+
+# TK-DEC-470. This mapping is a candidate for an allocation check.
+# Keep the four read tickets, group dimensions, local metadata ranges,
+# both checksum seeds and the logical and physical addresses together.
+pub BlockPlan is Union
+  NoRootBlock
+  MappedRootBlock : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int))
+
+outside-metadata? is fn (
+  (physical : Int, start : Int, stop : Int),
+  (bitmap : Int, allocation : Int, table : Int, end : Int)
+) -> Boolean
+  clear is ((bitmap < start) or (bitmap >= stop)) and ((allocation < start) or (allocation >= stop))
+  clear and ((end <= start) or (table >= stop))
+
+block-high is fn (row : List Int) -> Int
+  (entry-count row) >= 58
+    false then -1
+    true then little (row, 56, 2)
+
+local-run is fn (
+  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), checks : (Int, Int, Int, Int), length : Int, flags : Int, logical : Int),
+  (physical : Int, start : Int, stop : Int)
+) -> BlockPlan
+  local is stop <= (group-limit layout)
+  local and (outside-metadata? ((physical, start, stop), metadata))
+    false then NoRootBlock
+    true then MappedRootBlock (region, tickets, layout, metadata, checks, (length, flags, logical, physical))
+
+RootLayout is Union
+  NoLayout
+  ReadyLayout : (((Int, Int, Int, Int, Int, Int), (Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int), Int), (Int, Int, Int, Int, Int, List Int))
+
+select-run is fn (
+  (region : (Int, Int, Int, Int, Int, Int), prior : Int, size : Int, blocks : Int, first : Int, groups : Int, span : Int, per-group : Int, inode : Int, width : Int, compatible : Int, incompatible : Int, readonly : Int),
+  (seed : Int, reserved : Int, serial : Int, row : List Int, allocation : Int, directory : (Int, Int, Int, Int, Int, List Int))
+) -> RootLayout
+  descriptors is divide (((groups * width) + size) - 1, size)
+  floor is ((first + 1) + descriptors) + reserved
+  limit is group-end (first + span, blocks)
+  table is pointer (row, 8)
+  ranges is (pointer (row, 0), pointer (row, 4), table, divide (per-group * inode, size))
+  valid is (span % 8) = 0
+  extents is (incompatible % 128) >= 64
+  local is separate? (ranges, (first, limit, floor))
+  valid and (extents and local)
+    false then NoLayout
+    true then ReadyLayout ((region, (prior, serial, allocation), (size, first, limit, span, floor), ranges, (seed, little (row, 24, 2), block-high row), blocks), directory)
+
+inode-run is fn (
+  (region : (Int, Int, Int, Int, Int, Int), history : (Int, Int, Int), layout : (Int, Int, Int, Int, Int), ranges : (Int, Int, Int, Int), residues : (Int, Int, Int), blocks : Int),
+  (logical : Int, length : Int, flags : Int, ticket : Int, initial : Int, bytes : List Int)
+) -> BlockPlan
+  address is extent-address (layout, (blocks, logical, length, flags, bytes))
+  address
+    None then NoRootBlock
+    Some extent then local-run ((region, four (history, ticket), layout, table-end ranges, four (residues, initial), length, flags, logical), extent)
+
+group-limit is fn ((size : Int, first : Int, limit : Int, span : Int, floor : Int)) -> Int
+  limit
+
+table-end is fn ((bitmap : Int, allocation : Int, start : Int, count : Int)) -> (Int, Int, Int, Int)
+  (bitmap, allocation, start, start + count)
+
+four is fn ((a : Int, b : Int, c : Int), d : Int) -> (Int, Int, Int, Int)
+  (a, b, c, d)
+
+extent-address is fn (
+  (size : Int, first : Int, limit : Int, span : Int, floor : Int),
+  (blocks : Int, logical : Int, length : Int, flags : Int, bytes : List Int)
+) -> Optional (Int, Int, Int)
+  absent : Optional (Int, Int, Int) is None
+  extents is (flags % 1048576) >= 524288
+  inline is (flags % 536870912) >= 268435456
+  fits is (units-fit? (length, size)) and ((logical * size) < length)
+  fits and (extents and (not inline))
+    false then absent
+    true then filesystems ext4-extents initialized ((floor, blocks, logical), bytes select-index (40 .. 100))
+
+primary-run is fn (
+  (facts : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), seed : Int, creator : Int, reserved : Int),
+  (serial : Int, row : List Int, allocation : Int, directory : (Int, Int, Int, Int, Int, List Int))
+) -> RootLayout
+  select-run (facts, (seed, reserved, serial, row, allocation, directory))
+
+verified-run is fn (
+  primary : Primary, context : (Int, List Int, Int, (Int, Int, Int, Int, Int, List Int))
+) -> RootLayout
+  primary
+    ChecksummedGeometry verified then primary-run (verified, context)
+    otherwise NoLayout
+
+descriptor-run is fn (
+  (primary : Primary, group : Int, serial : Int, row : List Int),
+  (allocation : Int, directory : (Int, Int, Int, Int, Int, List Int))
+) -> RootLayout
+  initialized is ((little (row, 18, 2)) % 4) < 2
+  (group = 0) and initialized
+    false then NoLayout
+    true then verified-run (primary, (serial, row, allocation, directory))
+
+map-run is fn (
+  (descriptor : Descriptor, table : InodeTable, serial : Int, bitmap : List Int),
+  directory : (Int, Int, Int, Int, Int, List Int)
+) -> RootLayout
+  descriptor
+    ChecksummedDescriptor row then descriptor-run (row, (serial, directory))
+    otherwise NoLayout
+
+record-run is fn (
+  (table : InodeTable, number : Int, ticket : Int, seed : Int, bytes : List Int),
+  (observation : InodeMap, logical : Int, length : Int, flags : Int)
+) -> RootLayout
+  observation
+    CheckedMap info then map-run (info, (logical, length, flags, ticket, seed, bytes))
+    otherwise NoLayout
+
+directory-run is fn (
+  (inode : Inode, mode : Int, links : Int, length : Int, sectors : Int, flags : Int, generation : Int),
+  (observation : InodeMap, logical : Int)
+) -> RootLayout
+  inode
+    ChecksummedInode record then record-run (record, (observation, logical, length, flags))
+    otherwise NoLayout
+
+entry-run is fn ((observation : InodeMap, directory : Root), logical : Int) -> RootLayout
+  directory
+    DirectoryRoot info then directory-run (info, (observation, logical))
+    otherwise NoLayout
+
+resolve-layout is fn ((context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int), Int), directory : (Int, Int, Int, Int, Int, List Int))) -> BlockPlan
+  inode-run (context, directory)
+
+root-layout is fn (entry : RootEntry, logical : Int) -> RootLayout
+  entry
+    AllocatedDirectory selected then entry-run (selected, logical)
+    otherwise NoLayout
+
+pub root-block is fn (entry : RootEntry, logical : Int) -> BlockPlan
+  root-layout (entry, logical)
+    NoLayout then NoRootBlock
+    ReadyLayout data then resolve-layout data
