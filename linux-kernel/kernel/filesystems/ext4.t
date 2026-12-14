@@ -994,14 +994,18 @@ next-ticket? is fn (
   early is (ticket = primary) or (ticket = descriptor)
   (ticket > 0) and (fresh and (not early))
 
+full-block is fn (
+  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), size : Int),
+  (number : Int, seed : Int, ticket : Int, space : Int)
+) -> Selection
+  valid is (space >= size) and (next-ticket? (tickets, ticket))
+  choose-range (valid, SelectedRange (region, (ticket, number * size, size, space), seed))
+
 block-selection is fn (
   (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), checks : (Int, Int, Int, Int), mapping : (Int, Int, Int, Int)),
   (ticket : Int, space : Int)
 ) -> Selection
-  size is block-size-of layout
-  offset is (bitmap-location metadata) * size
-  valid is (space >= size) and (next-ticket? (tickets, ticket))
-  choose-range (valid, SelectedRange (region, (ticket, offset, size, space), block-seed checks))
+  full-block ((region, tickets, block-size-of layout), (bitmap-location metadata, block-seed checks, ticket, space))
 
 select-bitmap is fn (plan : BlockPlan, input : (Int, Int)) -> Selection
   plan
@@ -1054,7 +1058,7 @@ structure? is fn (
   (size : Int, first : Int, limit : Int, span : Int, floor : Int),
   (bytes : List Int, metadata : (Int, Int, Int, Int))
 ) -> Boolean
-  trailing is padding? (bytes, (limit - first, size * 8))
+  trailing is padding? (bytes, (limit - first, span))
   primary is full-range? (bytes, (0, floor - first))
   trailing and (primary and (local-bits? ((bytes, first), metadata)))
 
@@ -1079,19 +1083,24 @@ allocated-block is fn (
 
 checked-bits is fn (
   (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), checks : (Int, Int, Int, Int), mapping : (Int, Int, Int, Int)),
-  (plan : BlockPlan, ticket : Int, bytes : List Int, residue : Int)
+  (plan : BlockPlan, ticket : Int, bytes : List Int, prefix : List Int, residue : Int)
 ) -> BlockAllocation
   block-match? (checks, residue)
     false then BadBlockChecksum
-    true then valid-bits ((layout, metadata, mapping), (plan, ticket, bytes))
+    true then valid-bits ((layout, metadata, mapping), (plan, ticket, bytes, prefix))
 
+# Metadata and the selected bit must be inside the checked prefix.
+# Inspect all remaining bytes once. The last group's partial byte
+# is still in the prefix and needs a separate padding check.
 valid-bits is fn (
   (layout : (Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), mapping : (Int, Int, Int, Int)),
-  (plan : BlockPlan, ticket : Int, bytes : List Int)
+  (plan : BlockPlan, ticket : Int, bytes : List Int, prefix : List Int)
 ) -> BlockAllocation
-  structure? (layout, (bytes, metadata))
+  suffix is bytes select-index ((entry-count prefix) .. (entry-count bytes))
+  filled is suffix fold true { ok, b } ok and (b = 255)
+  filled and (structure? (layout, (prefix, metadata)))
     false then InvalidBlockBitmap
-    true then allocated-block (plan, (ticket, block-index (layout, mapping), bytes))
+    true then allocated-block (plan, (ticket, block-index (layout, mapping), prefix))
 
 measure-block-map is fn (
   (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), checks : (Int, Int, Int, Int), mapping : (Int, Int, Int, Int)),
@@ -1101,7 +1110,7 @@ measure-block-map is fn (
   fields is (region, tickets, layout, metadata, checks, mapping)
   checksums crc32c crc32c (seed, prefix)
     None then UnavailableBlockMap
-    Some residue then checked-bits (fields, (plan, ticket, bytes, residue))
+    Some residue then checked-bits (fields, (plan, ticket, bytes, prefix, residue))
 
 block-receipt is fn (
   plan : BlockPlan, (seed : Int, ticket : Int, bytes : List Int)
@@ -1135,3 +1144,58 @@ pub block-bitmap is fn (
   matched-block (selection, delivery)
     None then UnavailableBlockMap
     Some info then block-receipt (plan, info)
+
+# TK-DEC-472. The allocation selects one complete directory block.
+# Keep both new tickets with the original mapping for the directory
+# decoder. No name or inode from this block is available yet.
+pub DirectoryBlock is Union
+  UnavailableDirectoryBlock
+  ObservedDirectoryBlock : (BlockAllocation, Int, List Int)
+
+physical-block is fn ((length : Int, flags : Int, logical : Int, physical : Int)) -> Int
+  physical
+
+inode-initial is fn ((seed : Int, low : Int, high : Int, initial : Int)) -> Int
+  initial
+
+data-selection is fn (
+  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), checks : (Int, Int, Int, Int), mapping : (Int, Int, Int, Int)),
+  (ticket : Int, space : Int)
+) -> Selection
+  full-block ((region, tickets, block-size-of layout), (physical-block mapping, inode-initial checks, ticket, space))
+
+allocation-range is fn (
+  (plan : BlockPlan, serial : Int), (ticket : Int, space : Int)
+) -> Selection
+  serial = ticket
+    true then NoSelection
+    false then data-range (plan, (ticket, space))
+
+data-range is fn (plan : BlockPlan, input : (Int, Int)) -> Selection
+  plan
+    MappedRootBlock fields then data-selection (fields, input)
+    otherwise NoSelection
+
+directory-selection is fn (allocation : BlockAllocation, input : (Int, Int)) -> Selection
+  allocation
+    AllocatedRootBlock known then allocation-range (known, input)
+    otherwise NoSelection
+
+pub directory-block-read is fn (
+  allocation : BlockAllocation, input : (Int, Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  selected-request (directory-selection (allocation, input))
+
+directory-bytes is fn (
+  allocation : BlockAllocation, (seed : Int, ticket : Int, bytes : List Int)
+) -> DirectoryBlock
+  ObservedDirectoryBlock (allocation, ticket, bytes)
+
+pub directory-block is fn (
+  (allocation : BlockAllocation, ticket : Int, space : Int),
+  delivery : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
+) -> DirectoryBlock
+  selection is directory-selection (allocation, (ticket, space))
+  matched-block (selection, delivery)
+    None then UnavailableDirectoryBlock
+    Some info then directory-bytes (allocation, info)
