@@ -342,3 +342,41 @@ byte receipt for that offer and no receipt when no transfer was offered.
 On failure preserve the original description. Advance the shared
 position only on sequential success. Discard private state after each
 call. The binding still owns destination checks, staging and erasure.
+
+## TK-VFS-RANGE-DESCRIPTOR-001
+
+TK-DEC-488 connects the [range owner](#tk-vfs-range-read-001) to
+the [descriptor table](reusable-static-file-descriptions.md#shared-operations).
+Use the proposed description identity when opening. Only a granted
+view can supply the acquisition report. Duplication and close require
+the exact live serial held by the slot. Report the new reference or
+whether the released reference was the last. Retain the old owner and
+table until both changes agree. Observe metadata through that same
+reference. An old pair cannot identify a file after slot reuse.
+
+TK-DEC-489 keeps the [decoded read request](#tk-vfs-immutable-delivery-001)
+with the original description throughout assembly and copy. A missing
+reference leaves the owner untouched and requests no file data.
+Report the exact reference, offset choice, full count, confirmed bytes
+and disposition. Preserve the difference between empty bytes, no
+transfer, a refused destination and an invalid interval. An incomplete
+or failed provider read has no confirmed byte count.
+
+## TK-X64-RANGE-READ-001
+
+TK-DEC-490 uses the [ordinary read adapter](#tk-x64-descriptor-read-001)
+to return its decision together with the report it checked. Publish
+the signed value and owner state in one step. The owner compares the
+entire report, including each byte. Require the exact returned length
+for data, including zero. Only a matched interval or capacity error, or
+an untouched owner on an immediate return, can report a negative number.
+Only the latter can also return zero without data. Withhold an absent
+decision, a positive number without data or any mismatch. Keep the
+original description in every withheld case, even after a correct
+copy receipt.
+
+The x86-64 binding supplies the signed offset maximum and 256-byte
+quantum at open. Its decision is for this serialized invocation.
+Equality checks cannot authenticate a target decision, distinguish
+identical reports from separate calls or undo an actual copy. Other
+targets supply their own read limits, argument checks and error codes.
