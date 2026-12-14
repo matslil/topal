@@ -2,16 +2,18 @@
 
 import unittest
 
-from test_elf_files import header
 from test_device_tree import Some, display
+from test_elf_files import header
 from test_elf_interpreter import POLICY
-from test_elf_loads import DIRECT, INTERVALS, LOADS, LoadComparison, load_data
+from test_elf_loads import DIRECT, INTERVALS, LOADS, LoadComparison, load_data, recorded_intervals
 
 
+AUXILIARY = LOADS.parents[1] / "arch/x86_64/policy/exec-auxiliary.t"
 BASE = INTERVALS + """
 propose is policy elf-loads propose-pages
 place is policy elf-loads place-file
 layout is policy elf-loads place-program
+startup is policy elf-loads program-startup
 unused : List (Int, Int) is Empty
 no-offer : Optional (Int, Int, Int) is None
 no-input : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)) is None
@@ -57,6 +59,7 @@ direct is (first, no-offer, 4096, 4096, 65536, unused)
 ORDER = """
 file-order is linux elf64-programs program-file-order
 layout is policy elf-loads place-program
+startup is policy elf-loads program-startup
 empty-pages : List (Int, Int) is Empty
 no-offer : Optional (Int, Int, Int) is None
 selected-files is file-order ready
@@ -230,8 +233,8 @@ positions is (Some (8, 41, 4096), Some (5, 42, 8192), 4096, 4096, 12288, empty-p
 chosen is layout ((selected-files, main-rows, peer-rows), positions)
 released is release held
 later is peer-input (ready, held-key released)
-(selected-files, chosen, layout ((selected-files, main-rows, later), positions), released)
-""", [display([(8, 41), (5, 42)]), f"PairedPages ({main}, {peer})",
+(selected-files, chosen, startup chosen, layout ((selected-files, main-rows, later), positions), released)
+""", [display([(8, 41), (5, 42)]), f"PairedPages ({main}, {peer})", "None",
              "InvalidFileOrder", "RetentionReleased"], paired=True)
 
     def test_single_reader(self):
@@ -245,8 +248,67 @@ peer-rows is peer-input (ready, no-selection)
 chosen is layout ((selected-files, main-rows, peer-rows), positions)
 closed is state (drop (live, ref))
 later is main-input (ready, measure (closed, ref))
-(selected-files, chosen, layout ((selected-files, later, peer-rows), positions))
-""", [display([(8, 41)]), f"DirectPages {main}", "MainNotPlaced MissingPlacement"])
+(selected-files, chosen, startup chosen, layout ((selected-files, later, peer-rows), positions))
+""", [display([(8, 41)]), f"DirectPages {main}", "None", "MainNotPlaced MissingPlacement"])
+
+    def test_startup(self):
+        bindings = PAIR + """
+moved is (first, Some (5, 42, 28672), 4096, 4096, 65536, unused)
+lower is (first, Some (5, 42, 4096), 4096, 4096, 65536, unused)
+"""
+        self.compare_cases(bindings, [
+            "startup (layout ((one, main, no-input), direct))",
+            "startup (layout ((both, main, peer), moved))",
+            "startup (layout ((both, main, peer), lower))",
+            "startup (layout ((both, main, no-input), moved))",
+        ], [display(Some((4096, 20481, 12352, 3, 20481, 0))),
+            display(Some((4096, 20481, 12352, 3, 28674, 20480))),
+            display(Some((4096, 20481, 12352, 3, 4098, -4096))), "None"])
+
+    def test_coverage(self):
+        short = [(0, 4, 0, 4096, 231, 300, 4096), ROWS[1]]
+        missing = [(0, 4, 0, 4096, 64, 300, 4096), ROWS[1]]
+        other = [(0, 4, 0, 8192, 64, 120, 4096)]
+        bindings = PAIR + f"""
+partial is {source_rows(MAIN, short)}
+absent is {source_rows(MAIN, missing)}
+gap is {source_rows((8, 41, 32768, 3, 8192, 64, 3), ROWS)}
+data is {source_rows(PEER, other)}
+"""
+        self.compare_cases(bindings, [
+            "startup (layout ((both, partial, peer), offers))",
+            "startup (layout ((one, absent, no-input), direct))",
+            "startup (layout ((both, gap, peer), offers))",
+            "startup (layout ((both, main, data), offers))",
+            "startup (layout ((both, main, peer), offers))",
+        ], ["None"] * 4 + [display(Some((4096, 20481, 12352, 3, 16386, 8192)))])
+
+    def test_static_numbers(self):
+        # The static target and interval policy are separate modules.
+        # Compare each with the recorded facts, including the zero base.
+        info, rows = recorded_intervals()
+        caller = BASE + f"""
+main is {source_rows(info, rows)}
+one is unused append (8, 41)
+positions is (Some (8, 41, 4194304), no-offer, 4096, 4096, {0x5F7000}, unused)
+observed is startup (layout ((one, main, no-input), positions))
+source is policy exec-auxiliary auxiliary ()
+"""
+        caller += """
+keep? is fn (tag : Int) -> Boolean
+  ((tag = 6) or (tag = 9)) or (((tag = 3) or (tag = 5)) or (tag = 7))
+
+record is fn (result : List (Int, Int), (tag : Int, value : Int)) -> List (Int, Int)
+  keep? tag
+    true then result append (tag, value)
+    false then result
+
+retained is source fold unused { result, pair } record (result, pair)
+(observed, retained)
+"""
+        expected = Some((4096, 0x4A6580, 0x400040, 11, 0x4A6580, 0))
+        pairs = [(6, 4096), (9, 0x4A6580), (3, 0x400040), (5, 11), (7, 0)]
+        self.compare_text(caller, POLICY, [LOADS, AUXILIARY], display((expected, pairs)), check_file=True)
 
 
 if __name__ == "__main__":

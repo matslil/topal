@@ -441,3 +441,61 @@ that a mapping exists. Live file acquisition, final placement,
 relocation, storage, permissions, TLS, RELRO and startup remain open.
 The [private diagnostic](step-4-status.md#diagnostic-handoff) stays
 paused. The current kernel boot remains unverified.
+
+## Checking proposed positions
+
+[TK-DEC-421](design/elf-placement.md#tk-linux-elf-placement-001) keeps
+file offsets fixed while moving the declared memory intervals. In
+the [worked example](tools/device-tree/test_elf_placement.py) the
+first page moves from 4096 to 12288. The second load starts at
+20481. Its file still starts at 4097. Moving the first page to
+8192 would preserve page alignment but break the second load's
+8192-byte alignment. The policy rejects that proposal. A separate
+16 KiB case moves down one page and keeps the table incomplete.
+
+TK-DEC-422 checks final page coverage against supplied occupied
+ranges. In the first example the last byte of a zero tail lies at
+24576. Occupying just the page starting there prevents placement.
+The gap from 16384 to 20480 stays available. A malformed occupied
+interval withholds the result even if the remaining ranges fit.
+
+[TK-DEC-423](design/elf-placement.md#tk-linux-elf-program-001) uses
+the [selected file order](kernel/arch/x86_64/linux/elf64-programs.t)
+and live description observations. The interpreter can fit exactly
+in that gap. Its final pages must avoid every main page and the
+original occupied ranges. Reversing the key order, repeating a
+description or supplying only the main file for a paired selection
+withholds the layout. The [data-only readers](tools/device-tree/test_elf_loads.py)
+produce single and paired cases with no covered entry. Closing the
+main reference or releasing the interpreter prevents a new layout.
+
+TK-DEC-424 checks six values from the same layout. In one synthetic
+case the main entry is 20481 and the first table byte is at 12352.
+The initial entry is 28674 and the interpreter displacement is
+20480. The interpreter has no table translation and the main table
+has three entries. A different case moves the interpreter below its
+declared page and retains the signed displacement. No native word
+conversion follows from this arithmetic.
+
+The direct [recorded BusyBox example](knowledge/x86_64/static-busybox-launch.md)
+has the same main and initial entry. The separate [auxiliary policy](kernel/arch/x86_64/policy/exec-auxiliary.t)
+agrees on the page size, main entry, table address and count, and
+zero interpreter base. The tests use numbers from the existing
+record and synthetic file identities. They never open BusyBox.
+
+### Reviewing the layout decisions
+
+All [17 placement cases](tools/device-tree/README.md#check-elf-placement-and-startup-values)
+and all [17 interval cases](tools/device-tree/README.md#check-file-and-memory-intervals)
+passed through the directory and file interpreter entry points and
+the hosted compiler at `-O0` and `-O2`. Both batches used a 512 MiB
+limit with swap disabled.
+
+I reviewed the identity, alignment, bounds, overlap and file-role
+decisions as high risk. The [placement policy](design/elf-placement.md)
+assumes one immutable transaction and an accurate occupied range
+list. It leaves live rights, temporary reservations, address selection,
+allocation, mapping, relocation, TLS, RELRO and startup open.
+The [bounded static requirements](../spec/systems-profile.md#topal-systems-static-elf-plan-001--bounded-static-elf-load-plan)
+remain unchanged. The [private diagnostic](step-4-status.md#diagnostic-handoff)
+stays paused. This evidence does not establish a current boot.
