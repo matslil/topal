@@ -77,3 +77,21 @@ walk is fn (
   result
     AtInitial over then Some over
     otherwise absent
+
+# Carry the owner's opaque image and attempt number through measurement.
+measure is fn (
+  (image : (Int, Int, Int, Int, Int, Int), serial : Int, initial : Int, space : Int, user : Int, maximum : Int),
+  (soft : Int, rows : List (Int, Int, Int, Int, Int, Int))
+) -> Optional Boolean
+  absent : Optional Boolean is None
+  serial > 0
+    true then process-excess ((initial, space, user), (maximum, soft, rows))
+    false then absent
+
+pub process-measure is fn (
+  checked : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int), snapshot : (Int, List (Int, Int, Int, Int, Int, Int))
+) -> Record (checked : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int), over : Optional Boolean)
+  absent : Optional Boolean is None
+  checked
+    None then (checked is checked, over is absent)
+    Some key then (checked is checked, over is measure (key, snapshot))
