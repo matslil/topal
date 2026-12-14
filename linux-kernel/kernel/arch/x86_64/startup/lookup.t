@@ -598,13 +598,38 @@ pub program-settle is fn (
 result-account is fn ((state : ProgramAccount, outcome : ProgramAdmission)) -> ProgramAccount
   state
 
-result-admission is fn ((state : ProgramAccount, outcome : ProgramAdmission)) -> ProgramAdmission
-  outcome
-
 pub step-account is fn (step : AccountStep) -> ProgramAccount
   step
     Settled data then result-account data
 
-pub step-admission is fn (step : AccountStep) -> ProgramAdmission
+# TK-X64-EXEC-RETRY-001. A later attempt on the same image must
+# invalidate an earlier outcome even when both cleared the flag.
+check-adoption is fn (
+  (installed : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Boolean), running : Optional (Int, Int, Int, Int, Int, Int)),
+  (saved : ProgramAccount, outcome : ProgramAdmission)
+) -> ProgramAdmission
+  saved
+    NoAccount then UnknownAdmission
+    ActiveAccount expected then accept-adoption ((installed, running), (expected, outcome))
+
+accept-adoption is fn (
+  (installed : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Boolean), running : Optional (Int, Int, Int, Int, Int, Int)),
+  (expected : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Boolean), outcome : ProgramAdmission)
+) -> ProgramAdmission
+  (installed = expected) and (matches-running? (installed, running))
+    true then outcome
+    false then UnknownAdmission
+
+installed-result is fn (
+  step : AccountStep,
+  (installed : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Boolean), running : Optional (Int, Int, Int, Int, Int, Int))
+) -> ProgramAdmission
   step
-    Settled data then result-admission data
+    Settled data then check-adoption ((installed, running), data)
+
+pub program-result is fn (
+  step : AccountStep, (installed : ProgramAccount, running : Optional (Int, Int, Int, Int, Int, Int))
+) -> ProgramAdmission
+  installed
+    NoAccount then UnknownAdmission
+    ActiveAccount current then installed-result (step, (current, running))
