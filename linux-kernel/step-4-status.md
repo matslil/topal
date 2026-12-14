@@ -209,9 +209,11 @@ checks final page positions against occupied ranges and retains
 both the main and initial entry observations. The [ordinary auxiliary
 vector](step-4-elf-interpreter.md#retaining-the-native-auxiliary-vector)
 connects those observations to the procfs snapshot offer for the same
-image. Main file selection, live resolution and rights, address selection,
-temporary reservations, mapping, stack installation and dynamic startup
-remain open.
+image. The [entry calculation](step-4-elf-interpreter.md#planning-the-ordinary-entry-stack)
+now derives the payload locations and the saved bytes from one copy.
+Main file selection, live resolution and rights, address selection,
+temporary reservations, mapping, stack installation and dynamic
+startup remain open.
 
 Work can continue independently on the [hosted Device Tree comparisons](tools/device-tree/README.md#compare-the-hosted-compiler-and-interpreter).
 The [file checks](tools/device-tree/README.md#check-a-property-file)

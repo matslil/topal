@@ -557,3 +557,54 @@ for the same transaction. The live checks, payload contents, stack
 installation, transfer, descriptor publication and guest startup
 remain open. The [private diagnostic](step-4-status.md#diagnostic-handoff)
 stays paused.
+
+## Planning the ordinary entry stack
+
+[TK-DEC-429 and TK-DEC-430](design/elf-auxiliary.md#tk-x64-elf-stack-001)
+connect the [ordinary auxiliary vector](#retaining-the-native-auxiliary-vector)
+to the [x86-64 entry layout](knowledge/x86_64/abi-and-entry.md#lk-x64-stack-001--ordinary-process-entry).
+The [Topal owner](kernel/arch/x86_64/linux/elf64-auxiliary.t) reads
+copied byte lists. Its first result gives the argument count, both
+vectors and their null slots. Its complete result adds the entry
+position, auxiliary bytes and five payloads. The procfs observation
+selects those same bytes from the completed record.
+
+### Worked positions
+
+The [fixed example](tools/device-tree/test_elf_stack.py) ends at 65536.
+The ten-byte filename, five environment bytes and four argument bytes
+start at 65526, 65521 and 65517 respectively. With no adjustment,
+rounding down gives 65504. The seven-byte terminated platform starts
+at 65497 and the sixteen supplied octets start at 65481.
+
+| Case | Words before auxiliary data | Auxiliary bytes | Unaligned start | Entry |
+| --- | ---: | ---: | ---: | ---: |
+| Two arguments, two environment strings | 7 | 320 | 65105 | 65104 |
+| Same strings, all conditional pairs | 7 | 384 | 65041 | 65040 |
+| Eight empty arguments and sixteen empty environment strings | 27 | 384 | 64865 | 64864 |
+
+The last case moves the arguments to 65502 and the sixteen octets to
+65465. Its 600 bytes of words and pairs exceed the fixed argument
+offset in the [static profile](design/runtime-environments.md#tk-x64-exec-auxiliary-001).
+That profile keeps its original offsets and nineteen pairs.
+
+### Evidence and limits
+
+I treated placement, image identity, exact bounds and publication as
+high risk. The controls include a one-byte shortage caused by alignment,
+an empty environment, high octets, missing terminators, an incomplete
+receipt and a denied procfs read. The interpreter page at 61440 fits
+without a reservation. Including the same page in the stack reservation
+rejects that placement and leaves no saved bytes.
+
+All [15 stack cases](tools/device-tree/README.md#check-the-ordinary-x86-64-entry-stack)
+and [18 auxiliary controls](tools/device-tree/README.md#check-the-ordinary-x86-64-auxiliary-vector)
+passed in directory and standalone interpreter modes and hosted
+`-O0` and `-O2`. Both bounded runs used 512 MiB with swap disabled.
+
+The window, bytes and reports are invented. The calculation relies
+on a consistent reservation and copy from the owner. It cannot
+establish actual permissions, address selection, copy provenance,
+randomness, stack initialization, erasure, delivery or execution.
+The [private diagnostic](step-4-status.md#diagnostic-handoff) stays
+paused.
