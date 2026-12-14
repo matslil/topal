@@ -69,7 +69,12 @@ missing, what would run?” Answer from source. Leave existing files
 intact. If the answer is uncertain, use the [direct comparisons](../topal-debug/SKILL.md#choose-the-evidence-first)
 that can be established from the available records.
 
-For an offline check, verify the failure path too. Use a fixed missing
+Review the proposed method on paper first. Would a missing report
+start a producer? Would a mismatch schedule a retry? If so, read
+the saved fields directly and report missing or stale evidence.
+Leave automatic recovery off the path of an offline check.
+
+For an offline reader test, verify the failure path too. Use a fixed missing
 field or malformed value in a synthetic record. Keep the original file
 intact. If testing a consumer with a mock, check that it reports the
 missing evidence without calling the producer. Leave regeneration to
