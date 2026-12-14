@@ -130,7 +130,18 @@ def directory(data, *, length=4096, sectors=8, flags=0x80000, **fields):
             f"{flags}, {GENERATION})")
 
 
-class Ext4Inode(HeaderComparison):
+class TableComparison(HeaderComparison):
+    def with_table(self, cases, setup="", *, changes=None, data=None, group=0,
+                   offset=4096):
+        data = descriptor(group) if data is None else data
+        source = LOCATE + CHECK + TABLE + self.bind("desc", data)
+        row = observation("desc", group=group, offset=offset, count=len(data))
+        source += f"selected is table ({row})\n"
+        source += "plan-slot is filesystems ext4 inode-read\n"
+        self.compare_headers(cases, source + setup, fields={"header": sealed(changes)})
+
+
+class Ext4Inode(TableComparison):
     def tables(self, rows, *, changes=None, group=0, offset=4096):
         source = LOCATE + CHECK + TABLE
         cases = []
@@ -195,15 +206,6 @@ class Ext4Inode(HeaderComparison):
              ready(size=1024, width=128, incompatible=0x42)),
             (descriptor(bitmap=3, allocation=4, start=122, width=32), INVALID),
         ], changes={20: 1, 24: 0, 28: 0, 88: 128, 96: 0x42}, offset=2048)
-
-    def with_table(self, cases, setup="", *, changes=None, data=None, group=0,
-                   offset=4096):
-        data = descriptor(group) if data is None else data
-        source = LOCATE + CHECK + TABLE + self.bind("desc", data)
-        row = observation("desc", group=group, offset=offset, count=len(data))
-        source += f"selected is table ({row})\n"
-        source += "plan-slot is filesystems ext4 inode-read\n"
-        self.compare_headers(cases, source + setup, fields={"header": sealed(changes)})
 
     def test_positions(self):
         self.with_table([
