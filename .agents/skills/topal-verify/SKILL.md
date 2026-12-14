@@ -12,13 +12,19 @@ to exercise the intended use. Select relevant cases from the
 [test strategy](../../../se/test-strategy.md).
 
 Before selecting a command or retry, [check the diagnostic method](../topal-debug/SKILL.md#choose-the-evidence-first).
-Review the selected tests and their helpers for builds, guest launches,
-external effects and writes. A suite can exercise more than its name suggests.
+If the question concerns a saved observation, read just the relevant
+fields. For example, [check both Linux boot records](../../../linux-kernel/labs/qemu/x86_64/debugging.md#check-the-records-first)
+for container results. Stop there. Importing the test module would
+load lab helpers without adding evidence about those fields.
+
+Before a test run, review the selected methods and their helpers for
+builds, guest launches, external effects and writes. A suite can
+exercise more than its name suggests.
 When offline and live checks share a suite, read the method names from
 source first. Check imports, setup and teardown before invoking a runner,
 even in discovery or list mode. Select the reviewed methods by full name
 and confirm the runner reported exactly those cases. If a name changed,
-inspect the replacement before using it. See the [lab example](../../../linux-kernel/labs/qemu/x86_64/debugging.md#check-the-records-first).
+inspect the replacement before using it.
 
 Before running a Python test file directly, follow the script entry
 point to the runner. For example, check that `unittest.main()` receives

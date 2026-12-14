@@ -30,6 +30,7 @@ Choose one row for the question at hand. Stop if evidence is missing.
 | Question | Start with | Stop at |
 | --- | --- | --- |
 | Does a saved result cover this source file? | [Read the saved digest and hash that file](../../../linux-kernel/labs/qemu/x86_64/debugging.md#compare-a-saved-boot-to-one-source-file). | Match, mismatch or unavailable. Leave the producer idle. |
+| Did the two Linux boots record container success? | [Check the saved marker lines](../../../linux-kernel/labs/qemu/x86_64/debugging.md#check-the-records-first) as data. | Confirmed or unconfirmed for that report. Leave the VM and container engines idle. |
 | Where did a Topal expression get its value? | Read the saved [source trace](references/toolchain.md#source-behavior) as text. Both `topal --test` and `topal-debug --script` start new sessions. | The first differing binding or rule, or the end of the trace. |
 | Which bytes should a caller receive? | [Compare a pure encoder with a fixed record](references/toolchain.md#check-a-guest-record-as-data). Keep paths and handles as data. | The first differing field or complete byte agreement. Actual transfer stays open. |
 | Why did a compiler reject an input? | Compare the existing diagnostic with the [owning compiler check](references/toolchain.md#isolate-a-systems-compiler-decision). | The disputed condition or a specific missing observation. |
