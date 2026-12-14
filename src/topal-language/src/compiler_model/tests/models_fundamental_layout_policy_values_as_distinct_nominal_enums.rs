@@ -215,6 +215,26 @@ Change is Union
     assert_eq!(pair[0].name(), "Progress");
     assert_eq!(pair[1].name(), "Problem");
 
+    // Both results share Change. The two payload paths also share the
+    // original Progress declaration. Type identity still uses its name.
+    let CompilerType::Sum(first) = &fields[0] else {
+        panic!("expected the other Change")
+    };
+    assert!(std::sync::Arc::ptr_eq(
+        &first.alternatives,
+        &change.alternatives
+    ));
+    let Some(CompilerType::Sum(direct)) = &change.alternatives[0].payload else {
+        panic!("expected direct Progress")
+    };
+    let CompilerType::Sum(nested) = &pair[0] else {
+        panic!("expected nested Progress")
+    };
+    assert!(std::sync::Arc::ptr_eq(
+        &direct.alternatives,
+        &nested.alternatives
+    ));
+
     let foreign = source
         .replace(
             "Change is Union",

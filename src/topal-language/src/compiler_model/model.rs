@@ -35,7 +35,9 @@ pub struct CompilerSumAlternative {
 pub struct CompilerSumType {
     pub name: String,
     pub positional: bool,
-    pub alternatives: Vec<CompilerSumAlternative>,
+    /// One immutable declaration in tag order. Copying a checked type
+    /// must not duplicate the payload trees of every nested sum.
+    pub alternatives: std::sync::Arc<[CompilerSumAlternative]>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

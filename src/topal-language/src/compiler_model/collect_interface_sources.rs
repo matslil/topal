@@ -234,7 +234,7 @@ fn collect_sums(
         let sum = CompilerSumType {
             name: NominalScope::identity(module, &name),
             positional: declaration.positional,
-            alternatives: lowered,
+            alternatives: lowered.into(),
         };
         if !sum.positional {
             for (index, alternative) in sum.alternatives.iter().enumerate() {
