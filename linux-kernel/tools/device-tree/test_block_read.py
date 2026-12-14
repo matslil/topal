@@ -1,5 +1,6 @@
-"""TK-BLOCK-READ-001. Invented labels, sector counts and byte lists only."""
+"""TK-BLOCK-READ-001. Static board facts and invented partition data."""
 
+import json
 import unittest
 
 from published_directory import PublishedComparison
@@ -9,6 +10,9 @@ from test_device_tree import Some, display
 
 BLOCK = KERNEL / "kernel/drivers/block-read.t"
 VIRTIO = KERNEL / "kernel/transport/virtio-block.t"
+BOARD = KERNEL / "kernel/arch/x86_64/board/q35-root.t"
+MANIFEST = KERNEL / "labs/qemu/x86_64/manifest.json"
+PROFILE = "use library board (version is v0.1)\n"
 DRIVERS = "use library drivers (version is v0.1)\n"
 TRANSPORT = "use library transport (version is v0.1)\n"
 MAX = 2**64 - 1
@@ -34,11 +38,13 @@ last is (checked is ask progress, status is Some 0, data is right)
 done is finish (progress, last)
 """
 DONE = "ReadBytes " + display(bytes(range(1, 13)))
-BUS = """
+OPERATIONS = """
 partition is transport virtio-block virtio-partition
 project is transport virtio-block virtio-read
 receive is transport virtio-block virtio-return
 finish is drivers block-read block-complete
+"""
+BUS = OPERATIONS + """
 disk is (7, 3, 1040, 512, 512)
 location is (7, 3, 1024, 16)
 volume is partition (disk, location)
@@ -64,6 +70,16 @@ range-two is project following
 done is finish (progress, receive ((following, range-two), (Some 0, right)))
 """
 SELECTED = "ReadBytes " + display([11, 12, 13, 14, 15])
+Q35 = OPERATIONS + f"""
+select-volume is board q35-root root-partition
+serial : List Int is {display(b"topal-root")}
+device is (7, 3, 0, 3, 0, serial)
+disk is (7, 3, 25165824, 512, 512)
+location is (7, 3, 2048, 4096)
+selection is (disk, 1, location)
+volume is select-volume (device, selection)
+"""
+ROOT_REGION = display(Some((7, 3, 1048576, 2097152, 512, 512)))
 
 
 def request(start, length, ticket=11):
@@ -270,6 +286,93 @@ error is receive ((following, range-two), (Some 1, right))
 declined is finish (progress, receive ((following, range-two), (Some 2, right)))
 bad is finish (progress, receive ((following, range-two), (Some 255, right)))
 short is finish (progress, receive ((following, range-two), (Some 0, right-edge)))
+""")
+
+    def compare_board(self, cases, setup=""):
+        self.compare_read(cases, Q35 + setup, libraries=PROFILE + DRIVERS + TRANSPORT,
+                          modules=[BOARD, BLOCK, VIRTIO])
+
+    def test_root(self):
+        # Check the expectations as data. Nothing in the manifest is executed
+        # or inserted into Topal source. The partition extent is invented.
+        manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+        self.assertEqual(manifest["architecture"], "x86_64")
+        root = manifest["devices"]["root_disk"]
+        self.assertEqual(root["model"], "virtio-blk-pci-non-transitional")
+        self.assertEqual(root["pci_address"], "00:03.0")
+        self.assertEqual(root["serial"], "topal-root")
+        self.assertEqual(root["virtual_size_gib"], 12)
+        self.assertEqual(root["root_partition"], "/dev/vda1")
+        arguments = manifest["boot"]["reference"]["command_line"].split()
+        self.assertEqual([a for a in arguments if a.startswith("root=")], ["root=/dev/vda1"])
+        seed = manifest["devices"]["cloud_init_seed"]
+        self.assertEqual(seed["pci_address"], "00:06.0")
+        # Compare the two saved Linux inventories without importing the lab.
+        report = MANIFEST.parent / "results/verification.json"
+        boots = json.loads(report.read_text(encoding="utf-8"))["results"]
+        self.assertCountEqual([row["boot"] for row in boots], ["distro", "reference"])
+        for row in boots:
+            devices = json.loads(row["facts"]["block_devices"])["blockdevices"]
+            primary, = [d for d in devices if d["serial"] == "topal-root"]
+            self.assertEqual(primary["name"], "vda")
+            mounted, = [p for p in primary["children"] if "/" in p["mountpoints"]]
+            self.assertEqual(mounted["path"], root["root_partition"])
+            self.assertEqual(mounted["fstype"], "ext4")
+        self.compare_board([
+            ("volume", ROOT_REGION),
+            ("select-volume ((7, 3, 0, 6, 0, serial), selection)", "None"),
+            ("select-volume ((7, 3, 1, 3, 0, serial), selection)", "None"),
+            ("select-volume ((7, 3, 0, 3, 1, serial), selection)", "None"),
+            ("select-volume ((7, 3, 0, 3, 0, serial append 1), selection)", "None"),
+            ("select-volume (device, (disk, 2, location))", "None"),
+            ("project (ask (read (volume, (11, 0, 1, 1))))", request(2048, 1)),
+        ])
+
+    def test_board(self):
+        self.compare_board([
+            ("volume", ROOT_REGION),
+            ("select-volume ((8, 3, 0, 3, 0, serial), selection)", "None"),
+            ("select-volume ((7, 4, 0, 3, 0, serial), selection)", "None"),
+            ("select-volume (device, (disk, 1, (8, 3, 2048, 4096)))", "None"),
+            ("select-volume (device, (disk, 1, (7, 2, 2048, 4096)))", "None"),
+            ("select-volume (device, ((7, 3, 25165823, 512, 512), 1, location))", "None"),
+            ("select-volume (device, (disk, 1, (7, 3, 25165823, 2)))", "None"),
+            ("project (ask (read (volume, (11, 512, 1, 1))))", request(2049, 1)),
+        ])
+
+    def test_combined(self):
+        self.compare_board([
+            ("range-one", request(2048, 1)),
+            ("range-two", request(2049, 1)),
+            ("result (progress, owner)", PENDING),
+            ("result (done, owner)", SELECTED),
+            ("result (done, (7, 4, 11))", MISSING),
+            ("ask delayed", request(1049088, 512)),
+            ("result (finish (delayed, correct), owner)", SELECTED),
+        ], """
+window is read (volume, (11, 510, 5, 5))
+initial is ask window
+range-one is project initial
+""" + RETURN + """
+stale is Some (7, 2, 11, 2049, 1)
+delayed is finish (progress, receive ((following, stale), (Some 0, right)))
+correct is receive ((following, range-two), (Some 0, right))
+""")
+
+    def test_last_sector(self):
+        self.compare_board([
+            ("project (ask tail)", request(25165816, 8)),
+            ("ask past", "None"),
+            ("result (past, owner)", MISSING),
+            ("result (empty-read, owner)", "ReadBytes Empty"),
+            ("project (ask (read (large, (11, 1024, 1024, 1024))))",
+             request(25165808, 8)),
+        ], """
+large-disk is (7, 3, 25165824, 4096, 65536)
+large is select-volume (device, (large-disk, 1, (7, 3, 25165808, 16)))
+tail is read (large, (11, 8191, 1, 1))
+past is read (large, (11, 8191, 2, 2))
+empty-read is read (large, (11, 8192, 0, 0))
 """)
 
 

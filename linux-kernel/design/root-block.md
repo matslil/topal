@@ -42,7 +42,8 @@ TK-DEC-452 accepts a bound storage session and a partition observation
 from the same device generation. Both use sectors for capacity and
 partition location. The session supplies the validated logical block
 size and a byte limit derived from the queue, segment and staging
-constraints. Apply the disk bound in sectors before converting the
+constraints. This adapter accepts a positive limit below 2³² bytes
+for one transfer. Apply the disk bound in sectors before converting the
 partition to bytes. Preserve the protocol's 512-byte unit even for a
 4096-byte logical block. Translate only whole, nonempty transfers.
 Bind the reply to its original range before returning a byte position
@@ -52,7 +53,10 @@ Unexpected status or missing status for a returned operation is invalid.
 ## TK-X64-Q35-ROOT-001
 
 TK-DEC-453 selects the [manifest](../labs/qemu/x86_64/manifest.json)
-root disk at PCI 00:03.0 with 12 GiB and partition one. The second
+root disk at PCI 00:03.0 with serial `topal-root`, 12 GiB and partition
+one. Require the device and generation of that board observation to
+match the session and the partition. Use the complete serial value
+as reported by the identity owner after removing field padding. The second
 block device at 00:06.0 supplies the cloud-init seed. It cannot stand
 in for the root disk. The board receives already identified modern
 virtio block sessions. Neither a device name nor a PCI address grants
