@@ -319,3 +319,66 @@ The tests supply synthetic files and access decisions. They leave main
 file selection, live credentials and reference lifetimes, executable
 type checks, mapping and dynamic guest startup open. The
 [private diagnostic](step-4-status.md#diagnostic-handoff) stays paused.
+
+## Checking the main prefix and file types
+
+[TK-DEC-414](design/elf-files.md#tk-x64-elf-prefix-001) takes a positional
+read on the main file. The [fixture](tools/device-tree/test_elf_files.py)
+has 257 bytes, two aliases, a position of three and an application
+quantum of two. The prefix contains exactly the first 256 bytes. The
+next ordinary read through the other alias still starts at three.
+An unavailable view, a reported error and a successful empty read
+remain distinct. Each of the five request fields is checked for both
+data and error replies.
+
+[TK-DEC-415](design/elf-files.md#tk-x64-elf-format-001) connects that
+observation to the policy check and native table request. An explicit
+refusal of `-8` ends the decision. A format decline leaves the other
+handlers open. With 57 bytes the low count byte is enough to identify
+one entry. The case then reaches the actual short table read. The
+same input with only 56 observed bytes yields a zero count and no
+request. The earlier fields-only entry point still requires a fully
+checked header and keeps its exact 26-byte contract.
+
+[TK-DEC-416](design/elf-files.md#tk-x64-elf-files-001) retains the
+original file offset through the main table and name decisions.
+Two identical rows at offsets 256 and 312 exercise that distinction
+beyond the end of the prefix. Only the requested one matches. In a
+second case eight bytes overlap the prefix. Changing just the eighth
+withholds the result. A different length with matching overlap also
+fails.
+
+For an interpreted choice, the [private reader](design/interpreter-file.md)
+and [paired record check](design/program-records.md) preserve two
+different entries, the original name and both tables. An unsupported
+interpreter type still gets the earlier table request. Its later
+failure is distinct from a missing report or unsupported mapping
+hooks. An unsupported class leaves the Topal profile unqualified.
+These decisions do not reproduce the Linux process transition.
+
+### Tool limitations and review
+
+The [initial formulations](design/topal-gap-analysis.md#hosted-elf-file-decisions)
+exposed two compiler rejections at `-O0` after the interpreter checks
+and one interpreter rejection before compilation. The corrected
+source compares two present requests, preserves the three observed
+fields in a flat product and binds named union fields individually.
+No language or compiler contract changed.
+
+All [18 file cases](tools/device-tree/README.md#check-the-main-prefix-and-file-types),
+[15 record cases](tools/device-tree/README.md#check-the-main-and-interpreter-records-together)
+and [12 interpreter table cases](tools/device-tree/test_interpreter_table.py)
+passed in both interpreter modes and at hosted `-O0` and `-O2`.
+The bounded runs used 512 MiB with swap disabled. Four file cases
+passed again after strengthening the controls. In particular, a
+policy reply for a prefix of the same length with one changed byte
+was withheld. Each inconsistent table was complete before the
+comparison that rejected it.
+
+I treated identity, refusal order and profile separation as high
+risk and reviewed the source and observations myself. The tests
+supply the policy replies, mapping support and file identities.
+The fixtures have no loadable segments. Live acquisition, access
+control, memory layout, deployment of either file and guest startup
+remain open. The [private diagnostic](step-4-status.md#diagnostic-handoff)
+stays paused.
