@@ -879,3 +879,72 @@ pub program-paired-tables is fn (
   main
     MainReady records then paired-records ((interpreter, current), records)
     otherwise MissingTables
+
+# TK-X64-ELF-PREFIX-001. A short main read is an observation.
+# Preserve that exact input for the policy decision before format selection.
+pub ProgramPrefix is Union
+  UnknownPrefix
+  PrefixReadFailure : Int
+  ObservedPrefix : (Int, Int, List Int)
+
+pub program-prefix-request is fn ((object : Int, description : Int)) -> Optional (Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  (object > 0) and (description > 0)
+    false then absent
+    true then ticket ((6, 0, 256), (object, description))
+
+prefix-failure is fn (status : Optional Int) -> ProgramPrefix
+  status
+    None then UnknownPrefix
+    Some code then prefix-error code
+
+prefix-error is fn (code : Int) -> ProgramPrefix
+  (code < 0) and (code >= -4095)
+    true then PrefixReadFailure code
+    false then UnknownPrefix
+
+prefix-data is fn ((object : Int, description : Int), bytes : List Int) -> ProgramPrefix
+  valid is bytes fold ((entry-count bytes) <= 256) { ok, b } ok and ((b >= 0) and (b <= 255))
+  valid
+    true then ObservedPrefix (object, description, bytes)
+    false then UnknownPrefix
+
+prefix-result is fn (
+  image : (Int, Int), (bytes : Optional List Int, error : Optional Int)
+) -> ProgramPrefix
+  bytes
+    None then prefix-failure error
+    Some data then prefix-success ((image, data), error)
+
+prefix-success is fn (
+  (image : (Int, Int), bytes : List Int), error : Optional Int
+) -> ProgramPrefix
+  error
+    None then prefix-data (image, bytes)
+    Some code then UnknownPrefix
+
+pub program-prefix-read is fn (
+  image : (Int, Int),
+  (report : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int), error : Optional Int)
+) -> ProgramPrefix
+  report ticket
+    None then UnknownPrefix
+    Some issued then prefix-match ((image, issued), (report bytes, error))
+
+prefix-match is fn (
+  (image : (Int, Int), issued : (Int, Int, Int, Int, Int)), result : (Optional List Int, Optional Int)
+) -> ProgramPrefix
+  prefix-ticket? (program-prefix-request image, issued)
+    false then UnknownPrefix
+    true then prefix-result (image, result)
+
+prefix-ticket? is fn (requested : Optional (Int, Int, Int, Int, Int), issued : (Int, Int, Int, Int, Int)) -> Boolean
+  requested
+    None then false
+    Some expected then expected = issued
+
+pub program-prefix-check is fn (prefix : ProgramPrefix) -> Optional (Int, Int, List Int)
+  absent : Optional (Int, Int, List Int) is None
+  prefix
+    ObservedPrefix data then Some data
+    otherwise absent
