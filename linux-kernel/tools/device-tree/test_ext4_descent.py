@@ -3,7 +3,9 @@
 import unittest
 
 from test_device_tree import Some, display
+from test_ext4 import EXTENTS, FILESYSTEMS
 from test_ext4_directory import DirectoryComparison, record, sealed_leaf
+from test_ext4_extents import leaf
 from test_ext4_inode import GENERATION, inode_seed
 
 
@@ -55,6 +57,44 @@ class Ext4Descent(DirectoryComparison):
             ("extend ((context, 64, 1, item), ((11, 3), previous))", "None"),
             ("extend ((context, 64, 1, item), ((2, 2), previous))", "None"),
         ], setup)
+
+    def compare_ranges(self, cases, operation):
+        setup = """
+reserve is filesystems ext4-extents directory-ranges
+member is filesystems ext4-extents member-runs
+empty : List (Int, Int) is Empty
+prior is empty append (25, 27) append (33, 34)
+"""
+        setup += self.bind("parent", leaf((0, 1, 28), (1, 0x8002, 30)))
+        calls, expected = [], []
+        for i, (data, result) in enumerate(cases):
+            setup += self.bind(f"item{i}", data)
+            calls.append(operation.format(source=f"item{i}"))
+            expected.append("None" if result is None else display(Some(result)))
+        body = setup + "(\n  " + ",\n  ".join(calls) + "\n)\n"
+        self.compare_text(body, FILESYSTEMS, [EXTENTS],
+                          "(" + ", ".join(expected) + ")", check_file=True)
+
+    def test_ranges(self):
+        self.compare_ranges([
+            (leaf((0, 1, 27), (1, 0x8002, 31)), [(25, 27), (33, 34), (27, 28), (31, 33)]),
+            (leaf((0, 1, 27), (1, 0x8002, 32)), None),
+            (leaf((0, 1, 27), (1, 2, 24)), None),
+            (leaf((0, 1, 27), (1, 2, 57)), None),
+            (leaf((1, 1, 27)), None),
+            (leaf((0, 0x8001, 27)), None),
+            (leaf((0, 1, 27), depth=1), None),
+        ], "reserve ((3, 58), ({source}, prior))")
+
+    def test_members(self):
+        self.compare_ranges([
+            (leaf((0, 1, 27), (2, 1, 32)), [(0, 27, 28), (2, 32, 33)]),
+            (leaf((0, 1, 27), (2, 1, 26)), None),
+            (leaf((0, 1, 27), (2, 2, 32)), None),
+            (leaf((0, 1, 28)), None),
+            (leaf((0, 1, 31)), None),
+            (leaf((0, 0x8001, 26)), []),
+        ], "member ((3, 58), ({source}, parent, prior))")
 
 
 if __name__ == "__main__":
