@@ -9,6 +9,7 @@ from test_elf_interpreter import FILE, SELECTION, TABLE
 from test_exec_image import ADAPTER, INPUT, LIBRARIES, MODULES
 from test_exec_lookup import CALLER, LINK, LOOKUP, SEARCH, START, TREE
 from test_main_file import BACKING
+from test_program_attempt import LOCAL, START as ATTEMPT
 from test_program_open import KEY, PENDING, QUERIES, RESOLVED
 
 
@@ -176,6 +177,31 @@ unknown is submit (admission with (source is not-ready), minimal)
             ("decide (seen, (reviewed, absent, hooks))", "UnknownMainFormat"),
             ("decide (seen, (Some (5, 41, piece), Some 0, hooks))", "UnknownMainFormat"),
         ], READ, source=START + SEARCH + QUERIES, modules=READ_MODULES)
+
+    def test_attempt(self):
+        # A previous approval cannot substitute for a fresh process limit
+        # decision, including when a later argument slot is unreadable.
+        self.compare_input([
+            ("clear denied", "None"),
+            ("selection failed-open", "None"),
+            ("failed-main", "NoMainFile"),
+            ("skipped", UNKNOWN),
+            ("issue skipped-read", "None"),
+            ("clear allowed", display(Some(CALLER))),
+            ("owned", display(Some(KEY))),
+            ("copied", copied()),
+            ("front ticket", display(Some(TICKET))),
+            ("reviewed", display(Some((5, 41, b"abcd" * 16)))),
+            ("decide (seen, (reviewed, Some 0, hooks))", "DeclinedMainFormat"),
+            ("drop main", "MainReleased"),
+        ], READ + """
+failed-target is find (denied, (missing, listing))
+failed-open is finish ((failed-target, caller), grant)
+failed-main is acquire (selection failed-open, backing)
+early is (failed-open, identity failed-main)
+skipped is submit (derive (early, limits), (faulty, no-vector))
+skipped-read is file-for (permit ((skipped, bound), owner))
+""", source=ATTEMPT + LOCAL, modules=READ_MODULES)
 
     def test_late(self):
         self.compare_input([

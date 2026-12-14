@@ -103,6 +103,7 @@ pub program-search is fn (
 
 pub ProgramTarget is Union
   UnconfirmedTarget
+  ProgramStartError : ((Int, Int, Int, Int, Int, Int), Int)
   ProgramSearchError : ((Int, Int, Int, Int, Int, Int), Int)
   CheckProgram : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int)
 
@@ -400,3 +401,50 @@ pub program-clear-limit is fn (admission : ProgramAdmission) -> Optional (Int, I
   admission
     AdmittedName data then cleared data
     otherwise absent
+
+# TK-X64-EXEC-ADMISSION-001. Run the existing caller check to
+# completion before entering the VFS walk. Only the owner who
+# cleared the pending flag may confirm the current directory view.
+admission-name is fn (admission : ProgramAdmission) -> ProgramName
+  admission
+    AdmittedName data then CopiedProgramName data
+    otherwise NoProgramName
+
+before-search is fn (admission : ProgramAdmission) -> ProgramTarget
+  admission
+    AdmissionError failure then ProgramStartError failure
+    otherwise UnconfirmedTarget
+
+pub program-resolve is fn (
+  admission : ProgramAdmission,
+  (confirmed : Optional (Int, Int, Int, Int, Int, Int), view : Record (rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int), limit : Int, cwd : Optional Int, links : Optional List (Int, List Int, List Int), allowed : List Int, denied : List Int))
+) -> ProgramTarget
+  current is (admission-name admission, confirmed)
+  request is program-search current
+  request origin
+    None then before-search admission
+    Some key then program-target (current, vfs namespace namespace-search-report (vfs namespace namespace-search-snapshot view, request))
+
+# A later permission answer cannot replace an earlier failure.
+return-failure is fn (
+  (source : (Int, Int, Int, Int, Int, Int), code : Int), current : (Int, Int, Int, Int, Int, Int)
+) -> ProgramOpen
+  current = source
+    true then ProgramOpenError (source, code)
+    false then UnknownProgramOpen
+
+fail-current is fn (
+  failure : ((Int, Int, Int, Int, Int, Int), Int), running : Optional (Int, Int, Int, Int, Int, Int)
+) -> ProgramOpen
+  running
+    None then UnknownProgramOpen
+    Some current then return-failure (failure, current)
+
+pub program-complete is fn (
+  (target : ProgramTarget, running : Optional (Int, Int, Int, Int, Int, Int)),
+  report : Record (checked : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int), status : Optional Int, description : Optional Int)
+) -> ProgramOpen
+  target
+    ProgramStartError failure then fail-current (failure, running)
+    ProgramSearchError failure then fail-current (failure, running)
+    otherwise program-open ((target, running), report)
