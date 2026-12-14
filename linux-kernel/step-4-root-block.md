@@ -272,3 +272,114 @@ checksum input, provenance and ticket reuse. Live reads, allocation
 of data blocks, directory contents, recovery, ownership and mounting
 remain open. The [private diagnostic](step-4-status.md#diagnostic-handoff)
 stays paused. No disk image or VM was used.
+
+## Mapping root data
+
+[TK-EXT4-BLOCK-001](design/root-block.md#tk-ext4-block-001) starts from
+the [allocated directory](#checking-root-allocation). All inputs are
+synthetic. The [extent reader](kernel/filesystems/ext4-extents.t)
+decodes the 60 bytes inside the inode. TK-DEC-469 keeps a provisional
+match until every entry has passed the bounds and overlap checks.
+The [leaf cases](tools/device-tree/test_ext4_extents.py) include a
+four-entry leaf, unwritten storage, the special length 32768,
+high physical bits and an invalid later entry.
+
+TK-DEC-470 limits the [root reader](kernel/filesystems/ext4.t) to
+whole directory blocks in ordinary group zero. The primary metadata,
+both bitmaps and the inode table must be clear of the entire selected
+run. The test with a run starting at block 7 asks for that block.
+It fails because block 8 belongs to the table. An extent crossing
+from block 127 to 128 also fails even when the requested block is 127.
+
+The first integrated comparison overflowed the directory interpreter's
+stack before compilation. Returning the layout before decoding the
+leaf kept the same input and limits. An intermediate indented binding
+was rejected as a task implementation. A nested branch also gave a
+type mismatch at `-O0` after both interpreter comparisons passed.
+Separate functions now select the layout and match the primary.
+These examples establish no general interpreter stack bound.
+
+### Checking the bitmap
+
+TK-DEC-471 uses the [block bitmap fields](knowledge/common/kernel-design.md#lk-core-ext4-006--extents-and-block-allocation)
+of the verified descriptor. The [short group](tools/device-tree/test_ext4_blocks.py)
+begins at block 1 and ends before block 58. Block 25 is bit 24.
+
+| Check | Expected observation |
+| --- | --- |
+| Read under ticket 15 | 1024 bytes at partition offset 3072 |
+| Checksum coverage | First eight bytes for a group span of 64 |
+| Required padding | Bits 57 through 8191, including the last seven bits of byte 7 |
+| Clear bit 24 with both neighbors set and a fresh checksum | Free block |
+| Clear a primary, bitmap, table or padding bit and recalculate | Invalid bitmap |
+| Supply the correct low checksum with an incorrect high half in a 64-byte descriptor | Bad checksum |
+
+The short descriptor uses only the low checksum. The first compiler
+comparison required an explicit zero check on a computed divisor
+when comparing a partial byte. An invalid divisor now fails the
+check. The interpreter and compiler agreed at the original limits.
+
+### Accepting the bytes
+
+TK-DEC-472 retains the allocation, its ticket and the original
+mapping through the last read. A free block has no request and
+cannot accept a supplied result. In the 1 KiB example the expected
+offset is 25600. The [Q35 example](tools/device-tree/README.md#check-a-root-data-block)
+uses 4 KiB blocks with a 512-byte transfer limit. Ticket 15 selects
+sectors 2064 through 2071 for the bitmap. Ticket 16 selects sectors
+2208 through 2215 for block 20. The first byte of each data sector
+is distinct. The interpreter required a literal list to end with
+`Empty`. Each marker now starts with a one-byte list followed by
+511 zeros. The first fold passed both interpreters. At `-O0` the
+compiler rejected the inline sector tuple's `Optional` payload. A
+typed helper now supplies each expected sector and ticket, which
+the [transport](kernel/transport/virtio-block.t) compares with its
+actual request. The middle six replies update just the current
+window. The test checks the first and last requests explicitly,
+the complete ordered result, partial delivery and the previous owner.
+
+### What the reports establish
+
+Three versions of the combined example stopped with exit code 241.
+One retained all intermediate windows. Two used folds. Their reports
+only confirm that the case started. The [comparison helper](tools/device-tree/README.md#check-when-the-comparison-stops)
+can now report fixed labels after successful comparisons. Six single-file
+and seven directory mock cases passed, including a failed compiler,
+missing metadata and a wrong reply. The labels omit commands, paths
+and payloads.
+
+The split examples share the same allocation result. A test binding
+needed a distinct name from the board selection. One bitmap run then
+stopped with code 241 after the `-O0` artifact label and before any
+result label for that profile. These reports leave the cause unknown.
+The helper prints no stage label by default. The three board cases
+opt in. See the [diagnostic guidance](../.agents/skills/topal-debug/references/toolchain.md#unexpected-hosted-exit).
+
+The reader now checks metadata and the selected bit against the
+already measured prefix. It verifies all remaining padding bytes
+separately. This keeps bit lookups in the covered part of the block
+and still checks the unused bits in a short last group. The first
+board case checks the full bitmap transfer, allocation and data request.
+The second case recomputes the same allocation from a complete
+bitmap receipt and checks the full data transfer.
+
+The joined case checks both transfers in one application. It carries
+the received bitmap through allocation and data selection. The last
+data sector completes the 4096-byte observation. All 16 expected
+sector numbers, transfer lengths and ticket identities must agree
+for both reads to complete.
+
+Across TK-DEC-469 through TK-DEC-472, eight extent cases, 18 block
+cases and two earlier inode allocation cases passed in both interpreter
+modes and the hosted `-O0` and `-O2` profiles. The 512 MiB limit and
+zero swap allowance stayed in force. After narrowing bit lookups, the
+rerun included both ends of the padding after the covered prefix, the
+partial last byte inside it, the metadata bits and a free block.
+
+This high-risk self-review covered range arithmetic, bit order,
+checksum width, delivery identity and reuse of earlier tickets.
+A matching bitmap cannot establish exclusive ownership or a stable
+view. External nodes, further groups, the complete metadata exclusion
+map, supported mount features, journal state, directory checksums,
+names and live I/O remain open. No image, VM or private diagnostic
+was used.

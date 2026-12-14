@@ -96,6 +96,10 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
 ```
 
 The [nine filesystem cases](test_ext4.py) use an invented superblock.
+Every header case selects the [checksum](../../kernel/checksums/crc32c.t)
+and [extent](../../kernel/filesystems/ext4-extents.t) modules explicitly.
+The controls expect a zero residue for a single zero byte seeded with zero
+and no address for a one-byte block map.
 The [geometry reader](../../kernel/filesystems/ext4.t) should receive
 the same 1024 bytes from two 512-byte replies and from the middle
 of a 4096-byte reply. Neither result qualifies a mount.
@@ -207,6 +211,47 @@ Compare the [two board cases](../../step-4-root-block.md#checking-root-allocatio
 Both should request the inode bitmap. Only the set bit permits an
 inode read. The free-slot control also supplies the same synthetic
 inode directly to the result check. It should still yield no root.
+
+## Check a root data block
+
+Start with the [extent cases](test_ext4_extents.py) and the
+[standalone decoder](../../kernel/filesystems/ext4-extents.t). A
+valid match in the first entry must disappear if a later entry overlaps
+it. A hole and an unwritten extent give distinct results. Neither
+can supply an initialized block.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_extents.py -f -v \
+  Ext4Extents.test_runs Ext4Extents.test_sparse Ext4Extents.test_boundary \
+  Ext4Extents.test_header Ext4Extents.test_order Ext4Extents.test_physical \
+  Ext4Extents.test_length Ext4Extents.test_shape
+```
+
+The [allocation and read cases](test_ext4_blocks.py) reuse the
+[synthetic root](#check-a-root-allocation). Check the staged source
+files and the expected replies first. In the 1 KiB example, bits 57
+through 8191 must be set even though the checksum covers only eight
+bytes. Changing a metadata bit with a recalculated checksum must
+still fail. In the 4 KiB example, the last sector of the bitmap must
+arrive before the caller can request the data block.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_blocks.py -f -v \
+  Ext4Blocks.test_location Ext4Blocks.test_bounds Ext4Blocks.test_layout \
+  Ext4Blocks.test_representation Ext4Blocks.test_group Ext4Blocks.test_missing \
+  Ext4Blocks.test_bitmap Ext4Blocks.test_requests Ext4Blocks.test_delivery \
+  Ext4Blocks.test_bit Ext4Blocks.test_metadata Ext4Blocks.test_upper \
+  Ext4Blocks.test_select_data Ext4Blocks.test_data Ext4Blocks.test_free \
+  Ext4Blocks.test_board_bitmap Ext4Blocks.test_board Ext4Blocks.test_both_transfers
+```
+
+All three board cases report [completed stages](#check-when-the-comparison-stops).
+The first checks the bitmap and the resulting request. The second
+starts with a complete bitmap delivery. The third follows both
+transfers in the same comparison.
+Compare [the expected ranges and their limits](../../step-4-root-block.md#mapping-root-data).
+These are ordinary hosted calculations over invented bytes. No test
+needs to open an image or start the lab.
 
 ## Check a procfs root
 
@@ -2014,7 +2059,7 @@ The [single-file](test_compiled_policy.py) and [published module](published_dire
 helpers share `run_profiles`. Check the [single-file mocks](test_hosted_comparison.py)
 and [published module mocks](test_published_directory.py) first.
 They stage inert text in disposable directories and replace tool
-and application calls. Run each group separately. Expect five cases
+and application calls. Run each group separately. Expect six cases
 and then seven cases with no tool launch.
 
 ```sh
@@ -2023,8 +2068,17 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   HostedChecks.test_wrong_record \
   HostedChecks.test_wrong_reply \
   HostedChecks.test_application_exit \
-  HostedChecks.test_both_profiles
+  HostedChecks.test_both_profiles \
+  HostedChecks.test_progress
 ```
+
+For long comparisons that set `show_stages`, read the fixed labels in
+order. A build label confirms a successful compiler return with empty
+output. The artifact label requires the expected inputs, profile and
+output digest. Only the result label confirms the application returned
+the expected bytes successfully. Missing labels leave later stages
+unknown. The mock check covers each stopping point. Reports contain
+no payloads or commands in these labels.
 
 The original single-file helper requested both builds and both launches
 when the compiler mock supplied no record. The corrected helper stops
