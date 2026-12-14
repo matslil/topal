@@ -33,6 +33,42 @@ spelling with its terminator for `AT_EXECFN`. The 4096-byte bound,
 40-link budget and error numbers belong to the ABI adapter. Other
 targets can reuse the same VFS operations with their own settings.
 
+## TK-X64-EXEC-ADMISSION-001
+
+TK-DEC-444 orders [name copying and the process limit](../knowledge/x86_64/abi-and-entry.md#lk-x64-exec-002--executable-pathname)
+inside the startup module. On a name error keep the original caller,
+error and pending state. Only a copied name consults the accounting
+report. Require the complete caller identity and a known pending flag.
+With no pending check, proceed without consulting the count. Otherwise
+require the accounting owner's current excess decision. A continuing
+excess preserves the flag and gives `EAGAIN`. An absent or stale answer
+leaves admission unresolved.
+
+Admission carries the original caller and copied name. It also directs
+the process owner to clear that caller's pending flag before attempting
+the open. The change survives any later error, including absence of the
+named file. Keep this update distinct from replacing the image. Only
+the serialized process owner can supply the flag, evaluate the current
+resource limits and commit changes. Never infer the count from the
+process identifier or from the number of tasks visible to a reader.
+
+TK-DEC-445 builds a [local search view](interpreter-lookup.md#tk-vfs-local-search-001)
+from the caller's frozen directory records. Validate the tree and check
+the result of selecting the working directory. Failure can leave the
+previous directory intact. Using that previous directory as a fallback
+would resolve a relative name against the wrong object. A missing
+directory, a non-directory or an incomplete inventory yields no answer.
+Keep the existing link, permission and delegation rules.
+
+TK-DEC-446 resolves an admitted name in the matching caller's view
+and asks for an execution decision only on a regular file. Preserve
+any earlier name, limit or search error for the same running caller.
+A later permission answer cannot replace an earlier failure. Recheck
+the running image for both outcomes. Reuse the [open decision](#tk-x64-exec-open-001)
+with the exact submitted name and selected file. Another target may
+change error numbers and path bounds without changing the VFS walk.
+Keep the existing bounded boot profile independent.
+
 ## TK-X64-EXEC-OPEN-001
 
 TK-DEC-439 preserves [the order of file and input checks](../knowledge/x86_64/abi-and-entry.md#lk-x64-elf-006--main-prefix-and-image-types).
