@@ -18,13 +18,16 @@ UNAVAILABLE = "UnavailableTable"
 
 
 def descriptor(group=0, *, bitmap=2, allocation=3, start=ROOT_TABLE, flags=4,
-               width=64, seed=SEED):
+               width=64, seed=SEED, bitmap_crc=0):
     data = bytearray(width)
     for offset, block in ((0, bitmap), (4, allocation), (8, start)):
         data[offset:offset + 4] = (block % 2**32).to_bytes(4, "little")
         if width >= 64:
             data[offset + 32:offset + 36] = (block >> 32).to_bytes(4, "little")
     data[18:20] = flags.to_bytes(2, "little")
+    data[26:28] = (bitmap_crc & 0xFFFF).to_bytes(2, "little")
+    if width >= 64:
+        data[58:60] = (bitmap_crc >> 16).to_bytes(2, "little")
     residue = crc32c(group.to_bytes(4, "little") + data, seed)
     data[30:32] = (residue & 0xFFFF).to_bytes(2, "little")
     return bytes(data)
@@ -102,12 +105,6 @@ def directory(data, *, length=4096, sectors=8, flags=0x80000, **fields):
 
 
 class Ext4Inode(HeaderComparison):
-    def bind(self, name, data):
-        bindings = []
-        sample = self.bind_bytes(name, data, bindings)
-        bindings.append(f"{name} is {sample}")
-        return "\n".join(bindings) + "\n"
-
     def tables(self, rows, *, changes=None, group=0, offset=4096):
         source = LOCATE + CHECK + TABLE
         cases = []

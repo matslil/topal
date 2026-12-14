@@ -74,6 +74,12 @@ def header_bytes(changes):
 
 
 class HeaderComparison(PublishedComparison):
+    def bind(self, name, data):
+        bindings = []
+        sample = self.bind_bytes(name, data, bindings)
+        bindings.append(f"{name} is {sample}")
+        return "\n".join(bindings) + "\n"
+
     def header(self, name, changes):
         values = header_bytes(changes)
         bindings, parts = [], []
