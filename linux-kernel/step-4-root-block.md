@@ -125,3 +125,44 @@ error precedence, reuse of the delivered bytes and explicit zero handling.
 This was self-review. A checksum match cannot establish provenance.
 Live I/O, checks on further metadata, recovery and mounting are open.
 The [private diagnostic](step-4-status.md#diagnostic-handoff) stays paused.
+
+## Ordinary group descriptors
+
+TK-DEC-459 through TK-DEC-461 use the [primary observation](#primary-checksum-and-metadata-seed)
+to select and verify one [group descriptor](design/root-block.md#tk-ext4-descriptor-001).
+The [cases](tools/device-tree/README.md#check-a-group-descriptor) use
+invented bytes. A large group index costs no simulated disk allocation.
+
+| Geometry or input | Observed outcome |
+| --- | --- |
+| 1024-byte blocks and 32-byte descriptors | Groups 0 and 2 start at bytes 2048 and 2112 |
+| 4096-byte blocks and 64-byte descriptors | Group 63 starts at 8128, group 64 at 8192 |
+| First record fits but the second ends past the filesystem | Primary geometry retained, no read even for group 0 |
+| META_BG | No read and an unsupported layout on attempted interpretation |
+| Wrong region, ticket, offset, count, length or octet domain | No descriptor |
+| Changed group number, seed, covered byte or checksum | Checksum mismatch |
+| Group `0x01020304` | Matched the independent little-endian prefix and polynomial calculation |
+
+For group 1 on the synthetic Q35 partition, the primary arrived from
+sectors 2050 and 2051 under ticket 11. The [reader](kernel/drivers/block-read.t)
+selected sector 2056 under ticket 12. It returned 64 bytes at relative
+offset 4160. Only bytes 64 through 127 of the sector reached the
+[descriptor calculation](kernel/filesystems/ext4.t). The retained
+record still includes the original checksum. Pending and failed reads
+and delivery to the primary ticket returned no descriptor.
+
+The interpreter rejected a nested parameter pattern. Separating the
+parameter groups resolved that error. A missing-delivery fixture
+needed an explicit optional type. The corrected 13 descriptor cases
+passed in both interpreter modes and both hosted compiler profiles
+with a 512 MiB limit. Five shared reader cases also passed under the
+same limit (refusal, board, combined, delivery and middle). The
+isolated compiler test verified the block range calculation with the
+updated reader at 1455 MiB. Both budgets disabled swap.
+
+I treated the change as high risk and reviewed placement, range
+matching, checksum width, zero substitution and preservation of the
+source record. This was self-review. Live transport, validation of
+bitmap and inode table locations, journal state, feature compatibility
+and mounting remain open. No disk image or VM was used. The
+[private diagnostic](step-4-status.md#diagnostic-handoff) stays paused.
