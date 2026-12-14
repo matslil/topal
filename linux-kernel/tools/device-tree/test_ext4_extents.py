@@ -134,7 +134,8 @@ class Ext4Extents(PublishedComparison):
         ])
 
     def windows(self, rows, *, data=None, root=None, size=1024, length=3077):
-        bindings = ["select-file is filesystems ext4-extents file-window"]
+        bindings = ["select-file is filesystems ext4-extents file-window",
+                    "scan is filesystems ext4-extents file-runs"]
         if root is None:
             root = leaf((0, 1, 25), (1, 1, 29))
         if data is None:
@@ -144,11 +145,12 @@ class Ext4Extents(PublishedComparison):
         calls, expected = [], []
         for i, (fields, result) in enumerate(rows):
             source = self.bind_bytes(i, fields["map"], bindings) if "map" in fields else "sampledata"
-            bounds = (3, 58, fields.get("size", size))
+            bounds = (fields.get("size", size),)
             meta = (fields.get("kind", 8), fields.get("length", length), fields.get("flags", 0x80000))
             request = (fields.get("at", 0), fields.get("count", 8))
+            bindings.append(f"runs{i} is scan ((3, 58), ({source}, sampleroot))")
             calls.append(f"select-file ({display(bounds + meta)}, "
-                         f"({request[0]}, {request[1]}, {source}, sampleroot))")
+                         f"({request[0]}, {request[1]}, runs{i}))")
             if result is None:
                 expected.append("None")
             else:
@@ -178,6 +180,7 @@ class Ext4Extents(PublishedComparison):
             (dict(map=leaf((0, 1, 25))), None),
             (dict(map=leaf((0, 2, 28))), None),
             (dict(map=leaf((0, 1, 29))), None),
+            (dict(map=leaf((0, 1, 28), (1, 1, 29))), None),
             (dict(map=leaf((0, 1, 32), depth=1)), None),
             (dict(map=leaf((0, 1, 32), (1, 0, 35))), None),
             (dict(map=leaf((0, 1, 32), depth=1), count=0), None),
