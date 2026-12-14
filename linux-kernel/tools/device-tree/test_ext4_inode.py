@@ -43,6 +43,54 @@ def slot_at(offset, width=256, space=256):
     return display(Some((REGION, (13, offset, width, space))))
 
 
+READ = "inspect-inode is filesystems ext4 inode-record\n"
+NO_INODE = "UnavailableInode"
+MISMATCH = "BadInodeChecksum"
+BAD_EXTRA = "InvalidInodeExtension"
+GENERATION = 0x1234ABCD
+
+
+def inode_seed(number, generation, seed=SEED):
+    return crc32c(number.to_bytes(4, "little") + generation.to_bytes(4, "little"), seed)
+
+
+def inode(number=2, *, width=256, extra=32, generation=GENERATION, seed=SEED,
+          mode=0o40755, links=2, size=4096, sectors=8, flags=0x80000):
+    raw = bytearray(width)
+    for offset, length, value in (
+        (0, 2, mode), (4, 4, size % 2**32), (26, 2, links),
+        (28, 4, sectors % 2**32), (32, 4, flags), (100, 4, generation),
+        (108, 4, size >> 32), (116, 2, sectors >> 32),
+    ):
+        raw[offset:offset + length] = value.to_bytes(length, "little")
+    if width > 128:
+        raw[128:130] = extra.to_bytes(2, "little")
+        if not extra:
+            raw[130:132] = b"\x7f\x87"
+    raw[-1] = 0x53
+    checksum = crc32c(raw, inode_seed(number, generation, seed))
+    raw[124:126] = (checksum & 0xFFFF).to_bytes(2, "little")
+    if width > 128 and extra >= 4:
+        raw[130:132] = (checksum >> 16).to_bytes(2, "little")
+    return bytes(raw)
+
+
+def accepted(data, number=2, *, generation=GENERATION, **fields):
+    seed = inode_seed(number, generation, fields.get("seed", SEED))
+    return f"ChecksummedInode ({ready(**fields)}, {number}, 13, {seed}, {display(data)})"
+
+
+def delivered(name, *, number=2, ticket=13, offset=33024, count=256, region="facts"):
+    return (f"inspect-inode ((selected, {number}, 13, 256), "
+            f"Some ({region}, {ticket}, {offset}, {count}, {name}))")
+
+
+def changed(data, offset):
+    row = bytearray(data)
+    row[offset] ^= 1
+    return bytes(row)
+
+
 class Ext4Inode(HeaderComparison):
     def bind(self, name, data):
         bindings = []
@@ -150,6 +198,84 @@ class Ext4Inode(HeaderComparison):
             ("selected", INVALID),
             ("plan-slot (selected, (2, 13, 256))", "None"),
         ], data=descriptor(start=1))
+
+    def test_checksum(self):
+        data = inode()
+        self.with_table([
+            (delivered("item"), accepted(data)),
+            (delivered("low"), MISMATCH),
+            (delivered("high"), MISMATCH),
+            (delivered("last"), MISMATCH),
+        ], READ + self.bind("item", data) + self.bind("low", changed(data, 124))
+            + self.bind("high", changed(data, 131)) + self.bind("last", changed(data, 255)))
+
+    def test_extension(self):
+        edge = inode(extra=128)
+        small = inode(extra=4)
+        self.with_table([
+            (delivered("edge"), accepted(edge)),
+            (delivered("small"), accepted(small)),
+            (delivered("large"), BAD_EXTRA),
+            (delivered("odd"), BAD_EXTRA),
+        ], READ + self.bind("edge", edge) + self.bind("small", small)
+            + self.bind("large", inode(extra=132)) + self.bind("odd", inode(extra=6)))
+
+    def test_low(self):
+        data = inode(extra=0)
+        self.with_table([
+            (delivered("item"), accepted(data)),
+            (delivered("changed"), MISMATCH),
+        ], READ + self.bind("item", data) + self.bind("changed", changed(data, 130)))
+
+    def test_legacy(self):
+        data = inode(width=128)
+        self.with_table([
+            (delivered("item", offset=32896, count=128), accepted(data, width=128)),
+            (delivered("changed", offset=32896, count=128), MISMATCH),
+        ], READ + self.bind("item", data) + self.bind("changed", changed(data, 127)),
+            changes={88: 128})
+
+    def test_delivery(self):
+        data = inode()
+        self.with_table([
+            (delivered("short"), NO_INODE),
+            (delivered("item append 0"), NO_INODE),
+            (delivered("short append (-1)"), NO_INODE),
+            (delivered("broken"), NO_INODE),
+            ("inspect-inode ((selected, 2, 13, 256), missing)", NO_INODE),
+            (delivered("item"), accepted(data)),
+        ], READ + self.bind("item", data) + """
+short is item select-index (0 .. 255)
+broken is ((item select-index (0 .. 124)) append 256) concat (item select-index (125 .. 256))
+missing : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int) is None
+""")
+
+    def test_identity(self):
+        data = inode()
+        cases = []
+        for i in range(len(REGION)):
+            different = list(REGION)
+            different[i] += 1
+            cases.append((delivered("item", region=display(tuple(different))), NO_INODE))
+        self.with_table(cases + [
+            (delivered("item", ticket=12), NO_INODE),
+            (delivered("item", count=128), NO_INODE),
+            (delivered("item", offset=32768), NO_INODE),
+            (delivered("item", number=3, offset=33280), MISMATCH),
+            (delivered("item"), accepted(data)),
+        ], READ + self.bind("item", data))
+
+    def test_generation(self):
+        generation = 0x81000204
+        data = inode(generation=generation, seed=0)
+        answer = accepted(data, generation=generation, seed=0, incompatible=0x20C2)
+        self.with_table([
+            (delivered("item"), answer),
+            (delivered("other"), MISMATCH),
+            (delivered("changed"), MISMATCH),
+        ], READ + self.bind("item", data) + self.bind("other", inode(generation=generation))
+            + self.bind("changed", changed(data, 100)),
+            data=descriptor(seed=0), changes={96: 0x20C2, 624: 0})
 
 
 if __name__ == "__main__":
