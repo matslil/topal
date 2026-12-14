@@ -176,3 +176,27 @@ root volume through three distinct tickets. This observation cannot
 publish a directory. Allocation bitmaps, all other groups and backups,
 feature compatibility, recovery, directory contents, stable storage
 and live device ownership remain separate obligations.
+
+## TK-EXT4-ALLOCATION-001
+
+TK-DEC-466 derives an [inode bitmap](../knowledge/common/kernel-design.md#lk-core-ext4-005--inode-allocation-bitmap)
+request from the descriptor that supplied a usable [table](#tk-ext4-inode-001).
+Require a whole number of bitmap bytes and enough destination space.
+Use a fresh ticket and the original region. Compute the request again
+on receipt. Match all fields and validate every octet before verifying
+the checksum at the width carried by that descriptor. Preserve the
+descriptor, table, bitmap ticket and bytes together. A failed
+verification cannot answer whether any inode is free.
+
+TK-DEC-467 uses the one-based inode number to select a bit only
+inside that group. A checked, set bit permits a slot request with
+a separate ticket. Refuse an unavailable map, a clear bit and reuse
+of the bitmap ticket. Repeat the check on delivery before accepting
+the inode. Keep this rule separate from the [raw slot comparison](#tk-ext4-inode-001)
+so the latter remains useful for checking the format in isolation.
+
+TK-DEC-468 follows primary, descriptor, bitmap and slot reads on
+the selected volume. A valid-looking directory in a free slot cannot
+supply an allocated root. These checks require a stable view to be
+meaningful on live storage. They do not prove data block allocation,
+exclusive ownership, journal state, mount eligibility or freshness.
