@@ -260,3 +260,35 @@ A late error invalidates the entire result. Keep the checked block and
 its identity with any names. Multiple blocks, global uniqueness, path
 lookup, target allocation and Linux directory cookies remain separate
 obligations.
+
+## TK-EXT4-ITERATION-001
+
+TK-DEC-476 assembles the [linear root](../knowledge/common/kernel-design.md#lk-core-ext4-008--linear-directory-iteration)
+in logical block order. Preserve the start of each active slot relative
+to the whole file. Account for all unused slots, gaps at block ends
+and wholly unused blocks. Require the two [root anchors](#tk-ext4-directory-001)
+in block zero. Check duplicate names across the whole directory and
+allow distinct names for the same object. Translate the ext4 type hint
+to the Linux directory type. The cookie for a row is the next active
+start or the directory length, even when the caller can hold only one
+record. No partial sequence is a listing.
+
+TK-DEC-477 retains the allocated root and walks its complete
+[block mapping](#tk-ext4-block-001). Require a supported plain
+directory. Decline a one-block root with the compatible directory
+index feature since the iterator may use hash positions. Obtain each
+bitmap and data block with separate tickets, fresh across the entire
+walk. Use the same retained root for each logical block. Match a
+receipt to the current request and check every leaf under the root
+inode seed. A missing block, stale ticket or invalid final record
+invalidates the walk. Return rows only at exact EOF. The owner must
+still establish a stable, authorized filesystem view.
+
+TK-DEC-478 connects these rows to the
+[measured VFS listing](directory-description.md#tk-vfs-directory-listing-001)
+and [x86-64 record encoder](x86_64-directory-records.md#tk-x64-dirent-001).
+Use the same listing for all pages. Test a rejected transfer, a
+short page spanning the block boundary and EOF. Keep storage offsets
+out of the internal cursor and preserve target-independent name bytes.
+These checks do not authorize a mount or establish target allocation,
+permissions, live I/O or copy completion.
