@@ -845,6 +845,32 @@ pub RootEntry is Union
   UnavailableRootEntry
   AllocatedDirectory : (InodeMap, Root)
 
+# TK-DEC-494. Each child retains the same allocation observation as
+# its parent. The path names the current and parent inodes, all visited
+# numbers including this directory, and ranges of ancestors only.
+# The current directory still owns its checked inode and extent map.
+WalkEntry is Union
+  DirectoryAt : (InodeMap, Root, (Int, Int, List Int, List (Int, Int)))
+
+directory-path is fn (
+  (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int)))
+) -> (Int, Int, List Int, List (Int, Int))
+  path
+
+entry-path is fn (entry : WalkEntry) -> (Int, Int, List Int, List (Int, Int))
+  entry
+    DirectoryAt fields then directory-path fields
+
+anchor-pair is fn (
+  (current : Int, parent : Int, visited : List Int, ranges : List (Int, Int))
+) -> (Int, Int)
+  (current, parent)
+
+ancestor-ranges is fn (
+  (current : Int, parent : Int, visited : List Int, ranges : List (Int, Int))
+) -> List (Int, Int)
+  ranges
+
 root-entry is fn (observation : InodeMap, directory : Root) -> RootEntry
   directory
     DirectoryRoot facts then AllocatedDirectory (observation, directory)
@@ -990,15 +1016,20 @@ entry-run is fn ((observation : InodeMap, directory : Root), logical : Int) -> R
 resolve-layout is fn ((context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int), Int), directory : (Int, Int, Int, Int, Int, List Int))) -> BlockPlan
   inode-run (context, directory)
 
-root-layout is fn (entry : RootEntry, logical : Int) -> RootLayout
-  entry
-    AllocatedDirectory selected then entry-run (selected, logical)
-    otherwise NoLayout
-
-pub root-block is fn (entry : RootEntry, logical : Int) -> BlockPlan
-  root-layout (entry, logical)
+entry-block is fn ((observation : InodeMap, directory : Root), logical : Int) -> BlockPlan
+  entry-run ((observation, directory), logical)
     NoLayout then NoRootBlock
     ReadyLayout data then resolve-layout data
+
+walk-block is fn (
+  (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int))), logical : Int
+) -> BlockPlan
+  entry-block ((observation, directory), logical)
+
+pub root-block is fn (entry : RootEntry, logical : Int) -> BlockPlan
+  entry
+    AllocatedDirectory fields then entry-block (fields, logical)
+    otherwise NoRootBlock
 
 # TK-DEC-471. A full bitmap block has three distinct boundaries.
 # The group span determines checksum coverage, the actual group end
@@ -1299,16 +1330,17 @@ pub root-rows is fn (page : RootListing) -> Optional List (Int, Int, Int, List I
     ListedRootBlock observed then listed observed
 
 # TK-DEC-477. A walk retains its next read and all the earlier
-# tickets. Empty, failed and unfinished walks cannot offer a listing.
+# tickets. One walk owns one copy of its directory, whether waiting
+# for a response, moving to the next block or holding a final listing.
 WalkRead is Union
   NeedMap : BlockPlan
   NeedData : BlockAllocation
+  NextBlock
+  AtEnd
 
 pub RootWalk is Union
   UnavailableWalk
-  BetweenBlocks : (RootEntry, Int, Int, List Int, List (Int, Int, Int, List Int))
-  ReadingRoot : (RootEntry, Int, Int, List Int, List (Int, Int, Int, List Int), WalkRead)
-  CompleteRoot : (RootEntry, List Int, List (Int, Int, Int, List Int))
+  DirectoryWalk : (WalkEntry, Int, Int, List Int, List (Int, Int, Int, List Int), WalkRead)
 
 # Later reads must also be distinct from the original root inode
 # read. Retain all four metadata tickets from the first block plan.
@@ -1325,11 +1357,11 @@ walk-history is fn (
     false then prior
 
 walk-plan is fn (
-  (entry : RootEntry, logical : Int, length : Int, tickets : List Int, starts : List (Int, Int, Int, List Int)),
+  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, starts : List (Int, Int, Int, List Int)),
   plan : BlockPlan
 ) -> RootWalk
   plan
-    MappedRootBlock fields then ReadingRoot (entry, logical, length, walk-history (fields, tickets), starts, NeedMap plan)
+    MappedRootBlock fields then DirectoryWalk (entry, logical, length, walk-history (fields, tickets), starts, NeedMap plan)
     otherwise UnavailableWalk
 
 walk-features is fn (
@@ -1382,20 +1414,22 @@ walk-origin is fn ((observation : InodeMap, directory : Root)) -> Optional Int
     None then absent
     Some facts then walk-length (directory, facts)
 
-begin-walk is fn (entry : RootEntry, length : Optional Int) -> RootWalk
+begin-walk is fn ((observation : InodeMap, directory : Root), length : Optional Int) -> RootWalk
   tickets : List Int is Empty
   rows : List (Int, Int, Int, List Int) is Empty
+  ranges : List (Int, Int) is Empty
+  entry is DirectoryAt (observation, directory, (2, 2, tickets append 2, ranges))
   length
     None then UnavailableWalk
-    Some size then walk-plan ((entry, 0, size, tickets, rows), root-block (entry, 0))
+    Some size then walk-plan ((entry, 0, size, tickets, rows), entry-block ((observation, directory), 0))
 
 pub root-walk is fn (entry : RootEntry) -> RootWalk
   entry
-    AllocatedDirectory fields then begin-walk (entry, walk-origin fields)
+    AllocatedDirectory fields then begin-walk (fields, walk-origin fields)
     otherwise UnavailableWalk
 
 walk-request is fn (
-  (entry : RootEntry, logical : Int, length : Int, tickets : List Int, starts : List (Int, Int, Int, List Int), action : WalkRead),
+  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, starts : List (Int, Int, Int, List Int), action : WalkRead),
   (ticket : Int, space : Int)
 ) -> Selection
   tickets contains-entry ticket
@@ -1406,33 +1440,34 @@ current-read is fn (action : WalkRead, input : (Int, Int)) -> Selection
   action
     NeedMap plan then select-bitmap (plan, input)
     NeedData allocation then directory-selection (allocation, input)
+    otherwise NoSelection
 
 pub root-walk-read is fn (
   walk : RootWalk, input : (Int, Int)
 ) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
   walk
-    ReadingRoot pending then selected-request (walk-request (pending, input))
+    DirectoryWalk pending then selected-request (walk-request (pending, input))
     otherwise selected-request NoSelection
 
 after-map is fn (
-  (entry : RootEntry, logical : Int, length : Int, tickets : List Int, starts : List (Int, Int, Int, List Int)),
+  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, starts : List (Int, Int, Int, List Int)),
   result : BlockAllocation
 ) -> RootWalk
   result
-    AllocatedRootBlock checked then ReadingRoot (entry, logical, length, tickets, starts, NeedData result)
+    AllocatedRootBlock checked then DirectoryWalk (entry, logical, length, tickets, starts, NeedData result)
     otherwise UnavailableWalk
 
 advance-walk is fn (
-  (entry : RootEntry, logical : Int, length : Int, tickets : List Int, size : Int),
+  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, size : Int),
   rows : List (Int, Int, Int, List Int)
 ) -> RootWalk
   next is logical + 1
   (next * size) = length
-    true then CompleteRoot (entry, tickets, filesystems ext4-directory with-cookies (rows, length))
-    false then BetweenBlocks (entry, next, length, tickets, rows)
+    true then DirectoryWalk (entry, next, length, tickets, filesystems ext4-directory with-cookies (rows, length), AtEnd)
+    false then DirectoryWalk (entry, next, length, tickets, rows, NextBlock)
 
 after-leaf is fn (
-  (entry : RootEntry, logical : Int, length : Int, tickets : List Int, size : Int),
+  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, size : Int),
   rows : Optional List (Int, Int, Int, List Int)
 ) -> RootWalk
   rows
@@ -1440,23 +1475,24 @@ after-leaf is fn (
     Some active then advance-walk ((entry, logical, length, tickets, size), active)
 
 walk-leaf is fn (
-  (entry : RootEntry, logical : Int, length : Int, tickets : List Int, starts : List (Int, Int, Int, List Int)),
+  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, starts : List (Int, Int, Int, List Int)),
   (context : (Int, Int, Int, Int), source : (Int, Int, List Int))
 ) -> RootWalk
   state is (entry, logical, length, tickets, leaf-size context)
-  after-leaf (state, accumulate-leaf (source, (context, starts)))
+  pair is anchor-pair (entry-path entry)
+  after-leaf (state, accumulate-leaf (source, (context, pair, starts)))
 
 leaf-size is fn ((size : Int, features : Int, flags : Int, seed : Int)) -> Int
   size
 
 accumulate-leaf is fn (
   (inodes : Int, logical : Int, bytes : List Int),
-  (context : (Int, Int, Int, Int), starts : List (Int, Int, Int, List Int))
+  (context : (Int, Int, Int, Int), pair : (Int, Int), starts : List (Int, Int, Int, List Int))
 ) -> Optional List (Int, Int, Int, List Int)
-  filesystems ext4-directory append-linear ((context, inodes, logical, bytes), starts)
+  filesystems ext4-directory append-directory ((context, inodes, logical, bytes), (pair, starts))
 
 after-data is fn (
-  (entry : RootEntry, logical : Int, length : Int, tickets : List Int, starts : List (Int, Int, Int, List Int)),
+  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, starts : List (Int, Int, Int, List Int)),
   leaf : LeafInput
 ) -> RootWalk
   leaf
@@ -1464,7 +1500,7 @@ after-data is fn (
     ReadyLeaf fields then walk-leaf ((entry, logical, length, tickets, starts), fields)
 
 consume-walk is fn (
-  (entry : RootEntry, logical : Int, length : Int, tickets : List Int, starts : List (Int, Int, Int, List Int), action : WalkRead),
+  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, starts : List (Int, Int, Int, List Int), action : WalkRead),
   (seed : Int, ticket : Int, bytes : List Int)
 ) -> RootWalk
   state is (entry, logical, length, tickets append ticket, starts)
@@ -1472,9 +1508,10 @@ consume-walk is fn (
   action
     NeedMap plan then after-map (state, block-receipt (plan, info))
     NeedData allocation then after-data (state, directory-input (directory-bytes (allocation, info)))
+    otherwise UnavailableWalk
 
 accept-walk is fn (
-  (entry : RootEntry, logical : Int, length : Int, tickets : List Int, starts : List (Int, Int, Int, List Int), action : WalkRead),
+  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, starts : List (Int, Int, Int, List Int), action : WalkRead),
   (input : (Int, Int), delivery : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
 ) -> RootWalk
   pending is (entry, logical, length, tickets, starts, action)
@@ -1486,14 +1523,21 @@ accept-walk is fn (
 # Leave the decoder before entering the extent lookup for the next
 # block. The intermediate position is internal to one return.
 resume-block is fn (
-  (entry : RootEntry, logical : Int, length : Int, tickets : List Int, starts : List (Int, Int, Int, List Int))
+  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, starts : List (Int, Int, Int, List Int))
 ) -> RootWalk
-  plan is root-block (entry, logical)
-  walk-plan ((entry, logical, length, tickets, starts), plan)
+  entry
+    DirectoryAt fields then walk-plan ((entry, logical, length, tickets, starts), walk-block (fields, logical))
+
+resume-position is fn (
+  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, rows : List (Int, Int, Int, List Int), action : WalkRead)
+) -> RootWalk
+  action
+    NextBlock then resume-block (entry, logical, length, tickets, rows)
+    otherwise DirectoryWalk (entry, logical, length, tickets, rows, action)
 
 resume-walk is fn (walk : RootWalk) -> RootWalk
   walk
-    BetweenBlocks fields then resume-block fields
+    DirectoryWalk fields then resume-position fields
     otherwise walk
 
 pub root-walk-return is fn (
@@ -1501,18 +1545,21 @@ pub root-walk-return is fn (
   delivery : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
 ) -> RootWalk
   walk
-    ReadingRoot pending then resume-walk (accept-walk (pending, ((ticket, space), delivery)))
+    DirectoryWalk pending then resume-walk (accept-walk (pending, ((ticket, space), delivery)))
     otherwise UnavailableWalk
 
 walk-rows is fn (
-  (entry : RootEntry, tickets : List Int, rows : List (Int, Int, Int, List Int))
+  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, rows : List (Int, Int, Int, List Int), action : WalkRead)
 ) -> Optional List (Int, Int, Int, List Int)
-  Some rows
+  absent : Optional List (Int, Int, Int, List Int) is None
+  action
+    AtEnd then Some rows
+    otherwise absent
 
 pub root-walk-rows is fn (walk : RootWalk) -> Optional List (Int, Int, Int, List Int)
   absent : Optional List (Int, Int, Int, List Int) is None
   walk
-    CompleteRoot fields then walk-rows fields
+    DirectoryWalk fields then walk-rows fields
     otherwise absent
 
 # Distinguish an invalid walk from an unfinished walk without
@@ -1522,12 +1569,12 @@ pub root-walk-failed? is fn (walk : RootWalk) -> Boolean
     UnavailableWalk then true
     otherwise false
 
-# TK-DEC-480. Keep the name, hint and root with the selected
+# TK-DEC-480. Keep the name, hint and directory with the selected
 # number. A miss is meaningful only on a complete linear walk.
 pub RootLookup is Union
   UnavailableLookup
   MissingMember
-  SelectedMember : (RootEntry, List Int, List Int, Int, Int)
+  SelectedMember : (WalkEntry, List Int, List Int, Int, Int)
 
 ordinary-group? is fn ((primary : Primary, group : Int, serial : Int, row : List Int), number : Int) -> Boolean
   ordinary-inode? (primary, number)
@@ -1539,7 +1586,7 @@ ordinary-map? is fn (
     ChecksummedDescriptor row then ordinary-group? (row, number)
     otherwise false
 
-member-map is fn ((observation : InodeMap, root : Root), number : Int) -> InodeMap
+member-map is fn (observation : InodeMap, number : Int) -> InodeMap
   observation
     CheckedMap info then eligible-map (observation, (ordinary-map? (info, number), number))
     otherwise UnavailableMap
@@ -1549,13 +1596,24 @@ eligible-map is fn (observation : InodeMap, (ordinary : Boolean, number : Int)) 
     true then observation
     false then UnavailableMap
 
-selected-map is fn (entry : RootEntry, number : Int) -> InodeMap
+unvisited-map is fn (
+  (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int))), number : Int
+) -> InodeMap
+  visited? (path, number)
+    true then UnavailableMap
+    false then member-map (observation, number)
+
+visited? is fn (
+  (current : Int, parent : Int, visited : List Int, ranges : List (Int, Int)), number : Int
+) -> Boolean
+  visited contains-entry number
+
+selected-map is fn (entry : WalkEntry, number : Int) -> InodeMap
   entry
-    AllocatedDirectory fields then member-map (fields, number)
-    otherwise UnavailableMap
+    DirectoryAt fields then unvisited-map (fields, number)
 
 selected-member is fn (
-  (entry : RootEntry, tickets : List Int, name : List Int, number : Int, hint : Int),
+  (entry : WalkEntry, tickets : List Int, name : List Int, number : Int, hint : Int),
   observation : InodeMap
 ) -> RootLookup
   observation
@@ -1563,22 +1621,30 @@ selected-member is fn (
     otherwise UnavailableLookup
 
 choose-member is fn (
-  (entry : RootEntry, tickets : List Int, name : List Int), (found : Boolean, number : Int, hint : Int)
+  (entry : WalkEntry, tickets : List Int, name : List Int), (found : Boolean, number : Int, hint : Int)
 ) -> RootLookup
   found
     false then MissingMember
     true then selected-member ((entry, tickets, name, number, hint), selected-map (entry, number))
 
 lookup-complete is fn (
-  (entry : RootEntry, tickets : List Int, rows : List (Int, Int, Int, List Int)), name : List Int
+  (entry : WalkEntry, tickets : List Int, rows : List (Int, Int, Int, List Int)), name : List Int
 ) -> RootLookup
   filesystems ext4-directory component (rows, name)
     None then UnavailableLookup
     Some result then choose-member ((entry, tickets, name), result)
 
+lookup-walk is fn (
+  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, rows : List (Int, Int, Int, List Int), action : WalkRead),
+  name : List Int
+) -> RootLookup
+  action
+    AtEnd then lookup-complete ((entry, tickets, rows), name)
+    otherwise UnavailableLookup
+
 pub lookup-root is fn (walk : RootWalk, name : List Int) -> RootLookup
   walk
-    CompleteRoot fields then lookup-complete (fields, name)
+    DirectoryWalk fields then lookup-walk (fields, name)
     otherwise UnavailableLookup
 
 pub member-found? is fn (lookup : RootLookup) -> Optional Boolean
@@ -1589,7 +1655,7 @@ pub member-found? is fn (lookup : RootLookup) -> Optional Boolean
     SelectedMember fields then Some true
 
 member-table is fn (
-  (entry : RootEntry, tickets : List Int, number : Int), ticket : Int
+  (entry : WalkEntry, tickets : List Int, number : Int), ticket : Int
 ) -> InodeTable
   observation is selected-map (entry, number)
   tickets contains-entry ticket
@@ -1597,7 +1663,7 @@ member-table is fn (
     false then allocated-table (observation, (number, ticket))
 
 member-slot is fn (
-  (entry : RootEntry, tickets : List Int, name : List Int, number : Int, hint : Int),
+  (entry : WalkEntry, tickets : List Int, name : List Int, number : Int, hint : Int),
   (ticket : Int, space : Int)
 ) -> Selection
   table is member-table ((entry, tickets, number), ticket)
@@ -1668,7 +1734,7 @@ verified-target is fn ((lookup : RootLookup, inode : Inode), result : Optional (
     Some facts then VerifiedTarget (lookup, inode, facts)
 
 member-inode is fn (
-  (entry : RootEntry, tickets : List Int, name : List Int, number : Int, hint : Int),
+  (entry : WalkEntry, tickets : List Int, name : List Int, number : Int, hint : Int),
   (ticket : Int, space : Int, delivery : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
 ) -> Inode
   table is member-table ((entry, tickets, number), ticket)
@@ -1690,7 +1756,7 @@ pub member-target is fn (
   verified-target ((lookup, inode), inode-summary inode)
 
 named-target is fn (
-  (entry : RootEntry, tickets : List Int, name : List Int, number : Int, hint : Int),
+  (entry : WalkEntry, tickets : List Int, name : List Int, number : Int, hint : Int),
   facts : (Int, Int, Int, Int, Int, Int)
 ) -> Optional (List Int, Int, Int, (Int, Int, Int, Int, Int, Int))
   Some (name, number, hint, facts)
@@ -1713,7 +1779,7 @@ pub target-info is fn (target : MemberTarget) -> Optional (List Int, Int, Int, (
 # checked target inode. Only the name lookup supplies earlier tickets.
 FileSource is Union
   NoFileSource
-  FileOrigin : (RootLayout, List Int, List Int)
+  FileOrigin : (RootLayout, (List Int, List (Int, Int)), List Int)
 
 parent-bytes is fn (
   (table : InodeTable, number : Int, ticket : Int, seed : Int, bytes : List Int)
@@ -1728,31 +1794,31 @@ parent-record is fn (
     ChecksummedInode fields then parent-bytes fields
     otherwise empty
 
-parent-map is fn ((observation : InodeMap, directory : Root)) -> List Int
+parent-map is fn (
+  (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int)))
+) -> List Int
   empty : List Int is Empty
   directory
     DirectoryRoot fields then parent-record fields
     otherwise empty
 
-containing-map is fn (entry : RootEntry) -> List Int
-  empty : List Int is Empty
+containing-map is fn (entry : WalkEntry) -> List Int
   entry
-    AllocatedDirectory fields then parent-map fields
-    otherwise empty
+    DirectoryAt fields then parent-map fields
 
 file-record is fn (
   (table : InodeTable, number : Int, ticket : Int, seed : Int, bytes : List Int),
-  (entry : RootEntry, tickets : List Int, expected : Int, length : Int, flags : Int)
+  (entry : WalkEntry, tickets : List Int, expected : Int, length : Int, flags : Int)
 ) -> FileSource
   inode is (table, number, ticket, seed, bytes)
   observation is selected-map (entry, expected)
   layout is record-run (inode, (observation, 0, length, flags))
   (number = expected) and (not (tickets contains-entry ticket))
     false then NoFileSource
-    true then FileOrigin (layout, containing-map entry, tickets append ticket)
+    true then FileOrigin (layout, (containing-map entry, ancestor-ranges (entry-path entry)), tickets append ticket)
 
 file-member is fn (
-  (entry : RootEntry, tickets : List Int, name : List Int, number : Int, hint : Int),
+  (entry : WalkEntry, tickets : List Int, name : List Int, number : Int, hint : Int),
   (inode : Inode, length : Int, flags : Int)
 ) -> FileSource
   inode
@@ -1821,7 +1887,7 @@ zeros is fn (amount : Int) -> List Int
 # leaf and directory ranges once, before the first byte is requested.
 FileWindow is Union
   NoWindow
-  PreparedWindow : (((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), (Int, Int), (Int, Int, Int, Int), List Int, List Int, List Int)
+  PreparedWindow : (((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), (Int, Int), (Int, Int, Int, Int), List Int, (List Int, List (Int, Int)), List Int)
 
 StartPiece is Union
   NoPiece
@@ -1832,46 +1898,51 @@ file-floor is fn ((size : Int, first : Int, limit : Int, span : Int, floor : Int
 
 map-file is fn (
   (region : (Int, Int, Int, Int, Int, Int), history : (Int, Int, Int), layout : (Int, Int, Int, Int, Int, Int, Int), ranges : (Int, Int, Int, Int), residues : (Int, Int, Int), blocks : Int),
-  (record : (Int, Int, Int, Int, Int, List Int), directory-map : List Int, tickets : List Int)
+  (record : (Int, Int, Int, Int, Int, List Int), containing : (List Int, List (Int, Int)), tickets : List Int)
 ) -> FileWindow
   context is (region, history, layout, table-end ranges, residues)
-  file-location ((context, blocks, directory-map, tickets), record)
+  file-location ((context, blocks, containing, tickets), record)
 
 file-location is fn (
-  (context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int)), blocks : Int, directory-map : List Int, tickets : List Int),
+  (context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int)), blocks : Int, containing : (List Int, List (Int, Int)), tickets : List Int),
   (logical : Int, length : Int, flags : Int, ticket : Int, initial : Int, bytes : List Int)
 ) -> FileWindow
-  file-plan (context, (blocks, directory-map, tickets, length, flags, ticket, initial, bytes))
+  file-plan (context, (blocks, containing, tickets, length, flags, ticket, initial, bytes))
 
 file-plan is fn (
   (region : (Int, Int, Int, Int, Int, Int), history : (Int, Int, Int), layout : (Int, Int, Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), residues : (Int, Int, Int)),
-  (blocks : Int, directory-map : List Int, tickets : List Int, length : Int, flags : Int, ticket : Int, initial : Int, bytes : List Int)
+  (blocks : Int, containing : (List Int, List (Int, Int)), tickets : List Int, length : Int, flags : Int, ticket : Int, initial : Int, bytes : List Int)
 ) -> FileWindow
   origin is (region, four (history, ticket), layout, metadata, four (residues, initial), length, flags)
   bounds is (block-size-of layout, 8, length, flags)
-  PreparedWindow (origin, (file-floor layout, blocks), bounds, bytes select-index (40 .. 100), directory-map, tickets)
+  PreparedWindow (origin, (file-floor layout, blocks), bounds, bytes select-index (40 .. 100), containing, tickets)
 
 file-address is fn (
   (context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int), Int), record : (Int, Int, Int, Int, Int, List Int)),
-  (directory-map : List Int, tickets : List Int)
+  (containing : (List Int, List (Int, Int)), tickets : List Int)
 ) -> FileWindow
-  map-file (context, (record, directory-map, tickets))
+  map-file (context, (record, containing, tickets))
 
-open-piece is fn ((layout : RootLayout, directory-map : List Int, tickets : List Int)) -> FileWindow
+open-piece is fn ((layout : RootLayout, containing : (List Int, List (Int, Int)), tickets : List Int)) -> FileWindow
   layout
     NoLayout then NoWindow
-    ReadyLayout data then file-address (data, (directory-map, tickets))
+    ReadyLayout data then file-address (data, (containing, tickets))
 
 prepare-file is fn (source : FileSource) -> FileWindow
   source
     NoFileSource then NoWindow
     FileOrigin fields then open-piece fields
 
+member-extents is fn (
+  (limits : (Int, Int), bytes : List Int), (directory-map : List Int, ranges : List (Int, Int))
+) -> Optional List (Int, Int, Int)
+  filesystems ext4-extents member-runs (limits, (bytes, directory-map, ranges))
+
 start-piece is fn (
-  (context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), limits : (Int, Int), bounds : (Int, Int, Int, Int), bytes : List Int, directory-map : List Int, tickets : List Int),
+  (context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), limits : (Int, Int), bounds : (Int, Int, Int, Int), bytes : List Int, containing : (List Int, List (Int, Int)), tickets : List Int),
   (target : MemberTarget, position : Int, count : Int)
 ) -> StartPiece
-  filesystems ext4-extents file-runs (limits, (bytes, directory-map))
+  member-extents ((limits, bytes), containing)
     None then NoPiece
     Some runs then StartReading (target, tickets, position, count, RetainedMap (context, bounds, runs))
 
@@ -1949,6 +2020,7 @@ accept-file-block is fn (
   action
     NeedMap plan then after-file-map ((cursor, skip, amount), block-receipt (plan, (seed, ticket, bytes)))
     NeedData allocation then FilePiece (cursor, bytes select-index (skip .. (skip + amount)))
+    otherwise UnavailableFileRead
 
 file-receipt is fn (
   (cursor : FileCursor, skip : Int, amount : Int, action : WalkRead),
@@ -2055,27 +2127,39 @@ inode-view is fn (
     ReadyTable fields then table-view (fields, (number, generation, length, mode, links))
     otherwise absent
 
-regular-view is fn (
-  (table : InodeTable, number : Int, ticket : Int, seed : Int, bytes : List Int),
+observed-view is fn (
+  (inode : Inode, expected : Int),
   (kind : Int, mode : Int, links : Int, length : Int, flags : Int, generation : Int)
 ) -> Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int)
   absent : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int) is None
-  filesystems ext4-extents plain-file? (kind, flags)
+  supported is (kind = 4) or (filesystems ext4-extents plain-file? (kind, flags))
+  (kind = expected) and supported
     false then absent
-    true then inode-view ((table, number, ticket, seed, bytes), (generation, length, mode, links))
+    true then checked-view (inode, (generation, length, mode, links))
 
-target-view is fn (
-  (lookup : RootLookup, inode : Inode, facts : (Int, Int, Int, Int, Int, Int))
+checked-view is fn (
+  inode : Inode, fields : (Int, Int, Int, Int)
 ) -> Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int)
   absent : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int) is None
   inode
-    ChecksummedInode fields then regular-view (fields, facts)
+    ChecksummedInode record then inode-view (record, fields)
     otherwise absent
+
+target-view is fn (
+  (lookup : RootLookup, inode : Inode, facts : (Int, Int, Int, Int, Int, Int)), expected : Int
+) -> Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int)
+  observed-view ((inode, expected), facts)
 
 pub member-view is fn (target : MemberTarget) -> Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int)
   absent : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int) is None
   target
-    VerifiedTarget fields then target-view fields
+    VerifiedTarget fields then target-view (fields, 8)
+    otherwise absent
+
+pub directory-view is fn (target : MemberTarget) -> Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int) is None
+  target
+    VerifiedTarget fields then target-view (fields, 4)
     otherwise absent
 
 matching-view? is fn (
@@ -2121,3 +2205,122 @@ pub range-piece is fn (state : FileRead) -> Optional ((Int, Int, Int, Int, Int, 
   state
     FilePiece fields then cursor-piece fields
     otherwise absent
+
+# TK-DEC-494. Only an independently granted directory view can start
+# another walk. Derive the child, its parent and its history from the
+# completed lookup. The caller cannot supply a new allocation map.
+Descent is Union
+  NoDescent
+  SelectedDirectory : (WalkEntry, InodeMap, Root, Int, List Int)
+
+child-context is fn (
+  (region : (Int, Int, Int, Int, Int, Int), identity : (Int, Int, Int), slots : (Int, Int, Int), context : (Int, Int, Int, Int)),
+  (inode : Inode, bytes : List Int)
+) -> Root
+  root-fields ((inode, bytes), context)
+
+child-record is fn (
+  (table : InodeTable, number : Int, ticket : Int, seed : Int, bytes : List Int),
+  (parent : WalkEntry, tickets : List Int, expected : Int)
+) -> Descent
+  selected is selected-map (parent, expected)
+  inode is ChecksummedInode (table, number, ticket, seed, bytes)
+  valid is (number = expected) and (not (tickets contains-entry ticket))
+  valid
+    false then NoDescent
+    true then child-table (table, (parent, selected, number, tickets append ticket, inode, bytes))
+
+child-table is fn (
+  table : InodeTable, (parent : WalkEntry, selected : InodeMap, number : Int, tickets : List Int, inode : Inode, bytes : List Int)
+) -> Descent
+  table
+    ReadyTable fields then SelectedDirectory (parent, selected, child-context (fields, (inode, bytes)), number, tickets)
+    otherwise NoDescent
+
+child-member is fn (
+  (parent : WalkEntry, tickets : List Int, name : List Int, number : Int, hint : Int), inode : Inode
+) -> Descent
+  inode
+    ChecksummedInode fields then child-record (fields, (parent, tickets, number))
+    otherwise NoDescent
+
+child-lookup is fn (
+  (lookup : RootLookup, inode : Inode, facts : (Int, Int, Int, Int, Int, Int))
+) -> Descent
+  lookup
+    SelectedMember fields then child-member (fields, inode)
+    otherwise NoDescent
+
+permitted-child is fn (
+  target : MemberTarget, wanted : (Int, Int, Int, Int, Int, Int, Int, Int, Int)
+) -> Descent
+  matching-view? (directory-view target, wanted)
+    false then NoDescent
+    true then selected-child target
+
+selected-child is fn (target : MemberTarget) -> Descent
+  target
+    VerifiedTarget fields then child-lookup fields
+    otherwise NoDescent
+
+directory-limits is fn (
+  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), checks : (Int, Int, Int, Int), mapping : (Int, Int, Int, Int))
+) -> (Int, Int)
+  (file-floor layout, group-limit layout)
+
+child-path is fn (
+  (current : Int, parent : Int, visited : List Int, older : List (Int, Int)),
+  (number : Int, ranges : List (Int, Int))
+) -> (Int, Int, List Int, List (Int, Int))
+  (number, current, visited append number, ranges)
+
+check-child is fn (
+  (parent : WalkEntry, observation : InodeMap, directory : Root, number : Int, tickets : List Int),
+  (bounds : (Int, Int), ranges : List (Int, Int), size : Int, plan : BlockPlan)
+) -> RootWalk
+  empty : List (Int, Int, Int, List Int) is Empty
+  path is child-path (entry-path parent, (number, ranges))
+  entry is DirectoryAt (observation, directory, path)
+  filesystems ext4-extents directory-ranges (bounds, (containing-map entry, ranges))
+    None then UnavailableWalk
+    Some checked then walk-plan ((entry, 0, size, tickets, empty), plan)
+
+reserve-parent is fn (
+  (parent : WalkEntry, observation : InodeMap, directory : Root, number : Int, tickets : List Int),
+  (bounds : (Int, Int), size : Int, plan : BlockPlan)
+) -> RootWalk
+  child is (parent, observation, directory, number, tickets)
+  prior is ancestor-ranges (entry-path parent)
+  filesystems ext4-extents directory-ranges (bounds, (containing-map parent, prior))
+    None then UnavailableWalk
+    Some ranges then check-child (child, (bounds, ranges, size, plan))
+
+plan-child is fn (
+  (parent : WalkEntry, observation : InodeMap, directory : Root, number : Int, tickets : List Int),
+  (size : Int, plan : BlockPlan)
+) -> RootWalk
+  child is (parent, observation, directory, number, tickets)
+  plan
+    MappedRootBlock fields then reserve-parent (child, (directory-limits fields, size, plan))
+    otherwise UnavailableWalk
+
+start-child is fn (
+  (parent : WalkEntry, observation : InodeMap, directory : Root, number : Int, tickets : List Int)
+) -> RootWalk
+  child is (parent, observation, directory, number, tickets)
+  plan is entry-block ((observation, directory), 0)
+  walk-origin (observation, directory)
+    None then UnavailableWalk
+    Some size then plan-child (child, (size, plan))
+
+descend is fn (candidate : Descent) -> RootWalk
+  candidate
+    NoDescent then UnavailableWalk
+    SelectedDirectory fields then start-child fields
+
+pub member-walk is fn (
+  target : MemberTarget, granted : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int)
+) -> RootWalk
+  granted
+    None then UnavailableWalk
+    Some view then descend (permitted-child (target, view))

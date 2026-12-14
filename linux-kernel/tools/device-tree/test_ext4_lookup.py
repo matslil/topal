@@ -1,5 +1,6 @@
 """TK-EXT4-LOOKUP-001. Fixed ordinary names and checksummed inode slots."""
 
+import re
 import unittest
 
 from test_device_tree import Some, display
@@ -59,6 +60,28 @@ class LookupComparison(DirectoryComparison):
             fields["root"] = inode(mapping=leaf((0, 1, 25), (1, 1, 29)), size=2048, sectors=4)
             fields["prefix"] = marked(USED.union(blocks, {29}))
         self.small(cases, bits=bits, extra=source + extra, compatible=0x1C, **fields)
+
+    def bind_bytes(self, index, data, bindings):
+        # HeaderComparison supplies pad9, a 1024-byte list of zeros.
+        # Share long runs in both inode records and the fixed blocks.
+        # Keep all offsets, checksummed bytes and original lengths.
+        self.assertIs(type(data), bytes)
+        parts = []
+        cursor = 0
+        for run in re.finditer(rb"\x00{8,}", data):
+            if cursor < run.start():
+                parts.append(super().bind_bytes(f"{index}r{cursor}", data[cursor:run.start()], bindings))
+            count = run.end() - run.start()
+            self.assertLessEqual(count, 1024)
+            parts.append(f"(pad9 select-index (0 .. {count}))")
+            cursor = run.end()
+        if not parts:
+            return super().bind_bytes(index, data, bindings)
+        if cursor < len(data):
+            parts.append(super().bind_bytes(f"{index}r{cursor}", data[cursor:], bindings))
+        name = f"sample{index}"
+        bindings.append(f"{name} : List Int is " + " concat ".join(parts))
+        return name
 
 
 class Ext4Lookup(LookupComparison):
