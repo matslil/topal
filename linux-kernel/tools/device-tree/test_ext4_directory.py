@@ -134,6 +134,86 @@ damaged is invalid concat (item select-index (1 .. 1024))
             (inspect("item", size=4096, features=0xC2), GOOD),
         ], item=sealed_leaf(entries(4096)))
 
+    def record_cases(self, rows, *, inodes=64):
+        calls, bindings = [], ["read is filesystems ext4-directory records"]
+        for i, (data, expected) in enumerate(rows):
+            sample = self.bind_bytes(i, data, bindings)
+            answer = "None" if expected is None else display(Some(expected))
+            calls.append((f"read ({inodes}, {sample})", answer))
+        self.compare_directory(calls, "\n".join(bindings))
+
+    def test_records(self):
+        first = record(2, b".", 2) + record(2, b"..", 2)
+        last = record(64, b"a\\b\xff", 7, 24)
+        self.record_cases([
+            (first + last, [(2, 12, 2, b"."), (2, 24, 2, b".."), (64, 48, 7, b"a\\b\xff")]),
+            (record(64, b"leaf", 0), [(64, 12, 0, b"leaf")]),
+            (record(65, b"leaf", 0), None),
+            (record(64, b"leaf", 8), None),
+            (record(64, b"leaf", 0xDE), None),
+        ])
+
+    def test_unused(self):
+        # Deleted entries can still hold stale name and type bytes.
+        gap = record(0, b"/\0", 0xFA, 16)
+        self.record_cases([
+            (gap + record(7, b"x", 1), [(0, 16, 0, b""), (7, 28, 1, b"x")]),
+            (record(0, b"", 0, 12), [(0, 12, 0, b"")]),
+            (gap[:6] + b"\x09" + gap[7:], None),
+            (gap[:-1], None),
+        ])
+
+    def test_lengths(self):
+        good = record(14, b"abc", 1)
+        self.record_cases([
+            (good[:4] + struct.pack("<H", width) + good[6:], None)
+            for width in (0, 4, 8, 11, 13, 14, 15, 16, 65535)
+        ] + [
+            (record(17, b"abc", 1, 13), None),
+            (good[:6] + b"\x05" + good[7:], None),
+            (good + bytes(8), None),
+        ])
+
+    def test_names(self):
+        self.record_cases([
+            (record(2, name, 1, 12), None)
+            for name in (b"", b"\0", b"/", b"a/b", b"b\0c")
+        ] + [
+            (record(14, b"x", 1)[:-3] + b"/\0/", [(14, 12, 1, b"x")]),
+            (record(14, b"ABCDE", 1), [(14, 16, 1, b"ABCDE")]),
+        ])
+
+    def test_last(self):
+        good = record(19, b"valid", 1)
+        self.record_cases([
+            (b"", None),
+            (good, [(19, 16, 1, b"valid")]),
+            (good + good[:-1], None),
+            (good + good[:4], None),
+            (good + record(5, b"bad/", 1), None),
+            (good + record(65, b"past", 1), None),
+        ])
+
+    def test_maximum(self):
+        name = bytes(range(128, 256)) + b"x" * 127
+        data = record(0xFFFFFFFF, name, 6)
+        self.record_cases([
+            (data, [(0xFFFFFFFF, 264, 6, name)]),
+            (data[:-4], None),
+        ], inodes=0xFFFFFFFF)
+
+    def test_octets(self):
+        self.compare_directory([
+            ("read (64, item)", display(Some([(2, 12, 2, b".")]))),
+            ("read (1, item)", "None"),
+            ("read (4294967296, item)", "None"),
+            ("read (64, partial append 256)", "None"),
+            ("read (64, partial append (-1))", "None"),
+        ], self.bind("item", record(2, b".", 2)) + """
+read is filesystems ext4-directory records
+partial is item select-index (0 .. 11)
+""")
+
 
 if __name__ == "__main__":
     unittest.main()
