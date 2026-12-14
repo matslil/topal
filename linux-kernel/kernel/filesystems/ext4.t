@@ -12,7 +12,7 @@ pub Primary is Union
   InvalidGeometry
   UnsupportedLayout
   PrimaryGeometry : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int)
-  ChecksummedGeometry : (((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int)
+  ChecksummedGeometry : (((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int))
 
 pub primary-read is fn (ticket : Int, space : Int) -> (Int, Int, Int, Int)
   (ticket, 1024, 1024, space)
@@ -49,10 +49,10 @@ inode-size is fn (bytes : List Int) -> Int
     true then 128
     false then little (bytes, 88, 2)
 
-first-inode? is fn (bytes : List Int) -> Boolean
+first-ordinary is fn (bytes : List Int) -> Int
   (word (bytes, 76)) = 0
-    true then true
-    false then (word (bytes, 84)) >= 11
+    true then 11
+    false then word (bytes, 84)
 
 descriptor-size is fn (bytes : List Int, wide : Boolean) -> Int
   wide
@@ -113,7 +113,7 @@ geometry is fn (
   storage is storage? (region, (blocks, size, first))
   records is records? ((size, inode, descriptor), (wide, per-group))
   consistent is groups? ((bytes, size, span), (groups, per-group, descriptor))
-  (storage and records) and (consistent and (first-inode? bytes))
+  (storage and records) and (consistent and ((first-ordinary bytes) >= 11))
     false then InvalidGeometry
     true then PrimaryGeometry (region, ticket, size, blocks, first, groups, span, per-group, inode, descriptor, compatible, incompatible, readonly)
 
@@ -138,18 +138,48 @@ metadata-seed is fn (bytes : List Int) -> Optional Int
     true then Some (word (bytes, 624))
     false then checksums crc32c crc32c (4294967295, bytes select-index (104 .. 120))
 
+# TK-DEC-479. First ordinary inode and the journal, user quota,
+# group quota, project quota and orphan file inode numbers.
+member-bounds is fn (bytes : List Int) -> (Int, Int, Int, Int, Int, Int)
+  special is bytes select-index (576 .. 644)
+  (first-ordinary bytes, word (bytes, 224), word (special, 0), word (special, 4), word (special, 44), word (special, 64))
+
 attach-seed is fn (
   facts : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int),
-  (seed : Optional Int, creator : Int, reserved : Int)
+  (seed : Optional Int, creator : Int, reserved : Int, bounds : (Int, Int, Int, Int, Int, Int))
 ) -> Primary
   seed
     None then UnavailablePrimary
-    Some value then ChecksummedGeometry (facts, value, creator, reserved)
+    Some value then ChecksummedGeometry (facts, value, creator, reserved, bounds)
 
 checked-layout is fn (result : Primary, bytes : List Int) -> Primary
   result
-    PrimaryGeometry facts then attach-seed (facts, (metadata-seed bytes, word (bytes, 72), little (bytes, 206, 2)))
+    PrimaryGeometry facts then attach-seed (facts, (metadata-seed bytes, word (bytes, 72), little (bytes, 206, 2), member-bounds bytes))
     otherwise result
+
+inode-count is fn (
+  (region : (Int, Int, Int, Int, Int, Int), ticket : Int, size : Int, blocks : Int, first : Int, groups : Int, span : Int, per-group : Int, inode : Int, descriptor : Int, compatible : Int, incompatible : Int, readonly : Int)
+) -> Int
+  groups * per-group
+
+member-range? is fn (
+  (first : Int, journal : Int, user : Int, group : Int, project : Int, orphan : Int),
+  (number : Int, count : Int)
+) -> Boolean
+  quota is (number = user) or ((number = group) or (number = project))
+  internal is quota or ((number = journal) or (number = orphan))
+  ((number >= first) and (number <= count)) and (not internal)
+
+ordinary-number? is fn (
+  (facts : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), seed : Int, creator : Int, reserved : Int, bounds : (Int, Int, Int, Int, Int, Int)),
+  number : Int
+) -> Boolean
+  member-range? (bounds, (number, inode-count facts))
+
+pub ordinary-inode? is fn (primary : Primary, number : Int) -> Boolean
+  primary
+    ChecksummedGeometry info then ordinary-number? (info, number)
+    otherwise false
 
 # TK-EXT4-CHECKSUM-001. The primary residue covers all 1020 bytes
 # before the stored word, including the UUID and the explicit seed.
@@ -239,7 +269,7 @@ group-range is fn (
     true then choose-range (valid, SelectedRange (region, request, seed))
 
 select-group is fn (
-  (facts : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), seed : Int, creator : Int, reserved : Int),
+  (facts : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), seed : Int, creator : Int, reserved : Int, bounds : (Int, Int, Int, Int, Int, Int)),
   (group : Int, ticket : Int, space : Int)
 ) -> Selection
   group-range (facts, (seed, group, ticket, space))
@@ -416,7 +446,7 @@ locate-table is fn (
     true then ReadyTable (region, (prior, ticket, group), (start * size, per-group, inode), (size, incompatible, readonly, seed))
 
 table-layout is fn (
-  (facts : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), seed : Int, creator : Int, reserved : Int),
+  (facts : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), seed : Int, creator : Int, reserved : Int, bounds : (Int, Int, Int, Int, Int, Int)),
   (group : Int, ticket : Int, bytes : List Int)
 ) -> InodeTable
   initialized is ((little (bytes, 18, 2)) % 2) = 0
@@ -907,7 +937,7 @@ extent-address is fn (
     true then filesystems ext4-extents initialized ((floor, blocks, logical), bytes select-index (40 .. 100))
 
 primary-run is fn (
-  (facts : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), seed : Int, creator : Int, reserved : Int),
+  (facts : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), seed : Int, creator : Int, reserved : Int, bounds : (Int, Int, Int, Int, Int, Int)),
   (serial : Int, row : List Int, allocation : Int, directory : (Int, Int, Int, Int, Int, List Int))
 ) -> RootLayout
   select-run (facts, (seed, reserved, serial, row, allocation, directory))
@@ -1294,7 +1324,7 @@ walk-features is fn (
   Some (size, compatible, incompatible)
 
 walk-primary is fn (
-  (facts : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), seed : Int, creator : Int, reserved : Int)
+  (facts : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), seed : Int, creator : Int, reserved : Int, bounds : (Int, Int, Int, Int, Int, Int))
 ) -> Optional (Int, Int, Int)
   walk-features facts
 

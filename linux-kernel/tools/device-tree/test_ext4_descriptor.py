@@ -6,7 +6,7 @@ from test_block_read import request
 from test_crc32c import crc32c
 from test_device_tree import Some, display
 from test_ext4 import PRIMARY_READ, REGION, HeaderComparison
-from test_ext4_integrity import checksummed, decode, sealed
+from test_ext4_integrity import ORDINARY, checksummed, decode, sealed
 
 
 LOCATE = f"""
@@ -87,7 +87,7 @@ class Ext4Descriptor(HeaderComparison):
         # One block follows the primary. The first record fits, the second fails.
         facts = (REGION, 11, 1024, 3, 1, 2, 1, 64, 256, 1024, 60, 0x20C2, 0x46B)
         self.locate([
-            ("primary", "ChecksummedGeometry " + display((facts, 0, 0, 0))),
+            ("primary", "ChecksummedGeometry " + display((facts, 0, 0, 0, ORDINARY))),
             ("locate (primary, (0, 12, 1024))", "None"),
         ], {0: 128, 4: 3, 20: 1, 24: 0, 28: 0, 32: 1, 36: 1, 96: 0x20C2, 254: 1024})
 
@@ -153,7 +153,7 @@ broken is ((item select-index (0 .. 30)) append 256) concat (item select-index (
     def test_compact(self):
         data = record(1, width=32)
         facts = (REGION, 11, 1024, 512, 1, 4, 128, 64, 256, 32, 60, 0x42, 0x46B)
-        primary = "ChecksummedGeometry " + display((facts, SEED, 0, 0))
+        primary = "ChecksummedGeometry " + display((facts, SEED, 0, 0, ORDINARY))
         self.compare_headers([
             (observation("item", group=1, offset=2080, count=32), checked(data, primary, 1)),
             (observation("changed", group=1, offset=2080, count=32), BAD),
@@ -176,7 +176,7 @@ changed is zero concat (item select-index (1 .. 32))
         offset = 2048 + group * 64
         huge = (7, 3, 1048576, blocks * 1024, 512, 512)
         facts = (huge, 11, 1024, blocks, 1, groups, 8, 4, 256, 64, 60, 0xC2, 0x46B)
-        primary = "ChecksummedGeometry " + display((facts, SEED, 0, 0))
+        primary = "ChecksummedGeometry " + display((facts, SEED, 0, 0, ORDINARY))
         data = record(group)
         self.compare_headers([
             (observation("item", group=group, region="huge", offset=offset),

@@ -27,9 +27,12 @@ def decode(name):
     return f"decode (current, Some (facts, 11, 1024, 1024, {name}))"
 
 
-def checksummed(seed, incompatible=0xC2, *, creator=0, reserved=0):
+ORDINARY = (11, 0, 0, 0, 0, 0)
+
+
+def checksummed(seed, incompatible=0xC2, *, creator=0, reserved=0, bounds=ORDINARY):
     facts = (REGION, 11, 4096, 512, 0, 4, 128, 64, 256, 64, 0x3C, incompatible, 0x46B)
-    return "ChecksummedGeometry " + display((facts, seed, creator, reserved))
+    return "ChecksummedGeometry " + display((facts, seed, creator, reserved, bounds))
 
 
 class Ext4Integrity(HeaderComparison):
