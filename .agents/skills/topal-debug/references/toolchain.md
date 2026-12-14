@@ -313,6 +313,34 @@ the loader's behavior is unclear, stop before evaluation. Record the
 unresolved input and what source inspection established. A fixture
 can verify argument lookup. It cannot verify delivery in a guest.
 
+### Check what one Topal test can start
+
+Read `discover`, `run` and `execute_application_manifest` in the
+[interpreter runner](../../../../src/topal-interpreter/src/test_runner.rs).
+Discovery walks the supplied paths before `--exact` filters the names.
+Supply a single reviewed file for one case. `--list` returns before
+evaluation. `--jobs 1` serializes cases but the worker still takes
+another case after a failure.
+
+For a question about a possible second launch, follow the final value
+in source and stop there. Compare two cases.
+
+- The [self-check](../../../../tests/standard-library/harness.t) returns
+  a constrained Boolean. It cannot select the application branch.
+- The [application case](../../../../tests/advent-of-code/2025/day01-part1.t)
+  binds `application` to [`std test application`](../../../../library/std/test.t).
+  The helper returns the four strings recognized by the runner under
+  [TOPAL-LIB-TEST-001](../../../../spec/standard-library.md#topal-lib-test-001--topal-test-descriptions).
+  The runner reads the expected output, then starts another interpreter
+  with the library root, application source and input. A missing expected
+  file stops that launch. A comparison failure can print both outputs.
+
+Resolve relative paths for the source, input and expected output from
+the runner's working directory. Check all three files, library selection
+and possible failure output before any execution. If a value or its
+effects are unclear, or the child would repeat a paused operation,
+leave the test unrun. A listing cannot establish application behavior.
+
 ### Published functions and build inputs
 
 When a function works in one source file but fails as a library call,
