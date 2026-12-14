@@ -185,6 +185,40 @@ the file keeps the same name through replacement. The old access
 decision must cease to work. A matching decision after confirmed
 startup must return all twelve bytes.
 
+## Check ELF placement and startup values
+
+Start with the [placement cases](test_elf_placement.py), [interval
+fixtures](test_elf_loads.py) and [hosted runner](published_directory.py).
+The [Topal policy](../../kernel/policy/elf-loads.t) takes numeric
+proposals and returns numeric observations. The two reader cases
+also use the [ELF reader](../../kernel/arch/x86_64/linux/elf64-programs.t),
+[selection](../../kernel/policy/elf-interpreter.t)
+and [immutable file owner](../../kernel/vfs/immutable-file.t).
+Both use invented data-only tables. The last case additionally
+selects the [x86-64 auxiliary policy](../../kernel/arch/x86_64/policy/exec-auxiliary.t)
+for comparison with recorded numbers. Review each selected module.
+Only the hosted comparisons run. No case reads a guest executable,
+reserves the described pages or starts a guest.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_elf_placement.py -f -v \
+  ElfPlacement.test_positions ElfPlacement.test_domain ElfPlacement.test_identity \
+  ElfPlacement.test_fixed ElfPlacement.test_lower ElfPlacement.test_reserved \
+  ElfPlacement.test_invalid_ranges ElfPlacement.test_zero_page ElfPlacement.test_program \
+  ElfPlacement.test_file_order ElfPlacement.test_collision ElfPlacement.test_same_object \
+  ElfPlacement.test_paired_reader ElfPlacement.test_single_reader ElfPlacement.test_startup \
+  ElfPlacement.test_coverage ElfPlacement.test_static_numbers
+```
+
+Check all seventeen results. Require exact agreement on the file
+intervals, shifted memory and page bounds, entry and table coverage.
+A proposal that collides with just one zero-tail page must fail.
+Dropping the interpreter cannot select a direct layout. An absent
+entry observation leaves the placement visible and startup unknown.
+Stop at these [observations](../../step-4-elf-interpreter.md#checking-proposed-positions).
+The final page check cannot establish a temporary reservation or
+the owner's right to publish a mapping.
+
 ## Check file and memory intervals
 
 Review the [numeric cases](test_elf_loads.py), [hosted comparison](published_directory.py)

@@ -51,6 +51,22 @@ def rejected(index, reason):
     return f"RejectedLoad ({index}, {reason})"
 
 
+def recorded_intervals():
+    # Numeric intervals from knowledge/x86_64/static-busybox-launch.md.
+    # The file keys and ordinal indices are invented. The table offset
+    # follows from the recorded auxiliary address and first interval.
+    info = (8, 41, 2024544, 2, 0x4A6580, 64, 11)
+    text = 0x18C285 - 0x1000
+    data = 0x1E4040 - 0x18D000
+    rows = [
+        (0, 4, 0, 0x400000, 0x6E0, 0x6E0, 4096),
+        (1, 5, 0x1000, 0x401000, text, text, 4096),
+        (2, 4, 0x18D000, 0x58D000, data, data, 4096),
+        (3, 6, 0x1E4660, 0x5E5660, 0x1EDD88 - 0x1E4660, 0x5F61C8 - 0x5E5660, 4096),
+    ]
+    return info, rows
+
+
 class LoadComparison(FileComparison):
     def two_files(self):
         # Both views describe data only. No entry is executable.
@@ -271,18 +287,7 @@ later is main-input (ready, measure (closed, ref))
 """, [span(main, 4096, 8192, 4217, False, (4160, True)), "MissingSpan"])
 
     def test_recorded_intervals(self):
-        # Numeric intervals from knowledge/x86_64/static-busybox-launch.md.
-        # The file keys and ordinal indices are invented. The table offset
-        # follows from the recorded auxiliary address and first interval.
-        info = (8, 41, 2024544, 2, 0x4A6580, 64, 11)
-        text = 0x18C285 - 0x1000
-        data = 0x1E4040 - 0x18D000
-        rows = [
-            (0, 4, 0, 0x400000, 0x6E0, 0x6E0, 4096),
-            (1, 5, 0x1000, 0x401000, text, text, 4096),
-            (2, 4, 0x18D000, 0x58D000, data, data, 4096),
-            (3, 6, 0x1E4660, 0x5E5660, 0x1EDD88 - 0x1E4660, 0x5F61C8 - 0x5E5660, 4096),
-        ]
+        info, rows = recorded_intervals()
         expected = span(info, 0x400000, 0x5F7000, 0x5F61C8, True, (0x400040, True))
         self.compare_rows([
             (info, rows, (4096, 0x5F7000), expected),

@@ -445,3 +445,67 @@ pub place-program is fn (
   order-matches? (order, (first, peer, second))
     false then InvalidFileOrder
     true then after-main (place-file (main, (first, page, minimum, ceiling, occupied)), (peer, second, page, minimum, ceiling, occupied))
+
+# TK-LINUX-ELF-PROGRAM-001. Observe page size, main entry, main table
+# address and count, initial entry and interpreter displacement. The
+# last value is signed here. No native word has been encoded.
+no-startup is fn () -> Optional (Int, Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int, Int) is None
+  absent
+
+table-count is fn ((object : Int, version : Int, size : Int, kind : Int, entry : Int, position : Int, count : Int)) -> Int
+  count
+
+startup-table is fn (
+  (page : Int, main : Int, count : Int, initial : Int, base : Int), (address : Int, complete : Boolean)
+) -> Optional (Int, Int, Int, Int, Int, Int)
+  complete
+    false then no-startup ()
+    true then Some (page, main, address, count, initial, base)
+
+main-table is fn (
+  (page : Int, main : Int, count : Int, table : Optional (Int, Boolean)), (initial : Int, base : Int)
+) -> Optional (Int, Int, Int, Int, Int, Int)
+  table
+    None then no-startup ()
+    Some data then startup-table ((page, main, count, initial, base), data)
+
+initial-entry is fn (
+  (page : Int, main : Int, count : Int, table : Optional (Int, Boolean)), loader : Optional (Int, Int)
+) -> Optional (Int, Int, Int, Int, Int, Int)
+  loader
+    None then main-table ((page, main, count, table), (main, 0))
+    Some pair then main-table ((page, main, count, table), pair)
+
+main-startup is fn (
+  (info : (Int, Int, Int, Int, Int, Int, Int), page : Int, shift : Int, entry : Optional Int, table : Optional (Int, Boolean), rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  loader : Optional (Int, Int)
+) -> Optional (Int, Int, Int, Int, Int, Int)
+  entry
+    None then no-startup ()
+    Some address then initial-entry ((page, address, table-count info, table), loader)
+
+file-startup is fn (main : FilePlacement, loader : Optional (Int, Int)) -> Optional (Int, Int, Int, Int, Int, Int)
+  main
+    FilePages data then main-startup (data, loader)
+    otherwise no-startup ()
+
+interpreter-startup is fn (
+  main : FilePlacement,
+  (info : (Int, Int, Int, Int, Int, Int, Int), page : Int, shift : Int, entry : Optional Int, table : Optional (Int, Boolean), rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> Optional (Int, Int, Int, Int, Int, Int)
+  entry
+    None then no-startup ()
+    Some address then file-startup (main, Some (address, shift))
+
+pair-startup is fn ((main : FilePlacement, peer : FilePlacement)) -> Optional (Int, Int, Int, Int, Int, Int)
+  peer
+    FilePages data then interpreter-startup (main, data)
+    otherwise no-startup ()
+
+pub program-startup is fn (layout : ProgramPlacement) -> Optional (Int, Int, Int, Int, Int, Int)
+  direct : Optional (Int, Int) is None
+  layout
+    DirectPages main then file-startup (main, direct)
+    PairedPages data then pair-startup data
+    otherwise no-startup ()
