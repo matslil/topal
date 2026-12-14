@@ -1,6 +1,5 @@
 """TK-EXT4-RANGE-001. Reach the VFS from an invented root and inode."""
 
-import re
 import unittest
 
 from published_directory import VFS_LIBRARY
@@ -38,28 +37,6 @@ observed-view is view member
 
 class Ext4Vfs(LookupComparison):
     owners = [FILE]
-
-    def bind_bytes(self, index, data, bindings):
-        # HeaderComparison supplies pad9, a 1024-byte list of zeros.
-        # Share long runs in both inode records and the fixed blocks.
-        # Keep all offsets, checksummed bytes and original lengths.
-        self.assertIs(type(data), bytes)
-        parts = []
-        cursor = 0
-        for run in re.finditer(rb"\x00{8,}", data):
-            if cursor < run.start():
-                parts.append(super().bind_bytes(f"{index}r{cursor}", data[cursor:run.start()], bindings))
-            count = run.end() - run.start()
-            self.assertLessEqual(count, 1024)
-            parts.append(f"(pad9 select-index (0 .. {count}))")
-            cursor = run.end()
-        if not parts:
-            return super().bind_bytes(index, data, bindings)
-        if cursor < len(data):
-            parts.append(super().bind_bytes(f"{index}r{cursor}", data[cursor:], bindings))
-        name = f"sample{index}"
-        bindings.append(f"{name} : List Int is " + " concat ".join(parts))
-        return name
 
     def compare_text(self, body, libraries, modules, answer, *, check_file=False):
         super().compare_text(body, libraries + VFS_LIBRARY, [*modules, *self.owners],
