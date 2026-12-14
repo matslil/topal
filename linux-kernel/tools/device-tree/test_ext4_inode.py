@@ -2,6 +2,7 @@
 
 import unittest
 
+from test_block_read import request
 from test_crc32c import crc32c
 from test_device_tree import Some, display
 from test_ext4 import PRIMARY_READ, REGION, HeaderComparison
@@ -89,6 +90,15 @@ def changed(data, offset):
     row = bytearray(data)
     row[offset] ^= 1
     return bytes(row)
+
+
+ROOT = READ + "read-root is filesystems ext4 root-directory\n"
+
+
+def directory(data, *, length=4096, sectors=8, flags=0x80000, **fields):
+    inode_text = accepted(data, **fields)
+    return (f"DirectoryRoot ({inode_text}, {0o40755}, 2, {length}, {sectors}, "
+            f"{flags}, {GENERATION})")
 
 
 class Ext4Inode(HeaderComparison):
@@ -276,6 +286,77 @@ missing : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int) is 
         ], READ + self.bind("item", data) + self.bind("other", inode(generation=generation))
             + self.bind("changed", changed(data, 100)),
             data=descriptor(seed=0), changes={96: 0x20C2, 624: 0})
+
+    def test_directory(self):
+        data = inode()
+        self.with_table([
+            (f"read-root ({delivered('item')})", directory(data)),
+            (f"read-root ({delivered('file')})", "InvalidRoot"),
+            (f"read-root ({delivered('unlinked')})", "InvalidRoot"),
+            (f"read-root ({delivered('other', number=3, offset=33280)})", "InvalidRoot"),
+            (f"read-root ({delivered('item', ticket=14)})", "UnavailableRoot"),
+        ], ROOT + self.bind("item", data) + self.bind("file", inode(mode=0o100755))
+            + self.bind("unlinked", inode(links=0)) + self.bind("other", inode(3)))
+
+    def test_empty(self):
+        self.with_table([
+            (f"read-root ({delivered('empty')})", "InvalidRoot"),
+            (f"read-root ({delivered('zero-blocks')})", "InvalidRoot"),
+            (f"read-root ({delivered('high')})", "InvalidRoot"),
+        ], ROOT + self.bind("empty", inode(size=0)) + self.bind("zero-blocks", inode(sectors=0))
+            + self.bind("high", inode(size=2**32)))
+
+    def test_counts(self):
+        # Without HUGE_FILE the high sector field and the unit flag are inactive.
+        data = inode(size=2**32 + 64, flags=0xC0000, sectors=2**32 + 4)
+        self.with_table([
+            (f"read-root ({delivered('item')})",
+             directory(data, length=64, sectors=4, flags=0xC0000, readonly=0x463)),
+        ], ROOT + self.bind("item", data), changes={100: 0x463})
+
+    def test_wide(self):
+        data = inode(size=2**32 + 64, flags=0xC0000, sectors=2**32 + 4)
+        high = inode(size=2**63)
+        self.with_table([
+            (f"read-root ({delivered('item')})",
+             directory(data, length=2**32 + 64, sectors=(2**32 + 4) * 8,
+                       flags=0xC0000, incompatible=0x40C2)),
+            (f"read-root ({delivered('high')})", "InvalidRoot"),
+        ], ROOT + self.bind("item", data) + self.bind("high", high), changes={96: 0x40C2})
+
+    def test_board(self):
+        data = inode()
+        self.compare_headers([
+            ("project first-read", request(2050, 1)),
+            ("project second-read", request(2051, 1)),
+            ("project descriptor-request", request(2056, 1, ticket=12)),
+            ("slot", slot_at(33024)),
+            ("project inode-request", request(2112, 1, ticket=13)),
+            ("read-root (inspect-inode (key, deliver (inode-done, group-owner)))", "UnavailableRoot"),
+            ("read-root (inspect-inode (key, deliver (failed, inode-owner)))", "UnavailableRoot"),
+            ("read-root (inspect-inode (key, deliver (inode-done, inode-owner)))", directory(data)),
+        ], PRIMARY_READ + CHECK + TABLE + ROOT + self.bind("desc", descriptor())
+            + self.bind("item", data) + """
+primary is decode (current, deliver (done, owner))
+start is drivers block-read selected-read
+descriptor-window is start (filesystems ext4 descriptor-read (primary, (0, 12, 64)))
+descriptor-request is ask descriptor-window
+descriptor-sector is desc concat pad7 concat pad6 concat pad5
+group-reply is receive ((descriptor-request, project descriptor-request), (Some 0, descriptor-sector))
+descriptor-done is finish (descriptor-window, group-reply)
+group-owner is (7, 3, 12)
+group is check ((primary, 0, 12, 64), deliver (descriptor-done, group-owner))
+selected is table group
+slot is filesystems ext4 inode-read (selected, (2, 13, 256))
+inode-window is start slot
+inode-request is ask inode-window
+inode-sector is pad7 concat item
+inode-reply is receive ((inode-request, project inode-request), (Some 0, inode-sector))
+inode-done is finish (inode-window, inode-reply)
+failed is finish (inode-window, inode-reply with (status is Some 1))
+inode-owner is (7, 3, 13)
+key is (selected, 2, 13, 256)
+""", fields={"header": sealed()}, board=True)
 
 
 if __name__ == "__main__":
