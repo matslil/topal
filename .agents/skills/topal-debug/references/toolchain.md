@@ -523,6 +523,15 @@ successful comparison and the first missing answer. For example, if
 code for the `-O0` program, the build finished. The application failed
 and `-O2` remains unverified. The code alone cannot explain the cause.
 
+If a report ends at the case name, only the start of the case is
+confirmed. For a future permitted comparison, record a fixed label
+after each successful check. For example, `[checked -O0 artifact]`
+can confirm the manifest and digest matched. Without a result label,
+the program's launch and answer remain unknown unless separately
+recorded. Verify with mocks that a failed check prints no success
+label. Keep commands, paths and payloads out of labels. Do not rerun
+an interrupted operation to fill in missing labels.
+
 Leave the failed executable and any memory dumps alone. Keep the report
 to the case name, stage, return code and expected observation. If a
 [safety interruption](../SKILL.md#resume-from-evidence) was reported,
