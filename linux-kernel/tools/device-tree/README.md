@@ -392,6 +392,43 @@ byte. A run at 26 must allow the read to start. The next request
 asks for the bitmap at byte 3072 with ticket 21. This checks map
 selection only. No file data has arrived.
 
+## Check an exact directory search
+
+The [search cases](test_ext4_search.py) distinguish finding one name
+from listing a directory. With the compatible directory index feature
+and a plain one-block inode, expect the listing to be unavailable.
+An exact search can select `bin` at slot 11. Changing the first byte
+to uppercase gives a definite miss. An actual index on the inode,
+an unsuitable component or a later duplicate must prevent a result.
+
+Work out the [expected requests](../../step-4-root-block.md#walking-below-the-root)
+from the invented records first. The child search for `shell` should
+select slot 13 only with the right traversal grant. A type hint of 8
+can accompany a checked inode type of 4. In that case the regular
+file view must be unavailable. The names stay as byte lists throughout.
+
+For execution, review the [hosted comparisons](#check-the-published-directory-modules).
+The policy tests use the checksum and directory modules. The other
+cases add the extent and filesystem readers. Each comparison checks
+both interpreter entry points and both compiler levels. Select only
+the cases needed and stop at the first discrepancy.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_search.py -f -v \
+  Ext4SearchPolicy.test_feature Ext4SearchPolicy.test_match
+```
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_search.py -f -v \
+  Ext4Search.test_root Ext4Search.test_absent Ext4Search.test_unallocated \
+  Ext4Search.test_indexed Ext4Search.test_invalid Ext4Search.test_complete Ext4Search.test_duplicate
+```
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_search.py -f -v \
+  Ext4Search.test_child Ext4Search.test_grant Ext4Search.test_target
+```
+
 ## Check a regular file read
 
 Start with [the selected inode](#check-a-root-member) and
