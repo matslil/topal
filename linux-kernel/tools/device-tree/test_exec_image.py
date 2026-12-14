@@ -138,7 +138,7 @@ class ExecImage(PublishedComparison):
             ("submit (accepted with (target is missing), minimal)", UNKNOWN),
             ("submit (accepted with (target is Some (0, 41, 32768)), minimal)", UNKNOWN),
             ("submit (accepted with (target is Some (8, 0, 32768)), minimal)", UNKNOWN),
-            ("submit (accepted with (target is Some (8, 41, 0)), minimal)", UNKNOWN),
+            ("submit (accepted with (target is Some (8, 41, -1)), minimal)", UNKNOWN),
             ("submit (accepted with (filename is name append 0), minimal)", UNKNOWN),
             ("good", COPIED),
         ], "missing : Optional (Int, Int, Int) is None\n")
@@ -230,6 +230,23 @@ failed is layout ((both, main, missing), region)
             ("ready", PREPARED),
             ("stage ((program, proposal), observed with (low is 65041))", NO_ENTRY),
         ])
+
+    def test_empty_file(self):
+        # A copy can fail before the handler gets to see the empty file.
+        empty_target = (8, 41, 0)
+        candidate = Some((SOURCE, *empty_target, (31, 8, *START)))
+        self.compare_entries([
+            ("selection copied", display(Some((SOURCE, *empty_target)))),
+            ("submit (zero-length, (single, slot))", "RequestError " + display((SOURCE, -14))),
+            ("submit (zero-length with (staging is 1000), minimal)",
+             "RequestError " + display((SOURCE, -7))),
+            ("stage ((copied, synthetic), observed)", NO_ENTRY),
+            ("ready", PREPARED),
+        ], FAILURES + f"""
+zero-length is accepted with (target is Some {display(empty_target)})
+copied is submit (zero-length, minimal)
+synthetic is {display(candidate)}
+""")
 
     def test_rebinding(self):
         self.compare_entries([

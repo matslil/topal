@@ -15,8 +15,9 @@ source? is fn ((life : Int, generation : Int, pid : Int, tid : Int, object : Int
   process is (pid > 0) and (tid > 0)
   (current and process) and ((object > 0) and (size > 0))
 
+# Copying precedes the format decision, including for an empty file.
 target? is fn ((object : Int, description : Int, size : Int)) -> Boolean
-  ((object > 0) and (description > 0)) and (size > 0)
+  ((object > 0) and (description > 0)) and (size >= 0)
 
 keep-copy is fn (
   (source : (Int, Int, Int, Int, Int, Int), target : (Int, Int, Int)),
@@ -116,12 +117,15 @@ same-lifetime? is fn (
 ) -> Boolean
   (life = owner) and ((fresh > 0) and (not (fresh = old)))
 
+nonempty-file? is fn ((object : Int, description : Int, size : Int)) -> Boolean
+  size > 0
+
 matching-request is fn (
   (source : (Int, Int, Int, Int, Int, Int), target : (Int, Int, Int), args : List Int, env : List Int, filename : List Int),
   (selected : (Int, Int, Int, Int, Int, Int), file : (Int, Int, Int), facts : (Int, Int, Int, Int, Int, Int, Int, Int), report : Record (owner : (Int, Int), low : Int, high : Int, adjustment : Int, machine : Optional (Int, Int, Int, Optional Int, Boolean), task : Optional (Int, Int, Int, Int, Boolean, Boolean, Optional Int), entropy : List Int))
 ) -> EntryProposal
   same is (source = selected) and (target = file)
-  same and (same-lifetime? (source, report owner))
+  same and ((nonempty-file? file) and (same-lifetime? (source, report owner)))
     false then NoEntryProposal
     true then assemble ((source, target, args, env, filename), (facts, report))
 
