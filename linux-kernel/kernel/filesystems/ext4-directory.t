@@ -333,3 +333,39 @@ pub with-cookies is fn (starts : List (Int, Int, Int, List Int), length : Int) -
   name : List Int is Empty
   final is starts fold (empty, 0, 0, name) { state, row } remember (state, row)
   emit (final, length)
+
+# TK-DEC-480. Look up an ordinary component by exact bytes. The
+# containing mount and path walker own dot and dot-dot.
+ordinary-component? is fn (name : List Int) -> Boolean
+  empty : List Int is Empty
+  dot is empty append 46
+  special is (name = dot) or (name = (dot append 46))
+  length is entry-count name
+  size is (length > 0) and (length <= 255)
+  valid is name fold true { ok, b } ok and (((b > 0) and (b < 256)) and (not (b = 47)))
+  (size and valid) and (not special)
+
+find-name is fn (
+  (hits : Int, number : Int, hint : Int, wanted : List Int),
+  (inode : Int, cookie : Int, kind : Int, name : List Int)
+) -> (Int, Int, Int, List Int)
+  wanted = name
+    true then (hits + 1, inode, kind, wanted)
+    false then (hits, number, hint, wanted)
+
+unique-match is fn (
+  (hits : Int, number : Int, hint : Int, wanted : List Int)
+) -> Optional (Boolean, Int, Int)
+  absent : Optional (Boolean, Int, Int) is None
+  hits <= 1
+    true then Some (hits = 1, number, hint)
+    false then absent
+
+# On the completed listing a genuine miss is Some (false, 0, 0).
+pub component is fn (
+  rows : List (Int, Int, Int, List Int), name : List Int
+) -> Optional (Boolean, Int, Int)
+  absent : Optional (Boolean, Int, Int) is None
+  ordinary-component? name
+    false then absent
+    true then unique-match (rows fold (0, 0, 0, name) { state, row } find-name (state, row))
