@@ -67,7 +67,11 @@ class Ext4File(LookupComparison):
             ("result allocated", "None"),
             ("result received", result(1, b"bcde")),
             ("request (received, (20, 1024))", "None"),
-        ], ALLOCATION + CONTENT, data=payload)
+            ("unavailable? unexpected", "true"),
+            ("result unexpected", "None"),
+        ], ALLOCATION + CONTENT + """
+unexpected is reply ((received, 20, 1024), Some (facts, 20, 30720, 1024, payload))
+""", data=payload)
 
     def test_free(self):
         # The file slot is allocated and the bitmap checksum is valid,

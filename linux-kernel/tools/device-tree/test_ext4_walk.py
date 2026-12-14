@@ -46,7 +46,8 @@ class Ext4Walk(LookupComparison):
         source = self.bind("child-record", item) + OPEN
         if data is not None:
             source += self.bind_block("child-data", data) + FETCH
-        self.selected(cases, source + extra, blocks=blocks)
+        # The first selection here is bin. Only its child supplies shell.
+        self.listing(cases, source + extra, blocks=blocks)
 
     def test_path(self):
         rows = [(11, 12, 4, b"."), (2, 24, 0, b".."), (13, 1024, 8, b"shell")]

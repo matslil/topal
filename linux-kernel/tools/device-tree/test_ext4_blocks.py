@@ -118,8 +118,12 @@ class BlockComparison(VolumeComparison):
         self.compare_headers(cases, self.volume(data, **fields) + setup,
                              fields={"header": sealed(changes or {})}, board=True)
 
-    def small(self, cases, *, prefix=PREFIX, extra="", features=0x42,
-              compatible=0x3C, root=None, bits=BITS):
+    def small(self, cases, *, extra="", **options):
+        setup = "locate is filesystems ext4 root-block\n" + VERIFY
+        self.root_entry(cases, extra=setup + extra, **options)
+
+    def root_entry(self, cases, *, prefix=PREFIX, extra="", features=0x42,
+                   compatible=0x3C, root=None, bits=BITS):
         row = descriptor(bitmap=3, allocation=4, bitmap_crc=crc32c(bits, SEED),
                          block_crc=crc32c(prefix, SEED), width=32)
         data = inode(mapping=leaf((0, 1, 25)), size=1024, sectors=2) if root is None else root
@@ -133,9 +137,8 @@ inspect is filesystems ext4 inode-bitmap
 observed is inspect ((group, 13, 8), Some (facts, 13, 4096, 8, bits))
 load-root is filesystems ext4 allocated-root
 entry is load-root ((observed, 14, 256), Some (facts, 14, 8448, 256, item))
-locate is filesystems ext4 root-block
 bitmap is prefix concat (ones9 select-index (8 .. 1024))
-""" + VERIFY + extra
+""" + extra
         fields = SMALL | {92: compatible, 96: features}
         self.compare_headers(cases, setup, fields={"header": sealed(fields)})
 
