@@ -208,7 +208,10 @@ keeps the same root for successive blocks and supplies a listing
 only at EOF. [Ordinary root lookup](step-4-root-block.md#looking-up-a-root-member)
 distinguishes a missing component from an unavailable lookup and
 verifies an allocated target in the same group. The inode mode
-supplies its type. Access checks, target file data, indexed directories,
+supplies its type. [Regular file reads](step-4-root-block.md#reading-a-regular-file)
+clip each piece to the request, block and file size. Holes and unwritten
+extents supply zeros. Initialized data requires a new bitmap check and a
+matching block reply. Access checks, stable media, indexed directories,
 external extent nodes, other groups, partition discovery, queue
 operation, full filesystem validation and a live root mount remain open.
 

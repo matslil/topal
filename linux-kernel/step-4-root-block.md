@@ -681,3 +681,126 @@ The reader assumes a trusted owner and stable inputs. A verified
 target grants no access rights. Other groups, file contents, mount
 crossings and publication through the VFS remain open. No image,
 device, VM or paused diagnostic was used.
+
+## Reading a regular file
+
+[TK-EXT4-FILE-001](design/root-block.md#tk-ext4-file-001) takes a
+[verified member](#looking-up-a-root-member), position and count.
+The [byte contract](knowledge/common/kernel-design.md#lk-core-ext4-010--regular-file-contents)
+applies to a stable, plain regular file. The examples below use
+invented inode 13 and 1024-byte blocks in the same group as the root.
+
+### Selecting an interval
+
+TK-DEC-482 uses [the extent decoder](kernel/filesystems/ext4-extents.t).
+It checks the entire inode leaf before using a run. The granted count
+is the least of the requested count, the remaining file length and
+the number of bytes before the next block. The EOF case supplies
+nothing, even when the file ends inside an allocated block. A hole
+or unwritten run has no data request. A missing external node or bad
+map gives no answer.
+
+The [range tests](tools/device-tree/test_ext4_extents.py) place
+directory blocks at 25 and 29. A file run covering 28 and 29 is
+unavailable even when the requested block is 28. A later overlapping
+run also invalidates the first choice. A run covering 26 through 28
+is disjoint. The upper logical boundary case selects one
+zero at the last byte of a sparse file spanning 2³² − 1 logical
+blocks without creating a list of that length.
+
+### Checking the replies
+
+TK-DEC-483 retains the member and tickets while selecting the
+[bitmap and data](kernel/filesystems/ext4.t). Ticket 17 selected
+the inode. Ticket 18 requests the block bitmap at byte 3072.
+Ticket 19 can request data block 30 at byte 30720 only after a
+valid bitmap reply. A cleared allocation bit with a valid checksum
+cannot satisfy the request. The selection also excludes the known
+inode table and a directory inode with a regular-file hint.
+
+The [receipt comparison](tools/device-tree/test_ext4_file.py)
+checks an absent receipt, stale generation, wrong location, wrong
+count, different ticket, reused directory or bitmap ticket and a
+matching control. A correct reply carries the whole block. In
+`test_partial`, a five-byte file starts with `abcde` and the rest
+of the block starts with `AFTER`. A read of ten bytes at position
+1 returns only `bcde`.
+
+### Advancing through the file
+
+TK-DEC-484 retains the checked layout and up to four initialized
+file runs in the cursor. The reader checks both leaf maps once.
+The caller can ask for another piece only after a nonempty result.
+A checked empty result ends the request. Advancing a pending,
+failed or empty state fails. The cursor tracks storage progress.
+It cannot advance a user's open file description.
+
+| Position and count | Input | Expected pieces |
+| --- | --- | --- |
+| 1021, 7 | Block 30 ends in `XYZ`, then block 27 starts with `HELLO` | `XYZ`, `HELL`, then empty at 1028 |
+| 1022, 12 | Hole, then an unwritten extent, length 1029 | Two zeros, five zeros, then empty at 1029 |
+| 1023, 4 | Hole, then a free block in an initialized extent | One zero, then failure |
+
+The first case refuses tickets 11 through 19 on the second block.
+It requests the bitmap again with ticket 20 and the data with
+ticket 21. The result follows logical order despite the lower
+physical address of the second block.
+
+### Toolchain findings
+
+The interpreter first rejected a function with more than two
+operands and then a tuple argument. An explicit type on the pair of
+maps showed that `root` referred to the session scope. Naming the
+directory map explicitly fixed the binding. The hosted compiler
+rejected nested optional results. A flat tuple now keeps the
+logical block, offset, amount, storage decision and physical run
+inside a single optional result. Division has a local zero guard,
+including when a rejected block size is present in the caller.
+
+The integrated caller needed separate parameters for named unions.
+A named cursor now groups the member and progress. Two earlier
+directory interpreter runs overflowed the stack before compilation.
+The reader now returns the prepared layout before decoding extents
+and retains it for subsequent pieces. Neither change establishes a
+general stack bound.
+
+Several early multi-piece checks ended with code 241. The fixed
+stage labels confirmed both interpreter results in each of those
+comparisons. None confirmed the first compiler build or established
+why it stopped. The affected cases included successive versions
+of the two-block read, completion, sparse ranges, a late failure
+and ticket reuse. The hosted compiler separately rejected a fold
+over records carrying a list of bytes and another combining an
+integer triple with a union state. The range lookup now folds into
+a tuple. The receipt loop selects its fixed data by integer step.
+
+The owner checks both maps once per read and carries their result
+forward. The [comparisons](tools/device-tree/README.md#check-a-regular-file-read)
+keep the same two blocks and seven-byte request for checking bytes,
+tickets and completion. The byte check uses `file-accept` to match
+the expected position and bytes before advancing. Incorrect offsets
+and changed bytes of equal length must both fail. The mismatch
+fixture now appends to a typed empty list after the interpreter
+rejected an unbound constructor. The ordinary `file-next` path
+exercises completion separately. Both operate only on backing data.
+No deadline or resource limit changed.
+
+### Validation and limits
+
+All 12 [extent cases](tools/device-tree/test_ext4_extents.py) and
+14 [file cases](tools/device-tree/test_ext4_file.py) passed in stages.
+The exact-name and two-block history cases also passed after moving
+the shared [lookup fixture](tools/device-tree/test_ext4_lookup.py).
+I checked the completion labels for each individual case, including
+cases that finished before a later failure in the same batch. All 28
+passed both interpreter entry points and the hosted x86-64 compiler
+comparisons at `-O0` and `-O2` under a 512 MiB limit with zero swap.
+
+High-risk self-review covered the entire leaf, overlap with directory
+and metadata blocks, stale replies, allocation, zero fill, continuity
+and stopping at the requested byte. The result assumes an authorized
+owner and stable storage. The checks cannot establish global block
+ownership or the integrity of ordinary file contents. External nodes,
+other groups, live access checks, descriptor publication and user
+delivery remain open. No disk image, guest or private diagnostic was
+used.
