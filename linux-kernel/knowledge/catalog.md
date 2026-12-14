@@ -39,6 +39,7 @@ in the linked record has been examined. None means implemented or qualified.
 | `LK-CORE-EXT4-007` | linear directory blocks, records and checksums | common | reviewed | [directory](common/kernel-design.md#lk-core-ext4-007--linear-directory-blocks) |
 | `LK-CORE-EXT4-008` | linear iterator selection, positions and file type hints | common | reviewed | [iteration](common/kernel-design.md#lk-core-ext4-008--linear-directory-iteration) |
 | `LK-CORE-EXT4-009` | ordinary name lookup and target inode identity | common | reviewed | [lookup](common/kernel-design.md#lk-core-ext4-009--ordinary-directory-targets) |
+| `LK-CORE-EXT4-010` | regular file bytes, holes and EOF | common | reviewed | [contents](common/kernel-design.md#lk-core-ext4-010--regular-file-contents) |
 | `LK-DRIVER-CORE-001` | device/driver/bus/class model | common | reviewed | [drivers](common/driver-frameworks.md) |
 | `LK-DRIVER-LIFECYCLE-001` | discovery, binding, removal, PM | common | reviewed | [drivers](common/driver-frameworks.md) |
 | `LK-DRIVER-RESOURCE-001` | IRQ/MMIO/DMA/clock/resource services | common | reviewed | [drivers](common/driver-frameworks.md) |
