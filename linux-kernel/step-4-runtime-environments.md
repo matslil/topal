@@ -387,3 +387,75 @@ The owner also supplies the result of the process limit check. This
 stage proposes a check. It cannot grant execution, pin a file, or
 show that the file reaches the input copy. No guest ran. The
 [diagnostic handoff](step-4-status.md#diagnostic-handoff) still applies.
+
+## Opening the main program
+
+[TK-DEC-439 and 440](design/exec-input.md#tk-x64-exec-open-001) separate
+the permission to open a file from the decision to inspect its format.
+The original [empty file case](tools/device-tree/test_exec_image.py)
+returned no selection and two unconfirmed requests. That lost a copy
+error when the file was empty. After the fix, failed argument access
+gives `EFAULT` and insufficient staging gives `E2BIG`. A successful
+copy can identify an empty target. Even with proposed placement data
+it cannot produce an entry stack.
+
+The [open cases](tools/device-tree/test_program_open.py) carry the
+spelling `/lib64/alias` through two links to object 5. The execution
+owner must confirm the same six caller fields, spelling, object, size
+and mode. The successful example adds private description 41. The
+refusal returns `-13` to the original caller without a description.
+Changing the caller or replacing the alias with the direct name
+invalidates both replies.
+
+[TK-DEC-441](design/exec-input.md#tk-vfs-main-file-001) holds the
+[main file](kernel/vfs/immutable-file.t) separately from an interpreter.
+The [lifetime cases](tools/device-tree/test_main_file.py) distinguish
+a missing read from a successful empty read. Releasing the main
+reference prevents further reads and new interpreter retention.
+A previously retained interpreter can still supply its bytes. Two
+references to the same object need different description numbers
+and consistent contents and metadata.
+
+[TK-DEC-442 and 443](design/exec-input.md#tk-x64-exec-inspect-001)
+connect the [opening](kernel/arch/x86_64/startup/lookup.t) to the
+[copy](kernel/arch/x86_64/startup/exec.t) and [prefix](kernel/arch/x86_64/linux/elf64-programs.t).
+The [integrated cases](tools/device-tree/test_program_input.py)
+preserve the alias with one terminator. A changed caller or dropped
+reference prevents inspection. A successful copy still requires
+a post-copy decision from the owner. A request at offset zero for
+256 bytes returns all 64 available bytes. A separate policy answer
+must match those bytes. The sample text and the empty file both
+reach a decline by the ELF handler when policy allows inspection.
+Other handlers may still accept a file.
+
+During development, a nested decision on the zero length passed
+the interpreters but gave `E-TYPE-MISMATCH` at `-O0`. The entry
+check now includes the positive length in its existing predicate.
+The interpreter also rejected a whole tuple parameter containing
+`ProgramTarget`. The function now binds its two fields separately.
+Two fixture expressions gave `E-UNBOUND-NAME`. I named the typed
+byte lists before constructing the records and renamed the empty
+read result from `first` to `front`. After the compiler rejected
+[equality on the optional caller](design/topal-gap-analysis.md#comparing-the-source-of-a-proposed-replacement),
+I matched each optional value and compared the full payloads.
+These changes preserve the original comparisons and expected errors.
+No language rule or compiler behavior changed.
+
+All 42 cases passed across directory and single-file interpretation
+and the two hosted compiler profiles (`-O0` and `-O2`). The bounded
+runner reported 512 MiB and zero swap. I ran the [twenty new cases](tools/device-tree/README.md#check-the-main-program-before-reading-it)
+as I implemented each stage. At `7449d65fa22d` I also ran the
+thirteen [image cases](tools/device-tree/test_exec_image.py), all
+five [retention cases](tools/device-tree/test_retained_file.py) and
+the first four [prefix cases](tools/device-tree/test_elf_files.py)
+covering the read limit, empty input, errors and ticket identity.
+
+I treated this as high risk and reviewed error order, identity,
+stale approvals and refusals, and independent file release. These
+are pure state transitions. The process owner still has to serialize
+requests, avoid reusing identities, enforce permissions and exclusion
+of writers, and supply current observations at each step. An earlier
+immutable value cannot revoke itself. The owner must use only the
+latest state and release every acquired reference on all exits.
+Live acquisition, credential checks and startup remain unverified.
+The [diagnostic pause](step-4-status.md#diagnostic-handoff) continues.
