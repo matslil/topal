@@ -509,3 +509,88 @@ pub program-startup is fn (layout : ProgramPlacement) -> Optional (Int, Int, Int
     DirectPages main then file-startup (main, direct)
     PairedPages data then pair-startup data
     otherwise no-startup ()
+
+# TK-LINUX-ELF-AUXV-IMAGE-001. Match the accepted transaction to this
+# exact placement before retaining the six observations for an image.
+file-key is fn (
+  (object : Int, description : Int, size : Int, kind : Int, entry : Int, position : Int, count : Int)
+) -> (Int, Int, Int)
+  (object, description, size)
+
+add-key is fn (
+  prior : List (Int, Int, Int),
+  (info : (Int, Int, Int, Int, Int, Int, Int), page : Int, shift : Int, entry : Optional Int, table : Optional (Int, Boolean), rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> List (Int, Int, Int)
+  prior append (file-key info)
+
+placed-key is fn (prior : List (Int, Int, Int), file : FilePlacement) -> List (Int, Int, Int)
+  file
+    FilePages data then add-key (prior, data)
+    otherwise prior
+
+paired-keys is fn ((first : FilePlacement, second : FilePlacement)) -> List (Int, Int, Int)
+  initial : List (Int, Int, Int) is Empty
+  placed-key (placed-key (initial, first), second)
+
+placement-keys is fn (layout : ProgramPlacement) -> List (Int, Int, Int)
+  initial : List (Int, Int, Int) is Empty
+  layout
+    DirectPages file then placed-key (initial, file)
+    PairedPages pair then paired-keys pair
+    otherwise initial
+
+no-image-startup is fn () -> Optional (Int, Int, Int, Int, Int, Int, Int, Int)
+  missing : Optional (Int, Int, Int, Int, Int, Int, Int, Int) is None
+  missing
+
+running-file? is fn ((object : Int, size : Int), (file : Int, description : Int, length : Int)) -> Boolean
+  (object = file) and (size = length)
+
+running-main? is fn ((object : Int, size : Int), files : List (Int, Int, Int)) -> Boolean
+  files
+    Empty then false
+    Entry (main, rest) then running-file? ((object, size), main)
+
+associate-startup is fn (
+  (life : Int, generation : Int),
+  (page : Int, entry : Int, table : Int, count : Int, initial : Int, base : Int)
+) -> Optional (Int, Int, Int, Int, Int, Int, Int, Int)
+  Some (life, generation, page, entry, table, count, initial, base)
+
+associate-if-known is fn ((life : Int, generation : Int), startup : Optional (Int, Int, Int, Int, Int, Int)) -> Optional (Int, Int, Int, Int, Int, Int, Int, Int)
+  startup
+    None then no-image-startup ()
+    Some data then associate-startup ((life, generation), data)
+
+accepted-startup is fn (
+  (life : Int, generation : Int, pid : Int, tid : Int, object : Int, size : Int),
+  (owner : Int, version : Int, files : List (Int, Int, Int), startup : Optional (Int, Int, Int, Int, Int, Int))
+) -> Optional (Int, Int, Int, Int, Int, Int, Int, Int)
+  current is ((life > 0) and (generation > 0)) and ((pid > 0) and (tid > 0))
+  same is (life = owner) and (generation = version)
+  (current and same) and (running-main? ((object, size), files))
+    false then no-image-startup ()
+    true then associate-if-known ((life, generation), startup)
+
+check-image is fn (
+  (owner : Int, version : Int),
+  (files : List (Int, Int, Int), observed : List (Int, Int, Int), active : (Int, Int, Int, Int, Int, Int), startup : Optional (Int, Int, Int, Int, Int, Int))
+) -> Optional (Int, Int, Int, Int, Int, Int, Int, Int)
+  observed = files
+    false then no-image-startup ()
+    true then accepted-startup (active, (owner, version, files, startup))
+
+match-image is fn (
+  layout : ProgramPlacement, (active : (Int, Int, Int, Int, Int, Int), accepted : Optional (Int, Int), files : List (Int, Int, Int))
+) -> Optional (Int, Int, Int, Int, Int, Int, Int, Int)
+  accepted
+    None then no-image-startup ()
+    Some data then check-image (data, (files, placement-keys layout, active, program-startup layout))
+
+pub image-startup is fn (
+  layout : ProgramPlacement,
+  receipt : Record (running : Optional (Int, Int, Int, Int, Int, Int), accepted : Optional (Int, Int), files : List (Int, Int, Int))
+) -> Optional (Int, Int, Int, Int, Int, Int, Int, Int)
+  receipt running
+    None then no-image-startup ()
+    Some active then match-image (layout, (active, receipt accepted, receipt files))

@@ -164,3 +164,31 @@ pub native-auxv-bytes is fn (
   native-auxiliary (startup, report)
     None then missing
     Some pairs then policy exec-auxiliary encode-auxv pairs
+
+# Retain the encoded bytes only for the image named by both the
+# checked placement and the owner of the input reports.
+no-saved-vector is fn () -> Optional (Int, Int, List Int)
+  absent : Optional (Int, Int, List Int) is None
+  absent
+
+retain-vector is fn ((life : Int, generation : Int), observed : Optional List Int) -> Optional (Int, Int, List Int)
+  observed
+    None then no-saved-vector ()
+    Some bytes then Some (life, generation, bytes)
+
+check-owner is fn (
+  (life : Int, generation : Int, page : Int, entry : Int, table : Int, count : Int, initial : Int, base : Int),
+  (owner : (Int, Int), report : Record (machine : Optional (Int, Int, Int, Optional Int, Boolean), task : Optional (Int, Int, Int, Int, Boolean, Boolean, Optional Int), payloads : Optional (Int, Int, Int)))
+) -> Optional (Int, Int, List Int)
+  valid is (life > 0) and (generation > 0)
+  valid and (owner = (life, generation))
+    false then no-saved-vector ()
+    true then retain-vector (owner, native-auxv-bytes (Some (page, entry, table, count, initial, base), report))
+
+pub saved-image-auxv is fn (
+  image : Optional (Int, Int, Int, Int, Int, Int, Int, Int),
+  (owner : (Int, Int), report : Record (machine : Optional (Int, Int, Int, Optional Int, Boolean), task : Optional (Int, Int, Int, Int, Boolean, Boolean, Optional Int), payloads : Optional (Int, Int, Int)))
+) -> Optional (Int, Int, List Int)
+  image
+    None then no-saved-vector ()
+    Some data then check-owner (data, (owner, report))
