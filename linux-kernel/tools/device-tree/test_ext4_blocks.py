@@ -2,6 +2,7 @@
 
 import unittest
 
+from test_block_read import request
 from test_crc32c import crc32c
 from test_device_tree import Some, display
 from test_ext4_allocation import BITS, BITMAP_CRC, VolumeComparison
@@ -20,10 +21,11 @@ locate is filesystems ext4 root-block
 """
 
 
-def mapped(logical=0, physical=20, *, size=4096):
+def mapped(logical=0, physical=20, *, size=4096, residue=0):
     return "MappedRootBlock " + display((
         REGION, (11, 12, 13, 14), (4096, 0, 128, 128, 2), (2, 3, 8, 12),
-        (SEED, 0, 0, inode_seed(2, GENERATION)), (size, 0x80000, logical, physical),
+        (SEED, residue & 0xFFFF, residue >> 16, inode_seed(2, GENERATION)),
+        (size, 0x80000, logical, physical),
     ))
 
 
@@ -70,6 +72,40 @@ def receipt(data="bitmap", *, ticket=15, offset=3072, count=1024, region="facts"
             plan="candidate", serial=15, space=1024):
     return (f"check-block (({plan}, {serial}, {space}), "
             f"Some ({region}, {ticket}, {offset}, {count}, {data}))")
+
+
+NO_DATA = "UnavailableDirectoryBlock"
+FETCH = """
+fetch is filesystems ext4 directory-block-read
+inspect-data is filesystems ext4 directory-block
+"""
+TAKE = FETCH + f"""
+verified is {receipt()}
+probe is (verified, 16, 1024)
+first-bytes : List Int is Entry ( 17, Entry ( 231, Empty ) )
+payload is (first-bytes concat (pad9 select-index (2 .. 1023))) append 62
+"""
+
+
+def data_receipt(data="payload", *, source="probe", ticket=16, offset=25600,
+                 size=1024, region="facts"):
+    return (f"inspect-data ({source}, "
+            f"Some ({region}, {ticket}, {offset}, {size}, {data}))")
+
+
+def sectors(label, selection, first, middle, last, ticket, sector):
+    # The transport compares every sector and ticket with its request.
+    # Supply each 512-byte reply directly, retaining only the current prefix.
+    return f"""
+{label}0 is start {selection}
+{label}q0 is ask {label}0
+{label}r0 is receive (({label}q0, expected-sector ({ticket}, {sector})), (Some 0, {first}))
+{label}1 is finish ({label}0, {label}r0)
+{label}7 is indices fold {label}1 {{ state, i }} finish (state, receive ((ask state, expected-sector ({ticket}, {sector} + i)), (Some 0, {middle})))
+{label}q is ask {label}7
+{label}r is receive (({label}q, expected-sector ({ticket}, {sector + 7})), (Some 0, {last}))
+{label}8 is finish ({label}7, {label}r)
+"""
 
 
 class Ext4Blocks(VolumeComparison):
@@ -177,10 +213,12 @@ bitmap is prefix concat (ones9 select-index (8 .. 1024))
             (receipt("short append 256"), UNAVAILABLE),
             (receipt("short append (-1)"), UNAVAILABLE),
             (receipt("short append 254"), INVALID),
+            (receipt("clear-suffix"), INVALID),
             (receipt("damaged"), BAD),
             (receipt(), PRESENT),
         ], extra="""
 short is bitmap select-index (0 .. 1023)
+clear-suffix is (prefix append 0) concat (ones9 select-index (9 .. 1024))
 damaged is zero concat (bitmap select-index (1 .. 1024))
 """)
 
@@ -206,6 +244,107 @@ bitmap is prefix concat (ones11 select-index (16 .. 4096))
         self.root_cases([
             (receipt(offset=8192, count=4096, space=4096), BAD),
         ], inode(mapping=leaf((0, 1, 20))), setup=source, block_crc=FULL_CRC ^ 0x10000)
+
+    def test_select_data(self):
+        cases = [(f"fetch (verified, ({i}, 1024))", "None") for i in (0, 11, 12, 13, 14, 15)]
+        self.small(cases + [
+            ("fetch (verified, (16, 1023))", "None"),
+            ("fetch (verified, (16, 2048))", display(Some((REGION, (16, 25600, 1024, 2048))))),
+            (data_receipt(source="(verified, 15, 1024)", ticket=15), NO_DATA),
+            (data_receipt(source="(verified, 16, 1023)"), NO_DATA),
+        ], extra=TAKE)
+
+    def test_data(self):
+        payload = bytes((17, 231)) + bytes(1021) + b">"
+        self.small([
+            (data_receipt(ticket=15), NO_DATA),
+            (data_receipt(offset=3072), NO_DATA),
+            (data_receipt(region="(7, 4, 1048576, 2097152, 512, 512)"), NO_DATA),
+            (data_receipt(size=1023), NO_DATA),
+            (data_receipt("short"), NO_DATA),
+            (data_receipt("payload append 0"), NO_DATA),
+            (data_receipt("short append 256"), NO_DATA),
+            (data_receipt("short append (-1)"), NO_DATA),
+            (data_receipt(), f"ObservedDirectoryBlock ({PRESENT}, 16, {display(payload)})"),
+        ], extra=TAKE + "short is payload select-index (0 .. 1023)\n")
+
+    def test_free(self):
+        self.small([
+            ("verified", FREE),
+            ("fetch (verified, (16, 1024))", "None"),
+            (data_receipt(), NO_DATA),
+        ], prefix=marked(USED - {25}), extra=TAKE)
+
+    def board_context(self):
+        self.show_stages = True
+        return self.bind("prefix", FULL) + ONES + VERIFY + FETCH + """
+mask-owner is (7, 3, 15)
+mask-key is (candidate, 15, 4096)
+indices is collect (1 iterate ({ i } i + 1) take-while ({ i } i < 7))
+expected-sector is fn (ticket : Int, sector : Int) -> Optional (Int, Int, Int, Int, Int)
+  Some (7, 3, ticket, sector, 1)
+"""
+
+    def bitmap_transfer(self):
+        source = self.board_context() + """
+first-mask is prefix concat (ones8 select-index (16 .. 512))
+"""
+        source += sectors("mask", "(bitmap-read (candidate, (15, 4096)))",
+                          "first-mask", "ones8", "ones8", 15, 2064)
+        return source + """
+verified is check-block (mask-key, deliver (mask8, mask-owner))
+data-plan is fetch (verified, (16, 4096))
+"""
+
+    def test_board_bitmap(self):
+        source = self.bitmap_transfer()
+        known = f"AllocatedRootBlock ({mapped(residue=FULL_CRC)}, 15)"
+        self.root_cases([
+            ("project (ask mask0)", request(2064, 1, ticket=15)),
+            ("project maskq", request(2071, 1, ticket=15)),
+            ("check-block (mask-key, deliver (mask7, mask-owner))", UNAVAILABLE),
+            ("verified", known),
+            ("data-plan", display(Some((REGION, (16, 81920, 4096, 4096))))),
+            ("project (ask (start data-plan))", request(2208, 1, ticket=16)),
+        ], inode(mapping=leaf((0, 1, 20))), setup=source, block_crc=FULL_CRC)
+
+    def test_board(self):
+        # Recheck the same synthetic bitmap from a complete delivery.
+        source = self.board_context() + f"""
+facts is {display(REGION)}
+bitmap is prefix concat (ones11 select-index (16 .. 4096))
+verified is check-block (mask-key, Some (facts, 15, 8192, 4096, bitmap))
+"""
+        self.data_transfer(source)
+
+    def test_both_transfers(self):
+        self.data_transfer(self.bitmap_transfer())
+
+    def data_transfer(self, source):
+        payload = b"".join(bytes((40 + i,)) + bytes(511) for i in range(8))
+        source += """
+tail-data is pad8 select-index (1 .. 512)
+sector-data is fn (index : Int, tail : List Int) -> List Int
+  initial : List Int is Empty
+  (initial append (40 + index)) concat tail
+"""
+        source += sectors("data", "(fetch (verified, (16, 4096)))",
+                          "sector-data (0, tail-data)", "sector-data (i, tail-data)",
+                          "sector-data (7, tail-data)", 16, 2208)
+        source += """
+data-owner is (7, 3, 16)
+data-key is (verified, 16, 4096)
+"""
+        known = f"AllocatedRootBlock ({mapped(residue=FULL_CRC)}, 15)"
+        self.root_cases([
+            ("project (ask data0)", request(2208, 1, ticket=16)),
+            ("project dataq", request(2215, 1, ticket=16)),
+            ("verified", known),
+            ("inspect-data (data-key, deliver (data7, data-owner))", NO_DATA),
+            ("inspect-data (data-key, deliver (data8, mask-owner))", NO_DATA),
+            ("inspect-data (data-key, deliver (data8, data-owner))",
+             f"ObservedDirectoryBlock ({known}, 16, {display(payload)})"),
+        ], inode(mapping=leaf((0, 1, 20))), setup=source, block_crc=FULL_CRC)
 
 
 if __name__ == "__main__":
