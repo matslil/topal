@@ -138,3 +138,26 @@ For each subsystem, the Step 2 design records:
 6. error, cancellation, interruption, and teardown behavior; and
 7. differential, conformance, stress, and fault-injection evidence.
 
+## LK-CORE-EXT4-003 — Group descriptor table
+
+For Linux 7.2.9 the ordinary primary [table location](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/super.c#L3552-L3566)
+starts one filesystem block after the block holding the primary
+superblock. [Group lookup](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/balloc.c#L265-L309)
+selects the descriptor block and then the record within that block.
+Descriptors pack exactly into blocks. The contiguous rule need not
+hold for [META_BG](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ext4.h#L2194-L2207)
+(0x10 in the incompatibility word).
+
+The [descriptor layout](https://docs.kernel.org/filesystems/ext4/group_descr.html)
+places a little-endian 16-bit checksum at byte 30. With metadata
+checksums, [the calculation](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/super.c#L3246-L3271)
+starts at the [metadata seed](#lk-core-ext4-002--primary-metadata-checksum).
+Feed the four-byte little-endian group index, then the whole descriptor
+with two zero octets in place of its checksum. Compare the low 16 bits.
+Include the extension when present. The older CRC-16 mechanism has
+different coverage.
+
+When updating the baseline, recheck placement, [field widths](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ext4.h#L402-L427)
+and both checksum algorithms before revising the
+[reader](../../design/root-block.md#tk-ext4-descriptor-001).
+
