@@ -2,12 +2,15 @@
 
 import unittest
 
+from test_device_tree import Some, display
 from test_ext4_blocks import USED, marked
+from test_ext4_descent import CHILD, directory
 from test_ext4_directory import DirectoryComparison, record, sealed_leaf
 from test_ext4_extents import leaf
-from test_ext4_inode import inode
+from test_ext4_inode import GENERATION, inode
 from test_ext4_iteration import DATA_ONE, DATA_TWO, HEAD, MAP_ONE, MAP_TWO, TAIL, plan
 from test_ext4_lookup import MEMBERS, ONE, LookupComparison, request
+from test_ext4_walk import HISTORY, VERSION
 
 
 class Ext4SearchPolicy(DirectoryComparison):
@@ -140,6 +143,68 @@ dot is empty append 46
             ("failed? read-two", "true"),
             ("found? (match-name read-two)", "None"),
         ], last=sealed_leaf(record(13, b"bin", 1, 1012)))
+
+    def child(self, cases, extra="", *, data=None):
+        item = inode(CHILD, size=1024, sectors=2, mapping=leaf((0, 1, 27)))
+        source = self.bind("child-record", item) + self.bind("shell", b"shell") + f"""
+inspect-target is filesystems ext4 member-target
+find-child is filesystems ext4 member-search
+parent-name is match-name read-one
+child is inspect-target ((parent-name, 17, 256), Some (facts, 17, 10752, 256, child-record))
+grant is {display(Some(VERSION))}
+"""
+        if data is not None:
+            source += self.bind_block("child-data", data) + """
+pending is find-child (child, (grant, shell))
+checked is receive ((pending, 18, 1024), Some (facts, 18, 3072, 1024, bitmap))
+done is receive ((checked, 19, 1024), Some (facts, 19, 27648, 1024, child-data))
+file is match-name done
+"""
+        self.search(cases, source + extra, blocks=(27,))
+
+    def test_child(self):
+        self.child([
+            ("ask (pending, (17, 1024))", "None"),
+            ("ask (pending, (18, 1024))", plan(18, 3)),
+            ("ask (checked, (19, 1024))", plan(19, 27)),
+            ("found? (match-name checked)", "None"),
+            ("visible done", "None"),
+            ("found? (lookup (done, shell))", "None"),
+            ("found? file", "Some true"),
+            ("refusals", display([True] * 9 + [False])),
+            ("slot (file, (20, 256))", request(13, 20)),
+        ], HISTORY, data=directory())
+
+    def test_grant(self):
+        # Use the same search call for the missing and stale grants,
+        # malformed name and working control. Keep each result visible.
+        stale = (*VERSION[:5], GENERATION + 1, *VERSION[6:])
+        self.child([
+            ("filesystems ext4 directory-view child", display(Some(VERSION))),
+            ("failed? (filesystems ext4 member-walk (child, grant))", "true"),
+            ("refusals", display([True, True, True, False])),
+        ], f"""
+absent : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int) is None
+old is {display(Some(stale))}
+inputs : List (Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int), List Int) is Empty
+missing is inputs append (absent, shell)
+outdated is missing append (old, shell)
+invalid is outdated append (grant, shell append 47)
+control is invalid append (grant, shell)
+answers : List Boolean is Empty
+refusals is control fold answers {{ results, pair }} results append (failed? (find-child (child, pair)))
+""")
+
+    def test_target(self):
+        # A regular-file hint cannot override the delivered inode mode.
+        item = inode(13, generation=76)
+        meta = (4, 0o40755, 2, 4096, 0x80000, 76)
+        self.child([
+            ("filesystems ext4 target-info object", display(Some((b"shell", 13, 8, meta)))),
+            ("filesystems ext4 member-view object", "None"),
+        ], self.bind("record", item) + """
+object is inspect-target ((file, 20, 256), Some (facts, 20, 11264, 256, record))
+""", data=directory())
 
 
 if __name__ == "__main__":
