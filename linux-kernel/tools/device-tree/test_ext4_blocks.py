@@ -119,11 +119,11 @@ class BlockComparison(VolumeComparison):
                              fields={"header": sealed(changes or {})}, board=True)
 
     def small(self, cases, *, prefix=PREFIX, extra="", features=0x42,
-              compatible=0x3C, root=None):
-        row = descriptor(bitmap=3, allocation=4, bitmap_crc=BITMAP_CRC,
+              compatible=0x3C, root=None, bits=BITS):
+        row = descriptor(bitmap=3, allocation=4, bitmap_crc=crc32c(bits, SEED),
                          block_crc=crc32c(prefix, SEED), width=32)
         data = inode(mapping=leaf((0, 1, 25)), size=1024, sectors=2) if root is None else root
-        source = (self.bind("desc", row) + self.bind("bits", BITS)
+        source = (self.bind("desc", row) + self.bind("bits", bits)
                   + self.bind("item", data) + self.bind("prefix", prefix))
         setup = source + ONES + """
 primary is decode (current, Some (facts, 11, 1024, 1024, header))

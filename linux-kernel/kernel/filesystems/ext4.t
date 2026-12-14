@@ -1310,12 +1310,26 @@ pub RootWalk is Union
   ReadingRoot : (RootEntry, Int, Int, List Int, List (Int, Int, Int, List Int), WalkRead)
   CompleteRoot : (RootEntry, List Int, List (Int, Int, Int, List Int))
 
+# Later reads must also be distinct from the original root inode
+# read. Retain all four metadata tickets from the first block plan.
+initial-tickets is fn ((primary : Int, descriptor : Int, bitmap : Int, inode : Int)) -> List Int
+  empty : List Int is Empty
+  empty append primary append descriptor append bitmap append inode
+
+walk-history is fn (
+  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), checks : (Int, Int, Int, Int), mapping : (Int, Int, Int, Int)),
+  prior : List Int
+) -> List Int
+  (entry-count prior) = 0
+    true then initial-tickets tickets
+    false then prior
+
 walk-plan is fn (
   (entry : RootEntry, logical : Int, length : Int, tickets : List Int, starts : List (Int, Int, Int, List Int)),
   plan : BlockPlan
 ) -> RootWalk
   plan
-    MappedRootBlock fields then ReadingRoot (entry, logical, length, tickets, starts, NeedMap plan)
+    MappedRootBlock fields then ReadingRoot (entry, logical, length, walk-history (fields, tickets), starts, NeedMap plan)
     otherwise UnavailableWalk
 
 walk-features is fn (
@@ -1507,3 +1521,86 @@ pub root-walk-failed? is fn (walk : RootWalk) -> Boolean
   walk
     UnavailableWalk then true
     otherwise false
+
+# TK-DEC-480. Keep the name, hint and root with the selected
+# number. A miss is meaningful only on a complete linear walk.
+pub RootLookup is Union
+  UnavailableLookup
+  MissingMember
+  SelectedMember : (RootEntry, List Int, List Int, Int, Int)
+
+ordinary-group? is fn ((primary : Primary, group : Int, serial : Int, row : List Int), number : Int) -> Boolean
+  ordinary-inode? (primary, number)
+
+ordinary-map? is fn (
+  (descriptor : Descriptor, table : InodeTable, serial : Int, bitmap : List Int), number : Int
+) -> Boolean
+  descriptor
+    ChecksummedDescriptor row then ordinary-group? (row, number)
+    otherwise false
+
+member-map is fn ((observation : InodeMap, root : Root), number : Int) -> InodeMap
+  observation
+    CheckedMap info then eligible-map (observation, (ordinary-map? (info, number), number))
+    otherwise UnavailableMap
+
+eligible-map is fn (observation : InodeMap, (ordinary : Boolean, number : Int)) -> InodeMap
+  ordinary and (known-set? (inode-allocated? (observation, number)))
+    true then observation
+    false then UnavailableMap
+
+selected-map is fn (entry : RootEntry, number : Int) -> InodeMap
+  entry
+    AllocatedDirectory fields then member-map (fields, number)
+    otherwise UnavailableMap
+
+selected-member is fn (
+  (entry : RootEntry, tickets : List Int, name : List Int, number : Int, hint : Int),
+  observation : InodeMap
+) -> RootLookup
+  observation
+    CheckedMap info then SelectedMember (entry, tickets, name, number, hint)
+    otherwise UnavailableLookup
+
+choose-member is fn (
+  (entry : RootEntry, tickets : List Int, name : List Int), (found : Boolean, number : Int, hint : Int)
+) -> RootLookup
+  found
+    false then MissingMember
+    true then selected-member ((entry, tickets, name, number, hint), selected-map (entry, number))
+
+lookup-complete is fn (
+  (entry : RootEntry, tickets : List Int, rows : List (Int, Int, Int, List Int)), name : List Int
+) -> RootLookup
+  filesystems ext4-directory component (rows, name)
+    None then UnavailableLookup
+    Some result then choose-member ((entry, tickets, name), result)
+
+pub lookup-root is fn (walk : RootWalk, name : List Int) -> RootLookup
+  walk
+    CompleteRoot fields then lookup-complete (fields, name)
+    otherwise UnavailableLookup
+
+pub member-found? is fn (lookup : RootLookup) -> Optional Boolean
+  absent : Optional Boolean is None
+  lookup
+    UnavailableLookup then absent
+    MissingMember then Some false
+    SelectedMember fields then Some true
+
+member-slot is fn (
+  (entry : RootEntry, tickets : List Int, name : List Int, number : Int, hint : Int),
+  (ticket : Int, space : Int)
+) -> Selection
+  observation is selected-map (entry, number)
+  table is allocated-table (observation, (number, ticket))
+  tickets contains-entry ticket
+    true then NoSelection
+    false then inode-selection (table, (number, ticket, space))
+
+pub member-read is fn (
+  lookup : RootLookup, input : (Int, Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  lookup
+    SelectedMember fields then selected-request (member-slot (fields, input))
+    otherwise selected-request NoSelection
