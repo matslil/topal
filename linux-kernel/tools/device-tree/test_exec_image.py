@@ -4,6 +4,8 @@ import unittest
 
 from published_directory import PublishedComparison, VFS_LIBRARY
 from test_device_tree import Some, display
+from test_elf_auxiliary import START
+from test_elf_placement import INTERVALS, LOADS, PAIR
 from test_exec_input import INPUT, LIMITS, POLICY, VECTORS
 
 
@@ -12,6 +14,7 @@ STARTUP_LIBRARY = "use library startup (version is v0.1)\n"
 LIBRARIES = POLICY + STARTUP_LIBRARY
 MODULES = [INPUT, ADAPTER]
 DESCRIPTORS = INPUT.parents[1] / "vfs/descriptors.t"
+PLANS = [LOADS, INPUT, ADAPTER]
 SOURCE = (31, 7, 42, 42, 5, 2024544)
 TARGET = (8, 41, 32768)
 SAMPLE = LIMITS + VECTORS + f"""
@@ -24,6 +27,22 @@ accepted is (source is original, target is target, soft is 8388608, staging is 8
 minimal is (null, null)
 good is submit (accepted, minimal)
 """
+POSITION = SAMPLE + INTERVALS + """
+layout is policy elf-loads place-program
+unused : List (Int, Int) is Empty
+no-offer : Optional (Int, Int, Int) is None
+""" + PAIR + """
+bind is policy elf-loads proposed-startup
+reserved is unused append (61440, 65536)
+region is (first, Some (5, 42, 28672), 4096, 4096, 65536, reserved)
+placed is layout ((both, main, peer), region)
+no-files : List (Int, Int, Int) is Empty
+main-key is no-files append (8, 41, 32768)
+files is main-key append (5, 42, 4096)
+receipt is (selection is selection good, running is original, successor is Some (31, 8), files is files)
+matched is bind (placed, receipt)
+"""
+PROPOSAL = Some((SOURCE, *TARGET, (31, 8, *START)))
 COPIED = "CopiedRequest " + display((SOURCE, TARGET, bytes(1), b"", b"x\0"))
 UNKNOWN = "UnconfirmedRequest"
 FAILURES = """
@@ -123,6 +142,62 @@ uncertain is prepare ((initial, saved), decision lost)
                     + ", Empty, Empty)")
         self.compare_text(body, LIBRARIES + VFS_LIBRARY, [*MODULES, DESCRIPTORS],
                           expected, check_file=True)
+
+    def compare_proposals(self, cases, setup=""):
+        calls, replies = zip(*cases, strict=True)
+        body = POSITION + setup + "(\n" + ",\n".join(calls) + ")\n"
+        self.compare_text(body, LIBRARIES, PLANS, display(replies), check_file=True)
+
+    def test_proposal(self):
+        self.compare_proposals([
+            ("matched", PROPOSAL),
+            ("bind (placed, receipt with (successor is missing))", None),
+            ("bind (placed, receipt with (successor is Some (31, 7)))", None),
+            ("bind (placed, receipt with (successor is Some (31, 0)))", None),
+            ("bind (placed, receipt with (successor is Some (32, 8)))", None),
+            ("bind (placed, receipt with (selection is selection bad))", None),
+        ], FAILURES + "missing : Optional (Int, Int) is None\n")
+
+    def test_running(self):
+        cases = []
+        for i in range(len(SOURCE)):
+            changed = list(SOURCE)
+            changed[i] += 1
+            cases.append((f"bind (placed, receipt with (running is Some {display(tuple(changed))}))", None))
+        self.compare_proposals(cases + [
+            ("bind (placed, receipt with (running is missing))", None),
+            ("matched", PROPOSAL),
+        ], "missing : Optional (Int, Int, Int, Int, Int, Int) is None\n")
+
+    def test_files(self):
+        self.compare_proposals([
+            ("bind (placed, receipt with (files is main-key))", None),
+            ("bind (placed, receipt with (files is different))", None),
+            ("bind (placed, receipt with (files is swapped))", None),
+            ("bind (placed, receipt with (selection is selection other))", None),
+            ("bind (placed, receipt with (selection is selection changed))", None),
+            ("bind (placed, receipt with (selection is selection resized))", None),
+            ("matched", PROPOSAL),
+        ], """
+different is main-key append (5, 43, 4096)
+swapped is (no-files append (5, 42, 4096)) append (8, 41, 32768)
+other is submit (accepted with (target is Some (9, 41, 32768)), minimal)
+changed is submit (accepted with (target is Some (8, 43, 32768)), minimal)
+resized is submit (accepted with (target is Some (8, 41, 32767)), minimal)
+""")
+
+    def test_direct(self):
+        self.compare_proposals([
+            ("bind (solo, receipt)", None),
+            ("bind (solo, receipt with (files is main-key))",
+             Some((SOURCE, *TARGET, (31, 8, 4096, 20481, 12352, 3, 20481, 0)))),
+            ("bind (failed, receipt)", None),
+            ("matched", PROPOSAL),
+        ], """
+missing : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)) is None
+solo is layout ((one, main, missing), direct)
+failed is layout ((both, main, missing), region)
+""")
 
 
 if __name__ == "__main__":

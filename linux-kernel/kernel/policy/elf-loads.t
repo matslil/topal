@@ -594,3 +594,65 @@ pub image-startup is fn (
   receipt running
     None then no-image-startup ()
     Some active then match-image (layout, (active, receipt accepted, receipt files))
+
+# TK-X64-EXEC-INPUT-001. A proposed image is not a running image.
+# Bind the complete old observation, the selected main file and
+# the ordered set of accepted descriptions to one fresh generation.
+no-proposal is fn () -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int)) is None
+  absent
+
+with-proposed-startup is fn (
+  (source : (Int, Int, Int, Int, Int, Int), object : Int, description : Int, size : Int),
+  startup : Optional (Int, Int, Int, Int, Int, Int, Int, Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int))
+  startup
+    None then no-proposal ()
+    Some data then Some (source, object, description, size, data)
+
+proposed-generation? is fn (
+  (life : Int, generation : Int, pid : Int, thread : Int, object : Int, size : Int),
+  (owner : Int, fresh : Int)
+) -> Boolean
+  current is ((life > 0) and (generation > 0)) and ((pid > 0) and (thread > 0))
+  active is current and ((object > 0) and (size > 0))
+  active and ((owner = life) and ((fresh > 0) and (not (fresh = generation))))
+
+selected-main? is fn (target : (Int, Int, Int), files : List (Int, Int, Int)) -> Boolean
+  files
+    Empty then false
+    Entry (main, rest) then main = target
+
+bind-proposal is fn (
+  (source : (Int, Int, Int, Int, Int, Int), object : Int, description : Int, size : Int),
+  (layout : ProgramPlacement, current : (Int, Int, Int, Int, Int, Int), successor : (Int, Int), files : List (Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int))
+  same is (source = current) and (proposed-generation? (current, successor))
+  main is selected-main? ((object, description, size), files)
+  same and (main and (files = (placement-keys layout)))
+    false then no-proposal ()
+    true then with-proposed-startup ((source, object, description, size), associate-if-known (successor, program-startup layout))
+
+with-source is fn (
+  (layout : ProgramPlacement, choice : ((Int, Int, Int, Int, Int, Int), Int, Int, Int), files : List (Int, Int, Int), successor : (Int, Int)),
+  running : Optional (Int, Int, Int, Int, Int, Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int))
+  running
+    None then no-proposal ()
+    Some current then bind-proposal (choice, (layout, current, successor, files))
+
+with-successor is fn (
+  (layout : ProgramPlacement, choice : ((Int, Int, Int, Int, Int, Int), Int, Int, Int), files : List (Int, Int, Int), running : Optional (Int, Int, Int, Int, Int, Int)),
+  successor : Optional (Int, Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int))
+  successor
+    None then no-proposal ()
+    Some identity then with-source ((layout, choice, files, identity), running)
+
+pub proposed-startup is fn (
+  layout : ProgramPlacement,
+  receipt : Record (selection : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int), running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int))
+  receipt selection
+    None then no-proposal ()
+    Some choice then with-successor ((layout, choice, receipt files, receipt running), receipt successor)
