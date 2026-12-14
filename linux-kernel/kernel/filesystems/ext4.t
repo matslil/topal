@@ -850,16 +850,18 @@ pub RootEntry is Union
 # numbers including this directory, and ranges of ancestors only.
 # The current directory still owns its checked inode and extent map.
 # TK-DEC-496. None requests iteration. Some binds one ordinary name.
+# TK-DEC-499. The last path field is the selected relative directory
+# prefix, empty at the root and ending in a slash below it.
 WalkEntry is Union
-  DirectoryAt : (InodeMap, Root, (Int, Int, List Int, List (Int, Int)), Optional List Int)
+  DirectoryAt : (InodeMap, Root, (Int, Int, List Int, List (Int, Int), List Int), Optional List Int)
 
 directory-path is fn (
-  (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int)), query : Optional List Int)
-) -> (Int, Int, List Int, List (Int, Int))
+  (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), query : Optional List Int)
+) -> (Int, Int, List Int, List (Int, Int), List Int)
   path
 
 directory-query is fn (
-  (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int)), query : Optional List Int)
+  (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), query : Optional List Int)
 ) -> Optional List Int
   query
 
@@ -867,19 +869,24 @@ entry-query is fn (entry : WalkEntry) -> Optional List Int
   entry
     DirectoryAt fields then directory-query fields
 
-entry-path is fn (entry : WalkEntry) -> (Int, Int, List Int, List (Int, Int))
+entry-path is fn (entry : WalkEntry) -> (Int, Int, List Int, List (Int, Int), List Int)
   entry
     DirectoryAt fields then directory-path fields
 
 anchor-pair is fn (
-  (current : Int, parent : Int, visited : List Int, ranges : List (Int, Int))
+  (current : Int, parent : Int, visited : List Int, ranges : List (Int, Int), prefix : List Int)
 ) -> (Int, Int)
   (current, parent)
 
 ancestor-ranges is fn (
-  (current : Int, parent : Int, visited : List Int, ranges : List (Int, Int))
+  (current : Int, parent : Int, visited : List Int, ranges : List (Int, Int), prefix : List Int)
 ) -> List (Int, Int)
   ranges
+
+directory-prefix is fn (
+  (current : Int, parent : Int, visited : List Int, ranges : List (Int, Int), prefix : List Int)
+) -> List Int
+  prefix
 
 root-entry is fn (observation : InodeMap, directory : Root) -> RootEntry
   directory
@@ -1032,7 +1039,7 @@ entry-block is fn ((observation : InodeMap, directory : Root), logical : Int) ->
     ReadyLayout data then resolve-layout data
 
 walk-block is fn (
-  (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int)), query : Optional List Int), logical : Int
+  (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), query : Optional List Int), logical : Int
 ) -> BlockPlan
   entry-block ((observation, directory), logical)
 
@@ -1438,7 +1445,8 @@ begin-walk is fn ((observation : InodeMap, directory : Root), query : Optional L
   tickets : List Int is Empty
   rows : List (Int, Int, Int, List Int) is Empty
   ranges : List (Int, Int) is Empty
-  entry is DirectoryAt (observation, directory, (2, 2, tickets append 2, ranges), query)
+  prefix : List Int is Empty
+  entry is DirectoryAt (observation, directory, (2, 2, tickets append 2, ranges, prefix), query)
   walk-origin ((observation, directory), query)
     None then UnavailableWalk
     Some size then walk-plan ((entry, 0, size, tickets, rows), entry-block ((observation, directory), 0))
@@ -1642,14 +1650,14 @@ eligible-map is fn (observation : InodeMap, (ordinary : Boolean, number : Int)) 
     false then UnavailableMap
 
 unvisited-map is fn (
-  (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int)), query : Optional List Int), number : Int
+  (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), query : Optional List Int), number : Int
 ) -> InodeMap
   visited? (path, number)
     true then UnavailableMap
     false then member-map (observation, number)
 
 visited? is fn (
-  (current : Int, parent : Int, visited : List Int, ranges : List (Int, Int)), number : Int
+  (current : Int, parent : Int, visited : List Int, ranges : List (Int, Int), prefix : List Int), number : Int
 ) -> Boolean
   visited contains-entry number
 
@@ -1872,6 +1880,26 @@ pub target-info is fn (target : MemberTarget) -> Optional (List Int, Int, Int, (
     UnavailableTarget then absent
     VerifiedTarget fields then target-fields fields
 
+# TK-DEC-499. Two names for the same inode have distinct suffixes.
+selected-path is fn (
+  (entry : WalkEntry, tickets : List Int, name : List Int, number : Int, hint : Int)
+) -> Optional List Int
+  Some ((directory-prefix (entry-path entry)) concat name)
+
+verified-path is fn (
+  (lookup : RootLookup, inode : Inode, facts : (Int, Int, Int, Int, Int, Int))
+) -> Optional List Int
+  absent : Optional List Int is None
+  lookup
+    SelectedMember fields then selected-path fields
+    otherwise absent
+
+pub target-path is fn (target : MemberTarget) -> Optional List Int
+  absent : Optional List Int is None
+  target
+    VerifiedTarget fields then verified-path fields
+    otherwise absent
+
 # TK-DEC-483. Build the layout from the same directory lookup and
 # checked target inode. Only the name lookup supplies earlier tickets.
 FileSource is Union
@@ -1892,7 +1920,7 @@ parent-record is fn (
     otherwise empty
 
 parent-map is fn (
-  (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int)), query : Optional List Int)
+  (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), query : Optional List Int)
 ) -> List Int
   empty : List Int is Empty
   directory
@@ -2308,7 +2336,7 @@ pub range-piece is fn (state : FileRead) -> Optional ((Int, Int, Int, Int, Int, 
 # completed lookup. The caller cannot supply a new allocation map.
 Descent is Union
   NoDescent
-  SelectedDirectory : (WalkEntry, InodeMap, Root, Int, List Int)
+  SelectedDirectory : (WalkEntry, InodeMap, Root, Int, List Int, List Int)
 
 child-context is fn (
   (region : (Int, Int, Int, Int, Int, Int), identity : (Int, Int, Int), slots : (Int, Int, Int), context : (Int, Int, Int, Int)),
@@ -2318,27 +2346,27 @@ child-context is fn (
 
 child-record is fn (
   (table : InodeTable, number : Int, ticket : Int, seed : Int, bytes : List Int),
-  (parent : WalkEntry, tickets : List Int, expected : Int)
+  (parent : WalkEntry, tickets : List Int, expected : Int, name : List Int)
 ) -> Descent
   selected is selected-map (parent, expected)
   inode is ChecksummedInode (table, number, ticket, seed, bytes)
   valid is (number = expected) and (not (tickets contains-entry ticket))
   valid
     false then NoDescent
-    true then child-table (table, (parent, selected, number, tickets append ticket, inode, bytes))
+    true then child-table (table, (parent, selected, number, tickets append ticket, name, inode, bytes))
 
 child-table is fn (
-  table : InodeTable, (parent : WalkEntry, selected : InodeMap, number : Int, tickets : List Int, inode : Inode, bytes : List Int)
+  table : InodeTable, (parent : WalkEntry, selected : InodeMap, number : Int, tickets : List Int, name : List Int, inode : Inode, bytes : List Int)
 ) -> Descent
   table
-    ReadyTable fields then SelectedDirectory (parent, selected, child-context (fields, (inode, bytes)), number, tickets)
+    ReadyTable fields then SelectedDirectory (parent, selected, child-context (fields, (inode, bytes)), number, tickets, name)
     otherwise NoDescent
 
 child-member is fn (
   (parent : WalkEntry, tickets : List Int, name : List Int, number : Int, hint : Int), inode : Inode
 ) -> Descent
   inode
-    ChecksummedInode fields then child-record (fields, (parent, tickets, number))
+    ChecksummedInode fields then child-record (fields, (parent, tickets, number, name))
     otherwise NoDescent
 
 child-lookup is fn (
@@ -2366,46 +2394,46 @@ directory-limits is fn (
   (file-floor layout, group-limit layout)
 
 child-path is fn (
-  (current : Int, parent : Int, visited : List Int, older : List (Int, Int)),
-  (number : Int, ranges : List (Int, Int))
-) -> (Int, Int, List Int, List (Int, Int))
-  (number, current, visited append number, ranges)
+  (current : Int, parent : Int, visited : List Int, older : List (Int, Int), prefix : List Int),
+  (number : Int, ranges : List (Int, Int), name : List Int)
+) -> (Int, Int, List Int, List (Int, Int), List Int)
+  (number, current, visited append number, ranges, (prefix concat name) append 47)
 
 check-child is fn (
-  (parent : WalkEntry, observation : InodeMap, directory : Root, number : Int, tickets : List Int),
+  (parent : WalkEntry, observation : InodeMap, directory : Root, number : Int, tickets : List Int, name : List Int),
   (bounds : (Int, Int), ranges : List (Int, Int), size : Int, plan : BlockPlan, query : Optional List Int)
 ) -> RootWalk
   empty : List (Int, Int, Int, List Int) is Empty
-  path is child-path (entry-path parent, (number, ranges))
+  path is child-path (entry-path parent, (number, ranges, name))
   entry is DirectoryAt (observation, directory, path, query)
   filesystems ext4-extents directory-ranges (bounds, (containing-map entry, ranges))
     None then UnavailableWalk
     Some checked then walk-plan ((entry, 0, size, tickets, empty), plan)
 
 reserve-parent is fn (
-  (parent : WalkEntry, observation : InodeMap, directory : Root, number : Int, tickets : List Int),
+  (parent : WalkEntry, observation : InodeMap, directory : Root, number : Int, tickets : List Int, name : List Int),
   (bounds : (Int, Int), size : Int, plan : BlockPlan, query : Optional List Int)
 ) -> RootWalk
-  child is (parent, observation, directory, number, tickets)
+  child is (parent, observation, directory, number, tickets, name)
   prior is ancestor-ranges (entry-path parent)
   filesystems ext4-extents directory-ranges (bounds, (containing-map parent, prior))
     None then UnavailableWalk
     Some ranges then check-child (child, (bounds, ranges, size, plan, query))
 
 plan-child is fn (
-  (parent : WalkEntry, observation : InodeMap, directory : Root, number : Int, tickets : List Int),
+  (parent : WalkEntry, observation : InodeMap, directory : Root, number : Int, tickets : List Int, name : List Int),
   (size : Int, plan : BlockPlan, query : Optional List Int)
 ) -> RootWalk
-  child is (parent, observation, directory, number, tickets)
+  child is (parent, observation, directory, number, tickets, name)
   plan
     MappedRootBlock fields then reserve-parent (child, (directory-limits fields, size, plan, query))
     otherwise UnavailableWalk
 
 start-child is fn (
-  (parent : WalkEntry, observation : InodeMap, directory : Root, number : Int, tickets : List Int),
+  (parent : WalkEntry, observation : InodeMap, directory : Root, number : Int, tickets : List Int, name : List Int),
   query : Optional List Int
 ) -> RootWalk
-  child is (parent, observation, directory, number, tickets)
+  child is (parent, observation, directory, number, tickets, name)
   walk-origin ((observation, directory), query)
     None then UnavailableWalk
     Some size then plan-child (child, (size, entry-block ((observation, directory), 0), query))
