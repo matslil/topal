@@ -2031,3 +2031,93 @@ pub file-accept is fn (state : FileRead, expected : (Int, List Int)) -> FileRead
   confirmed-piece? (file-bytes state, expected)
     false then UnavailableFileRead
     true then file-next state
+
+# TK-EXT4-RANGE-001. Derive the view from the checked inode and its
+# partition. The read grant and lifetime of the view belong to the owner.
+partition-view is fn (
+  (device : Int, media : Int, base : Int, span : Int, unit : Int, limit : Int),
+  (number : Int, generation : Int, length : Int, mode : Int, links : Int)
+) -> Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int)
+  Some (device, media, base, span, number, generation, length, mode % 4096, links)
+
+table-view is fn (
+  (region : (Int, Int, Int, Int, Int, Int), identity : (Int, Int, Int), slots : (Int, Int, Int), context : (Int, Int, Int, Int)),
+  facts : (Int, Int, Int, Int, Int)
+) -> Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int)
+  partition-view (region, facts)
+
+inode-view is fn (
+  (table : InodeTable, number : Int, ticket : Int, seed : Int, bytes : List Int),
+  (generation : Int, length : Int, mode : Int, links : Int)
+) -> Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int) is None
+  table
+    ReadyTable fields then table-view (fields, (number, generation, length, mode, links))
+    otherwise absent
+
+regular-view is fn (
+  (table : InodeTable, number : Int, ticket : Int, seed : Int, bytes : List Int),
+  (kind : Int, mode : Int, links : Int, length : Int, flags : Int, generation : Int)
+) -> Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int) is None
+  filesystems ext4-extents plain-file? (kind, flags)
+    false then absent
+    true then inode-view ((table, number, ticket, seed, bytes), (generation, length, mode, links))
+
+target-view is fn (
+  (lookup : RootLookup, inode : Inode, facts : (Int, Int, Int, Int, Int, Int))
+) -> Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int) is None
+  inode
+    ChecksummedInode fields then regular-view (fields, facts)
+    otherwise absent
+
+pub member-view is fn (target : MemberTarget) -> Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int) is None
+  target
+    VerifiedTarget fields then target-view fields
+    otherwise absent
+
+matching-view? is fn (
+  actual : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int),
+  wanted : (Int, Int, Int, Int, Int, Int, Int, Int, Int)
+) -> Boolean
+  actual
+    None then false
+    Some view then view = wanted
+
+start-range is fn (
+  target : MemberTarget,
+  (wanted : (Int, Int, Int, Int, Int, Int, Int, Int, Int), offset : Int, amount : Int)
+) -> FileRead
+  (amount > 0) and (matching-view? (member-view target, wanted))
+    false then UnavailableFileRead
+    true then file-read (target, (offset, amount))
+
+pub range-read is fn (
+  target : MemberTarget, request : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+) -> FileRead
+  request
+    None then UnavailableFileRead
+    Some window then start-range (target, window)
+
+view-piece is fn (
+  (target : MemberTarget, tickets : List Int, position : Int, count : Int, retained : FileMap),
+  bytes : List Int
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int) is None
+  member-view target
+    None then absent
+    Some view then Some (view, position, bytes)
+
+cursor-piece is fn (
+  (cursor : FileCursor, bytes : List Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)
+  cursor
+    ReadingMember fields then view-piece (fields, bytes)
+
+pub range-piece is fn (state : FileRead) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int) is None
+  state
+    FilePiece fields then cursor-piece fields
+    otherwise absent

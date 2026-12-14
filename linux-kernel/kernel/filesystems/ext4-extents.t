@@ -125,7 +125,7 @@ pub initialized is fn (input : (Int, Int, Int), bytes : List Int) -> Optional (I
 # TK-DEC-482. A regular file can end within a block. The Boolean
 # selects a physical run only for initialized data. An
 # empty interval and zero fill are distinguished by the count.
-plain-file? is fn (kind : Int, flags : Int) -> Boolean
+pub plain-file? is fn (kind : Int, flags : Int) -> Boolean
   compressed is ((flags % 8) >= 4) or ((flags % 1024) >= 512)
   encrypted is (flags % 4096) >= 2048
   extents is (flags % 1048576) >= 524288
