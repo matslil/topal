@@ -259,3 +259,35 @@ depend on flexible group placement. Recheck all units, flags, checksum
 coverage and the [mapping decision](../../design/root-block.md#tk-ext4-block-001)
 when changing the baseline.
 
+## LK-CORE-EXT4-007 — Linear directory blocks
+
+Reviewed for Linux 7.2.9, with metadata checksums and the file type
+feature. These records describe a storage format. The [directory
+layout](https://docs.kernel.org/filesystems/ext4/directory.html)
+differs from the records supplied to a Linux caller.
+
+A [linear block](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ext4.h#L2478-L2510)
+has little-endian inode numbers and record lengths. The file type
+feature assigns one byte each to name length and type. Names are byte
+sequences. The next record starts at the end of the declared stride,
+including alignment and unused space. An inode of zero denotes an
+unused slot in the ordinary sequence. A [typed tail](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ext4.h#L2532-L2560)
+has a different purpose. The final 12 bytes of the block hold a zero
+inode, length 12, an empty name length, marker 0xDE and a little-endian
+checksum. The [verification](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/namei.c#L336-L383)
+uses the inode seed and every preceding byte in this block, including
+padding. The entire tail is outside that calculation.
+
+Check [encoded lengths](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ext4.h#L2562-L2596)
+and [entry bounds](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/dir.c#L79-L113)
+before traversing. Zero and 65535 stand for a full block. Otherwise
+the low two bits contribute the high two length bits. In this profile
+a full block stride cannot leave room for the checksum. Entries must
+be 4-byte aligned, fit their names and stay inside their block. Inode
+numbers cannot exceed the filesystem's inode count.
+
+[TK-EXT4-DIRECTORY-001](../../design/root-block.md#tk-ext4-directory-001)
+limits these rules to plain leaves. Review indexed nodes, alternative
+name representations and the VFS mapping separately. Recheck the
+record, checksum and feature boundaries on baseline changes.
+
