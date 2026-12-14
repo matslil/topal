@@ -225,3 +225,37 @@ for numbering. It does not specify a required Linux root lookup
 sequence. Recheck numbering, byte coverage and descriptor widths
 when changing the baseline. See [Topal allocation checks](../../design/root-block.md#tk-ext4-allocation-001).
 
+## LK-CORE-EXT4-006 — Extents and block allocation
+
+Reviewed for Linux 7.2.9, ordinary block groups and metadata checksums.
+The [inode block map](https://docs.kernel.org/filesystems/ext4/ifork.html)
+occupies 60 bytes starting at byte 40. Check the [feature](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ext4.h#L2197-L2205)
+and [inode flags](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ext4.h#L494-L512) before selecting its interpretation.
+An [extent header](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ext4_extents.h#L33-L87) of 12 bytes leaves room
+for up to four entries. Check the magic 0xF30A, count, capacity and
+depth. Positive depth requires index traversal. Only a leaf carries
+runs of data blocks. Its entries give the starting logical block,
+encoded length and physical block in two parts (high 16 bits first,
+then low 32 bits). Both parts use little-endian order.
+
+[Length 32768](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ext4_extents.h#L133-L150) represents an initialized
+run of that length. Larger encodings represent unwritten runs with
+32768 subtracted. Check [all entries](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/extents.c#L364-L427)
+for zero length, wraparound, order, overlap and physical bounds.
+[Header and node checks](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/extents.c#L455-L502) distinguish the inode
+root from separately checksummed nodes. A hole and an unwritten extent
+supply no initialized storage for a directory read.
+
+Without bigalloc each [block bitmap bit](https://docs.kernel.org/filesystems/ext4/bitmaps.html)
+represents one filesystem block relative to the group start. The
+[descriptor](https://docs.kernel.org/filesystems/ext4/group_descr.html)
+stores the bitmap block at offset 0 with the high word at 32 in wide
+records. It stores the low checksum at byte 24 and the high half at
+56 when present. [Coverage](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/bitmap.c#L61-L84) starts with the
+metadata seed and spans the group cluster count divided by eight.
+[Padding](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/balloc.c#L310-L324) beyond actual blocks must be set,
+including in the final group. [Bitmap and table checks](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/balloc.c#L344-L398)
+depend on flexible group placement. Recheck all units, flags, checksum
+coverage and the [mapping decision](../../design/root-block.md#tk-ext4-block-001)
+when changing the baseline.
+
