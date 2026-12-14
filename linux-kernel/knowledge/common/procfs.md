@@ -109,10 +109,14 @@ or an argument naming it. The [commit boundary](https://github.com/gregkh/linux/
 precedes these actions. A [late failure](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L1813-L1821)
 cannot return control to the old program.
 
-Recheck file selection, inheritance, descriptor filtering, publication
-and late failure together on baseline changes. The [Topal owner](../../design/repeated-static-exec.md#tk-vfs-process-image-001)
-covers the approved single immutable executable. Linux also supports
-different executables and interpreters.
+When a different thread executes the new program, it [takes the group
+leader's ID](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L964-L1019).
+The [transition](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L1142-L1150)
+can still fail after the old program has been consumed. Recheck
+file selection, thread identity, descriptor filtering, publication
+and late failure together on baseline changes. The [static owner](../../design/repeated-static-exec.md#tk-vfs-process-image-001)
+retains a single immutable executable. The [ordinary decision](../../design/exec-input.md#tk-vfs-program-image-001)
+models a different executable on confirmation.
 
 ## LK-PROC-AUXV-001 — Saved auxiliary vector
 

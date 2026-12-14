@@ -58,3 +58,32 @@ request. The [process owner](repeated-static-exec.md#tk-vfs-process-image-001)
 controls the transition and confirms startup separately. Other targets
 can supply their own word and page dimensions, error representation
 and [entry layout](../knowledge/x86_64/abi-and-entry.md#lk-x64-stack-001--ordinary-process-entry).
+
+## TK-VFS-PROGRAM-IMAGE-001
+
+TK-DEC-435 extends [image replacement](repeated-static-exec.md#tk-vfs-process-image-001)
+to a separately selected immutable program. Prepare a private descriptor
+filter only for a complete entry proposal matching the running source.
+Retain that source, the main object, private description, byte size and
+proposed generation together. Require a separate owner decision matching
+all those fields before commit. The owner must have validated both files,
+the stack, their backing and every other admission prerequisite together.
+The proposal alone supplies no authority.
+
+Recheck the current source, exact original table and release report.
+Any disagreement preserves the current image and table with no releases.
+Adopt a successful filter together with a waiting image. The old
+executable is consumed. Expose neither file as running during startup.
+Keep the bounded static transition separate. A mismatched startup
+confirmation leaves the image waiting. A matching failure is terminal.
+On success publish the new main object and size, with the original
+process ID as both process and thread ID. The [thread transition](../knowledge/common/procfs.md#lk-proc-image-001--executable-lifetime)
+is an owner obligation. This projection does not stop sibling threads.
+
+TK-DEC-436 retains the auxiliary bytes from the same entry for a
+confirmed successor. Compare the process lifetime, generation, both
+IDs, object and size before projecting them. Require the existing
+[procfs access decision](proc-directory.md#tk-linux-proc-auxv-001)
+on each open. Discard transient data after installation or failure.
+The serialized owner must keep only the current generation, exclude
+races, guarantee label freshness and erase abandoned copies.
