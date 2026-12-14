@@ -1,4 +1,5 @@
 use language (version is v0.1)
+use library linux (version is v0.1)
 use library policy (version is v0.1)
 
 # TK-X64-EXEC-INPUT-001. The caller selected ordinary execve and
@@ -87,3 +88,55 @@ pub request-selection is fn (request : OrdinaryRequest) -> Optional ((Int, Int, 
   request
     CopiedRequest data then copy-selection data
     otherwise absent
+
+# A private proposal carries the initial entry separately from the
+# main entry stored in the auxiliary bytes. No image is published here.
+pub EntryProposal is Union
+  NoEntryProposal
+  PreparedEntry : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int), Int, ((Int, Int), Int, List Int, List Int, List (Int, List Int)))
+
+initial-entry is fn (
+  (life : Int, generation : Int, page : Int, main : Int, table : Int, count : Int, initial : Int, bias : Int)
+) -> Int
+  initial
+
+assemble is fn (
+  (source : (Int, Int, Int, Int, Int, Int), target : (Int, Int, Int), args : List Int, env : List Int, filename : List Int),
+  (facts : (Int, Int, Int, Int, Int, Int, Int, Int), report : Record (owner : (Int, Int), low : Int, high : Int, adjustment : Int, machine : Optional (Int, Int, Int, Optional Int, Boolean), task : Optional (Int, Int, Int, Int, Boolean, Boolean, Optional Int), entropy : List Int))
+) -> EntryProposal
+  window is (Some facts, report owner, report low, report high, report adjustment)
+  copy is (machine is report machine, task is report task, arguments is args, environment is env, filename is filename, entropy is report entropy)
+  linux elf64-auxiliary image-stack (window, copy)
+    NoImageStack then NoEntryProposal
+    StackImage data then PreparedEntry (source, target, initial-entry facts, data)
+
+same-lifetime? is fn (
+  (life : Int, old : Int, pid : Int, tid : Int, object : Int, size : Int),
+  (owner : Int, fresh : Int)
+) -> Boolean
+  (life = owner) and ((fresh > 0) and (not (fresh = old)))
+
+matching-request is fn (
+  (source : (Int, Int, Int, Int, Int, Int), target : (Int, Int, Int), args : List Int, env : List Int, filename : List Int),
+  (selected : (Int, Int, Int, Int, Int, Int), file : (Int, Int, Int), facts : (Int, Int, Int, Int, Int, Int, Int, Int), report : Record (owner : (Int, Int), low : Int, high : Int, adjustment : Int, machine : Optional (Int, Int, Int, Optional Int, Boolean), task : Optional (Int, Int, Int, Int, Boolean, Boolean, Optional Int), entropy : List Int))
+) -> EntryProposal
+  same is (source = selected) and (target = file)
+  same and (same-lifetime? (source, report owner))
+    false then NoEntryProposal
+    true then assemble ((source, target, args, env, filename), (facts, report))
+
+with-placement is fn (
+  (request : OrdinaryRequest, report : Record (owner : (Int, Int), low : Int, high : Int, adjustment : Int, machine : Optional (Int, Int, Int, Optional Int, Boolean), task : Optional (Int, Int, Int, Int, Boolean, Boolean, Optional Int), entropy : List Int)),
+  (source : (Int, Int, Int, Int, Int, Int), object : Int, description : Int, size : Int, facts : (Int, Int, Int, Int, Int, Int, Int, Int))
+) -> EntryProposal
+  request
+    CopiedRequest data then matching-request (data, (source, (object, description, size), facts, report))
+    otherwise NoEntryProposal
+
+pub plan-entry is fn (
+  (request : OrdinaryRequest, proposal : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int))),
+  report : Record (owner : (Int, Int), low : Int, high : Int, adjustment : Int, machine : Optional (Int, Int, Int, Optional Int, Boolean), task : Optional (Int, Int, Int, Int, Boolean, Boolean, Optional Int), entropy : List Int)
+) -> EntryProposal
+  proposal
+    None then NoEntryProposal
+    Some data then with-placement ((request, report), data)
