@@ -1379,6 +1379,23 @@ pub range-open-slot is fn (
     None then RangeResult (NoRangeFile, NoFileReference)
     Some id then range-open ((id, maximum, quantum), views)
 
+# TK-DEC-501. A delegated selection must still name this proposal.
+range-member is fn (
+  (proposed : Optional Int, maximum : Int, quantum : Int),
+  (id : Int, observed : (Int, Int, Int, Int, Int, Int, Int, Int, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> RangeTransition
+  proposed = (Some id)
+    false then RangeResult (NoRangeFile, NoFileReference)
+    true then range-open ((id, maximum, quantum), (Some observed, Some allowed))
+
+pub range-open-member is fn (
+  limits : (Optional Int, Int, Int),
+  backing : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> RangeTransition
+  backing
+    None then RangeResult (NoRangeFile, NoFileReference)
+    Some selection then range-member (limits, selection)
+
 pub range-copy-slot is fn (state : RangeDescription, selected : Optional (Int, Int)) -> RangeTransition
   selected
     None then RangeResult (state, NoFileReference)
