@@ -1,0 +1,60 @@
+# Ordinary input for ELF startup
+
+[TK-MAP-ELF-001](linux-to-topal-mapping.md#processes-security-and-isolation)
+needs the [ordinary copy rules](../knowledge/x86_64/abi-and-entry.md#lk-x64-exec-003--ordinary-vector-copy-and-limits).
+The [bounded copy](runtime-environments.md#tk-linux-exec-vectors-001)
+still serves its static profile. Keep the two contracts separate.
+
+## TK-LINUX-EXEC-INPUT-001
+
+TK-DEC-431 separates the count and space calculation from byte
+collection. The target supplies a pointer width and page size. The
+process owner supplies the current soft stack limit and initial
+staging position. Use exact arithmetic. Withhold an answer for
+invalid observations. Preserve the difference between an exhausted
+allowance after a complete string and a refusal of the pointer charge.
+
+TK-DEC-432 accepts the same vector observations as the bounded path.
+A null vector has no entries. Otherwise the entries represent the
+non-null slots in application order. The final slot report indicates
+a terminator, failed access or missing evidence. Within each entry,
+the nonzero prefix and end report have the same three outcomes.
+The provider must bound each observation and report stable contents.
+An argument count of zero requires one empty argument in the copy.
+
+Count both vectors before consulting any string. An inaccessible
+argument slot takes precedence over an environment slot. A missing
+report withholds a decision when reached. Deduct pointer space and
+then charge the already accepted, terminated filename. Use reverse
+order within the environment first and then within the arguments.
+For each prefix, check only the observed bytes within the per-string
+bound. Reaching that bound without a terminator establishes excess.
+Otherwise check termination before charging the shared allowance.
+Never infer an inaccessible byte from a missing observation.
+
+Keep exactly the first failure. On success retain three byte lists in
+application order, including all terminators. Preserve empty entries,
+duplicate names, variables without an equals sign and arbitrary nonzero
+octets. Stable copies are the only inputs to [ordinary stack layout](elf-auxiliary.md#tk-x64-elf-stack-001).
+Active access, changes between counting and copying, interruptions,
+resource acquisition and erasure remain duties of the live owner.
+
+## TK-X64-EXEC-INPUT-001
+
+TK-DEC-433 binds the ordinary policy to eight-byte native pointers,
+4096-byte pages and a separately admitted pathname. A copy belongs
+to the six fields of the running image that supplied it. Preserve
+that identity on a definite `E2BIG` or `EFAULT`. Only a complete
+copy permits preparation of a replacement. A missing or inconsistent
+report cannot stand for a guest error. The input path cannot authorize
+an executable or settle the caller's right to read a string.
+
+TK-DEC-434 connects the retained copy to a proposed successor. Require
+the same old identity, a distinct generation within that lifetime, a
+matching placement and fresh reports for the proposed generation.
+Do not require the successor to be running before building its stack.
+A proposed record cannot make an image visible or complete a procfs
+request. The [process owner](repeated-static-exec.md#tk-vfs-process-image-001)
+controls the transition and confirms startup separately. Other targets
+can supply their own word and page dimensions, error representation
+and [entry layout](../knowledge/x86_64/abi-and-entry.md#lk-x64-stack-001--ordinary-process-entry).

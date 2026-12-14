@@ -439,6 +439,41 @@ supports other files, aliases and relative names. Recheck name copying,
 lookup, failure order, executable identity and auxiliary data together
 when refreshing the baseline.
 
+## LK-X64-EXEC-003 — Ordinary vector copy and limits
+
+For ordinary native `execve` on Linux 7.2.9 with an MMU, the
+[argument and environment limit](https://man7.org/linux/man-pages/man2/execve.2.html)
+depends on the [soft stack limit](https://man7.org/linux/man-pages/man2/getrlimit.2.html).
+Use the [pinned arithmetic](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L403-L446)
+and the [vector contract](#lk-x64-exec-001--argument-and-environment-vectors)
+together.
+
+1. [Count](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L331-L355)
+   arguments, then environment entries. Null vectors count as zero.
+   Each permits up to [2147483647 strings](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/linux/binfmts.h#L12-L16).
+2. Take a quarter of the soft stack limit, rounded down, with a
+   [131072-byte floor](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/linux/limits.h#L8)
+   and a ceiling of three quarters of [8 MiB](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/linux/resource.h#L64-L66).
+   Deduct eight bytes per string, counting at least one argument.
+   No space left after this deduction means `E2BIG`. Neither vector
+   terminator is part of that deduction.
+3. The [staging position](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L374-L392)
+   must cover the remaining allowance. Charge the [filename](#lk-x64-exec-002--executable-pathname)
+   first, then [copy environment before arguments](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L1855-L1896).
+   Within a vector, visit the [last entry first](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L453-L484).
+   Charge one zero byte for an inserted empty first argument last.
+4. Count every string terminator in the length. The
+   [individual bound](https://github.com/gregkh/linux/blob/v7.2.9/fs/exec.c#L193-L196)
+   is 32 pages, 131072 bytes here. An inaccessible slot or string can
+   yield `EFAULT`. Excess count, length or total can yield `E2BIG`.
+   Exactly consuming the remaining allowance is valid.
+
+The [copy decision](../../design/exec-input.md) models stable reads.
+Recheck the count, charge order, page size, pointer width and stack
+resource limits when updating the baseline. This accounting precedes
+[entry layout](#lk-x64-stack-001--ordinary-process-entry). The staging
+position and final stack position need not agree.
+
 ## LK-X64-PROCESS-001 — ELF, initial process state, and TLS
 
 The first profile accepts native little-endian `ELFCLASS64` objects with
