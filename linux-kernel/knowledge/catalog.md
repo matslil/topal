@@ -35,6 +35,7 @@ in the linked record has been examined. None means implemented or qualified.
 | `LK-CORE-EXT4-003` | group descriptor location and checksum | common | reviewed | [group table](common/kernel-design.md#lk-core-ext4-003--group-descriptor-table) |
 | `LK-CORE-EXT4-004` | inode placement, checksum and root identity | common | reviewed | [inodes](common/kernel-design.md#lk-core-ext4-004--inode-tables-and-root-selection) |
 | `LK-CORE-EXT4-005` | inode allocation bitmap and integrity | common | reviewed | [inode bitmap](common/kernel-design.md#lk-core-ext4-005--inode-allocation-bitmap) |
+| `LK-CORE-EXT4-006` | extent runs and block allocation | common | reviewed | [block mapping](common/kernel-design.md#lk-core-ext4-006--extents-and-block-allocation) |
 | `LK-DRIVER-CORE-001` | device/driver/bus/class model | common | reviewed | [drivers](common/driver-frameworks.md) |
 | `LK-DRIVER-LIFECYCLE-001` | discovery, binding, removal, PM | common | reviewed | [drivers](common/driver-frameworks.md) |
 | `LK-DRIVER-RESOURCE-001` | IRQ/MMIO/DMA/clock/resource services | common | reviewed | [drivers](common/driver-frameworks.md) |

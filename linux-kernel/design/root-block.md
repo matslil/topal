@@ -202,3 +202,34 @@ root. Retain the successful map with the directory for subsequent
 block mapping. These checks require a stable view to be meaningful
 on live storage. They do not prove data block allocation, exclusive
 ownership, journal state, mount eligibility or freshness.
+
+## TK-EXT4-BLOCK-001
+
+TK-DEC-469 reads the [extent map](../knowledge/common/kernel-design.md#lk-core-ext4-006--extents-and-block-allocation)
+of a checked inode. Inspect the complete leaf before returning a
+mapping. Distinguish invalid data, a required external node, a hole,
+an unwritten run and initialized data. Keep the requested physical
+block with the bounds of its run. Require disjoint logical and physical
+ranges, correct order in the logical domain, and exact bounds including
+the high word. The inode contains at most four such entries.
+
+TK-DEC-470 starts from the [allocated root](#tk-ext4-allocation-001).
+Use the inode flags, actual directory length and retained primary
+geometry. Exclude the primary metadata span, both bitmaps and the
+known inode table from the selected run. The ordinary first-group
+reader stops on an unsupported layout or a block in another group.
+It cannot infer space from unused bytes at the end of the partition.
+
+TK-DEC-471 checks the block bitmap from that descriptor. Use a fresh
+ticket and request the whole filesystem block. Verify the range and
+all returned bytes. Check the descriptor checksum fields against the
+covered prefix, the padding beyond the group, the local metadata bits
+and the selected bit. A cleared bit, an uninitialized bitmap or a
+stale result cannot produce a data request.
+
+TK-DEC-472 selects one full directory block only after allocation.
+Carry the mapping and both ticket identities through receipt. Neither
+a checksum nor a set bit proves exclusive ownership. A live filesystem
+also needs the complete metadata exclusion map, journal handling,
+supported feature checks and a stable view during the read. No block
+observation can publish a directory entry on its own.
