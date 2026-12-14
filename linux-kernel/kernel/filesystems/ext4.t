@@ -1,10 +1,13 @@
 use language (version is v0.1)
+use library checksums (version is v0.1)
 
 # TK-EXT4-PRIMARY-001. A preliminary geometry observation authorizes
 # no mount. Retain the source and feature words for the next checks.
 pub Primary is Union
   UnavailablePrimary
   DifferentFormat
+  UnknownPrimaryAlgorithm
+  BadPrimaryChecksum
   InvalidGeometry
   UnsupportedLayout
   PrimaryGeometry : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int)
@@ -126,9 +129,33 @@ layout is fn ((region : (Int, Int, Int, Int, Int, Int), ticket : Int, bytes : Li
     true then InvalidGeometry
     false then ordinary ((region, ticket, bytes), exponent)
 
+# TK-EXT4-CHECKSUM-001. The primary residue covers all 1020 bytes
+# before the stored word, including the UUID and the explicit seed.
+compare-primary is fn (
+  (region : (Int, Int, Int, Int, Int, Int), ticket : Int, bytes : List Int), measured : Int
+) -> Primary
+  measured = (word (bytes, 1020))
+    false then BadPrimaryChecksum
+    true then layout (region, ticket, bytes)
+
+measure-primary is fn ((region : (Int, Int, Int, Int, Int, Int), ticket : Int, bytes : List Int)) -> Primary
+  checksums crc32c crc32c (4294967295, bytes select-index (0 .. 1020))
+    None then UnavailablePrimary
+    Some measured then compare-primary ((region, ticket, bytes), measured)
+
+algorithm is fn ((region : (Int, Int, Int, Int, Int, Int), ticket : Int, bytes : List Int)) -> Primary
+  (little (bytes, 373, 1)) = 1
+    true then measure-primary (region, ticket, bytes)
+    false then UnknownPrimaryAlgorithm
+
+integrity is fn ((region : (Int, Int, Int, Int, Int, Int), ticket : Int, bytes : List Int)) -> Primary
+  ((word (bytes, 100)) % 2048) >= 1024
+    true then algorithm (region, ticket, bytes)
+    false then layout (region, ticket, bytes)
+
 identify is fn ((region : (Int, Int, Int, Int, Int, Int), ticket : Int, bytes : List Int)) -> Primary
   (little (bytes, 56, 2)) = 61267
-    true then layout (region, ticket, bytes)
+    true then integrity (region, ticket, bytes)
     false then DifferentFormat
 
 validate is fn ((region : (Int, Int, Int, Int, Int, Int), ticket : Int, bytes : List Int)) -> Primary
