@@ -119,6 +119,10 @@ limit when necessary to retain host memory. A validation killed by that cgroup
 is a failed validation to investigate; do not bypass the wrapper or raise its
 limit merely to make the command pass.
 
+For an interrupted validation, [check the saved report](.agents/skills/topal-debug/references/toolchain.md#check-one-validation-scope)
+against the runner source. The wrapper can print a budget even when
+the launch fails. Report the last confirmed stage and any missing evidence.
+
 ## Kernel and systems validation
 
 For kernel, compiler systems features, and their validation:
