@@ -307,3 +307,38 @@ the reference for the entire observation.
 The [private file lifetime](interpreter-file.md#tk-vfs-retained-file-001)
 uses this operation for a second file without placing it in the
 application's descriptor table.
+
+## TK-VFS-RANGE-READ-001
+
+TK-DEC-485 opens an immutable regular file whose bytes are supplied
+on demand. A sparse file can have several links and no complete byte
+array in memory. Keep the [dense file](#tk-vfs-immutable-read-001)
+and its extent operations separate. Use the same description and
+serial discipline for aliases and last close.
+
+Require a checked view and the same view from the owner that granted
+read access. Compare device, media generation, partition base and
+length, object, object generation, file size, permission and special
+bits, and link count. Require positive device, media generation, span,
+object and links, a nonnegative base and object generation, a size in
+the target's offset range and mode bits below 4096. The owner pins
+one stable view through the final close, supplies a fresh description
+identity and serializes every operation. Matching numbers can detect
+mix-ups. Only the owner can establish permission, freshness and stability.
+
+TK-DEC-486 follows [the full request checks](#tk-vfs-immutable-read-001)
+and [shared count calculation](#tk-vfs-read-count-001). Check a negative
+explicit offset before resolving the reference. The binding must still
+check native address arithmetic after reference and rights checks and
+before interval admission. Require capacity for the entire selected
+amount before requesting any bytes. Zero and EOF require no transfer.
+
+Assemble one bounded result privately. Each provider piece must carry
+the same view, the exact next offset and a nonempty sequence of octets
+within the remaining amount. A missing, extra or inconsistent piece
+invalidates the assembly. Never expose a prefix on an incomplete read.
+Only a complete result can be offered for delivery. Require the exact
+byte receipt for that offer and no receipt when no transfer was offered.
+On failure preserve the original description. Advance the shared
+position only on sequential success. Discard private state after each
+call. The binding still owns destination checks, staging and erasure.

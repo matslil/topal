@@ -352,3 +352,16 @@ owner must establish access, retain a stable view and account for
 actual user delivery. These values alone cannot establish global
 ownership of filesystem blocks, journal recovery or data integrity.
 There is no architecture-specific address or user pointer here.
+
+## TK-EXT4-RANGE-001
+
+TK-DEC-487 derives the [VFS view](immutable-file-description.md#tk-vfs-range-read-001)
+from the selected regular inode and its table. Two names for the same
+inode can agree. Another partition, generation or inode cannot satisfy
+the same request. Require a matching view from the VFS before starting
+one [file read](#tk-ext4-file-001). Keep that cursor through any block
+boundary. Derive the view on every piece from its retained target.
+Never label arbitrary bytes with the requested identity. A waiting or
+failed read has no piece to deliver. Provider acceptance and application
+delivery are separate observations. Neither confers authority to open
+a file or mount a volume.
