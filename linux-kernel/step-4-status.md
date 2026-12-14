@@ -217,9 +217,13 @@ descriptor table together, then waits for startup confirmation
 before offering the saved vector to procfs. These are hosted
 comparisons on synthetic observations. [Main file lookup](step-4-runtime-environments.md#looking-up-the-main-executable)
 now carries the caller and original spelling through local link
-traversal to a proposed execution check. Live resolution and rights,
-file acquisition, address selection, temporary reservations, mapping,
-stack installation and dynamic startup remain open.
+traversal to a proposed execution check. The [main file checks](step-4-runtime-environments.md#opening-the-main-program)
+carry that same name through approval, private file acquisition and
+copying. The first format read also needs a matching post-copy
+decision. An empty file still goes through argument validation.
+Live resolution, permission checks, file acquisition, address
+selection, temporary reservations, mapping, stack installation
+and dynamic startup remain open.
 
 Work can continue independently on the [hosted Device Tree comparisons](tools/device-tree/README.md#compare-the-hosted-compiler-and-interpreter).
 The [file checks](tools/device-tree/README.md#check-a-property-file)

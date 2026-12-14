@@ -185,6 +185,53 @@ the file keeps the same name through replacement. The old access
 decision must cease to work. A matching decision after confirmed
 startup must return all twelve bytes.
 
+## Check the main program before reading it
+
+Start with the [open decision](test_program_open.py), [file lifetime](test_main_file.py)
+and [copy and inspection](test_program_input.py). In these fixtures the
+alias selects object 5. The first owner checks the original name and
+caller and returns description 41. The second decision follows the
+argument copy. It can still refuse the read. To check the fixture
+alone, follow these values through the source and stop there.
+
+For execution, review the [hosted comparison](published_directory.py)
+and its [compiler checks](test_compiled_policy.py). The names, bytes,
+permission decisions and private file numbers are fixed data. The
+[lookup](../../kernel/arch/x86_64/startup/lookup.t), [file](../../kernel/vfs/immutable-file.t),
+[copy](../../kernel/arch/x86_64/startup/exec.t) and [prefix](../../kernel/arch/x86_64/linux/elf64-programs.t)
+operations use no live files or process state. Check each group before
+starting the next one. Stop on the first failure.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_program_open.py -f -v \
+  ProgramOpen.test_search ProgramOpen.test_outcome ProgramOpen.test_caller \
+  ProgramOpen.test_binding ProgramOpen.test_unavailable
+```
+
+Expect five results. Neither a stale approval nor a stale refusal
+can settle a different request.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_main_file.py -f -v \
+  MainFile.test_selection MainFile.test_backing MainFile.test_windows \
+  MainFile.test_empty MainFile.test_peer MainFile.test_same_object
+```
+
+Expect six results. A released file supplies no bytes. An empty
+open file gives a successful read of zero bytes.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_program_input.py -f -v \
+  ProgramInput.test_links ProgramInput.test_caller ProgramInput.test_file \
+  ProgramInput.test_copy ProgramInput.test_owner ProgramInput.test_agreement \
+  ProgramInput.test_prefix ProgramInput.test_late ProgramInput.test_empty
+```
+
+Expect nine results. A failed copy prevents inspection. In the
+successful case, a request for 256 bytes from offset zero returns the
+64 available bytes. A separate policy answer covers those same bytes.
+See the [report and limits](../../step-4-runtime-environments.md#opening-the-main-program).
+
 ## Check the main executable name
 
 For a question about spelling, start with the [fixed records](test_exec_lookup.py)
