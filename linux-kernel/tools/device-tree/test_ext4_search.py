@@ -2,7 +2,12 @@
 
 import unittest
 
-from test_ext4_directory import DirectoryComparison
+from test_ext4_blocks import USED, marked
+from test_ext4_directory import DirectoryComparison, record, sealed_leaf
+from test_ext4_extents import leaf
+from test_ext4_inode import inode
+from test_ext4_iteration import DATA_ONE, DATA_TWO, HEAD, MAP_ONE, MAP_TWO, TAIL, plan
+from test_ext4_lookup import MEMBERS, ONE, LookupComparison, request
 
 
 class Ext4SearchPolicy(DirectoryComparison):
@@ -38,6 +43,103 @@ can-search? is filesystems ext4-directory searchable?
             setup += self.bind(f"name{i}", name)
             cases.append((f"find (rows, name{i})", answer))
         self.compare_directory(cases + [("find (again, name0)", "None")], setup)
+
+
+SEARCH = """
+list-root is filesystems ext4 root-walk
+search is filesystems ext4 root-search
+ask is filesystems ext4 root-walk-read
+receive is filesystems ext4 root-walk-return
+visible is filesystems ext4 root-walk-rows
+failed? is filesystems ext4 root-walk-failed?
+lookup is filesystems ext4 lookup-root
+match-name is filesystems ext4 search-result
+found? is filesystems ext4 member-found?
+slot is filesystems ext4 member-read
+start is search (entry, wanted)
+"""
+
+
+class Ext4Search(LookupComparison):
+    show_stages = True
+
+    def search(self, cases, extra="", *, name=b"bin", last=None, bits=MEMBERS, blocks=()):
+        # 0x3c includes the compatible directory index feature. Neither
+        # plain inode has an index flag. All positions are synthetic.
+        used = USED.union(blocks)
+        source = self.bind("wanted", name) + SEARCH
+        source += self.bind_block("first", ONE if last is None else HEAD) + MAP_ONE + DATA_ONE
+        root = None
+        if last is not None:
+            root = inode(mapping=leaf((0, 1, 25), (1, 1, 29)), size=2048, sectors=4)
+            used.add(29)
+            source += self.bind_block("second", last) + MAP_TWO + DATA_TWO
+        self.small(cases, bits=bits, prefix=marked(used), compatible=0x3C, root=root,
+                   extra=source + extra)
+
+    def test_root(self):
+        self.search([
+            ("failed? (list-root entry)", "true"),
+            ("ask (start, (15, 1024))", plan(15, 3)),
+            ("found? (match-name mapped-one)", "None"),
+            ("visible read-one", "None"),
+            ("found? (lookup (read-one, wanted))", "None"),
+            ("found? (lookup (read-one, alt))", "None"),
+            ("found? chosen", "Some true"),
+            ("slot (chosen, (16, 256))", "None"),
+            ("slot (chosen, (17, 256))", request(11, 17)),
+            ("ask (read-one, (17, 1024))", "None"),
+        ], self.bind("alt", b"alt") + "chosen is match-name read-one\n")
+
+    def test_absent(self):
+        self.search([
+            ("found? (match-name start)", "None"),
+            ("found? (match-name read-one)", "Some false"),
+            ("visible read-one", "None"),
+            ("slot (match-name read-one, (17, 256))", "None"),
+        ], name=b"Bin")
+
+    def test_unallocated(self):
+        self.search([
+            ("failed? read-one", "false"),
+            ("found? (match-name read-one)", "None"),
+        ], bits=marked({2, 13}))
+
+    def test_indexed(self):
+        indexed = inode(size=1024, sectors=2, flags=0x81000, mapping=leaf((0, 1, 25)))
+        self.small([
+            ("failed? start", "true"),
+            ("ask (start, (15, 1024))", "None"),
+            ("found? (match-name start)", "None"),
+        ], root=indexed, bits=MEMBERS, extra=self.bind("wanted", b"bin") + SEARCH)
+
+    def test_invalid(self):
+        self.small([
+            ("failed? start", "false"),
+            ("failed? (search (entry, empty))", "true"),
+            ("failed? (search (entry, dot))", "true"),
+            ("failed? (search (entry, wanted append 47))", "true"),
+            ("found? (match-name (list-root entry))", "None"),
+        ], bits=MEMBERS, compatible=0x1C, extra=self.bind("wanted", b"bin") + SEARCH + """
+empty : List Int is Empty
+dot is empty append 46
+""")
+
+    def test_complete(self):
+        self.search([
+            ("found? (match-name read-one)", "None"),
+            ("ask (read-one, (17, 1024))", plan(17, 3)),
+            ("visible read-two", "None"),
+            ("found? (match-name read-two)", "Some true"),
+            ("slot (match-name read-two, (19, 256))", request(11, 19)),
+        ], last=TAIL)
+
+    def test_duplicate(self):
+        self.search([
+            ("found? (match-name read-one)", "None"),
+            ("failed? read-two", "true"),
+            ("found? (match-name read-two)", "None"),
+        ], last=sealed_leaf(record(13, b"bin", 1, 1012)))
 
 
 if __name__ == "__main__":
