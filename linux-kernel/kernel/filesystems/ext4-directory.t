@@ -243,3 +243,85 @@ pub first-entries is fn (
   logical = 0
     false then absent
     true then first-block (context, (inodes, bytes))
+
+# TK-DEC-476. Keep active starts until the next live entry or EOF
+# supplies the continuation. Even an unused slot moves the position.
+start-slot is fn (
+  (state : (Int, List (Int, Int, Int, List Int), Boolean), base : Int, start : Int),
+  (inode : Int, end : Int, kind : Int, name : List Int)
+) -> ((Int, List (Int, Int, Int, List Int), Boolean), Int, Int)
+  next is include-slot (state, (inode, base + start, kind, name))
+  (next, base, end)
+
+started is fn (
+  (result : (Int, List (Int, Int, Int, List Int), Boolean), base : Int, end : Int)
+) -> Optional List (Int, Int, Int, List Int)
+  complete-root result
+
+accept-slots is fn (
+  (base : Int, prior : List (Int, Int, Int, List Int)), slots : List (Int, Int, Int, List Int)
+) -> Optional List (Int, Int, Int, List Int)
+  count : Int is entry-count prior
+  initial is ((count, prior, true), base, 0)
+  started (slots fold initial { state, slot } start-slot (state, slot))
+
+add-body is fn (
+  (base : Int, inodes : Int, prior : List (Int, Int, Int, List Int)), body : List Int
+) -> Optional List (Int, Int, Int, List Int)
+  absent : Optional List (Int, Int, Int, List Int) is None
+  bounded-records (inodes, body)
+    None then absent
+    Some slots then accept-slots ((base, prior), slots)
+
+# Only the walk knows the required next logical number and file size.
+# These intermediate offsets are never directory cookies.
+pub append-linear is fn (
+  (context : (Int, Int, Int, Int), inodes : Int, logical : Int, bytes : List Int),
+  prior : List (Int, Int, Int, List Int)
+) -> Optional List (Int, Int, Int, List Int)
+  absent : Optional List (Int, Int, Int, List Int) is None
+  base : Int is logical * (entry-count bytes)
+  count is entry-count prior
+  first is (logical = 0) and (count = 0)
+  later is (logical > 0) and (count >= 2)
+  first or later
+    false then absent
+    true then append-checked ((context, bytes), (base, inodes, prior))
+
+append-checked is fn (
+  (context : (Int, Int, Int, Int), bytes : List Int),
+  input : (Int, Int, List (Int, Int, Int, List Int))
+) -> Optional List (Int, Int, Int, List Int)
+  absent : Optional List (Int, Int, Int, List Int) is None
+  checked-leaf (context, bytes)
+    RejectedLeaf reason then absent
+    AcceptedLeaf body then add-body (input, body)
+
+# The record scan has already restricted every active type to 0..7.
+linux-type is fn (kind : Int) -> Int
+  empty : List Int is Empty
+  types is empty append 0 append 8 append 4 append 2 append 6 append 1 append 12 append 10
+  selected is types select-index (kind .. (kind + 1))
+  selected fold 0 { previous, code } code
+
+# Carry the previous row until a successor supplies its cookie.
+emit is fn (
+  (rows : List (Int, Int, Int, List Int), inode : Int, kind : Int, name : List Int),
+  cookie : Int
+) -> List (Int, Int, Int, List Int)
+  inode = 0
+    true then rows
+    false then rows append (inode, cookie, linux-type kind, name)
+
+remember is fn (
+  previous : (List (Int, Int, Int, List Int), Int, Int, List Int),
+  (inode : Int, start : Int, kind : Int, name : List Int)
+) -> (List (Int, Int, Int, List Int), Int, Int, List Int)
+  (emit (previous, start), inode, kind, name)
+
+# The owner supplies a complete sequence of starts and the inode size.
+pub with-cookies is fn (starts : List (Int, Int, Int, List Int), length : Int) -> List (Int, Int, Int, List Int)
+  empty : List (Int, Int, Int, List Int) is Empty
+  name : List Int is Empty
+  final is starts fold (empty, 0, 0, name) { state, row } remember (state, row)
+  emit (final, length)
