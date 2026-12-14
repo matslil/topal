@@ -383,3 +383,103 @@ view. External nodes, further groups, the complete metadata exclusion
 map, supported mount features, journal state, directory checksums,
 names and live I/O remain open. No image, VM or private diagnostic
 was used.
+
+## Checking the first directory block
+
+[TK-EXT4-DIRECTORY-001](design/root-block.md#tk-ext4-directory-001)
+connects the [allocated block](#mapping-root-data) to the [linear
+directory decoder](kernel/filesystems/ext4-directory.t). The
+[Topal reader](kernel/filesystems/ext4.t) carries the primary feature
+word and total inode count with the original mapping. A successful
+listing keeps the delivery, including the two new tickets, with its rows.
+
+### Integrity and structure
+
+TK-DEC-473 uses the inode seed to check all bytes preceding the
+[12-byte tail](knowledge/common/kernel-design.md#lk-core-ext4-007--linear-directory-blocks).
+The [cases](tools/device-tree/test_ext4_directory.py) change each tail
+field, the last padding byte, the first byte of `bin` and the inode
+number or generation behind the seed. None produces a checked leaf.
+The file type feature is required. Extra directory data, indexed,
+inline, encrypted and casefolded formats have no plain decoding here.
+
+TK-DEC-474 consumes each slot in order. The record scan accepts a
+result only at a record boundary at the exact end of the covered
+area. A bad final slot discards every earlier row. The cases include
+a 255-byte name, an inode at the 32-bit upper bound, non-UTF-8 names,
+a zero byte in the name, padding bytes beyond it and truncated slots.
+Unused slots keep their positions but lose their stale name and type.
+
+TK-DEC-475 checks `.` and `..` before removing unused slots.
+The first two positions both require inode 2 and a directory or unknown
+type hint. Distinct names can designate the same inode. Duplicate
+active names fail the whole block, including another `.` or `..`.
+
+### From the partition to names
+
+The [small volume](tools/device-tree/README.md#check-a-linear-root-directory)
+uses 1 KiB blocks and 64 inodes. The [board comparison](tools/device-tree/test_ext4_blocks.py)
+uses 4 KiB blocks and 256 inodes. Both yield the following invented
+rows. Offsets are exclusive byte ends within the directory block.
+Type values are storage hints. Linux directory cookies and type
+numbers need their own mapping.
+
+| Name | Inode | Type hint | End at 1 KiB | End at 4 KiB |
+| --- | ---: | ---: | ---: | ---: |
+| `.` | 2 | 2 | 12 | 12 |
+| `..` | 2 | 2 | 24 | 24 |
+| `bin` | 11 | 2 | 36 | 36 |
+| `shell` | 13 | 1 | 1012 | 4084 |
+
+The small case compares the complete delivery as well as the names.
+A stale delivery, missing file type feature, wrong seed,
+out-of-range inode or cleared allocation bit yields no listing. On
+the synthetic board, the first seven data sectors yield no rows.
+Sector 2215 supplies the end of the last entry and the checksum.
+
+### Evidence and limits
+
+Two runs of the joined board case ended with code 241 after the
+interpreter results and the `-O0` artifact check. Neither recorded
+a result for that profile. The cause remains unknown. The
+[reporting guidance](../.agents/skills/topal-debug/references/toolchain.md#unexpected-hosted-exit)
+keeps the earlier successful standalone case separate.
+
+Source review identified redundant work. The [block reader](kernel/drivers/block-read.t)
+now reuses a complete, validated reply when neither edge needs
+trimming. The directory scan uses the exact prefix whose octets
+and checksum were checked. The standalone record scan still checks
+its own octets. The [CRC calculation](kernel/checksums/crc32c.t)
+uses eight clear input bits for a zero byte and advances the register
+on every byte. The independent [division tests](tools/device-tree/test_crc32c.py)
+include eight consecutive zero bytes, alone and followed by `0x80`.
+
+With the same 512 MiB limit, zero swap allowance and per-invocation
+deadline, the joined case passed both interpreter entry points and
+the hosted `-O0` and `-O2` comparisons. All 16 synthetic replies,
+the full 4096-byte block and the original expected names were retained.
+
+All 28 [directory cases](tools/device-tree/README.md#check-a-linear-root-directory)
+passed, including the [late error comparison](labs/qemu/x86_64/debugging.md#check-a-missing-root-name).
+The four CRC cases and five block reader cases also passed. The
+latter checked the middle transfer, partial edges, invalid payloads,
+read ownership and delivery through the board mapping.
+The [primary read](tools/device-tree/test_ext4.py) and four
+[root block regressions](tools/device-tree/test_ext4_blocks.py)
+passed as well. They covered logical block selection, bitmap
+allocation, delivery identity and all 4096 bytes after the two
+transfers. All 42 cases compared both interpreter modes and both
+hosted compiler profiles under the same limit.
+
+High-risk self-review covered the source of the checksum seed,
+the octet and inode bounds, the positions of both root entries,
+duplicate names, incomplete deliveries and rejection of earlier
+rows after a late failure. Comparing each new name with every earlier
+name can take quadratic work. These examples do not qualify the cost
+of a dense 64 KiB block.
+
+The observations leave further blocks, indexed directories, target
+inode allocation and type, a stable filesystem view, recovery, real
+device reads and mounting unverified. No disk image or VM was used.
+The [private diagnostic](step-4-status.md#diagnostic-handoff) remains
+paused.
