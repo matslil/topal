@@ -961,6 +961,22 @@ pub program-prefix-check is fn (prefix : ProgramPrefix) -> Optional (Int, Int, L
     ObservedPrefix data then Some data
     otherwise absent
 
+# TK-X64-EXEC-INSPECT-001. A missing inspection decision permits
+# neither a read nor consumption of a reply from an earlier request.
+pub program-prefix-for is fn (approved : Optional (Int, Int)) -> Optional (Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  approved
+    None then absent
+    Some image then program-prefix-request image
+
+pub program-observe-for is fn (
+  approved : Optional (Int, Int),
+  (report : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int), error : Optional Int)
+) -> ProgramPrefix
+  approved
+    None then UnknownPrefix
+    Some image then program-prefix-read (image, (report, error))
+
 # TK-X64-ELF-FORMAT-001. A decline leaves other binary handlers open.
 # A read or policy error ends this decision even when its number is -8.
 pub MainFormat is Union

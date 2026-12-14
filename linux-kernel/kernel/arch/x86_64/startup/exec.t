@@ -214,3 +214,74 @@ pub confirmed-auxv is fn (
   running
     None then no-vector ()
     Some current then for-running (proposal, current)
+
+# TK-X64-EXEC-INSPECT-001. A post-copy decision belongs to the
+# original spelling and retained description. Report errors to the
+# caller. File format and policy on the prefix are separate decisions.
+pub ProgramInspection is Union
+  UnknownInspection
+  InspectionError : ((Int, Int, Int, Int, Int, Int), Int)
+  InspectFile : (Int, Int)
+
+inspection-status is fn (
+  (source : (Int, Int, Int, Int, Int, Int), object : Int, description : Int), code : Int
+) -> ProgramInspection
+  code = 0
+    true then InspectFile (object, description)
+    false then inspection-error (source, code)
+
+inspection-error is fn (source : (Int, Int, Int, Int, Int, Int), code : Int) -> ProgramInspection
+  (code < 0) and (code >= -4095)
+    true then InspectionError (source, code)
+    false then UnknownInspection
+
+matching-copy? is fn (
+  (source : (Int, Int, Int, Int, Int, Int), name : List Int, object : Int, size : Int, mode : Int, description : Int),
+  (selected : (Int, Int, Int, Int, Int, Int), target : (Int, Int, Int), args : List Int, env : List Int, filename : List Int)
+) -> Boolean
+  same is (source = selected) and (target = (object, description, size))
+  same and (filename = (name append 0))
+
+inspect-reply is fn (
+  (source : (Int, Int, Int, Int, Int, Int), name : List Int, object : Int, size : Int, mode : Int, description : Int),
+  status : Optional Int
+) -> ProgramInspection
+  status
+    None then UnknownInspection
+    Some code then inspection-status ((source, object, description), code)
+
+inspect-checked is fn (
+  (live : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), checked : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int)),
+  (copy : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int), List Int, List Int, List Int), status : Optional Int)
+) -> ProgramInspection
+  (live = checked) and (matching-copy? (live, copy))
+    false then UnknownInspection
+    true then inspect-reply (live, status)
+
+inspect-copy is fn (
+  (live : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), copy : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int), List Int, List Int, List Int)),
+  report : Record (checked : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), status : Optional Int)
+) -> ProgramInspection
+  report checked
+    None then UnknownInspection
+    Some checked then inspect-checked ((live, checked), (copy, report status))
+
+inspect-live is fn (
+  (live : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), request : OrdinaryRequest), report : Record (checked : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), status : Optional Int)
+) -> ProgramInspection
+  request
+    CopiedRequest data then inspect-copy ((live, data), report)
+    otherwise UnknownInspection
+
+pub request-inspect is fn (
+  (request : OrdinaryRequest, current : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int)), report : Record (checked : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), status : Optional Int)
+) -> ProgramInspection
+  current
+    None then UnknownInspection
+    Some live then inspect-live ((live, request), report)
+
+pub inspection-file is fn (decision : ProgramInspection) -> Optional (Int, Int)
+  absent : Optional (Int, Int) is None
+  decision
+    InspectFile file then Some file
+    otherwise absent

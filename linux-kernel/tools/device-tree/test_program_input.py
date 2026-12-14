@@ -4,11 +4,12 @@ import unittest
 
 from published_directory import PublishedComparison, VFS_LIBRARY
 from test_device_tree import Some, display
-from test_elf_interpreter import FILE
-from test_exec_image import LIBRARIES, MODULES
+from test_elf_auxiliary import AUXILIARY, NATIVE
+from test_elf_interpreter import FILE, SELECTION, TABLE
+from test_exec_image import ADAPTER, INPUT, LIBRARIES, MODULES
 from test_exec_lookup import CALLER, LINK, LOOKUP, SEARCH, START, TREE
 from test_main_file import BACKING
-from test_program_open import KEY, PENDING, QUERIES
+from test_program_open import KEY, PENDING, QUERIES, RESOLVED
 
 
 COPY = """
@@ -31,6 +32,28 @@ copied is submit (admission, minimal)
 """
 TARGET = (5, 41, 64)
 UNKNOWN = "UnconfirmedRequest"
+INSPECT = """
+permit is startup exec request-inspect
+file-for is startup exec inspection-file
+owner is (checked is selection opening, status is Some 0)
+allow-read is permit ((copied, bound), owner)
+approved is file-for allow-read
+"""
+UNCLEAR = "UnknownInspection"
+READ = INSPECT + """
+select-name is policy elf-interpreter select-interpreter
+issue is linux elf64-programs program-prefix-for
+observe is linux elf64-programs program-observe-for
+review is linux elf64-programs program-prefix-check
+decide is linux elf64-programs program-format
+issued is issue approved
+front is inspect (main, (256, issued))
+seen is observe (approved, (front, absent))
+reviewed is review seen
+hooks is Some (5, 41, 1)
+"""
+READ_MODULES = [NATIVE, TABLE, SELECTION, AUXILIARY, INPUT, ADAPTER]
+TICKET = (6, 5, 41, 0, 256)
 
 
 def copied(size=64):
@@ -42,9 +65,9 @@ def failed(code):
 
 
 class ProgramInput(PublishedComparison):
-    def compare_input(self, cases, setup="", *, source=PENDING, modules=MODULES):
+    def compare_input(self, cases, setup="", *, source=PENDING, modules=MODULES, backing=BACKING):
         calls, expected = zip(*cases, strict=True)
-        body = source + BACKING + COPY + setup + "\n(\n  " + ",\n  ".join(calls) + "\n)\n"
+        body = source + backing + COPY + setup + "\n(\n  " + ",\n  ".join(calls) + "\n)\n"
         self.compare_text(body, LIBRARIES + VFS_LIBRARY, [*modules, LOOKUP, FILE, TREE],
                           "(" + ", ".join(expected) + ")", check_file=True)
 
@@ -96,6 +119,99 @@ direct : List Int is {display(b"/usr/lib/ld")}
             ("submit (limited, minimal)", failed(-7)),
             ("copied", copied()),
         ], "limited is derive (live, (caller, 1234, 1000))\n")
+
+
+    def test_owner(self):
+        self.compare_input([
+            ("allow-read", "InspectFile (5, 41)"),
+            ("approved", "Some (5, 41)"),
+            ("rejected", "InspectionError " + display((CALLER, -13))),
+            ("file-for rejected", "None"),
+            ("permit ((copied, bound), owner with (status is Some (-4095)))",
+             "InspectionError " + display((CALLER, -4095))),
+            ("permit ((copied, bound), owner with (status is Some (-4096)))", UNCLEAR),
+            ("permit ((copied, bound), owner with (status is Some 1))", UNCLEAR),
+            ("permit ((copied, bound), owner with (status is absent))", UNCLEAR),
+            ("permit ((copied, bound), owner with (checked is missing))", UNCLEAR),
+            ("permit ((copied, bound), owner with (checked is stale))", UNCLEAR),
+            ("permit ((copied, bound), negative with (checked is stale))", UNCLEAR),
+        ], INSPECT + f"""
+negative is owner with (status is Some (-13))
+rejected is permit ((copied, bound), negative)
+missing is identity (drop main)
+stale is Some ({display(CALLER)}, prefix, 5, 64, 365, 42)
+""")
+
+    def test_agreement(self):
+        edits = ["source is Some (31, 8, 42, 47, 8, 32768)", "filename is direct append 0",
+                 "target is Some (5, 42, 64)", "target is Some (6, 41, 64)",
+                 "target is Some (5, 41, 63)"]
+        self.compare_input([
+            (f"permit ((submit (admission with ({edit}), minimal), bound), owner)", UNCLEAR)
+            for edit in edits
+        ] + [
+            ("permit ((copied, moved), owner)", UNCLEAR),
+            ("permit ((copied, closed), owner)", UNCLEAR),
+            ("permit ((bad, bound), owner)", UNCLEAR),
+            ("permit ((bad, bound), owner with (status is Some (-13)))", UNCLEAR),
+            ("permit ((unknown, bound), owner)", UNCLEAR),
+            ("bad", failed(-14)),
+            ("approved", "Some (5, 41)"),
+        ], INSPECT + f"""
+direct : List Int is {display(b"/usr/lib/ld")}
+moved is still-current (opening, (owned, Some (31, 8, 42, 47, 8, 32768)))
+closed is still-current (opening, (identity (drop main), caller))
+bad is submit (admission, (faulty, no-vector))
+not-ready : Optional (Int, Int, Int, Int, Int, Int) is None
+unknown is submit (admission with (source is not-ready), minimal)
+""")
+
+    def test_prefix(self):
+        self.compare_input([
+            ("issued", display(Some(TICKET))),
+            ("front ticket", display(Some(TICKET))),
+            ("reviewed", display(Some((5, 41, b"abcd" * 16)))),
+            ("decide (seen, (reviewed, Some 0, hooks))", "DeclinedMainFormat"),
+            ("decide (seen, (reviewed, Some (-13), hooks))", "MainFormatFailure -13"),
+            ("decide (seen, (reviewed, absent, hooks))", "UnknownMainFormat"),
+            ("decide (seen, (Some (5, 41, piece), Some 0, hooks))", "UnknownMainFormat"),
+        ], READ, source=START + SEARCH + QUERIES, modules=READ_MODULES)
+
+    def test_late(self):
+        self.compare_input([
+            ("issue denied", "None"),
+            ("issue later", "None"),
+            ("issue fault", "None"),
+            ("late bytes", "None"),
+            ("observe (denied, (front, absent))", "UnknownPrefix"),
+            ("observe (later, (front, absent))", "UnknownPrefix"),
+            ("observe (later, (late, Some (-5)))", "UnknownPrefix"),
+            ("observe (fault, (front, absent))", "UnknownPrefix"),
+            ("observe (approved, (stale, absent))", "UnknownPrefix"),
+            ("issued", display(Some(TICKET))),
+        ], READ + """
+denied is file-for (permit ((copied, bound), owner with (status is Some (-13))))
+closed is drop main
+after-drop is still-current (opening, (identity closed, caller))
+later is file-for (permit ((copied, after-drop), owner))
+bad is submit (admission, (faulty, no-vector))
+fault is file-for (permit ((bad, bound), owner))
+late is inspect (closed, (256, issued))
+stale is front with (ticket is Some (6, 5, 42, 0, 256))
+""", modules=READ_MODULES)
+
+    def test_empty(self):
+        zero = START + RESOLVED.replace("(5, 64, 365)", "(5, 0, 365)") + QUERIES
+        backing = BACKING.replace("false, 64", "false, 0").replace("bytes is Some data",
+                                                                    "bytes is Some vacant")
+        self.compare_input([
+            ("copied", copied(0)),
+            ("submit (admission, (faulty, no-vector))", failed(-14)),
+            ("issued", display(Some(TICKET))),
+            ("reviewed", "Some (5, 41, Empty)"),
+            ("decide (seen, (reviewed, Some 0, hooks))", "DeclinedMainFormat"),
+            ("drop main", "MainReleased"),
+        ], READ, source=zero, modules=READ_MODULES, backing="vacant : List Int is Empty\n" + backing)
 
 
 if __name__ == "__main__":
