@@ -1066,3 +1066,101 @@ pub file-release-main is fn (main : MainFile) -> MainFile
   main
     HoldingMain data then release-main data
     otherwise NoMainFile
+
+# TK-VFS-RANGE-READ-001. The serialized owner pins the view and supplies
+# a separate grant. The storage and object labels detect mismatches.
+pub RangeDescription is Union
+  NoRangeFile
+  LiveRange : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, List Int, Int, Int)
+
+pub RangeTransition is Union
+  RangeResult : (RangeDescription, FileReply)
+
+range-description is fn ((state : RangeDescription, reply : FileReply)) -> RangeDescription
+  state
+
+range-result is fn ((state : RangeDescription, reply : FileReply)) -> FileReply
+  reply
+
+pub range-state is fn (result : RangeTransition) -> RangeDescription
+  result
+    RangeResult fields then range-description fields
+
+pub range-reply is fn (result : RangeTransition) -> FileReply
+  result
+    RangeResult fields then range-result fields
+
+regular-view? is fn (
+  (device : Int, media : Int, base : Int, span : Int, object : Int, generation : Int, size : Int, mode : Int, links : Int),
+  maximum : Int
+) -> Boolean
+  partition is ((device > 0) and (media > 0)) and ((base >= 0) and (span > 0))
+  member is ((object > 0) and (generation >= 0)) and (links > 0)
+  length is (size >= 0) and (size <= maximum)
+  (partition and member) and (length and ((mode >= 0) and (mode < 4096)))
+
+start-range is fn (
+  (id : Int, maximum : Int, quantum : Int),
+  view : (Int, Int, Int, Int, Int, Int, Int, Int, Int)
+) -> RangeTransition
+  live : List Int is Empty
+  ((id > 0) and (quantum > 0)) and (regular-view? (view, maximum))
+    false then RangeResult (NoRangeFile, InvalidBacking)
+    true then RangeResult (LiveRange (id, view, 0, 2, live append 1, maximum, quantum), FileReference (id, 1))
+
+open-range is fn (
+  (limits : (Int, Int, Int), view : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  granted : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int)
+) -> RangeTransition
+  granted
+    None then RangeResult (NoRangeFile, NoFileReference)
+    Some allowed then authorize-range (limits, (view, allowed))
+
+authorize-range is fn (
+  limits : (Int, Int, Int),
+  (view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> RangeTransition
+  view = allowed
+    false then RangeResult (NoRangeFile, NoFileReference)
+    true then start-range (limits, view)
+
+pub range-open is fn (
+  limits : (Int, Int, Int),
+  (observed : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int), granted : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> RangeTransition
+  observed
+    None then RangeResult (NoRangeFile, InvalidBacking)
+    Some view then open-range ((limits, view), granted)
+
+change-range is fn (
+  (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), position : Int, next : Int, live : List Int, maximum : Int, quantum : Int),
+  (owner : Int, serial : Int, share : Boolean)
+) -> RangeTransition
+  current is LiveRange (id, view, position, next, live, maximum, quantum)
+  remaining is live select { item } not (item = serial)
+  live-reference? (id, live, owner, serial)
+    false then RangeResult (current, NoFileReference)
+    true then update-range ((id, view, position, next, live, maximum, quantum), (share, remaining))
+
+update-range is fn (
+  (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), position : Int, next : Int, live : List Int, maximum : Int, quantum : Int),
+  (share : Boolean, remaining : List Int)
+) -> RangeTransition
+  share
+    true then RangeResult (LiveRange (id, view, position, next + 1, live append next, maximum, quantum), FileReference (id, next))
+    false then close-range (LiveRange (id, view, position, next, remaining, maximum, quantum), remaining)
+
+close-range is fn (state : RangeDescription, remaining : List Int) -> RangeTransition
+  empty? remaining
+    true then RangeResult (NoRangeFile, FileReleased)
+    false then RangeResult (state, FileClosed)
+
+pub range-duplicate is fn (state : RangeDescription, (owner : Int, serial : Int)) -> RangeTransition
+  state
+    NoRangeFile then RangeResult (state, NoFileReference)
+    LiveRange fields then change-range (fields, (owner, serial, true))
+
+pub range-close is fn (state : RangeDescription, (owner : Int, serial : Int)) -> RangeTransition
+  state
+    NoRangeFile then RangeResult (state, NoFileReference)
+    LiveRange fields then change-range (fields, (owner, serial, false))
