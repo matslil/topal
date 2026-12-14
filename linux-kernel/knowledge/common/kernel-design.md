@@ -430,3 +430,28 @@ the requested entry. Linux can return a hit earlier. Keep this
 difference explicit. Recheck both predicates and the checksum and
 fallback paths when updating the baseline.
 
+## LK-CORE-EXT4-013 — Short symbolic links
+
+Reviewed for Linux 7.2.9. The mode identifies a symbolic link. Its
+[inode](https://docs.kernel.org/filesystems/ext4/inodes.html) can hold
+the target in the [60 bytes at offset 40](https://docs.kernel.org/filesystems/ext4/ifork.html).
+For an ordinary unencrypted short link, [creation](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/namei.c#L3412-L3433)
+clears the extent flag and writes the text and a terminating zero.
+The recorded size excludes that zero. [Inode loading](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/inode.c#L5597-L5639)
+rejects append-only and immutable symbolic links. For a live short
+link the first zero must follow exactly 1 through 59 target bytes.
+
+Recheck [storage classification](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/inode.c#L151-L164)
+when widening the profile. External attributes can account for blocks.
+The large attribute inode feature changes which test Linux uses.
+Inline data and encrypted contents also need separate handling.
+The [fields](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ext4.h#L803-L827)
+and [flag mask](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ext4.h#L555-L575)
+inform the narrower [Topal decoder](../../design/root-block.md#tk-ext4-link-001).
+An unsupported representation cannot establish absence of a link.
+
+For [readlink](../x86_64/abi-and-entry.md#lk-x64-readlink-001--link-read-arguments-and-results)
+observe the final link itself. Keep relative names, slashes and arbitrary
+nonzero bytes. Return at most the requested prefix without a terminator.
+Following the text for another operation requires a separate path walk.
+
