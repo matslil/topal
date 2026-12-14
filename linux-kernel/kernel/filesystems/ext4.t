@@ -2558,3 +2558,109 @@ pub link-reply is fn (
   granted
     None then absent
     Some grant then requested-link ((link, grant), request)
+
+# TK-DEC-501. Keep the two views for the range owner. A selection
+# alone never supplies a reference or changes the descriptor table.
+pub MemberOpen is Union
+  NoMemberOpen
+  MemberNotDirectory
+  MemberLinkLimit
+  MemberFile : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+
+regular-open is fn (
+  (id : Int, required : Boolean, allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  observed : (Int, Int, Int, Int, Int, Int, Int, Int, Int)
+) -> MemberOpen
+  observed = allowed
+    false then NoMemberOpen
+    true then regular-intent ((id, observed, allowed), required)
+
+regular-intent is fn (
+  selection : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  required : Boolean
+) -> MemberOpen
+  required
+    true then MemberNotDirectory
+    false then MemberFile selection
+
+open-kind is fn (
+  (target : MemberTarget, allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  (owner : Int, id : Int, required : Boolean, follow : Boolean, remaining : Int)
+) -> MemberOpen
+  member-view target
+    Some view then regular-open ((id, required, allowed), view)
+    None then NoMemberOpen
+
+open-name? is fn (suffix : Optional List Int, path : List Int) -> Boolean
+  suffix
+    None then false
+    Some name then name = path
+
+open-selected is fn (
+  (target : MemberTarget, allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int), path : List Int,
+   expected : (Int, Int, Boolean, Boolean, Boolean, Int), granted-name : Boolean),
+  (owner : Int, suffix : Optional List Int, id : Int, write : Boolean, required : Boolean, follow : Boolean, remaining : Int)
+) -> MemberOpen
+  valid is ((owner > 0) and (id > 0)) and ((remaining >= 0) and (not write))
+  same is (owner, id, write, required, follow, remaining) = expected
+  (valid and same) and (granted-name and (open-name? (suffix, path)))
+    false then NoMemberOpen
+    true then open-kind ((target, allowed), (owner, id, required, follow, remaining))
+
+open-request is fn (
+  (target : MemberTarget, path : List Int, request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int),
+   allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  (owner : Int, suffix : Optional List Int, id : Int, write : Boolean, required : Boolean, follow : Boolean, remaining : Int)
+) -> MemberOpen
+  expected is (owner, id, write, required, follow, remaining)
+  request
+    None then NoMemberOpen
+    Some actual then open-selected ((target, allowed, path, expected, open-name? (suffix, path)), actual)
+
+open-granted is fn (
+  (target : MemberTarget, path : List Int, request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)),
+  (expected : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> MemberOpen
+  open-request ((target, path, request, allowed), expected)
+
+pub member-open is fn (
+  target : MemberTarget,
+  (request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int),
+   grant : Optional ((Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)))
+) -> MemberOpen
+  grant
+    None then NoMemberOpen
+    Some permission then open-path ((target, request, permission), target-path target)
+
+open-path is fn (
+  (target : MemberTarget, request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int),
+   permission : ((Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int))),
+  path : Optional List Int
+) -> MemberOpen
+  path
+    None then NoMemberOpen
+    Some suffix then open-granted ((target, suffix, request), permission)
+
+pub open-backing is fn (
+  result : MemberOpen
+) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+  absent : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)) is None
+  result
+    MemberFile selection then Some selection
+    otherwise absent
+
+open-id is fn (
+  (id : Int, observed : (Int, Int, Int, Int, Int, Int, Int, Int, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> Optional Int
+  Some id
+
+pub open-outcome is fn (
+  result : MemberOpen, (exhausted : Int, not-directory : Int)
+) -> Record (copy-error : Optional Int, no-slot : Boolean, lookup-error : Optional Int, selected : Optional Int)
+  absent : Optional Int is None
+  outcome is (copy-error is absent, no-slot is false, lookup-error is absent, selected is absent)
+  result
+    MemberNotDirectory then outcome with (lookup-error is Some not-directory)
+    MemberLinkLimit then outcome with (lookup-error is Some exhausted)
+    MemberFile selection then outcome with (selected is open-id selection)
+    otherwise outcome
