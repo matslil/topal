@@ -2462,3 +2462,99 @@ pub member-search is fn (
   target : MemberTarget, (granted : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int), name : List Int)
 ) -> RootWalk
   begin-child (target, (granted, Some name))
+
+# TK-DEC-500. Carry the exact selected suffix, inode version and full
+# target together. Only the VFS applies capacity and confirms delivery.
+pub MemberLink is Union
+  NoMemberLink
+  ShortLink : (List Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), List Int)
+
+store-link is fn (
+  (suffix : List Int, text : List Int), view : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int)
+) -> MemberLink
+  view
+    None then NoMemberLink
+    Some version then ShortLink (suffix, version, text)
+
+link-version is fn (
+  (suffix : List Int, inode : Inode), (kind : Int, mode : Int, links : Int, length : Int, flags : Int, generation : Int)
+) -> MemberLink
+  inode-link inode
+    None then NoMemberLink
+    Some text then store-link ((suffix, text), checked-view (inode, (generation, length, mode, links)))
+
+selected-link is fn (
+  (lookup : RootLookup, inode : Inode, facts : (Int, Int, Int, Int, Int, Int)), path : Optional List Int
+) -> MemberLink
+  path
+    None then NoMemberLink
+    Some suffix then link-version ((suffix, inode), facts)
+
+pub member-link is fn (target : MemberTarget) -> MemberLink
+  target
+    VerifiedTarget fields then selected-link (fields, verified-path fields)
+    otherwise NoMemberLink
+
+link-identity is fn (
+  (suffix : List Int, version : (Int, Int, Int, Int, Int, Int, Int, Int, Int), text : List Int)
+) -> Optional (List Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+  Some (suffix, version)
+
+pub link-view is fn (link : MemberLink) -> Optional (List Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+  absent : Optional (List Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)) is None
+  link
+    NoMemberLink then absent
+    ShortLink fields then link-identity fields
+
+granted-text is fn (
+  (suffix : List Int, version : (Int, Int, Int, Int, Int, Int, Int, Int, Int), text : List Int),
+  (owner : Int, key : List Int, grant : (Int, List Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)))
+) -> Optional List Int
+  absent : Optional List Int is None
+  (key = suffix) and (grant = (owner, suffix, version))
+    false then absent
+    true then Some text
+
+link-text is fn (
+  link : MemberLink, (owner : Int, key : List Int, grant : (Int, List Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)))
+) -> Optional List Int
+  absent : Optional List Int is None
+  link
+    NoMemberLink then absent
+    ShortLink fields then granted-text (fields, (owner, key, grant))
+
+answer-link is fn (
+  request : (Int, List Int, Int, Int), text : Optional List Int
+) -> Optional ((Int, List Int, Int, Int), Int, Optional List Int, Optional (Int, Int, Int))
+  absent : Optional ((Int, List Int, Int, Int), Int, Optional List Int, Optional (Int, Int, Int)) is None
+  no-file : Optional (Int, Int, Int) is None
+  text
+    None then absent
+    Some bytes then Some (request, 0, Some bytes, no-file)
+
+read-link is fn (
+  (link : MemberLink, grant : (Int, List Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))),
+  (owner : Int, key : List Int, remaining : Int, capacity : Int)
+) -> Optional ((Int, List Int, Int, Int), Int, Optional List Int, Optional (Int, Int, Int))
+  absent : Optional ((Int, List Int, Int, Int), Int, Optional List Int, Optional (Int, Int, Int)) is None
+  (owner > 0) and ((remaining >= 0) and (capacity > 0))
+    false then absent
+    true then answer-link ((owner, key, remaining, capacity), link-text (link, (owner, key, grant)))
+
+requested-link is fn (
+  (link : MemberLink, grant : (Int, List Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))),
+  request : Optional (Int, List Int, Int, Int)
+) -> Optional ((Int, List Int, Int, Int), Int, Optional List Int, Optional (Int, Int, Int))
+  absent : Optional ((Int, List Int, Int, Int), Int, Optional List Int, Optional (Int, Int, Int)) is None
+  request
+    None then absent
+    Some pending then read-link ((link, grant), pending)
+
+pub link-reply is fn (
+  link : MemberLink,
+  (granted : Optional (Int, List Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), request : Optional (Int, List Int, Int, Int))
+) -> Optional ((Int, List Int, Int, Int), Int, Optional List Int, Optional (Int, Int, Int))
+  absent : Optional ((Int, List Int, Int, Int), Int, Optional List Int, Optional (Int, Int, Int)) is None
+  granted
+    None then absent
+    Some grant then requested-link ((link, grant), request)
