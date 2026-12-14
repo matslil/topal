@@ -185,6 +185,65 @@ the file keeps the same name through replacement. The old access
 decision must cease to work. A matching decision after confirmed
 startup must return all twelve bytes.
 
+## Check ordinary ELF input and replacement
+
+Read the [fixed input cases](test_exec_input.py), [placement and
+entry cases](test_exec_image.py), [commit cases](test_exec_commit.py)
+and [runner](published_directory.py). Check each selected module and
+the application source built from these constants. The process IDs,
+file names, stack limits, contents and access decisions are invented.
+No address is accessed. No guest or live process is inspected.
+
+The first group selects [the copy policy](../../kernel/policy/exec-input.t).
+The next adds the [x86-64 owner](../../kernel/arch/x86_64/startup/exec.t),
+[entry layout](../../kernel/arch/x86_64/linux/elf64-auxiliary.t) and
+[encoder](../../kernel/arch/x86_64/policy/exec-auxiliary.t). Selected
+methods also use [placement](../../kernel/policy/elf-loads.t) or
+[descriptors](../../kernel/vfs/descriptors.t). The third group checks
+descriptors alone before combining those owners. Its procfs case uses
+the [namespace](../../kernel/linux/boot-namespace.t) and [fixture](auxiliary_records.py).
+
+Run the groups in order. Confirm each named result before moving on.
+Stop at the first discrepancy.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_exec_input.py -f -v \
+  ExecInput.test_limit ExecInput.test_counts ExecInput.test_dimensions \
+  ExecInput.test_string_limit ExecInput.test_aggregate ExecInput.test_normalize \
+  ExecInput.test_octets ExecInput.test_slots_first ExecInput.test_reverse_priority \
+  ExecInput.test_reports ExecInput.test_staging ExecInput.test_longer_vectors \
+  ExecInput.test_string_order
+```
+
+Require thirteen results. The scalar checks use the full native
+limits. The last case uses an artificial one-byte page to distinguish
+string failures with small lists. This checks the policy's order.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_exec_image.py -f -v \
+  ExecImage.test_request ExecImage.test_failures ExecImage.test_source \
+  ExecImage.test_target ExecImage.test_descriptors ExecImage.test_proposal \
+  ExecImage.test_running ExecImage.test_files ExecImage.test_direct \
+  ExecImage.test_entry ExecImage.test_rebinding ExecImage.test_observation
+```
+
+Require twelve results. The main entry is 20481 and the interpreter
+entry is 28674. Both must survive. No descriptor should be dropped
+for an incomplete or rejected copy.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_exec_commit.py -f -v \
+  ExecCommit.test_replace ExecCommit.test_prepare ExecCommit.test_approval \
+  ExecCommit.test_preserve ExecCommit.test_changed ExecCommit.test_terminal \
+  ExecCommit.test_thread ExecCommit.test_next ExecCommit.test_from_entry \
+  ExecCommit.test_procfs ExecCommit.test_confirmed_identity ExecCommit.test_incomplete
+```
+
+Require twelve results. The [replacement](../../step-4-runtime-environments.md#replacing-an-ordinary-program)
+changes object 5 to object 8. The waiting state exposes neither
+executable. Only a confirmed successor with a positive access report
+can offer the 384 saved bytes. This check stops before live delivery.
+
 ## Check the ordinary x86-64 entry stack
 
 Read the [fixed strings and records](test_elf_stack.py), the

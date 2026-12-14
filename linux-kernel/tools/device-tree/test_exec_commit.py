@@ -2,9 +2,12 @@
 
 import unittest
 
+from auxiliary_records import CALLER, GROUP
 from published_directory import PublishedComparison, VFS_LIBRARY
 from test_device_tree import Some, display
-from test_exec_image import DESCRIPTORS, SLOTS, SOURCE, TARGET
+from test_elf_auxiliary import BOOT, FULL
+from test_elf_stack import auxiliary
+from test_exec_image import DESCRIPTORS, LIBRARIES, PLANS, PROGRAM, SLOTS, SOURCE, TARGET
 
 
 ORIGINAL = Some(SOURCE)
@@ -12,7 +15,7 @@ NEW = Some((31, 8, 42, 42, 8, 32768))
 KEY = (SOURCE, *TARGET, 8)
 DROP = [(0, 1, 1, True)]
 MARKED = Some((0, 1, 1, True))
-BASE = f"original is {display(ORIGINAL)}\n" + SLOTS + """
+OPERATIONS = SLOTS + """
 offer is vfs descriptors slots-prepare-program
 releases is vfs descriptors slots-program-releases
 finish is vfs descriptors slots-finish-program
@@ -24,6 +27,7 @@ drops is vfs descriptors slots-releases
 closed is notes (unchanged, (0, ref (saved, 0), Some true))
 unknown : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int) is None
 """
+BASE = f"original is {display(ORIGINAL)}\n" + OPERATIONS
 COMMIT = f"""
 key is {display(Some(KEY))}
 change is offer ((initial, saved), key)
@@ -33,11 +37,21 @@ waiting is after applied
 filtered is plan applied
 running is confirm (waiting, (31, 8, true))
 """
+TRANSACTION = PROGRAM + OPERATIONS + f"""
+key-of is startup exec entry-key
+retain is startup exec confirmed-auxv
+key is key-of ready
+pending-entry is offer ((initial, saved), key)
+authorized is {display(Some(KEY))}
+outcome is finish ((initial, saved), (pending-entry, closed, authorized))
+waiting is after outcome
+running is confirm (waiting, (31, 8, true))
+"""
 
 
 class ExecCommit(PublishedComparison):
-    def compare_cases(self, calls, expected, setup="", *, source=BASE + COMMIT):
-        body = source + setup + "(\n" + ",\n".join(calls) + ")\n"
+    def compare_cases(self, calls, expected, setup=""):
+        body = BASE + COMMIT + setup + "(\n" + ",\n".join(calls) + ")\n"
         self.compare_text(body, VFS_LIBRARY, [DESCRIPTORS], expected, check_file=True)
 
     def test_replace(self):
@@ -134,6 +148,64 @@ next is finish ((running, clean), (prepared, unchanged, again))
 third is confirm (after next, (31, 9, true))
 expired is finish ((third, clean), (prepared, unchanged, again))
 """)
+
+    def test_from_entry(self):
+        body = TRANSACTION + """
+failed is confirm (waiting, (31, 8, false))
+(
+  key, releases pending-entry, entry (table (plan outcome), 0),
+  retain (ready, visible initial), retain (ready, visible waiting),
+  retain (ready, visible failed), visible running, retain (ready, visible running)
+)
+"""
+        expected = (Some(KEY), DROP, None, None, None, None, NEW, Some((31, 8, auxiliary(FULL))))
+        self.compare_text(body, LIBRARIES + VFS_LIBRARY, [*PLANS, DESCRIPTORS],
+                          display(expected), check_file=True)
+
+    def test_procfs(self):
+        body = TRANSACTION + CALLER + f"""
+access is Some ({display(GROUP)}, (31, 8, 72, true))
+denied is Some ({display(GROUP)}, (31, 8, 72, false))
+active is visible running
+published is retain (ready, active)
+(
+  backing (authorize (selected, (active, access, published))),
+  backing (authorize (selected, (active, denied, published))),
+  backing (authorize (selected, (visible waiting, access, published))),
+  backing (authorize (selected, (visible initial, access, published)))
+)
+"""
+        expected = (Some((5, 72, auxiliary(FULL))), None, None, None)
+        self.compare_text(body, LIBRARIES + VFS_LIBRARY, [BOOT, *PLANS, DESCRIPTORS],
+                          display(expected), check_file=True)
+
+    def test_confirmed_identity(self):
+        probes = []
+        fields = (31, 8, 42, 42, 8, 32768)
+        for i in range(len(fields)):
+            altered = list(fields)
+            altered[i] += 1
+            probes.append(f"retain (ready, Some {display(tuple(altered))})")
+        probes.append(f"retain (ready, Some {display(fields)})")
+        body = PROGRAM + "retain is startup exec confirmed-auxv\n(\n" + ",\n".join(probes) + ")\n"
+        expected = (None,) * len(fields) + (Some((31, 8, auxiliary(FULL))),)
+        self.compare_text(body, LIBRARIES, PLANS, display(expected), check_file=True)
+
+    def test_incomplete(self):
+        body = TRANSACTION + """
+failed is stage ((program, proposal), observed with (low is 65041))
+absent-entry is key-of failed
+nothing is offer ((initial, saved), absent-entry)
+refused is finish ((initial, saved), (nothing, closed, authorized))
+(
+  absent-entry, releases nothing, visible (after refused),
+  entry (table (plan refused), 0), drops (plan refused),
+  retain (failed, visible running), visible running
+)
+"""
+        expected = (None, [], ORIGINAL, MARKED, [], None, NEW)
+        self.compare_text(body, LIBRARIES + VFS_LIBRARY, [*PLANS, DESCRIPTORS],
+                          display(expected), check_file=True)
 
 
 if __name__ == "__main__":

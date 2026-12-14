@@ -140,3 +140,73 @@ pub plan-entry is fn (
   proposal
     None then NoEntryProposal
     Some data then with-placement ((request, report), data)
+
+# TK-VFS-PROGRAM-IMAGE-001. A proposal identifies the change for the
+# descriptor owner. An independent owner still has to approve it.
+stack-owner is fn (
+  (identity : (Int, Int), position : Int, words : List Int, bytes : List Int, payloads : List (Int, List Int))
+) -> (Int, Int)
+  identity
+
+successor is fn ((life : Int, generation : Int)) -> Int
+  generation
+
+program-key is fn (
+  (source : (Int, Int, Int, Int, Int, Int), fresh : Int),
+  (object : Int, description : Int, size : Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)
+  Some (source, object, description, size, fresh)
+
+prepared-key is fn (
+  (source : (Int, Int, Int, Int, Int, Int), target : (Int, Int, Int), initial : Int, stack : ((Int, Int), Int, List Int, List Int, List (Int, List Int)))
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)
+  owner is stack-owner stack
+  program-key ((source, successor owner), target)
+
+pub entry-key is fn (proposal : EntryProposal) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int) is None
+  proposal
+    NoEntryProposal then absent
+    PreparedEntry data then prepared-key data
+
+# Project only the saved vector after matching every visible field.
+# The transient payloads must not become part of the procfs file.
+no-vector is fn () -> Optional (Int, Int, List Int)
+  absent : Optional (Int, Int, List Int) is None
+  absent
+
+saved-vector is fn (
+  (life : Int, generation : Int),
+  (identity : (Int, Int), position : Int, words : List Int, bytes : List Int, payloads : List (Int, List Int))
+) -> Optional (Int, Int, List Int)
+  identity = (life, generation)
+    false then no-vector ()
+    true then Some (life, generation, bytes)
+
+process-id is fn ((life : Int, generation : Int, pid : Int, tid : Int, object : Int, size : Int)) -> Int
+  pid
+
+same-file? is fn ((object : Int, description : Int, size : Int), (file : Int, length : Int)) -> Boolean
+  (object = file) and (size = length)
+
+confirmed-vector is fn (
+  (source : (Int, Int, Int, Int, Int, Int), target : (Int, Int, Int), initial : Int, stack : ((Int, Int), Int, List Int, List Int, List (Int, List Int))),
+  (life : Int, generation : Int, pid : Int, tid : Int, object : Int, size : Int)
+) -> Optional (Int, Int, List Int)
+  caller is (pid = (process-id source)) and (tid = pid)
+  file is same-file? (target, (object, size))
+  caller and (file and (same-lifetime? (source, (life, generation))))
+    false then no-vector ()
+    true then saved-vector ((life, generation), stack)
+
+for-running is fn (proposal : EntryProposal, current : (Int, Int, Int, Int, Int, Int)) -> Optional (Int, Int, List Int)
+  proposal
+    NoEntryProposal then no-vector ()
+    PreparedEntry data then confirmed-vector (data, current)
+
+pub confirmed-auxv is fn (
+  proposal : EntryProposal, running : Optional (Int, Int, Int, Int, Int, Int)
+) -> Optional (Int, Int, List Int)
+  running
+    None then no-vector ()
+    Some current then for-running (proposal, current)
