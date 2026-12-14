@@ -732,10 +732,12 @@ pub inode-bitmap is fn (
 
 # TK-DEC-467. Unknown, free and allocated are distinct observations.
 # Bits within each byte run from the low bit to the high bit.
-bit-set? is fn (bytes : List Int, index : Int) -> Boolean
-  position is index % 8
+bit-weight is fn (position : Int) -> Int
   steps is collect (0 iterate ({ i } i + 1) take-while ({ i } i < position))
-  mask is steps fold 1 { power, step } power * 2
+  steps fold 1 { power, step } power * 2
+
+bit-set? is fn (bytes : List Int, index : Int) -> Boolean
+  mask is bit-weight (index % 8)
   byte is little (bytes, divide (index, 8), 1)
   ((divide (byte, mask)) % 2) = 1
 
@@ -965,3 +967,171 @@ pub root-block is fn (entry : RootEntry, logical : Int) -> BlockPlan
   root-layout (entry, logical)
     NoLayout then NoRootBlock
     ReadyLayout data then resolve-layout data
+
+# TK-DEC-471. A full bitmap block has three distinct boundaries.
+# The group span determines checksum coverage, the actual group end
+# starts the padding, and the filesystem block ends the delivery.
+pub BlockAllocation is Union
+  UnavailableBlockMap
+  BadBlockChecksum
+  InvalidBlockBitmap
+  FreeRootBlock
+  AllocatedRootBlock : (BlockPlan, Int)
+
+block-size-of is fn ((size : Int, first : Int, limit : Int, span : Int, floor : Int)) -> Int
+  size
+
+bitmap-location is fn ((bitmap : Int, allocation : Int, start : Int, stop : Int)) -> Int
+  bitmap
+
+block-seed is fn ((seed : Int, low : Int, high : Int, initial : Int)) -> Int
+  seed
+
+next-ticket? is fn (
+  (primary : Int, descriptor : Int, allocation : Int, inode : Int), ticket : Int
+) -> Boolean
+  fresh is (not (ticket = allocation)) and (not (ticket = inode))
+  early is (ticket = primary) or (ticket = descriptor)
+  (ticket > 0) and (fresh and (not early))
+
+block-selection is fn (
+  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), checks : (Int, Int, Int, Int), mapping : (Int, Int, Int, Int)),
+  (ticket : Int, space : Int)
+) -> Selection
+  size is block-size-of layout
+  offset is (bitmap-location metadata) * size
+  valid is (space >= size) and (next-ticket? (tickets, ticket))
+  choose-range (valid, SelectedRange (region, (ticket, offset, size, space), block-seed checks))
+
+select-bitmap is fn (plan : BlockPlan, input : (Int, Int)) -> Selection
+  plan
+    MappedRootBlock fields then block-selection (fields, input)
+    otherwise NoSelection
+
+pub block-bitmap-read is fn (
+  plan : BlockPlan, input : (Int, Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  selected-request (select-bitmap (plan, input))
+
+# Check a half-open range using at most two partial bytes. All bits
+# above a short last group's end must also be set in its last byte.
+bits-in-byte? is fn (bytes : List Int, (index : Int, start : Int, stop : Int)) -> Boolean
+  value is little (bytes, index, 1)
+  end is bit-weight stop
+  end = 0
+    true then false
+    false then (value % end) >= (end - (bit-weight start))
+
+full-range? is fn (bytes : List Int, (start : Int, stop : Int)) -> Boolean
+  first is divide (start, 8)
+  last is divide (stop - 1, 8)
+  upper is ((stop - 1) % 8) + 1
+  first = last
+    true then bits-in-byte? (bytes, (first, start % 8, upper))
+    false then multiple-bytes? (bytes, (first, last, start % 8, upper))
+
+multiple-bytes? is fn (
+  bytes : List Int, (first : Int, last : Int, lower : Int, upper : Int)
+) -> Boolean
+  left is bits-in-byte? (bytes, (first, lower, 8))
+  right is bits-in-byte? (bytes, (last, 0, upper))
+  middle is bytes select-index ((first + 1) .. last)
+  whole is middle fold true { ok, b } ok and (b = 255)
+  left and (right and whole)
+
+padding? is fn (bytes : List Int, (used : Int, capacity : Int)) -> Boolean
+  used = capacity
+    true then true
+    false then full-range? (bytes, (used, capacity))
+
+local-bits? is fn (
+  (bytes : List Int, first : Int), (bitmap : Int, allocation : Int, start : Int, stop : Int)
+) -> Boolean
+  maps is (bit-set? (bytes, bitmap - first)) and (bit-set? (bytes, allocation - first))
+  maps and (full-range? (bytes, (start - first, stop - first)))
+
+structure? is fn (
+  (size : Int, first : Int, limit : Int, span : Int, floor : Int),
+  (bytes : List Int, metadata : (Int, Int, Int, Int))
+) -> Boolean
+  trailing is padding? (bytes, (limit - first, size * 8))
+  primary is full-range? (bytes, (0, floor - first))
+  trailing and (primary and (local-bits? ((bytes, first), metadata)))
+
+block-index is fn (
+  (size : Int, first : Int, limit : Int, span : Int, floor : Int), (length : Int, flags : Int, logical : Int, physical : Int)
+) -> Int
+  physical - first
+
+coverage is fn ((size : Int, first : Int, limit : Int, span : Int, floor : Int)) -> Int
+  divide (span, 8)
+
+block-match? is fn ((seed : Int, low : Int, high : Int, initial : Int), residue : Int) -> Boolean
+  upper is (high = (-1)) or (high = (divide (residue, 65536)))
+  upper and (low = (residue % 65536))
+
+allocated-block is fn (
+  plan : BlockPlan, (ticket : Int, index : Int, bytes : List Int)
+) -> BlockAllocation
+  bit-set? (bytes, index)
+    false then FreeRootBlock
+    true then AllocatedRootBlock (plan, ticket)
+
+checked-bits is fn (
+  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), checks : (Int, Int, Int, Int), mapping : (Int, Int, Int, Int)),
+  (plan : BlockPlan, ticket : Int, bytes : List Int, residue : Int)
+) -> BlockAllocation
+  block-match? (checks, residue)
+    false then BadBlockChecksum
+    true then valid-bits ((layout, metadata, mapping), (plan, ticket, bytes))
+
+valid-bits is fn (
+  (layout : (Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), mapping : (Int, Int, Int, Int)),
+  (plan : BlockPlan, ticket : Int, bytes : List Int)
+) -> BlockAllocation
+  structure? (layout, (bytes, metadata))
+    false then InvalidBlockBitmap
+    true then allocated-block (plan, (ticket, block-index (layout, mapping), bytes))
+
+measure-block-map is fn (
+  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), checks : (Int, Int, Int, Int), mapping : (Int, Int, Int, Int)),
+  (plan : BlockPlan, seed : Int, ticket : Int, bytes : List Int)
+) -> BlockAllocation
+  prefix is bytes select-index (0 .. (coverage layout))
+  fields is (region, tickets, layout, metadata, checks, mapping)
+  checksums crc32c crc32c (seed, prefix)
+    None then UnavailableBlockMap
+    Some residue then checked-bits (fields, (plan, ticket, bytes, residue))
+
+block-receipt is fn (
+  plan : BlockPlan, (seed : Int, ticket : Int, bytes : List Int)
+) -> BlockAllocation
+  plan
+    NoRootBlock then UnavailableBlockMap
+    MappedRootBlock fields then measure-block-map (fields, (plan, seed, ticket, bytes))
+
+matched-block is fn (
+  selection : Selection, delivery : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
+) -> Optional (Int, Int, List Int)
+  absent : Optional (Int, Int, List Int) is None
+  selection
+    SelectedRange expected then delivered-block (expected, delivery)
+    otherwise absent
+
+delivered-block is fn (
+  expected : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), Int),
+  delivery : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
+) -> Optional (Int, Int, List Int)
+  absent : Optional (Int, Int, List Int) is None
+  delivery
+    None then absent
+    Some observed then match-record (expected, observed)
+
+pub block-bitmap is fn (
+  (plan : BlockPlan, ticket : Int, space : Int),
+  delivery : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
+) -> BlockAllocation
+  selection is select-bitmap (plan, (ticket, space))
+  matched-block (selection, delivery)
+    None then UnavailableBlockMap
+    Some info then block-receipt (plan, info)
