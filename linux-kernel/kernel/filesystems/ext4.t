@@ -209,3 +209,53 @@ pub primary-geometry is fn (
   region
     None then UnavailablePrimary
     Some selected then from-volume ((selected, ticket), delivery)
+
+# TK-DEC-459. The ordinary table starts one block after the primary.
+# Keep the seed private to the calculation and send only a read range.
+Selection is Union
+  NoSelection
+  DistributedTable
+  SelectedRange : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), Int)
+
+choose-range is fn (valid : Boolean, candidate : Selection) -> Selection
+  valid
+    true then candidate
+    false then NoSelection
+
+group-range is fn (
+  (region : (Int, Int, Int, Int, Int, Int), prior : Int, size : Int, blocks : Int, first : Int, groups : Int, span : Int, per-group : Int, inode : Int, width : Int, compatible : Int, incompatible : Int, readonly : Int),
+  (seed : Int, group : Int, ticket : Int, space : Int)
+) -> Selection
+  start is (first + 1) * size
+  fits is (start + (groups * width)) <= (blocks * size)
+  index-ok is (group >= 0) and ((group < groups) and (group < 4294967296))
+  fresh is (ticket > 0) and (not (ticket = prior))
+  valid is (index-ok and fresh) and (fits and (width <= space))
+  request is (ticket, start + (group * width), width, space)
+  (incompatible % 32) < 16
+    false then DistributedTable
+    true then choose-range (valid, SelectedRange (region, request, seed))
+
+select-group is fn (
+  (facts : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), seed : Int),
+  (group : Int, ticket : Int, space : Int)
+) -> Selection
+  group-range (facts, (seed, group, ticket, space))
+
+selection is fn (primary : Primary, input : (Int, Int, Int)) -> Selection
+  primary
+    ChecksummedGeometry verified then select-group (verified, input)
+    otherwise NoSelection
+
+read-range is fn (
+  (region : (Int, Int, Int, Int, Int, Int), request : (Int, Int, Int, Int), seed : Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  Some (region, request)
+
+pub descriptor-read is fn (
+  primary : Primary, input : (Int, Int, Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+  selection (primary, input)
+    SelectedRange found then read-range found
+    otherwise absent
