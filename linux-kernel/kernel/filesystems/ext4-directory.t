@@ -192,25 +192,53 @@ pub records is fn (inodes : Int, bytes : List Int) -> Optional List (Int, Int, I
     false then absent
     true then bounded-records (inodes, bytes)
 
-# TK-DEC-475. Check the physical positions of dot and dot-dot before
-# dropping unused slots. File type zero means the type is unknown.
-anchor? is fn ((position : Int, inode : Int, kind : Int, name : List Int)) -> Boolean
+# TK-DEC-492. The walk supplies both inode numbers. Check the two
+# leading names on each continuation as well as on the first block.
+anchor? is fn (
+  (inode : Int, offset : Int, kind : Int, name : List Int), (expected : Int, parent : Boolean)
+) -> Boolean
   empty : List Int is Empty
   dot is empty append 46
-  here is (position = 0) and (name = dot)
-  parent is (position = 1) and (name = (dot append 46))
+  here is (not parent) and (name = dot)
+  above is parent and (name = (dot append 46))
   directory is (kind = 0) or (kind = 2)
-  (inode = 2) and (directory and (here or parent))
+  ((inode > 0) and (inode = expected)) and (directory and (here or above))
+
+parent? is fn (rows : List (Int, Int, Int, List Int), number : Int) -> Boolean
+  rows
+    Empty then false
+    Entry (row, rest) then anchor? (row, (number, true))
+
+anchors? is fn (rows : List (Int, Int, Int, List Int), (current : Int, parent : Int)) -> Boolean
+  rows
+    Empty then false
+    Entry (row, rest) then (anchor? (row, (current, false))) and (parent? (rest, parent))
+
+anchored is fn (
+  result : Optional List (Int, Int, Int, List Int), pair : (Int, Int)
+) -> Optional List (Int, Int, Int, List Int)
+  absent : Optional List (Int, Int, Int, List Int) is None
+  result
+    None then absent
+    Some rows then checked-anchors (rows, anchors? (rows, pair))
+
+checked-anchors is fn (
+  rows : List (Int, Int, Int, List Int), valid : Boolean
+) -> Optional List (Int, Int, Int, List Int)
+  absent : Optional List (Int, Int, Int, List Int) is None
+  valid
+    true then Some rows
+    false then absent
 
 keep-name is fn (
   (position : Int, rows : List (Int, Int, Int, List Int), valid : Boolean),
   (inode : Int, end : Int, kind : Int, name : List Int)
 ) -> (Int, List (Int, Int, Int, List Int), Boolean)
   unique is rows fold true { ok, (other, stop, hint, key) } ok and (not (key = name))
-  proper is (position >= 2) or (anchor? (position, inode, kind, name))
   next is rows append (inode, end, kind, name)
-  (position + 1, next, valid and (unique and proper))
+  (position + 1, next, valid and unique)
 
+# Never let a discarded slot move a later dot into either position.
 include-slot is fn (
   (position : Int, rows : List (Int, Int, Int, List Int), valid : Boolean),
   (inode : Int, end : Int, kind : Int, name : List Int)
@@ -250,7 +278,7 @@ pub first-entries is fn (
   absent : Optional List (Int, Int, Int, List Int) is None
   logical = 0
     false then absent
-    true then first-block (context, (inodes, bytes))
+    true then anchored (first-block (context, (inodes, bytes)), (2, 2))
 
 # TK-DEC-476. Keep active starts until the next live entry or EOF
 # supplies the continuation. Even an unused slot moves the position.
@@ -287,6 +315,12 @@ pub append-linear is fn (
   (context : (Int, Int, Int, Int), inodes : Int, logical : Int, bytes : List Int),
   prior : List (Int, Int, Int, List Int)
 ) -> Optional List (Int, Int, Int, List Int)
+  append-directory ((context, inodes, logical, bytes), ((2, 2), prior))
+
+pub append-directory is fn (
+  (context : (Int, Int, Int, Int), inodes : Int, logical : Int, bytes : List Int),
+  (pair : (Int, Int), prior : List (Int, Int, Int, List Int))
+) -> Optional List (Int, Int, Int, List Int)
   absent : Optional List (Int, Int, Int, List Int) is None
   base : Int is logical * (entry-count bytes)
   count is entry-count prior
@@ -294,7 +328,7 @@ pub append-linear is fn (
   later is (logical > 0) and (count >= 2)
   first or later
     false then absent
-    true then append-checked ((context, bytes), (base, inodes, prior))
+    true then anchored (append-checked ((context, bytes), (base, inodes, prior)), pair)
 
 append-checked is fn (
   (context : (Int, Int, Int, Int), bytes : List Int),
