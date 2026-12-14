@@ -106,8 +106,10 @@ when the control flow is uncertain.
 Respect safety denials across tools and sessions. Stop the affected operation
 and any queued retries. Continue independent work that removes the risky
 behavior. Preserve the original acceptance criteria and report missing evidence.
-On resumption, [check the handoff](.agents/skills/topal-debug/SKILL.md#resume-from-evidence)
-before running a pending command or restoring a diagnostic from saved work.
+On resumption, [check the handoff and workload](.agents/skills/topal-debug/SKILL.md#resume-from-evidence)
+before requesting sandbox access, running a pending command or restoring
+a saved diagnostic. A saved permission for a command or its wrapper
+leaves the safety pause in force.
 
 ## Host resource safety
 
