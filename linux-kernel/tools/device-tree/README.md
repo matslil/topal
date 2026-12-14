@@ -185,6 +185,41 @@ the file keeps the same name through replacement. The old access
 decision must cease to work. A matching decision after confirmed
 startup must return all twelve bytes.
 
+## Check a process count across attempts
+
+Start with the [fixed counts](test_process_count.py) and [caller](test_exec_account.py).
+Only invented labels, numbers and bytes enter the [count policy](../../kernel/policy/process-count.t)
+and [startup decisions](../../kernel/arch/x86_64/startup/lookup.t).
+No live process table, permission change or guest program is needed.
+The boot case uses the [namespace](../../kernel/linux/boot-namespace.t)
+and [running image](../../kernel/vfs/descriptors.t) as data.
+
+For hosted execution, review the [selected modules](published_directory.py)
+and [compiler checks](test_compiled_policy.py). Stop on the first failure.
+The five count cases include a child with four threads and a parent
+with six. Both fit their respective limits. Lowering the task limit or
+raising the parent count by one must give excess. A missing parent
+leaves the result unknown.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_process_count.py -f -v \
+  ProcessCount.test_single ProcessCount.test_parents ProcessCount.test_incomplete \
+  ProcessCount.test_labels ProcessCount.test_widths
+```
+
+The nine account cases include retries on the same image. Expect a
+fresh query after `EAGAIN`. An admitted task stays clear after a missing
+file or permission failure. A stale answer cannot admit a later call.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_exec_account.py -f -v \
+  ExecAccount.test_request ExecAccount.test_threshold ExecAccount.test_names \
+  ExecAccount.test_stale ExecAccount.test_displaced ExecAccount.test_invalid \
+  ExecAccount.test_adoption ExecAccount.test_permission ExecAccount.test_boot
+```
+
+See [results and remaining obligations](../../step-4-runtime-environments.md#carrying-the-process-limit-across-attempts).
+
 ## Check the process limit before file search
 
 Read the [fixed caller and observations](test_program_attempt.py).
