@@ -174,3 +174,102 @@ pub program-target is fn (
   admitted
     None then UnconfirmedTarget
     Some current then for-request ((name, current), report)
+
+# TK-X64-EXEC-OPEN-001. Neither a mode nor an object number grants
+# execution. The process owner supplies a separate answer for this
+# exact pending check. Recheck the caller for both approval and error.
+pub ProgramOpen is Union
+  UnknownProgramOpen
+  ProgramOpenError : ((Int, Int, Int, Int, Int, Int), Int)
+  ApprovedProgram : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int)
+
+no-check is fn () -> Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int) is None
+  absent
+
+pending-check is fn (
+  choice : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int),
+  running : Optional (Int, Int, Int, Int, Int, Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int)
+  running
+    None then no-check ()
+    Some current then if-current (choice, current)
+
+if-current is fn (
+  (source : (Int, Int, Int, Int, Int, Int), name : List Int, object : Int, size : Int, mode : Int),
+  current : (Int, Int, Int, Int, Int, Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int)
+  source = current
+    true then Some (source, name, object, size, mode)
+    false then no-check ()
+
+pub program-check is fn (
+  target : ProgramTarget, running : Optional (Int, Int, Int, Int, Int, Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int)
+  target
+    CheckProgram data then pending-check (data, running)
+    otherwise no-check ()
+
+with-description is fn (
+  (source : (Int, Int, Int, Int, Int, Int), name : List Int, object : Int, size : Int, mode : Int),
+  (code : Int, description : Int)
+) -> ProgramOpen
+  (code = 0) and (description > 0)
+    true then ApprovedProgram (source, name, object, size, mode, description)
+    false then UnknownProgramOpen
+
+without-description is fn (
+  (source : (Int, Int, Int, Int, Int, Int), name : List Int, object : Int, size : Int, mode : Int),
+  code : Int
+) -> ProgramOpen
+  (code < 0) and (code >= -4095)
+    true then ProgramOpenError (source, code)
+    false then UnknownProgramOpen
+
+open-status is fn (
+  pending : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int),
+  (code : Int, description : Optional Int)
+) -> ProgramOpen
+  description
+    None then without-description (pending, code)
+    Some id then with-description (pending, (code, id))
+
+open-check is fn (
+  (pending : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int), observed : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int)),
+  result : (Int, Optional Int)
+) -> ProgramOpen
+  pending = observed
+    true then open-status (pending, result)
+    false then UnknownProgramOpen
+
+reported-check is fn (
+  pending : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int),
+  (observed : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int), code : Int, description : Optional Int)
+) -> ProgramOpen
+  observed
+    None then UnknownProgramOpen
+    Some key then open-check ((pending, key), (code, description))
+
+pending-open is fn (
+  pending : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int),
+  report : Record (checked : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int), status : Optional Int, description : Optional Int)
+) -> ProgramOpen
+  report status
+    None then UnknownProgramOpen
+    Some code then reported-check (pending, (report checked, code, report description))
+
+pub program-open is fn (
+  (target : ProgramTarget, running : Optional (Int, Int, Int, Int, Int, Int)),
+  report : Record (checked : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int), status : Optional Int, description : Optional Int)
+) -> ProgramOpen
+  program-check (target, running)
+    None then UnknownProgramOpen
+    Some pending then pending-open (pending, report)
+
+pub program-key is fn (
+  opening : ProgramOpen
+) -> Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int) is None
+  opening
+    ApprovedProgram data then Some data
+    otherwise absent
