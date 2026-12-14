@@ -602,3 +602,82 @@ groups, a live root mount and user delivery remain unverified. Name
 and ticket comparisons still require work proportional to the prior
 entries for each insertion. No disk image, guest or private diagnostic
 was used.
+
+## Looking up a root member
+
+[TK-EXT4-LOOKUP-001](design/root-block.md#tk-ext4-lookup-001)
+uses the [ordinary inode rules](knowledge/common/kernel-design.md#lk-core-ext4-009--ordinary-directory-targets)
+for a plain directory on stable media. The
+[lookup examples](tools/device-tree/test_ext4_lookup.py) start with
+invented bytes. The two-block case uses the same extents as the
+[linear walk](#walking-the-linear-root).
+
+TK-DEC-479 keeps the first ordinary number, journal, three quotas and
+orphan file number with the checked primary. Revision zero fixes the
+threshold at 11. The example for a later revision sets it to 17 and
+reserves five other numbers above it. Changing a reservation without
+updating the checksum invalidates the primary. The dedicated reader
+can still load root inode 2.
+
+TK-DEC-480 looks for the exact bytes of an ordinary component. It accepts
+names up to 255 octets and compares non-UTF-8 data as bytes. It refuses 256, empty names, slash,
+NUL, out-of-range values and dot components. Only a complete listing can
+establish a miss. A duplicate match, free slot or reserved target leaves
+the result unavailable. The root's inode bitmap supplies allocation.
+
+| Component | Inode | Hint | Byte offset in the synthetic group |
+| --- | ---: | --- | ---: |
+| `bin` | 11 | Directory | 10752 |
+| `shell` | 13 | Regular | 11264 |
+| `alt` | 13 | Unknown | 11264 |
+| `Bin` | Absent | — | No request |
+
+The table starts at 8192. Its slots are 256 bytes wide and count
+from inode 1. Tickets 11 to 14 belong to the primary, descriptor,
+inode map and root inode. Each directory block consumes one bitmap
+ticket and one data ticket. The target needs a fresh ticket, 17 in
+the one-block example and 19 in the two-block example.
+
+TK-DEC-481 uses the same selection rules when the reply arrives.
+The [inode reader](kernel/filesystems/ext4.t) checks the selected
+range and the checksum tied to the inode number and generation.
+Two names can refer to the same file. Each retains its own hint.
+A separate directory example gives `shell` a regular-file hint and
+a directory inode with generation 76. The returned type is directory.
+An absent name cannot consume that same reply.
+
+The [metadata comparisons](tools/device-tree/test_ext4_inode.py)
+cover seven file types. A regular file can use the high size word
+without the large-directory feature. Other types require that feature
+to count the high word. The upper accepted length is 2⁶³ − 1. A
+larger value, zero links, an unknown mode or the attribute inode flag
+prevents an ordinary result even with a correct checksum.
+
+### Validation
+
+The original two-block history comparison ended with code 241 after
+both interpreter results. The report confirms neither compiler build
+and gives no cause. The initial caller wrote out eight separate slot
+checks. The revised caller folds over tickets 11 through 19 and
+returns nine separate decisions. It checks the short buffer and the
+exact accepted request separately. No bound or deadline changed.
+
+For the receipt comparison, each row starts from the same selected
+name. The test refuses a different reply ticket, a matching but reused
+ticket, slot 11's offset, a short receipt and too little room. A
+matching control succeeds. Separate checks refuse a changed byte and
+an otherwise valid inode checksum calculated for slot 11.
+
+All 13 [lookup cases](tools/device-tree/README.md#check-a-root-member)
+and three inode summary cases passed. The 12 regression cases covered
+the primary seed, descriptor order, inode allocation, block reads and
+1 KiB and 4 KiB directory listings. Each of the 28 cases passed both
+interpreter entry points and the hosted `-O0` and `-O2` comparisons
+under a 512 MiB limit with zero swap.
+
+High-risk self-review covered the ordinary range, reserved numbers,
+exact byte matching, hard links, stale replies and checksum identity.
+The reader assumes a trusted owner and stable inputs. A verified
+target grants no access rights. Other groups, file contents, mount
+crossings and publication through the VFS remain open. No image,
+device, VM or paused diagnostic was used.

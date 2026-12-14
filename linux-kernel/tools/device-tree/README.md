@@ -187,7 +187,8 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4Inode.test_extension Ext4Inode.test_low Ext4Inode.test_legacy \
   Ext4Inode.test_delivery Ext4Inode.test_identity Ext4Inode.test_generation \
   Ext4Inode.test_directory Ext4Inode.test_empty Ext4Inode.test_counts \
-  Ext4Inode.test_wide Ext4Inode.test_board
+  Ext4Inode.test_wide Ext4Inode.test_board Ext4Inode.test_summary \
+  Ext4Inode.test_types Ext4Inode.test_large_directory
 ```
 
 Compare the [recorded results](../../step-4-root-block.md#selecting-the-root-inode).
@@ -319,6 +320,36 @@ Keep the type hint, inode number, next cookie and byte count separate.
 A missing second allocation and a duplicate in the second block both
 withhold the complete listing. An unavailable listing must never
 become an empty directory at the VFS boundary.
+
+## Check a root member
+
+Read the [fixed entries and requests](test_ext4_lookup.py) and
+[selection rules](../../design/root-block.md#tk-ext4-lookup-001).
+The table begins at byte 8192 in group zero. Slot 13 starts at
+8192 + 12 × 256, or 11264. A request at 10752 would select slot 11.
+Both names `shell` and `alt` refer to slot 13. Only the first
+provides a type hint. Work out the expected request before checking
+[the results](../../step-4-root-block.md#looking-up-a-root-member).
+The numbers require no device, mounted directory or image.
+
+For a Topal comparison, review [the walk inputs](#check-a-linear-root-walk)
+and the [synthetic inode layout](test_ext4_inode.py). The names,
+table, allocation bits and replies all come from the fixtures.
+The selected Topal modules use only the checksum and filesystem code.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_lookup.py -f -v \
+  Ext4Lookup.test_reserved Ext4Lookup.test_revision Ext4Lookup.test_coverage \
+  Ext4Lookup.test_components Ext4Lookup.test_width Ext4Lookup.test_names \
+  Ext4Lookup.test_history Ext4Lookup.test_free Ext4Lookup.test_internal \
+  Ext4Lookup.test_target Ext4Lookup.test_hint Ext4Lookup.test_receipt \
+  Ext4Lookup.test_checksum
+```
+
+Check the outcome for each ticket. A two-block walk uses tickets
+11 through 18. Number 19 can select the target with 256 bytes of
+space. An absent name, an unavailable lookup and a selected name
+awaiting a valid inode reply are different outcomes.
 
 ## Check a procfs root
 

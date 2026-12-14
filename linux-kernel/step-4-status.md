@@ -205,7 +205,10 @@ accepting one full synthetic directory block. The [directory reader](step-4-root
 checks the first linear root block and retains its origin with the
 names. The [linear walk](step-4-root-block.md#walking-the-linear-root)
 keeps the same root for successive blocks and supplies a listing
-only at EOF. Indexed directories, target inode checks,
+only at EOF. [Ordinary root lookup](step-4-root-block.md#looking-up-a-root-member)
+distinguishes a missing component from an unavailable lookup and
+verifies an allocated target in the same group. The inode mode
+supplies its type. Access checks, target file data, indexed directories,
 external extent nodes, other groups, partition discovery, queue
 operation, full filesystem validation and a live root mount remain open.
 
