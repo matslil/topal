@@ -88,7 +88,8 @@ does not distinguish the ext family members or establish mountability.
 Linux reads the [containing block](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/super.c#L5137-L5187)
 before deriving the filesystem block size. The [encoded fields](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ext4.h#L1363-L1435)
 include a low block count and a high count used [only with the 64-bit feature](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ext4.h#L3461-L3469).
-Check [descriptor and inode dimensions](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/super.c#L5288-L5320),
+Check [revision and first inode](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/super.c#L4562-L4578),
+[descriptor and inode dimensions](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/super.c#L5288-L5320),
 [cluster consistency](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/super.c#L4452-L4490)
 and the [volume and group bounds](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/super.c#L4842-L4891).
 The block count can leave part of the partition unused. The last

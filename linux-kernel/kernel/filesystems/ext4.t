@@ -1,0 +1,164 @@
+use language (version is v0.1)
+
+# TK-EXT4-PRIMARY-001. A preliminary geometry observation authorizes
+# no mount. Retain the source and feature words for the next checks.
+pub Primary is Union
+  UnavailablePrimary
+  DifferentFormat
+  InvalidGeometry
+  UnsupportedLayout
+  PrimaryGeometry : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int)
+
+pub primary-read is fn (ticket : Int, space : Int) -> (Int, Int, Int, Int)
+  (ticket, 1024, 1024, space)
+
+value is fn ((total : Int, scale : Int)) -> Int
+  total
+
+little is fn ((bytes : List Int, start : Int, width : Int)) -> Int
+  field is bytes select-index (start .. (start + width))
+  value (field fold (0, 1) { (n, scale), b } (n + (scale * b), scale * 256))
+
+word is fn (bytes : List Int, start : Int) -> Int
+  little (bytes, start, 4)
+
+quotient is fn ((whole : Int, remainder : Int)) -> Int
+  whole
+
+divide is fn (value : Int, divisor : Int) -> Int
+  divisor = 0
+    true then 0
+    false then quotient (value /% divisor)
+
+# The caller has checked that the exponent is at most six.
+block-size is fn (exponent : Int) -> Int
+  steps is collect (0 iterate ({ i } i + 1) take-while ({ i } i < exponent))
+  steps fold 1024 { size, step } size * 2
+
+power? is fn (value : Int) -> Boolean
+  powers is collect (1 iterate ({ i } i * 2) take-while ({ i } i <= value))
+  powers fold false { found, n } found or (n = value)
+
+inode-size is fn (bytes : List Int) -> Int
+  (word (bytes, 76)) = 0
+    true then 128
+    false then little (bytes, 88, 2)
+
+first-inode? is fn (bytes : List Int) -> Boolean
+  (word (bytes, 76)) = 0
+    true then true
+    false then (word (bytes, 84)) >= 11
+
+descriptor-size is fn (bytes : List Int, wide : Boolean) -> Int
+  wide
+    true then little (bytes, 254, 2)
+    false then 32
+
+block-count is fn (bytes : List Int, wide : Boolean) -> Int
+  low is word (bytes, 4)
+  wide
+    true then low + ((word (bytes, 336)) * 4294967296)
+    false then low
+
+units-fit? is fn (size : Int, unit : Int) -> Boolean
+  unit = 0
+    true then false
+    false then (unit > 0) and ((size % unit) = 0)
+
+storage? is fn (
+  (device : Int, generation : Int, base : Int, length : Int, unit : Int, limit : Int),
+  (blocks : Int, size : Int, first : Int)
+) -> Boolean
+  bytes is blocks * size
+  fits is (bytes >= 2048) and (bytes <= length)
+  initial is ((size = 1024) and (first = 1)) or ((size > 1024) and (first = 0))
+  (fits and initial) and ((first < blocks) and (units-fit? (size, unit)))
+
+records? is fn (
+  (size : Int, inode : Int, descriptor : Int), (wide : Boolean, per-group : Int)
+) -> Boolean
+  inode-ok is (inode >= 128) and ((inode <= size) and (power? inode))
+  desc-ok is ((not wide) or (descriptor >= 64)) and ((descriptor <= 1024) and (power? descriptor))
+  count-ok is (per-group >= (divide (size, inode))) and (per-group <= (size * 8))
+  inode-ok and (desc-ok and count-ok)
+
+groups? is fn (
+  (bytes : List Int, size : Int, span : Int),
+  (groups : Int, per-group : Int, descriptor : Int)
+) -> Boolean
+  one-unit is (word (bytes, 24)) = (word (bytes, 28))
+  one-bitmap is (span > 0) and (span <= (size * 8))
+  clusters is one-unit and ((word (bytes, 36)) = span)
+  bounded is (groups > 0) and (groups <= (4294967296 - (divide (size, descriptor))))
+  exact is (groups * per-group) = (word (bytes, 0))
+  (one-bitmap and clusters) and (bounded and exact)
+
+geometry is fn (
+  (region : (Int, Int, Int, Int, Int, Int), ticket : Int, bytes : List Int, size : Int),
+  (compatible : Int, incompatible : Int, readonly : Int)
+) -> Primary
+  wide is (incompatible % 256) >= 128
+  blocks is block-count (bytes, wide)
+  first is word (bytes, 20)
+  span is word (bytes, 32)
+  per-group is word (bytes, 40)
+  inode is inode-size bytes
+  descriptor is descriptor-size (bytes, wide)
+  groups is divide (((blocks - first) + span) - 1, span)
+  storage is storage? (region, (blocks, size, first))
+  records is records? ((size, inode, descriptor), (wide, per-group))
+  consistent is groups? ((bytes, size, span), (groups, per-group, descriptor))
+  (storage and records) and (consistent and (first-inode? bytes))
+    false then InvalidGeometry
+    true then PrimaryGeometry (region, ticket, size, blocks, first, groups, span, per-group, inode, descriptor, compatible, incompatible, readonly)
+
+ordinary is fn (
+  (region : (Int, Int, Int, Int, Int, Int), ticket : Int, bytes : List Int), exponent : Int
+) -> Primary
+  readonly is word (bytes, 100)
+  (readonly % 1024) >= 512
+    true then UnsupportedLayout
+    false then geometry ((region, ticket, bytes, block-size exponent), (word (bytes, 92), word (bytes, 96), readonly))
+
+layout is fn ((region : (Int, Int, Int, Int, Int, Int), ticket : Int, bytes : List Int)) -> Primary
+  exponent is word (bytes, 24)
+  exponent > 6
+    true then InvalidGeometry
+    false then ordinary ((region, ticket, bytes), exponent)
+
+identify is fn ((region : (Int, Int, Int, Int, Int, Int), ticket : Int, bytes : List Int)) -> Primary
+  (little (bytes, 56, 2)) = 61267
+    true then layout (region, ticket, bytes)
+    false then DifferentFormat
+
+validate is fn ((region : (Int, Int, Int, Int, Int, Int), ticket : Int, bytes : List Int)) -> Primary
+  valid is bytes fold true { ok, b } ok and ((b >= 0) and (b < 256))
+  valid
+    true then identify (region, ticket, bytes)
+    false then UnavailablePrimary
+
+inspect is fn (
+  (region : (Int, Int, Int, Int, Int, Int), ticket : Int),
+  (observed : (Int, Int, Int, Int, Int, Int), serial : Int, offset : Int, count : Int, bytes : List Int)
+) -> Primary
+  same is (region = observed) and ((ticket > 0) and (ticket = serial))
+  primary is (offset = 1024) and (count = 1024)
+  same and (primary and ((entry-count bytes) = count))
+    true then validate (region, ticket, bytes)
+    false then UnavailablePrimary
+
+from-volume is fn (
+  (region : (Int, Int, Int, Int, Int, Int), ticket : Int),
+  delivery : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
+) -> Primary
+  delivery
+    None then UnavailablePrimary
+    Some observed then inspect ((region, ticket), observed)
+
+pub primary-geometry is fn (
+  (region : Optional (Int, Int, Int, Int, Int, Int), ticket : Int),
+  delivery : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
+) -> Primary
+  region
+    None then UnavailablePrimary
+    Some selected then from-volume ((selected, ticket), delivery)
