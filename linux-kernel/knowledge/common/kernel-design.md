@@ -75,6 +75,29 @@ behavior, descriptor semantics, stat data, permissions, caching observations,
 locking, notification, memory mapping, and filesystem-specific UAPI. Internal
 objects may differ if those observations and resource guarantees remain equal.
 
+## LK-CORE-EXT4-001 — Primary ext4 geometry
+
+Reviewed for Linux 7.2.9. Both [reference lab inventories](../../labs/qemu/x86_64/results/verification.json)
+identify the root mount as ext4 on `/dev/vda1`. Neither supplies the
+partition's starting sector. The [default primary superblock](https://docs.kernel.org/filesystems/ext4/blockgroup.html)
+occupies 1024 bytes starting 1024 bytes into the filesystem. Its
+[fields](https://docs.kernel.org/filesystems/ext4/super.html) are
+little-endian. The magic at byte 56 is 0xEF53. This signature alone
+does not distinguish the ext family members or establish mountability.
+
+Linux reads the [containing block](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/super.c#L5137-L5187)
+before deriving the filesystem block size. The [encoded fields](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ext4.h#L1363-L1435)
+include a low block count and a high count used [only with the 64-bit feature](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ext4.h#L3461-L3469).
+Check [descriptor and inode dimensions](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/super.c#L5288-L5320),
+[cluster consistency](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/super.c#L4452-L4490)
+and the [volume and group bounds](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/super.c#L4842-L4891).
+The block count can leave part of the partition unused. The last
+group may be partial.
+
+On updates compare these checks, feature masks, checksum rules and
+superblock selection with the [Topal geometry reader](../../design/root-block.md#tk-ext4-primary-001).
+The observation precedes any mount, journal operation or VFS publication.
+
 ## Mapping method
 
 For each subsystem, the Step 2 design records:

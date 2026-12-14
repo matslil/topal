@@ -70,3 +70,29 @@ buffers, handle reset and cancellation, and discard private bytes on
 failure. Removal must close admission and drain transfers before reuse.
 The read decision creates no queue, mapping or disk access. Writes,
 flush, discard, filesystem mounting and distribution boot remain open.
+
+## TK-EXT4-PRIMARY-001
+
+TK-DEC-454 carries the original partition, ticket, relative start and
+length through every transfer. Release a filesystem observation only
+for a completed read with a matching owner. Only the original request
+identifies the filesystem range. Its last aligned transfer can include
+extra bytes or start inside that range.
+
+TK-DEC-455 starts [TK-MAP-FS-001](linux-to-topal-mapping.md#files-io-and-ipc)
+with the [primary ext4 record](../knowledge/common/kernel-design.md#lk-core-ext4-001--primary-ext4-geometry)
+on the selected partition. Match the region, ticket, offset and count
+again before decoding. A stale or incomplete observation supplies no
+geometry. Check all 1024 octets and the signature. Derive block size
+from the logarithm and combine the high count only when advertised.
+Check that the filesystem covers its primary record, fits its partition
+and uses whole logical blocks.
+
+For the ordinary non-bigalloc layout check cluster agreement, first
+data block, block and inode bitmap capacities, inode size, descriptor
+size, group count including a partial final group, and total inodes.
+Keep all three feature words alongside the preliminary dimensions.
+Do not interpret a bigalloc layout as ordinary groups. The result
+cannot authorize a mount. Feature compatibility, addressability,
+metadata checksums, journal recovery, descriptor and inode validation
+and a stable filesystem view are still required.
