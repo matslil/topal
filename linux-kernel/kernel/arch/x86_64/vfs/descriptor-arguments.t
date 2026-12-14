@@ -334,11 +334,18 @@ pub descriptor-read-request is fn (plan : DescriptorRead) -> Record (reference :
     OwnerRead values then read-command values
     otherwise (reference is absent, offset is sequential, count is 0)
 
+# TK-DEC-491. The VFS owner and target result use the same quantum.
+read-quantum is fn () -> Int
+  256
+
+pub descriptor-read-open is fn (proposed : Optional Int) -> (Optional Int, Int, Int)
+  (proposed, 9223372036854775807, read-quantum ())
+
 # A missing result and a successful zero-byte read are distinct.
 owner-read-count is fn ((reference : (Int, Int), supplied : Optional Int, count : Int), bytes : List Int) -> Optional Int
   absent : Optional Int is None
   size : Int is entry-count bytes
-  (size <= count) and (size <= 256)
+  (size <= count) and (size <= (read-quantum ()))
     true then Some size
     false then absent
 

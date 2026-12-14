@@ -13,6 +13,7 @@ from test_range_file import VIEW
 
 
 RANGE = f"""
+configure is vfs descriptor-arguments descriptor-read-open
 open-file is vfs immutable-file range-open-slot
 duplicate is vfs immutable-file range-copy-slot
 close-file is vfs immutable-file range-close-slot
@@ -25,7 +26,7 @@ maximum is {MAX}
 view is {display(VIEW)}
 grant is Some view
 fresh is allocate (live, (false, 32768))
-opened is open-file ((opening fresh, maximum, 256), (grant, grant))
+opened is open-file (configure (opening fresh), (grant, grant))
 installed is table (commit (live, (fresh, report (acquired opened))))
 pair is ref (installed, 4)
 source is owner opened
@@ -98,7 +99,7 @@ gone is table (commit (kept, (release (kept, 5), last)))
     def test_reuse(self):
         self.compare_ranges(ALIASES + CLOSE + """
 reuse is allocate (kept, (false, 32768))
-again is open-file ((opening reuse, maximum, 256), (grant, grant))
+again is open-file (configure (opening reuse), (grant, grant))
 now is table (commit (kept, (reuse, report (acquired again))))
 current is ref (now, 4)
 (current, observed (remaining, current), observed (owner again, pair),
@@ -109,12 +110,13 @@ current is ref (now, 4)
     def test_refused(self):
         self.compare_ranges("""
 absent : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int) is None
-missing is open-file ((opening fresh, maximum, 256), (grant, absent))
-unassigned is open-file ((nothing, maximum, 256), (grant, grant))
+missing is open-file (configure (opening fresh), (grant, absent))
+unassigned is open-file (configure nothing, (grant, grant))
 kept is table (commit (live, (fresh, report (acquired missing))))
-(acquired missing, acquired unassigned, ref (kept, 4), acquired (duplicate (source, no-ref)),
+(configure (opening fresh), configure nothing,
+ acquired missing, acquired unassigned, ref (kept, 4), acquired (duplicate (source, no-ref)),
  released (close-file (source, no-ref)), describe (source, no-ref), observed (source, pair))
-""", "None", "None", "None", "None", "None", "None", "Some (5, 1)")
+""", f"(Some 5, {MAX}, 256)", f"(None, {MAX}, 256)", *(["None"] * 6), "Some (5, 1)")
 
     def test_request(self):
         self.compare_ranges(ALIASES + CALL + OFFER + """
