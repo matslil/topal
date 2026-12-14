@@ -537,20 +537,27 @@ interpreter-span is fn (
 ) -> InterpreterTable
   ReadInterpreterTable (key, bytes, offset, count)
 
+# A short main prefix omits high bytes. The little-endian sum starts
+# at zero, so those places contribute zero. Interpreter reads are exact.
+file-geometry is fn (bytes : List Int) -> (Int, Int, Int)
+  (little (bytes, 32, 8), little (bytes, 54, 2), little (bytes, 56, 2))
+
 interpreter-geometry is fn (
   key : (Int, Int, List Int, Int, Int, Int, Int), bytes : List Int
 ) -> InterpreterTable
-  layout is (little (bytes, 32, 8), little (bytes, 54, 2), little (bytes, 56, 2))
-  program-table (interpreter-image key, layout)
+  program-table (interpreter-image key, file-geometry bytes)
     ReadProgramTable range then interpreter-span ((key, bytes), range)
     ProgramError code then InterpreterTableFailure (-80)
     otherwise UnknownInterpreterTable
 
-interpreter-format is fn (key : (Int, Int, List Int, Int, Int, Int, Int), bytes : List Int) -> InterpreterTable
+native-identification? is fn (bytes : List Int) -> Boolean
   empty : List Int is Empty
   signature is (((empty append 127) append 69) append 76) append 70
   identified is (bytes select-index (0 .. 4)) = signature
   identified and ((little (bytes, 18, 2)) = 62)
+
+interpreter-format is fn (key : (Int, Int, List Int, Int, Int, Int, Int), bytes : List Int) -> InterpreterTable
+  native-identification? bytes
     true then interpreter-geometry (key, bytes)
     false then InterpreterTableFailure (-80)
 
@@ -948,3 +955,105 @@ pub program-prefix-check is fn (prefix : ProgramPrefix) -> Optional (Int, Int, L
   prefix
     ObservedPrefix data then Some data
     otherwise absent
+
+# TK-X64-ELF-FORMAT-001. A decline leaves other binary handlers open.
+# A read or policy error ends this decision even when its number is -8.
+pub MainFormat is Union
+  UnknownMainFormat
+  MainFormatFailure : Int
+  DeclinedMainFormat
+  MainTablePlan : (((Int, Int), Int, Int), List Int)
+
+image-type? is fn (bytes : List Int) -> Boolean
+  kind is little (bytes, 16, 2)
+  (kind = 2) or (kind = 3)
+
+# The file owner reports the number of mapping hooks out of the two.
+# Only one hook means support. The observation grants no mapping rights.
+hook-count is fn (image : (Int, Int), (object : Int, description : Int, count : Int)) -> Optional Boolean
+  absent : Optional Boolean is None
+  (image = (object, description)) and ((count >= 0) and (count <= 2))
+    true then Some (count = 1)
+    false then absent
+
+mapping-support is fn (image : (Int, Int), report : Optional (Int, Int, Int)) -> Optional Boolean
+  absent : Optional Boolean is None
+  report
+    None then absent
+    Some hooks then hook-count (image, hooks)
+
+main-geometry is fn (image : (Int, Int), bytes : List Int) -> MainFormat
+  program-table (image, file-geometry bytes)
+    ReadProgramTable range then MainTablePlan (range, bytes)
+    ProgramError code then DeclinedMainFormat
+    otherwise UnknownMainFormat
+
+main-support is fn (
+  (image : (Int, Int), bytes : List Int), supported : Optional Boolean
+) -> MainFormat
+  supported
+    None then UnknownMainFormat
+    Some available then mappable-main ((image, bytes), available)
+
+mappable-main is fn ((image : (Int, Int), bytes : List Int), available : Boolean) -> MainFormat
+  available
+    true then main-geometry (image, bytes)
+    false then DeclinedMainFormat
+
+native-main is fn (
+  (object : Int, description : Int, bytes : List Int), hooks : Optional (Int, Int, Int)
+) -> MainFormat
+  (native-identification? bytes) and (image-type? bytes)
+    false then DeclinedMainFormat
+    true then main-support (((object, description), bytes), mapping-support ((object, description), hooks))
+
+policy-status is fn (
+  (data : (Int, Int, List Int), hooks : Optional (Int, Int, Int)), code : Int
+) -> MainFormat
+  code = 0
+    true then native-main (data, hooks)
+    false then policy-refusal code
+
+policy-refusal is fn (code : Int) -> MainFormat
+  (code < 0) and (code >= -4095)
+    true then MainFormatFailure code
+    false then UnknownMainFormat
+
+checked-prefix is fn (
+  (data : (Int, Int, List Int), same : Boolean), (status : Optional Int, hooks : Optional (Int, Int, Int))
+) -> MainFormat
+  same
+    false then UnknownMainFormat
+    true then known-policy ((data, hooks), status)
+
+known-policy is fn (
+  data : ((Int, Int, List Int), Optional (Int, Int, Int)), status : Optional Int
+) -> MainFormat
+  status
+    None then UnknownMainFormat
+    Some code then policy-status (data, code)
+
+main-policy is fn (
+  data : (Int, Int, List Int),
+  (selection : Optional (Int, Int, List Int), status : Optional Int, hooks : Optional (Int, Int, Int))
+) -> MainFormat
+  selection
+    None then UnknownMainFormat
+    Some observed then checked-prefix ((data, data = observed), (status, hooks))
+
+pub program-format is fn (
+  prefix : ProgramPrefix,
+  report : (Optional (Int, Int, List Int), Optional Int, Optional (Int, Int, Int))
+) -> MainFormat
+  prefix
+    UnknownPrefix then UnknownMainFormat
+    PrefixReadFailure code then MainFormatFailure code
+    ObservedPrefix data then main-policy (data, report)
+
+planned-step is fn ((range : ((Int, Int), Int, Int), bytes : List Int)) -> ProgramStep
+  ReadProgramTable range
+
+pub program-format-step is fn (format : MainFormat) -> ProgramStep
+  format
+    MainTablePlan data then planned-step data
+    otherwise MissingProgramEvidence

@@ -1,10 +1,11 @@
 """LK-X64-ELF-006. Synthetic file records without code or load segments."""
 
+import struct
 import unittest
 
 from published_directory import LINUX_LIBRARY, VFS_LIBRARY, PublishedComparison
 from test_device_tree import Some, display
-from test_elf_interpreter import FILE, POLICY, PROGRAM, SELECTION, TABLE, WINDOW
+from test_elf_interpreter import FILE, POLICY, PROGRAM, SELECTION, TABLE, WINDOW, row, table_read
 
 
 PREFIX = """
@@ -15,6 +16,23 @@ issued-prefix is initial file
 """
 UNKNOWN = "UnknownPrefix"
 TICKET = (6, 8, 41, 0, 256)
+FORMAT = """
+select-format is linux elf64-programs program-format
+tables-for is linux elf64-programs program-format-step
+no-check : Optional (Int, Int, List Int) is None
+no-hooks : Optional (Int, Int, Int) is None
+supported is Some (8, 41, 1)
+selected is select-format (prefix, (checked, Some 0, supported))
+b is tables-for selected
+"""
+UNKNOWN_FORMAT = "UnknownMainFormat"
+DECLINED = "DeclinedMainFormat"
+
+
+def header(kind=2, *, offset=64, count=1, entry=0, machine=62, width=56):
+    # Layout fields only. The table fixtures contain no load segments.
+    return struct.pack("<4sBBB9xHHIQQ12xHHH6x", b"\x7fELF", 2, 1, 1, kind, machine, 1,
+                       entry, offset, 64, width, count)
 
 
 class ElfFiles(PublishedComparison):
@@ -93,6 +111,79 @@ missing : Optional (Int, Int, Int, Int, Int) is None
   front ticket, observe-prefix (file, (front with (ticket is missing), none)),
   observe-prefix (file, (front with (bytes is Some samplemain), none)),
   """ + ",\n  ".join(calls) + "\n)\n", [display(Some(TICKET)), *([UNKNOWN] * 12)])
+
+    def test_handler(self):
+        table = row(0, 0, 0)
+        data = header() + table
+        self.compare_files(self.opened(data) + FORMAT + """
+first-table is window (live, (ref, limit, request b))
+result is accept (b, first-table)
+(b, request b, result, request result)
+""", [table_read(1, 64), display(Some((2, 8, 41, 64, 56))),
+             "NoInterpreterRequested (8, 41)", "None"])
+
+    def test_policy(self):
+        self.compare_files(self.opened(header(3, offset=257, count=2)) + FORMAT + """
+denied is select-format (prefix, (checked, Some (-8), supported))
+changed is Some (8, 41, samplemain append 0)
+(
+  b, denied, request (tables-for denied),
+  select-format (prefix, (no-check, Some 0, supported)),
+  select-format (prefix, (checked, none, supported)),
+  select-format (prefix, (Some (9, 41, samplemain), Some 0, supported)),
+  select-format (prefix, (Some (8, 42, samplemain), Some (-12), supported)),
+  select-format (prefix, (changed, Some 0, supported)),
+  select-format (prefix, (checked, Some 1, supported)),
+  select-format (prefix, (checked, Some (-4096), supported))
+)
+""", [table_read(2, 257), "MainFormatFailure -8", "None", *([UNKNOWN_FORMAT] * 7)])
+
+    def test_support(self):
+        self.compare_files(self.opened(header()) + FORMAT + """
+(
+  b, select-format (prefix, (checked, Some 0, Some (8, 41, 0))),
+  select-format (prefix, (checked, Some 0, Some (8, 41, 2))),
+  select-format (prefix, (checked, Some 0, no-hooks)),
+  select-format (prefix, (checked, Some 0, Some (9, 41, 1))),
+  select-format (prefix, (checked, Some 0, Some (8, 42, 0))),
+  select-format (prefix, (checked, Some 0, Some (8, 41, 3))),
+  select-format (prefix, (checked, Some 0, Some (8, 41, -1)))
+)
+""", [table_read(1, 64), DECLINED, DECLINED, *([UNKNOWN_FORMAT] * 5)])
+
+    def test_order(self):
+        self.compare_files(self.opened(b"") + FORMAT + """
+missing is front with (bytes is absent)
+failed is observe-prefix (file, (missing, Some (-5)))
+unseen is observe-prefix (file, (missing, none))
+(
+  selected, select-format (prefix, (checked, Some 0, no-hooks)),
+  select-format (prefix, (checked, Some (-13), no-hooks)),
+  select-format (failed, (checked, Some (-13), supported)),
+  select-format (unseen, (checked, Some 0, supported)), request b
+)
+""", [DECLINED, DECLINED, "MainFormatFailure -13", "MainFormatFailure -5", UNKNOWN_FORMAT, "None"])
+
+    def test_short(self):
+        # The low count byte is enough to ask for a table. Its physical
+        # absence is detected by the next read, independently of format.
+        self.compare_files(self.opened(header(3)[:57]) + FORMAT + """
+table-view is window (live, (ref, limit, request b))
+earlier is samplemain select-index (0 .. 56)
+partial is observe-prefix (file, (front with (bytes is Some earlier), none))
+(b, table-view bytes, accept (b, table-view), select-format (partial, (review partial, Some 0, supported)))
+""", [table_read(1, 64), "Some Empty", "ProgramError -8", DECLINED])
+
+    def test_invalid(self):
+        bindings = []
+        calls = []
+        for i, data in enumerate([b"x" + header()[1:], header(258), header(machine=318),
+                                  header(count=0), header(width=312), header(count=1171)]):
+            sample = self.bind_bytes(str(i), data, bindings)
+            bindings.append(f"p{i} is observe-prefix (file, (front with (bytes is Some {sample}), none))")
+            calls.append(f"select-format (p{i}, (review p{i}, Some 0, supported))")
+        self.compare_files(self.opened(header()) + FORMAT + "\n".join(bindings)
+                           + "\n(b, " + ", ".join(calls) + ")\n", [table_read(1, 64), *([DECLINED] * 6)])
 
 
 if __name__ == "__main__":
