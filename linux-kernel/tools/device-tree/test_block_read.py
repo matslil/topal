@@ -8,7 +8,9 @@ from test_device_tree import Some, display
 
 
 BLOCK = KERNEL / "kernel/drivers/block-read.t"
+VIRTIO = KERNEL / "kernel/transport/virtio-block.t"
 DRIVERS = "use library drivers (version is v0.1)\n"
+TRANSPORT = "use library transport (version is v0.1)\n"
 MAX = 2**64 - 1
 START = """
 read is drivers block-read block-read
@@ -32,6 +34,36 @@ last is (checked is ask progress, status is Some 0, data is right)
 done is finish (progress, last)
 """
 DONE = "ReadBytes " + display(bytes(range(1, 13)))
+BUS = """
+partition is transport virtio-block virtio-partition
+project is transport virtio-block virtio-read
+receive is transport virtio-block virtio-return
+finish is drivers block-read block-complete
+disk is (7, 3, 1040, 512, 512)
+location is (7, 3, 1024, 16)
+volume is partition (disk, location)
+window is read (volume, (11, 510, 5, 5))
+initial is ask window
+range-one is project initial
+"""
+SECTORS = """
+byte : List Int is Entry ( 0, Empty )
+""" + "".join(
+    f"bytes{i} is {prior} concat {prior}\n"
+    for i, prior in enumerate(["byte"] + [f"bytes{j}" for j in range(8)])
+) + f"""
+left-edge : List Int is {display([11, 12])}
+right-edge : List Int is {display([13, 14, 15])}
+left is (bytes8 select-index (0 .. 510)) concat left-edge
+right is right-edge concat (bytes8 select-index (0 .. 509))
+"""
+RETURN = SECTORS + """
+progress is finish (window, receive ((initial, range-one), (Some 0, left)))
+following is ask progress
+range-two is project following
+done is finish (progress, receive ((following, range-two), (Some 0, right)))
+"""
+SELECTED = "ReadBytes " + display([11, 12, 13, 14, 15])
 
 
 def request(start, length, ticket=11):
@@ -166,6 +198,78 @@ short is finish (progress, last with (data is part))
 long is finish (progress, last with (data is right append 0))
 outside is finish (progress, last with (data is part append 256))
 negative is finish (progress, last with (data is part append (-1)))
+""")
+
+    def compare_transport(self, cases, setup=""):
+        self.compare_read(cases, BUS + setup, libraries=DRIVERS + TRANSPORT,
+                          modules=[BLOCK, VIRTIO])
+
+    def test_partition(self):
+        self.compare_transport([
+            ("volume", display(Some((7, 3, 524288, 8192, 512, 512)))),
+            ("partition (disk, (8, 3, 1024, 16))", "None"),
+            ("partition (disk, (7, 2, 1024, 16))", "None"),
+            ("partition (disk, (7, 3, 1024, 17))", "None"),
+            ("partition (disk, (7, 3, 1040, 0))", "None"),
+            ("partition (disk, (7, 3, -1, 1))", "None"),
+            ("partition ((7, 3, 1040, 0, 512), location)", "None"),
+            ("partition ((7, 3, 1040, 768, 1536), location)", "None"),
+            ("partition ((7, 3, 1040, 512, 511), location)", "None"),
+            ("partition ((7, 3, 1040, 512, 4294967296), location)", "None"),
+            (f"partition ((7, 3, {MAX + 1}, 512, 512), location)", "None"),
+        ])
+
+    def test_units(self):
+        self.compare_transport([
+            ("large-volume", display(Some((7, 3, 524288, 8192, 4096, 4096)))),
+            ("partition (large, (7, 3, 1025, 8))", "None"),
+            ("partition (large, (7, 3, 1024, 9))", "None"),
+            ("project (ask cut)", request(1032, 8)),
+            ("project (Some (7, 3, 11, 513, 512))", "None"),
+            ("project (Some (7, 3, 11, 512, 0))", "None"),
+            ("project (Some (7, 3, 11, 512, 513))", "None"),
+            ("project (Some (7, 3, 11, -512, 512))", "None"),
+            (f"project (Some (7, 3, 11, {MAX * 512}, 512))", "None"),
+            (f"project (Some (7, 3, 11, {(MAX - 1) * 512}, 512))", request(MAX - 1, 1)),
+        ], """
+large is (7, 3, 1040, 4096, 4096)
+large-volume is partition (large, location)
+cut is read (large-volume, (11, 4097, 1, 1))
+""")
+
+    def test_transport(self):
+        self.compare_transport([
+            ("initial", request(524288, 512)),
+            ("range-one", request(1024, 1)),
+            ("following", request(524800, 512)),
+            ("range-two", request(1025, 1)),
+            ("result (progress, owner)", PENDING),
+            ("result (done, owner)", SELECTED),
+            ("ask done", "None"),
+            ("project (ask done)", "None"),
+        ], RETURN)
+
+    def test_errors(self):
+        self.compare_transport([
+            ("ask stale", request(524800, 512)),
+            ("ask wrong-device", request(524800, 512)),
+            ("ask missing", request(524800, 512)),
+            ("result (finish (progress, error), owner)", "ReadIoError"),
+            ("error data", "Empty"),
+            ("result (declined, owner)", "UnsupportedRead"),
+            ("result (bad, owner)", "InvalidReadReply"),
+            ("result (short, owner)", "InvalidReadReply"),
+            ("result (done, owner)", SELECTED),
+        ], RETURN + """
+no-key : Optional (Int, Int, Int, Int, Int) is None
+stale is finish (progress, receive ((following, range-one), (Some 0, left)))
+other is Some (8, 3, 11, 1025, 1)
+wrong-device is finish (progress, receive ((following, other), (Some 0, right)))
+missing is finish (progress, receive ((following, no-key), (Some 0, right)))
+error is receive ((following, range-two), (Some 1, right))
+declined is finish (progress, receive ((following, range-two), (Some 2, right)))
+bad is finish (progress, receive ((following, range-two), (Some 255, right)))
+short is finish (progress, receive ((following, range-two), (Some 0, right-edge)))
 """)
 
 
