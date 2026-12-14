@@ -11,8 +11,8 @@ pub ReadResult is Union
 
 pub ReadWindow is Union
   RefusedWindow
-  WaitingWindow : ((Int, Int, Int), Int, Int, Int, Int, List Int)
-  FinalWindow : ((Int, Int, Int), ReadResult)
+  WaitingWindow : (((Int, Int, Int), (Int, Int, Int, Int, Int, Int)), Int, Int, Int, Int, List Int)
+  FinalWindow : (((Int, Int, Int), (Int, Int, Int, Int, Int, Int)), ReadResult)
 
 # Compare the exact sum, including the carry from two full words.
 pub block-range? is fn ((offset : Int, count : Int, capacity : Int)) -> Boolean
@@ -26,11 +26,10 @@ nonnegative-range? is fn ((offset : Int, count : Int, capacity : Int)) -> Boolea
     true then (offset + count) <= capacity
 
 begin is fn (
-  (device : Int, generation : Int, ticket : Int),
+  key : ((Int, Int, Int), (Int, Int, Int, Int, Int, Int)),
   (position : Int, count : Int, unit : Int, maximum : Int)
 ) -> ReadWindow
   empty : List Int is Empty
-  key is (device, generation, ticket)
   count = 0
     true then FinalWindow (key, ReadBytes empty)
     false then WaitingWindow (key, position, position + count, unit, maximum, empty)
@@ -47,10 +46,11 @@ bound-window is fn (
 ) -> ReadWindow
   aligned is ((unit-start (base, unit)) = base) and ((unit-start (size, unit)) = size)
   maximum is unit-start (limit, unit)
+  key is ((device, generation, ticket), (base, size, unit, limit, offset, count))
   valid is (block-range? (offset, count, size)) and (count <= space)
   aligned and (valid and (maximum >= unit))
     false then RefusedWindow
-    true then begin ((device, generation, ticket), (base + offset, count, unit, maximum))
+    true then begin (key, (base + offset, count, unit, maximum))
 
 start-window is fn (
   (device : Int, generation : Int, base : Int, size : Int, unit : Int, limit : Int),
@@ -82,10 +82,13 @@ transfer is fn (
   end is (unit-start (stop - 1, unit)) + unit
   (device, generation, ticket, start, minimum (end - start, maximum))
 
+read-owner is fn ((owner : (Int, Int, Int), facts : (Int, Int, Int, Int, Int, Int))) -> (Int, Int, Int)
+  owner
+
 request is fn (
-  (key : (Int, Int, Int), position : Int, stop : Int, unit : Int, maximum : Int, prefix : List Int)
+  (key : ((Int, Int, Int), (Int, Int, Int, Int, Int, Int)), position : Int, stop : Int, unit : Int, maximum : Int, prefix : List Int)
 ) -> (Int, Int, Int, Int, Int)
-  transfer (key, (position, stop, unit, maximum))
+  transfer (read-owner key, (position, stop, unit, maximum))
 
 pub block-request is fn (window : ReadWindow) -> Optional (Int, Int, Int, Int, Int)
   absent : Optional (Int, Int, Int, Int, Int) is None
@@ -93,13 +96,13 @@ pub block-request is fn (window : ReadWindow) -> Optional (Int, Int, Int, Int, I
     WaitingWindow data then Some (request data)
     otherwise absent
 
-owned-result is fn ((key : (Int, Int, Int), result : ReadResult), current : (Int, Int, Int)) -> ReadResult
-  key = current
+owned-result is fn ((key : ((Int, Int, Int), (Int, Int, Int, Int, Int, Int)), result : ReadResult), current : (Int, Int, Int)) -> ReadResult
+  (read-owner key) = current
     true then result
     false then NoReadResult
 
 pending-result is fn (
-  (key : (Int, Int, Int), position : Int, stop : Int, unit : Int, maximum : Int, prefix : List Int),
+  (key : ((Int, Int, Int), (Int, Int, Int, Int, Int, Int)), position : Int, stop : Int, unit : Int, maximum : Int, prefix : List Int),
   current : (Int, Int, Int)
 ) -> ReadResult
   owned-result ((key, ReadPending), current)
@@ -113,7 +116,7 @@ pub block-result is fn (window : ReadWindow, current : (Int, Int, Int)) -> ReadR
 # TK-DEC-451. The queue retains the ticket and its buffer until
 # completion. A reply for another transfer leaves this one pending.
 advance is fn (
-  (key : (Int, Int, Int), next : Int, stop : Int, unit : Int, maximum : Int),
+  (key : ((Int, Int, Int), (Int, Int, Int, Int, Int, Int)), next : Int, stop : Int, unit : Int, maximum : Int),
   gathered : List Int
 ) -> ReadWindow
   next = stop
@@ -121,7 +124,7 @@ advance is fn (
     false then WaitingWindow (key, next, stop, unit, maximum, gathered)
 
 consume is fn (
-  (key : (Int, Int, Int), position : Int, stop : Int, unit : Int, maximum : Int, prefix : List Int),
+  (key : ((Int, Int, Int), (Int, Int, Int, Int, Int, Int)), position : Int, stop : Int, unit : Int, maximum : Int, prefix : List Int),
   (start : Int, length : Int, bytes : List Int)
 ) -> ReadWindow
   next is minimum (stop, start + length)
@@ -130,8 +133,8 @@ consume is fn (
   advance ((key, next, stop, unit, maximum), prefix concat selected)
 
 check-bytes is fn (
-  pending : ((Int, Int, Int), Int, Int, Int, Int, List Int),
-  (key : (Int, Int, Int), start : Int, length : Int, bytes : List Int)
+  pending : (((Int, Int, Int), (Int, Int, Int, Int, Int, Int)), Int, Int, Int, Int, List Int),
+  (key : ((Int, Int, Int), (Int, Int, Int, Int, Int, Int)), start : Int, length : Int, bytes : List Int)
 ) -> ReadWindow
   exact is (entry-count bytes) = length
   valid is bytes fold exact { ok, b } ok and ((b >= 0) and (b < 256))
@@ -150,24 +153,29 @@ unsupported is fn (status : Int) -> ReadResult
     false then InvalidReadReply
 
 complete is fn (
-  pending : ((Int, Int, Int), Int, Int, Int, Int, List Int),
-  (key : (Int, Int, Int), start : Int, length : Int, status : Int, bytes : List Int)
+  pending : (((Int, Int, Int), (Int, Int, Int, Int, Int, Int)), Int, Int, Int, Int, List Int),
+  (key : ((Int, Int, Int), (Int, Int, Int, Int, Int, Int)), start : Int, length : Int, status : Int, bytes : List Int)
 ) -> ReadWindow
   status = 0
     true then check-bytes (pending, (key, start, length, bytes))
     false then FinalWindow (key, failure status)
 
+read-origin is fn (
+  (key : ((Int, Int, Int), (Int, Int, Int, Int, Int, Int)), position : Int, stop : Int, unit : Int, maximum : Int, prefix : List Int)
+) -> ((Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  key
+
 returned is fn (
   (device : Int, generation : Int, ticket : Int, start : Int, length : Int),
-  (pending : ((Int, Int, Int), Int, Int, Int, Int, List Int), status : Optional Int, bytes : List Int)
+  (pending : (((Int, Int, Int), (Int, Int, Int, Int, Int, Int)), Int, Int, Int, Int, List Int), status : Optional Int, bytes : List Int)
 ) -> ReadWindow
-  key is (device, generation, ticket)
+  key is read-origin pending
   status
     None then FinalWindow (key, InvalidReadReply)
     Some code then complete (pending, (key, start, length, code, bytes))
 
 match-request is fn (
-  pending : ((Int, Int, Int), Int, Int, Int, Int, List Int),
+  pending : (((Int, Int, Int), (Int, Int, Int, Int, Int, Int)), Int, Int, Int, Int, List Int),
   (actual : (Int, Int, Int, Int, Int), status : Optional Int, bytes : List Int)
 ) -> ReadWindow
   (request pending) = actual
@@ -175,7 +183,7 @@ match-request is fn (
     true then returned (actual, (pending, status, bytes))
 
 receive is fn (
-  pending : ((Int, Int, Int), Int, Int, Int, Int, List Int),
+  pending : (((Int, Int, Int), (Int, Int, Int, Int, Int, Int)), Int, Int, Int, Int, List Int),
   reply : Record (checked : Optional (Int, Int, Int, Int, Int), status : Optional Int, data : List Int)
 ) -> ReadWindow
   reply checked
@@ -189,3 +197,38 @@ pub block-complete is fn (
   window
     WaitingWindow pending then receive (pending, reply)
     otherwise window
+
+# TK-DEC-454. Preserve the region and the original relative range,
+# independently of alignment, splitting and final cursor position.
+delivery is fn (
+  (device : Int, generation : Int, ticket : Int),
+  (base : Int, size : Int, unit : Int, limit : Int, offset : Int, count : Int, bytes : List Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
+  Some ((device, generation, base, size, unit, limit), ticket, offset, count, bytes)
+
+attach is fn (
+  (base : Int, size : Int, unit : Int, limit : Int, offset : Int, count : Int),
+  (owner : (Int, Int, Int), bytes : List Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
+  delivery (owner, (base, size, unit, limit, offset, count, bytes))
+
+offered is fn (
+  (owner : (Int, Int, Int), facts : (Int, Int, Int, Int, Int, Int)), result : ReadResult
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int) is None
+  result
+    ReadBytes bytes then attach (facts, (owner, bytes))
+    otherwise absent
+
+owned-delivery is fn (
+  (key : ((Int, Int, Int), (Int, Int, Int, Int, Int, Int)), result : ReadResult), current : (Int, Int, Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
+  offered (key, owned-result ((key, result), current))
+
+pub block-delivery is fn (
+  window : ReadWindow, current : (Int, Int, Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int) is None
+  window
+    FinalWindow data then owned-delivery (data, current)
+    otherwise absent

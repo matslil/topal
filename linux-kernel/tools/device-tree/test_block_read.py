@@ -375,6 +375,40 @@ past is read (large, (11, 8191, 2, 2))
 empty-read is read (large, (11, 8192, 0, 0))
 """)
 
+    def test_delivery(self):
+        region = (7, 3, 32, 64, 4, 9)
+        expected = Some((region, 11, 6, 12, bytes(range(1, 13))))
+        self.compare_read([
+            ("deliver (window, owner)", "None"),
+            ("deliver (progress, owner)", "None"),
+            ("deliver (failed, owner)", "None"),
+            ("deliver (done, (7, 3, 12))", "None"),
+            ("deliver (done, owner)", display(expected)),
+            ("deliver (end, owner)", display(Some((region, 11, 64, 0, b"")))),
+        ], COMPLETE + """
+deliver is drivers block-read block-delivery
+failed is finish (progress, last with (status is Some 1))
+end is read (disk, (11, 64, 0, 0))
+""")
+
+    def test_middle(self):
+        selected = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 98, 99, 90]
+        expected = Some(((7, 3, 32, 64, 4, 9), 11, 7, 14, selected))
+        self.compare_read([
+            ("ask again", request(36, 8)),
+            ("ask second", request(44, 8)),
+            ("ask third", request(52, 4)),
+            ("deliver (third, owner)", "None"),
+            ("deliver (ended, owner)", display(expected)),
+        ], COMPLETE + """
+deliver is drivers block-read block-delivery
+again is read (disk, (11, 7, 14, 14))
+second is finish (again, chunk)
+third is finish (second, last)
+tail is left select-index (0 .. 4)
+ended is finish (third, (checked is ask third, status is Some 0, data is tail))
+""")
+
 
 if __name__ == "__main__":
     unittest.main()
