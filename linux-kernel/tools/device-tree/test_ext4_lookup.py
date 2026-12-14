@@ -45,13 +45,16 @@ def target(lookup="selected", data="object"):
 
 
 class LookupComparison(DirectoryComparison):
+    def first_page(self):
+        return MAP_ONE + DATA_ONE
+
     def selected(self, cases, extra="", **options):
         self.listing(cases, "selected is lookup (complete, shell)\n" + extra, **options)
 
     def listing(self, cases, extra="", *, bits=MEMBERS, data=ONE, multiple=False, blocks=()):
         self.show_stages = True
         source = WALK + self.bind_block("first", HEAD if multiple else data)
-        source += MAP_ONE + DATA_ONE
+        source += self.first_page()
         if multiple:
             source += self.bind_block("second", TAIL) + MAP_TWO + DATA_TWO
         source += "complete is " + ("read-two" if multiple else "read-one") + "\n"
