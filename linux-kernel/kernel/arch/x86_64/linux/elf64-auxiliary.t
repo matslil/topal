@@ -245,3 +245,83 @@ pub stack-vector-words is fn (
   valid
     false then missing
     true then join-words (string-locations (start, arguments), string-locations (env, environment))
+
+# Reserve the words and encoded auxiliary vector together. The
+# auxiliary bytes belong to this image and are also the procfs copy.
+pub ImageStack is Union
+  NoImageStack
+  StackImage : ((Int, Int), Int, List Int, List Int, List (Int, List Int))
+
+align-entry is fn (position : Int) -> Int
+  position - (position % 16)
+
+one-name? is fn (start : Int, name : List Int) -> Boolean
+  string-locations (start, name)
+    None then false
+    Some names then ((entry-count names) = 1) and ((entry-count name) > 1)
+
+random-bytes? is fn (values : List Int) -> Boolean
+  valid is values fold true { ok, value } ok and (octet? value)
+  valid and ((entry-count values) = 16)
+
+entry-position is fn (
+  (low : Int, random : Int, words : List Int, payloads : List (Int, List Int)),
+  (life : Int, generation : Int, bytes : List Int)
+) -> ImageStack
+  size is ((entry-count words) * 8) + (entry-count bytes)
+  position is align-entry (random - size)
+  position < low
+    true then NoImageStack
+    false then StackImage ((life, generation), position, words, bytes, payloads)
+
+with-vector is fn (
+  (low : Int, random : Int, words : List Int, payloads : List (Int, List Int)),
+  saved : Optional (Int, Int, List Int)
+) -> ImageStack
+  saved
+    None then NoImageStack
+    Some record then entry-position ((low, random, words, payloads), record)
+
+with-words is fn (
+  (low : Int, random : Int, words : Optional List Int, payloads : List (Int, List Int)),
+  saved : Optional (Int, Int, List Int)
+) -> ImageStack
+  words
+    None then NoImageStack
+    Some entries then with-vector ((low, random, entries, payloads), saved)
+
+# The owner supplies a reserved window and the already chosen x86
+# adjustment. All locations are computed from this one copied input.
+pub image-stack is fn (
+  (image : Optional (Int, Int, Int, Int, Int, Int, Int, Int), owner : (Int, Int), low : Int, high : Int, adjustment : Int),
+  copy : Record (machine : Optional (Int, Int, Int, Optional Int, Boolean), task : Optional (Int, Int, Int, Int, Boolean, Boolean, Optional Int), arguments : List Int, environment : List Int, filename : List Int, entropy : List Int)
+) -> ImageStack
+  filename is high - (entry-count (copy filename))
+  env is filename - (entry-count (copy environment))
+  args is env - (entry-count (copy arguments))
+  name is policy exec-auxiliary platform-name ()
+  platform is (align-entry (args - adjustment)) - (entry-count name)
+  random is platform - 16
+  within is ((low > 0) and (low <= random)) and (word? high)
+  padding is (adjustment >= 0) and (adjustment < 8192)
+  valid is (one-name? (filename, copy filename)) and (random-bytes? (copy entropy))
+  words is stack-vector-words ((args, filename), (copy arguments, copy environment))
+  empty : List (Int, List Int) is Empty
+  hardware is empty append (random, copy entropy) append (platform, name)
+  vectors is hardware append (args, copy arguments) append (env, copy environment)
+  data is vectors append (filename, copy filename)
+  locations is Some (random, filename, platform)
+  report is (machine is copy machine, task is copy task, payloads is locations)
+  within and (padding and valid)
+    false then NoImageStack
+    true then with-words ((low, random, words, data), saved-image-auxv (image, (owner, report)))
+
+stack-bytes is fn (
+  (identity : (Int, Int), position : Int, words : List Int, bytes : List Int, payloads : List (Int, List Int))
+) -> Optional (Int, Int, List Int)
+  retain-vector (identity, Some bytes)
+
+pub stack-auxv is fn (stack : ImageStack) -> Optional (Int, Int, List Int)
+  stack
+    NoImageStack then no-saved-vector ()
+    StackImage data then stack-bytes data

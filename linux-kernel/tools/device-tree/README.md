@@ -185,6 +185,33 @@ the file keeps the same name through replacement. The old access
 decision must cease to work. A matching decision after confirmed
 startup must return all twelve bytes.
 
+## Check the ordinary x86-64 entry stack
+
+Read the [fixed strings and records](test_elf_stack.py), the
+[auxiliary fixtures](test_elf_auxiliary.py) and the [runner](published_directory.py).
+The [stack calculation](../../kernel/arch/x86_64/linux/elf64-auxiliary.t)
+uses the [platform bytes and encoder](../../kernel/arch/x86_64/policy/exec-auxiliary.t).
+The final three methods add [placement](../../kernel/policy/elf-loads.t).
+The last also uses a [synthetic procfs caller](auxiliary_records.py)
+and [namespace](../../kernel/linux/boot-namespace.t). All positions
+are numbers. The platform and filename are byte lists. There is no
+guest, host process inspection or access through a computed address.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_elf_stack.py -f -v \
+  ElfStack.test_packed ElfStack.test_termination ElfStack.test_bounds \
+  ElfStack.test_sizes ElfStack.test_alignment ElfStack.test_adjustment \
+  ElfStack.test_window ElfStack.test_empty ElfStack.test_capacity \
+  ElfStack.test_filename ElfStack.test_entropy ElfStack.test_receipt \
+  ElfStack.test_placement ElfStack.test_reserved ElfStack.test_snapshot
+```
+
+Require fifteen named results. Compare the complete [entry records](../../step-4-elf-interpreter.md#planning-the-ordinary-entry-stack).
+Keeping the payloads fixed while adding four pairs must move the entry
+from 65104 to 65040. In the capacity case, 64864 fits and 64865 leaves
+too little space. The procfs comparison checks the saved auxiliary
+bytes alone. No actual stack installation or file transfer occurs.
+
 ## Check the ordinary x86-64 auxiliary vector
 
 Review the [fixed inputs](test_elf_auxiliary.py), [shared procfs
