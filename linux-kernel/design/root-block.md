@@ -239,7 +239,8 @@ observation can publish a directory entry on its own.
 TK-DEC-473 uses [linear directory blocks](../knowledge/common/kernel-design.md#lk-core-ext4-007--linear-directory-blocks)
 from the [root block reader](#tk-ext4-block-001). Keep the file type
 feature and inode count with the selected block. Require the exact
-tail and checksum under the inode seed. Leave indexed, inline,
+tail and checksum under the inode seed. Reject missing file types
+and the extra directory data format. Leave indexed, inline,
 encrypted and casefolded directories to their own decoders. Do not
 publish a name or interpret an index as a plain list of entries.
 

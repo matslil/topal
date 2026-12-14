@@ -23,7 +23,7 @@ locate is filesystems ext4 root-block
 
 def mapped(logical=0, physical=20, *, size=4096, residue=0):
     return "MappedRootBlock " + display((
-        REGION, (11, 12, 13, 14), (4096, 0, 128, 128, 2), (2, 3, 8, 12),
+        REGION, (11, 12, 13, 14), (4096, 0, 128, 128, 2, 0xC2, 256), (2, 3, 8, 12),
         (SEED, residue & 0xFFFF, residue >> 16, inode_seed(2, GENERATION)),
         (size, 0x80000, logical, physical),
     ))
@@ -62,7 +62,7 @@ SMALL_CRC = crc32c(PREFIX, SEED)
 FULL = marked({0, 1, 2, 3, 8, 9, 10, 11, 20}, first=0, span=128)
 FULL_CRC = crc32c(FULL, SEED)
 SMALL_PLAN = "MappedRootBlock " + display((
-    REGION, (11, 12, 13, 14), (1024, 1, 58, 64, 3), (3, 4, 8, 24),
+    REGION, (11, 12, 13, 14), (1024, 1, 58, 64, 3, 0x42, 64), (3, 4, 8, 24),
     (SEED, SMALL_CRC & 0xFFFF, -1, inode_seed(2, GENERATION)), (1024, 0x80000, 0, 25),
 ))
 PRESENT = f"AllocatedRootBlock ({SMALL_PLAN}, 15)"

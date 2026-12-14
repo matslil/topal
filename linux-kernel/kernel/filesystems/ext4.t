@@ -829,9 +829,11 @@ pub allocated-root is fn (
 # TK-DEC-470. This mapping is a candidate for an allocation check.
 # Keep the four read tickets, group dimensions, local metadata ranges,
 # both checksum seeds and the logical and physical addresses together.
+# TK-DEC-473 keeps the incompatible feature word and total inode
+# count at the end of the layout for the directory decoder.
 pub BlockPlan is Union
   NoRootBlock
-  MappedRootBlock : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int))
+  MappedRootBlock : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int))
 
 outside-metadata? is fn (
   (physical : Int, start : Int, stop : Int),
@@ -846,7 +848,7 @@ block-high is fn (row : List Int) -> Int
     true then little (row, 56, 2)
 
 local-run is fn (
-  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), checks : (Int, Int, Int, Int), length : Int, flags : Int, logical : Int),
+  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), checks : (Int, Int, Int, Int), length : Int, flags : Int, logical : Int),
   (physical : Int, start : Int, stop : Int)
 ) -> BlockPlan
   local is stop <= (group-limit layout)
@@ -856,7 +858,7 @@ local-run is fn (
 
 RootLayout is Union
   NoLayout
-  ReadyLayout : (((Int, Int, Int, Int, Int, Int), (Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int), Int), (Int, Int, Int, Int, Int, List Int))
+  ReadyLayout : (((Int, Int, Int, Int, Int, Int), (Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int), Int), (Int, Int, Int, Int, Int, List Int))
 
 select-run is fn (
   (region : (Int, Int, Int, Int, Int, Int), prior : Int, size : Int, blocks : Int, first : Int, groups : Int, span : Int, per-group : Int, inode : Int, width : Int, compatible : Int, incompatible : Int, readonly : Int),
@@ -872,10 +874,10 @@ select-run is fn (
   local is separate? (ranges, (first, limit, floor))
   valid and (extents and local)
     false then NoLayout
-    true then ReadyLayout ((region, (prior, serial, allocation), (size, first, limit, span, floor), ranges, (seed, little (row, 24, 2), block-high row), blocks), directory)
+    true then ReadyLayout ((region, (prior, serial, allocation), (size, first, limit, span, floor, incompatible, groups * per-group), ranges, (seed, little (row, 24, 2), block-high row), blocks), directory)
 
 inode-run is fn (
-  (region : (Int, Int, Int, Int, Int, Int), history : (Int, Int, Int), layout : (Int, Int, Int, Int, Int), ranges : (Int, Int, Int, Int), residues : (Int, Int, Int), blocks : Int),
+  (region : (Int, Int, Int, Int, Int, Int), history : (Int, Int, Int), layout : (Int, Int, Int, Int, Int, Int, Int), ranges : (Int, Int, Int, Int), residues : (Int, Int, Int), blocks : Int),
   (logical : Int, length : Int, flags : Int, ticket : Int, initial : Int, bytes : List Int)
 ) -> BlockPlan
   address is extent-address (layout, (blocks, logical, length, flags, bytes))
@@ -883,7 +885,7 @@ inode-run is fn (
     None then NoRootBlock
     Some extent then local-run ((region, four (history, ticket), layout, table-end ranges, four (residues, initial), length, flags, logical), extent)
 
-group-limit is fn ((size : Int, first : Int, limit : Int, span : Int, floor : Int)) -> Int
+group-limit is fn ((size : Int, first : Int, limit : Int, span : Int, floor : Int, features : Int, inodes : Int)) -> Int
   limit
 
 table-end is fn ((bitmap : Int, allocation : Int, start : Int, count : Int)) -> (Int, Int, Int, Int)
@@ -893,7 +895,7 @@ four is fn ((a : Int, b : Int, c : Int), d : Int) -> (Int, Int, Int, Int)
   (a, b, c, d)
 
 extent-address is fn (
-  (size : Int, first : Int, limit : Int, span : Int, floor : Int),
+  (size : Int, first : Int, limit : Int, span : Int, floor : Int, features : Int, inodes : Int),
   (blocks : Int, logical : Int, length : Int, flags : Int, bytes : List Int)
 ) -> Optional (Int, Int, Int)
   absent : Optional (Int, Int, Int) is None
@@ -955,7 +957,7 @@ entry-run is fn ((observation : InodeMap, directory : Root), logical : Int) -> R
     DirectoryRoot info then directory-run (info, (observation, logical))
     otherwise NoLayout
 
-resolve-layout is fn ((context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int), Int), directory : (Int, Int, Int, Int, Int, List Int))) -> BlockPlan
+resolve-layout is fn ((context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int), Int), directory : (Int, Int, Int, Int, Int, List Int))) -> BlockPlan
   inode-run (context, directory)
 
 root-layout is fn (entry : RootEntry, logical : Int) -> RootLayout
@@ -978,7 +980,7 @@ pub BlockAllocation is Union
   FreeRootBlock
   AllocatedRootBlock : (BlockPlan, Int)
 
-block-size-of is fn ((size : Int, first : Int, limit : Int, span : Int, floor : Int)) -> Int
+block-size-of is fn ((size : Int, first : Int, limit : Int, span : Int, floor : Int, features : Int, inodes : Int)) -> Int
   size
 
 bitmap-location is fn ((bitmap : Int, allocation : Int, start : Int, stop : Int)) -> Int
@@ -1002,7 +1004,7 @@ full-block is fn (
   choose-range (valid, SelectedRange (region, (ticket, number * size, size, space), seed))
 
 block-selection is fn (
-  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), checks : (Int, Int, Int, Int), mapping : (Int, Int, Int, Int)),
+  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), checks : (Int, Int, Int, Int), mapping : (Int, Int, Int, Int)),
   (ticket : Int, space : Int)
 ) -> Selection
   full-block ((region, tickets, block-size-of layout), (bitmap-location metadata, block-seed checks, ticket, space))
@@ -1055,7 +1057,7 @@ local-bits? is fn (
   maps and (full-range? (bytes, (start - first, stop - first)))
 
 structure? is fn (
-  (size : Int, first : Int, limit : Int, span : Int, floor : Int),
+  (size : Int, first : Int, limit : Int, span : Int, floor : Int, features : Int, inodes : Int),
   (bytes : List Int, metadata : (Int, Int, Int, Int))
 ) -> Boolean
   trailing is padding? (bytes, (limit - first, span))
@@ -1063,11 +1065,11 @@ structure? is fn (
   trailing and (primary and (local-bits? ((bytes, first), metadata)))
 
 block-index is fn (
-  (size : Int, first : Int, limit : Int, span : Int, floor : Int), (length : Int, flags : Int, logical : Int, physical : Int)
+  (size : Int, first : Int, limit : Int, span : Int, floor : Int, features : Int, inodes : Int), (length : Int, flags : Int, logical : Int, physical : Int)
 ) -> Int
   physical - first
 
-coverage is fn ((size : Int, first : Int, limit : Int, span : Int, floor : Int)) -> Int
+coverage is fn ((size : Int, first : Int, limit : Int, span : Int, floor : Int, features : Int, inodes : Int)) -> Int
   divide (span, 8)
 
 block-match? is fn ((seed : Int, low : Int, high : Int, initial : Int), residue : Int) -> Boolean
@@ -1082,7 +1084,7 @@ allocated-block is fn (
     true then AllocatedRootBlock (plan, ticket)
 
 checked-bits is fn (
-  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), checks : (Int, Int, Int, Int), mapping : (Int, Int, Int, Int)),
+  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), checks : (Int, Int, Int, Int), mapping : (Int, Int, Int, Int)),
   (plan : BlockPlan, ticket : Int, bytes : List Int, prefix : List Int, residue : Int)
 ) -> BlockAllocation
   block-match? (checks, residue)
@@ -1093,7 +1095,7 @@ checked-bits is fn (
 # Inspect all remaining bytes once. The last group's partial byte
 # is still in the prefix and needs a separate padding check.
 valid-bits is fn (
-  (layout : (Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), mapping : (Int, Int, Int, Int)),
+  (layout : (Int, Int, Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), mapping : (Int, Int, Int, Int)),
   (plan : BlockPlan, ticket : Int, bytes : List Int, prefix : List Int)
 ) -> BlockAllocation
   suffix is bytes select-index ((entry-count prefix) .. (entry-count bytes))
@@ -1103,7 +1105,7 @@ valid-bits is fn (
     true then allocated-block (plan, (ticket, block-index (layout, mapping), prefix))
 
 measure-block-map is fn (
-  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), checks : (Int, Int, Int, Int), mapping : (Int, Int, Int, Int)),
+  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), checks : (Int, Int, Int, Int), mapping : (Int, Int, Int, Int)),
   (plan : BlockPlan, seed : Int, ticket : Int, bytes : List Int)
 ) -> BlockAllocation
   prefix is bytes select-index (0 .. (coverage layout))
@@ -1159,7 +1161,7 @@ inode-initial is fn ((seed : Int, low : Int, high : Int, initial : Int)) -> Int
   initial
 
 data-selection is fn (
-  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), checks : (Int, Int, Int, Int), mapping : (Int, Int, Int, Int)),
+  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), checks : (Int, Int, Int, Int), mapping : (Int, Int, Int, Int)),
   (ticket : Int, space : Int)
 ) -> Selection
   full-block ((region, tickets, block-size-of layout), (physical-block mapping, inode-initial checks, ticket, space))
