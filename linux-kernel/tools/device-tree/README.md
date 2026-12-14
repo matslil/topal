@@ -382,6 +382,40 @@ A hole followed by a free block in an initialized extent supplies the
 first piece and then fails. Neither a pending read nor a failure
 supplies an EOF response.
 
+## Check delivery from a regular root member
+
+Start with [the owner](../../design/immutable-file-description.md#tk-vfs-range-read-001)
+and [the provider](../../design/root-block.md#tk-ext4-range-001).
+Work out the offset and length before running a comparison. For
+example, a five-byte file read from position zero with a four-byte
+limit should offer four bytes. After accepting two bytes, the owner
+still needs two at offset 2. At this point no bytes can be offered
+to the application. The original alias should still be at zero.
+
+The [owner examples](test_range_file.py) use invented views and
+byte lists. The [combined cases](test_ext4_vfs.py) add the published
+VFS module to the same synthetic directory and inode lookup as
+[the file reader](#check-a-regular-file-read). The grant and copy
+receipt are fixed inputs. Review the [hosted module setup](#check-the-published-directory-modules)
+before running either comparison.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_range_file.py -f -v \
+  RangeFile.test_aliases RangeFile.test_grant RangeFile.test_metadata \
+  RangeFile.test_delivery RangeFile.test_position RangeFile.test_quantum \
+  RangeFile.test_receipt RangeFile.test_storage RangeFile.test_admission
+```
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_vfs.py -f -v \
+  Ext4Vfs.test_delivery Ext4Vfs.test_sparse Ext4Vfs.test_stale
+```
+
+In the combined cases the limit is 256. Expect exactly `abcde`,
+five zeros across a block boundary, and a refusal on a stale
+generation. The last case must leave the next request at zero.
+No case opens a real file for the guest or checks live permissions.
+
 ## Check a procfs root
 
 Read the [inventory](test_proc_directory.py), [open and listing cases](test_proc_open.py)

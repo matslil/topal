@@ -804,3 +804,62 @@ ownership or the integrity of ordinary file contents. External nodes,
 other groups, live access checks, descriptor publication and user
 delivery remain open. No disk image, guest or private diagnostic was
 used.
+
+## Delivering a regular file read
+
+TK-DEC-485 adds a [range owner](design/immutable-file-description.md#tk-vfs-range-read-001)
+alongside the dense and snapshot owners. The existing dense owner
+requires one link and all bytes up front. The new owner retains
+the view agreed by the provider and the grant. The two names for
+inode 13 can refer to the same view. A duplicate shares
+the position through a fresh serial. A closed serial cannot be
+reused. The last close drops the view.
+
+TK-DEC-486 checks the [full interval and selected count](design/immutable-file-description.md#tk-vfs-read-count-001).
+In the small comparison a request for ten bytes of a five-byte file
+selects four. After `ab` the next request starts at 2 and still needs
+two bytes. Only after `cd` can the caller offer `abcd`. A receipt
+of `cdab` has the right size but leaves the shared position at zero.
+An exact receipt moves it to 4. A positional read from 2 still leaves
+it at 4. At the x86-64 limit the first 256 bytes of a 257-byte file
+fit. The next request for the largest signed count fails before
+clipping to the remaining byte.
+
+TK-DEC-487 connects a [checked root member](design/root-block.md#tk-ext4-range-001)
+to that owner. The [combined fixture](tools/device-tree/test_ext4_vfs.py)
+uses an independent expected grant and receipt. The ordinary case
+selects the inode through the name `shell`. The two pending steps for
+the allocation bitmap and data block produce no piece. The returned
+block starts with `abcdeAFTER`. Only `abcde` belongs to the file.
+
+The positional comparison starts at 1022, two bytes before the end
+of a hole. The next three bytes lie in an unwritten extent at 1024.
+The first piece cannot be delivered on its own. The complete result
+is five zeros and the shared position remains zero. In the stale
+case only the inode generation changes. The old grant cannot open
+the new observation, the new inode cannot supply the old request,
+and the next request on the original description still starts at zero.
+
+### Verification of the file view
+
+The interpreter accepted equality on the two optional views. The
+hosted compiler rejected it before producing the first executable.
+Open now handles an absent observation and an absent grant separately
+and compares the present fields. The interpreter also rejected a
+tuple parameter containing a named union. The implementation now
+binds those fields explicitly and checks the incoming bytes before
+appending them to the private result.
+
+All nine [range cases and three combined cases](tools/device-tree/README.md#check-delivery-from-a-regular-root-member)
+passed both interpreter entry points and the hosted x86-64 comparisons
+at `-O0` and `-O2`. Four [dense file cases](tools/device-tree/test_immutable_file.py)
+covering positions, intervals, quantum and confirmation passed the
+directory interpreter and both compiler profiles. Each bounded
+comparison ran at 512 MiB with zero swap.
+
+High-risk self-review covered the binding of storage and object
+identity to each piece, interval ordering, partial disclosure and
+the shared position on failure. The inputs model an authorized
+owner, stable storage and an exact copy receipt. Live credentials,
+global block ownership, native destination validation and actual
+user transfer remain unverified. No guest or disk image was used.

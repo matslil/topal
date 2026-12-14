@@ -211,7 +211,10 @@ verifies an allocated target in the same group. The inode mode
 supplies its type. [Regular file reads](step-4-root-block.md#reading-a-regular-file)
 clip each piece to the request, block and file size. Holes and unwritten
 extents supply zeros. Initialized data requires a new bitmap check and a
-matching block reply. Access checks, stable media, indexed directories,
+matching block reply. The [VFS range owner](step-4-root-block.md#delivering-a-regular-file-read)
+checks the supplied read grant, collects a bounded result and waits
+for an exact byte receipt before advancing an alias. Live permission
+checks, user copies, stable media, indexed directories,
 external extent nodes, other groups, partition discovery, queue
 operation, full filesystem validation and a live root mount remain open.
 
