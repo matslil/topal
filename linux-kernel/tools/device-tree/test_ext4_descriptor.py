@@ -2,9 +2,10 @@
 
 import unittest
 
+from test_block_read import request
 from test_crc32c import crc32c
 from test_device_tree import Some, display
-from test_ext4 import REGION, HeaderComparison
+from test_ext4 import PRIMARY_READ, REGION, HeaderComparison
 from test_ext4_integrity import checksummed, decode, sealed
 
 
@@ -90,7 +91,6 @@ class Ext4Descriptor(HeaderComparison):
             ("locate (primary, (0, 12, 1024))", "None"),
         ], {0: 128, 4: 3, 20: 1, 24: 0, 28: 0, 32: 1, 36: 1, 96: 0x20C2, 254: 1024})
 
-
     def bind_record(self, name, data):
         bindings = []
         sample = self.bind_bytes(name, data, bindings)
@@ -109,7 +109,6 @@ class Ext4Descriptor(HeaderComparison):
 changed is (item select-index (0 .. 63)) append {data[63] ^ 1}
 cleared is (item select-index (0 .. 30)) concat pad0 concat (item select-index (32 .. 64))
 """, fields={"header": sealed()})
-
 
     def test_identity(self):
         data = record(0)
@@ -188,6 +187,37 @@ primary is decode ((Some huge, 11), Some (huge, 11, 1024, 1024, header))
 """, fields={"header": sealed({
             0: groups * 4, 4: blocks, 20: 1, 24: 0, 28: 0, 32: 8, 36: 8, 40: 4,
         })})
+
+    def test_board(self):
+        # The second record shares a sector with seven neighbors.
+        data = record(1)
+        self.compare_headers([
+            ("project first-read", request(2050, 1)),
+            ("project second-read", request(2051, 1)),
+            ("ask (start rejected)", "None"),
+            ("chosen", read_at(4160)),
+            ("project next-read", request(2056, 1, ticket=12)),
+            ("deliver complete-read", display(Some((REGION, 12, 4160, 64, data)))),
+            ("check (key, deliver (before, next-owner))", ABSENT),
+            ("check (key, deliver (complete, owner))", ABSENT),
+            ("check (key, deliver (failed, next-owner))", ABSENT),
+            ("check (key, deliver complete-read)", checked(data, checksummed(SEED), 1)),
+        ], PRIMARY_READ + CHECK + self.bind_record("item", data) + """
+primary is decode (current, deliver (done, owner))
+locate is filesystems ext4 descriptor-read
+start is drivers block-read selected-read
+rejected is locate (primary, (4, 12, 64))
+chosen is locate (primary, (1, 12, 64))
+before is start chosen
+next-read is ask before
+sector is pad5 concat item concat pad7 concat pad6
+returned is receive ((next-read, project next-read), (Some 0, sector))
+complete is finish (before, returned)
+failed is finish (before, returned with (status is Some 1))
+next-owner is (7, 3, 12)
+complete-read is (complete, next-owner)
+key is (primary, 1, 12, 64)
+""", fields={"header": sealed()}, board=True)
 
 
 if __name__ == "__main__":
