@@ -1062,3 +1062,117 @@ pub program-format-step is fn (format : MainFormat) -> ProgramStep
   format
     MainTablePlan data then planned-step data
     otherwise MissingProgramEvidence
+
+# TK-X64-ELF-FILES-001. Type, unrelocated entry, table offset and count
+# describe each file. No mapping decision follows from these numbers.
+pub ProgramFiles is Union
+  UnknownFiles
+  OutsideFileProfile
+  LateInterpreterType
+  LateInterpreterMapping
+  SingleFile : ((Int, Int, Int, Int), ProgramTables)
+  TwoFiles : ((Int, Int, Int, Int), (Int, Int, Int, Int), ProgramTables)
+
+file-facts is fn (bytes : List Int) -> (Int, Int, Int, Int)
+  (little (bytes, 16, 2), little (bytes, 24, 8), little (bytes, 32, 8), little (bytes, 56, 2))
+
+file-profile? is fn (bytes : List Int) -> Boolean
+  native is ((little (bytes, 4, 1)) = 2) and ((little (bytes, 5, 1)) = 1)
+  current is ((little (bytes, 6, 1)) = 1) and ((little (bytes, 20, 4)) = 1)
+  whole is ((entry-count bytes) >= 64) and ((little (bytes, 52, 2)) = 64)
+  native and (current and whole)
+
+same-overlap? is fn (prefix : List Int, (offset : Int, bytes : List Int)) -> Boolean
+  offset >= (entry-count prefix)
+    true then true
+    false then compare-overlap (prefix select-index (offset .. (offset + (entry-count bytes))), bytes)
+
+compare-overlap is fn (observed : List Int, bytes : List Int) -> Boolean
+  observed = (bytes select-index (0 .. (entry-count observed)))
+
+file-block? is fn (
+  (request : ((Int, Int), Int, Int), prefix : List Int),
+  (image : (Int, Int), block : (Int, List Int))
+) -> Boolean
+  (request = (block-size (image, block))) and (same-overlap? (prefix, block))
+
+block-size is fn (image : (Int, Int), (offset : Int, bytes : List Int)) -> ((Int, Int), Int, Int)
+  (image, offset, entry-count bytes)
+
+direct-file is fn (
+  (tables : ProgramTables, prefix : List Int), hooks : Optional (Int, Int, Int)
+) -> ProgramFiles
+  hooks
+    Some extra then UnknownFiles
+    None then direct-profile (tables, prefix)
+
+direct-profile is fn (tables : ProgramTables, prefix : List Int) -> ProgramFiles
+  file-profile? prefix
+    true then SingleFile (file-facts prefix, tables)
+    false then OutsideFileProfile
+
+direct-file-check is fn (
+  (plan : (((Int, Int), Int, Int), List Int), tables : ProgramTables, hooks : Optional (Int, Int, Int)),
+  (image : (Int, Int), block : (Int, List Int), stack : StackDeclaration)
+) -> ProgramFiles
+  file-block? (plan, (image, block))
+    false then UnknownFiles
+    true then direct-file ((tables, planned-prefix plan), hooks)
+
+planned-prefix is fn ((request : ((Int, Int), Int, Int), prefix : List Int)) -> List Int
+  prefix
+
+origin-image is fn (
+  (object : Int, version : Int, path : List Int, selected : Int, size : Int, mode : Int, description : Int)
+) -> (Int, Int)
+  (object, version)
+
+paired-profile is fn (
+  (tables : ProgramTables, prefix : List Int, header : List Int), available : Boolean
+) -> ProgramFiles
+  available
+    false then LateInterpreterMapping
+    true then supported-files (tables, prefix, header)
+
+supported-files is fn ((tables : ProgramTables, prefix : List Int, header : List Int)) -> ProgramFiles
+  (file-profile? prefix) and (file-profile? header)
+    true then TwoFiles (file-facts prefix, file-facts header, tables)
+    false then OutsideFileProfile
+
+paired-support is fn (
+  (tables : ProgramTables, prefix : List Int, header : List Int), support : Optional Boolean
+) -> ProgramFiles
+  support
+    None then UnknownFiles
+    Some available then paired-profile ((tables, prefix, header), available)
+
+paired-file is fn (
+  (tables : ProgramTables, prefix : List Int, header : List Int),
+  (image : (Int, Int), hooks : Optional (Int, Int, Int))
+) -> ProgramFiles
+  image-type? header
+    false then LateInterpreterType
+    true then paired-support ((tables, prefix, header), mapping-support (image, hooks))
+
+paired-file-check is fn (
+  (plan : (((Int, Int), Int, Int), List Int), tables : ProgramTables, hooks : Optional (Int, Int, Int)),
+  (key : (Int, Int, List Int, Int, Int, Int, Int), block : (Int, List Int), header : List Int, table : List Int, stack : StackDeclaration)
+) -> ProgramFiles
+  file-block? (plan, (origin-image key, block))
+    false then UnknownFiles
+    true then paired-file ((tables, planned-prefix plan, header), (interpreter-image key, hooks))
+
+file-tables is fn (
+  plan : (((Int, Int), Int, Int), List Int), (tables : ProgramTables, hooks : Optional (Int, Int, Int))
+) -> ProgramFiles
+  tables
+    DirectTables data then direct-file-check ((plan, tables, hooks), data)
+    PairedTables data then paired-file-check ((plan, tables, hooks), data)
+    otherwise UnknownFiles
+
+pub program-files is fn (
+  format : MainFormat, (tables : ProgramTables, hooks : Optional (Int, Int, Int))
+) -> ProgramFiles
+  format
+    MainTablePlan plan then file-tables (plan, (tables, hooks))
+    otherwise UnknownFiles

@@ -32,6 +32,26 @@ current is held-key held
 """
 
 
+def second_file(owner, data):
+    bindings = []
+    other = owner.bind_bytes("other", data, bindings)
+    return "\n".join(bindings) + f"""
+choose is linux elf64-programs interpreter-resolve
+check is linux elf64-programs interpreter-check
+allow is linux elf64-programs interpreter-authorize
+d is progress named
+found is choose (d, (origin is for-lookup d, selected is Some (5, {len(data)}, 365), error is none))
+admitted is allow (found, (check found, Some 0))
+key is choice (admitted, 42)
+held is hold (live, (reference is ref, selection is key, metadata is Some (5, false, {len(data)}, 365, 1), bytes is Some {other}, maximum is 65535, quantum is 1))
+pending is prepare (admitted, (42, held-key held))
+observed is inspect-held (held, (64, issue pending))
+first-read is consume (pending, (observed, none))
+next is plan (named, first-read)
+issued is ask next
+"""
+
+
 def declaration(flags, kind=0x6474E551):
     # Only the type and flags are present. No load or stack is created.
     return struct.pack("<II48x", kind, flags)
@@ -130,23 +150,7 @@ late is name-view with (ticket is Some (3, 9, 41, 120, 3))
         # Name and table windows come from the same main description.
         start = 64 + 56 * (1 + len(extra))
         main = self.main_records([row(3, start, 3), *extra], b"ld\0")
-        bindings = []
-        other = self.bind_bytes("other", data, bindings)
-        return main + "\n".join(bindings) + f"""
-choose is linux elf64-programs interpreter-resolve
-check is linux elf64-programs interpreter-check
-allow is linux elf64-programs interpreter-authorize
-d is progress named
-found is choose (d, (origin is for-lookup d, selected is Some (5, {len(data)}, 365), error is none))
-admitted is allow (found, (check found, Some 0))
-key is choice (admitted, 42)
-held is hold (live, (reference is ref, selection is key, metadata is Some (5, false, {len(data)}, 365, 1), bytes is Some {other}, maximum is 65535, quantum is 1))
-pending is prepare (admitted, (42, held-key held))
-observed is inspect-held (held, (64, issue pending))
-first-read is consume (pending, (observed, none))
-next is plan (named, first-read)
-issued is ask next
-"""
+        return main + second_file(self, data)
 
     def test_matching(self):
         self.compare_records(self.both_files(metadata()) + """
