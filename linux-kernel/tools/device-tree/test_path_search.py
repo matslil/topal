@@ -43,6 +43,10 @@ ready is view ((here, Some names), (rights, blank))
 FOUND = "FoundFile (5, 64, 365)"
 OTHER = "FoundFile (6, 31, 420)"
 UNKNOWN = "UnknownSearch"
+SNAPSHOT = """
+freeze is vfs namespace namespace-search-snapshot
+listing is (rows is all-rows, limit is 8, cwd is Some 2, links is Some names, allowed is rights, denied is blank)
+"""
 
 
 class PathSearch(PublishedComparison):
@@ -149,6 +153,43 @@ delegated is view ((here, Some alternate), (rights, blank))
             ("delegated", b"/alias/a//../ld", 3, "OtherOwner " + display((7, b"a//../ld", 2))),
             ("delegated", b"/tmp/../lib/ld", 0, OTHER),
             ("delegated", b"/tmp/a/../../ld", 0, "OtherOwner " + display((7, b"a/../../ld", 0))),
+        ])
+
+
+    def test_snapshot(self):
+        self.compare_paths(SNAPSHOT + """
+missing : Optional Int is None
+local is freeze listing
+at-start is freeze (listing with (cwd is Some 1))
+invalid is freeze (listing with (cwd is Some 99))
+regular is freeze (listing with (cwd is Some 6))
+unknown is freeze (listing with (cwd is missing))
+external is freeze (listing with (cwd is Some 7))
+""", [
+            ("local", b"ld", 0, OTHER),
+            ("local", b"/lib64/alias", 2, FOUND),
+            ("external", b"a", 1, "OtherOwner " + display((7, b"a", 1))),
+            ("at-start", b"usr/lib/ld", 0, FOUND),
+            ("invalid", b"usr/lib/ld", 0, UNKNOWN),
+            ("regular", b"usr/lib/ld", 0, UNKNOWN),
+            ("unknown", b"usr/lib/ld", 0, UNKNOWN),
+        ])
+
+    def test_snapshot_checks(self):
+        self.compare_paths(SNAPSHOT + """
+absent : Optional List (Int, List Int, List Int) is None
+no-tree is freeze (listing with (rows is rows))
+no-links is freeze (listing with (links is absent))
+no-limit is freeze (listing with (limit is 0))
+no-rights is freeze (listing with (allowed is blank))
+conflict is freeze (listing with (denied is blank append 2))
+forbidden is freeze (listing with (allowed is blank, denied is blank append 2))
+unlinked is freeze (listing with (links is Some none))
+""", [(case, b"ld", 2, UNKNOWN)
+      for case in ("no-tree", "no-links", "no-limit", "no-rights", "conflict")] + [
+            ("forbidden", b"ld", 2, "DirectoryDenied"),
+            ("unlinked", b"ld", 0, OTHER),
+            ("unlinked", b"/lib64/alias", 2, "NameAbsent"),
         ])
 
 

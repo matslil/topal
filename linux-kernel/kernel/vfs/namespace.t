@@ -2012,6 +2012,21 @@ pub namespace-search-view is fn (
     None then UnknownView
     Some entries then search-state (state, (entries, allowed, denied))
 
+# TK-VFS-LOCAL-SEARCH-001. A failed cwd selection leaves the old
+# directory in place. Never use that state for a new search.
+search-directory is fn (change : DirectoryChange) -> WorkingDirectory
+  cwd-result change
+    LocalObject id then cwd-state change
+    ExternalDirectory id then cwd-state change
+    otherwise NoDirectory
+
+pub namespace-search-snapshot is fn (
+  view : Record (rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int), limit : Int, cwd : Optional Int, links : Optional List (Int, List Int, List Int), allowed : List Int, denied : List Int)
+) -> SearchView
+  tree is namespace-tree (view rows, view limit)
+  change is cwd-resolved (cwd-root tree, view cwd)
+  namespace-search-view ((search-directory change, view links), (view allowed, view denied))
+
 # One pass stops at the first link. Keep only the length of the
 # untouched suffix. In particular its leading slash must survive.
 SearchStep is Union
