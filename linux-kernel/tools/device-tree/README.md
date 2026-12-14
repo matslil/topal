@@ -110,6 +110,36 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
 See [results and limits](../../step-4-root-block.md). No disk image,
 block device, lab runner, VM or guest program is needed.
 
+## Check the primary checksum and metadata seed
+
+Start with the [independent polynomial calculation](test_crc32c.py).
+The hosted [Topal checksum](../../kernel/checksums/crc32c.t) should
+return the same raw residue, including when a message arrives in parts.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_crc32c.py -f -v \
+  Crc32c.test_values Crc32c.test_basis Crc32c.test_parts \
+  Crc32c.test_primary_size
+```
+
+The [integrity cases](test_ext4_integrity.py) build whole synthetic
+superblocks, including the UUID and stored checksum. Review the same
+source selection as for the [primary read](#check-a-root-partition-read).
+With metadata checksums enabled, a successful result pairs geometry
+with a seed for later metadata. An incomplete delivery or a checksum
+mismatch must produce neither.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_integrity.py -f -v \
+  Ext4Integrity.test_unsupported Ext4Integrity.test_checksum Ext4Integrity.test_covered \
+  Ext4Integrity.test_order Ext4Integrity.test_layout Ext4Integrity.test_uuid \
+  Ext4Integrity.test_explicit Ext4Integrity.test_zero Ext4Integrity.test_seed_change \
+  Ext4Integrity.test_board
+```
+
+Check the [observed outcomes](../../step-4-root-block.md#primary-checksum-and-metadata-seed).
+These applications operate on lists of integers without disk or VM access.
+
 ## Check a procfs root
 
 Read the [inventory](test_proc_directory.py), [open and listing cases](test_proc_open.py)

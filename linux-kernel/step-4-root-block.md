@@ -89,3 +89,39 @@ discovery, transport and buffer ownership, cancellation, metadata
 integrity, filesystem recovery, writes and mounting remain open.
 The [private diagnostic](step-4-status.md#diagnostic-handoff) remains
 paused. The comparison depends on no outputs from that operation.
+
+## Primary checksum and metadata seed
+
+TK-DEC-456 through TK-DEC-458 add [integrity checks](design/root-block.md#tk-ext4-checksum-001)
+to the [primary reader](kernel/filesystems/ext4.t). The
+[Topal fold](kernel/checksums/crc32c.t) matched a separate
+[polynomial division](tools/device-tree/test_crc32c.py) for all 32
+register bits and eight input bits tested individually, the initial
+register, split messages and a 1020-byte sample. The raw residue for
+`123456789` from all ones was `0x1CF96D7C`. Invalid octets and initial
+values outside the unsigned 32-bit range gave no result.
+
+The [synthetic records](tools/device-tree/test_ext4_integrity.py)
+separate the primary calculation from the seed for later metadata.
+
+| Input | Observation |
+| --- | --- |
+| Valid checksum, UUID `00112233445566778899aabbccddeeff`, explicit seed feature clear | Seed `0xB720167D` even with a nonzero value in the unused field |
+| Explicit seed feature set | Preserved `0x89ABCDEF` and zero in separate records |
+| Changed seed field, last covered byte or stored checksum | Checksum mismatch |
+| Unrecognized algorithm with the checksum feature set | Unknown algorithm |
+| Valid checksum for a filesystem exceeding its partition | Invalid geometry |
+| Only the first sector delivered, or a stale generation | No primary record |
+| Both sectors 2050 and 2051 delivered to the matching request | Geometry, source and UUID-derived seed together |
+
+All [four CRC and ten integrity cases](tools/device-tree/README.md#check-the-primary-checksum-and-metadata-seed)
+and the [nine geometry cases](tools/device-tree/README.md#check-a-root-partition-read)
+passed in both interpreter modes and both hosted compiler profiles
+with a 512 MiB limit and swap disabled. The checks used synthetic
+data throughout. The earlier six-record run remains unexplained.
+
+I treated this as high risk and reviewed byte order, checksum coverage,
+error precedence, reuse of the delivered bytes and explicit zero handling.
+This was self-review. A checksum match cannot establish provenance.
+Live I/O, checks on further metadata, recovery and mounting are open.
+The [private diagnostic](step-4-status.md#diagnostic-handoff) stays paused.
