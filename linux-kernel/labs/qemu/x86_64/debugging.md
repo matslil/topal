@@ -310,6 +310,23 @@ with the expected record. A refusal should leave the next read at the
 same position. This isolates selection and packing without reading a live
 directory. It leaves actual guest delivery unverified.
 
+### Check a missing root block
+
+For a question about the filesystem recorded at boot, start with the
+[two saved inventories](../../../tools/device-tree/README.md#check-a-root-partition-read).
+They cannot tell you whether a particular block belongs to the root.
+Leave the image, device and VM alone.
+
+For a decision in the [Topal reader](../../../kernel/filesystems/ext4.t),
+compare the [fixed inputs](../../../tools/device-tree/test_ext4_blocks.py)
+in `Ext4Blocks.test_bitmap` and `Ext4Blocks.test_free`. Both use a
+valid checksum. In this example block 25 corresponds to bit 24 because
+the group starts at 1. Clearing that bit must prevent both selection
+and acceptance of supplied bytes. If execution is needed, follow the
+[hosted comparison](../../../tools/device-tree/README.md#check-a-root-data-block)
+with just those methods. Stop at the allocation, request and result.
+Leave the contents of any real volume unknown.
+
 ### Check providers and toolchain decisions
 
 For an unresolved [provider reference](../../../tools/device-tree/README.md#check-a-provider-reference),
