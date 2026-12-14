@@ -1,0 +1,64 @@
+# Load intervals before placement
+
+[TK-MAP-ELF-001](linux-to-topal-mapping.md#processes-security-and-isolation)
+needs the sizes and relative positions of loads for each file.
+The [Linux record](../knowledge/x86_64/abi-and-entry.md#lk-x64-elf-007--load-intervals-before-placement)
+distinguishes these values from an actual memory layout. Everything
+below is immutable arithmetic. The [bounded static loader](bounded-static-elf-load-plan.md)
+and [its qualification rule](../../spec/systems-profile.md#topal-systems-static-elf-plan-001--bounded-static-elf-load-plan)
+remain unchanged.
+
+## TK-X64-ELF-LOAD-INPUT-001
+
+TK-DEC-417 uses the [file result](elf-files.md#tk-x64-elf-files-001)
+for the main program or its interpreter. The main owner provides
+the object, description and size of the still referenced file.
+For the interpreter require the same complete private selection
+again. A closed reference or different identity supplies no input.
+The caller keeps both immutable versions through the transaction.
+
+Check the selected table against its file length, offset and count.
+Decode only load records, retaining the zero-based **program table**
+index, flags, file offset, virtual start, file size, memory size and
+alignment in order. Never use a physical address field. A complete
+table with no loads is distinct from an unavailable table.
+
+## TK-LINUX-ELF-INTERVALS-001
+
+TK-DEC-418 applies the same arithmetic to both files. Use exact
+integers with a supplied power-of-two page size and page-aligned
+exclusive ceiling. For a virtual start `v`, file offset `o`,
+file size `f`, memory size `m` and page size `p`, retain
+
+- the file bytes `[o, o + f)` inside the immutable file,
+- the initialized interval `[v, v + f)` and zero tail `[v + f, v + m)`,
+- the page interval from `floor(v / p) * p` to `ceil((v + m) / p) * p`,
+- the original index, flags and alignment.
+
+Check field widths, ordered indices, `f <= m` and the exclusive
+limits before publishing any result. Require equal in-page offsets.
+Alignments zero and one impose no further restriction. For larger
+values require a power of two and congruence at that alignment.
+An empty file interval inside the file can describe a zero-only load.
+
+This profile withholds empty memory loads, writable executable
+loads, decreasing virtual starts and shared pages. Retain the first
+reason and table index. A later valid entry cannot restore a partial
+layout. These restrictions are local to the profile. They do not
+imply a Linux error. The target must still check final permissions,
+overlap and range after placement.
+
+## TK-LINUX-ELF-SPAN-001
+
+TK-DEC-419 summarizes the checked rows without filling gaps. Retain
+the first page start, exclusive page end, highest exact memory end,
+maximum alignment including the page size, and whether the file's
+entry falls inside an executable memory interval. Record the last
+translation of the first program-table byte separately from coverage
+of the whole table by that load. An absent translation is distinct
+from a translation to zero. Keep the two files' answers separate.
+
+TK-DEC-420 checks the observations through the actual metadata
+readers and compares the arithmetic with [the pinned BusyBox facts](../knowledge/x86_64/static-busybox-launch.md).
+No result admits an executable. Placement, relocation, live access
+checks, TLS, RELRO, backing, copy and entry all need further work.

@@ -647,6 +647,43 @@ and main load processing. Do not turn that later failure into an
 early table error. Recheck both orderings, helper predicates and
 field widths on refresh. See the [Topal decisions](../../design/elf-files.md).
 
+## LK-X64-ELF-007 — Load intervals before placement
+
+For native x86-64 on Linux 7.2.9, the [ELF64 program table](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/linux/elf.h#L268-L277)
+has 56-byte entries. For [type 1](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/linux/elf.h#L29)
+read [flags](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/linux/elf.h#L253-L255)
+at 4, file offset at 8, virtual start at 16, file and memory sizes
+at 32 and 40, and alignment at 48. No physical location is required.
+The [ELF ABI](https://gabi.xinuos.com/elf/07-pheader.html) orders loads
+by virtual start. File bytes occupy the beginning of each interval.
+The remaining memory bytes have value zero.
+
+Linux [places file data](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L367-L385)
+using the virtual start's in-page offset. [Zero file bytes](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L413-L461)
+can still describe nonempty memory. The [span calculation](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L465-L479)
+uses the lowest page start and highest memory end. The
+[alignment calculation](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L491-L510)
+ignores non-powers of two. [Native x86](https://github.com/gregkh/linux/blob/v7.2.9/arch/x86/include/asm/elf.h#L226)
+uses 4096-byte execution pages. [Arm64 configuration](https://github.com/gregkh/linux/blob/v7.2.9/arch/arm64/Kconfig#L1419-L1443)
+allows other page sizes.
+
+The [main loop](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L1205-L1249)
+records a translation whenever the first byte of the program table
+lies in a load's file interval. The last match wins. The initial
+[value is zero](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L834-L837).
+The load displacement is applied later. This feeds
+[the auxiliary vector](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L253-L260).
+A first-byte match alone cannot prove the whole table is covered.
+
+In both loops the file size cannot exceed memory size. The
+[interpreter check](https://github.com/gregkh/linux/blob/v7.2.9/fs/binfmt_elf.c#L702-L717)
+includes its placement adjustment. The [native task limit](https://github.com/gregkh/linux/blob/v7.2.9/arch/x86/include/asm/page_64_types.h#L51-L65)
+is a target property. Check again after placement. The
+[Topal calculations](../../design/elf-loads.md) impose additional
+profile restrictions before any use. They do not predict Linux's
+error order or mapping outcomes. Recheck field widths, alignment,
+the table translation and both limits when changing the baseline.
+
 ## LK-X64-AUXV-001 — ELF startup information
 
 For Linux 7.2.9 on native x86-64, the auxiliary vector follows the
