@@ -21,7 +21,6 @@ LOOKUP = """
 lookup is filesystems ext4 lookup-root
 found? is filesystems ext4 member-found?
 slot is filesystems ext4 member-read
-selected is lookup (complete, shell)
 """
 
 
@@ -46,7 +45,10 @@ def target(lookup="selected", data="object"):
 
 
 class LookupComparison(DirectoryComparison):
-    def selected(self, cases, extra="", *, bits=MEMBERS, data=ONE, multiple=False, blocks=()):
+    def selected(self, cases, extra="", **options):
+        self.listing(cases, "selected is lookup (complete, shell)\n" + extra, **options)
+
+    def listing(self, cases, extra="", *, bits=MEMBERS, data=ONE, multiple=False, blocks=()):
         self.show_stages = True
         source = WALK + self.bind_block("first", HEAD if multiple else data)
         source += MAP_ONE + DATA_ONE
@@ -59,7 +61,9 @@ class LookupComparison(DirectoryComparison):
         if multiple:
             fields["root"] = inode(mapping=leaf((0, 1, 25), (1, 1, 29)), size=2048, sectors=4)
             fields["prefix"] = marked(USED.union(blocks, {29}))
-        self.small(cases, bits=bits, extra=source + extra, compatible=0x1C, **fields)
+        # The walk plans and validates its own blocks. A separate
+        # first-block request would be unused in a listing comparison.
+        self.root_entry(cases, bits=bits, extra=source + extra, compatible=0x1C, **fields)
 
     def bind_bytes(self, index, data, bindings):
         # HeaderComparison supplies pad9, a 1024-byte list of zeros.
