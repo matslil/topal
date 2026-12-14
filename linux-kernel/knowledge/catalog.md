@@ -30,6 +30,7 @@ in the linked record has been examined. None means implemented or qualified.
 | `LK-CORE-MM-001` | memory management | common/x86-64 | mapped | [kernel design](common/kernel-design.md) |
 | `LK-CORE-SCHED-001` | execution and scheduling | common/x86-64 | mapped | [kernel design](common/kernel-design.md) |
 | `LK-CORE-VFS-001` | VFS and filesystem model | common | mapped | [kernel design](common/kernel-design.md) |
+| `LK-CORE-EXT4-001` | primary ext4 geometry | common | reviewed | [ext4](common/kernel-design.md#lk-core-ext4-001--primary-ext4-geometry) |
 | `LK-DRIVER-CORE-001` | device/driver/bus/class model | common | reviewed | [drivers](common/driver-frameworks.md) |
 | `LK-DRIVER-LIFECYCLE-001` | discovery, binding, removal, PM | common | reviewed | [drivers](common/driver-frameworks.md) |
 | `LK-DRIVER-RESOURCE-001` | IRQ/MMIO/DMA/clock/resource services | common | reviewed | [drivers](common/driver-frameworks.md) |
