@@ -1,0 +1,112 @@
+"""TK-VIRTIO-READER-001. One synthetic byte request across queue transfers."""
+
+import unittest
+
+from published_directory import PublishedComparison
+from test_block_read import BLOCK, DRIVERS, TRANSPORT, VIRTIO
+from test_device_tree import Some, display
+from test_virtio_message import expected
+
+
+OPEN = """
+open is transport virtio-block open-port
+phase is transport virtio-block port-phase
+begin is transport virtio-block selected-reader
+refused is transport virtio-block refused-port
+step is transport virtio-block reader-phase
+frame is transport virtio-block reader-frame
+plan is transport virtio-block reader-plan
+result is transport virtio-block reader-result
+release is transport virtio-block reader-consumed
+ask is drivers block-read block-request
+piece is drivers block-read block-piece
+session is (7, 3, 25165824, 512, 512)
+layout is Some (session, (42, 256, 4096, 254, 513))
+port is open (layout, (0, 0))
+region is (7, 3, 1048576, 2097152, 512, 512)
+owner is (7, 3, 11)
+selection is Some (region, (11, 510, 5, 5))
+reading is begin (port, selection)
+"""
+
+
+class VirtioReader(PublishedComparison):
+    show_stages = True
+
+    def compare_reader(self, cases, setup=""):
+        calls, answers = zip(*cases, strict=True)
+        body = OPEN + setup + "(\n  " + ",\n  ".join(calls) + "\n)\n"
+        self.compare_text(body, DRIVERS + TRANSPORT, [BLOCK, VIRTIO],
+                          "(" + ", ".join(answers) + ")", check_file=True)
+
+    def test_start(self):
+        self.compare_reader([
+            ("step reading", "Prepared"),
+            ("frame reading", expected(2048)),
+            ("ask (piece (selection, 0))", "Some (7, 3, 11, 1048576, 512)"),
+            ("plan reading", "PublishChain ((7, 3, 42, 1), (0, 1, 0), (0, 4096, 512))"),
+            ("phase (refused reading)", "Unavailable"),
+            ("result (reading, owner)", "Receiving"),
+            ("result (reading, (7, 4, 11))", "UnrelatedRead"),
+            ("phase (release (reading, owner))", "Unavailable"),
+            ("phase (refused conflict)", "Prepared"),
+            ("transport virtio-block port-frame (refused conflict)", expected(2048)),
+            ("phase (refused absent)", "Idle"),
+        ], """
+busy is transport virtio-block reserve-read (port, ask (piece (selection, 0)))
+conflict is begin (busy, selection)
+missing : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+absent is begin (port, missing)
+""")
+
+    def test_admission(self):
+        region = (7, 3, 1048576, 2097152, 512, 512)
+        request = (11, 510, 5, 5)
+        cases = []
+        for i, bad in [(0, 8), (1, 4), (2, -512), (2, 1), (3, 513), (3, 0),
+                       (3, 12 * 1024**3), (4, 256), (5, 1024)]:
+            changed = list(region)
+            changed[i] = bad
+            cases.append((tuple(changed), request))
+        for bad in [(0, 1, 1, 1), (11, -1, 1, 1), (11, 510, -1, 1),
+                    (11, 510, 5, 4), (11, 2097151, 2, 2), (11, 2097153, 0, 0)]:
+            cases.append((region, bad))
+        setup = "rows0 : List ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is Empty\n"
+        for i, row in enumerate(cases + [(region, request)]):
+            setup += f"rows{i+1} is rows{i} append {display(row)}\n"
+        setup += f"""
+idle? is fn (
+  source : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int)),
+  item : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> Boolean
+  initial is open (source, (0, 0))
+  phase (refused (begin (initial, Some item)))
+    Idle then true
+    otherwise false
+empty : List Boolean is Empty
+checks is rows{len(cases)+1} fold empty {{ results, row }} results append (idle? (layout, row))
+"""
+        self.compare_reader([
+            ("checks", display([True] * len(cases) + [False])),
+            ("frame reading", expected(2048)),
+        ], setup)
+
+    def test_empty(self):
+        self.compare_reader([
+            ("frame empty", "None"),
+            ("plan empty", "NoPublication"),
+            ("result (empty, owner)", "Received Empty"),
+            ("result (empty, (7, 3, 12))", "UnrelatedRead"),
+            ("phase (refused empty)", "Unavailable"),
+            ("phase (release (empty, (7, 4, 11)))", "Unavailable"),
+            ("phase free", "Idle"),
+            ("plan following", "PublishChain ((7, 3, 42, 1), (0, 1, 0), (0, 4096, 512))"),
+        ], """
+empty is begin (port, Some (region, (11, 2097152, 0, 0)))
+free is release (empty, owner)
+following is begin (free, Some (region, (12, 0, 512, 512)))
+""")
+
+
+if __name__ == "__main__":
+    unittest.main()
