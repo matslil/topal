@@ -234,8 +234,12 @@ can use a complete linear listing from the mount itself or a selected
 child. The x86-64 comparison retains the inherited streams and
 executable and opens the directory at descriptor 4. Hash-ordered
 iteration and a live mount still require qualification.
-Parent components, absolute link targets and other link storage
-representations remain open.
+[Absolute links](step-4-root-block.md#resuming-at-the-process-root)
+stored in a verified inode can return the walk to the original
+namespace root. In the hosted `/disk/shell//sh` case, the link
+to `/disk/bin` leaves `bin//sh` on the same mount and the next
+search selects `bin`. Scoped roots, parent traversal across mounts
+and other link storage representations remain open.
 [Regular file reads](step-4-root-block.md#reading-a-regular-file)
 clip each piece to the request, block and file size. Holes and unwritten
 extents supply zeros. Initialized data requires a new bitmap check and a
