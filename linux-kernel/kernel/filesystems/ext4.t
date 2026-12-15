@@ -845,27 +845,45 @@ pub RootEntry is Union
   UnavailableRootEntry
   AllocatedDirectory : (InodeMap, Root)
 
+# TK-DEC-506. Iteration and independent name queries cannot establish
+# a missing component for an open, even on the same directory.
+WalkQuery is Union
+  ListingNames
+  ExactName : List Int
+  OpeningName : (List Int, (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int))
+
 # TK-DEC-494. Each child retains the same allocation observation as
 # its parent. The path names the current and parent inodes, all visited
 # numbers including this directory, and ranges of ancestors only.
 # The current directory still owns its checked inode and extent map.
-# TK-DEC-496. None requests iteration. Some binds one ordinary name.
 # TK-DEC-499. The last path field is the selected relative directory
 # prefix, empty at the root and ending in a slash below it.
 WalkEntry is Union
-  DirectoryAt : (InodeMap, Root, (Int, Int, List Int, List (Int, Int), List Int), Optional List Int)
+  DirectoryAt : (InodeMap, Root, (Int, Int, List Int, List (Int, Int), List Int), WalkQuery)
 
 directory-path is fn (
-  (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), query : Optional List Int)
+  (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), query : WalkQuery)
 ) -> (Int, Int, List Int, List (Int, Int), List Int)
   path
 
-directory-query is fn (
-  (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), query : Optional List Int)
+opening-name is fn (
+  (name : List Int, request : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int))
 ) -> Optional List Int
+  Some name
+
+query-name is fn (query : WalkQuery) -> Optional List Int
+  absent : Optional List Int is None
+  query
+    ListingNames then absent
+    ExactName name then Some name
+    OpeningName fields then opening-name fields
+
+directory-query is fn (
+  (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), query : WalkQuery)
+) -> WalkQuery
   query
 
-entry-query is fn (entry : WalkEntry) -> Optional List Int
+entry-query is fn (entry : WalkEntry) -> WalkQuery
   entry
     DirectoryAt fields then directory-query fields
 
@@ -1039,7 +1057,7 @@ entry-block is fn ((observation : InodeMap, directory : Root), logical : Int) ->
     ReadyLayout data then resolve-layout data
 
 walk-block is fn (
-  (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), query : Optional List Int), logical : Int
+  (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), query : WalkQuery), logical : Int
 ) -> BlockPlan
   entry-block ((observation, directory), logical)
 
@@ -1441,26 +1459,26 @@ walk-origin is fn ((observation : InodeMap, directory : Root), query : Optional 
     None then absent
     Some facts then walk-length ((directory, query), facts)
 
-begin-walk is fn ((observation : InodeMap, directory : Root), query : Optional List Int) -> RootWalk
+begin-walk is fn ((observation : InodeMap, directory : Root), query : WalkQuery) -> RootWalk
   tickets : List Int is Empty
   rows : List (Int, Int, Int, List Int) is Empty
   ranges : List (Int, Int) is Empty
   prefix : List Int is Empty
   entry is DirectoryAt (observation, directory, (2, 2, tickets append 2, ranges, prefix), query)
-  walk-origin ((observation, directory), query)
+  walk-origin ((observation, directory), query-name query)
     None then UnavailableWalk
     Some size then walk-plan ((entry, 0, size, tickets, rows), entry-block ((observation, directory), 0))
 
-pub root-walk is fn (entry : RootEntry) -> RootWalk
-  listing : Optional List Int is None
+query-root is fn (entry : RootEntry, query : WalkQuery) -> RootWalk
   entry
-    AllocatedDirectory fields then begin-walk (fields, listing)
+    AllocatedDirectory fields then begin-walk (fields, query)
     otherwise UnavailableWalk
 
+pub root-walk is fn (entry : RootEntry) -> RootWalk
+  query-root (entry, ListingNames)
+
 pub root-search is fn (entry : RootEntry, name : List Int) -> RootWalk
-  entry
-    AllocatedDirectory fields then begin-walk (fields, Some name)
-    otherwise UnavailableWalk
+  query-root (entry, ExactName name)
 
 walk-request is fn (
   (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, starts : List (Int, Int, Int, List Int), action : WalkRead),
@@ -1506,7 +1524,7 @@ finish-walk is fn (
   (entry : WalkEntry, next : Int, length : Int, tickets : List Int),
   rows : List (Int, Int, Int, List Int)
 ) -> RootWalk
-  entry-query entry
+  query-name (entry-query entry)
     None then DirectoryWalk (entry, next, length, tickets, filesystems ext4-directory with-cookies (rows, length), AtEnd)
     Some name then finish-search ((entry, next, length, tickets, name), filesystems ext4-directory search-starts (rows, name))
 
@@ -1650,7 +1668,7 @@ eligible-map is fn (observation : InodeMap, (ordinary : Boolean, number : Int)) 
     false then UnavailableMap
 
 unvisited-map is fn (
-  (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), query : Optional List Int), number : Int
+  (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), query : WalkQuery), number : Int
 ) -> InodeMap
   visited? (path, number)
     true then UnavailableMap
@@ -1920,7 +1938,7 @@ parent-record is fn (
     otherwise empty
 
 parent-map is fn (
-  (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), query : Optional List Int)
+  (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), query : WalkQuery)
 ) -> List Int
   empty : List Int is Empty
   directory
@@ -2401,7 +2419,7 @@ child-path is fn (
 
 check-child is fn (
   (parent : WalkEntry, observation : InodeMap, directory : Root, number : Int, tickets : List Int, name : List Int),
-  (bounds : (Int, Int), ranges : List (Int, Int), size : Int, plan : BlockPlan, query : Optional List Int)
+  (bounds : (Int, Int), ranges : List (Int, Int), size : Int, plan : BlockPlan, query : WalkQuery)
 ) -> RootWalk
   empty : List (Int, Int, Int, List Int) is Empty
   path is child-path (entry-path parent, (number, ranges, name))
@@ -2412,7 +2430,7 @@ check-child is fn (
 
 reserve-parent is fn (
   (parent : WalkEntry, observation : InodeMap, directory : Root, number : Int, tickets : List Int, name : List Int),
-  (bounds : (Int, Int), size : Int, plan : BlockPlan, query : Optional List Int)
+  (bounds : (Int, Int), size : Int, plan : BlockPlan, query : WalkQuery)
 ) -> RootWalk
   child is (parent, observation, directory, number, tickets, name)
   prior is ancestor-ranges (entry-path parent)
@@ -2422,7 +2440,7 @@ reserve-parent is fn (
 
 plan-child is fn (
   (parent : WalkEntry, observation : InodeMap, directory : Root, number : Int, tickets : List Int, name : List Int),
-  (size : Int, plan : BlockPlan, query : Optional List Int)
+  (size : Int, plan : BlockPlan, query : WalkQuery)
 ) -> RootWalk
   child is (parent, observation, directory, number, tickets, name)
   plan
@@ -2431,14 +2449,14 @@ plan-child is fn (
 
 start-child is fn (
   (parent : WalkEntry, observation : InodeMap, directory : Root, number : Int, tickets : List Int, name : List Int),
-  query : Optional List Int
+  query : WalkQuery
 ) -> RootWalk
   child is (parent, observation, directory, number, tickets, name)
-  walk-origin ((observation, directory), query)
+  walk-origin ((observation, directory), query-name query)
     None then UnavailableWalk
     Some size then plan-child (child, (size, entry-block ((observation, directory), 0), query))
 
-descend is fn (candidate : Descent, query : Optional List Int) -> RootWalk
+descend is fn (candidate : Descent, query : WalkQuery) -> RootWalk
   candidate
     NoDescent then UnavailableWalk
     SelectedDirectory fields then start-child (fields, query)
@@ -2446,7 +2464,7 @@ descend is fn (candidate : Descent, query : Optional List Int) -> RootWalk
 # TK-DEC-497. Choose the child operation independently of the parent.
 # Both operations require the grant for this exact directory view.
 begin-child is fn (
-  target : MemberTarget, (granted : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int), query : Optional List Int)
+  target : MemberTarget, (granted : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int), query : WalkQuery)
 ) -> RootWalk
   granted
     None then UnavailableWalk
@@ -2455,13 +2473,12 @@ begin-child is fn (
 pub member-walk is fn (
   target : MemberTarget, granted : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int)
 ) -> RootWalk
-  listing : Optional List Int is None
-  begin-child (target, (granted, listing))
+  begin-child (target, (granted, ListingNames))
 
 pub member-search is fn (
   target : MemberTarget, (granted : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int), name : List Int)
 ) -> RootWalk
-  begin-child (target, (granted, Some name))
+  begin-child (target, (granted, ExactName name))
 
 # TK-DEC-504. Match the root grant to the allocated directory itself.
 # It has no member name or parent lookup.
@@ -2498,11 +2515,11 @@ search-name is fn (
     Some fields then next-component fields
 
 open-root-name is fn (
-  entry : RootEntry, name : Optional List Int
+  (entry : RootEntry, expected : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)), name : Optional List Int
 ) -> RootWalk
   name
     None then UnavailableWalk
-    Some component then root-search (entry, component)
+    Some component then query-root (entry, OpeningName (component, expected))
 
 granted-root is fn (
   (entry : RootEntry, request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)),
@@ -2511,7 +2528,7 @@ granted-root is fn (
   empty : List Int is Empty
   matching-view? (root-view entry, allowed)
     false then UnavailableWalk
-    true then open-root-name (entry, search-name (filesystems ext4-directory open-route ((empty, request), expected)))
+    true then open-root-name ((entry, expected), search-name (filesystems ext4-directory open-route ((empty, request), expected)))
 
 pub open-root is fn (
   entry : RootEntry,
@@ -2525,18 +2542,19 @@ pub open-root is fn (
 # Only the selected member supplies the path and directory. A missing
 # next component must never turn this request into a listing.
 open-child-name is fn (
-  (target : MemberTarget, allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int)), name : Optional List Int
+  (target : MemberTarget, allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int),
+   expected : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)), name : Optional List Int
 ) -> RootWalk
   name
     None then UnavailableWalk
-    Some component then member-search (target, (Some allowed, component))
+    Some component then begin-child (target, (Some allowed, OpeningName (component, expected)))
 
 granted-directory is fn (
   (target : MemberTarget, path : List Int, request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)),
   (expected : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
 ) -> RootWalk
   route is filesystems ext4-directory open-route ((path, request), expected)
-  open-child-name ((target, allowed), search-name route)
+  open-child-name ((target, allowed, expected), search-name route)
 
 open-directory-path is fn (
   (target : MemberTarget, request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int),
@@ -2825,7 +2843,7 @@ restart-search is fn (
     DirectoryAt fields then restart-directory (fields, next)
 
 restart-directory is fn (
-  (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), previous : Optional List Int),
+  (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), previous : WalkQuery),
   (tickets : List Int, text : List Int, owner : Int, id : Int, required : Boolean, follow : Boolean, left : Int)
 ) -> MemberOpen
   suffix is (directory-prefix path) concat text
@@ -2838,7 +2856,7 @@ restart-name is fn (
   (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), tickets : List Int),
   (request : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), name : List Int)
 ) -> MemberOpen
-  updated is DirectoryAt (observation, directory, path, Some name)
+  updated is DirectoryAt (observation, directory, path, OpeningName (name, request))
   walk-origin ((observation, directory), Some name)
     None then NoMemberOpen
     Some size then MemberRedirect (updated, size, tickets, request)
@@ -2865,4 +2883,38 @@ pub open-redirect is fn (result : MemberOpen) -> Optional (Int, Optional List In
   absent : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int) is None
   result
     MemberRedirect fields then redirect-request fields
+    otherwise absent
+
+# TK-DEC-506. Only finish-search creates Searched, after the last
+# verified block. Keep the query identity until that point. A plain
+# MissingMember has already lost the distinction between operations.
+missing-name is fn (
+  (name : List Int, request : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)),
+  (searched : List Int, found : (Boolean, Int, Int))
+) -> Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)
+  absent : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int) is None
+  (name = searched) and (found = (false, 0, 0))
+    false then absent
+    true then Some request
+
+missing-query is fn (
+  query : WalkQuery, result : (List Int, (Boolean, Int, Int))
+) -> Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)
+  absent : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int) is None
+  query
+    OpeningName fields then missing-name (fields, result)
+    otherwise absent
+
+missing-request is fn (
+  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, rows : List (Int, Int, Int, List Int), action : WalkRead)
+) -> Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)
+  absent : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int) is None
+  action
+    Searched result then missing-query (entry-query entry, result)
+    otherwise absent
+
+pub missed-open is fn (walk : RootWalk) -> Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)
+  absent : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int) is None
+  walk
+    DirectoryWalk fields then missing-request fields
     otherwise absent
