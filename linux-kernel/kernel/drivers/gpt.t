@@ -53,7 +53,7 @@ signature? is fn (bytes : List Int) -> Boolean
   magic is (unicode-scalar-characters "EFI PART") fold empty { seen, c } seen append (unicode-scalar-value c)
   prefix is (bytes select-index (0 .. 8)) = magic
   version is ((word (bytes, 8)) = 65536) and ((word (bytes, 12)) = 92)
-  reserved is ((word (bytes, 20)) = 0) and (zero? (bytes select-index (92 .. (entry-count bytes))))
+  reserved is (word (bytes, 20)) = 0
   identity is not (zero? (bytes select-index (56 .. 72)))
   (prefix and version) and (reserved and identity)
 
@@ -102,9 +102,13 @@ checked-header is fn (
   dimensions : (Int, Int, Int, Int), bytes : List Int
 ) -> Optional (Int, Int, Int, Int, Int)
   absent : Optional (Int, Int, Int, Int, Int) is None
-  (signature? bytes) and (checksum? bytes)
+  # Range selection walks its entire input. Read fields only from
+  # the fixed prefix once the remaining reserved bytes are clear.
+  prefix is bytes select-index (0 .. 92)
+  reserved is zero? (bytes select-index (92 .. (entry-count bytes)))
+  reserved and ((signature? prefix) and (checksum? prefix))
     false then absent
-    true then layout (dimensions, bytes)
+    true then layout (dimensions, prefix)
 
 # The array observation is a byte offset, slot count, inclusive usable
 # block interval and CRC. It cannot supply any partition on its own.
@@ -219,14 +223,64 @@ occupied is fn (
     false then (false, rows)
     true then (true, rows append (slot, guid, first, last))
 
-inspect-slot is fn (
-  (valid : Boolean, rows : List (Int, List Int, Int, Int)),
-  (bytes : List Int, offset : Int, slot : Int, lower : Int, upper : Int)
+# Walk the page once. A type GUID needs just a presence bit. Keep
+# the next 32 bytes only for a used slot. The CRC covers the entire
+# record, including the attributes and name skipped by this decoder.
+SlotScan is Union
+  InvalidSlot
+  TypeBytes : (Int, Int, Boolean, List (Int, List Int, Int, Int))
+  LocationBytes : (Int, List Int, List (Int, List Int, Int, Int))
+  SkipBytes : (Int, Int, List (Int, List Int, Int, Int))
+
+slot-type is fn (
+  (slot : Int, left : Int, present : Boolean, rows : List (Int, List Int, Int, Int)), byte : Int
+) -> SlotScan
+  used is present or (not (byte = 0))
+  left = 1
+    false then TypeBytes (slot, left - 1, used, rows)
+    true then after-type ((slot, rows), used)
+
+after-type is fn ((slot : Int, rows : List (Int, List Int, Int, Int)), used : Boolean) -> SlotScan
+  empty : List Int is Empty
+  used
+    true then LocationBytes (slot, empty, rows)
+    false then SkipBytes (slot, 112, rows)
+
+after-location is fn (slot : Int, (valid : Boolean, rows : List (Int, List Int, Int, Int))) -> SlotScan
+  valid
+    false then InvalidSlot
+    true then SkipBytes (slot, 80, rows)
+
+slot-location is fn (
+  (slot : Int, bytes : List Int, rows : List (Int, List Int, Int, Int)), (byte : Int, lower : Int, upper : Int)
+) -> SlotScan
+  fields is bytes append byte
+  (entry-count fields) = 32
+    false then LocationBytes (slot, fields, rows)
+    true then after-location (slot, occupied ((rows, slot, lower, upper), (fields select-index (0 .. 16), lba (fields, 16), lba (fields, 24))))
+
+skip-field is fn ((slot : Int, left : Int, rows : List (Int, List Int, Int, Int))) -> SlotScan
+  left = 1
+    false then SkipBytes (slot, left - 1, rows)
+    true then TypeBytes (slot + 1, 16, false, rows)
+
+next-byte is fn (state : SlotScan, (byte : Int, lower : Int, upper : Int)) -> SlotScan
+  state
+    InvalidSlot then InvalidSlot
+    TypeBytes fields then slot-type (fields, byte)
+    LocationBytes fields then slot-location (fields, (byte, lower, upper))
+    SkipBytes fields then skip-field fields
+
+page-result is fn (
+  (slot : Int, left : Int, present : Boolean, rows : List (Int, List Int, Int, Int)), expected : Int
 ) -> (Boolean, List (Int, List Int, Int, Int))
-  kind is bytes select-index (offset .. (offset + 16))
-  valid and (not (zero? kind))
-    false then (valid, rows)
-    true then occupied ((rows, slot, lower, upper), (bytes select-index ((offset + 16) .. (offset + 32)), lba (bytes, offset + 32), lba (bytes, offset + 40)))
+  ((slot = expected) and (left = 16), rows)
+
+complete-page is fn (state : SlotScan, expected : Int) -> (Boolean, List (Int, List Int, Int, Int))
+  empty : List (Int, List Int, Int, Int) is Empty
+  state
+    TypeBytes fields then page-result (fields, expected)
+    otherwise (false, empty)
 
 choose is fn (
   (wanted : Int, found : Scan, region : (Int, Int, Int, Int, Int, Int)),
@@ -270,8 +324,9 @@ scan-page is fn (
   (base : Int, count : Int, lower : Int, upper : Int, expected : Int)
 ) -> Scan
   length is quotient ((entry-count bytes) /% 128)
-  indices is collect (0 iterate ({ i } i + 1) take-while ({ i } i < length))
-  checked is indices fold (true, used) { prior, i } inspect-slot (prior, (bytes, i * 128, seen + i + 1, lower, upper))
+  initial is TypeBytes (seen + 1, 16, false, used)
+  scanned is bytes fold initial { state, b } next-byte (state, (b, lower, upper))
+  checked is complete-page (scanned, seen + length + 1)
   layout is (base, count, lower, upper, expected)
   keep-array ((region, slot, limit, tickets, layout, count, expected, seen + length, sum), checked)
 
@@ -366,4 +421,32 @@ pub gpt-extent is fn (
   absent : Optional (Int, Int) is None
   state
     Selected fields then selected-range (fields, selection)
+    otherwise absent
+
+# TK-DEC-517. Both endpoints are included. Keep the disk geometry
+# and original slot for the consumer of the sector observation.
+sector-location is fn (
+  (device : Int, generation : Int, base : Int, size : Int, unit : Int, maximum : Int),
+  (slot : Int, first : Int, last : Int)
+) -> ((Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int))
+  region is (device, generation, base, size, unit, maximum)
+  sectors is quotient (unit /% 512)
+  length is (last - first) + 1
+  (region, slot, (device, generation, first * sectors, length * sectors))
+
+publish is fn (
+  (region : (Int, Int, Int, Int, Int, Int), slot : Int, first : Int, last : Int),
+  (disk : Optional (Int, Int, Int, Int, Int, Int), wanted : Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int)) is None
+  (slot = wanted) and (current-disk? (disk, region))
+    false then absent
+    true then Some (sector-location (region, (slot, first, last)))
+
+pub gpt-partition is fn (
+  state : Scan, selection : (Optional (Int, Int, Int, Int, Int, Int), Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int)) is None
+  state
+    Selected fields then publish (fields, selection)
     otherwise absent
