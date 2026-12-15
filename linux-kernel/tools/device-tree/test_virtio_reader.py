@@ -3,7 +3,7 @@
 import unittest
 
 from published_directory import PublishedComparison
-from test_block_read import BLOCK, DRIVERS, TRANSPORT, VIRTIO
+from test_block_read import BLOCK, DRIVERS, SECTORS, TRANSPORT, VIRTIO
 from test_device_tree import Some, display
 from test_virtio_message import expected
 
@@ -27,6 +27,24 @@ region is (7, 3, 1048576, 2097152, 512, 512)
 owner is (7, 3, 11)
 selection is Some (region, (11, 510, 5, 5))
 reading is begin (port, selection)
+"""
+EVENTS = SECTORS + """
+advance is transport virtio-block reader-event
+post is transport virtio-block reader-posted
+used is transport virtio-block reader-used
+copy is transport virtio-block reader-reclaimed
+deliver is transport virtio-block reader-delivery
+first is (7, 3, 42, 1)
+second is (7, 3, 42, 2)
+shape is (0, 4096, 512)
+sent is advance (reading, post (first, (0, 1, 0), shape))
+seen is advance (sent, used (first, 1, Some (0, 0, 513)))
+half is advance (seen, copy (first, left append 0))
+"""
+COMPLETE = EVENTS + """
+posted is advance (half, post (second, (1, 2, 0), shape))
+returned is advance (posted, used (second, 2, Some (1, 0, 513)))
+done is advance (returned, copy (second, right append 0))
 """
 
 
@@ -106,6 +124,27 @@ empty is begin (port, Some (region, (11, 2097152, 0, 0)))
 free is release (empty, owner)
 following is begin (free, Some (region, (12, 0, 512, 512)))
 """)
+
+    def test_progress(self):
+        self.compare_reader([
+            ("step sent", "Posted"),
+            ("step seen", "Used"),
+            ("frame seen", "None"),
+            ("step half", "Prepared"),
+            ("frame half", expected(2049)),
+            ("result (half, owner)", "Receiving"),
+            ("deliver (half, owner)", "None"),
+        ], EVENTS)
+
+    def test_complete(self):
+        region = (7, 3, 1048576, 2097152, 512, 512)
+        answer = Some((region, 11, 510, 5, bytes(range(11, 16))))
+        self.compare_reader([
+            ("deliver (done, owner)", display(answer)),
+            ("deliver (done, (7, 4, 11))", "None"),
+            ("phase (release (done, owner))", "Idle"),
+            ("plan following", "PublishChain ((7, 3, 42, 3), (2, 3, 0), (0, 4096, 512))"),
+        ], COMPLETE + "following is begin (release (done, owner), Some (region, (12, 7, 1, 1)))\n")
 
 
 if __name__ == "__main__":
