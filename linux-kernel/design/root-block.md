@@ -169,7 +169,10 @@ wire. The owner must use a fresh lifetime when restarting a queue.
 
 TK-DEC-527 proposes the header, writable size and segment split
 from the retained command. Move to outstanding only on confirmation
-of that proposal after publication. The owner then supplies a
+of that proposal after publication. Ignore another submission's
+receipt. A receipt for the current submission with a different
+slot, index, head or segment split closes admission for recovery.
+The owner then supplies a
 current control observation tagged by its private submission
 identity. A different identity cannot advance the operation.
 An unchanged used index leaves the command outstanding, regardless
