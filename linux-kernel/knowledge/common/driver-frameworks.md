@@ -135,7 +135,7 @@ unsupported request in the final status byte (0, 1 or 2).
 The Linux [block layer](https://github.com/gregkh/linux/blob/v7.2.9/block/blk-core.c#L599-L635)
 checks the range within the partition before adding its start sector.
 The [driver](https://github.com/gregkh/linux/blob/v7.2.9/drivers/block/virtio_blk.c#L234-L244)
-uses the resulting disk position. [Queue limits](https://github.com/gregkh/linux/blob/v7.2.9/drivers/block/virtio_blk.c#L1279-L1293)
+uses the resulting disk position. [Queue limits](https://github.com/gregkh/linux/blob/v7.2.9/drivers/block/virtio_blk.c#L1170-L1213)
 cover segment sizes and logical block size separately. Queue depth alone
 does not determine the maximum transfer size. The [capacity and block
 size fields](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/linux/virtio_blk.h#L60-L76)
@@ -176,6 +176,43 @@ length and status handling when changing the device model, queue
 format or baseline. These are inputs to
 [TK-VIRTIO-MESSAGE-001](../../design/root-block.md#tk-virtio-message-001)
 and board selection, independent of application ABI.
+
+## LK-DRIVER-BLOCK-003 — Negotiating a storage session
+
+Reviewed against Linux 7.2.9 and the x86-64 Q35
+[non-transitional PCI device](../../labs/qemu/x86_64/manifest.json).
+[VIRTIO 1.2](https://docs.oasis-open.org/virtio/virtio/v1.2/virtio-v1.2.html)
+sections 2.1, 2.2, 3.1 and 6 define status progression, feature
+acceptance, modern version bit 32 and platform access bit 33.
+The driver must confirm feature acceptance before proceeding with
+setup. Queue use waits for driver readiness. The device identifier
+for the block protocol is 2. Without multiqueue the request queue
+has index zero.
+
+Sections 2.5, 4.1.4 and 5.2.3 through 5.2.5 define the PCI
+configuration generation and block layout. Read the generation
+on both sides of the observations. Even the capacity alone can
+span two accesses. The generation is an eight-bit consistency
+indicator, separate from a driver session's lifetime.
+
+| Offset in device configuration | Little-endian value | Feature bit |
+| ---: | --- | ---: |
+| 0, 4 | Low and high halves of capacity in 512-byte sectors | Always |
+| 8 | Byte ceiling for one segment | 1 |
+| 12 | Maximum segments | 2 |
+| 20 | Logical block size in bytes | 6 |
+
+Section 2.7 bounds a split queue to a power of two through 32768
+entries and limits a chain to 2³² bytes. The [Linux limits calculation](https://github.com/gregkh/linux/blob/v7.2.9/drivers/block/virtio_blk.c#L1182-L1213)
+combines device and mapping limits, reserves space for the header
+and status, and uses one data segment when the count is absent or
+zero. [QEMU 10.2.2](https://github.com/qemu/qemu/blob/v10.2.2/hw/block/virtio-blk.c#L1057-L1088)
+can derive the segment count from queue depth. Do not infer the
+negotiated values from the board's queue size. These constraints
+feed [TK-VIRTIO-CONFIG-001](../../design/root-block.md#tk-virtio-config-001)
+and [block messages](#lk-driver-block-002--read-and-identity-messages).
+Recheck status, layout and limits when the baseline, transport or
+queue format changes.
 
 ## LK-DRIVER-GPT-001 — Locating the root partition
 
