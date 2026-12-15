@@ -336,6 +336,17 @@ cannot cover the protective record, header and at least one entry
 page. Report that shortage before offering work. Asking for the
 current request observes it without spending a ticket.
 
+TK-DEC-535 spends one ticket per completed logical read. While the
+reader is waiting, retain the current request. A contradictory report
+or a terminal report without bytes ends the attempt. Pass each
+delivery through the existing scan's identity, length and format
+checks. Once the header is valid, require enough remaining tickets
+for every declared entry byte before requesting the first page.
+Count the short final page as one read. Keep the requested partition
+private until the scan succeeds and recheck the disk and slot on use.
+Cancellation stops scheduling. No terminal state accepts late reports.
+The owner must still retire any outstanding read through its transport.
+
 ## TK-EXT4-PRIMARY-001
 
 TK-DEC-454 carries the original partition, ticket, relative start and
