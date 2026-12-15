@@ -321,8 +321,10 @@ pub BlockPort is Union
   UsedPort : Order
   RepliedPort : (Order, List Int)
   BrokenPort : Order
+  DrainingPort : Order
+  StoppedPort
 
-pub PortPhase is Enum (Unavailable, Idle, Prepared, Posted, Used, Replied, Broken)
+pub PortPhase is Enum (Unavailable, Idle, Prepared, Posted, Used, Replied, Broken, Draining, Stopped)
 
 pub port-phase is fn (port : BlockPort) -> PortPhase
   port
@@ -333,6 +335,8 @@ pub port-phase is fn (port : BlockPort) -> PortPhase
     UsedPort order then Used
     RepliedPort reply then Replied
     BrokenPort order then Broken
+    DrainingPort order then Draining
+    StoppedPort then Stopped
 
 depth? is fn (size : Int) -> Boolean
   sizes is collect (4 iterate ({ n } n * 2) take-while ({ n } n <= 32768))
@@ -650,3 +654,61 @@ pub port-consumed is fn (port : BlockPort, token : (Int, Int, Int, Int)) -> Bloc
   port
     RepliedPort reply then consume (reply, token)
     otherwise port
+
+# TK-DEC-529. Stop admitting work immediately. Preserve the order
+# while its owner handles the request and drains the submission.
+discard-reply is fn ((order : Order, bytes : List Int)) -> BlockPort
+  DrainingPort order
+
+pub close-port is fn (port : BlockPort) -> BlockPort
+  port
+    IdlePort cursor then StoppedPort
+    PreparedPort order then DrainingPort order
+    PostedPort order then DrainingPort order
+    UsedPort order then DrainingPort order
+    RepliedPort reply then discard-reply reply
+    otherwise port
+
+drain-keys is fn (order : Order) -> Optional ((Int, Int, Int, Int), (Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int, Int)) is None
+  completion-key (retained order)
+    None then absent
+    Some key then Some (private-key (proposal order), key)
+
+pub port-drain is fn (port : BlockPort) -> Optional ((Int, Int, Int, Int), (Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int, Int)) is None
+  port
+    DrainingPort order then drain-keys order
+    BrokenPort order then drain-keys order
+    otherwise absent
+
+abort-transfer is fn (
+  (request : (Int, Int, Int, Int, Int), key : (Int, Int, Int, Int, Int)), broken : Boolean
+) -> Optional ((Int, Int, Int, Int, Int), Boolean)
+  Some (request, broken)
+
+abort-command is fn (command : BlockCommand, broken : Boolean) -> Optional ((Int, Int, Int, Int, Int), Boolean)
+  absent : Optional ((Int, Int, Int, Int, Int), Boolean) is None
+  command
+    ReadSectors details then abort-transfer (details, broken)
+    otherwise absent
+
+pub port-abort is fn (port : BlockPort) -> Optional ((Int, Int, Int, Int, Int), Boolean)
+  absent : Optional ((Int, Int, Int, Int, Int), Boolean) is None
+  port
+    DrainingPort order then abort-command (retained order, false)
+    BrokenPort order then abort-command (retained order, true)
+    otherwise absent
+
+draining? is fn (port : BlockPort, token : (Int, Int, Int, Int)) -> Boolean
+  port
+    DrainingPort order then same-order? (order, token)
+    BrokenPort order then same-order? (order, token)
+    otherwise false
+
+pub port-stopped is fn (
+  port : BlockPort, (token : (Int, Int, Int, Int), handled : Boolean, quiescent : Boolean, reclaimed : Boolean)
+) -> BlockPort
+  (draining? (port, token)) and (handled and (quiescent and reclaimed))
+    false then port
+    true then StoppedPort

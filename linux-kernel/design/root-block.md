@@ -190,10 +190,17 @@ full count exactly once and only then allow the next request.
 
 TK-DEC-529 closes admission on cancellation, configuration change,
 reset, removal or a broken completion. Discard any undelivered
-payload. While an operation exists retain its identity for the owner
-to drain. Require confirmation of quiescence and complete reclamation
-for that submission before forgetting it. Never reuse that queue.
-The caller must fail any affected request and discard partial output.
+payload. While an operation exists retain the private submission
+identity and original command key for the owner to drain. For a read,
+match the original byte request, including start and length, to the
+pending transfer. Cancel only that transfer's reader and discard its
+entire partial output. Report a broken completion as an invalid reply
+even if a cancellation follows. An identity inquiry has no read to
+cancel. Require confirmation that the owner handled the affected
+request, the device is quiescent and all buffers for that submission
+have been reclaimed before forgetting it. Never reuse that queue.
+Stopping an idle port closes admission only. It gives no evidence that
+the provider has reclaimed the queue itself.
 
 Pure state transitions rely on a serialized owner. They cannot
 prove publication, prevent copying an old state, authenticate

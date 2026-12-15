@@ -5,6 +5,7 @@ pub ReadResult is Union
   NoReadResult
   ReadPending
   ReadBytes : List Int
+  ReadCancelled
   ReadIoError
   UnsupportedRead
   InvalidReadReply
@@ -212,6 +213,35 @@ pub block-complete is fn (
   window
     WaitingWindow pending then receive (pending, reply)
     otherwise window
+
+# TK-DEC-529. The ticket alone also matches previous pieces. Drop
+# the private prefix only when cancelling this exact pending piece.
+abort-pending is fn (
+  pending : (((Int, Int, Int), (Int, Int, Int, Int, Int, Int)), Int, Int, Int, Int, List Int),
+  (actual : (Int, Int, Int, Int, Int), broken : Boolean)
+) -> ReadWindow
+  (request pending) = actual
+    false then WaitingWindow pending
+    true then FinalWindow (read-origin pending, abort-result broken)
+
+abort-result is fn (broken : Boolean) -> ReadResult
+  broken
+    true then InvalidReadReply
+    false then ReadCancelled
+
+abort-current is fn (
+  window : ReadWindow, details : ((Int, Int, Int, Int, Int), Boolean)
+) -> ReadWindow
+  window
+    WaitingWindow pending then abort-pending (pending, details)
+    otherwise window
+
+pub block-abort is fn (
+  window : ReadWindow, notice : Optional ((Int, Int, Int, Int, Int), Boolean)
+) -> ReadWindow
+  notice
+    None then window
+    Some details then abort-current (window, details)
 
 # TK-DEC-454. Preserve the region and the original relative range,
 # independently of alignment, splitting and final cursor position.

@@ -71,6 +71,13 @@ returned is observe (sent, (final, 3, Some (2, 0, 513)))
 two is copy (returned, (final, right append 0))
 complete is finish (half, delivered two)
 """
+CLOSE = """
+close is transport virtio-block close-port
+drain is transport virtio-block port-drain
+notice is transport virtio-block port-abort
+stop is transport virtio-block port-stopped
+abort is drivers block-read block-abort
+"""
 
 
 class VirtioPort(PublishedComparison):
@@ -247,6 +254,78 @@ error is copy (returned, (final, right append 1))
 failure is finish (half, delivered error)
 unsupported is copy (returned, (final, right append 2))
 invalid is copy (returned, (final, right append 255))
+""")
+
+    def test_close(self):
+        self.compare_port([
+            ("phase (close (open (layout enabled, (0, 0))))", "Unavailable"),
+            ("phase (close free)", "Stopped"),
+            ("phase (close inquiry)", "Draining"),
+            ("phase (close serial)", "Draining"),
+            ("phase (close seen)", "Draining"),
+            ("phase (close closed)", "Draining"),
+            ("drain serial", "None"),
+            ("drain closed", "Some ((7, 3, 0, 1), (7, 3, 55, 0, 0))"),
+            ("notice closed", "None"),
+            ("frame (close inquiry)", "None"),
+            ("storage (close inquiry)", "None"),
+            ("proposal (close first)", "NoPublication"),
+            ("phase (publish (close first, (tag, slot, split)))", "Draining"),
+            ("phase (observe (close posted, (tag, 1, entry)))", "Draining"),
+            ("phase (copy (close seen, (tag, serial-data)))", "Draining"),
+            ("answer closed", "NoIdentityReply"),
+            ("phase (release (closed, tag))", "Draining"),
+            ("phase (identify (closed, 56))", "Draining"),
+        ], RECLAIM + CLOSE + "closed is close replied\n")
+
+    def test_drain(self):
+        self.compare_port([
+            ("phase (stop (posted, all-done))", "Posted"),
+            ("phase (stop (closing, (tag, false, true, true)))", "Draining"),
+            ("phase (stop (closing, (tag, true, false, true)))", "Draining"),
+            ("phase (stop (closing, (tag, true, true, false)))", "Draining"),
+            ("phase (stop (closing, stale))", "Draining"),
+            ("phase stopped", "Stopped"),
+            ("drain stopped", "None"),
+            ("notice stopped", "None"),
+            ("phase (send (stopped, ask pending))", "Stopped"),
+            ("phase (stop (stopped, all-done))", "Stopped"),
+            ("phase (close broken)", "Broken"),
+            ("phase (stop (broken, stale))", "Broken"),
+            ("phase (stop (broken, (tag, true, false, true)))", "Broken"),
+            ("phase (stop (broken, all-done))", "Stopped"),
+        ], RECLAIM + CLOSE + """
+closing is close posted
+all-done is (tag, true, true, true)
+stale is (later, true, true, true)
+stopped is stop (closing, all-done)
+broken is observe (posted, (tag, 1, missing))
+""")
+
+    def test_abort(self):
+        self.compare_port([
+            ("notice sent", "None"),
+            ("drain closed", "Some ((7, 3, 0, 3), (7, 3, 11, 2049, 1))"),
+            ("notice closed", "Some ((7, 3, 11, 1049088, 512), false)"),
+            ("notice (close broken)", "Some ((7, 3, 11, 1049088, 512), true)"),
+            ("result (abort (half, notice (close serial)), owner)", "ReadPending"),
+            ("result (abort (half, notice (close submitted)), owner)", "ReadPending"),
+            ("result (cancelled, owner)", "ReadCancelled"),
+            ("result (finish (cancelled, delivered two), owner)", "ReadCancelled"),
+            ("ask cancelled", "None"),
+            ("deliver (cancelled, owner)", "None"),
+            ("hidden checked", "None"),
+            ("result (invalid, owner)", "InvalidReadReply"),
+            ("result (abort (invalid, notice closed), owner)", "InvalidReadReply"),
+            ("deliver (invalid, owner)", "None"),
+            ("result (abort (complete, notice closed), owner)", SELECTED),
+        ], READ + CLOSE + """
+deliver is drivers block-read block-delivery
+closed is close sent
+cancelled is abort (half, notice closed)
+hidden is delivered (close two)
+broken is observe (sent, (final, 3, Some (2, 0, 512)))
+invalid is abort (half, notice broken)
 """)
 
 
