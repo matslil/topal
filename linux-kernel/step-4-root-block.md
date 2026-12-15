@@ -1323,10 +1323,11 @@ removed in anticipation of a parent lookup.
 High-risk self-review covered the original spelling, exact grant
 and directory version, component boundaries, follow flag and
 shared allowance. These comparisons assume stable media and a
-trusted serialized owner. Opening a directory, resolving dot and
-parent components, absolute targets and mount crossings, reporting
-all lookup errors and enforcing live access remain open. The
-fixtures use synthetic data throughout. No disk or VM was used.
+trusted serialized owner. Later stages cover [directory opens](#opening-a-directory-on-the-mount)
+and [absolute targets](#resuming-at-the-process-root). Resolving
+dot and parent components, reporting all lookup errors and enforcing
+live access remain open. The fixtures use synthetic data
+throughout. No disk or VM was used.
 
 All 11 new comparisons passed, along with five existing link cases
 and three regular-file regressions. Each stage ran under the 512 MiB
@@ -1480,3 +1481,91 @@ three pathname checks, an ordinary file open, a missing-name
 return and the independent two-block listing. Directory and file
 interpreter results matched the expected values. The x86-64
 builds, artifact checks and results passed at `-O0` and `-O2`.
+
+## Resuming at the process root
+
+[TK-DEC-511](design/source-boot-open.md#tk-vfs-open-restart-001)
+keeps the original namespace view with the pending open. In
+the [VFS comparison](tools/device-tree/test_open_restart.py),
+`/disk/alias//ld` reaches mount 7 with two expansions left.
+The first link substitutes `jump` in the same directory. The
+next substitutes `/usr/bin`. The process root selects mount 8
+with suffix `bin//ld`, proposal 5 and no more expansions.
+The final no-follow flag survives both steps. Replaying the
+first reply at the second step gives no target or error number.
+
+An absolute link to `/lib/ld` selected local object 10. Only a
+positive access decision returned proposal 5. A target consisting
+of a slash reached the root. A trailing slash on the file gave
+a non-directory result. A link pointing to `/usr/jump/ld` needed
+one further expansion in the retained view. The open reached
+object 10 with two expansions and hit the link limit with one.
+
+[TK-DEC-512](design/root-block.md#tk-ext4-open-restart-001) keeps
+the link text and remainder separate. In the [ext4 comparison](tools/device-tree/test_ext4_restart.py),
+the two leading slashes and final byte 255 survived unchanged. A
+slash target followed by two separators kept all three bytes.
+An expired inode version or different request withheld the reply.
+A final no-follow request returned the link error, or the
+non-directory error when opening a directory was required.
+The absolute reply supplied no local search, file or descriptor.
+
+The [relative child case](tools/device-tree/test_ext4_follow.py)
+checked both sides of the handoff. After reading `bin/shell`,
+ext4 included `bin/` in the replacement and preserved byte 255
+between `x` and `y`. The next local request used that same suffix
+and reduced the allowance from 40 to 39. Reads 17 and 20 were
+unavailable. The checks confirmed the next two requests and the
+resulting miss.
+
+The expanded child case first ended with code 241 after both
+interpreter results and before a confirmed compiler build. The
+cause is unknown. A smaller fixture removed unused names and
+checked three tickets in a fold. The compiler rejected the
+intermediate list of optional records. Comparing the complete
+request inside the fold kept every check and returned three
+booleans. This version passed under the same bound.
+
+### Returning to a mount
+
+[TK-DEC-513](design/root-block.md#tk-ext4-open-restart-001)
+starts a fresh search or listing under a separate grant. The
+[combined test](tools/device-tree/test_ext4_restart.py) opened
+`/disk/shell//sh` with final following disabled. The namespace
+delegated `shell//sh` with proposal 1 and one expansion left.
+After reading the inode for `shell` at ticket 17, the reader
+supplied the original request, `/disk/bin` and `//sh`. The
+namespace walked again from the process root. The new delegation
+to the same mount kept proposal 1 and the final follow choice.
+It carried `bin//sh` with no expansions left.
+
+The new root walk rejected ticket 17, read the allocation bitmap
+and directory at tickets 18 and 19 and selected inode 11. That
+selection also rejected ticket 17 and offered the inode read at
+20. The comparison ends before reading the inode or looking up
+`sh`. No descriptor was installed.
+
+Separate destination cases supplied the VFS decision as fixed
+data. Switching from mount 7 to 8 retained the proposal and
+flags. Changing any of them or failing to reduce the nonnegative
+allowance prevented the search. An absent grant, stale root
+identity or different suffix also prevented it. When the destination
+was the mount itself, the reader rejected every ticket from 11
+through 17 and the destination root's own ticket 24. With tickets
+25 and 26 it completed a linear listing for proposal 3.
+
+High-risk self-review covered the original namespace, link count,
+separators, grants, ticket history and release of selections.
+The [comparisons](tools/device-tree/README.md#resume-an-open-after-an-absolute-link)
+use immutable, invented records. The owner must serialize the
+operation, pin the mounts, use the actual VFS decision and
+maintain one domain for read tickets. Scoped roots, parent
+traversal across mounts, live permission checks, stable media and
+guest execution remain unverified.
+
+All ten new cases and five regressions passed in stages under the
+512 MiB wrapper with swap disabled. The regressions covered the
+relative child, namespace view and budget, intermediate relative
+link and ordinary file selection. Directory and file inputs matched
+the expected interpreter results. The hosted x86-64 builds,
+artifact checks and results passed at `-O0` and `-O2`.

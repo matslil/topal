@@ -619,6 +619,42 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   DirectorySlot.test_mount DirectorySlot.test_child
 ```
 
+## Resume an open after an absolute link
+
+Use the [hosted module setup](#check-the-published-directory-modules).
+The [namespace cases](test_open_restart.py) use invented paths, two
+mounts and a directory link. Following `alias` in `/disk/alias//ld`
+first gives `jump//ld` on the same mount. Expanding `jump` to
+`/usr/bin` leaves `bin//ld` on the other mount with no expansions
+left. A reply for the first step must fail at the second step.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_open_restart.py -f -v
+```
+
+The [ext4 cases](test_ext4_restart.py) supply synthetic directory
+blocks and inode records. Compare the original request, link text
+and untouched suffix separately. A link to an absolute path
+cannot produce a local search or an open description. Check that
+the [relative case](test_ext4_follow.py) keeps the parent prefix.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_restart.py -f -v Ext4Restart
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_follow.py -f -v Ext4Follow.test_child
+```
+
+For the second delegation, check the destination grant and the
+read tickets from both roots. In the combined comparison, follow
+`/disk/shell//sh` with final following disabled. The target
+`/disk/bin` restarts the search for `bin` on the same mount.
+The [reader](../../kernel/filesystems/ext4.t) must reject the old
+link inode ticket and select inode 11 for the next component.
+The sample paths never refer to host files.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_restart.py -f -v Ext4RestartRoot Ext4NamespaceRestart
+```
+
 ## Check a regular file read
 
 Start with [the selected inode](#check-a-root-member) and

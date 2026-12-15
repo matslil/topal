@@ -496,9 +496,10 @@ last name in the delegated suffix and subtract one from the allowance.
 An unfinished search has no file backing or descriptor result. The
 next selected member requires its own matching decision. A repeated
 link spends the same allowance again. The owner must use the returned
-request and walk together. Absolute text, dots, multiple components,
-trailing slashes, intermediate links and other storage forms require
-further resolution. Leave them pending without a fabricated error.
+request and walk together. See [successive names](#tk-ext4-path-001)
+for intermediate links and separators and [restarts](#tk-ext4-open-restart-001)
+for absolute targets. Leave unsupported components and storage forms
+pending without a fabricated error.
 
 ## TK-EXT4-PATH-001
 
@@ -536,8 +537,9 @@ there is no remainder. Require a fresh decision after expansion.
 
 The mount owner still pins all state and authorizes each operation.
 Never simplify through a dot, parent or absolute target, or treat an
-unsupported search as a miss. Returning an open directory, crossing a
-mount and encoding further lookup errors remain separate obligations.
+unsupported search as a miss. Use the [directory protocol](#tk-ext4-open-dir-001)
+to return an open directory. Return an absolute target to the
+[namespace owner](#tk-ext4-open-restart-001) for a new walk.
 
 ## TK-EXT4-MISS-001
 
