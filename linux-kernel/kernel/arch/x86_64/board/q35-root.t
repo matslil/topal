@@ -64,3 +64,55 @@ pub root-from-table is fn (
   partition
     None then absent
     Some fields then confirmed-root (bound, fields)
+
+# TK-DEC-521. Match the private identity ticket against the original
+# PCI observation. Keep the same session through partition discovery.
+pub RootBinding is Union
+  NoRootBinding
+  IdentifiedRoot : ((Int, Int, Int, Int, Int, List Int), (Int, Int, Int, Int, Int))
+
+checked-owner is fn (
+  (device : Int, generation : Int, ticket : Int, bus : Int, slot : Int, function : Int),
+  (source : Int, observed : Int, serial : Int, name : List Int)
+) -> Optional (Int, Int, Int, Int, Int, List Int)
+  absent : Optional (Int, Int, Int, Int, Int, List Int) is None
+  current is (device = source) and (generation = observed)
+  current and ((ticket > 0) and (serial = ticket))
+    false then absent
+    true then Some (device, generation, bus, slot, function, name)
+
+select-disk is fn (
+  owner : (Int, Int, Int, Int, Int, List Int), session : (Int, Int, Int, Int, Int)
+) -> RootBinding
+  root-disk (owner, session)
+    None then NoRootBinding
+    Some region then IdentifiedRoot (owner, session)
+
+bind-owner is fn (
+  checked : Optional (Int, Int, Int, Int, Int, List Int), session : (Int, Int, Int, Int, Int)
+) -> RootBinding
+  checked
+    None then NoRootBinding
+    Some owner then select-disk (owner, session)
+
+pub root-binding is fn (
+  (candidate : (Int, Int, Int, Int, Int, Int), session : (Int, Int, Int, Int, Int)),
+  observation : Optional (Int, Int, Int, List Int)
+) -> RootBinding
+  observation
+    None then NoRootBinding
+    Some reply then bind-owner (checked-owner (candidate, reply), session)
+
+pub bound-disk is fn (binding : RootBinding) -> Optional (Int, Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int, Int) is None
+  binding
+    NoRootBinding then absent
+    IdentifiedRoot bound then root-disk bound
+
+pub bound-root is fn (
+  binding : RootBinding, partition : Optional ((Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int))
+) -> Optional (Int, Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int, Int) is None
+  binding
+    NoRootBinding then absent
+    IdentifiedRoot bound then root-from-table (bound, partition)
