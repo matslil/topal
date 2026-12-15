@@ -116,6 +116,42 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
 See [results and limits](../../step-4-root-block.md). No disk image,
 block device, lab runner, VM or guest program is needed.
 
+## Check virtio read and identity messages
+
+Review the [hosted source selection](#check-a-root-partition-read)
+and [message cases](test_virtio_message.py). These use fixed numbers
+and byte lists. Compare the [transport](../../kernel/transport/virtio-block.t)
+header against Python's little-endian packing. For a single sector
+expect 16 readable and 513 writable bytes. The largest transfer case
+checks the calculated length only. It allocates no such data buffer.
+Check that a mismatched reply leaves the request pending. A matching
+short reply must invalidate the read even with a success byte present.
+
+Run each batch separately and stop at the first failure.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_virtio_message.py -f -v \
+  VirtioMessage.test_header VirtioMessage.test_admission \
+  VirtioMessage.test_completion VirtioMessage.test_routing \
+  VirtioMessage.test_lengths VirtioMessage.test_errors \
+  VirtioMessage.test_identity_frame VirtioMessage.test_serial \
+  VirtioMessage.test_padding VirtioMessage.test_identity_response
+```
+
+The [board cases](test_virtio_root.py) use the
+[Q35 selector](../../kernel/arch/x86_64/board/q35-root.t) and add
+the [GPT](#check-primary-gpt-discovery) and ext4 dependencies for
+the combined test. An identity with an extra character, the seed
+slot or a different ticket must yield no disk. With the expected
+identity, check sectors 6146 and 6147 for the ext4 primary.
+Only exact completion of both should yield geometry. See the
+[results and limits](../../step-4-root-block.md#virtio-read-and-identity-messages).
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_virtio_root.py -f -v \
+  VirtioRoot.test_binding VirtioRoot.test_partition_to_ext4
+```
+
 ## Check primary GPT discovery
 
 The [GPT reader](../../kernel/drivers/gpt.t) accepts completed

@@ -15,6 +15,59 @@ checks those records as data. The [selector](kernel/arch/x86_64/board/q35-root.t
 requires matching device and generation observations and partition one.
 The seed slot fails even with a matching serial and capacity.
 
+## Virtio read and identity messages
+
+[TK-DEC-518 to 521](design/root-block.md#tk-virtio-message-001)
+connect the [modern split queue message format](knowledge/common/driver-frameworks.md#lk-driver-block-002--read-and-identity-messages)
+to the byte reader and Q35 selector. The [transport](kernel/transport/virtio-block.t)
+returns the owner's private key, the 16 header bytes and the required
+writable length. Only the header would go to the device as input.
+
+| Request | Sector | Writable data bytes | Status offset in writable bytes |
+| --- | ---: | ---: | ---: |
+| Identify | 0 | 20 | 20 |
+| Read a sector | 0 or later | 512 | 512 |
+| Read one 4096-byte logical block | Multiple of 8 | 4096 | 4096 |
+
+The [message tests](tools/device-tree/test_virtio_message.py)
+compare all header bytes, including a sector with eight distinct
+octets. A short capacity, stale generation or misaligned transfer
+produces no command. A different completion key leaves the read
+pending. A matching key with a short used length fails even if the
+copied list includes a zero at the status position. An I/O error
+after a successful piece yields no prefix. The identity tests cover
+the initial buffer, empty through full-width serials, broken padding,
+unsupported operation and confusion with a sector-zero read.
+
+In the [combined comparison](tools/device-tree/test_virtio_root.py),
+ticket 55 identifies the synthetic disk. The [board binding](kernel/arch/x86_64/board/q35-root.t)
+checks that ticket, the device generation, the serial and the PCI
+location. It retains one session for the disk and the partition.
+Three replies for sectors 0, 1 and 2 supply the protective record,
+header and four GPT slots. Slot one covers sectors 6144 through
+10239. The ext4 request at offset 1024 then selects sectors 6146
+and 6147. Reporting 512 used bytes for the second 513-byte reply
+withholds the primary. With both returns complete, the preliminary
+geometry is 512 blocks of 4096 bytes at partition base 3145728.
+
+The [12 new cases](tools/device-tree/README.md#check-virtio-read-and-identity-messages)
+and eight existing board and transport cases passed in both
+interpreter modes and hosted x86-64 at `-O0` and `-O2` under
+512 MiB with swap disabled. The implementation uses flat parameter
+patterns and compares present keys after matching the optional
+value. The native compiler rejected direct optional tuple equality.
+The combined fixture also exposed an unsupported fold over rows
+with a GPT state and an unbound session inside a function. It now
+passes the session explicitly through three named reads. All inputs
+and expected outcomes are synthetic.
+
+High-risk self-review covered range units, status placement, stale
+returns, serial padding and preservation of the session. These checks
+do not establish live queue ownership. A driver still needs to
+negotiate a session, initialize and reclaim its buffers, serialize
+completion and handle cancellation and reset. No disk, image, VM or
+mount was used. Distribution boot remains unverified.
+
 ## Discovering the root partition
 
 The [reference configuration](labs/qemu/x86_64/reference-kernel.config)
