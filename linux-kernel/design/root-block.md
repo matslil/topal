@@ -561,3 +561,41 @@ table and discard the proposal. This covers a read-only open on
 stable media under one serialized owner. It does not establish
 permission, pin a mount, handle creation or turn failed reads into
 negative directory entries.
+
+## TK-EXT4-OPEN-DIR-001
+
+TK-DEC-508 distinguishes an open of the mount itself from one of
+its members. The [VFS delegation](source-boot-open.md#tk-vfs-open-delegation-001)
+for the mount has no suffix. An empty byte list is not that request.
+For a member, compare its [verified path](#tk-ext4-path-001) against
+the whole relative suffix. Only separators may follow the selected
+directory. A remaining name, dot or parent component needs another
+step. Require read intent, a positive mount and proposal, nonnegative
+link allowance and exact agreement with the decision, including flags
+and separator spelling. Neither the directory flag nor the final
+follow choice prevents reading an already selected directory.
+
+TK-DEC-509 requires a decision for reading this directory's contents
+independently of earlier search decisions. Match its nine fields to
+the [allocated root](#tk-ext4-allocation-001) or [verified child](#tk-ext4-descent-001).
+Keep the selected path and request with the [linear walk](#tk-ext4-iteration-001).
+Only a completed walk for this open can supply the rows. Never turn
+it into another lookup or take rows from an unrelated listing. A
+failed read, unsupported cookie format or incomplete listing leaves
+the operation unresolved. This snapshot implementation does not
+assign a Linux open error to a failure encountered during enumeration.
+
+TK-DEC-510 checks the retained selection against the outstanding
+request and original slot proposal before offering the rows and the
+selected description together. Supply only those rows to the
+[target measurement](x86_64-directory-records.md#tk-x64-dirent-001).
+Keep widths and representation out of the reader. A different target
+can measure the same rows according to its own ABI. Open one
+[shared directory description](directory-description.md#tk-vfs-directory-listing-001)
+at index zero. Require a matching acquisition in the
+[slot result](source-boot-open.md#tk-vfs-open-result-001) before
+publishing either state. Retain the checked listing through each
+page and advance only after delivery. The owner still serializes
+the operation and holds the mount, credentials, rights and storage
+stable. Live directory changes, deferred enumeration, hash cookies
+and native transfers require separate work.
