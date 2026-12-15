@@ -284,3 +284,101 @@ pub queue-budget is fn (queue : BlockQueue) -> Optional (Int, Int, Int, Int)
   queue
     NoQueue then absent
     PlannedQueue plan then planned-budget plan
+
+# TK-DEC-525. Keep enablement and driver readiness separate. Each
+# observation also identifies queue zero and the configuration sample.
+pub QueueConfirmation is Union
+  NoConfirmation
+  EnabledQueue : BlockQueue
+  ReadyQueue : BlockQueue
+
+queue-key is fn (
+  (device : Int, lifetime : Int, capacity : Int, unit : Int, maximum : Int),
+  (revision : Int, entries : Int, segment : Int, slots : Int, space : Int)
+) -> (Int, Int, Int, Int, Int, Int)
+  (device, lifetime, revision, 0, entries, 1)
+
+same-queue? is fn (
+  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), features : (Int, Int)),
+  observed : (Int, Int, Int, Int, Int, Int)
+) -> Boolean
+  (queue-key (session, budget)) = observed
+
+matches-queue? is fn (queue : BlockQueue, observed : (Int, Int, Int, Int, Int, Int)) -> Boolean
+  queue
+    NoQueue then false
+    PlannedQueue data then same-queue? (data, observed)
+
+pub queue-enabled is fn (
+  queue : BlockQueue, (observed : (Int, Int, Int, Int, Int, Int), status : Int)
+) -> QueueConfirmation
+  (status = 11) and (matches-queue? (queue, observed))
+    false then NoConfirmation
+    true then EnabledQueue queue
+
+check-ready is fn (
+  queue : BlockQueue, (observed : (Int, Int, Int, Int, Int, Int), status : Int)
+) -> QueueConfirmation
+  (status = 15) and (matches-queue? (queue, observed))
+    false then NoConfirmation
+    true then ReadyQueue queue
+
+pub queue-ready is fn (
+  enabled : QueueConfirmation, observation : ((Int, Int, Int, Int, Int, Int), Int)
+) -> QueueConfirmation
+  enabled
+    EnabledQueue queue then check-ready (queue, observation)
+    otherwise NoConfirmation
+
+active-queue is fn (confirmation : QueueConfirmation) -> BlockQueue
+  confirmation
+    ReadyQueue queue then queue
+    otherwise NoQueue
+
+session-fields is fn (
+  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), features : (Int, Int))
+) -> (Int, Int, Int, Int, Int)
+  session
+
+pub active-session is fn (confirmation : QueueConfirmation) -> Optional (Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  active-queue confirmation
+    NoQueue then absent
+    PlannedQueue data then Some (session-fields data)
+
+# Divide length minus one so the final segment is always nonempty.
+shape is fn ((full : Int, remainder : Int), segment : Int) -> Optional (Int, Int, Int)
+  Some (full, segment, remainder + 1)
+
+split is fn (
+  (revision : Int, entries : Int, segment : Int, slots : Int, space : Int), length : Int
+) -> Optional (Int, Int, Int)
+  absent : Optional (Int, Int, Int) is None
+  (segment > 0) and (transfer-fits? (length, segment, slots, space))
+    false then absent
+    true then divide-segments (length, segment)
+
+divide-segments is fn (length : Int, segment : Int) -> Optional (Int, Int, Int)
+  absent : Optional (Int, Int, Int) is None
+  segment = 0
+    true then absent
+    false then shape ((length - 1) /% segment, segment)
+
+request-fits? is fn (
+  (device : Int, lifetime : Int, capacity : Int, unit : Int, maximum : Int), length : Int
+) -> Boolean
+  (length <= maximum) and ((rounded (length, unit)) = length)
+
+split-request is fn (
+  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), features : (Int, Int)), length : Int
+) -> Optional (Int, Int, Int)
+  absent : Optional (Int, Int, Int) is None
+  request-fits? (session, length)
+    false then absent
+    true then split (budget, length)
+
+pub payload-shape is fn (confirmation : QueueConfirmation, length : Int) -> Optional (Int, Int, Int)
+  absent : Optional (Int, Int, Int) is None
+  active-queue confirmation
+    NoQueue then absent
+    PlannedQueue data then split-request (data, length)

@@ -36,6 +36,16 @@ plan is transport virtio-config plan-queue
 budget is transport virtio-config queue-budget
 queue is plan (limits, (7, 3, 0, 256, 0, 4096, 65537))
 """
+READY = PLAN + """
+enable is transport virtio-config queue-enabled
+start is transport virtio-config queue-ready
+active is transport virtio-config active-session
+pieces is transport virtio-config payload-shape
+key is (7, 3, 0, 0, 256, 1)
+enabled is enable (queue, (key, 11))
+ready is start (enabled, (key, 15))
+"""
+SESSION = Some((7, 3, 25165824, 512, 65536))
 
 
 class VirtioConfig(PublishedComparison):
@@ -210,6 +220,58 @@ four is inspect (range, (7, 3, 11, 0, 0, base append (20, 4096)))
             (f"stable (inspect (range, (7, 3, 11, 0, 0, {values})))", None)
             for values in options
         ], LIMITS)
+
+    def test_activation(self):
+        self.compare_config([
+            ("active enabled", None),
+            ("pieces (enabled, 512)", None),
+            ("active ready", SESSION),
+            ("active (start (ready, (key, 15)))", None),
+            ("active (start (early, (key, 15)))", None),
+            ("active (start (failed, (key, 15)))", None),
+            ("active (start (enabled, (key, 11)))", None),
+            ("active (start (enabled, (key, 79)))", None),
+            ("active (start (enabled, (key, 143)))", None),
+            ("active (start (enable (invalid, (key, 11)), (key, 15)))", None),
+        ], READY + """
+early is enable (queue, (key, 15))
+failed is enable (queue, (key, 75))
+invalid is plan (limits, (7, 3, 0, 256, 1, 4096, 65537))
+""")
+
+    def test_readback(self):
+        cases = [("active ready", SESSION)]
+        for i, bad in enumerate([8, 4, 1, 1, 128, 0]):
+            changed = [7, 3, 0, 0, 256, 1]
+            changed[i] = bad
+            observed = display(tuple(changed))
+            cases.extend([
+                (f"active (start (enable (queue, ({observed}, 11)), (key, 15)))", None),
+                (f"active (start (enabled, ({observed}, 15)))", None),
+            ])
+        self.compare_config(cases, READY)
+
+    def test_segments(self):
+        cases = []
+        for length in (-512, 0, 511, 512, 4096, 4608, 65536, 65537, 66048):
+            valid = 0 < length <= 65536 and length % 512 == 0
+            parts = (length + 4095) // 4096
+            answer = Some((parts - 1, 4096, length - 4096 * (parts - 1))) if valid else None
+            cases.append((f"pieces (ready, {length})", answer))
+        self.compare_config(cases + [
+            ("pieces (odd, 512)", Some((1, 300, 212))),
+            ("pieces (odd, 1024)", Some((3, 300, 124))),
+            ("pieces (odd, 1536)", None),
+            ("pieces (exact, 4096)", Some((1, 2048, 2048))),
+            ("pieces (exact, 512)", None),
+        ], READY + """
+small is (7, 3, 0, 0, 8, 1)
+tiny is plan (limits, (7, 3, 0, 8, 0, 300, 1025))
+odd is start (enable (tiny, (small, 11)), (small, 15))
+four is inspect (range, (7, 3, 11, 0, 0, base append (20, 4096)))
+larger is plan (four, (7, 3, 0, 8, 0, 2048, 4097))
+exact is start (enable (larger, (small, 11)), (small, 15))
+""")
 
     def test_logical_blocks(self):
         cases = []
