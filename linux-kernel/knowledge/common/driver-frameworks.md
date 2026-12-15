@@ -214,6 +214,29 @@ and [block messages](#lk-driver-block-002--read-and-identity-messages).
 Recheck status, layout and limits when the baseline, transport or
 queue format changes.
 
+## LK-DRIVER-BLOCK-004 — Associating split queue completions
+
+Reviewed for Linux 7.2.9 and the [modern Q35 block device](../x86_64/platform-and-board.md#lk-x64-virtio-001--qualified-initial-virtual-device-set)
+with a direct split queue. [VIRTIO 1.2](https://docs.oasis-open.org/virtio/virtio/v1.2/virtio-v1.2.html)
+sections 2.7.6 through 2.7.8 and 2.7.13 through 2.7.14 distinguish
+the available ring position, the used ring position and the head
+of a descriptor chain. Both next-position counters start at zero
+and wrap after 65535. The slot is the counter modulo queue depth.
+An available entry cannot be withdrawn by moving the counter back.
+The driver must tolerate a notification without any new used entry.
+
+The device returns the chain head and written length. The
+[Linux block completion path](https://github.com/gregkh/linux/blob/v7.2.9/drivers/block/virtio_blk.c#L329-L355)
+obtains the associated request from the queue. The sector and
+driver ticket are absent from the returned ring entry. The driver
+needs its own association for as long as the chain is outstanding.
+The index cannot distinguish two full laps of the same queue.
+These observations constrain [TK-VIRTIO-PORT-001](../../design/root-block.md#tk-virtio-port-001)
+above [queue configuration](#lk-driver-block-003--negotiating-a-storage-session)
+and [block messages](#lk-driver-block-002--read-and-identity-messages).
+Recheck the ordering and completion contract before negotiating
+packed queues, in-order batching or a different transport.
+
 ## LK-DRIVER-GPT-001 — Locating the root partition
 
 Reviewed for Linux 7.2.9 with [EFI partition support](../../labs/qemu/x86_64/reference-kernel.config).
