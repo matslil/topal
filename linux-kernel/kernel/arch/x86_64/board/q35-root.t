@@ -116,3 +116,12 @@ pub bound-root is fn (
   binding
     NoRootBinding then absent
     IdentifiedRoot bound then root-from-table (bound, partition)
+
+# TK-DEC-525. Retain the limits that admitted the identity request.
+pub session-binding is fn (
+  (candidate : (Int, Int, Int, Int, Int, Int), session : Optional (Int, Int, Int, Int, Int)),
+  observation : Optional (Int, Int, Int, List Int)
+) -> RootBinding
+  session
+    None then NoRootBinding
+    Some current then root-binding ((candidate, current), observation)
