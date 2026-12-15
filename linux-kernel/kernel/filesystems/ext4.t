@@ -2742,6 +2742,7 @@ pub MemberOpen is Union
   MemberNotDirectory
   MemberLinkLimit
   MemberFile : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+  MemberListing : (Int, List (Int, Int, Int, List Int))
   MemberRedirect : (WalkEntry, Int, List Int, (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int))
 
 regular-open is fn (
@@ -2824,6 +2825,7 @@ pub open-outcome is fn (
     MemberNotDirectory then outcome with (lookup-error is Some not-directory)
     MemberLinkLimit then outcome with (lookup-error is Some exhausted)
     MemberFile selection then outcome with (selected is open-id selection)
+    MemberListing selection then outcome with (selected is listing-id selection)
     otherwise outcome
 
 # TK-DEC-502. One expansion consumes one allowance. The caller must
@@ -3026,3 +3028,65 @@ pub open-miss is fn (
   absent : Optional Int is None
   failure is miss-error (missed-open walk, pending)
   (copy-error is absent, no-slot is false, lookup-error is failure, selected is absent)
+
+# TK-DEC-510. Recheck the retained path and request against the
+# outstanding delegation before exposing either rows or a proposal.
+listing-selection is fn (
+  (id : Optional Int, proposed : Optional Int),
+  rows : List (Int, Int, Int, List Int)
+) -> MemberOpen
+  id
+    None then NoMemberOpen
+    Some number then matched-listing (proposed = (Some number), (number, rows))
+
+matched-listing is fn (
+  same : Boolean, selection : (Int, List (Int, Int, Int, List Int))
+) -> MemberOpen
+  same
+    true then MemberListing selection
+    false then NoMemberOpen
+
+confirm-listing is fn (
+  (path : Optional List Int, expected : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)),
+  (request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), proposed : Optional Int,
+   rows : List (Int, Int, Int, List Int))
+) -> MemberOpen
+  selected is filesystems ext4-directory listing-id ((path, request), expected)
+  listing-selection ((selected, proposed), rows)
+
+listing-query is fn (
+  (query : WalkQuery, rows : List (Int, Int, Int, List Int)),
+  (request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), proposed : Optional Int)
+) -> MemberOpen
+  query
+    OpeningDirectory fields then confirm-listing (fields, (request, proposed, rows))
+    otherwise NoMemberOpen
+
+completed-listing is fn (
+  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, rows : List (Int, Int, Int, List Int), action : WalkRead),
+  pending : (Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), Optional Int)
+) -> MemberOpen
+  action
+    DirectoryReady then listing-query ((entry-query entry, rows), pending)
+    otherwise NoMemberOpen
+
+pub listing-open is fn (
+  walk : RootWalk, pending : (Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), Optional Int)
+) -> MemberOpen
+  walk
+    DirectoryWalk fields then completed-listing (fields, pending)
+    otherwise NoMemberOpen
+
+listing-id is fn ((id : Int, rows : List (Int, Int, Int, List Int))) -> Optional Int
+  Some id
+
+listing-rows is fn (
+  (id : Int, rows : List (Int, Int, Int, List Int))
+) -> Optional List (Int, Int, Int, List Int)
+  Some rows
+
+pub open-rows is fn (result : MemberOpen) -> Optional List (Int, Int, Int, List Int)
+  absent : Optional List (Int, Int, Int, List Int) is None
+  result
+    MemberListing fields then listing-rows fields
+    otherwise absent
