@@ -63,6 +63,14 @@ binding is bind ((candidate, session), observation)
 whole is disk binding
 port1 is release (reply1, tag1)
 """
+READER_EVENTS = """
+inspect-frame is transport virtio-block reader-frame
+advance is transport virtio-block reader-event
+post is transport virtio-block reader-posted
+used is transport virtio-block reader-used
+reclaim is transport virtio-block reader-reclaimed
+shape is (0, 4096, 512)
+"""
 
 
 def queued_read(ordinal, window, payload):
@@ -112,11 +120,14 @@ stale is Some ((7, 3, 0, {SIZE}, 512, 1024), 1, (7, 3, 4096, 4096))
         body = setup + "(\n  " + ",\n  ".join(calls) + "\n)\n"
         self.compare_text(body, libraries, [BOARD, BLOCK, VIRTIO], display(answers), check_file=True)
 
-    def disk_records(self):
+    def partition_records(self):
         data = table(4, (1, 21, 6144, 10239), (2, 22, 256, 6143))
         return (PAD + self.bind("protective", mbr())
                 + self.bind("primary", header(count=4, checksum=crc32(data)))
-                + self.bind("records", data) + self.bind("superblock", header_bytes({})))
+                + self.bind("records", data))
+
+    def disk_records(self):
+        return self.partition_records() + self.bind("superblock", header_bytes({}))
 
     def test_partition_to_ext4(self):
         # Five independently labelled replies. The GPT determines the
@@ -213,22 +224,63 @@ failed is drivers block-read block-abort (done5, transport virtio-block port-abo
             ("phase port6", "Idle"),
         ])
 
+    def test_discovery(self):
+        # TK-DEC-537. The board grants tickets once. Only synthetic queue
+        # receipts and returned bytes are supplied for each subsequent read.
+        setup = self.partition_records() + QUEUED + """
+ask-scan is drivers gpt discovery-request
+accept is drivers gpt discovery-return
+start-reader is transport virtio-block selected-reader
+report is transport virtio-block reader-report
+ack is transport virtio-block reader-acknowledged
+slot is 1
+scan1 is drivers gpt discover (whole, (slot, 128, 61, 64, 512))
+"""
+        setup += READER_EVENTS
+        for i, payload in enumerate(("protective", "primary", "records"), 2):
+            setup += f"""
+request{i} is ask-scan scan{i-1}
+reader{i} is start-reader (port{i-1}, request{i})
+tag{i} is (7, 3, 42, {i})
+sent{i} is advance (reader{i}, post (tag{i}, ({i-1}, {i}, 0), shape))
+seen{i} is advance (sent{i}, used (tag{i}, {i}, Some ({i-1}, 0, 513)))
+done{i} is advance (seen{i}, reclaim (tag{i}, {payload} append 0))
+scan{i} is accept (scan{i-1}, report (done{i}, request{i}))
+port{i} is ack (done{i}, request{i})
+"""
+        setup += """
+volume is choose (binding, drivers gpt discovery-partition (scan4, (whole, slot)))
+window is read (volume, (11, 1024, 1024, 1024))
+"""
+        cases = [
+            ("checksums crc32 crc32 (0, z0)", display(Some(crc32(bytes(1))))),
+            ("whole", display(Some(DISK))),
+            ("issued order1", INQUIRY),
+            ("inspect-frame reader2", expected(0, ticket=61)),
+            ("inspect-frame reader3", expected(1, ticket=62)),
+            ("inspect-frame reader4", expected(2, ticket=63)),
+            ("drivers gpt discovery-phase scan4", "PartitionReady"),
+            ("ask-scan scan4", "None"),
+            ("phase port4", "Idle"),
+            ("volume", display(Some(PARTITION))),
+            ("ask window", display(Some((7, 3, 11, 6146 * 512, 512)))),
+        ]
+        calls, answers = zip(*cases, strict=True)
+        body = setup + "(\n  " + ",\n  ".join(calls) + "\n)\n"
+        libraries = PROFILE + CHECKSUMS + DRIVERS + TRANSPORT
+        modules = [BOARD, CRC32, BLOCK, GPT, VIRTIO, CONFIG]
+        self.compare_text(body, libraries, modules, "(" + ", ".join(answers) + ")", check_file=True)
+
     def test_reader_to_ext4(self):
         # The filesystem requests one record. After admission the
         # synthetic provider supplies observations only.
-        setup = self.queue_to_partition() + """
+        setup = self.queue_to_partition() + READER_EVENTS + """
 start-read is transport virtio-block region-reader
-inspect-frame is transport virtio-block reader-frame
-advance is transport virtio-block reader-event
-post is transport virtio-block reader-posted
-used is transport virtio-block reader-used
-reclaim is transport virtio-block reader-reclaimed
 delivery is transport virtio-block reader-delivery
 consume is transport virtio-block reader-consumed
 reading is start-read (port4, (volume, filesystems ext4 primary-read (11, 1024)))
 tag5 is (7, 3, 42, 5)
 tag6 is (7, 3, 42, 6)
-shape is (0, 4096, 512)
 sent is advance (reading, post (tag5, (4, 5, 0), shape))
 seen is advance (sent, used (tag5, 5, Some (4, 0, 513)))
 half is advance (seen, reclaim (tag5, low append 0))
