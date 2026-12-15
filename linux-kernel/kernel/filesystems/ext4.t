@@ -851,6 +851,7 @@ WalkQuery is Union
   ListingNames
   ExactName : List Int
   OpeningName : (List Int, (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int))
+  OpeningDirectory : (Optional List Int, (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int))
 
 # TK-DEC-494. Each child retains the same allocation observation as
 # its parent. The path names the current and parent inodes, all visited
@@ -875,6 +876,7 @@ query-name is fn (query : WalkQuery) -> Optional List Int
   absent : Optional List Int is None
   query
     ListingNames then absent
+    OpeningDirectory fields then absent
     ExactName name then Some name
     OpeningName fields then opening-name fields
 
@@ -1372,6 +1374,7 @@ WalkRead is Union
   NeedData : BlockAllocation
   NextBlock
   AtEnd
+  DirectoryReady
   Searched : (List Int, (Boolean, Int, Int))
 
 pub RootWalk is Union
@@ -1520,12 +1523,20 @@ finish-search is fn (
     None then UnavailableWalk
     Some found then DirectoryWalk (entry, next, length, tickets, empty, Searched (name, found))
 
+# TK-DEC-509. This read belongs exclusively to the opening request.
+# Keep its rows private until the owner confirms that request.
+listing-end is fn (query : WalkQuery) -> WalkRead
+  query
+    OpeningDirectory fields then DirectoryReady
+    otherwise AtEnd
+
 finish-walk is fn (
   (entry : WalkEntry, next : Int, length : Int, tickets : List Int),
   rows : List (Int, Int, Int, List Int)
 ) -> RootWalk
-  query-name (entry-query entry)
-    None then DirectoryWalk (entry, next, length, tickets, filesystems ext4-directory with-cookies (rows, length), AtEnd)
+  query is entry-query entry
+  query-name query
+    None then DirectoryWalk (entry, next, length, tickets, filesystems ext4-directory with-cookies (rows, length), listing-end query)
     Some name then finish-search ((entry, next, length, tickets, name), filesystems ext4-directory search-starts (rows, name))
 
 advance-walk is fn (
@@ -2573,6 +2584,60 @@ pub open-child is fn (
   grant
     None then UnavailableWalk
     Some permission then open-directory-path ((target, request, permission), target-path target)
+
+# TK-DEC-509. The caller grants reading the selected directory. A
+# request naming a member can never be used to list the mount itself.
+list-mount is fn (
+  (entry : RootEntry, request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)),
+  (expected : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> RootWalk
+  mount : Optional List Int is None
+  matching-view? (root-view entry, allowed)
+    false then UnavailableWalk
+    true then list-allocated ((entry, mount, expected), filesystems ext4-directory listing-id ((mount, request), expected))
+
+list-allocated is fn (
+  (entry : RootEntry, mount : Optional List Int, expected : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)),
+  selected : Optional Int
+) -> RootWalk
+  selected
+    None then UnavailableWalk
+    Some id then query-root (entry, OpeningDirectory (mount, expected))
+
+pub open-root-listing is fn (
+  entry : RootEntry,
+  (request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int),
+   grant : Optional ((Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)))
+) -> RootWalk
+  grant
+    None then UnavailableWalk
+    Some permission then list-mount ((entry, request), permission)
+
+list-child is fn (
+  (target : MemberTarget, path : List Int, request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)),
+  (expected : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> RootWalk
+  filesystems ext4-directory listing-id ((Some path, request), expected)
+    None then UnavailableWalk
+    Some id then begin-child (target, (Some allowed, OpeningDirectory (Some path, expected)))
+
+list-selected is fn (
+  (target : MemberTarget, request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int),
+   permission : ((Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int))),
+  path : Optional List Int
+) -> RootWalk
+  path
+    None then UnavailableWalk
+    Some selected then list-child ((target, selected, request), permission)
+
+pub open-child-listing is fn (
+  target : MemberTarget,
+  (request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int),
+   grant : Optional ((Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)))
+) -> RootWalk
+  grant
+    None then UnavailableWalk
+    Some permission then list-selected ((target, request, permission), target-path target)
 
 # TK-DEC-500. Carry the exact selected suffix, inode version and full
 # target together. Only the VFS applies capacity and confirms delivery.
