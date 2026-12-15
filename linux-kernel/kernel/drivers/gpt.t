@@ -116,3 +116,254 @@ pub primary-array is fn (
   disk and (octets? (bytes, unit))
     false then absent
     true then checked-header ((size, unit, slot, limit), bytes)
+
+# TK-DEC-516. Keep earlier tickets and occupied intervals private.
+# Entries holds the array layout, slots consumed, CRC and used slots.
+Step is Union
+  Protective
+  Primary
+  Entries : ((Int, Int, Int, Int, Int), Int, Int, List (Int, List Int, Int, Int))
+
+pub Scan is Union
+  Unavailable
+  Reading : ((Int, Int, Int, Int, Int, Int), Int, Int, List Int, Step)
+  Selected : ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+
+start is fn (
+  (device : Int, generation : Int, base : Int, size : Int, unit : Int, maximum : Int),
+  (slot : Int, limit : Int)
+) -> Scan
+  current is ((device > 0) and (generation > 0)) and (base = 0)
+  disk is (logical-size? unit) and (aligned-disk? (size, unit))
+  supported is (maximum >= unit) and ((slot > 0) and (slot <= limit))
+  empty : List Int is Empty
+  current and (disk and supported)
+    false then Unavailable
+    true then Reading ((device, generation, base, size, unit, maximum), slot, limit, empty, Protective)
+
+pub gpt-start is fn (source : Optional (Int, Int, Int, Int, Int, Int), selection : (Int, Int)) -> Scan
+  source
+    None then Unavailable
+    Some region then start (region, selection)
+
+unit-size is fn ((device : Int, generation : Int, base : Int, size : Int, unit : Int, maximum : Int)) -> Int
+  unit
+
+disk-size is fn ((device : Int, generation : Int, base : Int, size : Int, unit : Int, maximum : Int)) -> Int
+  size
+
+# The last request ends at the declared array length, even when
+# the byte reader has to read a complete final logical block.
+array-range is fn (
+  (base : Int, count : Int, first : Int, last : Int, expected : Int), (seen : Int, unit : Int)
+) -> (Int, Int)
+  position is base + (seen * 128)
+  left is (count - seen) * 128
+  left < unit
+    true then (position, left)
+    false then (position, unit)
+
+entry-range is fn (
+  (layout : (Int, Int, Int, Int, Int), seen : Int, prior : Int, used : List (Int, List Int, Int, Int)), unit : Int
+) -> (Int, Int)
+  array-range (layout, (seen, unit))
+
+next-range is fn (step : Step, unit : Int) -> (Int, Int)
+  step
+    Protective then (0, 512)
+    Primary then (unit, unit)
+    Entries fields then entry-range (fields, unit)
+
+offer is fn (
+  (region : (Int, Int, Int, Int, Int, Int), ticket : Int, space : Int),
+  (offset : Int, count : Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+  (count > 0) and (space >= count)
+    false then absent
+    true then Some (region, (ticket, offset, count, space))
+
+plan is fn (
+  (region : (Int, Int, Int, Int, Int, Int), slot : Int, limit : Int, tickets : List Int, step : Step),
+  (ticket : Int, space : Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+  (ticket > 0) and (not (tickets contains-entry ticket))
+    false then absent
+    true then offer ((region, ticket, space), next-range (step, unit-size region))
+
+pub gpt-read is fn (
+  state : Scan, input : (Int, Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+  state
+    Reading fields then plan (fields, input)
+    otherwise absent
+
+# Test every occupied interval, including later slots that cannot
+# change the requested number but could overlap its data.
+distinct? is fn (
+  (guid : List Int, first : Int, last : Int),
+  (slot : Int, other : List Int, begin : Int, end : Int)
+) -> Boolean
+  (not (guid = other)) and ((last < begin) or (end < first))
+
+occupied is fn (
+  (rows : List (Int, List Int, Int, Int), slot : Int, lower : Int, upper : Int),
+  (guid : List Int, first : Int, last : Int)
+) -> (Boolean, List (Int, List Int, Int, Int))
+  valid is (lower <= first) and ((first <= last) and (last <= upper))
+  identified is valid and (not (zero? guid))
+  fresh is rows fold identified { ok, row } ok and (distinct? ((guid, first, last), row))
+  fresh
+    false then (false, rows)
+    true then (true, rows append (slot, guid, first, last))
+
+inspect-slot is fn (
+  (valid : Boolean, rows : List (Int, List Int, Int, Int)),
+  (bytes : List Int, offset : Int, slot : Int, lower : Int, upper : Int)
+) -> (Boolean, List (Int, List Int, Int, Int))
+  kind is bytes select-index (offset .. (offset + 16))
+  valid and (not (zero? kind))
+    false then (valid, rows)
+    true then occupied ((rows, slot, lower, upper), (bytes select-index ((offset + 16) .. (offset + 32)), lba (bytes, offset + 32), lba (bytes, offset + 40)))
+
+choose is fn (
+  (wanted : Int, found : Scan, region : (Int, Int, Int, Int, Int, Int)),
+  (slot : Int, guid : List Int, first : Int, last : Int)
+) -> Scan
+  slot = wanted
+    true then Selected (region, slot, first, last)
+    false then found
+
+finish-array is fn (
+  (region : (Int, Int, Int, Int, Int, Int), wanted : Int, expected : Int),
+  (sum : Int, rows : List (Int, List Int, Int, Int))
+) -> Scan
+  sum = expected
+    false then Unavailable
+    true then rows fold Unavailable { found, row } choose ((wanted, found, region), row)
+
+keep-array is fn (
+  (region : (Int, Int, Int, Int, Int, Int), slot : Int, limit : Int, tickets : List Int,
+   layout : (Int, Int, Int, Int, Int), count : Int, expected : Int, seen : Int, sum : Int),
+  (valid : Boolean, rows : List (Int, List Int, Int, Int))
+) -> Scan
+  valid
+    false then Unavailable
+    true then advance-array ((region, slot, limit, tickets, count, expected), (layout, seen, sum, rows))
+
+advance-array is fn (
+  (region : (Int, Int, Int, Int, Int, Int), slot : Int, limit : Int, tickets : List Int, count : Int, expected : Int),
+  (layout : (Int, Int, Int, Int, Int), seen : Int, sum : Int, rows : List (Int, List Int, Int, Int))
+) -> Scan
+  seen = count
+    false then Reading (region, slot, limit, tickets, Entries (layout, seen, sum, rows))
+    true then finish-array ((region, slot, expected), (sum, rows))
+
+quotient is fn ((whole : Int, remainder : Int)) -> Int
+  whole
+
+scan-page is fn (
+  (region : (Int, Int, Int, Int, Int, Int), slot : Int, limit : Int, tickets : List Int,
+   bytes : List Int, seen : Int, sum : Int, used : List (Int, List Int, Int, Int)),
+  (base : Int, count : Int, lower : Int, upper : Int, expected : Int)
+) -> Scan
+  length is quotient ((entry-count bytes) /% 128)
+  indices is collect (0 iterate ({ i } i + 1) take-while ({ i } i < length))
+  checked is indices fold (true, used) { prior, i } inspect-slot (prior, (bytes, i * 128, seen + i + 1, lower, upper))
+  layout is (base, count, lower, upper, expected)
+  keep-array ((region, slot, limit, tickets, layout, count, expected, seen + length, sum), checked)
+
+entry-page is fn (
+  (region : (Int, Int, Int, Int, Int, Int), slot : Int, limit : Int, tickets : List Int, bytes : List Int),
+  (layout : (Int, Int, Int, Int, Int), seen : Int, prior : Int, used : List (Int, List Int, Int, Int))
+) -> Scan
+  checksums crc32 crc32 (prior, bytes)
+    None then Unavailable
+    Some sum then scan-page ((region, slot, limit, tickets, bytes, seen, sum, used), layout)
+
+receive-mbr is fn (
+  (region : (Int, Int, Int, Int, Int, Int), slot : Int, limit : Int, tickets : List Int), bytes : List Int
+) -> Scan
+  protective? bytes
+    false then Unavailable
+    true then Reading (region, slot, limit, tickets, Primary)
+
+receive-header is fn (
+  (region : (Int, Int, Int, Int, Int, Int), slot : Int, limit : Int, tickets : List Int), bytes : List Int
+) -> Scan
+  empty : List (Int, List Int, Int, Int) is Empty
+  primary-array ((disk-size region, unit-size region, slot, limit), bytes)
+    None then Unavailable
+    Some layout then Reading (region, slot, limit, tickets, Entries (layout, 0, 0, empty))
+
+receive is fn (
+  (region : (Int, Int, Int, Int, Int, Int), slot : Int, limit : Int, tickets : List Int, step : Step),
+  (ticket : Int, bytes : List Int)
+) -> Scan
+  next is tickets append ticket
+  step
+    Protective then receive-mbr ((region, slot, limit, next), bytes)
+    Primary then receive-header ((region, slot, limit, next), bytes)
+    Entries fields then entry-page ((region, slot, limit, next, bytes), fields)
+
+accept is fn (state : Scan, answer : (Int, List Int)) -> Scan
+  state
+    Reading fields then receive (fields, answer)
+    otherwise Unavailable
+
+# Use the exact same plan for admission and completion. A status or
+# a queue transfer alone cannot establish delivery of the requested bytes.
+matches? is fn (
+  (region : (Int, Int, Int, Int, Int, Int), request : (Int, Int, Int, Int)),
+  (source : (Int, Int, Int, Int, Int, Int), observed : (Int, Int, Int, Int))
+) -> Boolean
+  (region = source) and (request = observed)
+
+requested? is fn (
+  expected : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)),
+  actual : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> Boolean
+  expected
+    None then false
+    Some fields then matches? (fields, actual)
+
+match-delivery is fn (
+  (state : Scan, space : Int, expected : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))),
+  (region : (Int, Int, Int, Int, Int, Int), ticket : Int, offset : Int, count : Int, bytes : List Int)
+) -> Scan
+  actual is (region, (ticket, offset, count, space))
+  (requested? (expected, actual)) and ((entry-count bytes) = count)
+    false then Unavailable
+    true then accept (state, (ticket, bytes))
+
+pub gpt-return is fn (
+  (state : Scan, ticket : Int, space : Int),
+  reply : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
+) -> Scan
+  reply
+    None then Unavailable
+    Some fields then match-delivery ((state, space, gpt-read (state, (ticket, space))), fields)
+
+current-disk? is fn (disk : Optional (Int, Int, Int, Int, Int, Int), region : (Int, Int, Int, Int, Int, Int)) -> Boolean
+  disk
+    None then false
+    Some source then source = region
+
+selected-range is fn (
+  (region : (Int, Int, Int, Int, Int, Int), slot : Int, first : Int, last : Int),
+  (disk : Optional (Int, Int, Int, Int, Int, Int), wanted : Int)
+) -> Optional (Int, Int)
+  absent : Optional (Int, Int) is None
+  (slot = wanted) and (current-disk? (disk, region))
+    false then absent
+    true then Some (first, last)
+
+pub gpt-extent is fn (
+  state : Scan, selection : (Optional (Int, Int, Int, Int, Int, Int), Int)
+) -> Optional (Int, Int)
+  absent : Optional (Int, Int) is None
+  state
+    Selected fields then selected-range (fields, selection)
+    otherwise absent
