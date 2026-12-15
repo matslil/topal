@@ -450,3 +450,64 @@ pub gpt-partition is fn (
   state
     Selected fields then publish (fields, selection)
     otherwise absent
+
+# TK-GPT-DISCOVERY-001. The owner grants fresh tickets [first, stop)
+# once. Only the active scan can offer a request from that interval.
+pub Discovery is Union
+  RejectedDiscovery
+  Discovering : (Scan, Int, Int, Int)
+  ExhaustedDiscovery
+  UndeliveredRead
+  UnusableTable
+  FoundPartition : Scan
+  CancelledDiscovery
+
+pub DiscoveryPhase is Enum (RefusedScan, ReadingTable, NoTickets, ReadFailure, InvalidTable, PartitionReady, ScanCancelled)
+
+pub discovery-phase is fn (attempt : Discovery) -> DiscoveryPhase
+  attempt
+    RejectedDiscovery then RefusedScan
+    Discovering data then ReadingTable
+    ExhaustedDiscovery then NoTickets
+    UndeliveredRead then ReadFailure
+    UnusableTable then InvalidTable
+    FoundPartition scan then PartitionReady
+    CancelledDiscovery then ScanCancelled
+
+schedule is fn (
+  (region : (Int, Int, Int, Int, Int, Int), slot : Int, limit : Int, tickets : List Int, step : Step),
+  (ticket : Int, stop : Int, space : Int)
+) -> Discovery
+  scan is Reading (region, slot, limit, tickets, step)
+  (stop - ticket) >= 3
+    false then ExhaustedDiscovery
+    true then Discovering (scan, ticket, stop, space)
+
+schedule-start is fn (
+  (region : (Int, Int, Int, Int, Int, Int), slot : Int, limit : Int, tickets : List Int, step : Step),
+  (first : Int, stop : Int, space : Int)
+) -> Discovery
+  (first > 0) and ((stop > first) and (space >= (unit-size region)))
+    false then RejectedDiscovery
+    true then schedule ((region, slot, limit, tickets, step), (first, stop, space))
+
+pub discover is fn (
+  disk : Optional (Int, Int, Int, Int, Int, Int),
+  (slot : Int, limit : Int, first : Int, stop : Int, space : Int)
+) -> Discovery
+  gpt-start (disk, (slot, limit))
+    Reading fields then schedule-start (fields, (first, stop, space))
+    otherwise RejectedDiscovery
+
+scheduled-read is fn (
+  (scan : Scan, ticket : Int, stop : Int, space : Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  gpt-read (scan, (ticket, space))
+
+pub discovery-request is fn (
+  attempt : Discovery
+) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+  attempt
+    Discovering data then scheduled-read data
+    otherwise absent
