@@ -186,3 +186,101 @@ pub config-changed? is fn (limits : BlockLimits) -> Boolean
   limits
     ChangedConfig then true
     otherwise false
+
+# TK-DEC-524. Bound a direct chain in exact bytes. Only the data
+# and status use writable space. The header counts toward the chain.
+fits-chain? is fn ((length : Int, space : Int)) -> Boolean
+  (length + 17) <= 4294967296
+    false then false
+    true then (length + 1) <= space
+
+fits-data? is fn ((length : Int, segment : Int, slots : Int, space : Int)) -> Boolean
+  length <= (segment * slots)
+    false then false
+    true then fits-chain? (length, space)
+
+positive-segments? is fn ((length : Int, segment : Int, slots : Int, space : Int)) -> Boolean
+  slots > 0
+    false then false
+    true then fits-data? (length, segment, slots, space)
+
+pub transfer-fits? is fn ((length : Int, segment : Int, slots : Int, space : Int)) -> Boolean
+  length > 0
+    false then false
+    true then positive-segments? (length, segment, slots, space)
+
+minimum is fn (a : Int, b : Int) -> Int
+  a < b
+    true then a
+    false then b
+
+rounded is fn (bytes : Int, unit : Int) -> Int
+  unit = 0
+    true then 0
+    false then bytes - (bytes % unit)
+
+pub BlockQueue is Union
+  NoQueue
+  PlannedQueue : ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int))
+
+# Retain the session, the queue bounds including the configuration
+# generation, and the feature choices through the enable readback.
+bounded-queue is fn (
+  (device : Int, lifetime : Int, low : Int, high : Int),
+  (revision : Int, entries : Int, capacity : Int, unit : Int, segment : Int, slots : Int, space : Int)
+) -> BlockQueue
+  ceiling is minimum (4294967279, space - 1)
+  maximum is rounded (minimum (ceiling, segment * slots), unit)
+  session is (device, lifetime, capacity, unit, maximum)
+  budget is (revision, entries, segment, slots, space)
+  (segment >= 20) and (transfer-fits? (unit, segment, slots, space))
+    false then NoQueue
+    true then PlannedQueue (session, budget, (low, high))
+
+direct-queue is fn (
+  (capacity : Int, unit : Int, maximum : Int, count : Int),
+  (chosen : (Int, Int, Int, Int), revision : Int, entries : Int, mapping : Int, space : Int)
+) -> BlockQueue
+  segment is minimum (mapping, maximum)
+  slots is minimum (count, entries - 2)
+  bounded-queue (chosen, (revision, entries, capacity, unit, segment, slots, space))
+
+queue-owner? is fn (
+  (device : Int, lifetime : Int, low : Int, high : Int),
+  (source : Int, epoch : Int, index : Int, entries : Int, enabled : Int)
+) -> Boolean
+  current is (device = source) and (lifetime = epoch)
+  available is (index = 0) and (enabled = 0)
+  (current and available) and ((entries >= 4) and (power? (entries, 32768)))
+
+inspect-queue is fn (
+  (chosen : (Int, Int, Int, Int), revision : Int, geometry : (Int, Int, Int, Int)),
+  (source : Int, epoch : Int, index : Int, entries : Int, enabled : Int, mapping : Int, space : Int)
+) -> BlockQueue
+  queue-owner? (chosen, (source, epoch, index, entries, enabled))
+    false then NoQueue
+    true then direct-queue (geometry, (chosen, revision, entries, mapping, space))
+
+pub plan-queue is fn (
+  limits : BlockLimits, observation : (Int, Int, Int, Int, Int, Int, Int)
+) -> BlockQueue
+  limits
+    StableLimits data then inspect-queue (data, observation)
+    otherwise NoQueue
+
+budget-fields is fn (
+  (device : Int, lifetime : Int, capacity : Int, unit : Int, maximum : Int),
+  (revision : Int, entries : Int, segment : Int, slots : Int, space : Int)
+) -> Optional (Int, Int, Int, Int)
+  Some (entries, slots, segment, maximum)
+
+planned-budget is fn (
+  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), features : (Int, Int))
+) -> Optional (Int, Int, Int, Int)
+  budget-fields (session, budget)
+
+pub queue-budget is fn (queue : BlockQueue) -> Optional (Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int) is None
+  queue
+    NoQueue then absent
+    PlannedQueue plan then planned-budget plan
