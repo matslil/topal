@@ -7,7 +7,7 @@ from test_block_read import DRIVERS
 from test_crc32 import CHECKSUMS, CRC32
 from test_device_tree import Some, display
 from test_gpt import GPT, PAD, SIZE, GptComparison, changed, header, mbr
-from test_gpt_read import DISK, TWO_PAGES, plan
+from test_gpt_read import DISK, TWO_PAGES, plan, table
 
 
 START = f"""
@@ -74,10 +74,10 @@ slice is Some (7, 3, 512, {SIZE}, 512, 512)
 grant is (1, 128, 61, 65, 512)
 """)
 
-    def scan(self, stop=65):
-        primary = header(start=4, count=5, checksum=crc32(TWO_PAGES))
+    def scan(self, stop=65, *, slot=1, checksum=crc32(TWO_PAGES)):
+        primary = header(start=4, count=5, checksum=checksum)
         return (self.bind("protective", mbr()) + self.bind("primary", primary)
-                + f"first is begin (disk, (1, 128, 61, {stop}, 512))\n" + SCAN)
+                + f"first is begin (disk, ({slot}, 128, 61, {stop}, 512))\n" + SCAN)
 
     def test_pages(self):
         setup = self.scan() + self.bind("page", TWO_PAGES[:512]) + self.bind("tail", TWO_PAGES[512:])
@@ -104,6 +104,20 @@ grant is (1, 128, 61, 65, 512)
             ("phase (receive (pending, record))", "NoTickets"),
             ("select (pending, (disk, 1))", "None"),
         ], self.scan(stop=64))
+
+    def test_empty_page(self):
+        data = table(5, (5, 12, 8192, 8192))
+        for i, checksum in enumerate((crc32(data), crc32(data[512:]))):
+            if i:
+                self.new_workspace()
+            setup = self.scan(slot=5, checksum=checksum)
+            setup += self.bind("page", data[:512]) + self.bind("tail", data[512:])
+            extent = Some((DISK, 5, (7, 3, 8192, 1)))
+            self.compare_scan([
+                ("ask next", display(plan(64, 2560, 128, 512))),
+                ("phase done", "InvalidTable" if i else "PartitionReady"),
+                ("select (done, (disk, 5))", "None" if i else display(extent)),
+            ], setup + PAGES)
 
     def test_logical_block(self):
         # Five slots fit in one 4096-byte logical read with the same
