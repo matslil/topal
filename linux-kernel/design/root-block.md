@@ -347,6 +347,18 @@ private until the scan succeeds and recheck the disk and slot on use.
 Cancellation stops scheduling. No terminal state accepts late reports.
 The owner must still retire any outstanding read through its transport.
 
+TK-DEC-536 lets a consumer use the original selection to collect a
+[logical read](#tk-virtio-reader-001). Compare the whole region,
+ticket, relative offset, count and result capacity, even if a different
+selection would read the same physical bytes. Report waiting only
+for an active match. Only a completed success provides a delivery.
+Keep detailed failure reasons available through the reader result.
+The owner takes the report before acknowledging that same selection.
+Return the held port only on an exact finished match, preserving any
+drain obligation. A refused start keeps its original port available
+through the existing refusal path. A mismatched caller gets neither
+bytes nor a port and cannot dispose of the real owner's state.
+
 ## TK-EXT4-PRIMARY-001
 
 TK-DEC-454 carries the original partition, ticket, relative start and
