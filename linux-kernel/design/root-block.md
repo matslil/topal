@@ -50,6 +50,52 @@ Bind the reply to its original range before returning a byte position
 to the portable reader. Preserve the three defined outcomes separately.
 Unexpected status or missing status for a returned operation is invalid.
 
+## TK-VIRTIO-MESSAGE-001
+
+TK-DEC-518 represents [modern split queue messages](../knowledge/common/driver-frameworks.md#lk-driver-block-002--read-and-identity-messages)
+as ordinary values. The queue owner supplies a negotiated session
+and available writable space. Before proposing a read, recheck the
+byte reader's device, generation, ticket, logical alignment, transfer
+limit and disk bounds. Keep its absolute byte key and corresponding
+sector key together. Require space for all data and the final status.
+Encode a 16-byte header with zero reserved word and the complete
+64-bit starting sector. Return the writable size separately. Neither
+the private sector key nor the data length occupies header bytes.
+
+TK-DEC-519 compares the queue owner's returned key with the command
+before interpreting any reply. A missing or unrelated key leaves
+the read pending. For a match require the used length and the copied
+byte count to equal the offered writable size. Missing, short or
+excess evidence terminates this read as invalid, even if a buffered
+byte looks like success. Only status zero supplies the preceding
+bytes to the [reader](#tk-block-read-001), which checks every octet
+before releasing a slice. Preserve I/O and unsupported errors and
+discard all data on any error.
+
+TK-DEC-520 requests identity on a separate positive ticket. Use type
+8, sector zero and 21 writable bytes. Reserve the private pair of
+zero sector and zero count for this command. Reads always have a
+positive count, even at sector zero. Supply the initial identity
+buffer with 20 zeros and a status sentinel of 255. Require exact
+completion and successful status before removing only trailing NULs.
+Reject non-ASCII bytes and nonzero data after padding. Keep the
+device, generation and ticket with the result. A failed or missing
+identity cannot select a disk.
+
+TK-DEC-521 binds that result to the original PCI observation and
+identity ticket before [Q35 selection](#tk-x64-q35-root-001).
+Use the same binding and session for the whole disk and the verified
+partition. No read is implied by identifying a disk.
+
+These decisions apply above the device provider on either x86-64
+or arm64. The owner must reserve independent header and writable
+storage, initialize status to 255 before each use, preserve the
+command until completion and retire it exactly once. It must reclaim
+ownership before supplying copied bytes and invalidate outstanding
+commands on reset. A pure value grants no authority. Live negotiation,
+publication, ordering, cancellation, reclamation and other queue
+formats remain outside these comparisons.
+
 ## TK-X64-Q35-ROOT-001
 
 TK-DEC-453 selects the [manifest](../labs/qemu/x86_64/manifest.json)
