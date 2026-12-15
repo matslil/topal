@@ -346,6 +346,21 @@ pub active-session is fn (confirmation : QueueConfirmation) -> Optional (Int, In
     NoQueue then absent
     PlannedQueue data then Some (session-fields data)
 
+# TK-DEC-526. Keep a single source for the live session and all
+# limits needed to retain a command through completion.
+layout is fn (
+  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), features : (Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int))
+  Some (session, budget)
+
+pub active-layout is fn (
+  confirmation : QueueConfirmation
+) -> Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int)) is None
+  active-queue confirmation
+    NoQueue then absent
+    PlannedQueue data then layout data
+
 # Divide length minus one so the final segment is always nonempty.
 shape is fn ((full : Int, remainder : Int), segment : Int) -> Optional (Int, Int, Int)
   Some (full, segment, remainder + 1)
