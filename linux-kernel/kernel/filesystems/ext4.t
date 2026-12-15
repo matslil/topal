@@ -3003,6 +3003,76 @@ pub open-continuation is fn (
     MemberAbsolute fields then step-reply (absolute-step fields)
     otherwise absent
 
+# TK-DEC-513. Only a fresh, authorized root walk supplies the new
+# directory state. Retain the earlier reads even across a mount change.
+retain-reads is fn (
+  prior : List Int,
+  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, rows : List (Int, Int, Int, List Int), action : WalkRead)
+) -> RootWalk
+  DirectoryWalk (entry, logical, length, prior concat tickets, rows, action)
+
+carry-reads is fn (prior : List Int, fresh : RootWalk) -> RootWalk
+  fresh
+    UnavailableWalk then UnavailableWalk
+    DirectoryWalk fields then retain-reads (prior, fields)
+
+same-opening? is fn (
+  (mount : Int, path : Optional List Int, id : Int, write : Boolean, required : Boolean, follow : Boolean, limit : Int),
+  (owner : Int, name : Optional List Int, proposal : Int, writing : Boolean, directory : Boolean, following : Boolean, left : Int)
+) -> Boolean
+  flags is (id, write, required, follow) = (proposal, writing, directory, following)
+  flags and ((left >= 0) and (left < limit))
+
+continued-request? is fn (
+  (prior : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), text : List Int, tail : List Int),
+  next : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)
+) -> Boolean
+  same-opening? (prior, next)
+
+continued-open? is fn (
+  step : LinkStep, next : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)
+) -> Boolean
+  step
+    Followed fields then continued-request? (fields, next)
+
+# The VFS selects the destination. A pinned link in that view may
+# spend more of the original allowance before the second delegation.
+restart-granted is fn (
+  (entry : RootEntry, request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int),
+   allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  (owner : Int, path : Optional List Int, id : Int, write : Boolean, required : Boolean, follow : Boolean, remaining : Int)
+) -> RootWalk
+  expected is (owner, path, id, write, required, follow, remaining)
+  path
+    None then list-mount ((entry, request), (expected, allowed))
+    Some name then granted-root ((entry, request), (expected, allowed))
+
+restart-authorized is fn (
+  (entry : RootEntry, request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int),
+   expected : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  (tickets : List Int, step : LinkStep)
+) -> RootWalk
+  continued-open? (step, expected)
+    false then UnavailableWalk
+    true then carry-reads (tickets, restart-granted ((entry, request, allowed), expected))
+
+restart-absolute is fn (
+  (source : MemberOpen, entry : RootEntry, request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)),
+  (expected : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> RootWalk
+  source
+    MemberAbsolute fields then restart-authorized ((entry, request, expected, allowed), fields)
+    otherwise UnavailableWalk
+
+pub restart-root is fn (
+  (source : MemberOpen, entry : RootEntry),
+  (request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int),
+   grant : Optional ((Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)))
+) -> RootWalk
+  grant
+    None then UnavailableWalk
+    Some permission then restart-absolute ((source, entry, request), permission)
+
 # TK-DEC-506. Only finish-search creates Searched, after the last
 # verified block. Keep the query identity until that point. A plain
 # MissingMember has already lost the distinction between operations.
