@@ -189,6 +189,10 @@ leave the stack budget and live transfer open.
 The [root partition reader](step-4-root-block.md) selects the Q35
 root device separately from the seed, checks partition bounds, splits
 reads and verifies completion before supplying filesystem bytes.
+[Virtio messages](step-4-root-block.md#virtio-read-and-identity-messages)
+now carry this comparison from an invented identity reply through
+five reads to preliminary ext4 geometry. A short final completion
+withholds the record. Queue ownership and live device I/O remain open.
 Both saved Linux boots report ext4 at `/dev/vda1`. A [primary GPT scan](step-4-root-block.md#discovering-the-root-partition)
 now derives the partition location from supplied blocks. Both 512-byte
 and 4096-byte logical blocks led to the same synthetic byte range.
