@@ -116,6 +116,55 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
 See [results and limits](../../step-4-root-block.md). No disk image,
 block device, lab runner, VM or guest program is needed.
 
+## Check primary GPT discovery
+
+The [GPT reader](../../kernel/drivers/gpt.t) accepts completed
+block observations. Use only the invented records below. Keep the
+[hosted source selection](#check-a-root-partition-read) and both
+compiler profiles. The [checksum cases](test_crc32.py) compare
+the [reflected CRC-32](../../kernel/checksums/crc32.t) with Python's
+`zlib.crc32`. The [header cases](test_gpt.py) recalculate the
+checksum when varying layout fields. Check one 4096-byte header
+per application, including both invalid placement examples.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_crc32.py -f -v \
+  Crc32.test_values Crc32.test_transition Crc32.test_table
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_gpt.py -f -v \
+  GptHeader.test_protective GptHeader.test_dimensions GptHeader.test_integrity \
+  GptHeader.test_format GptHeader.test_placement GptHeader.test_backup GptHeader.test_large_blocks
+```
+
+In the [scan cases](test_gpt_read.py), a fifth slot follows a
+512-byte page. Return exactly 128 more bytes for the array CRC.
+An overlap in a later slot or a changed final byte must invalidate
+even the first slot. For the [board comparison](test_gpt_root.py)
+add the Q35 selector, byte reader and virtio conversion. A complete
+128-entry table should give the same partition on either logical
+block size. Check the first transfer for a 1024-byte read at relative
+offset 1024. The transfer starts at sector 2050 for 512-byte
+blocks and 2048 for 4096-byte blocks.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_gpt_read.py -f -v \
+  GptRead.test_requests GptRead.test_source GptRead.test_delivery \
+  GptRead.test_unused GptRead.test_checksum GptRead.test_intervals
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_gpt_root.py -f -v \
+  GptRoot.test_owner GptRoot.test_sectors GptRoot.test_logical_blocks
+```
+
+The [combined reader](test_gpt_ext4.py) adds the ext4 modules
+and their CRC-32C dependency. It changes the partition start to
+sector 4096 and obtains the filesystem request from the ext4 reader.
+Expect transfers at 4098 and 4099. Check the returned geometry
+against the partition, including its byte offset and length.
+Neither a partial result nor the whole disk can identify this
+filesystem read.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_gpt_ext4.py -f -v GptExt4.test_primary
+```
+
 ## Check the primary checksum and metadata seed
 
 Start with the [independent polynomial calculation](test_crc32c.py).
