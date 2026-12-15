@@ -159,6 +159,20 @@ mod tests {
     }
 
     #[test]
+    fn block_transfer_preserves_the_segment_product_and_both_byte_bounds() {
+        // TOPAL-SYSTEMS-NUMERIC-RUNTIME-001, TK-VIRTIO-CONFIG-001
+        const CONFIG: &str = include_str!("../../../linux-kernel/kernel/transport/virtio-config.t");
+        let fit = emit_systems_word_predicate_component(CONFIG, "transfer-fits?", 4).unwrap();
+        check_predicate(&fit, CONFIG);
+        // The product can need 128 bits. The two independent additions
+        // account for header plus status and writable status alone.
+        assert_eq!(fit.allocation.maximum_operand_bits, 128);
+        assert_eq!(fit.allocation.source_evaluation_bytes, 960);
+        assert_eq!(fit.allocation.bridge_bytes, 96);
+        assert_eq!(fit.allocation.maximum_bytes, 1088);
+    }
+
+    #[test]
     fn directory_predicates_use_the_full_domain_and_ordered_arguments() {
         // TOPAL-SYSTEMS-NUMERIC-RUNTIME-001, TK-VFS-DIRECTORY-PREDICATES-001
         let fit = emit_systems_word_predicate_component(DIRECTORY, "directory-fits?", 4).unwrap();
