@@ -149,6 +149,57 @@ commands on reset. A pure value grants no authority. Live negotiation,
 publication, ordering, cancellation, reclamation and other queue
 formats remain outside these comparisons.
 
+## TK-VIRTIO-PORT-001
+
+TK-DEC-526 gives the initial root reader a serialized
+[split queue](../knowledge/common/driver-frameworks.md#lk-driver-block-004--associating-split-queue-completions).
+Use one current state per lifetime. Open only on a fresh ready queue
+with both indices zero. Retain the session, configuration generation,
+depth, segment bounds and writable space together. Admit an identity
+or read command only when idle. Hold the complete command, including
+the original reader ticket, across every subsequent transition.
+
+For completed count N, use slot N modulo depth and head zero for
+the one chain. Distinguish the old index N modulo 65536 from the
+next index (N + 1) modulo 65536. The private owner identifies this
+submission by device, lifetime, configuration generation and full
+ordinal N + 1. This ordinal can distinguish successive transfers
+of one read even when they share a ticket. It never goes on the
+wire. The owner must use a fresh lifetime when restarting a queue.
+
+TK-DEC-527 proposes the header, writable size and segment split
+from the retained command. Move to outstanding only on confirmation
+of that proposal after publication. The owner then supplies a
+current control observation tagged by its private submission
+identity. A different identity cannot advance the operation.
+An unchanged used index leaves the command outstanding, regardless
+of any old slot contents. Only one step is possible. Require the
+expected slot, chain head and complete writable length. A matching
+observation with impossible progress or malformed completion stops
+the queue. Do not select any payload in that state.
+
+TK-DEC-528 requires a separate return of buffer ownership before
+decoding any copied bytes. Accept exactly the confirmed count for
+the same submission. Route identity and read replies through their
+[original decoders](#tk-virtio-message-001) using the retained key.
+Keep the reply until its owner confirms consumption. Advance the
+full count exactly once and only then allow the next request.
+
+TK-DEC-529 closes admission on cancellation, configuration change,
+reset, removal or a broken completion. Discard any undelivered
+payload. While an operation exists retain its identity for the owner
+to drain. Require confirmation of quiescence and complete reclamation
+for that submission before forgetting it. Never reuse that queue.
+The caller must fail any affected request and discard partial output.
+
+Pure state transitions rely on a serialized owner. They cannot
+prove publication, prevent copying an old state, authenticate
+hardware observations or establish reclamation by themselves.
+The [provider](../../docs/systems-profile.md#devices-and-dma)
+must separately enforce visibility and linear ownership on x86-64
+and arm64. The [earlier control check](bounded-virtio-used-ring-validation.md)
+covers one entropy completion and provides no block I/O evidence.
+
 ## TK-X64-Q35-ROOT-001
 
 TK-DEC-453 selects the [manifest](../labs/qemu/x86_64/manifest.json)
