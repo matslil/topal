@@ -1,0 +1,77 @@
+use language (version is v0.1)
+
+# TK-DEC-522. A provider identifies the device, its lifetime and
+# the platform access mode. No feature selection performs a transaction.
+pub BlockFeatures is Union
+  NoFeatures
+  Proposed : (Int, Int, Int, Int)
+  Accepted : (Int, Int, Int, Int)
+
+word? is fn (value : Int) -> Boolean
+  (value >= 0) and (value < 4294967296)
+
+required-high is fn (platform : Boolean) -> Int
+  platform
+    true then 3
+    false then 1
+
+pub block-choice is fn (
+  (device : Int, lifetime : Int, kind : Int, status : Int),
+  (low : Int, high : Int, platform : Boolean)
+) -> BlockFeatures
+  bound is (device > 0) and (lifetime > 0)
+  identified is (kind = 2) and (status = 3)
+  words is (word? low) and (word? high)
+  required is required-high platform
+  # Retain low bits 1 and 2 for limits and 5 and 6 for disk properties.
+  limits is (low % 8) - (low % 2)
+  properties is (low % 128) - (low % 32)
+  (bound and identified) and (words and ((high % 4) = required))
+    false then NoFeatures
+    true then Proposed (device, lifetime, limits + properties, required)
+
+pub selected-features is fn (features : BlockFeatures) -> Optional (Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int) is None
+  features
+    Proposed chosen then Some chosen
+    otherwise absent
+
+matching-features is fn (
+  chosen : (Int, Int, Int, Int),
+  (device : Int, lifetime : Int, low : Int, high : Int, status : Int)
+) -> BlockFeatures
+  (status = 11) and (chosen = (device, lifetime, low, high))
+    true then Accepted chosen
+    false then NoFeatures
+
+pub confirm-features is fn (
+  features : BlockFeatures, observation : (Int, Int, Int, Int, Int)
+) -> BlockFeatures
+  features
+    Proposed chosen then matching-features (chosen, observation)
+    otherwise NoFeatures
+
+add-field is fn (offsets : List Int, (present : Boolean, offset : Int)) -> List Int
+  present
+    true then offsets append offset
+    false then offsets
+
+planned-fields is fn (
+  (device : Int, lifetime : Int, low : Int, high : Int), length : Int
+) -> Optional List Int
+  absent : Optional List Int is None
+  empty : List Int is Empty
+  capacity is empty append 0 append 4
+  sizes is add-field (capacity, ((low % 4) >= 2, 8))
+  segments is add-field (sizes, ((low % 8) >= 4, 12))
+  offsets is add-field (segments, (low >= 64, 20))
+  fits is offsets fold true { ok, offset } ok and ((offset + 4) <= length)
+  fits
+    true then Some offsets
+    false then absent
+
+pub config-offsets is fn (features : BlockFeatures, length : Int) -> Optional List Int
+  absent : Optional List Int is None
+  features
+    Accepted chosen then planned-fields (chosen, length)
+    otherwise absent
