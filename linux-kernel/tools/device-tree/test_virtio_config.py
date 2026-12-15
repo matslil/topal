@@ -31,6 +31,11 @@ sample is (7, 3, 11, 0, 0, words)
 limits is inspect (range, sample)
 """
 BOUND = Some(((7, 3, 102, 1), 0, (25165824, 512, 4096, 254)))
+PLAN = LIMITS + """
+plan is transport virtio-config plan-queue
+budget is transport virtio-config queue-budget
+queue is plan (limits, (7, 3, 0, 256, 0, 4096, 65537))
+"""
 
 
 class VirtioConfig(PublishedComparison):
@@ -126,6 +131,71 @@ zero is capacity append (12, 0)
             call = f"inspect (range, ({', '.join(map(str, owner))}, words))"
             cases.extend([(f"stable ({call})", None), (f"changed? ({call})", changed)])
         self.compare_config(cases, LIMITS)
+
+    def test_transfer(self):
+        chain = 2**32
+        wide = 2**64 - 1
+        cases = []
+        for length, segment, slots, space in [
+                (512, 512, 1, 513), (512, 512, 1, 512), (512, 256, 2, 513),
+                (512, 255, 2, 513), (0, 512, 1, 513), (-1, 512, 1, 513),
+                (512, -512, -1, 513), (512, wide, 0, 513), (512, wide, wide, 513),
+                (chain - 17, wide, 1, chain), (chain - 16, wide, 1, chain),
+                (wide, wide, wide, wide), (1, 1, 1, 2)]:
+            parts = (length, segment, slots, space)
+            fits = (min(parts) > 0 and length <= segment * slots and
+                    length + 17 <= chain and length < space)
+            cases.append((f"transport virtio-config transfer-fits? {display(parts)}", fits))
+        self.compare_config(cases)
+
+    def test_queue(self):
+        cases = [("budget queue", Some((256, 254, 4096, 65536)))]
+        for i, bad in [(0, 8), (1, 4), (2, 1), (3, 0), (3, 2), (3, 255), (3, 65536),
+                       (4, 1), (5, 19), (6, 512)]:
+            values = [7, 3, 0, 256, 0, 4096, 65537]
+            values[i] = bad
+            cases.append((f"budget (plan (limits, {display(tuple(values))}))", None))
+        self.compare_config(cases + [
+            ("budget (plan (changed, observation))", None),
+            ("budget (plan (invalid, observation))", None),
+        ], PLAN + """
+observation is (7, 3, 0, 256, 0, 4096, 65537)
+changed is inspect (range, (7, 3, 11, 0, 1, words))
+invalid is inspect (range, (7, 3, 11, 0, 0, base))
+""")
+
+    def test_budget(self):
+        cases = []
+        for entries, mapping, space in [
+                (4, 4096, 8193), (4, 8192, 16385), (4, 300, 2048), (4, 255, 2048),
+                (8, 1024, 2048), (8, 1024, 2049), (256, 512, 513),
+                (256, 20, 8193), (32768, 4096, 2**32)]:
+            segment = min(mapping, 4096)
+            slots = min(entries - 2, 254)
+            limit = min(slots * segment, space - 1) // 512 * 512
+            answer = Some((entries, slots, segment, limit)) if limit else None
+            request = (7, 3, 0, entries, 0, mapping, space)
+            cases.append((f"budget (plan (limits, {display(request)}))", answer))
+        self.compare_config(cases, PLAN)
+
+    def test_chain(self):
+        self.compare_config([
+            ("budget (plan (large, maximum))", Some((32768, 32766, 2**32 - 1, 2**32 - 512))),
+            ("budget (plan (large, small))", Some((4, 2, 8192, 16384))),
+            ("budget (plan (single, small))", Some((4, 1, 8192, 8192))),
+            ("budget (plan (four, short))", None),
+            ("budget (plan (four, fits))", Some((4, 2, 2048, 4096))),
+        ], PLAN + """
+maximum is (7, 3, 0, 32768, 0, 4294967296, 8589934592)
+small is (7, 3, 0, 4, 0, 8192, 65537)
+short is (7, 3, 0, 4, 0, 2047, 4097)
+fits is (7, 3, 0, 4, 0, 2048, 4097)
+many is capacity append (8, 4294967295) append (12, 4294967295)
+large is inspect (range, (7, 3, 11, 0, 0, many append (20, 512)))
+plain is confirm (select (device, (0, 1, false)), (7, 3, 0, 1, 11))
+single is inspect ((plain, 8), (7, 3, 11, 0, 0, capacity))
+four is inspect (range, (7, 3, 11, 0, 0, base append (20, 4096)))
+""")
 
     def test_words(self):
         options = [
