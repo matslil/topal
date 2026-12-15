@@ -499,3 +499,42 @@ link spends the same allowance again. The owner must use the returned
 request and walk together. Absolute text, dots, multiple components,
 trailing slashes, intermediate links and other storage forms require
 further resolution. Leave them pending without a fabricated error.
+
+## TK-EXT4-PATH-001
+
+TK-DEC-503 extends the [single-name open](#tk-ext4-open-001) to
+[successive components](../knowledge/common/kernel-design.md#lk-core-vfs-003--continuing-a-delegated-pathname)
+of a copied, relative suffix. Require nonempty bytes 1 through 255
+and no leading slash. Match a member's verified path from the start
+on whole component boundaries. Accept repeated separators between
+matched components. Keep the unconsumed suffix byte for byte,
+including any leading separators. Only an exact final name has
+an empty remainder. Compare the original request and the decision
+before interpreting separators. Never accept a differently spelled
+grant, even if it would name the same file.
+
+TK-DEC-504 starts an exact search at the allocated root or continues
+in a verified child. Bind the independent directory search decision to
+the complete request and that directory's [nine fields](#tk-ext4-range-001).
+Take only the next ordinary name from the remainder. Require the
+same checks on layout, ancestry, allocation and ticket history as
+[explicit child search](#tk-ext4-search-001). Repeated separators
+use one search decision. No directory transition spends link budget.
+An unsupported next component or a directory with no more names
+produces no further search. The owner retains the original request
+through each ordinary descent.
+
+TK-DEC-505 applies the directory requirement to a selected regular
+file whenever any separator follows it. A short link with a remainder
+must be followed even if final following is disabled. Expand at its
+containing directory, append the exact remainder and search for the
+first component of the result. A relative target can itself contain
+multiple components. Keep the original flags for the new request,
+the same mount and proposal, all earlier tickets and one fewer
+expansion. Retain the final link error order from TK-DEC-502 when
+there is no remainder. Require a fresh decision after expansion.
+
+The mount owner still pins all state and authorizes each operation.
+Never simplify through a dot, parent or absolute target, or treat an
+unsupported search as a miss. Returning an open directory, crossing a
+mount and encoding further lookup errors remain separate obligations.
