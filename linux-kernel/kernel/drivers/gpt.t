@@ -321,15 +321,31 @@ advance-array is fn (
 quotient is fn ((whole : Int, remainder : Int)) -> Int
   whole
 
+scan-slots is fn (
+  (bytes : List Int, lower : Int, upper : Int),
+  (seen : Int, length : Int, used : List (Int, List Int, Int, Int))
+) -> (Boolean, List (Int, List Int, Int, Int))
+  initial is TypeBytes (seen + 1, 16, false, used)
+  scanned is bytes fold initial { state, b } next-byte (state, (b, lower, upper))
+  complete-page (scanned, seen + length + 1)
+
+# The checksum has already covered the entire page. Complete zero
+# records have no type GUID, so they advance only the slot count.
+page-slots is fn (
+  (bytes : List Int, lower : Int, upper : Int),
+  (seen : Int, length : Int, used : List (Int, List Int, Int, Int))
+) -> (Boolean, List (Int, List Int, Int, Int))
+  ((entry-count bytes) = (length * 128)) and (zero? bytes)
+    true then (true, used)
+    false then scan-slots ((bytes, lower, upper), (seen, length, used))
+
 scan-page is fn (
   (region : (Int, Int, Int, Int, Int, Int), slot : Int, limit : Int, tickets : List Int,
    bytes : List Int, seen : Int, sum : Int, used : List (Int, List Int, Int, Int)),
   (base : Int, count : Int, lower : Int, upper : Int, expected : Int)
 ) -> Scan
   length is quotient ((entry-count bytes) /% 128)
-  initial is TypeBytes (seen + 1, 16, false, used)
-  scanned is bytes fold initial { state, b } next-byte (state, (b, lower, upper))
-  checked is complete-page (scanned, seen + length + 1)
+  checked is page-slots ((bytes, lower, upper), (seen, length, used))
   layout is (base, count, lower, upper, expected)
   keep-array ((region, slot, limit, tickets, layout, count, expected, seen + length, sum), checked)
 
