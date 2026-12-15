@@ -162,9 +162,7 @@ current is (volume, 11)
             ("decode (current, deliver (done, owner))", geometry(PARTITION)),
         ])
 
-    def test_queue_to_ext4(self):
-        # One queue carries identity, three GPT transfers and two
-        # transfers for one ext4 read. Only the expected frames name LBAs.
+    def queue_to_partition(self):
         setup = self.disk_records() + QUEUED + """
 next-read is drivers gpt gpt-read
 accept is drivers gpt gpt-return
@@ -178,14 +176,20 @@ gpt0 is drivers gpt gpt-start (whole, (1, 128))
             setup += queued_read(index, f"window{index}", payload)
             setup += (f"gpt{ticket} is accept ((gpt{ticket-1}, {ticket}, 512), "
                       f"deliver (done{index}, (7, 3, {ticket})))\n")
-        setup += """
+        return setup + """
 volume is choose (binding, drivers gpt gpt-partition (gpt3, (whole, 1)))
 decode is filesystems ext4 primary-geometry
-window5 is read (volume, filesystems ext4 primary-read (11, 1024))
 low is superblock select-index (0 .. 512)
 high is superblock select-index (512 .. 1024)
 owner is (7, 3, 11)
 current is (volume, 11)
+"""
+
+    def test_queue_to_ext4(self):
+        # One queue carries identity, three GPT transfers and two
+        # transfers for one ext4 read. Only the expected frames name LBAs.
+        setup = self.queue_to_partition() + """
+window5 is read (volume, filesystems ext4 primary-read (11, 1024))
 """
         setup += queued_read(5, "window5", "low") + queued_read(6, "done5", "high")
         setup += """
@@ -207,6 +211,37 @@ failed is drivers block-read block-abort (done5, transport virtio-block port-abo
             ("decode (current, deliver (failed, owner))", ABSENT),
             ("decode (current, deliver (done6, owner))", geometry(PARTITION)),
             ("phase port6", "Idle"),
+        ])
+
+    def test_reader_to_ext4(self):
+        # The filesystem requests one record. After admission the
+        # synthetic provider supplies observations only.
+        setup = self.queue_to_partition() + """
+start-read is transport virtio-block region-reader
+inspect-frame is transport virtio-block reader-frame
+advance is transport virtio-block reader-event
+post is transport virtio-block reader-posted
+used is transport virtio-block reader-used
+reclaim is transport virtio-block reader-reclaimed
+delivery is transport virtio-block reader-delivery
+consume is transport virtio-block reader-consumed
+reading is start-read (port4, (volume, filesystems ext4 primary-read (11, 1024)))
+tag5 is (7, 3, 42, 5)
+tag6 is (7, 3, 42, 6)
+shape is (0, 4096, 512)
+sent is advance (reading, post (tag5, (4, 5, 0), shape))
+seen is advance (sent, used (tag5, 5, Some (4, 0, 513)))
+half is advance (seen, reclaim (tag5, low append 0))
+second is advance (half, post (tag6, (5, 6, 0), shape))
+returned6 is advance (second, used (tag6, 6, Some (5, 0, 513)))
+done is advance (returned6, reclaim (tag6, high append 0))
+"""
+        self.compare_root(setup, [
+            ("inspect-frame reading", expected(6146)),
+            ("decode (current, delivery (half, owner))", ABSENT),
+            ("inspect-frame half", expected(6147)),
+            ("decode (current, delivery (done, owner))", geometry(PARTITION)),
+            ("phase (consume (done, owner))", "Idle"),
         ])
 
     def compare_root(self, setup, checks):
