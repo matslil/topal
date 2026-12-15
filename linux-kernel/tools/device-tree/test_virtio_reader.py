@@ -54,6 +54,12 @@ drain is transport virtio-block port-drain
 stop is transport virtio-block port-stopped
 """
 DRAIN = "Some ((7, 3, 42, 2), (7, 3, 11, 2049, 1))"
+REPORT = """
+report is transport virtio-block reader-report
+ack is transport virtio-block reader-acknowledged
+missing : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+other is Some (region, (12, 510, 5, 5))
+"""
 
 
 class VirtioReader(PublishedComparison):
@@ -153,6 +159,67 @@ following is begin (free, Some (region, (12, 0, 512, 512)))
             ("phase (release (done, owner))", "Idle"),
             ("plan following", "PublishChain ((7, 3, 42, 3), (2, 3, 0), (0, 4096, 512))"),
         ], DONE + "following is begin (release (done, owner), Some (region, (12, 7, 1, 1)))\n")
+
+    def test_waiting_report(self):
+        self.compare_reader([
+            ("pending waiting", "true"),
+            ("pending delivered", "None"),
+            ("foreign waiting", "false"),
+            ("foreign delivered", "None"),
+            ("phase (ack (half, selection))", "Unavailable"),
+            ("declined waiting", "false"),
+            ("declined delivered", "None"),
+            ("phase (ack (invalid, selection))", "Unavailable"),
+            ("phase (refused invalid)", "Idle"),
+        ], EVENTS + REPORT + """
+pending is report (half, selection)
+foreign is report (half, other)
+invalid is begin (port, missing)
+declined is report (invalid, selection)
+""")
+
+    def test_matched_report(self):
+        region = (7, 3, 1048576, 2097152, 512, 512)
+        answer = Some((region, 11, 510, 5, bytes(range(11, 16))))
+        setup = DONE + REPORT + """
+visible is report (done, selection)
+budget is Some (region, (11, 510, 5, 6))
+shift is Some (region, (11, 511, 5, 5))
+length is Some (region, (11, 510, 4, 5))
+view is Some ((7, 3, 1048064, 2097664, 512, 512), (11, 1022, 5, 5))
+"""
+        cases = [
+            ("visible waiting", "false"),
+            ("visible delivered", display(answer)),
+            ("phase (ack (done, selection))", "Idle"),
+        ]
+        # "view" changes both origin and offset to select the same physical bytes.
+        for key in ("missing", "other", "budget", "shift", "length", "view"):
+            setup += f"wrong-{key} is report (done, {key})\n"
+            cases.extend([(f"wrong-{key} delivered", "None"),
+                          (f"phase (ack (done, {key}))", "Unavailable")])
+        self.compare_reader(cases, setup)
+
+    def test_failed_report(self):
+        self.compare_reader([
+            ("closed waiting", "false"),
+            ("closed delivered", "None"),
+            ("phase (ack (cancelled, selection))", "Draining"),
+            ("phase (ack (cancelled, other))", "Unavailable"),
+            ("bad waiting", "false"),
+            ("bad delivered", "None"),
+            ("phase (ack (broken, selection))", "Broken"),
+            ("failure waiting", "false"),
+            ("failure delivered", "None"),
+            ("phase (ack (failed, selection))", "Idle"),
+        ], COMPLETE + CLOSE + REPORT + """
+cancelled is cancel (returned, owner)
+closed is report (cancelled, selection)
+broken is advance (posted, used (second, 2, Some (1, 0, 512)))
+bad is report (broken, selection)
+failed is advance (returned, copy (second, right append 1))
+failure is report (failed, selection)
+""")
 
     def test_large_block(self):
         region = (7, 3, 1048576, 2097152, 4096, 4096)

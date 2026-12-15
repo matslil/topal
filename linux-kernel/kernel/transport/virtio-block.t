@@ -1023,13 +1023,18 @@ deliver is fn (
   range
     ChosenRange fields then delivery (fields, bytes)
 
+answer-delivery is fn (
+  range : ReadRange, answer : ReaderResult
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int) is None
+  answer
+    Received bytes then deliver (range, bytes)
+    otherwise absent
+
 deliver-answer is fn (
   (range : ReadRange, answer : ReaderResult), current : (Int, Int, Int)
 ) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
-  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int) is None
-  owned-answer (range, (answer, current))
-    Received bytes then deliver (range, bytes)
-    otherwise absent
+  answer-delivery (range, owned-answer (range, (answer, current)))
 
 pub reader-delivery is fn (
   reader : BlockReader, current : (Int, Int, Int)
@@ -1052,3 +1057,66 @@ pub reader-cancel is fn (reader : BlockReader, current : (Int, Int, Int)) -> Blo
   read-progress reader
     ActiveRead data then cancel-current (data, (reader-port reader, current))
     otherwise reader
+
+# TK-DEC-536. A scheduler retains its selection through consumption.
+# A ticket alone cannot distinguish two views of the same disk.
+same-selection? is fn (
+  (region : (Int, Int, Int, Int, Int, Int), request : (Int, Int, Int, Int)),
+  (source : (Int, Int, Int, Int, Int, Int), observed : (Int, Int, Int, Int))
+) -> Boolean
+  (region = source) and (request = observed)
+
+matches-selection? is fn (
+  request : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)),
+  selection : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> Boolean
+  selection
+    None then false
+    Some fields then same-selection? (request, fields)
+
+selected-by? is fn (
+  range : ReadRange, selection : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> Boolean
+  range
+    ChosenRange fields then matches-selection? (fields, selection)
+
+empty-report is fn (
+  waiting : Boolean
+) -> Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int) is None
+  (waiting is waiting, delivered is absent)
+
+active-report is fn (
+  (range : ReadRange, prefix : List Int), selection : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
+  empty-report (selected-by? (range, selection))
+
+finished-report is fn (
+  (range : ReadRange, answer : ReaderResult), selection : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
+  selected-by? (range, selection)
+    false then empty-report false
+    true then (waiting is false, delivered is answer-delivery (range, answer))
+
+pub reader-report is fn (
+  reader : BlockReader, selection : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
+  read-progress reader
+    DeclinedRead then empty-report false
+    ActiveRead data then active-report (data, selection)
+    FinishedRead data then finished-report (data, selection)
+
+acknowledge is fn (
+  (range : ReadRange, answer : ReaderResult),
+  (port : BlockPort, selection : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))
+) -> BlockPort
+  selected-by? (range, selection)
+    true then port
+    false then NoPort
+
+pub reader-acknowledged is fn (
+  reader : BlockReader, selection : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> BlockPort
+  read-progress reader
+    FinishedRead data then acknowledge (data, (reader-port reader, selection))
+    otherwise NoPort
