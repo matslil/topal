@@ -28,7 +28,7 @@ owner is (7, 3, 11)
 selection is Some (region, (11, 510, 5, 5))
 reading is begin (port, selection)
 """
-EVENTS = SECTORS + """
+KEYS = SECTORS + """
 advance is transport virtio-block reader-event
 post is transport virtio-block reader-posted
 used is transport virtio-block reader-used
@@ -37,6 +37,8 @@ deliver is transport virtio-block reader-delivery
 first is (7, 3, 42, 1)
 second is (7, 3, 42, 2)
 shape is (0, 4096, 512)
+"""
+EVENTS = KEYS + """
 sent is advance (reading, post (first, (0, 1, 0), shape))
 seen is advance (sent, used (first, 1, Some (0, 0, 513)))
 half is advance (seen, copy (first, left append 0))
@@ -59,6 +61,13 @@ report is transport virtio-block reader-report
 ack is transport virtio-block reader-acknowledged
 missing : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
 other is Some (region, (12, 510, 5, 5))
+"""
+TRANSFER = """
+transfer is transport virtio-block reader-transfer
+offer is (first, (0, 1, 0), shape)
+control is (first, 1, Some (0, 0, 513))
+buffer is (first, left append 0)
+receipts is (offer, control, buffer)
 """
 
 
@@ -159,6 +168,68 @@ following is begin (free, Some (region, (12, 0, 512, 512)))
             ("phase (release (done, owner))", "Idle"),
             ("plan following", "PublishChain ((7, 3, 42, 3), (2, 3, 0), (0, 4096, 512))"),
         ], DONE + "following is begin (release (done, owner), Some (region, (12, 7, 1, 1)))\n")
+
+    def test_transfer(self):
+        answer = Some(((7, 3, 1048576, 2097152, 512, 512), 11, 510, 5, bytes(range(11, 16))))
+        self.compare_reader([
+            ("frame middle", expected(2049)),
+            ("deliver (middle, owner)", "None"),
+            ("deliver (complete, owner)", display(answer)),
+            ("deliver (done, owner)", display(answer)),
+            ("phase (release (complete, owner))", "Idle"),
+        ], DONE + TRANSFER + """
+middle is transfer (reading, receipts)
+complete is transfer (middle, ((second, (1, 2, 0), shape), (second, 2, Some (1, 0, 513)), (second, right append 0)))
+""")
+
+    def test_transfer_keys(self):
+        self.compare_reader([
+            ("step stale-post", "Prepared"),
+            ("step stale-control", "Posted"),
+            ("step stale-buffer", "Used"),
+            ("deliver (stale-buffer, owner)", "None"),
+            ("frame resumed", expected(2049)),
+        ], KEYS + TRANSFER + """
+stale-post is transfer (reading, ((second, (0, 1, 0), shape), control, buffer))
+stale-control is transfer (reading, (offer, (second, 1, Some (0, 0, 513)), buffer))
+stale-buffer is transfer (reading, (offer, control, (second, left append 0)))
+resumed is advance (stale-buffer, copy buffer)
+""")
+
+    def test_partial_transfer(self):
+        self.compare_reader([
+            ("step (transfer (sent, receipts))", "Posted"),
+            ("step (transfer (seen, receipts))", "Used"),
+            ("frame (transfer (half, receipts))", expected(2049)),
+        ], EVENTS + TRANSFER)
+
+    def test_transfer_failure(self):
+        self.compare_reader([
+            ("result (broken, owner)", "InvalidTransfer"),
+            ("phase (release (broken, owner))", "Broken"),
+            ("deliver (broken, owner)", "None"),
+            ("result (failed, owner)", "FailedRead"),
+            ("phase (release (failed, owner))", "Idle"),
+            ("deliver (failed, owner)", "None"),
+        ], KEYS + TRANSFER + """
+broken is transfer (reading, (offer, (first, 1, Some (0, 0, 512)), buffer))
+failed is transfer (reading, (offer, control, (first, left append 1)))
+""")
+
+    def test_transfer_order(self):
+        self.compare_reader([
+            ("phase (release (bad-post, owner))", "Broken"),
+            ("phase (release (bad-buffer, owner))", "Broken"),
+            ("step delayed", "Posted"),
+            ("deliver (delayed, owner)", "None"),
+            ("result (late, owner)", "CancelledRead"),
+            ("phase (release (late, owner))", "Draining"),
+        ], KEYS + TRANSFER + CLOSE + """
+bad-post is transfer (reading, ((first, (0, 1, 1), shape), control, buffer))
+bad-buffer is transfer (reading, (offer, control, (first, left)))
+delayed is transfer (reading, (offer, (first, 0, Some (0, 0, 513)), buffer))
+late is transfer (cancel (delayed, owner), receipts)
+""")
 
     def test_waiting_report(self):
         self.compare_reader([

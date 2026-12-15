@@ -252,6 +252,19 @@ normally. A broken port requires the existing drain protocol even
 after the reader has accepted the error. A late observation cannot
 revive a cancelled operation or change a completed result.
 
+TK-DEC-538 allows a serialized owner to hand over observations
+from one transfer together when it already holds all three records.
+Start only with a prepared command. Preserve the separate submission
+keys for publication, used entry and buffer return. Apply the same
+three port transitions in order. Never infer one receipt from another.
+A broken port ignores further observations and only buffer return
+can provide bytes. Let the reader inspect the resulting port once.
+A stale observation can leave the operation partly advanced. Continue
+from that phase through individual events. A broken observation still
+requires drain. No receipt in the group can apply to a second command,
+which can first become prepared on the last event. The provider must
+still establish actual publication, completion and return separately.
+
 These are decisions over immutable values on x86-64 or arm64.
 The [device provider](../../docs/systems-profile.md#devices-and-dma)
 still owns buffer transfer, memory ordering and actual quiescence.
