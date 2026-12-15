@@ -15,6 +15,53 @@ checks those records as data. The [selector](kernel/arch/x86_64/board/q35-root.t
 requires matching device and generation observations and partition one.
 The seed slot fails even with a matching serial and capacity.
 
+## From disk identity to ext4 in one application
+
+[TK-DEC-538](design/root-block.md#tk-virtio-reader-001) lets the
+[reader](kernel/transport/virtio-block.t) accept all three observations
+for one prepared transfer together. Each keeps its own submission
+identity. The port checks publication, the used entry and the returned
+buffer in that order. Only the last transition can produce a reply.
+The [comparisons](tools/device-tree/test_virtio_reader.py) confirm
+that a stale identity at each stage leaves the reader waiting at that
+stage. Partly completed transfers still accept individual events.
+An impossible publication, a short used count or a short buffer
+retains the broken port. A late return cannot undo cancellation.
+
+The [combined comparison](tools/device-tree/test_virtio_root.py)
+uses a single queue and the new [discovery scheduler](#scheduling-partition-discovery).
+The provider supplies invented receipts and bytes. It never specifies
+the sector or reader ticket in a reply.
+
+| Submission | Reader ticket | Command and result |
+| ---: | ---: | --- |
+| 1 | 55 | Identify the bound Q35 root disk |
+| 2 | 61 | Sector 0 passes the protective record checks |
+| 3 | 62 | Sector 1 describes four GPT slots |
+| 4 | 63 | Sector 2 selects slot one at sector 6144 after checksum verification |
+| 5 | 11 | Sector 6146 supplies half the primary record, with no geometry available |
+| 6 | 11 | Sector 6147 completes the record, then the owner receives an idle port |
+
+The observed geometry contains 512 blocks of 4096 bytes on the
+selected 2 MiB partition. Both interpreter modes and compiled x86-64
+at `-O0` and `-O2` produced the same answers under the 512 MiB cap
+with swap disabled. The runner verified source and executable digests.
+All five grouped transfer cases passed under the same conditions,
+as did the two separate-event comparisons for discovery and ext4.
+
+The first grouped version inspected the reader after every port
+transition. Like the earlier ungrouped application, it passed both
+interpreters and ended with code 241 before a confirmed build.
+The revised reader inspects the final port once. Neither result
+establishes why those earlier runs stopped.
+
+High-risk self-review checked the equivalence of the two paths.
+Only a prepared command accepts a group. Each port transition checks
+its input phase and submission. A broken port ignores later events,
+and no intermediate step can start a second command. The [checks](tools/device-tree/README.md#check-observations-for-one-transfer)
+establish the source decisions on invented values. Actual device
+ownership, ordered access to buffers, mounting and boot remain open.
+
 ## Scheduling partition discovery
 
 [TK-DEC-534 to 537](design/root-block.md#tk-gpt-discovery-001)
@@ -63,8 +110,8 @@ ended with code 241 before a confirmed compiler build. The cause
 remains unknown. The board comparison now ends at the first
 filesystem request. The [separate comparison](#completing-a-logical-read)
 uses the same partition and checks both transfers and the geometry
-with explicit GPT tickets. A single compiled run covering both the
-new scheduler and that decoding remains unverified.
+with explicit GPT tickets. The [later grouped case](#from-disk-identity-to-ext4-in-one-application)
+covers the new scheduler and decoding in one compiled run.
 
 For TK-DEC-534 through 537, 35 hosted tests passed in both
 interpreter modes and on compiled x86-64 at `-O0` and `-O2` under

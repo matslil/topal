@@ -205,10 +205,11 @@ now derives the partition location from supplied blocks. Both 512-byte
 and 4096-byte logical blocks led to the same synthetic byte range.
 A [bounded discovery attempt](step-4-root-block.md#scheduling-partition-discovery)
 now assigns the read tickets, checks the complete page budget and
-selects the partition used for the first filesystem request. The
-compiled checks for this scheduler and ext4 decoding remain separate.
-An earlier scan with explicit tickets used a different start and followed
-both transfers through the ext4 geometry reader. Live discovery, alternate
+selects the partition used for the first filesystem request.
+One [compiled application](step-4-root-block.md#from-disk-identity-to-ext4-in-one-application)
+now follows the same queue through identification, the scheduled
+GPT reads and both ext4 transfers. Only the second transfer supplied
+the preliminary geometry. Live discovery, alternate
 table recovery and boot from that partition remain open. The [primary
 geometry check](step-4-root-block.md#primary-ext4-record) uses invented
 extents and records. The [checksum check](step-4-root-block.md#primary-checksum-and-metadata-seed)
