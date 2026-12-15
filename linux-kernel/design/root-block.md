@@ -324,6 +324,18 @@ also admits boards with other enumeration and transport mechanisms.
 The result is a location for reading. Filesystem identity, actual
 queue ownership, writable mounts and boot require separate evidence.
 
+## TK-GPT-DISCOVERY-001
+
+TK-DEC-534 lets an owner start [one primary scan](#tk-gpt-read-001)
+on a pinned disk with a slot, entry limit, fresh ticket interval
+`[first, stop)` and reusable result capacity. The owner keeps these
+tickets exclusive for this attempt and supplies the current state once
+per transition. Require a positive first ticket and space for one
+logical block. Reject an empty interval. Fewer than three tickets
+cannot cover the protective record, header and at least one entry
+page. Report that shortage before offering work. Asking for the
+current request observes it without spending a ticket.
+
 ## TK-EXT4-PRIMARY-001
 
 TK-DEC-454 carries the original partition, ticket, relative start and
