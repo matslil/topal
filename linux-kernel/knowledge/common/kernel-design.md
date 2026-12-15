@@ -476,3 +476,23 @@ both the containing directory and an independent decision for the
 new object. Directory search, permission to follow a link and read
 access to the destination are distinct obligations.
 
+## LK-CORE-VFS-003 — Continuing a delegated pathname
+
+Reviewed for Linux 7.2.9. An ordinary open resolves a path through
+directories. The [component walk](https://github.com/gregkh/linux/blob/v7.2.9/fs/namei.c#L2578-L2676)
+checks directory search permission before resolving the next name.
+Repeated separators introduce no extra component. A non-directory
+before another name fails with `ENOTDIR`. A trailing separator also
+[requires a directory](https://github.com/gregkh/linux/blob/v7.2.9/fs/namei.c#L4524-L4547).
+Processing a later dot or parent component cannot undo an earlier
+lookup error.
+
+The [choice to follow](https://github.com/gregkh/linux/blob/v7.2.9/fs/namei.c#L2097-L2127)
+distinguishes an intermediate link from the [last name](../x86_64/abi-and-entry.md#lk-x64-open-link-001--opening-a-directory-link).
+For a relative target continue at its parent with the replacement
+text and then the original remainder. Preserve the final follow
+choice for the remaining name and share the [expansion limit](#lk-core-vfs-002--a-relative-link-at-open).
+Recheck search order, trailing slashes and [link handling](https://docs.kernel.org/filesystems/path-lookup.html)
+when refreshing the baseline. The [Topal walk](../../design/root-block.md#tk-ext4-path-001)
+uses immutable observations and a separate owner decision per step.
+
