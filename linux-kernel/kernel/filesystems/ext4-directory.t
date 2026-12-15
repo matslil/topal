@@ -425,3 +425,129 @@ pub search-starts is fn (
   component (starts, name)
     None then absent
     Some result then search-hint result
+
+# TK-DEC-503. The stored path comes from checked member names.
+# Count consumed input bytes so all separators after the selected
+# member survive. Only a repeated separator inside the match is skipped.
+consume-path is fn (
+  (pending : List Int, used : Int, slash : Boolean, valid : Boolean), byte : Int
+) -> (List Int, Int, Boolean, Boolean)
+  ok is valid and ((byte > 0) and (byte <= 255))
+  pending
+    Empty then (pending, used, slash, ok)
+    Entry (next, rest) then path-byte ((pending, used, slash, ok), (byte, next, rest))
+
+path-byte is fn (
+  (pending : List Int, used : Int, slash : Boolean, valid : Boolean),
+  (byte : Int, next : Int, rest : List Int)
+) -> (List Int, Int, Boolean, Boolean)
+  slash and (byte = 47)
+    true then (pending, used + 1, true, valid)
+    false then (rest, used + 1, byte = 47, valid and (byte = next))
+
+boundary? is fn (tail : List Int) -> Boolean
+  tail
+    Empty then true
+    Entry (byte, rest) then byte = 47
+
+remaining-path is fn (
+  bytes : List Int, (pending : List Int, used : Int, slash : Boolean, valid : Boolean)
+) -> Optional List Int
+  absent : Optional List Int is None
+  tail is bytes select-index (used .. (entry-count bytes))
+  complete is (empty? pending) and (not slash)
+  (valid and complete) and ((used = 0) or (boundary? tail))
+    false then absent
+    true then Some tail
+
+relative? is fn (bytes : List Int) -> Boolean
+  bytes
+    Empty then false
+    Entry (byte, rest) then not (byte = 47)
+
+after-path is fn (bytes : List Int, selected : List Int) -> Optional List Int
+  zero : Int is 0
+  state is bytes fold (selected, zero, false, relative? bytes) { current, byte } consume-path (current, byte)
+  remaining-path (bytes, state)
+
+# Locate just the next name. A later dot, long name or missing
+# component must not decide the result of an earlier lookup.
+name-span is fn ((start : Int, width : Int, done : Boolean), byte : Int) -> (Int, Int, Boolean)
+  done or ((width > 0) and (byte = 47))
+    true then (start, width, true)
+    false then scan-name ((start, width), byte)
+
+scan-name is fn ((start : Int, width : Int), byte : Int) -> (Int, Int, Boolean)
+  byte = 47
+    true then (start + 1, width, false)
+    false then (start, width + 1, false)
+
+span-name is fn (bytes : List Int, (start : Int, width : Int, done : Boolean)) -> Optional List Int
+  absent : Optional List Int is None
+  name is bytes select-index (start .. (start + width))
+  ordinary-component? name
+    false then absent
+    true then Some name
+
+pub next-name is fn (bytes : List Int) -> Optional List Int
+  zero : Int is 0
+  span is bytes fold (zero, zero, false) { state, byte } name-span (state, byte)
+  span-name (bytes, span)
+
+pub relative-name is fn (bytes : List Int) -> Optional List Int
+  absent : Optional List Int is None
+  relative? bytes
+    false then absent
+    true then next-name bytes
+
+same-suffix? is fn (expected : Optional List Int, path : List Int) -> Boolean
+  expected
+    None then false
+    Some bytes then bytes = path
+
+route-path is fn (
+  (path : List Int, expected : Optional List Int, selected : List Int),
+  (owner : Int, id : Int, required : Boolean, follow : Boolean, remaining : Int)
+) -> Optional (Int, Int, Boolean, Boolean, Int, List Int)
+  absent : Optional (Int, Int, Boolean, Boolean, Int, List Int) is None
+  same-suffix? (expected, path)
+    false then absent
+    true then route-tail (after-path (path, selected), (owner, id, required, follow, remaining))
+
+route-tail is fn (
+  tail : Optional List Int, (owner : Int, id : Int, required : Boolean, follow : Boolean, remaining : Int)
+) -> Optional (Int, Int, Boolean, Boolean, Int, List Int)
+  absent : Optional (Int, Int, Boolean, Boolean, Int, List Int) is None
+  tail
+    None then absent
+    Some bytes then Some (owner, id, required, follow, remaining, bytes)
+
+route-name is fn (
+  (path : Optional List Int, expected : Optional List Int, selected : List Int),
+  settings : (Int, Int, Boolean, Boolean, Int)
+) -> Optional (Int, Int, Boolean, Boolean, Int, List Int)
+  absent : Optional (Int, Int, Boolean, Boolean, Int, List Int) is None
+  path
+    None then absent
+    Some bytes then route-path ((bytes, expected, selected), settings)
+
+route-request is fn (
+  (selected : List Int, expected : Optional List Int, fields : (Int, Int, Boolean, Boolean, Boolean, Int)),
+  (owner : Int, path : Optional List Int, id : Int, write : Boolean, required : Boolean, follow : Boolean, remaining : Int)
+) -> Optional (Int, Int, Boolean, Boolean, Int, List Int)
+  absent : Optional (Int, Int, Boolean, Boolean, Int, List Int) is None
+  valid is ((owner > 0) and (id > 0)) and ((remaining >= 0) and (not write))
+  same is (owner, id, write, required, follow, remaining) = fields
+  valid and same
+    false then absent
+    true then route-name ((path, expected, selected), (owner, id, required, follow, remaining))
+
+pub open-route is fn (
+  (selected : List Int, request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)),
+  (owner : Int, expected : Optional List Int, id : Int, write : Boolean, required : Boolean, follow : Boolean, remaining : Int)
+) -> Optional (Int, Int, Boolean, Boolean, Int, List Int)
+  absent : Optional (Int, Int, Boolean, Boolean, Int, List Int) is None
+  fields is (owner, id, write, required, follow, remaining)
+  request
+    None then absent
+    Some actual then route-request ((selected, expected, fields), actual)
