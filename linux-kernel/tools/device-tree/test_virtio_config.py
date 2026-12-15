@@ -18,6 +18,19 @@ offer is select (device, (4294967295, 4294967293, false))
 receipt is (7, 3, 102, 1, 11)
 accepted is confirm (offer, receipt)
 """
+LIMITS = """
+inspect is transport virtio-config block-limits
+stable is transport virtio-config stable-config
+changed? is transport virtio-config config-changed?
+empty : List (Int, Int) is Empty
+capacity is empty append (0, 25165824) append (4, 0)
+base is capacity append (8, 4096) append (12, 254)
+words is base append (20, 512)
+range is (accepted, 24)
+sample is (7, 3, 11, 0, 0, words)
+limits is inspect (range, sample)
+"""
+BOUND = Some(((7, 3, 102, 1), 0, (25165824, 512, 4096, 254)))
 
 
 class VirtioConfig(PublishedComparison):
@@ -77,6 +90,65 @@ class VirtioConfig(PublishedComparison):
                           (f"fields (c{i}, {size})", Some(offsets)),
                           (f"fields (c{i}, 4096)", Some(offsets))])
         self.compare_config(cases, setup)
+
+    def test_capacity(self):
+        self.compare_config([
+            ("stable limits", BOUND),
+            ("stable (inspect ((plain, 8), (7, 3, 11, 255, 255, wide)))",
+             Some(((7, 3, 0, 1), 255, (2**64 - 1, 512, 2**32 - 1, 1)))),
+            ("stable (inspect ((plain, 8), (7, 3, 11, 3, 3, high)))",
+             Some(((7, 3, 0, 1), 3, (2**32, 512, 2**32 - 1, 1)))),
+            ("stable (inspect ((counts, 16), (7, 3, 11, 9, 9, zero)))",
+             Some(((7, 3, 4, 3), 9, (25165824, 512, 2**32 - 1, 1)))),
+            ("stable (inspect ((plain, 8), (7, 3, 11, 0, 0, none)))", None),
+            ("stable (inspect ((plain, 24), sample))", None),
+        ], LIMITS + """
+plain is confirm (select (device, (0, 1, false)), (7, 3, 0, 1, 11))
+counts is confirm (select (device, (4, 3, true)), (7, 3, 4, 3, 11))
+wide is empty append (0, 4294967295) append (4, 4294967295)
+high is empty append (0, 0) append (4, 1)
+none is empty append (0, 0) append (4, 0)
+zero is capacity append (12, 0)
+""")
+
+    def test_generation(self):
+        cases = [
+            ("stable limits", BOUND),
+            ("changed? limits", False),
+            ("stable (inspect ((accepted, 23), sample))", None),
+            ("stable (inspect ((offer, 24), sample))", None),
+        ]
+        for owner, changed in [
+                ((8, 3, 11, 0, 0), False), ((7, 4, 11, 0, 0), False),
+                ((7, 3, 75, 0, 0), False), ((7, 3, 11, 0, 1), True),
+                ((7, 3, 11, 255, 0), True), ((7, 3, 11, 256, 256), False),
+                ((7, 3, 11, -1, 0), False), ((7, 3, 11, 0, 256), False)]:
+            call = f"inspect (range, ({', '.join(map(str, owner))}, words))"
+            cases.extend([(f"stable ({call})", None), (f"changed? ({call})", changed)])
+        self.compare_config(cases, LIMITS)
+
+    def test_words(self):
+        options = [
+            "base", "words append (24, 0)", "base append (12, 512)",
+            "capacity append (12, 254) append (8, 4096) append (20, 512)",
+            "capacity append (8, 0) append (12, 254) append (20, 512)",
+            "capacity append (8, 4096) append (12, -1) append (20, 512)",
+            "empty append (0, 4294967296) append (4, 0) append (8, 1) append (12, 1) append (20, 512)",
+            "empty append (0, 9) append (4, 0) append (8, 4096) append (12, 1) append (20, 4096)",
+        ]
+        self.compare_config([("stable limits", BOUND)] + [
+            (f"stable (inspect (range, (7, 3, 11, 0, 0, {values})))", None)
+            for values in options
+        ], LIMITS)
+
+    def test_logical_blocks(self):
+        cases = []
+        for unit in (0, 256, 512, 1024, 1536, 4096, 65536, 2**31, 2**32):
+            valid = unit in (512, 1024, 4096, 65536, 2**31)
+            result = Some(((7, 3, 102, 1), 0, (25165824, unit, 4096, 254))) if valid else None
+            cases.append((f"stable (inspect (range, (7, 3, 11, 0, 0, base append (20, {unit}))))",
+                          result))
+        self.compare_config(cases, LIMITS)
 
 
 if __name__ == "__main__":
