@@ -15,6 +15,63 @@ checks those records as data. The [selector](kernel/arch/x86_64/board/q35-root.t
 requires matching device and generation observations and partition one.
 The seed slot fails even with a matching serial and capacity.
 
+## Deriving the disk session
+
+[TK-DEC-522 to 525](design/root-block.md#tk-virtio-config-001)
+derive a disk session from a negotiated feature selection, a
+consistent set of configuration words and two queue observations.
+The [manifest](labs/qemu/x86_64/manifest.json) specifies one queue
+with 256 entries. The feature words, configuration revision, transfer
+limits and replies in these checks are invented. Neither saved boot
+inventory establishes the negotiated values.
+
+The [configuration module](kernel/transport/virtio-config.t)
+selects only the [supported features](knowledge/common/driver-frameworks.md#lk-driver-block-003--negotiating-a-storage-session).
+The [configuration tests](tools/device-tree/test_virtio_config.py)
+vary all 32 low feature bits one at a time and cover all eight
+layouts of the three optional fields. A disabled or missing feature
+cannot justify a read of its field. A changed PCI counter, including
+255 followed by zero, discards both halves of capacity and every
+optional value. A stale lifetime cannot be repaired by an equal
+counter. At activation the driver must observe queue enablement
+and then readiness with the same device, lifetime, counter, queue
+index and depth.
+
+The [session tests](tools/device-tree/test_virtio_session.py)
+connect those observations to identity, Q35 selection and reads.
+All 15 configuration cases, three session cases, two board cases
+and ten message regressions passed in both interpreter modes and
+hosted x86-64 at `-O0` and `-O2` under 512 MiB with swap disabled.
+
+| Logical bytes | Effective segment size | Writable space | Read limit | Observed selection |
+| ---: | ---: | ---: | ---: | --- |
+| 512 | 512 | 1025 | 1024 | Two segments at sectors 4097 and 4098 supply five requested bytes |
+| 4096 | 1024 | 8193 | 4096 | Four segments cover one logical block at sector zero |
+| 512 | 4096 | 513 | 512 | Five separate transfers locate and read the primary ext4 record |
+
+The last row uses the [combined comparison](tools/device-tree/test_virtio_root.py).
+The available space limits each transfer to one sector after reserving
+the status byte. Changing the counter between enablement and readiness
+withholds the session. Even an earlier valid serial then yields no
+root disk.
+
+The [isolated compiler test](../src/topal-compiler/src/systems_word_predicate.rs)
+verifies the same `transfer-fits?` predicate over four unsigned 64-bit
+inputs. Its segment product can need 128 bits. The two byte sums count
+the status in writable space and the header plus status in the entire
+chain. The [numeric runtime](../spec/systems-profile.md#topal-systems-numeric-runtime-001--owned-temporary-numeric-runtime)
+bound is 960 bytes for evaluation, 96 for four arguments and 32 for
+the header, totaling 1088 bytes. The two compiler tests verified LLVM
+under the approved 1455 MiB cap. They leave publication and execution
+of a freestanding driver open.
+
+High-risk self-review covered feature gating, lifetime and revision
+mix-ups, arithmetic, segmentation and ordering of the two confirmations.
+The [hosted checks](tools/device-tree/README.md#check-virtio-configuration-and-readiness)
+use source values only. Live discovery, transaction ordering, actual
+buffer reservations, reset, cancellation and device access still need
+an owning driver. The checks never opened a disk or started a VM.
+
 ## Virtio read and identity messages
 
 [TK-DEC-518 to 521](design/root-block.md#tk-virtio-message-001)

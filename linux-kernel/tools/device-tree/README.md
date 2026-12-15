@@ -116,6 +116,49 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
 See [results and limits](../../step-4-root-block.md). No disk image,
 block device, lab runner, VM or guest program is needed.
 
+## Check virtio configuration and readiness
+
+Review the [configuration module](../../kernel/transport/virtio-config.t),
+[synthetic observations](test_virtio_config.py) and
+[hosted runner](published_directory.py). Run the batches separately
+and stop at the first failure. Expect a changed generation to discard
+all words. Require the exact selected offsets, including both capacity
+halves. Check that the calculated segment product, available space and
+protocol length each constrain the data independently.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_virtio_config.py -f -v \
+  VirtioConfig.test_choice VirtioConfig.test_offer VirtioConfig.test_confirmation \
+  VirtioConfig.test_offsets VirtioConfig.test_capacity VirtioConfig.test_generation \
+  VirtioConfig.test_words VirtioConfig.test_logical_blocks VirtioConfig.test_transfer \
+  VirtioConfig.test_queue VirtioConfig.test_budget VirtioConfig.test_chain \
+  VirtioConfig.test_activation VirtioConfig.test_readback VirtioConfig.test_segments
+```
+
+The [session cases](test_virtio_session.py) compare the manifest's
+model, serial, size and queue dimensions as data. The remaining fields
+and payloads are invented. The 1024-byte transfer uses two 512-byte
+segments. Only the five requested bytes belong to the result. A
+changed generation during activation must leave both identity and
+read commands unavailable. With four 1024-byte segments a 4096-byte
+logical block still uses eight protocol sectors.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_virtio_session.py -f -v \
+  VirtioSession.test_root_read VirtioSession.test_lost_readiness VirtioSession.test_large_block
+```
+
+For the [compiler comparison](../../../src/topal-compiler/src/systems_word_predicate.rs)
+review the two named unit tests, compiler package and LLVM verifier.
+Use the approved compiler budget. Expect two passes. This checks
+allocation bounds and generated IR only. See the [results](../../step-4-root-block.md#deriving-the-disk-session).
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 1455M -- env RUST_MIN_STACK=16777216 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_DEV_CODEGEN_UNITS=1024 CARGO_INCREMENTAL=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_PROFILE_TEST_CODEGEN_UNITS=1024 cargo test --locked --offline -j1 -p topal-compiler --lib -- --exact --test-threads=1 \
+  systems_numeric_library::predicate::tests::block_transfer_preserves_the_segment_product_and_both_byte_bounds \
+  systems_numeric_library::predicate::tests::block_range_keeps_the_carry_when_checking_partition_capacity
+```
+
 ## Check virtio read and identity messages
 
 Review the [hosted source selection](#check-a-root-partition-read)
@@ -140,7 +183,8 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
 
 The [board cases](test_virtio_root.py) use the
 [Q35 selector](../../kernel/arch/x86_64/board/q35-root.t) and add
-the [GPT](#check-primary-gpt-discovery) and ext4 dependencies for
+the [configuration](#check-virtio-configuration-and-readiness),
+[GPT](#check-primary-gpt-discovery) and ext4 dependencies for
 the combined test. An identity with an extra character, the seed
 slot or a different ticket must yield no disk. With the expected
 identity, check sectors 6146 and 6147 for the ext4 primary.
