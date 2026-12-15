@@ -15,6 +15,86 @@ checks those records as data. The [selector](kernel/arch/x86_64/board/q35-root.t
 requires matching device and generation observations and partition one.
 The seed slot fails even with a matching serial and capacity.
 
+## Completing a logical read
+
+[TK-DEC-530 to 533](design/root-block.md#tk-virtio-reader-001)
+put the decision to request another transfer in the
+[Topal driver](kernel/transport/virtio-block.t). The filesystem
+selects one region and relative range. The driver checks their
+full extents against the session and result budget before offering
+a command. It keeps one port with the read and one order with
+the current queue phase. Only a returned buffer holds reply bytes.
+
+The [byte reader](kernel/drivers/block-read.t) computes the next
+piece from the original selection and the gathered length. With a
+four-byte unit, a limit of nine bytes rounds down to eight. A
+15-byte request at offset six in a region starting at byte 32
+therefore has the following [pieces](tools/device-tree/test_block_read.py).
+
+| Bytes gathered | Absolute device range | Selected bytes | Next relative offset |
+| ---: | --- | ---: | ---: |
+| 0 | 36 through 43 | 6 | 12 |
+| 6 | 44 through 51 | 8 | 20 |
+| 14 | 52 through 55 | 1 | 21 |
+
+Resuming with eight bytes gathered would skip two bytes of the
+second transfer. The reader refuses that position. Each complete
+piece goes through the existing byte checks. The caller sees the
+original ticket and complete relative range only after the last
+piece passes. The port stays with the reader until the same owner
+takes its result. A valid empty read consumes no queue position.
+
+The [driver cases](tools/device-tree/test_virtio_reader.py) include
+a five-byte read at relative offset 510. Two bytes from the first
+sector and three from the second reached the caller in order.
+With a 4096-byte logical size and four 1024-byte payload segments,
+a two-byte read at relative offset 8190 requested eight sectors
+starting at sector 2056. Only the last two data bytes reached the
+caller. The 4097th writable byte held the status.
+
+The [combined case](tools/device-tree/test_virtio_root.py) carries
+the port that returned the third GPT read into a single ext4
+request at offset 1024 for 1024 bytes. The driver selects sectors
+6146 and 6147. After sector 6146 no record is available. The final
+delivery gives the same preliminary geometry as the [individual
+commands](#tracking-a-split-queue-request). The provider supplied
+only synthetic publication, used entry and buffer observations.
+The fixture still coordinates disk identification and the GPT scan.
+
+The [failure comparisons](tools/device-tree/test_virtio_reader.py)
+distinguish a complete device error from an incomplete return.
+Both withhold the private prefix. The former can return an idle
+port. The latter preserves a broken port and its drain keys.
+Cancellation after the control observation also keeps those keys
+until the owner confirms cleanup. A delayed successful buffer
+cannot change the error.
+
+The initial admission and status comparisons ended with code 241
+after both interpreter checks and before a confirmed first build.
+Changing only the reader representation and then separating device
+errors still left an incomplete compiled check. The reports do not
+identify the cause. The admission case now folds all 15 invalid
+inputs and a control through one calculation. The port holds its
+order separately from the phase, and the status checks use separate
+workspaces. The original memory and time limits remain in force.
+
+On the revised source, 62 hosted tests passed in both interpreter
+modes and compiled x86-64 at `-O0` and `-O2` under a 512 MiB cap
+with swap disabled. This covers ten logical reader tests, 16 port
+tests, 19 byte reader tests, four board tests, three session tests
+and ten message tests. Each compiled run checked the selected
+source digests and the executable identity before execution.
+Both isolated compiler tests for `block-range?` and `transfer-fits?`
+also passed under the approved 1455 MiB cap. They verify the LLVM
+and allocation bounds of those two predicates only.
+
+High-risk self-review covered the first unaligned transfer, final
+partial unit, session identity, caller isolation, exact returned count,
+late events and shutdown. The [comparisons](tools/device-tree/README.md#check-one-logical-read-across-transfers)
+operate on immutable data. The provider must still serialize access,
+enforce unique tickets and prove actual buffer ownership. Native
+resource bounds, live I/O, mounting and boot remain unverified.
+
 ## Tracking a split queue request
 
 [TK-DEC-526 to 529](design/root-block.md#tk-virtio-port-001)
