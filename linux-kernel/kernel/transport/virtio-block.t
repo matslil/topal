@@ -319,9 +319,10 @@ pub BlockPort is Union
   PreparedPort : Order
   PostedPort : Order
   UsedPort : Order
+  RepliedPort : (Order, List Int)
   BrokenPort : Order
 
-pub PortPhase is Enum (Unavailable, Idle, Prepared, Posted, Used, Broken)
+pub PortPhase is Enum (Unavailable, Idle, Prepared, Posted, Used, Replied, Broken)
 
 pub port-phase is fn (port : BlockPort) -> PortPhase
   port
@@ -330,6 +331,7 @@ pub port-phase is fn (port : BlockPort) -> PortPhase
     PreparedPort order then Prepared
     PostedPort order then Posted
     UsedPort order then Used
+    RepliedPort reply then Replied
     BrokenPort order then Broken
 
 depth? is fn (size : Int) -> Boolean
@@ -577,4 +579,74 @@ pub port-used is fn (
 ) -> BlockPort
   port
     PostedPort order then check-index (proposal order, (order, token, index, report))
+    otherwise port
+
+# TK-DEC-528. A used entry establishes the count only. A separate
+# owner observation returns the bytes for this exact submission.
+copied is fn (order : Order, bytes : List Int) -> BlockPort
+  expected is (payload (retained order)) + 1
+  (entry-count bytes) = expected
+    false then BrokenPort order
+    true then RepliedPort (order, bytes)
+
+reclaimed is fn (order : Order, (token : (Int, Int, Int, Int), bytes : List Int)) -> BlockPort
+  same-order? (order, token)
+    false then UsedPort order
+    true then copied (order, bytes)
+
+pub port-reclaimed is fn (port : BlockPort, receipt : ((Int, Int, Int, Int), List Int)) -> BlockPort
+  port
+    UsedPort order then reclaimed (order, receipt)
+    otherwise port
+
+completion-key is fn (command : BlockCommand) -> Optional (Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  command
+    NoCommand then absent
+    GetIdentity owner then Some (identity-key owner)
+    ReadSectors details then Some (sector-key details)
+
+read-result is fn (
+  (order : Order, bytes : List Int)
+) -> Record (checked : Optional (Int, Int, Int, Int, Int), status : Optional Int, data : List Int)
+  command is retained order
+  returned-read ((command, completion-key command), (entry-count bytes, bytes))
+
+pub port-read is fn (
+  port : BlockPort
+) -> Record (checked : Optional (Int, Int, Int, Int, Int), status : Optional Int, data : List Int)
+  port
+    RepliedPort reply then read-result reply
+    otherwise unmatched ()
+
+serial-result-from-port is fn ((order : Order, bytes : List Int)) -> IdentityReply
+  command is retained order
+  returned-identity ((command, completion-key command), (entry-count bytes, bytes))
+
+pub port-identity is fn (port : BlockPort) -> IdentityReply
+  port
+    RepliedPort reply then serial-result-from-port reply
+    otherwise NoIdentityReply
+
+increment is fn (
+  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), completed : Int)
+) -> BlockPort
+  IdlePort (Position (session, budget, completed + 1))
+
+advance is fn ((cursor : Cursor, command : BlockCommand)) -> BlockPort
+  cursor
+    Position data then increment data
+
+release is fn (order : Order) -> BlockPort
+  order
+    Reserved fields then advance fields
+
+consume is fn ((order : Order, bytes : List Int), token : (Int, Int, Int, Int)) -> BlockPort
+  same-order? (order, token)
+    false then RepliedPort (order, bytes)
+    true then release order
+
+pub port-consumed is fn (port : BlockPort, token : (Int, Int, Int, Int)) -> BlockPort
+  port
+    RepliedPort reply then consume (reply, token)
     otherwise port
