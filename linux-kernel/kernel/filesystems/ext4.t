@@ -2918,3 +2918,46 @@ pub missed-open is fn (walk : RootWalk) -> Optional (Int, Optional List Int, Int
   walk
     DirectoryWalk fields then missing-request fields
     otherwise absent
+
+# TK-DEC-507. The serialized owner supplies the still pending request,
+# the description proposed by the slot plan and the target's ENOENT.
+# Neither a stale delegation nor a partial lookup reports an error.
+miss-proposal? is fn (
+  (owner : Int, id : Int, required : Boolean, follow : Boolean, remaining : Int, suffix : List Int),
+  proposed : Optional Int
+) -> Boolean
+  proposed
+    None then false
+    Some number then number = id
+
+same-miss? is fn (
+  (request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), proposed : Optional Int),
+  expected : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)
+) -> Boolean
+  empty : List Int is Empty
+  filesystems ext4-directory open-route ((empty, request), expected)
+    None then false
+    Some fields then miss-proposal? (fields, proposed)
+
+miss-error is fn (
+  checked : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int),
+  (request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), proposed : Optional Int, missing : Int)
+) -> Optional Int
+  absent : Optional Int is None
+  checked
+    None then absent
+    Some expected then confirmed-miss (same-miss? ((request, proposed), expected), missing)
+
+confirmed-miss is fn (same : Boolean, missing : Int) -> Optional Int
+  absent : Optional Int is None
+  same and (missing < 0)
+    false then absent
+    true then Some missing
+
+pub open-miss is fn (
+  walk : RootWalk,
+  pending : (Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), Optional Int, Int)
+) -> Record (copy-error : Optional Int, no-slot : Boolean, lookup-error : Optional Int, selected : Optional Int)
+  absent : Optional Int is None
+  failure is miss-error (missed-open walk, pending)
+  (copy-error is absent, no-slot is false, lookup-error is failure, selected is absent)
