@@ -538,3 +538,26 @@ The mount owner still pins all state and authorizes each operation.
 Never simplify through a dot, parent or absolute target, or treat an
 unsupported search as a miss. Returning an open directory, crossing a
 mount and encoding further lookup errors remain separate obligations.
+
+## TK-EXT4-MISS-001
+
+TK-DEC-506 distinguishes a missing component during an
+[open](#tk-ext4-path-001) from an independent search for the same
+bytes. Bind the complete authorized request and the selected name
+when starting the root or child search. On a relative link restart,
+bind the replacement request with its reduced allowance. Carry that
+identity through the existing allocation and block checks. Only a
+[completed search](#tk-ext4-search-001) with zero matches for that
+name can establish absence. A missing intermediate component ends
+the operation before later names are examined.
+
+TK-DEC-507 reports the [target's missing-name error](source-boot-open.md#tk-x64-open-result-001)
+only for that exact request and the same proposed description.
+Require a negative target code. Leave the outcome unresolved on
+a hit, an invalid or pending walk, an independent query, a listing,
+or a changed request or proposal. The [slot owner](source-boot-open.md#tk-vfs-open-result-001)
+still requires the current plan and an empty report. Preserve the
+table and discard the proposal. This covers a read-only open on
+stable media under one serialized owner. It does not establish
+permission, pin a mount, handle creation or turn failed reads into
+negative directory entries.
