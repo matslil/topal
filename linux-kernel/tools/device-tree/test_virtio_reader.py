@@ -154,6 +154,36 @@ following is begin (free, Some (region, (12, 0, 512, 512)))
             ("plan following", "PublishChain ((7, 3, 42, 3), (2, 3, 0), (0, 4096, 512))"),
         ], DONE + "following is begin (release (done, owner), Some (region, (12, 7, 1, 1)))\n")
 
+    def test_large_block(self):
+        region = (7, 3, 1048576, 2097152, 4096, 4096)
+        answer = Some((region, 11, 8190, 2, bytes([11, 12])))
+        self.compare_reader([
+            ("phase (refused missing)", "Idle"),
+            ("frame whole", expected(2056, 8)),
+            ("plan whole", "PublishChain ((7, 3, 42, 1), (0, 1, 0), (3, 1024, 1024))"),
+            ("deliver (complete, owner)", display(answer)),
+            ("phase (release (complete, owner))", "Idle"),
+        ], SECTORS + f"""
+start is transport virtio-block region-reader
+large is (7, 3, 25165824, 4096, 4096)
+queue is open (Some (large, (42, 256, 1024, 4, 4097)), (0, 0))
+request is (11, 8190, 2, 2)
+absent : Optional (Int, Int, Int, Int, Int, Int) is None
+missing is start (queue, (absent, request))
+whole is start (queue, (Some {display(region)}, request))
+ticket is (7, 3, 42, 1)
+advance is transport virtio-block reader-event
+post is transport virtio-block reader-posted
+used is transport virtio-block reader-used
+copy is transport virtio-block reader-reclaimed
+deliver is transport virtio-block reader-delivery
+sent is advance (whole, post (ticket, (0, 1, 0), (3, 1024, 1024)))
+seen is advance (sent, used (ticket, 1, Some (0, 0, 4097)))
+pad is bytes8 concat bytes8
+zeros is pad concat pad concat pad concat bytes8
+complete is advance (seen, copy (ticket, (zeros concat left) append 0))
+""")
+
     def test_cancel(self):
         self.compare_reader([
             ("step stale", "Used"),

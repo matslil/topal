@@ -870,6 +870,15 @@ pub selected-reader is fn (
     None then decline port
     Some fields then start-reader (port, fields)
 
+# A filesystem can select a relative range before its backing region
+# is available. The same admission checks apply in either order.
+pub region-reader is fn (
+  port : BlockPort, (region : Optional (Int, Int, Int, Int, Int, Int), request : (Int, Int, Int, Int))
+) -> BlockReader
+  region
+    None then decline port
+    Some facts then start-reader (port, (facts, request))
+
 pub refused-port is fn (reader : BlockReader) -> BlockPort
   read-progress reader
     DeclinedRead then reader-port reader
