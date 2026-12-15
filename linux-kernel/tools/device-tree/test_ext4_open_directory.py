@@ -2,9 +2,10 @@
 
 import unittest
 
-from test_device_tree import display
+from test_device_tree import Some, display
+from test_ext4_descent import directory
 from test_ext4_directory import DirectoryComparison
-from test_ext4_follow import PAIR, checked_page
+from test_ext4_follow import PAIR, checked_page, page
 from test_ext4_iteration import plan
 from test_ext4_lookup import ONE
 from test_ext4_path import DirectoryPath
@@ -142,6 +143,68 @@ child is filesystems ext4 open-child-listing (folder, (Some q, Some (q, version)
         ], self.bind_block("first", ONE) + LIST + PAIR
             + checked_page("ready", "reading", 15, 25600, "first"),
            path=b"bin", compatible=0x1C)
+
+
+SELECT = """
+choose is filesystems ext4 listing-open
+listing is filesystems ext4 open-rows
+outcome is filesystems ext4 open-outcome
+"""
+
+
+class DirectorySelection(DirectoryPath):
+    def test_request(self):
+        self.mounted([
+            ("listing (choose (reading, (Some mount, Some 9)))", "None"),
+            ("listing (choose (ready, (Some different, Some 9)))", "None"),
+            ("listing (choose (ready, (Some mount, Some 10)))", "None"),
+            ("listing (choose (ready, (Some mount, no-id)))", "None"),
+            ("listing (choose (ready, (no-request, Some 9)))", "None"),
+            ("response selected", "Some 9"),
+            ("response lookup-error", "None"),
+            ("filesystems ext4 open-backing picked", "None"),
+            ("filesystems ext4 open-redirect picked", "None"),
+        ], self.bind_block("first", ONE) + LIST + PAIR + SELECT
+            + page("ready", "reading", 15, 25600, "first") + """
+no-id : Optional Int is None
+no-request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int) is None
+different is (7, mount-key, 9, false, false, false, 0)
+picked is choose (ready, (Some mount, Some 9))
+response is outcome (picked, (-40, -20))
+""", compatible=0x1C)
+
+    def test_independent(self):
+        # The independent walk completes. The open's own bitmap read fails.
+        self.mounted([
+            ("found? (filesystems ext4 lookup-root (ready, path))", "Some true"),
+            ("listing (choose (ready, (Some mount, Some 9)))", "None"),
+            ("failed? failed", "true"),
+            ("listing rejected", "None"),
+            ("response selected", "None"),
+            ("response lookup-error", "None"),
+        ], self.bind_block("first", ONE) + LIST + PAIR + SELECT + """
+other is filesystems ext4 root-walk entry
+""" + page("ready", "other", 15, 25600, "first") + """
+no-data : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int) is None
+failed is receive ((reading, 15, 1024), no-data)
+rejected is choose (failed, (Some mount, Some 9))
+response is outcome (rejected, (-40, -20))
+""", path=b"bin", compatible=0x1C)
+
+    def test_child(self):
+        rows = [(11, 12, 4, b"."), (2, 24, 0, b".."), (13, 1024, 8, b"shell")]
+        self.child([
+            ("listing (choose (complete, (Some q, Some 9)))", "None"),
+            ("listing (choose (ready, (Some alternate, Some 9)))", "None"),
+            ("listing picked", display(Some(rows))),
+            ("response selected", "Some 9"),
+        ], self.bind_block("second", directory()) + self.bind("short", b"bin/") + SELECT + """
+reading is filesystems ext4 open-child-listing (folder, (Some q, Some (q, version)))
+""" + page("ready", "reading", 18, 27648, "second") + """
+alternate is (7, Some short, 9, false, false, false, 0)
+picked is choose (ready, (Some q, Some 9))
+response is outcome (picked, (-40, -20))
+""", path=b"bin//", compatible=0x1C)
 
 
 if __name__ == "__main__":
