@@ -1249,3 +1249,87 @@ Only one ordinary component per expansion is covered. Other link
 storage, parent and mount crossings, intermediate links, live mount
 stability, permission checks and native delivery remain unverified.
 The cases used no disk, guest or paused diagnostic.
+
+## Searching from a delegated pathname
+
+[TK-DEC-503](design/root-block.md#tk-ext4-path-001) checks the
+original spelling before matching a stored member path. The
+[component examples](tools/device-tree/test_ext4_path.py) start
+with `usr///bin//sh/`. After `usr/bin` the remainder is `//sh/`.
+After `usr/bin/sh` it is `/`. A grant for `usr/bin/sh/` cannot
+replace one for the original spelling. A match for `usr/bi` would
+stop inside a component and is rejected. The reader takes only one
+ordinary name at a time. Thus `/bin/..` in the remaining input
+first selects `bin`. Resolving the parent is a later obligation.
+
+### Directory search grants
+
+TK-DEC-504 starts with an allocated root at inode 2 and a delegated
+request naming `bin//shell`. The first directory search selects inode
+11. The second requires a separate decision for that directory.
+The [reader](kernel/filesystems/ext4.t) carries the original request
+through both searches. The caller supplies no separate name. Ticket
+17 selects the directory inode and cannot select the next bitmap.
+Tickets 18 and 19 must select byte offsets 3072 and 27648 in the same
+partition. The next inode request uses ticket 20 at byte 11264.
+
+The initial root comparison found no view. The allocation bit,
+slot request, inode summary and explicit search were correct.
+The new function used the parameter name `root` in value position.
+[TOPAL-NAMESPACE-ROOT-001](../spec/modules.md#topal-namespace-root-001--executable-root-namespace)
+selects the session namespace there. The [evaluator](../src/topal-language/src/source/session_evaluate_block.rs)
+handles this identifier before the ordinary binding lookup. Naming
+the parameter `directory` let the function match the allocated
+directory. The four earlier observations remain in the comparison.
+
+The grant comparison used the decision for inode 2 at inode 11,
+changed just the final follow flag, then offered `bin/` and
+`binary/sh` with matching decisions. None could start a child search.
+The matched control did. A trailing slash can require a directory
+without naming a child. It must not start a listing.
+
+### Returning a descriptor
+
+[TK-DEC-505](design/root-block.md#tk-ext4-path-001) shares the same
+request comparison between search and open. The
+[combined case](tools/device-tree/test_ext4_path_open.py) starts at
+`/disk/bin//shell` with the x86-64 no-follow flag and zero link
+allowance. The VFS delegates `bin//shell` to mount 7 with proposal 1.
+The caller supplies neither component as a separate lookup argument.
+Search decisions for the mounted root and `bin` let the reader select
+`bin/shell`. The final grant refers to the original spelling, including
+both separators. Inode 13 is a regular file. The table acquired
+reference (1, 1) and returned descriptor 0.
+
+### Keeping the remaining pathname
+
+The [link cases](tools/device-tree/README.md#check-successive-components-of-an-open)
+use the same bytes `bin//sh` in two different ways. With `shell//sh`,
+the link named `shell` supplies only `bin`. The two separators
+and `sh` come from the original request. The no-follow option
+applies to the last name, so it remains set after this expansion.
+With just `shell` and final following enabled, the link supplies
+all seven bytes. Each case spends its last expansion and searches
+for `bin` in the same directory. The checked directory reply
+selects inode 11 for ticket 20.
+
+A trailing slash after `shell` forces expansion even when final
+following is disabled. The resulting request retains the slash
+after `bin`. With no budget left to follow `shell`, this operation
+returns the link limit error. When `shell` is a regular file,
+both `shell/` and `shell/../bin` report -20. No component is
+removed in anticipation of a parent lookup.
+
+High-risk self-review covered the original spelling, exact grant
+and directory version, component boundaries, follow flag and
+shared allowance. These comparisons assume stable media and a
+trusted serialized owner. Opening a directory, resolving dot and
+parent components, absolute targets and mount crossings, reporting
+all lookup errors and enforcing live access remain open. The
+fixtures use synthetic data throughout. No disk or VM was used.
+
+All 11 new comparisons passed, along with five existing link cases
+and three regular-file regressions. Each stage ran under the 512 MiB
+wrapper limit with swap disabled. Directory and file inputs agreed
+in the interpreter. The hosted x86-64 artifacts passed the build,
+artifact and result checks at both `-O0` and `-O2`.

@@ -500,6 +500,45 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4LinkedSlot.test_open Ext4Follow.test_self Ext4Follow.test_errors Ext4Follow.test_unsupported Ext4Follow.test_child
 ```
 
+## Check successive components of an open
+
+Start with [the pathname examples](test_ext4_path.py). For the
+selected path `usr/bin` and request `usr///bin//sh/`, the remaining
+bytes must be `//sh/`. A comparison with `usr/bi` must produce no
+answer. The short comparison uses just the directory and checksum
+modules in the [hosted setup](#check-the-published-directory-modules).
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_path.py -f -v \
+  Ext4Path.test_components Ext4Path.test_refusals Ext4Path.test_next
+```
+
+The directory cases add the ext4 reader and extent decoder.
+Check the root allocation, inode slot at byte 8448 and expected
+metadata before looking at a grant. For `bin//shell`, compare
+the selection of inode 11 in the root with the selection of inode
+13 in the child. Use the same proposal and separate search grants.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_path.py -f -v \
+  Ext4DirectoryPath.test_root Ext4DirectoryPath.test_descend Ext4DirectoryPath.test_directory_grant
+```
+
+The [open cases](test_ext4_path_open.py) retain the original flags
+through directory and link decisions. Check that the intermediate
+link keeps the two separators before `sh` and the final follow
+choice. Changing the link text to `bin//sh` and removing the rest
+of the input should also select `bin` first. The slot case adds
+the five [VFS and target modules](#check-a-delegated-ext4-open).
+All paths, inodes, grants and responses are constructed values.
+No directory named by the caller is accessed on the host.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_path_open.py -f -v \
+  Ext4PathSlot.test_open Ext4PathLink.test_intermediate Ext4PathLink.test_multiple \
+  Ext4PathLink.test_slash Ext4PathLink.test_file_prefix
+```
+
 ## Check a regular file read
 
 Start with [the selected inode](#check-a-root-member) and
