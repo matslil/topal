@@ -82,7 +82,7 @@ invent the partition start, lengths and contents. Inspect the
 [reader](../../kernel/drivers/block-read.t), [sector conversion](../../kernel/transport/virtio-block.t),
 [board selection](../../kernel/arch/x86_64/board/q35-root.t), [hosting](published_directory.py)
 and [compiler output checks](test_compiled_policy.py) before running.
-The 18 cases check alignment, transfer order, owner changes, error
+The 19 cases check alignment, transfer order, owner changes, error
 delivery and byte selection. Stop on the first failure.
 
 ```sh
@@ -92,7 +92,7 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   BlockRead.test_routing BlockRead.test_payload BlockRead.test_partition \
   BlockRead.test_units BlockRead.test_transport BlockRead.test_errors \
   BlockRead.test_root BlockRead.test_board BlockRead.test_combined \
-  BlockRead.test_last_sector BlockRead.test_delivery BlockRead.test_middle
+  BlockRead.test_last_sector BlockRead.test_delivery BlockRead.test_middle BlockRead.test_pieces
 ```
 
 The [nine filesystem cases](test_ext4.py) use an invented superblock.
@@ -115,6 +115,41 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
 
 See [results and limits](../../step-4-root-block.md). No disk image,
 block device, lab runner, VM or guest program is needed.
+
+## Check one logical read across transfers
+
+Review the [read selection](../../kernel/drivers/block-read.t),
+[driver](../../kernel/transport/virtio-block.t), [reader tests](test_virtio_reader.py)
+and [hosted runner](published_directory.py). Use the same source
+selection as the [block cases](#check-a-root-partition-read). Run
+each group separately and stop at the first failed comparison.
+
+For a five-byte read at relative offset 510, expect the last two
+bytes of the first sector and the first three of the second.
+The first buffer return must produce a new command without an
+intermediate delivery. A short completion holds a broken queue
+for drain. A complete I/O failure returns an idle queue after
+the caller takes the error. Both withhold the first two bytes.
+The status case checks two other replies in separate workspaces.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_virtio_reader.py -f -v \
+  VirtioReader.test_start VirtioReader.test_admission VirtioReader.test_empty \
+  VirtioReader.test_progress VirtioReader.test_complete VirtioReader.test_large_block \
+  VirtioReader.test_cancel VirtioReader.test_broken VirtioReader.test_device_error VirtioReader.test_status
+```
+
+In the [combined comparison](test_virtio_root.py) use the existing
+[queue path](#check-one-split-queue-across-requests) for identification
+and GPT. Then pass the selected partition and one ext4 request to
+the driver. Compare the two frames, withheld partial result, final
+geometry and port state with the [storage report](../../step-4-root-block.md#completing-a-logical-read).
+All device observations are synthetic.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_virtio_root.py -f -v \
+  VirtioRoot.test_reader_to_ext4
+```
 
 ## Check one split queue across requests
 

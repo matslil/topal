@@ -196,8 +196,10 @@ the allocation bound and LLVM for one transfer predicate.
 One [split queue](step-4-root-block.md#tracking-a-split-queue-request)
 now retains each [virtio command](step-4-root-block.md#virtio-read-and-identity-messages)
 from an invented identity reply through five reads to preliminary
-ext4 geometry. A short final completion or cancellation withholds
-the whole record. Live queue ownership and device I/O remain open.
+ext4 geometry. The [logical reader](step-4-root-block.md#completing-a-logical-read)
+accepts one ext4 request and schedules both transfers. A short
+final completion or cancellation withholds the whole record.
+Live queue ownership and device I/O remain open.
 Both saved Linux boots report ext4 at `/dev/vda1`. A [primary GPT scan](step-4-root-block.md#discovering-the-root-partition)
 now derives the partition location from supplied blocks. Both 512-byte
 and 4096-byte logical blocks led to the same synthetic byte range.
