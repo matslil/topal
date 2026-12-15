@@ -71,6 +71,15 @@ used is transport virtio-block reader-used
 reclaim is transport virtio-block reader-reclaimed
 shape is (0, 4096, 512)
 """
+DISCOVERY = """
+ask-scan is drivers gpt discovery-request
+accept is drivers gpt discovery-return
+start-reader is transport virtio-block selected-reader
+report is transport virtio-block reader-report
+ack is transport virtio-block reader-acknowledged
+slot is 1
+scan1 is drivers gpt discover (whole, (slot, 128, 61, 64, 512))
+"""
 
 
 def queued_read(ordinal, window, payload):
@@ -227,16 +236,7 @@ failed is drivers block-read block-abort (done5, transport virtio-block port-abo
     def test_discovery(self):
         # TK-DEC-537. The board grants tickets once. Only synthetic queue
         # receipts and returned bytes are supplied for each subsequent read.
-        setup = self.partition_records() + QUEUED + """
-ask-scan is drivers gpt discovery-request
-accept is drivers gpt discovery-return
-start-reader is transport virtio-block selected-reader
-report is transport virtio-block reader-report
-ack is transport virtio-block reader-acknowledged
-slot is 1
-scan1 is drivers gpt discover (whole, (slot, 128, 61, 64, 512))
-"""
-        setup += READER_EVENTS
+        setup = self.partition_records() + QUEUED + DISCOVERY + READER_EVENTS
         for i, payload in enumerate(("protective", "primary", "records"), 2):
             setup += f"""
 request{i} is ask-scan scan{i-1}
@@ -270,6 +270,56 @@ window is read (volume, (11, 1024, 1024, 1024))
         libraries = PROFILE + CHECKSUMS + DRIVERS + TRANSPORT
         modules = [BOARD, CRC32, BLOCK, GPT, VIRTIO, CONFIG]
         self.compare_text(body, libraries, modules, "(" + ", ".join(answers) + ")", check_file=True)
+
+    def test_discovery_to_ext4(self):
+        # All six commands share a queue. The provider reports each
+        # completed transfer without supplying a disk offset or ticket.
+        setup = self.disk_records() + QUEUED + DISCOVERY + """
+transfer is transport virtio-block reader-transfer
+inspect-frame is transport virtio-block reader-frame
+receipts is fn (
+  ordinal : Int, data : List Int
+) -> (((Int, Int, Int, Int), (Int, Int, Int), (Int, Int, Int)), ((Int, Int, Int, Int), Int, Optional (Int, Int, Int)), ((Int, Int, Int, Int), List Int))
+  key is (7, 3, 42, ordinal)
+  index is ordinal - 1
+  posted is (key, (index, ordinal, 0), (0, 4096, 512))
+  seen is (key, ordinal, Some (index, 0, 513))
+  (posted, seen, (key, data append 0))
+"""
+        for i, payload in enumerate(("protective", "primary", "records"), 2):
+            setup += f"""
+request{i} is ask-scan scan{i-1}
+reader{i} is start-reader (port{i-1}, request{i})
+done{i} is transfer (reader{i}, receipts ({i}, {payload}))
+scan{i} is accept (scan{i-1}, report (done{i}, request{i}))
+port{i} is ack (done{i}, request{i})
+"""
+        setup += """
+volume is choose (binding, drivers gpt discovery-partition (scan4, (whole, slot)))
+decode is filesystems ext4 primary-geometry
+delivery is transport virtio-block reader-delivery
+consume is transport virtio-block reader-consumed
+start-read is transport virtio-block region-reader
+owner is (7, 3, 11)
+current is (volume, 11)
+reading is start-read (port4, (volume, filesystems ext4 primary-read (11, 1024)))
+half is transfer (reading, receipts (5, superblock select-index (0 .. 512)))
+done is transfer (half, receipts (6, superblock select-index (512 .. 1024)))
+"""
+        self.compare_root(setup, [
+            ("issued order1", INQUIRY),
+            ("inspect-frame reader2", expected(0, ticket=61)),
+            ("inspect-frame reader3", expected(1, ticket=62)),
+            ("inspect-frame reader4", expected(2, ticket=63)),
+            ("drivers gpt discovery-phase scan4", "PartitionReady"),
+            ("ask-scan scan4", "None"),
+            ("phase port4", "Idle"),
+            ("inspect-frame reading", expected(6146)),
+            ("decode (current, delivery (half, owner))", ABSENT),
+            ("inspect-frame half", expected(6147)),
+            ("decode (current, delivery (done, owner))", geometry(PARTITION)),
+            ("phase (consume (done, owner))", "Idle"),
+        ])
 
     def test_reader_to_ext4(self):
         # The filesystem requests one record. After admission the

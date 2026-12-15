@@ -179,6 +179,17 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   VirtioReader.test_partial_transfer VirtioReader.test_transfer_failure VirtioReader.test_transfer_order
 ```
 
+The [complete comparison](test_virtio_root.py) uses the same invented
+board and disk records as the separate checks. Follow the [six
+submissions](../../step-4-root-block.md#from-disk-identity-to-ext4-in-one-application)
+and verify that only the second ext4 transfer supplies geometry.
+This hosted case needs no device, VM or guest program.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_virtio_root.py -f -v \
+  VirtioRoot.test_discovery_to_ext4
+```
+
 ## Check one logical read across transfers
 
 Review the [read selection](../../kernel/drivers/block-read.t),
