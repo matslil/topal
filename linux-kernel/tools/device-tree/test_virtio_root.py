@@ -1,4 +1,4 @@
-"""TK-DEC-521. From identity bytes to ext4 on an invented Q35 disk."""
+"""TK-DEC-521 and TK-VIRTIO-PORT-001. Identity to ext4 on an invented Q35 disk."""
 
 import unittest
 from zlib import crc32
@@ -12,10 +12,12 @@ from test_gpt import GPT, PAD, SIZE, GptComparison, header, mbr
 from test_gpt_read import table
 from test_virtio_config import CONFIG
 from test_virtio_message import expected, field
-from test_virtio_session import ACTIVATE, SETUP
+from test_virtio_port import INQUIRY
+from test_virtio_session import ACTIVATE, READY_SESSION, SETUP
 
 
 DISK = (7, 3, 0, SIZE, 512, 512)
+PARTITION = (7, 3, 6144 * 512, 4096 * 512, 512, 512)
 IDENTIFY = field("name", b"topal-root".ljust(20, b"\0")) + """
 session is (7, 3, 25165824, 512, 512)
 candidate is (7, 3, 55, 0, 3, 0)
@@ -31,14 +33,51 @@ choose is board q35-root bound-root
 binding is bind ((candidate, session), observation)
 whole is disk binding
 """
-CONFIGURED = SETUP + """
+SETTINGS = SETUP + """
 offered is select ((7, 3, 2, 3), (68, 1, false))
 accepted is confirm (offered, (7, 3, 68, 1, 11))
 values is capacity append (12, 254) append (20, 512)
 mapping is 4096
 room is 513
 deliver is drivers block-read block-delivery
-""" + ACTIVATE
+"""
+QUEUED = SETTINGS + READY_SESSION + """
+layout is transport virtio-config active-layout
+open is transport virtio-block open-port
+phase is transport virtio-block port-phase
+send is transport virtio-block reserve-read
+issued is transport virtio-block port-frame
+publish is transport virtio-block port-posted
+observe is transport virtio-block port-used
+copy is transport virtio-block port-reclaimed
+returned is transport virtio-block port-read
+release is transport virtio-block port-consumed
+port0 is open (layout ready, (0, 0))
+order1 is transport virtio-block reserve-identity (port0, 55)
+tag1 is (7, 3, 42, 1)
+posted1 is publish (order1, (tag1, (0, 1, 0), (0, 4096, 20)))
+seen1 is observe (posted1, (tag1, 1, Some (0, 0, 21)))
+reply1 is copy (seen1, (tag1, name append 0))
+observation is serial (transport virtio-block port-identity reply1)
+binding is bind ((candidate, session), observation)
+whole is disk binding
+port1 is release (reply1, tag1)
+"""
+
+
+def queued_read(ordinal, window, payload):
+    # These are fixed synthetic owner observations. Neither the sector
+    # nor the reader's ticket is supplied with a returned buffer.
+    i = ordinal
+    return f"""
+order{i} is send (port{i-1}, ask {window})
+tag{i} is (7, 3, 42, {i})
+posted{i} is publish (order{i}, (tag{i}, ({i-1}, {i}, 0), (0, 4096, 512)))
+seen{i} is observe (posted{i}, (tag{i}, {i}, Some ({i-1}, 0, 513)))
+reply{i} is copy (seen{i}, (tag{i}, {payload} append 0))
+done{i} is finish ({window}, returned reply{i})
+port{i} is release (reply{i}, tag{i})
+"""
 
 
 class VirtioRoot(GptComparison):
@@ -73,15 +112,16 @@ stale is Some ((7, 3, 0, {SIZE}, 512, 1024), 1, (7, 3, 4096, 4096))
         body = setup + "(\n  " + ",\n  ".join(calls) + "\n)\n"
         self.compare_text(body, libraries, [BOARD, BLOCK, VIRTIO], display(answers), check_file=True)
 
+    def disk_records(self):
+        data = table(4, (1, 21, 6144, 10239), (2, 22, 256, 6143))
+        return (PAD + self.bind("protective", mbr())
+                + self.bind("primary", header(count=4, checksum=crc32(data)))
+                + self.bind("records", data) + self.bind("superblock", header_bytes({})))
+
     def test_partition_to_ext4(self):
         # Five independently labelled replies. The GPT determines the
         # partition base. The superblock spans two separate commands.
-        data = table(4, (1, 21, 6144, 10239), (2, 22, 256, 6143))
-        region = (7, 3, 6144 * 512, 4096 * 512, 512, 512)
-        setup = (PAD + CONFIGURED + self.bind("protective", mbr())
-                 + self.bind("primary", header(count=4, checksum=crc32(data)))
-                 + self.bind("records", data) + self.bind("superblock", header_bytes({})))
-        setup += """
+        setup = self.disk_records() + SETTINGS + ACTIVATE + """
 begin is drivers gpt gpt-start
 next-read is drivers gpt gpt-read
 accept is drivers gpt gpt-return
@@ -114,6 +154,62 @@ done is finish (half, received ((right, Some (7, 3, 11, 6147, 1)), (513, high)))
 owner is (7, 3, 11)
 current is (volume, 11)
 """
+        self.compare_root(setup, [
+            ("frame left", expected(6146)),
+            ("decode (current, deliver (half, owner))", ABSENT),
+            ("frame right", expected(6147)),
+            ("decode (current, deliver (short, owner))", ABSENT),
+            ("decode (current, deliver (done, owner))", geometry(PARTITION)),
+        ])
+
+    def test_queue_to_ext4(self):
+        # One queue carries identity, three GPT transfers and two
+        # transfers for one ext4 read. Only the expected frames name LBAs.
+        setup = self.disk_records() + QUEUED + """
+next-read is drivers gpt gpt-read
+accept is drivers gpt gpt-return
+select-read is drivers block-read selected-read
+gpt0 is drivers gpt gpt-start (whole, (1, 128))
+"""
+        for ticket, payload in enumerate(("protective", "primary", "records"), 1):
+            index = ticket + 1
+            query = f"(gpt{ticket-1}, ({ticket}, 512))"
+            setup += f"window{index} is select-read (next-read {query})\n"
+            setup += queued_read(index, f"window{index}", payload)
+            setup += (f"gpt{ticket} is accept ((gpt{ticket-1}, {ticket}, 512), "
+                      f"deliver (done{index}, (7, 3, {ticket})))\n")
+        setup += """
+volume is choose (binding, drivers gpt gpt-partition (gpt3, (whole, 1)))
+decode is filesystems ext4 primary-geometry
+window5 is read (volume, filesystems ext4 primary-read (11, 1024))
+low is superblock select-index (0 .. 512)
+high is superblock select-index (512 .. 1024)
+owner is (7, 3, 11)
+current is (volume, 11)
+"""
+        setup += queued_read(5, "window5", "low") + queued_read(6, "done5", "high")
+        setup += """
+delayed is observe (posted6, (tag5, 6, Some (5, 0, 513)))
+short is observe (posted6, (tag6, 6, Some (5, 0, 512)))
+failed is drivers block-read block-abort (done5, transport virtio-block port-abort short)
+"""
+        self.compare_root(setup, [
+            ("issued order1", INQUIRY),
+            ("issued order2", expected(0, ticket=1)),
+            ("issued order3", expected(1, ticket=2)),
+            ("issued order4", expected(2, ticket=3)),
+            ("issued order5", expected(6146)),
+            ("decode (current, deliver (done5, owner))", ABSENT),
+            ("issued order6", expected(6147)),
+            ("phase delayed", "Posted"),
+            ("phase short", "Broken"),
+            ("result (failed, owner)", "InvalidReadReply"),
+            ("decode (current, deliver (failed, owner))", ABSENT),
+            ("decode (current, deliver (done6, owner))", geometry(PARTITION)),
+            ("phase port6", "Idle"),
+        ])
+
+    def compare_root(self, setup, checks):
         cases = [
             ("checksums crc32 crc32 (0, z0)", display(Some(crc32(bytes(1))))),
             ("checksums crc32c crc32c (0, z0)", "Some 0"),
@@ -122,13 +218,8 @@ current is (volume, 11)
             ("session", display(Some((7, 3, 25165824, 512, 512)))),
             ("pieces (ready, 512)", "Some (0, 4096, 512)"),
             ("whole", display(Some(DISK))),
-            ("volume", display(Some(region))),
-            ("frame left", expected(6146)),
-            ("decode (current, deliver (half, owner))", ABSENT),
-            ("frame right", expected(6147)),
-            ("decode (current, deliver (short, owner))", ABSENT),
-            ("decode (current, deliver (done, owner))", geometry(region)),
-        ]
+            ("volume", display(Some(PARTITION))),
+        ] + checks
         calls, answers = zip(*cases, strict=True)
         body = setup + "(\n  " + ",\n  ".join(calls) + "\n)\n"
         modules = [BOARD, CRC32, CRC, BLOCK, GPT, EXT4, DIRECTORY, EXTENTS, VIRTIO, CONFIG]

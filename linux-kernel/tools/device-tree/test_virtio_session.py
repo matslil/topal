@@ -37,7 +37,7 @@ result is drivers block-read block-result
 empty : List (Int, Int) is Empty
 capacity is empty append (0, 25165824) append (4, 0)
 """
-ACTIVATE = """
+READY_SESSION = """
 limits is inspect ((accepted, 24), (7, 3, 11, 42, 42, values))
 queue is plan (limits, (7, 3, 0, 256, 0, mapping, room))
 key is (7, 3, 42, 0, 256, 1)
@@ -45,6 +45,8 @@ enabled is enable (queue, (key, 11))
 ready is start (enabled, (key, 15))
 session is active ready
 candidate is (7, 3, 55, 0, 3, 0)
+"""
+ACTIVATE = READY_SESSION + """
 command is identify (session, (55, 21))
 token is Some (7, 3, 55, 0, 0)
 observation is serial (answer ((command, token), (21, name append 0)))
