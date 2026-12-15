@@ -134,7 +134,7 @@ unsupported request in the final status byte (0, 1 or 2).
 
 The Linux [block layer](https://github.com/gregkh/linux/blob/v7.2.9/block/blk-core.c#L599-L635)
 checks the range within the partition before adding its start sector.
-The [driver](https://github.com/gregkh/linux/blob/v7.2.9/drivers/block/virtio_blk.c#L250-L260)
+The [driver](https://github.com/gregkh/linux/blob/v7.2.9/drivers/block/virtio_blk.c#L234-L244)
 uses the resulting disk position. [Queue limits](https://github.com/gregkh/linux/blob/v7.2.9/drivers/block/virtio_blk.c#L1279-L1293)
 cover segment sizes and logical block size separately. Queue depth alone
 does not determine the maximum transfer size. The [capacity and block
@@ -146,6 +146,36 @@ For [Topal reads](../../design/root-block.md), recheck units, status
 handling, queue restrictions and partition translation when the baseline
 changes. These are storage dependencies for filesystem I/O. They do
 not prescribe an application ABI for raw disk access.
+
+## LK-DRIVER-BLOCK-002 — Read and identity messages
+
+Reviewed for Linux 7.2.9 on the x86-64 Q35 modern block devices.
+[VIRTIO 1.2 sections 2.7.8 and 5.2.6](https://docs.oasis-open.org/virtio/virtio/v1.2/virtio-v1.2.html)
+define the split queue completion length and the block message.
+The readable part starts with little-endian 32-bit type and reserved
+words, followed by a little-endian 64-bit sector. A read uses type 0
+and the [disk sector](#lk-driver-block-001--partition-reads-over-modern-virtio).
+The writable part holds the data and one final status byte. On a
+modern split queue only the reported prefix is available. If it ends
+before the status, the driver has no usable status. The header does
+not contribute to that length.
+
+The [Linux submission path](https://github.com/gregkh/linux/blob/v7.2.9/drivers/block/virtio_blk.c#L130-L148)
+keeps the completion association outside those bytes. Linux
+[requests the identifier](https://github.com/gregkh/linux/blob/v7.2.9/drivers/block/virtio_blk.c#L759-L784)
+separately. Type 8 takes sector zero and exactly 20 data bytes.
+An ASCII identifier shorter than the field uses NUL padding. A
+full-width identifier has no terminator.
+
+[QEMU 10.2.2](../../labs/qemu/x86_64/manifest.json) can
+[copy only through the first terminator](https://github.com/qemu/qemu/blob/v10.2.2/hw/block/virtio-blk.c#L825-L837)
+while [counting the writable capacity](https://github.com/qemu/qemu/blob/v10.2.2/hw/block/virtio-blk.c#L749-L762)
+in its [completion](https://github.com/qemu/qemu/blob/v10.2.2/hw/block/virtio-blk.c#L52-L62).
+Initialize the entire identity field before use. Revisit padding,
+length and status handling when changing the device model, queue
+format or baseline. These are inputs to
+[TK-VIRTIO-MESSAGE-001](../../design/root-block.md#tk-virtio-message-001)
+and board selection, independent of application ABI.
 
 ## LK-DRIVER-GPT-001 — Locating the root partition
 
