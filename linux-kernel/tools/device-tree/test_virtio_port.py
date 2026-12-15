@@ -4,10 +4,10 @@ from struct import pack
 import unittest
 
 from published_directory import PublishedComparison
-from test_block_read import BLOCK, DRIVERS, TRANSPORT, VIRTIO
+from test_block_read import BLOCK, DRIVERS, SECTORS, SELECTED, TRANSPORT, VIRTIO
 from test_device_tree import Some, display
 from test_virtio_config import CONFIG, FEATURES, READY
-from test_virtio_message import expected
+from test_virtio_message import expected, field
 
 
 OPEN = FEATURES + READY + """
@@ -40,6 +40,36 @@ missing : Optional (Int, Int, Int) is None
 entry is Some (0, 0, 8705)
 used is observe (posted, (tag, 1, entry))
 serial is publish (inquiry, (tag, slot, (0, 4096, 20)))
+"""
+RECLAIM = POST + field("name", b"topal-root".ljust(20, b"\0")) + """
+copy is transport virtio-block port-reclaimed
+answer is transport virtio-block port-identity
+delivered is transport virtio-block port-read
+release is transport virtio-block port-consumed
+serial-data is name append 0
+seen is observe (serial, (tag, 1, Some (0, 0, 21)))
+replied is copy (seen, (tag, serial-data))
+free is release (replied, tag)
+later is (7, 3, 0, 2)
+"""
+READ = RECLAIM + SECTORS + """
+finish is drivers block-read block-complete
+result is drivers block-read block-result
+owner is (7, 3, 11)
+disk is Some (7, 3, 1048576, 2097152, 512, 512)
+window is read (disk, (11, 510, 5, 5))
+small is (0, 4096, 512)
+short is send (free, ask window)
+submitted is publish (short, (later, (1, 2, 0), small))
+done is observe (submitted, (later, 2, Some (1, 0, 513)))
+one is copy (done, (later, left append 0))
+half is finish (window, delivered one)
+second is send (release (one, later), ask half)
+final is (7, 3, 0, 3)
+sent is publish (second, (final, (2, 3, 0), small))
+returned is observe (sent, (final, 3, Some (2, 0, 513)))
+two is copy (returned, (final, right append 0))
+complete is finish (half, delivered two)
 """
 
 
@@ -156,6 +186,68 @@ class VirtioPort(PublishedComparison):
             ("phase (identify (fault, 3))", "Broken"),
             ("phase used", "Used"),
         ], POST + "fault is observe (posted, (tag, 1, missing))\n")
+
+    def test_reclamation(self):
+        serial = "DeviceIdentity " + display((7, 3, 55, b"topal-root"))
+        self.compare_port([
+            ("phase (copy (serial, (tag, serial-data)))", "Posted"),
+            ("phase seen", "Used"),
+            ("answer seen", "NoIdentityReply"),
+            ("phase (copy (seen, (later, serial-data)))", "Used"),
+            ("phase (copy (seen, (tag, name)))", "Broken"),
+            ("phase (copy (seen, (tag, serial-data append 0)))", "Broken"),
+            ("phase replied", "Replied"),
+            ("answer replied", serial),
+            ("answer (copy (replied, (tag, name append 1)))", serial),
+            ("answer (copy (seen, (tag, name append 1)))", "IdentityIoError"),
+            ("answer (copy (seen, (tag, name append 2)))", "UnsupportedIdentity"),
+            ("answer (copy (seen, (tag, name append 255)))", "InvalidIdentity"),
+            ("unrelated checked", "None"),
+        ], RECLAIM + "unrelated is delivered replied\n")
+
+    def test_consumption(self):
+        self.compare_port([
+            ("phase (release (serial, tag))", "Posted"),
+            ("phase (release (seen, tag))", "Used"),
+            ("phase (release (replied, later))", "Replied"),
+            ("phase (send (replied, ask pending))", "Replied"),
+            ("phase free", "Idle"),
+            ("answer free", "NoIdentityReply"),
+            ("proposal (send (free, ask pending))",
+             "PublishChain ((7, 3, 0, 2), (1, 2, 0), (2, 4096, 512))"),
+            ("proposal (send (release (free, tag), ask pending))",
+             "PublishChain ((7, 3, 0, 2), (1, 2, 0), (2, 4096, 512))"),
+        ], RECLAIM)
+
+    def test_split_read(self):
+        self.compare_port([
+            ("frame short", expected(2048)),
+            ("frame second", expected(2049)),
+            ("phase done", "Used"),
+            ("phase one", "Replied"),
+            ("answer one", "NoIdentityReply"),
+            ("result (finish (window, delivered done), owner)", "ReadPending"),
+            ("result (half, owner)", "ReadPending"),
+            ("result (finish (half, delivered one), owner)", "ReadPending"),
+            ("phase (copy (returned, (later, left append 0)))", "Used"),
+            ("result (complete, owner)", SELECTED),
+            ("phase (release (two, final))", "Idle"),
+        ], READ)
+
+    def test_read_status(self):
+        self.compare_port([
+            ("result (failure, owner)", "ReadIoError"),
+            ("result (finish (half, delivered unsupported), owner)", "UnsupportedRead"),
+            ("result (finish (half, delivered invalid), owner)", "InvalidReadReply"),
+            ("result (finish (failure, delivered two), owner)", "ReadIoError"),
+            ("phase (release (error, final))", "Idle"),
+            ("result (complete, owner)", SELECTED),
+        ], READ + """
+error is copy (returned, (final, right append 1))
+failure is finish (half, delivered error)
+unsupported is copy (returned, (final, right append 2))
+invalid is copy (returned, (final, right append 255))
+""")
 
 
 if __name__ == "__main__":
