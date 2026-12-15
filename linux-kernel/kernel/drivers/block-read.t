@@ -106,6 +106,46 @@ pub block-request is fn (window : ReadWindow) -> Optional (Int, Int, Int, Int, I
     WaitingWindow data then Some (request data)
     otherwise absent
 
+# TK-DEC-530. Reproduce one window of an admitted range. Measure
+# transfer boundaries from the first aligned byte, not the slice.
+piece-window is fn (
+  (owner : (Int, Int, Int), facts : (Int, Int, Int, Int, Int, Int)),
+  (position : Int, count : Int, maximum : Int)
+) -> ReadWindow
+  piece-origin (facts, (owner, position, count, maximum))
+
+piece-origin is fn (
+  (base : Int, size : Int, unit : Int, limit : Int, offset : Int, total : Int),
+  (owner : (Int, Int, Int), position : Int, count : Int, maximum : Int)
+) -> ReadWindow
+  key is (owner, (base, size, unit, limit, position - base, count))
+  begin (key, (position, count, unit, maximum))
+
+next-piece is fn (
+  (key : ((Int, Int, Int), (Int, Int, Int, Int, Int, Int)), position : Int, stop : Int, unit : Int, maximum : Int, prefix : List Int),
+  consumed : Int
+) -> ReadWindow
+  cursor is position + consumed
+  distance is cursor - (unit-start (position, unit))
+  boundary is (consumed = 0) or ((unit-start (distance, maximum)) = distance)
+  end is minimum (stop, (unit-start (cursor, unit)) + maximum)
+  boundary and ((consumed >= 0) and (cursor < stop))
+    false then RefusedWindow
+    true then piece-window (key, (cursor, end - cursor, maximum))
+
+pub block-piece is fn (
+  selected : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)), consumed : Int
+) -> ReadWindow
+  initial is selected-read selected
+  initial
+    WaitingWindow data then next-piece (data, consumed)
+    otherwise empty-piece (initial, consumed)
+
+empty-piece is fn (initial : ReadWindow, consumed : Int) -> ReadWindow
+  consumed = 0
+    true then initial
+    false then RefusedWindow
+
 owned-result is fn ((key : ((Int, Int, Int), (Int, Int, Int, Int, Int, Int)), result : ReadResult), current : (Int, Int, Int)) -> ReadResult
   (read-owner key) = current
     true then result
