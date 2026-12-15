@@ -304,3 +304,122 @@ pub session-read is fn (
   session
     None then NoCommand
     Some current then read-command ((current, space), requested)
+
+# TK-DEC-526. Queue zero has one outstanding chain. Keep the
+# completed count at full precision across both ring wrap points.
+Cursor is Union
+  Position : ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), Int)
+
+pub BlockPort is Union
+  NoPort
+  IdlePort : Cursor
+  PreparedPort : (Cursor, BlockCommand)
+
+pub PortPhase is Enum (Unavailable, Idle, Prepared)
+
+pub port-phase is fn (port : BlockPort) -> PortPhase
+  port
+    NoPort then Unavailable
+    IdlePort cursor then Idle
+    PreparedPort order then Prepared
+
+depth? is fn (size : Int) -> Boolean
+  sizes is collect (4 iterate ({ n } n * 2) take-while ({ n } n <= 32768))
+  sizes fold false { found, n } found or (n = size)
+
+layout-fits? is fn (
+  (device : Int, lifetime : Int, sectors : Int, unit : Int, maximum : Int),
+  (revision : Int, size : Int, segment : Int, slots : Int, space : Int)
+) -> Boolean
+  current is (revision >= 0) and (revision < 256)
+  bounds is (segment >= 20) and (segment < 4294967296)
+  count is (slots > 0) and ((slots + 2) <= size)
+  payload is (maximum <= (segment * slots)) and ((maximum + 1) <= space)
+  disk is aligned? (sectors * 512, maximum, unit)
+  (current and (depth? size)) and ((bounds and count) and (payload and disk))
+
+fresh-port is fn (
+  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int))
+) -> BlockPort
+  (session? session) and (layout-fits? (session, budget))
+    false then NoPort
+    true then IdlePort (Position (session, budget, 0))
+
+pub open-port is fn (
+  layout : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int)), (available : Int, used : Int)
+) -> BlockPort
+  (available = 0) and (used = 0)
+    false then NoPort
+    true then initial-port layout
+
+initial-port is fn (
+  layout : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int))
+) -> BlockPort
+  layout
+    None then NoPort
+    Some fields then fresh-port fields
+
+room is fn ((revision : Int, entries : Int, segment : Int, slots : Int, space : Int)) -> Int
+  space
+
+reserve is fn (cursor : Cursor, command : BlockCommand) -> BlockPort
+  command
+    NoCommand then IdlePort cursor
+    otherwise PreparedPort (cursor, command)
+
+prepare-read is fn (
+  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), completed : Int),
+  requested : Optional (Int, Int, Int, Int, Int)
+) -> BlockPort
+  cursor is Position (session, budget, completed)
+  reserve (cursor, read-command ((session, room budget), requested))
+
+queue-read is fn (cursor : Cursor, requested : Optional (Int, Int, Int, Int, Int)) -> BlockPort
+  cursor
+    Position data then prepare-read (data, requested)
+
+pub reserve-read is fn (port : BlockPort, requested : Optional (Int, Int, Int, Int, Int)) -> BlockPort
+  port
+    IdlePort cursor then queue-read (cursor, requested)
+    otherwise port
+
+prepare-identity is fn (
+  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), completed : Int), ticket : Int
+) -> BlockPort
+  cursor is Position (session, budget, completed)
+  reserve (cursor, identity-command (session, (ticket, room budget)))
+
+queue-identity is fn (cursor : Cursor, ticket : Int) -> BlockPort
+  cursor
+    Position data then prepare-identity (data, ticket)
+
+pub reserve-identity is fn (port : BlockPort, ticket : Int) -> BlockPort
+  port
+    IdlePort cursor then queue-identity (cursor, ticket)
+    otherwise port
+
+retained is fn ((cursor : Cursor, command : BlockCommand)) -> BlockCommand
+  command
+
+pub port-frame is fn (port : BlockPort) -> Optional ((Int, Int, Int, Int, Int), List Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int), List Int, Int) is None
+  port
+    PreparedPort order then command-frame (retained order)
+    otherwise absent
+
+pub port-identity-buffer is fn (port : BlockPort) -> Optional List Int
+  absent : Optional List Int is None
+  port
+    PreparedPort order then identity-buffer (retained order)
+    otherwise absent
+
+indices is fn (completed : Int, entries : Int) -> (Int, Int, Int)
+  entries = 0
+    true then (-1, -1, -1)
+    false then (completed % entries, completed % 65536, (completed + 1) % 65536)
+
+pub ring-position is fn (completed : Int, size : Int) -> Optional (Int, Int, Int)
+  absent : Optional (Int, Int, Int) is None
+  (completed >= 0) and (depth? size)
+    false then absent
+    true then Some (indices (completed, size))
