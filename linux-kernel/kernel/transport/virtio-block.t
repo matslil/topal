@@ -313,30 +313,67 @@ Cursor is Union
 Order is Union
   Reserved : (Cursor, BlockCommand)
 
+# Keep the order once, independent of the current progress. Only a
+# reclaimed submission holds returned bytes.
+Progress is Union
+  AwaitingPublication
+  AwaitingCompletion
+  AwaitingReturn
+  Returned : List Int
+  Malformed
+  Closing
+
 pub BlockPort is Union
   NoPort
   IdlePort : Cursor
-  PreparedPort : Order
-  PostedPort : Order
-  UsedPort : Order
-  RepliedPort : (Order, List Int)
-  BrokenPort : Order
-  DrainingPort : Order
+  HeldPort : (Order, Progress)
   StoppedPort
 
 pub PortPhase is Enum (Unavailable, Idle, Prepared, Posted, Used, Replied, Broken, Draining, Stopped)
+
+held-phase is fn ((order : Order, progress : Progress)) -> PortPhase
+  progress
+    AwaitingPublication then Prepared
+    AwaitingCompletion then Posted
+    AwaitingReturn then Used
+    Returned bytes then Replied
+    Malformed then Broken
+    Closing then Draining
 
 pub port-phase is fn (port : BlockPort) -> PortPhase
   port
     NoPort then Unavailable
     IdlePort cursor then Idle
-    PreparedPort order then Prepared
-    PostedPort order then Posted
-    UsedPort order then Used
-    RepliedPort reply then Replied
-    BrokenPort order then Broken
-    DrainingPort order then Draining
+    HeldPort data then held-phase data
     StoppedPort then Stopped
+
+Reservation is Union
+  Inactive
+  Current : Order
+
+at-phase is fn ((order : Order, progress : Progress), wanted : PortPhase) -> Reservation
+  (held-phase (order, progress)) = wanted
+    true then Current order
+    false then Inactive
+
+order-at is fn (port : BlockPort, wanted : PortPhase) -> Reservation
+  port
+    HeldPort data then at-phase (data, wanted)
+    otherwise Inactive
+
+Reply is Union
+  NoReply
+  ReadyReply : (Order, List Int)
+
+returned-order is fn ((order : Order, progress : Progress)) -> Reply
+  progress
+    Returned bytes then ReadyReply (order, bytes)
+    otherwise NoReply
+
+reply-at is fn (port : BlockPort) -> Reply
+  port
+    HeldPort data then returned-order data
+    otherwise NoReply
 
 power-of-two? is fn (size : Int, ceiling : Int) -> Boolean
   sizes is collect (1 iterate ({ n } n * 2) take-while ({ n } n <= ceiling))
@@ -384,7 +421,7 @@ room is fn ((revision : Int, entries : Int, segment : Int, slots : Int, space : 
 reserve is fn (cursor : Cursor, command : BlockCommand) -> BlockPort
   command
     NoCommand then IdlePort cursor
-    otherwise PreparedPort (Reserved (cursor, command))
+    otherwise HeldPort (Reserved (cursor, command), AwaitingPublication)
 
 prepare-read is fn (
   (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), completed : Int),
@@ -426,14 +463,14 @@ retained is fn (order : Order) -> BlockCommand
 
 pub port-frame is fn (port : BlockPort) -> Optional ((Int, Int, Int, Int, Int), List Int, Int)
   absent : Optional ((Int, Int, Int, Int, Int), List Int, Int) is None
-  port
-    PreparedPort order then command-frame (retained order)
+  order-at (port, Prepared)
+    Current order then command-frame (retained order)
     otherwise absent
 
 pub port-identity-buffer is fn (port : BlockPort) -> Optional List Int
   absent : Optional List Int is None
-  port
-    PreparedPort order then identity-buffer (retained order)
+  order-at (port, Prepared)
+    Current order then identity-buffer (retained order)
     otherwise absent
 
 indices is fn (completed : Int, entries : Int) -> (Int, Int, Int)
@@ -504,8 +541,8 @@ pub Publication is Union
   PublishChain : ((Int, Int, Int, Int), (Int, Int, Int), (Int, Int, Int))
 
 pub port-plan is fn (port : BlockPort) -> Publication
-  port
-    PreparedPort order then PublishChain (proposal order)
+  order-at (port, Prepared)
+    Current order then PublishChain (proposal order)
     otherwise NoPublication
 
 posted? is fn (
@@ -518,21 +555,21 @@ confirm-publication is fn (
   order : Order, observed : ((Int, Int, Int, Int), (Int, Int, Int), (Int, Int, Int))
 ) -> BlockPort
   posted? (proposal order, observed)
-    false then BrokenPort order
-    true then PostedPort order
+    false then HeldPort (order, Malformed)
+    true then HeldPort (order, AwaitingCompletion)
 
 published is fn (
   order : Order, observed : ((Int, Int, Int, Int), (Int, Int, Int), (Int, Int, Int))
 ) -> BlockPort
   same-order? (order, private-key observed)
-    false then PreparedPort order
+    false then HeldPort (order, AwaitingPublication)
     true then confirm-publication (order, observed)
 
 pub port-posted is fn (
   port : BlockPort, observed : ((Int, Int, Int, Int), (Int, Int, Int), (Int, Int, Int))
 ) -> BlockPort
-  port
-    PreparedPort order then published (order, observed)
+  order-at (port, Prepared)
+    Current order then published (order, observed)
     otherwise port
 
 private-key is fn (
@@ -548,14 +585,14 @@ check-used is fn (
 ) -> BlockPort
   length is (payload (retained order)) + 1
   entry = (slot, 0, length)
-    false then BrokenPort order
-    true then UsedPort order
+    false then HeldPort (order, Malformed)
+    true then HeldPort (order, AwaitingReturn)
 
 used-slot is fn (
   (order : Order, slot : Int), report : Optional (Int, Int, Int)
 ) -> BlockPort
   report
-    None then BrokenPort order
+    None then HeldPort (order, Malformed)
     Some entry then check-used ((order, slot), entry)
 
 progress is fn (
@@ -563,7 +600,7 @@ progress is fn (
   (index : Int, report : Optional (Int, Int, Int))
 ) -> BlockPort
   index = next
-    false then BrokenPort order
+    false then HeldPort (order, Malformed)
     true then used-slot ((order, slot), report)
 
 observe is fn (
@@ -571,7 +608,7 @@ observe is fn (
   (order : Order, index : Int, report : Optional (Int, Int, Int))
 ) -> BlockPort
   index = ((next + 65535) % 65536)
-    true then PostedPort order
+    true then HeldPort (order, AwaitingCompletion)
     false then progress ((order, slot, next), (index, report))
 
 check-index is fn (
@@ -579,14 +616,14 @@ check-index is fn (
   (order : Order, token : (Int, Int, Int, Int), index : Int, report : Optional (Int, Int, Int))
 ) -> BlockPort
   token = expected
-    false then PostedPort order
+    false then HeldPort (order, AwaitingCompletion)
     true then observe (entry, (order, index, report))
 
 pub port-used is fn (
   port : BlockPort, (token : (Int, Int, Int, Int), index : Int, report : Optional (Int, Int, Int))
 ) -> BlockPort
-  port
-    PostedPort order then check-index (proposal order, (order, token, index, report))
+  order-at (port, Posted)
+    Current order then check-index (proposal order, (order, token, index, report))
     otherwise port
 
 # TK-DEC-528. A used entry establishes the count only. A separate
@@ -594,17 +631,17 @@ pub port-used is fn (
 copied is fn (order : Order, bytes : List Int) -> BlockPort
   expected is (payload (retained order)) + 1
   (entry-count bytes) = expected
-    false then BrokenPort order
-    true then RepliedPort (order, bytes)
+    false then HeldPort (order, Malformed)
+    true then HeldPort (order, Returned bytes)
 
 reclaimed is fn (order : Order, (token : (Int, Int, Int, Int), bytes : List Int)) -> BlockPort
   same-order? (order, token)
-    false then UsedPort order
+    false then HeldPort (order, AwaitingReturn)
     true then copied (order, bytes)
 
 pub port-reclaimed is fn (port : BlockPort, receipt : ((Int, Int, Int, Int), List Int)) -> BlockPort
-  port
-    UsedPort order then reclaimed (order, receipt)
+  order-at (port, Used)
+    Current order then reclaimed (order, receipt)
     otherwise port
 
 completion-key is fn (command : BlockCommand) -> Optional (Int, Int, Int, Int, Int)
@@ -623,8 +660,8 @@ read-result is fn (
 pub port-read is fn (
   port : BlockPort
 ) -> Record (checked : Optional (Int, Int, Int, Int, Int), status : Optional Int, data : List Int)
-  port
-    RepliedPort reply then read-result reply
+  reply-at port
+    ReadyReply reply then read-result reply
     otherwise unmatched ()
 
 serial-result-from-port is fn ((order : Order, bytes : List Int)) -> IdentityReply
@@ -632,8 +669,8 @@ serial-result-from-port is fn ((order : Order, bytes : List Int)) -> IdentityRep
   returned-identity ((command, completion-key command), (entry-count bytes, bytes))
 
 pub port-identity is fn (port : BlockPort) -> IdentityReply
-  port
-    RepliedPort reply then serial-result-from-port reply
+  reply-at port
+    ReadyReply reply then serial-result-from-port reply
     otherwise NoIdentityReply
 
 increment is fn (
@@ -651,27 +688,37 @@ release is fn (order : Order) -> BlockPort
 
 consume is fn ((order : Order, bytes : List Int), token : (Int, Int, Int, Int)) -> BlockPort
   same-order? (order, token)
-    false then RepliedPort (order, bytes)
+    false then HeldPort (order, Returned bytes)
     true then release order
 
 pub port-consumed is fn (port : BlockPort, token : (Int, Int, Int, Int)) -> BlockPort
-  port
-    RepliedPort reply then consume (reply, token)
+  reply-at port
+    ReadyReply reply then consume (reply, token)
     otherwise port
 
 # TK-DEC-529. Stop admitting work immediately. Preserve the order
 # while its owner handles the request and drains the submission.
-discard-reply is fn ((order : Order, bytes : List Int)) -> BlockPort
-  DrainingPort order
+close-order is fn ((order : Order, progress : Progress)) -> BlockPort
+  progress
+    Malformed then HeldPort (order, Malformed)
+    otherwise HeldPort (order, Closing)
 
 pub close-port is fn (port : BlockPort) -> BlockPort
   port
     IdlePort cursor then StoppedPort
-    PreparedPort order then DrainingPort order
-    PostedPort order then DrainingPort order
-    UsedPort order then DrainingPort order
-    RepliedPort reply then discard-reply reply
+    HeldPort data then close-order data
     otherwise port
+
+drain-order is fn ((order : Order, progress : Progress)) -> Reservation
+  progress
+    Closing then Current order
+    Malformed then Current order
+    otherwise Inactive
+
+closing-order is fn (port : BlockPort) -> Reservation
+  port
+    HeldPort data then drain-order data
+    otherwise Inactive
 
 drain-keys is fn (order : Order) -> Optional ((Int, Int, Int, Int), (Int, Int, Int, Int, Int))
   absent : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int, Int)) is None
@@ -681,9 +728,8 @@ drain-keys is fn (order : Order) -> Optional ((Int, Int, Int, Int), (Int, Int, I
 
 pub port-drain is fn (port : BlockPort) -> Optional ((Int, Int, Int, Int), (Int, Int, Int, Int, Int))
   absent : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int, Int)) is None
-  port
-    DrainingPort order then drain-keys order
-    BrokenPort order then drain-keys order
+  closing-order port
+    Current order then drain-keys order
     otherwise absent
 
 abort-transfer is fn (
@@ -699,15 +745,13 @@ abort-command is fn (command : BlockCommand, broken : Boolean) -> Optional ((Int
 
 pub port-abort is fn (port : BlockPort) -> Optional ((Int, Int, Int, Int, Int), Boolean)
   absent : Optional ((Int, Int, Int, Int, Int), Boolean) is None
-  port
-    DrainingPort order then abort-command (retained order, false)
-    BrokenPort order then abort-command (retained order, true)
+  closing-order port
+    Current order then abort-command (retained order, (port-phase port) = Broken)
     otherwise absent
 
 draining? is fn (port : BlockPort, token : (Int, Int, Int, Int)) -> Boolean
-  port
-    DrainingPort order then same-order? (order, token)
-    BrokenPort order then same-order? (order, token)
+  closing-order port
+    Current order then same-order? (order, token)
     otherwise false
 
 pub port-stopped is fn (
@@ -731,10 +775,33 @@ pub ReaderResult is Union
   InvalidTransfer
   CancelledRead
 
+ReadProgress is Union
+  DeclinedRead
+  ActiveRead : (ReadRange, List Int)
+  FinishedRead : (ReadRange, ReaderResult)
+
 pub BlockReader is Union
-  DeclinedRead : BlockPort
-  ActiveRead : (BlockPort, ReadRange, List Int)
-  FinishedRead : (BlockPort, ReadRange, ReaderResult)
+  Reader : (BlockPort, ReadProgress)
+
+decline is fn (port : BlockPort) -> BlockReader
+  Reader (port, DeclinedRead)
+
+finish-read is fn (port : BlockPort, (range : ReadRange, answer : ReaderResult)) -> BlockReader
+  Reader (port, FinishedRead (range, answer))
+
+reader-state is fn ((port : BlockPort, state : ReadProgress)) -> ReadProgress
+  state
+
+read-progress is fn (reader : BlockReader) -> ReadProgress
+  reader
+    Reader fields then reader-state fields
+
+held-port is fn ((port : BlockPort, state : ReadProgress)) -> BlockPort
+  port
+
+reader-port is fn (reader : BlockReader) -> BlockPort
+  reader
+    Reader fields then held-port fields
 
 selected is fn (range : ReadRange) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
   range
@@ -762,15 +829,15 @@ empty-read is fn (port : BlockPort, range : ReadRange) -> BlockReader
   window is drivers block-read selected-read (selected range)
   empty : List Int is Empty
   drivers block-read block-delivery (window, label range)
-    None then DeclinedRead port
-    Some delivery then FinishedRead (port, range, Received empty)
+    None then decline port
+    Some delivery then finish-read (port, (range, Received empty))
 
 begin-read is fn (port : BlockPort, range : ReadRange) -> BlockReader
   first is drivers block-read block-piece (selected range, 0)
   reserved is reserve-read (port, drivers block-read block-request first)
   empty : List Int is Empty
-  reserved
-    PreparedPort order then ActiveRead (reserved, range, empty)
+  port-phase reserved
+    Prepared then Reader (reserved, ActiveRead (range, empty))
     otherwise empty-read (port, range)
 
 admit-range is fn (
@@ -780,7 +847,7 @@ admit-range is fn (
   position is (session, budget, completed)
   port is IdlePort (Position position)
   matches-region? (session, region)
-    false then DeclinedRead port
+    false then decline port
     true then begin-read (port, ChosenRange (region, request))
 
 choose-read is fn (
@@ -794,26 +861,23 @@ start-reader is fn (
 ) -> BlockReader
   port
     IdlePort cursor then choose-read (cursor, selection)
-    otherwise DeclinedRead port
+    otherwise decline port
 
 pub selected-reader is fn (
   port : BlockPort, selection : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
 ) -> BlockReader
   selection
-    None then DeclinedRead port
+    None then decline port
     Some fields then start-reader (port, fields)
 
 pub refused-port is fn (reader : BlockReader) -> BlockPort
-  reader
-    DeclinedRead port then port
+  read-progress reader
+    DeclinedRead then reader-port reader
     otherwise NoPort
 
-live-port is fn ((port : BlockPort, range : ReadRange, prefix : List Int)) -> BlockPort
-  port
-
 active-port is fn (reader : BlockReader) -> BlockPort
-  reader
-    ActiveRead data then live-port data
+  read-progress reader
+    ActiveRead data then reader-port reader
     otherwise NoPort
 
 pub reader-phase is fn (reader : BlockReader) -> PortPhase
@@ -830,32 +894,30 @@ owned-answer is fn (range : ReadRange, (answer : ReaderResult, current : (Int, I
     true then answer
     false then UnrelatedRead
 
-pending-answer is fn (
-  (port : BlockPort, range : ReadRange, prefix : List Int), current : (Int, Int, Int)
-) -> ReaderResult
+pending-answer is fn ((range : ReadRange, prefix : List Int), current : (Int, Int, Int)) -> ReaderResult
   owned-answer (range, (Receiving, current))
 
 finished-answer is fn (
-  (port : BlockPort, range : ReadRange, answer : ReaderResult), current : (Int, Int, Int)
+  (range : ReadRange, answer : ReaderResult), current : (Int, Int, Int)
 ) -> ReaderResult
   owned-answer (range, (answer, current))
 
 pub reader-result is fn (reader : BlockReader, current : (Int, Int, Int)) -> ReaderResult
-  reader
-    DeclinedRead port then UnrelatedRead
+  read-progress reader
+    DeclinedRead then UnrelatedRead
     ActiveRead data then pending-answer (data, current)
     FinishedRead data then finished-answer (data, current)
 
 return-port is fn (
-  (port : BlockPort, range : ReadRange, answer : ReaderResult), current : (Int, Int, Int)
+  (range : ReadRange, answer : ReaderResult), (port : BlockPort, current : (Int, Int, Int))
 ) -> BlockPort
   (label range) = current
     true then port
     false then NoPort
 
 pub reader-consumed is fn (reader : BlockReader, current : (Int, Int, Int)) -> BlockPort
-  reader
-    FinishedRead data then return-port (data, current)
+  read-progress reader
+    FinishedRead data then return-port (data, (reader-port reader, current))
     otherwise NoPort
 
 # TK-DEC-532. The owner supplies observations. The driver selects
@@ -899,13 +961,13 @@ range-size is fn (range : ReadRange) -> Int
 more is fn ((port : BlockPort, range : ReadRange), gathered : List Int) -> BlockReader
   next is drivers block-read block-piece (selected range, entry-count gathered)
   reserved is reserve-read (port, drivers block-read block-request next)
-  reserved
-    PreparedPort order then ActiveRead (reserved, range, gathered)
-    otherwise FinishedRead (port, range, InvalidTransfer)
+  port-phase reserved
+    Prepared then Reader (reserved, ActiveRead (range, gathered))
+    otherwise finish-read (port, (range, InvalidTransfer))
 
 received-piece is fn ((port : BlockPort, range : ReadRange), gathered : List Int) -> BlockReader
   (entry-count gathered) = (range-size range)
-    true then FinishedRead (port, range, Received gathered)
+    true then finish-read (port, (range, Received gathered))
     false then more ((port, range), gathered)
 
 accept-piece is fn (
@@ -916,24 +978,23 @@ accept-piece is fn (
   free is release order
   drivers block-read block-result (completed, label range)
     ReadBytes part then received-piece ((free, range), prefix concat part)
-    ReadIoError then FinishedRead (free, range, FailedRead)
-    UnsupportedRead then FinishedRead (free, range, UnsupportedTransfer)
-    otherwise FinishedRead (free, range, InvalidTransfer)
+    ReadIoError then finish-read (free, (range, FailedRead))
+    UnsupportedRead then finish-read (free, (range, UnsupportedTransfer))
+    otherwise finish-read (free, (range, InvalidTransfer))
+
+waiting-read is fn (port : BlockPort, (range : ReadRange, prefix : List Int)) -> BlockReader
+  port-phase port
+    Broken then finish-read (port, (range, InvalidTransfer))
+    otherwise Reader (port, ActiveRead (range, prefix))
 
 observed-port is fn (port : BlockPort, (range : ReadRange, prefix : List Int)) -> BlockReader
-  port
-    RepliedPort reply then accept-piece (reply, (range, prefix))
-    BrokenPort order then FinishedRead (port, range, InvalidTransfer)
-    otherwise ActiveRead (port, range, prefix)
-
-step-reader is fn (
-  (port : BlockPort, range : ReadRange, prefix : List Int), event : ReaderEvent
-) -> BlockReader
-  observed-port (observe-port (port, event), (range, prefix))
+  reply-at port
+    ReadyReply reply then accept-piece (reply, (range, prefix))
+    NoReply then waiting-read (port, (range, prefix))
 
 pub reader-event is fn (reader : BlockReader, event : ReaderEvent) -> BlockReader
-  reader
-    ActiveRead data then step-reader (data, event)
+  read-progress reader
+    ActiveRead data then observed-port (observe-port (reader-port reader, event), data)
     otherwise reader
 
 delivered-bytes is fn (
@@ -954,7 +1015,7 @@ deliver is fn (
     ChosenRange fields then delivery (fields, bytes)
 
 deliver-answer is fn (
-  (port : BlockPort, range : ReadRange, answer : ReaderResult), current : (Int, Int, Int)
+  (range : ReadRange, answer : ReaderResult), current : (Int, Int, Int)
 ) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
   absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int) is None
   owned-answer (range, (answer, current))
@@ -965,6 +1026,20 @@ pub reader-delivery is fn (
   reader : BlockReader, current : (Int, Int, Int)
 ) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
   absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int) is None
-  reader
+  read-progress reader
     FinishedRead data then deliver-answer (data, current)
     otherwise absent
+
+# TK-DEC-533. Cancellation belongs to the whole selected read.
+# Return its draining port only after the owner accepts the failure.
+cancel-current is fn (
+  (range : ReadRange, prefix : List Int), (port : BlockPort, current : (Int, Int, Int))
+) -> BlockReader
+  (label range) = current
+    false then Reader (port, ActiveRead (range, prefix))
+    true then finish-read (close-port port, (range, CancelledRead))
+
+pub reader-cancel is fn (reader : BlockReader, current : (Int, Int, Int)) -> BlockReader
+  read-progress reader
+    ActiveRead data then cancel-current (data, (reader-port reader, current))
+    otherwise reader
