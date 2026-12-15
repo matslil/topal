@@ -50,6 +50,59 @@ Bind the reply to its original range before returning a byte position
 to the portable reader. Preserve the three defined outcomes separately.
 Unexpected status or missing status for a returned operation is invalid.
 
+## TK-VIRTIO-CONFIG-001
+
+TK-DEC-522 selects the read protocol from a modern PCI block
+[feature offer](../knowledge/common/driver-frameworks.md#lk-driver-block-003--negotiating-a-storage-session).
+The provider has bound a positive device identity and lifetime,
+completed reset and observed acknowledgement and driver status
+(3). Require version 1. Require the platform access offer to match
+the provider's qualified mode. Preserve it when offered. Accept
+offered size, segment count, read-only and block size features.
+Leave multiqueue, packed rings and indirect descriptors unselected.
+The owner confirms the exact selection for the same lifetime and
+checks status 11 including feature acceptance. The read-only path
+never issues writes, even on a writable disk.
+
+TK-DEC-523 plans only the negotiated 32-bit observations. Require
+room through the last requested field and tolerate extra space.
+Keep the exact offset sequence with the delivered little-endian
+words. Reject a changed identity or status. A changed eight-bit PCI
+configuration generation discards the entire sample and reports
+the need for a new observation. Never retry inside the decoder.
+Combine both capacity halves before checking alignment. Require
+positive capacity and a power-of-two logical size of at least 512,
+defaulting to 512 if absent. Default to one data segment or use
+one for a reported zero count, as Linux does. An absent byte limit
+leaves the provider and protocol bounds in force. A negotiated
+zero byte limit cannot carry a read.
+
+TK-DEC-524 plans queue zero from an initially disabled split queue.
+Reserve two entries for the 16-byte header and status. Cap the
+number of data segments by both remaining entries and the device
+count. Bound one segment by the device, provider and 32-bit field
+limits. Require a single segment to accommodate a 20-byte identity.
+Limit data by the segment product, available writable bytes less
+one, and 2³² less 17 for the whole chain. Round down to a whole
+logical block and require at least one. Keep the unrounded bounds
+for checking each request. Represent a split as the number of full
+segments before a final nonempty segment, their size and the final
+size. A multiple ends with a full segment.
+
+TK-DEC-525 requires a separate queue enable readback at status 11,
+then confirmation of status 15 before exposing the session to
+[message selection](#tk-virtio-message-001). Recheck device,
+lifetime, queue index, size and configuration generation at both
+boundaries. Retain the same limits for the session's entire life.
+The owner must close admission on reset, removal or configuration
+change and drain outstanding requests before replacing the session.
+
+The values describe observations and decisions only. The
+[device provider](../../docs/systems-profile.md#devices-and-dma)
+still owns ordered transactions, visibility and buffer lifetimes.
+The PCI rules apply equally to x86-64 and arm64. Other transports
+must supply their own generation width and access contract.
+
 ## TK-VIRTIO-MESSAGE-001
 
 TK-DEC-518 represents [modern split queue messages](../knowledge/common/driver-frameworks.md#lk-driver-block-002--read-and-identity-messages)
