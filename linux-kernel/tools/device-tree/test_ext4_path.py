@@ -102,8 +102,8 @@ folder is inspect-target ((result complete, 17, 256), Some (facts, 17, 10752, 25
 class DirectoryPath(LookupComparison):
     show_stages = True
 
-    def mounted(self, cases, extra="", *, path=b"bin//shell"):
-        self.root_entry(cases, bits=MEMBERS, prefix=marked(USED | {27}),
+    def mounted(self, cases, extra="", *, path=b"bin//shell", compatible=0x3C):
+        self.root_entry(cases, bits=MEMBERS, prefix=marked(USED | {27}), compatible=compatible,
                         extra=self.bind("path", path) + BEGIN + extra)
 
     def child(self, cases, extra="", **options):

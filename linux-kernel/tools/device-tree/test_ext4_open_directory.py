@@ -2,7 +2,12 @@
 
 import unittest
 
+from test_device_tree import display
 from test_ext4_directory import DirectoryComparison
+from test_ext4_follow import PAIR, checked_page
+from test_ext4_iteration import plan
+from test_ext4_lookup import ONE
+from test_ext4_path import DirectoryPath
 
 
 IDENTITY = """
@@ -69,6 +74,74 @@ empty-path is (7, Some empty, 9, false, false, true, 0)
             ("select-id ((mount-key, Some q0), q0)", "None"),
             ("select-id ((Some empty, Some q0), q0)", "None"),
         ], setup)
+
+
+KEY = """
+missing : Optional ((Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)) is None
+mount-key : Optional List Int is None
+mount is (7, mount-key, 9, false, false, true, 0)
+"""
+LIST = KEY + """
+list-mount is filesystems ext4 open-root-listing
+reading is list-mount (entry, (Some mount, Some (mount, root-id)))
+"""
+
+
+class DirectoryRead(DirectoryPath):
+    def test_mount(self):
+        self.mounted([
+            ("ask (reading, (14, 1024))", "None"),
+            ("ask (reading, (15, 1024))", plan(15, 3)),
+            ("failed? (list-mount (entry, (Some mount, missing)))", "true"),
+            ("failed? (list-mount (entry, (Some mount, Some (mount, version))))", "true"),
+            ("failed? (list-mount (entry, (Some q, grant)))", "true"),
+            ("failed? (list-mount (entry, (Some mount, grant)))", "true"),
+            ("failed? (start (entry, (Some mount, Some (mount, root-id))))", "true"),
+        ], LIST, compatible=0x1C)
+
+    def test_hash_order(self):
+        # A plain one-block directory can answer an exact search even
+        # when this reader does not support its enumeration order.
+        self.mounted([
+            ("failed? reading", "true"),
+            ("ask (reading, (15, 1024))", "None"),
+            ("ask (start (entry, (Some q, grant)), (15, 1024))", plan(15, 3)),
+        ], LIST, compatible=0x3C)
+
+    def test_child_grants(self):
+        self.child([
+            ("refusals", display([True] * 4 + [False])),
+        ], KEY + """
+list-child is filesystems ext4 open-child-listing
+more is (7, Some (path append 120), 9, false, false, false, 0)
+inputs : List (Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), Optional ((Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int))) is Empty
+wrong is inputs append (Some q, missing) append (Some q, grant)
+names is wrong append (Some more, Some (more, version)) append (Some mount, Some (mount, version))
+all is names append (Some q, Some (q, version))
+initial : List Boolean is Empty
+refusals is all fold initial { seen, pair } seen append (failed? (list-child (folder, pair)))
+""", path=b"bin//", compatible=0x1C)
+
+    def test_child_plan(self):
+        self.child([
+            ("failed? (child-search (folder, (Some q, Some (q, version))))", "true"),
+            ("ask (child, (17, 1024))", "None"),
+            ("ask (child, (18, 1024))", plan(18, 3)),
+        ], """
+child is filesystems ext4 open-child-listing (folder, (Some q, Some (q, version)))
+""", path=b"bin//", compatible=0x1C)
+
+    def test_private(self):
+        self.mounted([
+            ("failed? ready", "false"),
+            ("ask (ready, (17, 1024))", "None"),
+            ("filesystems ext4 root-walk-rows ready", "None"),
+            ("found? (filesystems ext4 lookup-root (ready, path))", "None"),
+            ("found? (result ready)", "None"),
+            ("filesystems ext4 missed-open ready", "None"),
+        ], self.bind_block("first", ONE) + LIST + PAIR
+            + checked_page("ready", "reading", 15, 25600, "first"),
+           path=b"bin", compatible=0x1C)
 
 
 if __name__ == "__main__":
