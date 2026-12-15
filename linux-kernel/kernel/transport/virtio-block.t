@@ -287,3 +287,20 @@ pub identity-observation is fn (reply : IdentityReply) -> Optional (Int, Int, In
   reply
     DeviceIdentity fields then Some fields
     otherwise absent
+
+# TK-DEC-525. Consume the session projection directly. Missing
+# readiness must never fall back to an earlier disk's geometry.
+pub session-identity is fn (
+  session : Optional (Int, Int, Int, Int, Int), request : (Int, Int)
+) -> BlockCommand
+  session
+    None then NoCommand
+    Some current then identity-command (current, request)
+
+pub session-read is fn (
+  (session : Optional (Int, Int, Int, Int, Int), space : Int),
+  requested : Optional (Int, Int, Int, Int, Int)
+) -> BlockCommand
+  session
+    None then NoCommand
+    Some current then read-command ((current, space), requested)
