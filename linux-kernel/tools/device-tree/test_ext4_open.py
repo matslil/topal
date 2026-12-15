@@ -81,7 +81,7 @@ invalid is bad-limit fold initial { seen, q } seen append (offered? (backing (se
 """)
 
 
-MOUNT = """
+MOUNT_REQUEST = """
 empty : List Int is Empty
 rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int) is Empty
 root-row is rows append (1, 1, empty, true, false, 0, 493)
@@ -95,7 +95,8 @@ intent is vfs open-flags boot-linked-intent word
 status is vfs open-flags boot-open-status flags
 q is vfs namespace namespace-linked-request ((path append 0, 4096), intent)
 codes is vfs descriptor-arguments descriptor-results ()
-original is vfs descriptors slots-empty (codes limit)
+"""
+MOUNT_PROPOSAL = """
 proposal is vfs descriptors slots-open-path ((original, status), vfs namespace namespace-linked-slot q)
 opening is vfs descriptors slots-opening proposal
 base is vfs open-flags boot-open-base ()
@@ -106,6 +107,7 @@ prepared is vfs namespace namespace-prepare-linked (begun, (ignored, mounted))
 resolved is vfs namespace namespace-finish-linked (prepared, budget)
 delegated is vfs namespace namespace-open-delegation resolved
 """
+MOUNT = MOUNT_REQUEST + "original is vfs descriptors slots-empty (codes limit)" + MOUNT_PROPOSAL
 INSTALL = """
 errors is vfs descriptor-arguments link-read-errors ()
 lookup-result is outcome (picked, (errors exhausted, errors not-directory))
