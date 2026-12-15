@@ -599,3 +599,26 @@ page and advance only after delivery. The owner still serializes
 the operation and holds the mount, credentials, rights and storage
 stable. Live directory changes, deferred enumeration, hash cookies
 and native transfers require separate work.
+
+## TK-EXT4-OPEN-RESTART-001
+
+TK-DEC-512 hands one [link expansion](#tk-ext4-path-001) to the
+[namespace owner](source-boot-open.md#tk-vfs-open-restart-001).
+Retain the complete checked request, the verified link text and
+the remaining bytes separately. Check the link's inode ticket,
+version, permission, final follow choice and budget before issuing
+the reply. A relative step retains the containing directory's path,
+ranges and allocation. Keep the existing local search and return
+its replacement prefix to the namespace owner. Both owners must
+agree on the request after that single step.
+
+Absolute text leaves the containing directory. It supplies neither
+a local search nor a description. Keep the read tickets with that
+step, including the link inode ticket. TK-DEC-513 carries them
+through a fresh root search or listing if the VFS delegates again.
+Start from the destination's authorized root, keeping its own
+metadata tickets as well. A previous read cannot answer the new
+operation. The owner must use the destination selected by the
+retained namespace, maintain one ticket domain and serialize all
+decisions and reads. Live mount changes, scoped roots and parent
+traversal across mount boundaries remain separate obligations.
