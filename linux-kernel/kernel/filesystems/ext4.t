@@ -2463,6 +2463,99 @@ pub member-search is fn (
 ) -> RootWalk
   begin-child (target, (granted, Some name))
 
+# TK-DEC-504. Match the root grant to the allocated directory itself.
+# It has no member name or parent lookup.
+root-version is fn (
+  (inode : Inode, mode : Int, links : Int, length : Int, sectors : Int, flags : Int, generation : Int)
+) -> Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int)
+  checked-view (inode, (generation, length, mode, links))
+
+allocated-version is fn (
+  (observation : InodeMap, directory : Root)
+) -> Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int) is None
+  directory
+    DirectoryRoot fields then root-version fields
+    otherwise absent
+
+pub root-view is fn (entry : RootEntry) -> Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int) is None
+  entry
+    AllocatedDirectory fields then allocated-version fields
+    otherwise absent
+
+next-component is fn (
+  (owner : Int, id : Int, required : Boolean, follow : Boolean, remaining : Int, tail : List Int)
+) -> Optional List Int
+  filesystems ext4-directory next-name tail
+
+search-name is fn (
+  route : Optional (Int, Int, Boolean, Boolean, Int, List Int)
+) -> Optional List Int
+  absent : Optional List Int is None
+  route
+    None then absent
+    Some fields then next-component fields
+
+open-root-name is fn (
+  entry : RootEntry, name : Optional List Int
+) -> RootWalk
+  name
+    None then UnavailableWalk
+    Some component then root-search (entry, component)
+
+granted-root is fn (
+  (entry : RootEntry, request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)),
+  (expected : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> RootWalk
+  empty : List Int is Empty
+  matching-view? (root-view entry, allowed)
+    false then UnavailableWalk
+    true then open-root-name (entry, search-name (filesystems ext4-directory open-route ((empty, request), expected)))
+
+pub open-root is fn (
+  entry : RootEntry,
+  (request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int),
+   grant : Optional ((Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)))
+) -> RootWalk
+  grant
+    None then UnavailableWalk
+    Some permission then granted-root ((entry, request), permission)
+
+# Only the selected member supplies the path and directory. A missing
+# next component must never turn this request into a listing.
+open-child-name is fn (
+  (target : MemberTarget, allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int)), name : Optional List Int
+) -> RootWalk
+  name
+    None then UnavailableWalk
+    Some component then member-search (target, (Some allowed, component))
+
+granted-directory is fn (
+  (target : MemberTarget, path : List Int, request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)),
+  (expected : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> RootWalk
+  route is filesystems ext4-directory open-route ((path, request), expected)
+  open-child-name ((target, allowed), search-name route)
+
+open-directory-path is fn (
+  (target : MemberTarget, request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int),
+   permission : ((Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int))),
+  path : Optional List Int
+) -> RootWalk
+  path
+    None then UnavailableWalk
+    Some selected then granted-directory ((target, selected, request), permission)
+
+pub open-child is fn (
+  target : MemberTarget,
+  (request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int),
+   grant : Optional ((Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)))
+) -> RootWalk
+  grant
+    None then UnavailableWalk
+    Some permission then open-directory-path ((target, request, permission), target-path target)
+
 # TK-DEC-500. Carry the exact selected suffix, inode version and full
 # target together. Only the VFS applies capacity and confirms delivery.
 pub MemberLink is Union

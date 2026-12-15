@@ -3,7 +3,16 @@
 import unittest
 
 from test_device_tree import Some, display
+from test_ext4 import REGION
+from test_ext4_blocks import USED, marked
+from test_ext4_descent import CHILD, directory
 from test_ext4_directory import DirectoryComparison
+from test_ext4_extents import leaf
+from test_ext4_follow import PAIR, checked_page, page
+from test_ext4_inode import GENERATION, inode
+from test_ext4_iteration import plan
+from test_ext4_lookup import MEMBERS, ONE, LookupComparison, request
+from test_ext4_walk import VERSION as CHILD_VIEW
 
 
 def route(tail):
@@ -65,6 +74,91 @@ shorter is (7, Some bin, 9, false, false, true, 40)
             checks.append((f"next-name name{i}", expected))
             checks.append((f"first-name name{i}", "None" if text.startswith(b"/") else expected))
         self.compare_directory(checks, setup)
+
+
+ROOT_VIEW = (*REGION[:4], 2, GENERATION, 1024, 0o755, 2)
+BEGIN = f"""
+start is filesystems ext4 open-root
+child-search is filesystems ext4 open-child
+ask is filesystems ext4 root-walk-read
+receive is filesystems ext4 root-walk-return
+failed? is filesystems ext4 root-walk-failed?
+found? is filesystems ext4 member-found?
+result is filesystems ext4 search-result
+inspect-target is filesystems ext4 member-target
+slot is filesystems ext4 member-read
+root-id is {display(ROOT_VIEW)}
+version is {display(CHILD_VIEW)}
+q is (7, Some path, 9, false, false, false, 0)
+grant is Some (q, root-id)
+"""
+START = """
+pending is start (entry, (Some q, grant))
+""" + PAIR + page("complete", "pending", 15, 25600, "first") + """
+folder is inspect-target ((result complete, 17, 256), Some (facts, 17, 10752, 256, folder-data))
+"""
+
+
+class DirectoryPath(LookupComparison):
+    show_stages = True
+
+    def mounted(self, cases, extra="", *, path=b"bin//shell"):
+        self.root_entry(cases, bits=MEMBERS, prefix=marked(USED | {27}),
+                        extra=self.bind("path", path) + BEGIN + extra)
+
+    def child(self, cases, extra="", **options):
+        item = inode(CHILD, size=1024, sectors=2, mapping=leaf((0, 1, 27)))
+        source = self.bind("folder-data", item) + self.bind_block("first", ONE)
+        self.mounted(cases, source + START + extra, **options)
+
+
+class Ext4DirectoryPath(DirectoryPath):
+    def test_root(self):
+        self.mounted([
+            ("filesystems ext4 inode-allocated? (observed, 2)", "Some true"),
+            ("filesystems ext4 root-read (observed, (14, 256))", request(2, 14)),
+            ("filesystems ext4 inode-summary record",
+             display(Some((4, 0o40755, 2, 1024, 0x80000, GENERATION)))),
+            ("failed? (filesystems ext4 root-search (entry, name))", "false"),
+            ("filesystems ext4 root-view entry", display(Some(ROOT_VIEW))),
+            ("failed? (start (entry, (Some q, wrong)))", "true"),
+            ("failed? (start (entry, (Some q, old)))", "true"),
+            ("failed? (start (entry, (Some q, missing)))", "true"),
+            ("ask (pending, (14, 1024))", "None"),
+            ("ask (pending, (15, 1024))", plan(15, 3)),
+        ], self.bind("other", b"bin/shell") + self.bind("name", b"bin") + """
+record is filesystems ext4 allocated-inode ((observed, 2, 14, 256), Some (facts, 14, 8448, 256, item))
+missing : Optional ((Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)) is None
+wrong is Some ((7, Some other, 9, false, false, false, 0), root-id)
+old is Some (q, version)
+pending is start (entry, (Some q, grant))
+""")
+
+    def test_descend(self):
+        self.child([
+            ("slot (result complete, (17, 256))", request(11, 17)),
+            ("ask (next, (17, 1024))", "None"),
+            ("found? (result answered)", "Some true"),
+            ("slot (result answered, (20, 256))", request(13, 20)),
+        ], self.bind_block("child-data", directory()) + """
+next is child-search (folder, (Some q, Some (q, version)))
+""" + checked_page("answered", "next", 18, 27648, "child-data"))
+
+    def test_directory_grant(self):
+        # A grant for the first directory cannot be used for the second.
+        self.child([
+            ("refusals", display([True] * 4 + [False])),
+        ], self.bind("short-name", b"bin/") + self.bind("long-name", b"binary/sh") + """
+different is Some ((7, Some path, 9, false, false, true, 0), version)
+short is (7, Some short-name, 9, false, false, true, 0)
+longer is (7, Some long-name, 9, false, false, true, 0)
+inputs : List (Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), Optional ((Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int))) is Empty
+wrong is inputs append (Some q, grant) append (Some q, different)
+names is wrong append (Some short, Some (short, version)) append (Some longer, Some (longer, version))
+all is names append (Some q, Some (q, version))
+initial : List Boolean is Empty
+refusals is all fold initial { seen, pair } seen append (failed? (child-search (folder, pair)))
+""")
 
 
 if __name__ == "__main__":
