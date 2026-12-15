@@ -51,6 +51,10 @@ in the linked record has been examined. None means implemented or qualified.
 | `LK-DRIVER-IRQ-DMA-001` | interrupt and DMA services | common | reviewed | [drivers](common/driver-frameworks.md) |
 | `LK-DRIVER-PCI-VIRTIO-001` | PCI and virtio transport stack | common/x86-64 | reviewed | [drivers](common/driver-frameworks.md) |
 | `LK-DRIVER-BLOCK-001` | partition reads and modern virtio sector units | common/x86-64 | reviewed | [block](common/driver-frameworks.md#lk-driver-block-001--partition-reads-over-modern-virtio) |
+| `LK-DRIVER-BLOCK-002` | read and identity messages | common/x86-64 | reviewed | [messages](common/driver-frameworks.md#lk-driver-block-002--read-and-identity-messages) |
+| `LK-DRIVER-BLOCK-003` | feature selection, configuration and queue readiness | common/x86-64 | reviewed | [session](common/driver-frameworks.md#lk-driver-block-003--negotiating-a-storage-session) |
+| `LK-DRIVER-BLOCK-004` | split queue completion and request identity | common/x86-64 | reviewed | [completion](common/driver-frameworks.md#lk-driver-block-004--associating-split-queue-completions) |
+| `LK-DRIVER-GPT-001` | protective MBR, primary GPT and partition selection | common/x86-64 | reviewed | [partition](common/driver-frameworks.md#lk-driver-gpt-001--locating-the-root-partition) |
 | `LK-DRIVER-FUNCTIONAL-001` | TTY, block, and network frameworks | common | reviewed | [drivers](common/driver-frameworks.md) |
 | `LK-DT-001` | DTS/DTB/runtime boundary | cross-architecture | source-indexed | [Device Tree](common/device-tree.md), [bindings](../inventory/7.2.9/x86_64/devicetree-bindings.json) |
 | `LK-DT-002` | typed tree and reference model | cross-architecture | reviewed | [Device Tree](common/device-tree.md) |

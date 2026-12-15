@@ -193,10 +193,11 @@ reads and verifies completion before supplying filesystem bytes.
 derives geometry and transfer limits from consistent synthetic
 configuration words and checks queue readiness. The compiler verified
 the allocation bound and LLVM for one transfer predicate.
-[Virtio messages](step-4-root-block.md#virtio-read-and-identity-messages)
-now carry this comparison from an invented identity reply through
-five reads to preliminary ext4 geometry. A short final completion
-withholds the record. Queue ownership and live device I/O remain open.
+One [split queue](step-4-root-block.md#tracking-a-split-queue-request)
+now retains each [virtio command](step-4-root-block.md#virtio-read-and-identity-messages)
+from an invented identity reply through five reads to preliminary
+ext4 geometry. A short final completion or cancellation withholds
+the whole record. Live queue ownership and device I/O remain open.
 Both saved Linux boots report ext4 at `/dev/vda1`. A [primary GPT scan](step-4-root-block.md#discovering-the-root-partition)
 now derives the partition location from supplied blocks. Both 512-byte
 and 4096-byte logical blocks led to the same synthetic byte range.

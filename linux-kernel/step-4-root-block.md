@@ -15,6 +15,80 @@ checks those records as data. The [selector](kernel/arch/x86_64/board/q35-root.t
 requires matching device and generation observations and partition one.
 The seed slot fails even with a matching serial and capacity.
 
+## Tracking a split queue request
+
+[TK-DEC-526 to 529](design/root-block.md#tk-virtio-port-001)
+connect the [ready session](kernel/transport/virtio-config.t) to a
+[serialized queue](kernel/transport/virtio-block.t). A used entry
+contains a [chain identifier and length](knowledge/common/driver-frameworks.md#lk-driver-block-004--associating-split-queue-completions).
+The port recovers the sector and reader ticket from its retained
+command. The owner tags observations with the device, lifetime,
+configuration generation and full submission ordinal. Reusing the
+same head or wrapping a 16-bit index never resets that ordinal.
+The wrap tests check the slot and index arithmetic directly, without
+running thousands of transfers. The full ordinal is local to the
+owner. It cannot authenticate a device response.
+
+The [combined comparison](tools/device-tree/test_virtio_root.py)
+keeps one port from identification through the primary ext4 read.
+The synthetic owner supplies the returned length, slot, head and
+bytes separately from the expected command frames.
+
+| Ordinal | Slot | Reader ticket | Expected sector | Writable bytes including status |
+| ---: | ---: | ---: | --- | ---: |
+| 1 | 0 | 55 | Identity inquiry | 21 |
+| 2 | 1 | 1 | 0, protective MBR | 513 |
+| 3 | 2 | 2 | 1, primary GPT header | 513 |
+| 4 | 3 | 3 | 2, four partition entries | 513 |
+| 5 | 4 | 11 | 6146, first half of the ext4 record | 513 |
+| 6 | 5 | 11 | 6147, second half | 513 |
+
+Both ext4 transfers use ticket 11. An observation bearing ordinal 5
+leaves submission 6 pending even if the slot, index, head and count
+match. A length of 512 for submission 6 stops admission. The
+[reader](kernel/drivers/block-read.t) returns an invalid reply and
+discards the first 512 bytes. In the successful case the combined
+record yields preliminary geometry and the port returns to idle.
+
+The [port cases](tools/device-tree/test_virtio_port.py) also cover a
+cancelled second transfer. Its cancellation carries an absolute byte
+position, so a delayed cancellation for the first transfer cannot
+discard the second. Closing a port drops an unconsumed reply. The
+owner must confirm request handling, quiescence and reclamation for
+the current submission before it can retire that port.
+
+One new case initially admitted a 1536-byte logical block through a
+directly supplied layout. That size divided the capacity but failed
+the configuration reader's power-of-two rule. The port now repeats
+that check, preserving the 512-byte and 4096-byte controls.
+
+All 65 hosted cases passed on the revised source under the 512 MiB
+cap with swap disabled. They cover 16 port cases, three board cases,
+three session cases, 15 configuration cases, ten message cases and
+18 reader cases. Each compared directory and file interpretation
+with hosted x86-64 at `-O0` and `-O2`, including artifact identity.
+The [reader comparison](tools/device-tree/test_block_read.py) also
+checks the two saved Linux inventories as data.
+The [two compiler tests](../src/topal-compiler/src/systems_word_predicate.rs)
+also verified the allocation bounds and LLVM for `block-range?`
+and `transfer-fits?` against the updated modules under 1455 MiB.
+Those isolated predicates leave the rest of the queue unqualified
+for freestanding execution.
+
+The initial hosted caller exposed two limits. The interpreter rejected
+a parameter pairing a cursor with a command, and the compiler rejected
+a nested optional publication result. The queue uses named `Order` and
+`Publication` unions. These forms passed across all four modes. This
+change does not extend the language or the supported tool subsets.
+
+High-risk self-review covered the original command, ordinal and
+reader identities, index wrap, cancellation and three independent
+drain conditions. These [hosted checks](tools/device-tree/README.md#check-one-split-queue-across-requests)
+use immutable values. The provider still has to serialize updates,
+order publication and device access, manage the buffers, establish
+quiescence and revoke old state. No disk, image, VM or device was
+used. Boot and native queue operation remain open.
+
 ## Deriving the disk session
 
 [TK-DEC-522 to 525](design/root-block.md#tk-virtio-config-001)
