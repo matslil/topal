@@ -2735,6 +2735,11 @@ pub link-reply is fn (
     None then absent
     Some grant then requested-link ((link, grant), request)
 
+# TK-DEC-512. Preserve the checked request and the boundary between
+# the replacement name and the original, unconsumed separators.
+LinkStep is Union
+  Followed : ((Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), List Int, List Int)
+
 # TK-DEC-501. Keep the two views for the range owner. A selection
 # alone never supplies a reference or changes the descriptor table.
 pub MemberOpen is Union
@@ -2743,7 +2748,8 @@ pub MemberOpen is Union
   MemberLinkLimit
   MemberFile : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int))
   MemberListing : (Int, List (Int, Int, Int, List Int))
-  MemberRedirect : (WalkEntry, Int, List Int, (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int))
+  MemberRedirect : (WalkEntry, Int, List Int, (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), LinkStep)
+  MemberAbsolute : (List Int, LinkStep)
 
 regular-open is fn (
   (id : Int, required : Boolean, allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
@@ -2764,26 +2770,28 @@ regular-intent is fn (
 # TK-DEC-505. A separator requires a directory and forces traversal
 # of this link. Keep the final follow flag for the remaining name.
 open-kind is fn (
-  (target : MemberTarget, allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  (target : MemberTarget, allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int),
+   expected : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)),
   (owner : Int, id : Int, required : Boolean, follow : Boolean, remaining : Int, tail : List Int)
 ) -> MemberOpen
   member-view target
     Some view then regular-open ((id, required or (not (empty? tail)), allowed), view)
-    None then open-link ((target, allowed, owner, id, required, follow, remaining, tail), member-link target)
+    None then open-link ((target, allowed, expected, tail), member-link target)
 
 open-selected is fn (
-  (target : MemberTarget, allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  (target : MemberTarget, allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int),
+   expected : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)),
   route : Optional (Int, Int, Boolean, Boolean, Int, List Int)
 ) -> MemberOpen
   route
     None then NoMemberOpen
-    Some actual then open-kind ((target, allowed), actual)
+    Some actual then open-kind ((target, allowed, expected), actual)
 
 open-granted is fn (
   (target : MemberTarget, path : List Int, request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)),
   (expected : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
 ) -> MemberOpen
-  open-selected ((target, allowed), filesystems ext4-directory open-route ((path, request), expected))
+  open-selected ((target, allowed, expected), filesystems ext4-directory open-route ((path, request), expected))
 
 pub member-open is fn (
   target : MemberTarget,
@@ -2832,106 +2840,128 @@ pub open-outcome is fn (
 # obtain a fresh decision for the member selected by the new search.
 open-link is fn (
   (target : MemberTarget, allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int),
-   owner : Int, id : Int, required : Boolean, follow : Boolean, remaining : Int, tail : List Int),
+   expected : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), tail : List Int),
   link : MemberLink
 ) -> MemberOpen
   link
     NoMemberLink then NoMemberOpen
-    ShortLink fields then link-intent ((target, allowed, owner, id, required, follow, remaining, tail), fields)
+    ShortLink fields then link-intent ((target, allowed, expected, tail), fields)
 
 link-intent is fn (
   (target : MemberTarget, allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int),
-   owner : Int, id : Int, required : Boolean, follow : Boolean, remaining : Int, tail : List Int),
+   expected : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), tail : List Int),
   (suffix : List Int, version : (Int, Int, Int, Int, Int, Int, Int, Int, Int), text : List Int)
 ) -> MemberOpen
   version = allowed
     false then NoMemberOpen
-    true then link-choice ((target, text, owner, id, required, follow, remaining), tail)
+    true then link-choice ((target, text, tail), expected)
 
 link-choice is fn (
-  (target : MemberTarget, text : List Int, owner : Int, id : Int, required : Boolean, follow : Boolean, remaining : Int),
-  tail : List Int
+  (target : MemberTarget, text : List Int, tail : List Int),
+  (owner : Int, path : Optional List Int, id : Int, write : Boolean, required : Boolean, follow : Boolean, remaining : Int)
 ) -> MemberOpen
+  prior is (owner, path, id, write, required, follow, remaining)
   follow or (not (empty? tail))
     false then refuse-final required
-    true then expand-link (target, (text concat tail, owner, id, required, follow, remaining))
+    true then expand-link ((target, remaining), Followed (prior, text, tail))
 
 refuse-final is fn (required : Boolean) -> MemberOpen
   required
     true then MemberNotDirectory
     false then MemberLinkLimit
 
-expand-link is fn (
-  target : MemberTarget, next : (List Int, Int, Int, Boolean, Boolean, Int)
-) -> MemberOpen
+expand-link is fn ((target : MemberTarget, remaining : Int), step : LinkStep) -> MemberOpen
+  remaining = 0
+    true then MemberLinkLimit
+    false then expand-target (target, step)
+
+expand-target is fn (target : MemberTarget, step : LinkStep) -> MemberOpen
   target
-    VerifiedTarget fields then link-lookup (fields, next)
+    VerifiedTarget fields then link-lookup (fields, step)
     otherwise NoMemberOpen
 
 link-lookup is fn (
-  (lookup : RootLookup, inode : Inode, facts : (Int, Int, Int, Int, Int, Int)),
-  (text : List Int, owner : Int, id : Int, required : Boolean, follow : Boolean, remaining : Int)
-) -> MemberOpen
-  remaining = 0
-    true then MemberLinkLimit
-    false then link-parent ((inode, text, owner, id, required, follow, remaining - 1), lookup)
-
-link-parent is fn (
-  (inode : Inode, text : List Int, owner : Int, id : Int, required : Boolean, follow : Boolean, left : Int),
-  lookup : RootLookup
+  (lookup : RootLookup, inode : Inode, facts : (Int, Int, Int, Int, Int, Int)), step : LinkStep
 ) -> MemberOpen
   lookup
-    SelectedMember fields then link-history (fields, (inode, text, owner, id, required, follow, left))
+    SelectedMember fields then link-history (fields, (inode, step))
     otherwise NoMemberOpen
 
 link-history is fn (
   (entry : WalkEntry, tickets : List Int, name : List Int, number : Int, hint : Int),
-  (inode : Inode, text : List Int, owner : Int, id : Int, required : Boolean, follow : Boolean, left : Int)
+  (inode : Inode, step : LinkStep)
 ) -> MemberOpen
   inode
-    ChecksummedInode fields then link-ticket (fields, (entry, tickets, number, text, owner, id, required, follow, left))
+    ChecksummedInode fields then link-ticket (fields, (entry, tickets, number, step))
     otherwise NoMemberOpen
 
 link-ticket is fn (
   (table : InodeTable, number : Int, ticket : Int, seed : Int, bytes : List Int),
-  (entry : WalkEntry, tickets : List Int, expected : Int, text : List Int, owner : Int, id : Int, required : Boolean, follow : Boolean, left : Int)
+  (entry : WalkEntry, tickets : List Int, expected : Int, step : LinkStep)
 ) -> MemberOpen
   (number = expected) and (not (tickets contains-entry ticket))
     false then NoMemberOpen
-    true then restart-search (entry, (tickets append ticket, text, owner, id, required, follow, left))
+    true then restart-search ((entry, tickets append ticket), step)
+
+restart-search is fn ((entry : WalkEntry, tickets : List Int), step : LinkStep) -> MemberOpen
+  step
+    Followed fields then restart-kind ((entry, tickets), fields)
+
+restart-kind is fn (
+  (entry : WalkEntry, tickets : List Int),
+  (prior : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), text : List Int, tail : List Int)
+) -> MemberOpen
+  text
+    Empty then NoMemberOpen
+    Entry (first, rest) then restart-at ((entry, tickets, first), (prior, text, tail))
+
+restart-at is fn (
+  (entry : WalkEntry, tickets : List Int, first : Int),
+  (prior : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), text : List Int, tail : List Int)
+) -> MemberOpen
+  first = 47
+    true then MemberAbsolute (tickets, Followed (prior, text, tail))
+    false then restart-relative (entry, (tickets, prior, text, tail))
 
 # Retain the containing directory's path, ranges and allocation.
 # Start with one relative component. Keep the complete replacement
 # suffix in the request for the next directory or link decision.
-restart-search is fn (
-  entry : WalkEntry, next : (List Int, List Int, Int, Int, Boolean, Boolean, Int)
+restart-relative is fn (
+  entry : WalkEntry, next : (List Int, (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), List Int, List Int)
 ) -> MemberOpen
   entry
     DirectoryAt fields then restart-directory (fields, next)
 
 restart-directory is fn (
   (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), previous : WalkQuery),
-  (tickets : List Int, text : List Int, owner : Int, id : Int, required : Boolean, follow : Boolean, left : Int)
+  (tickets : List Int, prior : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), text : List Int, tail : List Int)
 ) -> MemberOpen
-  suffix is (directory-prefix path) concat text
-  request is (owner, Some suffix, id, false, required, follow, left)
+  replacement is (directory-prefix path) concat text
+  request is redirect-to (prior, replacement concat tail)
+  step is Followed (prior, replacement, tail)
   filesystems ext4-directory relative-name text
     None then NoMemberOpen
-    Some name then restart-name ((observation, directory, path, tickets), (request, name))
+    Some name then restart-name ((observation, directory, path, tickets), (request, name, step))
+
+redirect-to is fn (
+  (owner : Int, path : Optional List Int, id : Int, write : Boolean, required : Boolean, follow : Boolean, remaining : Int),
+  suffix : List Int
+) -> (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)
+  (owner, Some suffix, id, false, required, follow, remaining - 1)
 
 restart-name is fn (
   (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), tickets : List Int),
-  (request : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), name : List Int)
+  (request : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), name : List Int, step : LinkStep)
 ) -> MemberOpen
   updated is DirectoryAt (observation, directory, path, OpeningName (name, request))
   walk-origin ((observation, directory), Some name)
     None then NoMemberOpen
-    Some size then MemberRedirect (updated, size, tickets, request)
+    Some size then MemberRedirect (updated, size, tickets, request, step)
 
 # Resolve the first block only when the caller resumes the search.
 # This uses the same mapping and ticket checks as a continuation page.
 redirect-walk is fn (
-  (entry : WalkEntry, size : Int, tickets : List Int, request : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int))
+  (entry : WalkEntry, size : Int, tickets : List Int, request : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), step : LinkStep)
 ) -> RootWalk
   rows : List (Int, Int, Int, List Int) is Empty
   resume-block (entry, 0, size, tickets, rows)
@@ -2942,7 +2972,7 @@ pub open-search is fn (result : MemberOpen) -> RootWalk
     otherwise UnavailableWalk
 
 redirect-request is fn (
-  (entry : WalkEntry, size : Int, tickets : List Int, request : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int))
+  (entry : WalkEntry, size : Int, tickets : List Int, request : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), step : LinkStep)
 ) -> Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)
   Some request
 
@@ -2950,6 +2980,27 @@ pub open-redirect is fn (result : MemberOpen) -> Optional (Int, Optional List In
   absent : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int) is None
   result
     MemberRedirect fields then redirect-request fields
+    otherwise absent
+
+relative-step is fn (
+  (entry : WalkEntry, size : Int, tickets : List Int, request : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), step : LinkStep)
+) -> LinkStep
+  step
+
+absolute-step is fn ((tickets : List Int, step : LinkStep)) -> LinkStep
+  step
+
+step-reply is fn (step : LinkStep) -> Optional ((Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), List Int, List Int)
+  step
+    Followed fields then Some fields
+
+pub open-continuation is fn (
+  result : MemberOpen
+) -> Optional ((Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), List Int, List Int)
+  absent : Optional ((Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), List Int, List Int) is None
+  result
+    MemberRedirect fields then step-reply (relative-step fields)
+    MemberAbsolute fields then step-reply (absolute-step fields)
     otherwise absent
 
 # TK-DEC-506. Only finish-search creates Searched, after the last
