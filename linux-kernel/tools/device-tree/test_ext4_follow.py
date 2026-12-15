@@ -6,13 +6,14 @@ from published_directory import VFS_LIBRARY
 from test_descriptor_handoff import MODULES
 from test_device_tree import Some, display
 from test_ext4 import REGION
+from test_ext4_blocks import USED, marked
 from test_ext4_descent import CHILD, directory
 from test_ext4_directory import record, sealed_leaf
 from test_ext4_extents import leaf
 from test_ext4_inode import GENERATION, inode
-from test_ext4_iteration import plan
+from test_ext4_iteration import WALK, plan
 from test_ext4_link import link_inode
-from test_ext4_lookup import LookupComparison, request
+from test_ext4_lookup import MEMBERS, ONE, LookupComparison, request
 from test_ext4_open import INSTALL, MOUNT, OPEN
 from test_ext4_walk import OPEN as DESCEND
 from test_namespace import TREE
@@ -99,22 +100,40 @@ class Ext4Follow(FollowComparison):
         # own block and reject the previous inode ticket.
         child = inode(CHILD, size=1024, sectors=2, mapping=leaf((0, 1, 27)))
         version = (*REGION[:4], 13, GENERATION, 3, 0o777, 1)
-        source = self.bind("child-record", child) + self.bind_block("child-data", directory())
-        source += self.bind("link-data", link_inode(b"x\xffy")) + self.bind("path", b"bin/shell")
-        self.listing([
+        self.show_stages = True
+        # Keep just this path and its two components. Check all three
+        # ticket requests at one call site before the checked transfer.
+        source = (self.bind_block("first", ONE) + self.bind("child-record", child)
+                  + self.bind_block("child-data", directory()) + self.bind("link-data", link_inode(b"x\xffy"))
+                  + self.bind("path", b"bin/shell") + WALK + PAIR + page("complete", "start", 15, 25600, "first"))
+        source += """
+lookup is filesystems ext4 lookup-root
+found? is filesystems ext4 member-found?
+bin is path select-index (0 .. 3)
+shell is path select-index (4 .. 9)
+"""
+        self.root_entry([
             ("filesystems ext4 open-redirect picked",
              display(Some((7, Some(b"bin/x\xffy"), 9, False, False, True, 39)))),
-            ("ask (continued, (17, 1024))", "None"),
-            ("ask (continued, (20, 1024))", "None"),
-            ("ask (continued, (21, 1024))", plan(21, 3)),
+            ("filesystems ext4 open-continuation picked",
+             display(Some(((7, Some(b"bin/shell"), 9, False, False, True, 40), b"bin/x\xffy", b"")))),
+            ("requests", display([True, True, True])),
             ("found? (filesystems ext4 search-result answered)", "Some false"),
-        ], source + DESCEND + page("listed", "pending", 18, 27648, "child-data") + OPEN + f"""
+        ], bits=MEMBERS, prefix=marked(USED | {27}), compatible=0x1C,
+           extra=source + DESCEND + page("listed", "pending", 18, 27648, "child-data") + f"""
 file is lookup (listed, shell)
 link is inspect-target ((file, 20, 256), Some (facts, 20, 11264, 256, link-data))
 initial is (7, Some path, 9, false, false, true, 40)
-picked is select-member (link, (Some initial, Some (initial, {display(version)})))
+picked is filesystems ext4 member-open (link, (Some initial, Some (initial, {display(version)})))
 continued is filesystems ext4 open-search picked
-""" + checked_page("answered", "continued", 21, 27648, "child-data"), blocks=(27,))
+tickets is transfers append 17 append 20 append 21
+expected? is fn (n : Int, observed : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))) -> Boolean
+  observed
+    None then n < 21
+    Some fields then (n = 21) and (fields = ({display(REGION)}, (21, 3072, 1024, 1024)))
+answers : List Boolean is Empty
+requests is tickets fold answers {{ seen, n }} seen append (expected? (n, ask (continued, (n, 1024))))
+""" + checked_page("answered", "continued", 21, 27648, "child-data"))
 
     def test_errors(self):
         stale = (*REGION[:4], 13, GENERATION + 1, 7, 0o777, 1)
