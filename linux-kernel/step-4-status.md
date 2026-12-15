@@ -189,7 +189,12 @@ leave the stack budget and live transfer open.
 The [root partition reader](step-4-root-block.md) selects the Q35
 root device separately from the seed, checks partition bounds, splits
 reads and verifies completion before supplying filesystem bytes.
-Both saved Linux boots report ext4 at `/dev/vda1`. The [primary
+Both saved Linux boots report ext4 at `/dev/vda1`. A [primary GPT scan](step-4-root-block.md#discovering-the-root-partition)
+now derives the partition location from supplied blocks. Both 512-byte
+and 4096-byte logical blocks led to the same synthetic byte range.
+A separate combined check used a different start and followed both
+transfers through the ext4 geometry reader. Live discovery, alternate
+table recovery and boot from that partition remain open. The [primary
 geometry check](step-4-root-block.md#primary-ext4-record) uses invented
 extents and records. The [checksum check](step-4-root-block.md#primary-checksum-and-metadata-seed)
 retains a metadata seed only when the primary checksum and layout
@@ -249,7 +254,7 @@ The [descriptor path](step-4-source-descriptors.md#reading-a-regular-root-member
 requires both an exact byte receipt and the matching target result
 before advancing an alias. Live permission
 checks, user copies, stable media, indexed directories,
-external extent nodes, other groups, partition discovery, queue
+external extent nodes, other groups, live partition discovery, queue
 operation, full filesystem validation and a live root mount remain open.
 
 The [ELF interpreter decision](step-4-elf-interpreter.md) now reads

@@ -15,6 +15,110 @@ checks those records as data. The [selector](kernel/arch/x86_64/board/q35-root.t
 requires matching device and generation observations and partition one.
 The seed slot fails even with a matching serial and capacity.
 
+## Discovering the root partition
+
+The [reference configuration](labs/qemu/x86_64/reference-kernel.config)
+enables EFI partition support. Both Linux inventories show slots
+1, 14 and 15. The distribution command line also uses a partition
+GUID. The [GPT contract](knowledge/common/driver-frameworks.md#lk-driver-gpt-001--locating-the-root-partition)
+explains the numbering and units. The following comparisons use
+invented tables. They leave the actual image layout unverified.
+
+[TK-DEC-514](design/root-block.md#tk-gpt-read-001) computes
+[CRC-32](kernel/checksums/crc32.t) with a fresh seed of zero.
+The [comparison](tools/device-tree/test_crc32.py) checks the
+standard `123456789` vector, invalid values, split updates and all
+40 input and register bits against an independent calculation.
+Continuing the checksum across 32 zero-filled pages gave the same
+result as a single calculation over 16384 bytes.
+
+TK-DEC-515 first checks the protective MBR, including a protective
+entry in the fourth slot and an obsolete size. Hybrid and duplicate
+protective entries fail. The [header cases](tools/device-tree/test_gpt.py)
+recalculate both valid and invalid layouts with a correct header
+checksum. A 128-slot primary array starting at logical block 2
+can end just before block 34 on a 512-byte disk, or block 6
+on a 4096-byte disk. Moving usable space one block earlier fails.
+The alternate end must also leave room for its array and header.
+
+TK-DEC-516 sends the [reader](kernel/drivers/gpt.t) five slots in
+two pieces. The [cases](tools/device-tree/test_gpt_read.py)
+require a 512-byte read at offset 2048 and a 128-byte read at
+2560. No result is available after the first piece. Slot 2 is
+unused. Slot 5 spans exactly one block. The reader rejects an
+overlap between slots 3 and 5 even when selecting slot 1. Changing
+the last byte of slot 5 without updating the checksum withholds
+slot 1 too. Reusing an earlier ticket, changing the region or
+returning a malformed final piece cannot complete the operation.
+
+The first file caller omitted a direct reference to the checksum
+dependency. An explicit one-byte control selects it in both
+interpreter modes. The compiler also rejected equality on a nested
+optional request. Matching presence and comparing the disk and read
+tuples separately preserves every field.
+
+### From a board observation to ext4
+
+TK-DEC-517 ties the [Q35 selector](kernel/arch/x86_64/board/q35-root.t)
+to discovery. It checks the original device, generation, capacity,
+block size and transfer limit when consuming the result. The seed
+device, a different slot or changed session cannot supply the root.
+
+The [board cases](tools/device-tree/test_gpt_root.py) use a 128-slot
+array with four occupied slots, including the last. The 512-byte
+layout uses 34 transfers and the 4096-byte layout uses six. Each
+transfer goes through the byte reader and virtio conversion. The
+fixture supplies the expected sector and length independently.
+
+| Logical bytes | Root blocks, inclusive | Start sector | Sector count | Byte base | Byte length |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 512 | 2048 through 6143 | 2048 | 4096 | 1048576 | 2097152 |
+| 4096 | 256 through 767 | 2048 | 4096 | 1048576 | 2097152 |
+
+The [combined case](tools/device-tree/test_gpt_ext4.py) moved the
+root to sectors 4096 through 8191. The [ext4 reader](kernel/filesystems/ext4.t)
+requested 1024 bytes at offset 1024. The first transfer at sector
+4098 left the primary record unavailable. The second at 4099
+completed the read. The decoder reported 512 filesystem blocks of
+4096 bytes each on the partition at byte 2097152. Substituting
+the whole disk for that partition withheld the observation.
+
+### Cost and verification
+
+Two comparisons ended with code 241 after the interpreter checks
+and `-O0` artifact check. Neither recorded a compiled answer. The
+cause remains unknown. The [mock checks](tools/device-tree/README.md#check-when-the-comparison-stops)
+confirmed that an unsuccessful application result stops the runner
+before the next profile.
+
+The first case grouped three 4096-byte headers. Each now runs in
+its own application with shared zero padding. The second case
+covered the complete 4096-byte board path. Review of the [compiler
+runtime](../src/topal-compiler/src/runtime/list_int_range_selection.ll)
+showed that each field selection walked the whole input, even for
+a short field. The revised reader decodes header fields from a
+92-byte prefix and checks the reserved remainder separately. It
+scans the type GUIDs in one pass over each array page, retaining
+only the 32 location and identity bytes of occupied slots for
+decoding. All 16384 bytes still contribute to the checksum.
+The complete board comparison passed without changing the inputs,
+resource limits or timeout.
+
+High-risk self-review covered read identity, entry order, bounds,
+GUID uniqueness, overlap, checksum coverage and conversion to
+512-byte sectors. The storage owner must still bound slot counts,
+keep the view stable, serialize requests and assign fresh tickets.
+These synthetic observations provide no live device, partition
+repair, hybrid layout support, filesystem mount or guest boot.
+
+All [20 new cases](tools/device-tree/README.md#check-primary-gpt-discovery)
+passed in stages under the 512 MiB wrapper with swap disabled.
+The directory and file interpreter results agreed with the expected
+answers. Both hosted x86-64 profiles passed the build, artifact
+and result checks. Five regressions passed too, covering the board
+selection, bound partition reads and both ext4 primary transfers.
+The two runner mock tests passed separately.
+
 ## Following one read
 
 The [byte reader](kernel/drivers/block-read.t) admits only an in-range
