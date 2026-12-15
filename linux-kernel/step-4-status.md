@@ -189,6 +189,10 @@ leave the stack budget and live transfer open.
 The [root partition reader](step-4-root-block.md) selects the Q35
 root device separately from the seed, checks partition bounds, splits
 reads and verifies completion before supplying filesystem bytes.
+[Session setup](step-4-root-block.md#deriving-the-disk-session)
+derives geometry and transfer limits from consistent synthetic
+configuration words and checks queue readiness. The compiler verified
+the allocation bound and LLVM for one transfer predicate.
 [Virtio messages](step-4-root-block.md#virtio-read-and-identity-messages)
 now carry this comparison from an invented identity reply through
 five reads to preliminary ext4 geometry. A short final completion
