@@ -310,18 +310,27 @@ pub session-read is fn (
 Cursor is Union
   Position : ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), Int)
 
+Order is Union
+  Reserved : (Cursor, BlockCommand)
+
 pub BlockPort is Union
   NoPort
   IdlePort : Cursor
-  PreparedPort : (Cursor, BlockCommand)
+  PreparedPort : Order
+  PostedPort : Order
+  UsedPort : Order
+  BrokenPort : Order
 
-pub PortPhase is Enum (Unavailable, Idle, Prepared)
+pub PortPhase is Enum (Unavailable, Idle, Prepared, Posted, Used, Broken)
 
 pub port-phase is fn (port : BlockPort) -> PortPhase
   port
     NoPort then Unavailable
     IdlePort cursor then Idle
     PreparedPort order then Prepared
+    PostedPort order then Posted
+    UsedPort order then Used
+    BrokenPort order then Broken
 
 depth? is fn (size : Int) -> Boolean
   sizes is collect (4 iterate ({ n } n * 2) take-while ({ n } n <= 32768))
@@ -365,7 +374,7 @@ room is fn ((revision : Int, entries : Int, segment : Int, slots : Int, space : 
 reserve is fn (cursor : Cursor, command : BlockCommand) -> BlockPort
   command
     NoCommand then IdlePort cursor
-    otherwise PreparedPort (cursor, command)
+    otherwise PreparedPort (Reserved (cursor, command))
 
 prepare-read is fn (
   (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), completed : Int),
@@ -398,8 +407,12 @@ pub reserve-identity is fn (port : BlockPort, ticket : Int) -> BlockPort
     IdlePort cursor then queue-identity (cursor, ticket)
     otherwise port
 
-retained is fn ((cursor : Cursor, command : BlockCommand)) -> BlockCommand
+held is fn ((cursor : Cursor, command : BlockCommand)) -> BlockCommand
   command
+
+retained is fn (order : Order) -> BlockCommand
+  order
+    Reserved fields then held fields
 
 pub port-frame is fn (port : BlockPort) -> Optional ((Int, Int, Int, Int, Int), List Int, Int)
   absent : Optional ((Int, Int, Int, Int, Int), List Int, Int) is None
@@ -423,3 +436,145 @@ pub ring-position is fn (completed : Int, size : Int) -> Optional (Int, Int, Int
   (completed >= 0) and (depth? size)
     false then absent
     true then Some (indices (completed, size))
+
+# TK-DEC-527. The ordinal belongs to the owner. The device sees only
+# the next available index and the head in the selected slot.
+submission is fn (
+  (device : Int, lifetime : Int, sectors : Int, unit : Int, maximum : Int),
+  (revision : Int, completed : Int)
+) -> (Int, Int, Int, Int)
+  (device, lifetime, revision, completed + 1)
+
+data-size is fn ((request : (Int, Int, Int, Int, Int), key : (Int, Int, Int, Int, Int))) -> Int
+  read-size request
+
+payload is fn (command : BlockCommand) -> Int
+  command
+    GetIdentity owner then 20
+    ReadSectors details then data-size details
+    NoCommand then 0
+
+parts is fn ((full : Int, remainder : Int), segment : Int) -> (Int, Int, Int)
+  (full, segment, remainder + 1)
+
+split-payload is fn (length : Int, segment : Int) -> (Int, Int, Int)
+  segment = 0
+    true then (0, 0, 0)
+    false then parts ((length - 1) /% segment, segment)
+
+available-entry is fn ((slot : Int, previous : Int, next : Int)) -> (Int, Int, Int)
+  (slot, next, 0)
+
+order-fields is fn (
+  (session : (Int, Int, Int, Int, Int), completed : Int, length : Int),
+  (revision : Int, size : Int, segment : Int, slots : Int, space : Int)
+) -> ((Int, Int, Int, Int), (Int, Int, Int), (Int, Int, Int))
+  token is submission (session, (revision, completed))
+  entry is available-entry (indices (completed, size))
+  (token, entry, split-payload (length, segment))
+
+cursor-order is fn (
+  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), completed : Int),
+  command : BlockCommand
+) -> ((Int, Int, Int, Int), (Int, Int, Int), (Int, Int, Int))
+  order-fields ((session, completed, payload command), budget)
+
+describe is fn (
+  (cursor : Cursor, command : BlockCommand)
+) -> ((Int, Int, Int, Int), (Int, Int, Int), (Int, Int, Int))
+  cursor
+    Position data then cursor-order (data, command)
+
+proposal is fn (order : Order) -> ((Int, Int, Int, Int), (Int, Int, Int), (Int, Int, Int))
+  order
+    Reserved fields then describe fields
+
+pub Publication is Union
+  NoPublication
+  PublishChain : ((Int, Int, Int, Int), (Int, Int, Int), (Int, Int, Int))
+
+pub port-plan is fn (port : BlockPort) -> Publication
+  port
+    PreparedPort order then PublishChain (proposal order)
+    otherwise NoPublication
+
+posted? is fn (
+  (token : (Int, Int, Int, Int), entry : (Int, Int, Int), shape : (Int, Int, Int)),
+  (observed : (Int, Int, Int, Int), actual : (Int, Int, Int), split : (Int, Int, Int))
+) -> Boolean
+  (token = observed) and ((entry = actual) and (shape = split))
+
+confirm-publication is fn (
+  order : Order, observed : ((Int, Int, Int, Int), (Int, Int, Int), (Int, Int, Int))
+) -> BlockPort
+  posted? (proposal order, observed)
+    false then BrokenPort order
+    true then PostedPort order
+
+published is fn (
+  order : Order, observed : ((Int, Int, Int, Int), (Int, Int, Int), (Int, Int, Int))
+) -> BlockPort
+  same-order? (order, private-key observed)
+    false then PreparedPort order
+    true then confirm-publication (order, observed)
+
+pub port-posted is fn (
+  port : BlockPort, observed : ((Int, Int, Int, Int), (Int, Int, Int), (Int, Int, Int))
+) -> BlockPort
+  port
+    PreparedPort order then published (order, observed)
+    otherwise port
+
+private-key is fn (
+  (token : (Int, Int, Int, Int), entry : (Int, Int, Int), shape : (Int, Int, Int))
+) -> (Int, Int, Int, Int)
+  token
+
+same-order? is fn (order : Order, token : (Int, Int, Int, Int)) -> Boolean
+  (private-key (proposal order)) = token
+
+check-used is fn (
+  (order : Order, slot : Int), entry : (Int, Int, Int)
+) -> BlockPort
+  length is (payload (retained order)) + 1
+  entry = (slot, 0, length)
+    false then BrokenPort order
+    true then UsedPort order
+
+used-slot is fn (
+  (order : Order, slot : Int), report : Optional (Int, Int, Int)
+) -> BlockPort
+  report
+    None then BrokenPort order
+    Some entry then check-used ((order, slot), entry)
+
+progress is fn (
+  (order : Order, slot : Int, next : Int),
+  (index : Int, report : Optional (Int, Int, Int))
+) -> BlockPort
+  index = next
+    false then BrokenPort order
+    true then used-slot ((order, slot), report)
+
+observe is fn (
+  (slot : Int, next : Int, head : Int),
+  (order : Order, index : Int, report : Optional (Int, Int, Int))
+) -> BlockPort
+  index = ((next + 65535) % 65536)
+    true then PostedPort order
+    false then progress ((order, slot, next), (index, report))
+
+check-index is fn (
+  (expected : (Int, Int, Int, Int), entry : (Int, Int, Int), shape : (Int, Int, Int)),
+  (order : Order, token : (Int, Int, Int, Int), index : Int, report : Optional (Int, Int, Int))
+) -> BlockPort
+  token = expected
+    false then PostedPort order
+    true then observe (entry, (order, index, report))
+
+pub port-used is fn (
+  port : BlockPort, (token : (Int, Int, Int, Int), index : Int, report : Optional (Int, Int, Int))
+) -> BlockPort
+  port
+    PostedPort order then check-index (proposal order, (order, token, index, report))
+    otherwise port
