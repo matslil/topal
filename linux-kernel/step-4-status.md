@@ -222,7 +222,11 @@ The [delegated open](step-4-root-block.md#opening-an-ext4-member)
 can use one ordinary name from a final relative link to continue in
 the containing directory. The synthetic `/bin/sh` open selects
 `busybox` under a separate grant and returns descriptor 0. No program
-was run from that file. General traversal and other link storage
+was run from that file. A [pathname from the VFS](step-4-root-block.md#searching-from-a-delegated-pathname)
+now supplies successive names to the root and child directory search.
+The synthetic `/disk/bin//shell` comparison reaches the same descriptor
+through two directory grants and a final regular-file decision.
+Parent components, absolute link targets and other link storage
 representations remain open.
 [Regular file reads](step-4-root-block.md#reading-a-regular-file)
 clip each piece to the request, block and file size. Holes and unwritten
