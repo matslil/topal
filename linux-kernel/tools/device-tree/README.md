@@ -159,6 +159,26 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   VirtioRoot.test_discovery
 ```
 
+## Check observations for one transfer
+
+Review the [three event transitions](../../kernel/transport/virtio-block.t)
+and the [synthetic observations](test_virtio_reader.py) before selecting
+these comparisons. Follow the [same staging and failure checks](#check-partition-discovery).
+The prepared reader must return the same five bytes whether the owner
+submits each observation separately or hands over all three together.
+
+Vary the submission identity independently for each record. Expect
+`Prepared`, `Posted` and `Used` respectively. A delayed matching buffer
+can complete the last case. A grouped observation must leave a partly
+completed submission alone. A short control record and a device error
+both withhold data, but only the latter can return an idle port.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_virtio_reader.py -f -v \
+  VirtioReader.test_transfer VirtioReader.test_transfer_keys \
+  VirtioReader.test_partial_transfer VirtioReader.test_transfer_failure VirtioReader.test_transfer_order
+```
+
 ## Check one logical read across transfers
 
 Review the [read selection](../../kernel/drivers/block-read.t),

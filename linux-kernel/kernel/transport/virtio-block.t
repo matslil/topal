@@ -1006,6 +1006,30 @@ pub reader-event is fn (reader : BlockReader, event : ReaderEvent) -> BlockReade
     ActiveRead data then observed-port (observe-port (reader-port reader, event), data)
     otherwise reader
 
+# TK-DEC-538. Each receipt retains its own submission identity.
+# Only a reclaimed port can have a reply. A malformed port ignores
+# later observations, so the byte reader needs just the final state.
+pub reader-transfer is fn (
+  reader : BlockReader,
+  (publication : ((Int, Int, Int, Int), (Int, Int, Int), (Int, Int, Int)),
+   control : ((Int, Int, Int, Int), Int, Optional (Int, Int, Int)),
+   buffer : ((Int, Int, Int, Int), List Int))
+) -> BlockReader
+  receipts is (publication, control, buffer)
+  read-progress reader
+    ActiveRead data then observed-port (transfer-events (reader-port reader, receipts), data)
+    otherwise reader
+
+transfer-events is fn (
+  port : BlockPort,
+  (publication : ((Int, Int, Int, Int), (Int, Int, Int), (Int, Int, Int)),
+   control : ((Int, Int, Int, Int), Int, Optional (Int, Int, Int)),
+   buffer : ((Int, Int, Int, Int), List Int))
+) -> BlockPort
+  port-phase port
+    Prepared then port-reclaimed (port-used (port-posted (port, publication), control), buffer)
+    otherwise port
+
 delivered-bytes is fn (
   (region : (Int, Int, Int, Int, Int, Int), bytes : List Int),
   (ticket : Int, offset : Int, count : Int, space : Int)
