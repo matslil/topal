@@ -95,3 +95,68 @@ pub virtio-return is fn (
   virtio-read requested
     None then unmatched ()
     Some expected then received ((requested, expected), (completed, status, data))
+
+# TK-DEC-518. Only the header bytes are device-readable. The owner
+# retains both keys privately and reserves the entire writable part.
+pub BlockCommand is Union
+  NoCommand
+  ReadSectors : ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int))
+
+allowed? is fn (
+  (source : Int, observed : Int, ticket : Int, sector : Int, count : Int),
+  (device : Int, generation : Int, capacity : Int, unit : Int, limit : Int, space : Int)
+) -> Boolean
+  start is sector * 512
+  length is count * 512
+  valid is session? (device, generation, capacity, unit, limit)
+  current is (device = source) and (generation = observed)
+  fits is (length <= limit) and ((length + 1) <= space)
+  disk is drivers block-read block-range? (sector, count, capacity)
+  (valid and current) and (fits and (disk and (aligned? (start, length, unit))))
+
+admit-read is fn (
+  (device : Int, generation : Int, capacity : Int, unit : Int, limit : Int),
+  (space : Int, request : (Int, Int, Int, Int, Int), key : (Int, Int, Int, Int, Int))
+) -> BlockCommand
+  allowed? (key, (device, generation, capacity, unit, limit, space))
+    false then NoCommand
+    true then ReadSectors (request, key)
+
+pub read-command is fn (
+  (session : (Int, Int, Int, Int, Int), space : Int), requested : Optional (Int, Int, Int, Int, Int)
+) -> BlockCommand
+  requested
+    None then NoCommand
+    Some request then planned (request, (session, space))
+
+planned is fn (
+  request : (Int, Int, Int, Int, Int), (session : (Int, Int, Int, Int, Int), space : Int)
+) -> BlockCommand
+  sector-range request
+    None then NoCommand
+    Some key then admit-read (session, (space, request, key))
+
+little-word is fn (value : Int) -> List Int
+  empty : List Int is Empty
+  a is value % 256
+  b is (quotient (value /% 256)) % 256
+  c is (quotient (value /% 65536)) % 256
+  d is (quotient (value /% 16777216)) % 256
+  empty append a append b append c append d
+
+header is fn (kind : Int, sector : Int) -> List Int
+  words is (little-word kind) concat (little-word 0)
+  high is quotient (sector /% 4294967296)
+  words concat (little-word sector) concat (little-word high)
+
+read-fields is fn ((device : Int, generation : Int, ticket : Int, sector : Int, count : Int)) -> Optional ((Int, Int, Int, Int, Int), List Int, Int)
+  Some ((device, generation, ticket, sector, count), header (0, sector), (count * 512) + 1)
+
+sector-key is fn ((request : (Int, Int, Int, Int, Int), key : (Int, Int, Int, Int, Int))) -> (Int, Int, Int, Int, Int)
+  key
+
+pub command-frame is fn (command : BlockCommand) -> Optional ((Int, Int, Int, Int, Int), List Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int), List Int, Int) is None
+  command
+    NoCommand then absent
+    ReadSectors details then read-fields (sector-key details)
