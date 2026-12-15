@@ -857,3 +857,114 @@ pub reader-consumed is fn (reader : BlockReader, current : (Int, Int, Int)) -> B
   reader
     FinishedRead data then return-port (data, current)
     otherwise NoPort
+
+# TK-DEC-532. The owner supplies observations. The driver selects
+# each next window and consumes the matching reply exactly once.
+pub ReaderEvent is Union
+  PublishedRead : ((Int, Int, Int, Int), (Int, Int, Int), (Int, Int, Int))
+  ObservedRead : ((Int, Int, Int, Int), Int, Optional (Int, Int, Int))
+  ReclaimedRead : ((Int, Int, Int, Int), List Int)
+
+pub reader-posted is fn (
+  receipt : ((Int, Int, Int, Int), (Int, Int, Int), (Int, Int, Int))
+) -> ReaderEvent
+  PublishedRead receipt
+
+pub reader-used is fn (
+  report : ((Int, Int, Int, Int), Int, Optional (Int, Int, Int))
+) -> ReaderEvent
+  ObservedRead report
+
+pub reader-reclaimed is fn (receipt : ((Int, Int, Int, Int), List Int)) -> ReaderEvent
+  ReclaimedRead receipt
+
+observe-port is fn (port : BlockPort, event : ReaderEvent) -> BlockPort
+  event
+    PublishedRead receipt then port-posted (port, receipt)
+    ObservedRead report then port-used (port, report)
+    ReclaimedRead receipt then port-reclaimed (port, receipt)
+
+request-count is fn ((ticket : Int, offset : Int, count : Int, space : Int)) -> Int
+  count
+
+requested-size is fn (
+  (region : (Int, Int, Int, Int, Int, Int), request : (Int, Int, Int, Int))
+) -> Int
+  request-count request
+
+range-size is fn (range : ReadRange) -> Int
+  range
+    ChosenRange fields then requested-size fields
+
+more is fn ((port : BlockPort, range : ReadRange), gathered : List Int) -> BlockReader
+  next is drivers block-read block-piece (selected range, entry-count gathered)
+  reserved is reserve-read (port, drivers block-read block-request next)
+  reserved
+    PreparedPort order then ActiveRead (reserved, range, gathered)
+    otherwise FinishedRead (port, range, InvalidTransfer)
+
+received-piece is fn ((port : BlockPort, range : ReadRange), gathered : List Int) -> BlockReader
+  (entry-count gathered) = (range-size range)
+    true then FinishedRead (port, range, Received gathered)
+    false then more ((port, range), gathered)
+
+accept-piece is fn (
+  (order : Order, bytes : List Int), (range : ReadRange, prefix : List Int)
+) -> BlockReader
+  piece is drivers block-read block-piece (selected range, entry-count prefix)
+  completed is drivers block-read block-complete (piece, read-result (order, bytes))
+  free is release order
+  drivers block-read block-result (completed, label range)
+    ReadBytes part then received-piece ((free, range), prefix concat part)
+    ReadIoError then FinishedRead (free, range, FailedRead)
+    UnsupportedRead then FinishedRead (free, range, UnsupportedTransfer)
+    otherwise FinishedRead (free, range, InvalidTransfer)
+
+observed-port is fn (port : BlockPort, (range : ReadRange, prefix : List Int)) -> BlockReader
+  port
+    RepliedPort reply then accept-piece (reply, (range, prefix))
+    BrokenPort order then FinishedRead (port, range, InvalidTransfer)
+    otherwise ActiveRead (port, range, prefix)
+
+step-reader is fn (
+  (port : BlockPort, range : ReadRange, prefix : List Int), event : ReaderEvent
+) -> BlockReader
+  observed-port (observe-port (port, event), (range, prefix))
+
+pub reader-event is fn (reader : BlockReader, event : ReaderEvent) -> BlockReader
+  reader
+    ActiveRead data then step-reader (data, event)
+    otherwise reader
+
+delivered-bytes is fn (
+  (region : (Int, Int, Int, Int, Int, Int), bytes : List Int),
+  (ticket : Int, offset : Int, count : Int, space : Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
+  Some (region, ticket, offset, count, bytes)
+
+delivery is fn (
+  (region : (Int, Int, Int, Int, Int, Int), request : (Int, Int, Int, Int)), bytes : List Int
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
+  delivered-bytes ((region, bytes), request)
+
+deliver is fn (
+  range : ReadRange, bytes : List Int
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
+  range
+    ChosenRange fields then delivery (fields, bytes)
+
+deliver-answer is fn (
+  (port : BlockPort, range : ReadRange, answer : ReaderResult), current : (Int, Int, Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int) is None
+  owned-answer (range, (answer, current))
+    Received bytes then deliver (range, bytes)
+    otherwise absent
+
+pub reader-delivery is fn (
+  reader : BlockReader, current : (Int, Int, Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int) is None
+  reader
+    FinishedRead data then deliver-answer (data, current)
+    otherwise absent
