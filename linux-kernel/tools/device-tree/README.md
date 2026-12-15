@@ -568,6 +568,57 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4Miss.test_binding Ext4MissingSlot.test_delivery
 ```
 
+## Open an ext4 directory
+
+Use the [hosted module setup](#check-the-published-directory-modules)
+with the [directory cases](test_ext4_open_directory.py). The mount
+itself has no suffix. For a selected `usr/bin`, both `usr//bin/`
+and `usr/bin///` reach that directory under their own grants.
+Changing the spelling after the grant or leaving a further component
+must withhold the proposal.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_open_directory.py -f -v \
+  DirectoryEndpoint.test_mount DirectoryEndpoint.test_grant DirectoryEndpoint.test_member
+```
+
+Check the read decision separately from the earlier search. The
+one-block cases explicitly select the linear layout, except for
+the hash-order comparison. That comparison must permit an exact
+search and refuse unsupported iteration. The child case compares
+four refused inputs and one valid control in a single fold.
+The next bitmap read requires a different ticket from the child inode.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_open_directory.py -f -v \
+  DirectoryRead.test_mount DirectoryRead.test_hash_order DirectoryRead.test_child_grants \
+  DirectoryRead.test_child_plan DirectoryRead.test_private
+```
+
+An independent listing can support a lookup even if the directory
+open's own bitmap read failed. It cannot supply the rows for that
+open. Compare the retained request and proposal again at EOF.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_open_directory.py -f -v \
+  DirectorySelection.test_request DirectorySelection.test_independent DirectorySelection.test_child
+```
+
+The [descriptor comparisons](test_ext4_directory_slot.py) add the
+namespace, table, directory cursor, open flags, descriptor arguments
+and x86-64 record encoder. The inherited streams and executable
+occupy slots 0 through 3. Expect the next open to return 4. For
+`/disk/bin//`, compare the first two records with 48 expected
+bytes and the last record with 32 bytes. After both receipts,
+expect zero bytes at EOF. All mounts, file records
+and delivery replies are fixed data. These tests run no guest
+workload and make no filesystem requests for the sample paths.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_directory_slot.py -f -v \
+  DirectorySlot.test_mount DirectorySlot.test_child
+```
+
 ## Check a regular file read
 
 Start with [the selected inode](#check-a-root-member) and

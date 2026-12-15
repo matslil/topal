@@ -229,6 +229,11 @@ through two directory grants and a final regular-file decision.
 For [a missing component](step-4-root-block.md#confirming-a-missing-component)
 the read-only owner can return `ENOENT` without consuming a descriptor.
 The search must finish under the same request and proposal.
+[Directory opens](step-4-root-block.md#opening-a-directory-on-the-mount)
+can use a complete linear listing from the mount itself or a selected
+child. The x86-64 comparison retains the inherited streams and
+executable and opens the directory at descriptor 4. Hash-ordered
+iteration and a live mount still require qualification.
 Parent components, absolute link targets and other link storage
 representations remain open.
 [Regular file reads](step-4-root-block.md#reading-a-regular-file)
