@@ -15,6 +15,71 @@ checks those records as data. The [selector](kernel/arch/x86_64/board/q35-root.t
 requires matching device and generation observations and partition one.
 The seed slot fails even with a matching serial and capacity.
 
+## Scheduling partition discovery
+
+[TK-DEC-534 to 537](design/root-block.md#tk-gpt-discovery-001)
+move ticket selection and the decision to continue a primary scan
+into the [GPT reader](kernel/drivers/gpt.t). The owner pins a disk
+view, supplies one slot and grants an exclusive ticket interval.
+The [comparisons](tools/device-tree/test_gpt_discovery.py) use five
+128-byte entries starting at logical block four. After the protective
+record and header, the first available ticket is 63.
+
+| Logical bytes | Ticket interval | Entry requests in bytes | Outcome |
+| ---: | --- | --- | --- |
+| 512 | `[61, 64)` | None | One ticket left for two pages |
+| 512 | `[61, 65)` | 512 at 2048, 128 at 2560 | Slot one at sector 1024 |
+| 4096 | `[61, 64)` | 640 at 16384 | Slot one at sector 8192 |
+
+The [transport](kernel/transport/virtio-block.t) reports progress
+against the complete original request. A [second view](tools/device-tree/test_virtio_reader.py)
+of the same five physical bytes received neither the result nor
+the port. A changed budget also failed. A matching owner received
+an idle port after a complete device error, a draining port after
+cancellation and a broken port after a short return.
+
+The interpreter rejected an initial parameter that named a tuple
+containing the scan type. Destructuring the tuple preserved the
+same state within the supported subset. The [128-slot board
+case](tools/device-tree/test_gpt_root.py) with 4096-byte blocks
+passed the directory interpreter and timed out in the file
+interpreter after 60 seconds. The reader now counts complete pages
+of zero entries without decoding each empty slot. The original
+inputs then passed both interpreters and both compiler profiles
+at the same limits. This does not identify the cause of the timeout.
+
+With the first page empty, the next entry still occupied slot five.
+Supplying the checksum of that entry alone invalidated the table.
+The [board and queue case](tools/device-tree/test_virtio_root.py)
+identified the bound disk, issued tickets 61 to 63 for sectors 0
+to 2 and selected a 4096-sector partition starting at sector 6144.
+The first request for 1024 bytes at relative offset 1024 started
+at sector 6146. The synthetic owner supplied publication receipts,
+used entries and buffers for each scheduled read.
+
+An initial application combined the new scheduler and the complete
+ext4 geometry check. Both interpreter modes passed, then the run
+ended with code 241 before a confirmed compiler build. The cause
+remains unknown. The board comparison now ends at the first
+filesystem request. The [separate comparison](#completing-a-logical-read)
+uses the same partition and checks both transfers and the geometry
+with explicit GPT tickets. A single compiled run covering both the
+new scheduler and that decoding remains unverified.
+
+For TK-DEC-534 through 537, 35 hosted tests passed in both
+interpreter modes and on compiled x86-64 at `-O0` and `-O2` under
+the 512 MiB limit with swap disabled. This covers eight discovery,
+six scan, three GPT board, thirteen logical reader and five virtio
+board cases. A lost test session left four scan results unconfirmed.
+All four passed in fresh workspaces. Each executable and its source
+dependencies were checked against the compiler manifest.
+
+High-risk self-review covered the exclusive ticket end, slot
+numbering, disk lifetime, final checksum, withheld partial results,
+cancellation and drain. The [checks](tools/device-tree/README.md#check-partition-discovery)
+assume one serialized owner. Live ownership, queue I/O, mounting
+and boot still need independent evidence.
+
 ## Completing a logical read
 
 [TK-DEC-530 to 533](design/root-block.md#tk-virtio-reader-001)
@@ -59,7 +124,7 @@ request at offset 1024 for 1024 bytes. The driver selects sectors
 delivery gives the same preliminary geometry as the [individual
 commands](#tracking-a-split-queue-request). The provider supplied
 only synthetic publication, used entry and buffer observations.
-The fixture still coordinates disk identification and the GPT scan.
+This earlier fixture coordinates disk identification and the GPT scan.
 
 The [failure comparisons](tools/device-tree/test_virtio_reader.py)
 distinguish a complete device error from an incomplete return.
