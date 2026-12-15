@@ -513,6 +513,35 @@ block mapping. These checks require a stable view to be meaningful
 on live storage. They do not prove data block allocation, exclusive
 ownership, journal state, mount eligibility or freshness.
 
+## TK-EXT4-ROOT-LOAD-001
+
+TK-DEC-539 schedules [the four metadata reads](#tk-ext4-allocation-001)
+for root inode 2 on one immutable partition view. The owner pins the
+region and grants four consecutive fresh tickets starting at a positive
+number, plus reusable result capacity. Require the complete interval
+within the grant's exclusive end before offering the primary read.
+Reject missing, unaligned or undersized storage and capacity below
+1024 bytes. Check the actual space for each later record once its size
+is known. The owner keeps the tickets distinct from other operations
+and serializes transitions.
+
+Use the [reader report](#tk-gpt-discovery-001) for the exact selection.
+A waiting reader has no delivery and consumes no ticket. Contradictory
+reports and completed reads without bytes end the attempt. Only the
+[verified primary](#tk-ext4-checksum-001) can select descriptor zero.
+Require a valid descriptor and inode table before requesting its bitmap.
+Only a verified allocation of inode 2 can select the root slot.
+Derive every request and validate every delivery through the existing
+per-record checks. Never take a metadata location or checksum seed
+from the caller.
+
+Only the allocated directory can supply a root entry. Recheck the
+complete partition view on use, including transfer geometry. Neither
+failure nor cancellation can accept a late report. Cancellation of a
+load leaves the owner responsible for retiring outstanding I/O. A
+loaded entry is input to block mapping. Mount eligibility and stable
+media require separate evidence.
+
 ## TK-EXT4-BLOCK-001
 
 TK-DEC-469 reads the [extent map](../knowledge/common/kernel-design.md#lk-core-ext4-006--extents-and-block-allocation)

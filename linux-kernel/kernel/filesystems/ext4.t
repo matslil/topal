@@ -919,6 +919,145 @@ pub allocated-root is fn (
   inode is allocated-inode ((observation, 2, ticket, space), delivery)
   root-entry (observation, root-directory inode)
 
+# TK-DEC-539. The next record retains the checked predecessor.
+# Each step spends one ticket regardless of its transfer count.
+RootRecord is Union
+  NeedPrimary : (Int, Int, Int, Int, Int, Int)
+  NeedDescriptor : Primary
+  NeedInodeMap : Descriptor
+  NeedRootSlot : InodeMap
+
+pub RootLoad is Union
+  RefusedRootLoad
+  ReadingRoot : (RootRecord, Int, Int)
+  MissingRootRead
+  UnusableMetadata
+  CancelledRootLoad
+  LoadedRoot : ((Int, Int, Int, Int, Int, Int), RootEntry)
+
+pub RootLoadPhase is Enum (LoadRefused, LoadingMetadata, LoadReadFailure, MetadataUnavailable, LoadCancelled, RootReady)
+
+pub root-load-phase is fn (load : RootLoad) -> RootLoadPhase
+  load
+    RefusedRootLoad then LoadRefused
+    ReadingRoot data then LoadingMetadata
+    MissingRootRead then LoadReadFailure
+    UnusableMetadata then MetadataUnavailable
+    CancelledRootLoad then LoadCancelled
+    LoadedRoot data then RootReady
+
+begin-root-load is fn (
+  (device : Int, generation : Int, base : Int, length : Int, unit : Int, limit : Int),
+  (first : Int, stop : Int, space : Int)
+) -> RootLoad
+  region is (device, generation, base, length, unit, limit)
+  current is (device > 0) and (generation > 0)
+  aligned is (units-fit? (base, unit)) and (units-fit? (length, unit))
+  fits is (base >= 0) and ((length >= 2048) and (limit >= unit))
+  grant is (first > 0) and (((stop - first) >= 4) and (space >= 1024))
+  (current and aligned) and (fits and grant)
+    false then RefusedRootLoad
+    true then ReadingRoot (NeedPrimary region, first, space)
+
+pub root-load is fn (volume : Optional (Int, Int, Int, Int, Int, Int), grant : (Int, Int, Int)) -> RootLoad
+  volume
+    None then RefusedRootLoad
+    Some region then begin-root-load (region, grant)
+
+load-selection is fn (
+  (record : RootRecord, ticket : Int, space : Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  record
+    NeedPrimary region then Some (region, primary-read (ticket, space))
+    NeedDescriptor primary then descriptor-read (primary, (0, ticket, space))
+    NeedInodeMap descriptor then inode-bitmap-read (descriptor, (ticket, space))
+    NeedRootSlot observation then root-read (observation, (ticket, space))
+
+pub root-load-request is fn (
+  load : RootLoad
+) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+  load
+    ReadingRoot data then load-selection data
+    otherwise absent
+
+next-root-read is fn (record : RootRecord, (ticket : Int, space : Int)) -> RootLoad
+  next is (record, ticket + 1, space)
+  load-selection next
+    None then UnusableMetadata
+    Some request then ReadingRoot next
+
+finish-root-load is fn (entry : RootEntry, region : (Int, Int, Int, Int, Int, Int)) -> RootLoad
+  entry
+    UnavailableRootEntry then UnusableMetadata
+    AllocatedDirectory data then LoadedRoot (region, entry)
+
+read-root-record is fn (
+  (record : RootRecord, ticket : Int, space : Int),
+  (region : (Int, Int, Int, Int, Int, Int), serial : Int, offset : Int, count : Int, bytes : List Int)
+) -> RootLoad
+  reply is Some (region, serial, offset, count, bytes)
+  grant is (ticket, space)
+  record
+    NeedPrimary source then next-root-read (NeedDescriptor (primary-geometry ((Some source, ticket), reply)), grant)
+    NeedDescriptor primary then next-root-read (NeedInodeMap (group-descriptor ((primary, 0, ticket, space), reply)), grant)
+    NeedInodeMap descriptor then next-root-read (NeedRootSlot (inode-bitmap ((descriptor, ticket, space), reply)), grant)
+    NeedRootSlot observation then finish-root-load (allocated-root ((observation, ticket, space), reply), region)
+
+root-load-delivery is fn (
+  (record : RootRecord, ticket : Int, space : Int),
+  delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
+) -> RootLoad
+  delivered
+    None then MissingRootRead
+    Some fields then read-root-record ((record, ticket, space), fields)
+
+waiting-root is fn (
+  load : RootLoad, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
+) -> RootLoad
+  delivered
+    None then load
+    Some fields then MissingRootRead
+
+root-progress is fn (
+  (record : RootRecord, ticket : Int, space : Int),
+  report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
+) -> RootLoad
+  data is (record, ticket, space)
+  report waiting
+    true then waiting-root (ReadingRoot data, report delivered)
+    false then root-load-delivery (data, report delivered)
+
+pub root-load-return is fn (
+  load : RootLoad,
+  report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
+) -> RootLoad
+  load
+    ReadingRoot data then root-progress (data, report)
+    otherwise load
+
+pub cancel-root-load is fn (load : RootLoad) -> RootLoad
+  load
+    ReadingRoot data then CancelledRootLoad
+    otherwise load
+
+current-entry is fn (
+  (region : (Int, Int, Int, Int, Int, Int), entry : RootEntry), source : (Int, Int, Int, Int, Int, Int)
+) -> RootEntry
+  source = region
+    true then entry
+    false then UnavailableRootEntry
+
+entry-on is fn (load : RootLoad, source : (Int, Int, Int, Int, Int, Int)) -> RootEntry
+  load
+    LoadedRoot fields then current-entry (fields, source)
+    otherwise UnavailableRootEntry
+
+pub loaded-root is fn (load : RootLoad, volume : Optional (Int, Int, Int, Int, Int, Int)) -> RootEntry
+  volume
+    None then UnavailableRootEntry
+    Some source then entry-on (load, source)
+
 # TK-DEC-470. This mapping is a candidate for an allocation check.
 # Keep the four read tickets, group dimensions, local metadata ranges,
 # both checksum seeds and the logical and physical addresses together.
