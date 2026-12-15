@@ -494,6 +494,48 @@ Both should request the inode bitmap. Only the set bit permits an
 inode read. The free-slot control also supplies the same synthetic
 inode directly to the result check. It should still yield no root.
 
+## Check the ext4 root metadata sequence
+
+Review the [root loader](../../kernel/filesystems/ext4.t),
+[metadata records](test_ext4_root_load.py) and [hosted comparison](published_directory.py).
+These cases use the same [invented group and inode](#check-a-root-allocation).
+They leave the VM, storage devices and guest workloads idle.
+
+The fixture releases each record only on the matching partition,
+ticket, relative offset, count and result budget. Expect requests at
+1024, 4096, 12288 and 33024. Stop after each prefix to check that
+waiting keeps the request unchanged and no partial root escapes.
+The [schedule](../../design/root-block.md#tk-ext4-root-load-001)
+requires four tickets even when the primary transfer is split.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_root_load.py -f -v \
+  Ext4RootLoad.test_admission Ext4RootLoad.test_prefixes Ext4RootLoad.test_root
+```
+
+In the negative cases, check the state immediately after a bad
+record. An unallocated inode has a valid bitmap checksum. A
+non-directory inode has a valid inode checksum. Neither can supply
+the root. A read failure, contradiction, stale ticket or cancellation
+followed by a good record must leave the load stopped. Each input
+sequence runs in a fresh workspace.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_root_load.py -f -v \
+  Ext4RootLoad.test_invalid_records Ext4RootLoad.test_reports
+```
+
+For the [Q35 comparison](test_ext4_root_load.py), review
+[grouped transfers](#check-observations-for-one-transfer) first.
+The partition starts at sector 2048. Expect the checked header
+at sectors 2050 and 2051 and the next request at sector 2056.
+The first half of the header must still be private.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_root_load.py -f -v \
+  Ext4RootLoad.test_board
+```
+
 ## Check a root data block
 
 Start with the [extent cases](test_ext4_extents.py) and the

@@ -15,6 +15,62 @@ checks those records as data. The [selector](kernel/arch/x86_64/board/q35-root.t
 requires matching device and generation observations and partition one.
 The seed slot fails even with a matching serial and capacity.
 
+## Loading the allocated root
+
+[TK-DEC-539](design/root-block.md#tk-ext4-root-load-001) puts the
+sequence from a pinned partition to inode 2 in the
+[ext4 reader](kernel/filesystems/ext4.t). The owner grants tickets
+`[11, 15)` and 1024 bytes of reusable result space. For this
+[invented volume](tools/device-tree/test_ext4_root_load.py), the
+fixture releases a record only if the partition, ticket, offset,
+length and result capacity all match.
+
+| Ticket | Byte offset in partition | Bytes | Required observation |
+| ---: | ---: | ---: | --- |
+| 11 | 1024 | 1024 | Primary metadata checksum and supported geometry |
+| 12 | 4096 | 64 | Group zero descriptor, checksum and usable inode table |
+| 13 | 12288 | 8 | Valid inode bitmap with the second bit set |
+| 14 | 33024 | 256 | Inode 2 with its checksum and directory mode |
+
+After each of the first three records, a waiting report preserved
+the exact next request. No root was available. The final inode
+gave a directory of 4096 bytes with mode `0755` and two links.
+Changing only the device generation or only the transfer limit
+withheld that entry. A complete load retains the allocation evidence
+needed for the [next block mapping](#mapping-root-data).
+
+The compiler rejected an initial fixture binding named `root` and
+two combinations of list element and operation in the report tests.
+The fixture now uses `loaded` and applies each pair of reports directly.
+An expanded caller with repeated load transitions ended with code 241
+after both interpreters and before a confirmed build. The cause remains
+unknown. The revised caller folds the fixed records through the same
+transition and checks each prefix in its own workspace.
+
+All six [hosted tests](tools/device-tree/README.md#check-the-ext4-root-metadata-sequence)
+passed in both interpreter modes and on compiled x86-64 at `-O0`
+and `-O2` under 512 MiB with swap disabled. The 17 comparisons
+include a primary without metadata checksums and a bad checksum
+at each of the four stages. A verified bitmap with a clear bit and
+a valid regular file inode both withheld the directory. A later
+valid header could not restart a failed or cancelled load.
+
+The Q35 case uses a partition beginning at sector 2048. The
+[grouped reader](#from-disk-identity-to-ext4-in-one-application)
+withheld the first half of the checked primary at sector 2050.
+After sector 2051 it supplied one delivery. The loader verified
+the primary and the same queue prepared ticket 12 for sector 2056.
+The [earlier six-command comparison](#from-disk-identity-to-ext4-in-one-application)
+uses a different partition and a primary without metadata checksums.
+It passed again with the updated module, as did the original board
+cases with allocated and unallocated inode 2.
+
+High-risk self-review covered the four-ticket boundary, exact
+delivery identity, validation order, allocation, directory type
+and terminal states. The remaining records used direct synthetic
+deliveries. End-to-end queue delivery through inode 2, actual
+storage stability, journal handling and mount eligibility remain open.
+
 ## From disk identity to ext4 in one application
 
 [TK-DEC-538](design/root-block.md#tk-virtio-reader-001) lets the
