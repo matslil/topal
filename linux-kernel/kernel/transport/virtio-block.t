@@ -160,3 +160,43 @@ pub command-frame is fn (command : BlockCommand) -> Optional ((Int, Int, Int, In
   command
     NoCommand then absent
     ReadSectors details then read-fields (sector-key details)
+
+# TK-DEC-519. A short used prefix cannot cover the final status.
+# Do not inspect any byte unless the exact writable part is present.
+response is fn (size : Int, (used : Int, bytes : List Int)) -> (Optional Int, List Int)
+  missing : Optional Int is None
+  empty : List Int is Empty
+  (used = (size + 1)) and ((entry-count bytes) = used)
+    false then (missing, empty)
+    true then split-response (size, bytes)
+
+split-response is fn (size : Int, bytes : List Int) -> (Optional Int, List Int)
+  empty : List Int is Empty
+  code is bytes fold (-1) { previous, byte } byte
+  code = 0
+    true then (Some 0, bytes select-index (0 .. size))
+    false then (Some code, empty)
+
+read-size is fn ((device : Int, generation : Int, ticket : Int, start : Int, length : Int)) -> Int
+  length
+
+matches? is fn (observed : Optional (Int, Int, Int, Int, Int), key : (Int, Int, Int, Int, Int)) -> Boolean
+  observed
+    None then false
+    Some actual then actual = key
+
+read-reply is fn (
+  (request : (Int, Int, Int, Int, Int), key : (Int, Int, Int, Int, Int)),
+  (observed : Optional (Int, Int, Int, Int, Int), used : Int, bytes : List Int)
+) -> Record (checked : Optional (Int, Int, Int, Int, Int), status : Optional Int, data : List Int)
+  matches? (observed, key)
+    false then unmatched ()
+    true then virtio-return ((Some request, observed), response (read-size request, (used, bytes)))
+
+pub returned-read is fn (
+  (command : BlockCommand, observed : Optional (Int, Int, Int, Int, Int)),
+  (used : Int, bytes : List Int)
+) -> Record (checked : Optional (Int, Int, Int, Int, Int), status : Optional Int, data : List Int)
+  command
+    NoCommand then unmatched ()
+    ReadSectors details then read-reply (details, (observed, used, bytes))
