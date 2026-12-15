@@ -6,8 +6,8 @@ from zlib import crc32
 from test_block_read import DRIVERS
 from test_crc32 import CHECKSUMS, CRC32
 from test_device_tree import Some, display
-from test_gpt import GPT, PAD, SIZE, GptComparison
-from test_gpt_read import DISK, plan
+from test_gpt import GPT, PAD, SIZE, GptComparison, changed, header, mbr
+from test_gpt_read import DISK, TWO_PAGES, plan
 
 
 START = f"""
@@ -16,6 +16,22 @@ ask is drivers gpt discovery-request
 phase is drivers gpt discovery-phase
 region is {display(DISK)}
 disk is Some region
+"""
+SCAN = """
+receive is drivers gpt discovery-return
+select is drivers gpt discovery-partition
+cancel is drivers gpt cancel-discovery
+empty : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int) is None
+waiting is (waiting is true, delivered is empty)
+failure is (waiting is false, delivered is empty)
+record is (waiting is false, delivered is Some (region, 61, 0, 512, protective))
+second is receive (first, record)
+pending is receive (second, (waiting is false, delivered is Some (region, 62, 512, 512, primary)))
+"""
+PAGES = """
+next is receive (pending, (waiting is false, delivered is Some (region, 63, 2048, 512, page)))
+last is (waiting is false, delivered is Some (region, 64, 2560, 128, tail))
+done is receive (next, last)
 """
 
 
@@ -56,6 +72,92 @@ narrow is begin (large, (1, 128, 1, 4, 512))
 missing : Optional (Int, Int, Int, Int, Int, Int) is None
 slice is Some (7, 3, 512, {SIZE}, 512, 512)
 grant is (1, 128, 61, 65, 512)
+""")
+
+    def scan(self, stop=65):
+        primary = header(start=4, count=5, checksum=crc32(TWO_PAGES))
+        return (self.bind("protective", mbr()) + self.bind("primary", primary)
+                + f"first is begin (disk, (1, 128, 61, {stop}, 512))\n" + SCAN)
+
+    def test_pages(self):
+        setup = self.scan() + self.bind("page", TWO_PAGES[:512]) + self.bind("tail", TWO_PAGES[512:])
+        self.compare_scan([
+            ("ask (receive (first, waiting))", display(plan(61, 0, 512))),
+            ("ask second", display(plan(62, 512, 512))),
+            ("ask pending", display(plan(63, 2048, 512))),
+            ("ask next", display(plan(64, 2560, 128, 512))),
+            ("select (next, (disk, 1))", "None"),
+            ("phase done", "PartitionReady"),
+            ("ask done", "None"),
+            ("select (done, (disk, 1))", display(Some((DISK, 1, (7, 3, 1024, 7168))))),
+            ("select (done, (disk, 3))", "None"),
+            ("select (done, (replaced, 1))", "None"),
+            ("phase (receive (done, failure))", "PartitionReady"),
+            ("phase (cancel done)", "PartitionReady"),
+        ], setup + PAGES + f"replaced is Some (7, 4, 0, {SIZE}, 512, 512)\n")
+
+    def test_grant(self):
+        self.compare_scan([
+            ("ask second", display(plan(62, 512, 512))),
+            ("phase pending", "NoTickets"),
+            ("ask pending", "None"),
+            ("phase (receive (pending, record))", "NoTickets"),
+            ("select (pending, (disk, 1))", "None"),
+        ], self.scan(stop=64))
+
+    def test_logical_block(self):
+        # Five slots fit in one 4096-byte logical read with the same
+        # three tickets that were insufficient on the smaller disk unit.
+        large = (7, 3, 0, SIZE, 4096, 4096)
+        primary = header(unit=4096, start=4, count=5, checksum=crc32(TWO_PAGES))
+        setup = self.bind("protective", mbr(length=SIZE // 4096 - 1))
+        setup += self.bind("primary", primary) + self.bind("page", TWO_PAGES)
+        self.compare_scan([
+            ("ask second", display(Some((large, (62, 4096, 4096, 4096))))),
+            ("ask pending", display(Some((large, (63, 16384, 640, 4096))))),
+            ("phase done", "PartitionReady"),
+            ("select (done, (source, 1))", display(Some((large, 1, (7, 3, 8192, 57344))))),
+            ("select (done, (disk, 1))", "None"),
+        ], setup + f"""
+select is drivers gpt discovery-partition
+receive is drivers gpt discovery-return
+large is {display(large)}
+source is Some large
+first is begin (source, (1, 128, 61, 64, 4096))
+second is receive (first, (waiting is false, delivered is Some (large, 61, 0, 512, protective)))
+pending is receive (second, (waiting is false, delivered is Some (large, 62, 4096, 4096, primary)))
+done is receive (pending, (waiting is false, delivered is Some (large, 63, 16384, 640, page)))
+""")
+
+    def test_invalid(self):
+        setup = self.scan() + self.bind("page", TWO_PAGES[:512])
+        setup += self.bind("tail", changed(TWO_PAGES[512:], 127)) + PAGES
+        self.compare_scan([
+            ("phase next", "ReadingTable"),
+            ("phase done", "InvalidTable"),
+            ("select (done, (disk, 1))", "None"),
+            ("phase (receive (second, record))", "InvalidTable"),
+            ("phase (receive (first, wrong))", "InvalidTable"),
+            ("phase (receive (first, short))", "InvalidTable"),
+        ], setup + """
+wrong is (waiting is false, delivered is Some (region, 61, 512, 512, protective))
+short is (waiting is false, delivered is Some (region, 61, 0, 512, z8))
+""")
+
+    def test_cancel(self):
+        self.compare_scan([
+            ("phase pending", "ReadingTable"),
+            ("phase (receive (first, both))", "ReadFailure"),
+            ("phase failed", "ReadFailure"),
+            ("ask failed", "None"),
+            ("phase (receive (failed, record))", "ReadFailure"),
+            ("phase (receive (stopped, record))", "ScanCancelled"),
+            ("ask stopped", "None"),
+            ("select (stopped, (disk, 1))", "None"),
+        ], self.scan() + """
+both is (waiting is true, delivered is Some (region, 61, 0, 512, protective))
+failed is receive (pending, failure)
+stopped is cancel first
 """)
 
 
