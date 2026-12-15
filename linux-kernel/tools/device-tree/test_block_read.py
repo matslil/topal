@@ -391,6 +391,45 @@ failed is finish (progress, last with (status is Some 1))
 end is read (disk, (11, 64, 0, 0))
 """)
 
+    def test_pieces(self):
+        # A limit of nine admits eight aligned bytes. This read starts
+        # two bytes into a unit and ends in the third transfer.
+        region = (7, 3, 32, 64, 4, 9)
+        cases = []
+        for consumed, skip, count, payload in [
+                (0, 6, 6, [1, 2, 3, 4, 5, 6]), (6, 12, 8, [7, 8, 9, 10, 11, 12, 98, 99]),
+                (14, 20, 1, [90])]:
+            expected = Some((region, 11, skip, count, payload))
+            cases.append((f"deliver (part{consumed}, owner)", display(expected)))
+        self.compare_read(cases + [
+            ("ask a", request(36, 8)),
+            ("ask b", request(44, 8)),
+            ("ask c", request(52, 4)),
+            ("result (finish (b, chunk), owner)", PENDING),
+            ("result (piece (end, 0), owner)", "ReadBytes Empty"),
+            ("result (piece (end, 1), owner)", MISSING),
+            ("result (piece (small, 0), owner)", MISSING),
+            ("result (piece (past, 0), owner)", MISSING),
+            ("result (piece (missing, 0), owner)", MISSING),
+        ] + [(f"result (piece (selection, {n}), owner)", MISSING)
+             for n in (-2, -1, 1, 2, 4, 5, 7, 8, 10, 13, 15, 16, 22)], COMPLETE + """
+piece is drivers block-read block-piece
+deliver is drivers block-read block-delivery
+volume is (7, 3, 32, 64, 4, 9)
+selection is Some (volume, (11, 6, 15, 15))
+end is Some (volume, (11, 64, 0, 0))
+small is Some (volume, (11, 6, 15, 14))
+past is Some (volume, (11, 58, 15, 15))
+missing : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+a is piece (selection, 0)
+b is piece (selection, 6)
+c is piece (selection, 14)
+part0 is finish (a, chunk)
+part6 is finish (b, last)
+tail is left select-index (0 .. 4)
+part14 is finish (c, (checked is ask c, status is Some 0, data is tail))
+""")
+
     def test_middle(self):
         selected = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 98, 99, 90]
         expected = Some(((7, 3, 32, 64, 4, 9), 11, 7, 14, selected))

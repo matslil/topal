@@ -211,6 +211,51 @@ must separately enforce visibility and linear ownership on x86-64
 and arm64. The [earlier control check](bounded-virtio-used-ring-validation.md)
 covers one entropy completion and provides no block I/O evidence.
 
+## TK-VIRTIO-READER-001
+
+The [byte reader](#tk-block-read-001) owns alignment and slicing.
+The [port](#tk-virtio-port-001) owns the outstanding command.
+One driver operation connects them for the entire requested range.
+As with the port, the caller serializes access, pins the selected
+region and assigns a fresh positive ticket within the lifetime.
+
+TK-DEC-530 selects the next piece from the original validated region,
+request and number of bytes already gathered. Start at zero. A later
+piece must start at a transfer boundary measured from the first
+aligned device byte, using the rounded transfer limit. Stop at the
+requested end. Ask the same byte reader to handle just that piece,
+preserving the ticket. Its device request must equal the corresponding
+request of the unsplit byte reader. An empty request needs no piece.
+
+TK-DEC-531 admits a selected read on an idle port. Require the device,
+lifetime, logical size and transfer limit of the current session.
+Check the entire region against disk capacity and the complete read
+against the region and result budget before reserving any command.
+A valid empty read finishes without consuming a submission ordinal.
+A refusal returns the original port unchanged. Once admitted, keep
+the original selection and private prefix with the port. Expose only
+the current publication proposal and frame to the provider.
+
+TK-DEC-532 passes publication, control and buffer observations through
+the existing port transitions. On a matching buffer return, complete
+the corresponding piece through the byte reader. Consume that reply
+once and immediately reserve the next piece if one remains. On the
+final piece deliver only the original region, ticket, relative offset,
+count and complete bytes to the matching owner. Never expose a prefix.
+Keep the port unavailable to other callers until the owner takes the
+result. Preserve I/O failure and unsupported status separately.
+
+TK-DEC-533 makes cancellation and broken observations terminal for
+the whole operation. Discard gathered bytes and preserve the port's
+drain obligation. A complete device error reply can be consumed
+normally. A broken port requires the existing drain protocol even
+after the reader has accepted the error. A late observation cannot
+revive a cancelled operation or change a completed result.
+
+These are decisions over immutable values on x86-64 or arm64.
+The [device provider](../../docs/systems-profile.md#devices-and-dma)
+still owns buffer transfer, memory ordering and actual quiescence.
+
 ## TK-X64-Q35-ROOT-001
 
 TK-DEC-453 selects the [manifest](../labs/qemu/x86_64/manifest.json)
