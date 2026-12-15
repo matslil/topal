@@ -539,6 +539,35 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4PathLink.test_slash Ext4PathLink.test_file_prefix
 ```
 
+## Check a missing open component
+
+The [comparisons](test_ext4_miss.py) use the same
+[hosted setup](#check-the-published-directory-modules) and invented
+records as [successive searches](#check-successive-components-of-an-open).
+For `absent/../shell`, compare the unfinished first block and a
+failed second receipt with a complete two-block search. Only the
+last observation can establish that the first component is missing.
+A separate lookup for the same name cannot answer the open.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_miss.py -f -v \
+  Ext4Miss.test_complete Ext4Miss.test_independent Ext4Miss.test_child Ext4Miss.test_redirect
+```
+
+In the child case the miss belongs to `bin//absent`. After the
+intermediate link in `shell//sh`, expect `absent//sh` and zero
+remaining expansions. Compare a different spelling, changed flag
+and unrelated proposal against the original request. The final
+case adds the descriptor arguments, table, namespace and open flags.
+Use the adapter's error value and check both the return number and
+the next proposal. An acquisition in the report must withhold the
+number even if it matches the provisional description.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_miss.py -f -v \
+  Ext4Miss.test_binding Ext4MissingSlot.test_delivery
+```
+
 ## Check a regular file read
 
 Start with [the selected inode](#check-a-root-member) and
