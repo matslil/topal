@@ -1390,3 +1390,93 @@ Each stage used the 512 MiB wrapper with swap disabled. Directory
 and file interpreter results agreed with the expected values. The
 hosted x86-64 builds, artifact checks and results passed at `-O0`
 and `-O2`.
+
+## Opening a directory on the mount
+
+[TK-DEC-508](design/root-block.md#tk-ext4-open-dir-001) keeps
+the [VFS distinction](design/source-boot-open.md#tk-vfs-open-delegation-001)
+between the mount and a name inside it. In the [selection cases](tools/device-tree/test_ext4_open_directory.py)
+the mount accepts a request with no suffix. An empty byte list,
+a missing request, a mismatched decision or a write request gives
+no proposal. For a selected `usr/bin`, the spellings `usr//bin/`
+and `usr/bin///` work under separate decisions. A further name,
+dot or parent component prevents opening that directory here.
+
+TK-DEC-509 keeps the [reader](kernel/filesystems/ext4.t) on the
+same partition and inode view throughout the listing. The synthetic
+root can start its bitmap request with ticket 15. After selecting
+the child at ticket 17, that directory can use ticket 18. Neither
+can reuse its inode ticket. A grant for the root cannot admit the
+child. A single block subject to hash ordering can answer an exact
+search while leaving enumeration unsupported.
+
+The original child comparison ended with code 241 after both
+interpreter results and before a confirmed first compiler build.
+The cause is unknown. The revised fixture removes an unused mount
+listing and runs the four refusals and a matching control through
+one call in a fold. The ticket and search checks run separately.
+Both comparisons passed under the same limit. The completed mount
+read also withheld its rows from the independent listing, lookup,
+search and missing-name operations.
+
+TK-DEC-510 retains the open's selected path and delegation. At
+the end of the walk, only the matching request and original slot
+proposal yield a directory selection. A changed follow flag, a
+different or absent proposal and an absent request each withheld
+the result. The child comparison changed only `bin//` to `bin/`
+after the read. That change withheld the rows too. Restoring the
+original spelling yielded the three entries and proposal 9.
+
+One case completed a separate listing for the same directory while
+the open's own bitmap read failed. That listing was usable for an
+independent lookup of `bin`. Neither walk supplied a selection or
+a Linux error for the open.
+
+### Directory descriptors
+
+The [combined cases](tools/device-tree/test_ext4_directory_slot.py)
+start with the three inherited streams and the executable. The
+[x86-64 adapter](kernel/arch/x86_64/vfs/descriptor-arguments.t)
+reserves description identities 1 through 4 for them. The next
+proposal has identity 5. The synthetic mount is `/disk`.
+
+Opening `/disk` with `O_DIRECTORY`, `O_NOFOLLOW` and `O_CLOEXEC`
+gave the [directory owner](kernel/vfs/directory.t) all five rows
+with their original cookies. It acquired reference (5, 1).
+The table returned descriptor 4 with close-on-exec set and status
+229376. The same selection with the acquisition omitted from the
+report yielded no number and left slot 4 empty.
+
+Opening `/disk/bin//` for reading with no extra flags delegated
+the suffix `bin//`. The owner retained the root search and child
+read decisions separately. The [listing call](design/directory-description.md#tk-vfs-directory-delivery-001)
+resolved descriptor 4 through the table and confirmed the live
+directory reference. With a request for 48 bytes and staging space
+for 80, the first two entries fit. The last needed its own page.
+
+| Entry | Inode | Next cookie | Linux type | Record bytes |
+| --- | ---: | ---: | ---: | ---: |
+| `.` | 11 | 12 | 4 | 24 |
+| `..` | 2 | 24 | 0 | 24 |
+| `shell` | 13 | 1024 | 8 | 32 |
+
+The [target encoder](kernel/arch/x86_64/vfs/dirent64.t) matched
+the independently packed records. The first receipt advanced the
+shared cursor to the last record. Confirming the second page
+returned 32. The next request offered no bytes and returned zero.
+An earlier caller used the same local name for the block transfer
+and page transfer. The interpreter rejected that duplicate binding.
+Naming the page operation separately resolved the test error.
+
+High-risk self-review covered the exact request, directory version,
+order of operations, retained rows, acquisition and cursor advance.
+The cases use invented media and synthetic receipts. They do not
+establish live permissions, mount stability, indexed iteration,
+native user copies or guest execution.
+
+All 13 new hosted comparisons passed in stages under the 512 MiB
+wrapper with swap disabled. Six regressions passed too, covering
+three pathname checks, an ordinary file open, a missing-name
+return and the independent two-block listing. Directory and file
+interpreter results matched the expected values. The x86-64
+builds, artifact checks and results passed at `-O0` and `-O2`.
