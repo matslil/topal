@@ -531,14 +531,19 @@ route-name is fn (
     None then absent
     Some bytes then route-path ((bytes, expected, selected), settings)
 
+matching-open? is fn (
+  (owner : Int, id : Int, write : Boolean, required : Boolean, follow : Boolean, remaining : Int),
+  fields : (Int, Int, Boolean, Boolean, Boolean, Int)
+) -> Boolean
+  valid is ((owner > 0) and (id > 0)) and ((remaining >= 0) and (not write))
+  valid and ((owner, id, write, required, follow, remaining) = fields)
+
 route-request is fn (
   (selected : List Int, expected : Optional List Int, fields : (Int, Int, Boolean, Boolean, Boolean, Int)),
   (owner : Int, path : Optional List Int, id : Int, write : Boolean, required : Boolean, follow : Boolean, remaining : Int)
 ) -> Optional (Int, Int, Boolean, Boolean, Int, List Int)
   absent : Optional (Int, Int, Boolean, Boolean, Int, List Int) is None
-  valid is ((owner > 0) and (id > 0)) and ((remaining >= 0) and (not write))
-  same is (owner, id, write, required, follow, remaining) = fields
-  valid and same
+  matching-open? ((owner, id, write, required, follow, remaining), fields)
     false then absent
     true then route-name ((path, expected, selected), (owner, id, required, follow, remaining))
 
@@ -551,3 +556,54 @@ pub open-route is fn (
   request
     None then absent
     Some actual then route-request ((selected, expected, fields), actual)
+
+# TK-DEC-508. Only an absent suffix denotes the delegated mount.
+# Even an empty byte list is a different request.
+confirmed-id is fn (valid : Boolean, id : Int) -> Optional Int
+  absent : Optional Int is None
+  valid
+    true then Some id
+    false then absent
+
+no-suffix? is fn (path : Optional List Int) -> Boolean
+  path
+    None then true
+    Some bytes then false
+
+mount-id is fn (
+  (owner : Int, path : Optional List Int, id : Int, write : Boolean, required : Boolean, follow : Boolean, remaining : Int),
+  (mount : Int, key : Optional List Int, proposal : Int, writing : Boolean, directory : Boolean, final : Boolean, budget : Int)
+) -> Optional Int
+  same is matching-open? ((owner, id, write, required, follow, remaining), (mount, proposal, writing, directory, final, budget))
+  confirmed-id (same and ((no-suffix? path) and (no-suffix? key)), id)
+
+mounted-id is fn (
+  request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int),
+  expected : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)
+) -> Optional Int
+  absent : Optional Int is None
+  request
+    None then absent
+    Some actual then mount-id (actual, expected)
+
+# A directory can be the last component with or without a trailing
+# slash. Never discard an unsupported component after it.
+at-directory is fn (
+  (owner : Int, id : Int, required : Boolean, follow : Boolean, remaining : Int, tail : List Int)
+) -> Optional Int
+  complete is tail fold true { ok, byte } ok and (byte = 47)
+  confirmed-id (complete, id)
+
+child-id is fn (route : Optional (Int, Int, Boolean, Boolean, Int, List Int)) -> Optional Int
+  absent : Optional Int is None
+  route
+    None then absent
+    Some fields then at-directory fields
+
+pub listing-id is fn (
+  (selected : Optional List Int, request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)),
+  expected : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)
+) -> Optional Int
+  selected
+    None then mounted-id (request, expected)
+    Some path then child-id (open-route ((path, request), expected))
