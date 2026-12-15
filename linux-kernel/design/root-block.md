@@ -359,6 +359,15 @@ drain obligation. A refused start keeps its original port available
 through the existing refusal path. A mismatched caller gets neither
 bytes nor a port and cannot dispose of the real owner's state.
 
+TK-DEC-537 connects the [board binding](#tk-x64-q35-root-001),
+discovery and reader. The owner pins the identified whole disk and
+selects the root slot once. For each offered request it starts a
+reader on the returned idle port and supplies queue observations.
+It collects the report and acknowledges the original request before
+using the port for the next one. Only the board can turn a completed
+partition into the region used for the [ext4 read](#tk-ext4-primary-001).
+Neither partition offsets nor reader tickets come from queue replies.
+
 ## TK-EXT4-PRIMARY-001
 
 TK-DEC-454 carries the original partition, ticket, relative start and

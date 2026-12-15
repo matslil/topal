@@ -116,6 +116,49 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
 See [results and limits](../../step-4-root-block.md). No disk image,
 block device, lab runner, VM or guest program is needed.
 
+## Check partition discovery
+
+Review the [scheduler](../../kernel/drivers/gpt.t), [reader](../../kernel/transport/virtio-block.t),
+[invented records](test_gpt_discovery.py) and [hosted runner](published_directory.py)
+before running a group. Use the same [source selection](#check-a-root-partition-read)
+and stop at the first failure. All examples use ordinary values.
+Leave disks, images and the VM idle.
+
+The protective record and primary header spend two tickets. Five
+128-byte entries require two more tickets on a 512-byte disk, one
+on a 4096-byte disk. With only three tickets, the smaller unit must
+stop before the first entry request. Check that the selected slot
+stays private through the final checksum.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_gpt_discovery.py -f -v \
+  GptDiscovery.test_start GptDiscovery.test_admission GptDiscovery.test_pages \
+  GptDiscovery.test_grant GptDiscovery.test_empty_page GptDiscovery.test_logical_block \
+  GptDiscovery.test_invalid GptDiscovery.test_cancel
+```
+
+In the [report tests](test_virtio_reader.py) a different view covers
+the same physical bytes. It must receive neither the data nor the
+port. After a match, compare the port returned for each failure
+with the [logical read rules](#check-one-logical-read-across-transfers).
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_virtio_reader.py -f -v \
+  VirtioReader.test_waiting_report VirtioReader.test_matched_report VirtioReader.test_failed_report
+```
+
+The [combined case](test_virtio_root.py) assigns one interval
+`[61, 64)`. Four entries fit one page. Check for sectors 0, 1 and
+2 in order. A 1024-byte read at relative offset 1024 must then start
+at sector 6146. The [separate filesystem comparison](#check-one-logical-read-across-transfers)
+checks both that sector and the next before decoding the header.
+See the [scope of the comparison](../../step-4-root-block.md#scheduling-partition-discovery).
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_virtio_root.py -f -v \
+  VirtioRoot.test_discovery
+```
+
 ## Check one logical read across transfers
 
 Review the [read selection](../../kernel/drivers/block-read.t),
