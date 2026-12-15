@@ -116,6 +116,44 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
 See [results and limits](../../step-4-root-block.md). No disk image,
 block device, lab runner, VM or guest program is needed.
 
+## Check one split queue across requests
+
+Follow the [hosted source selection](#check-a-root-partition-read)
+and review the [port cases](test_virtio_port.py), [configuration](../../kernel/transport/virtio-config.t),
+[queue](../../kernel/transport/virtio-block.t) and [reader](../../kernel/drivers/block-read.t).
+These cases use numbers and byte lists, including invented observations
+of publication, completion, buffer return and shutdown. A successful
+test never establishes real transfer or ownership.
+
+Check the full ordinal separately from the slot and 16-bit index.
+At 65536 completed commands on a queue of depth 256 the next slot is
+zero and the next index is one. A stale receipt must leave the current
+command untouched. A short completion for the current submission must
+stop new work. Closing the queue during the second piece must withhold
+the entire read. Check that each of the three drain confirmations is
+necessary. Run the following selections separately and stop on failure.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_virtio_port.py -f -v \
+  VirtioPort.test_open VirtioPort.test_budget VirtioPort.test_geometry \
+  VirtioPort.test_reservation VirtioPort.test_wrap VirtioPort.test_publication \
+  VirtioPort.test_receipt VirtioPort.test_observation VirtioPort.test_invalid_completion \
+  VirtioPort.test_reclamation VirtioPort.test_consumption VirtioPort.test_split_read \
+  VirtioPort.test_read_status VirtioPort.test_close VirtioPort.test_drain VirtioPort.test_abort
+```
+
+The [combined case](test_virtio_root.py) uses the same fixed records
+and libraries as the [board comparison](#check-virtio-read-and-identity-messages).
+Check six successive commands on one port. The owner returns the
+submission token and bytes. Only the expected frames specify which
+sector should be read. Compare the stale, short and complete returns
+for the final transfer with the [expected results](../../step-4-root-block.md#tracking-a-split-queue-request).
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_virtio_root.py -f -v \
+  VirtioRoot.test_queue_to_ext4
+```
+
 ## Check virtio configuration and readiness
 
 Review the [configuration module](../../kernel/transport/virtio-config.t),

@@ -482,6 +482,9 @@ their distinct ownership and execution evidence.
 
 The [Step 4 status](step-4-status.md) separates current executed capabilities
 from the remaining distribution, container and VM-host acceptance work.
+The [root storage report](step-4-root-block.md#tracking-a-split-queue-request)
+follows one synthetic virtio queue from disk identification through GPT
+selection to the first ext4 record. Live root disk access remains open.
 
 The foundation and Step 1 research map define scope and Linux source coverage.
 Step 2 adds an approved [Topal-native kernel design](step-2-report.md), Linux

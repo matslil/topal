@@ -174,9 +174,8 @@ from the retained command. Move to outstanding only on confirmation
 of that proposal after publication. Ignore another submission's
 receipt. A receipt for the current submission with a different
 slot, index, head or segment split closes admission for recovery.
-The owner then supplies a
-current control observation tagged by its private submission
-identity. A different identity cannot advance the operation.
+The owner tags each observation of the used ring with the private
+submission identity. A different identity cannot advance the operation.
 An unchanged used index leaves the command outstanding, regardless
 of any old slot contents. Only one step is possible. Require the
 expected slot, chain head and complete writable length. A matching
