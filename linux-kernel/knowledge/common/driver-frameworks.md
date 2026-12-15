@@ -147,6 +147,36 @@ handling, queue restrictions and partition translation when the baseline
 changes. These are storage dependencies for filesystem I/O. They do
 not prescribe an application ABI for raw disk access.
 
+## LK-DRIVER-GPT-001 — Locating the root partition
+
+Reviewed for Linux 7.2.9 with [EFI partition support](../../labs/qemu/x86_64/reference-kernel.config).
+The [saved Linux inventories](../../labs/qemu/x86_64/results/verification.json)
+show partitions 1, 14 and 15 and the distribution boot names a GUID
+in `root=PARTUUID`. The reference boot requests `/dev/vda1`. These
+observations motivate GPT support. They provide no partition bytes
+or exact extent.
+
+[UEFI 2.11, sections 5.2 and 5.3](https://uefi.org/specs/UEFI/2.11/05_GUID_Partition_Table_Format.html)
+place a protective MBR at the start of the disk and the primary
+header at logical block 1. The entry array has its own location.
+Fields use little endian. For the [header and array checks](https://github.com/gregkh/linux/blob/v7.2.9/block/partitions/efi.c#L318-L420),
+use [reflected CRC-32](https://github.com/gregkh/linux/blob/v7.2.9/block/partitions/efi.c#L105-L120)
+with both complements. Zero the header checksum field for the
+header calculation. Cover the declared entry bytes including empty
+slots. Exclude padding beyond the array.
+
+Linux [retains slot numbers](https://github.com/gregkh/linux/blob/v7.2.9/block/partitions/efi.c#L682-L702)
+even when earlier slots are empty. Both endpoints belong to a
+partition. Multiply the starting block and block count by the
+logical block size divided by 512 to get [block layer sectors](#lk-driver-block-001--partition-reads-over-modern-virtio).
+A protective record's [reported size may be stale](https://github.com/gregkh/linux/blob/v7.2.9/block/partitions/efi.c#L193-L212).
+It cannot establish the partition extent.
+
+When refreshing the [Topal reader](../../design/root-block.md#tk-gpt-read-001),
+recheck protective and hybrid layouts, entry widths, slot limits,
+logical sizes, resized media and [alternate selection](https://github.com/gregkh/linux/blob/v7.2.9/block/partitions/efi.c#L576-L633).
+The primary path alone does not establish recovery support.
+
 ## LK-DRIVER-FUNCTIONAL-001 — Userspace-facing frameworks
 
 Functional subsystems translate device completion into stable UAPI. Initial
