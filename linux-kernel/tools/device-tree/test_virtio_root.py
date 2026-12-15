@@ -10,7 +10,9 @@ from test_device_tree import Some, display
 from test_ext4 import ABSENT, DIRECTORY, EXT4, EXTENTS, FILESYSTEMS, geometry, header_bytes
 from test_gpt import GPT, PAD, SIZE, GptComparison, header, mbr
 from test_gpt_read import table
+from test_virtio_config import CONFIG
 from test_virtio_message import expected, field
+from test_virtio_session import ACTIVATE, SETUP
 
 
 DISK = (7, 3, 0, SIZE, 512, 512)
@@ -28,13 +30,15 @@ disk is board q35-root bound-disk
 choose is board q35-root bound-root
 binding is bind ((candidate, session), observation)
 whole is disk binding
-ask is drivers block-read block-request
-submit is transport virtio-block read-command
-frame is transport virtio-block command-frame
-received is transport virtio-block returned-read
-finish is drivers block-read block-complete
-deliver is drivers block-read block-delivery
 """
+CONFIGURED = SETUP + """
+offered is select ((7, 3, 2, 3), (68, 1, false))
+accepted is confirm (offered, (7, 3, 68, 1, 11))
+values is capacity append (12, 254) append (20, 512)
+mapping is 4096
+room is 513
+deliver is drivers block-read block-delivery
+""" + ACTIVATE
 
 
 class VirtioRoot(GptComparison):
@@ -49,6 +53,8 @@ stale is Some ((7, 3, 0, {SIZE}, 512, 1024), 1, (7, 3, 4096, 4096))
 """
         cases = [
             ("whole", Some(DISK)),
+            ("drivers block-read block-request (drivers block-read block-read (whole, (1, 0, 1, 1)))",
+             Some((7, 3, 1, 0, 512))),
             ("disk seed", None),
             ("disk (bind ((candidate, session), missing))", None),
             ("disk (bind ((candidate, session), other))", None),
@@ -72,28 +78,28 @@ stale is Some ((7, 3, 0, {SIZE}, 512, 1024), 1, (7, 3, 4096, 4096))
         # partition base. The superblock spans two separate commands.
         data = table(4, (1, 21, 6144, 10239), (2, 22, 256, 6143))
         region = (7, 3, 6144 * 512, 4096 * 512, 512, 512)
-        setup = (PAD + IDENTIFY + self.bind("protective", mbr())
+        setup = (PAD + CONFIGURED + self.bind("protective", mbr())
                  + self.bind("primary", header(count=4, checksum=crc32(data)))
                  + self.bind("records", data) + self.bind("superblock", header_bytes({})))
         setup += """
 begin is drivers gpt gpt-start
-plan is drivers gpt gpt-read
+next-read is drivers gpt gpt-read
 accept is drivers gpt gpt-return
 partition is drivers gpt gpt-partition
 transfer is fn (
   selected : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)),
-  (source : (Int, Int, Int, Int, Int), ticket : Int, sector : Int, bytes : List Int)
+  (source : Optional (Int, Int, Int, Int, Int), ticket : Int, sector : Int, bytes : List Int)
 ) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
   pending is drivers block-read selected-read selected
   issued is submit ((source, 513), ask pending)
-  key is Some (7, 3, ticket, sector, 1)
-  result is received ((issued, key), (513, bytes append 0))
-  deliver (finish (pending, result), (7, 3, ticket))
+  observed is Some (7, 3, ticket, sector, 1)
+  reply is received ((issued, observed), (513, bytes append 0))
+  deliver (finish (pending, reply), (7, 3, ticket))
 
 initial is begin (whole, (1, 128))
-after-mbr is accept ((initial, 1, 512), transfer (plan (initial, (1, 512)), (session, 1, 0, protective)))
-after-header is accept ((after-mbr, 2, 512), transfer (plan (after-mbr, (2, 512)), (session, 2, 1, primary)))
-complete is accept ((after-header, 3, 512), transfer (plan (after-header, (3, 512)), (session, 3, 2, records)))
+after-mbr is accept ((initial, 1, 512), transfer (next-read (initial, (1, 512)), (session, 1, 0, protective)))
+after-header is accept ((after-mbr, 2, 512), transfer (next-read (after-mbr, (2, 512)), (session, 2, 1, primary)))
+complete is accept ((after-header, 3, 512), transfer (next-read (after-header, (3, 512)), (session, 3, 2, records)))
 volume is choose (binding, partition (complete, (whole, 1)))
 decode is filesystems ext4 primary-geometry
 request is filesystems ext4 primary-read (11, 1024)
@@ -113,6 +119,8 @@ current is (volume, 11)
             ("checksums crc32c crc32c (0, z0)", "Some 0"),
             ("filesystems ext4-extents initialized ((2, 8, 0), z0)", "None"),
             ("filesystems ext4-directory inspect ((1024, 66, 524288, 0), z0)", "InvalidBlock"),
+            ("session", display(Some((7, 3, 25165824, 512, 512)))),
+            ("pieces (ready, 512)", "Some (0, 4096, 512)"),
             ("whole", display(Some(DISK))),
             ("volume", display(Some(region))),
             ("frame left", expected(6146)),
@@ -123,7 +131,7 @@ current is (volume, 11)
         ]
         calls, answers = zip(*cases, strict=True)
         body = setup + "(\n  " + ",\n  ".join(calls) + "\n)\n"
-        modules = [BOARD, CRC32, CRC, BLOCK, GPT, EXT4, DIRECTORY, EXTENTS, VIRTIO]
+        modules = [BOARD, CRC32, CRC, BLOCK, GPT, EXT4, DIRECTORY, EXTENTS, VIRTIO, CONFIG]
         libraries = PROFILE + CHECKSUMS + DRIVERS + FILESYSTEMS + TRANSPORT
         self.compare_text(body, libraries, modules, "(" + ", ".join(answers) + ")", check_file=True)
 
