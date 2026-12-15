@@ -112,6 +112,16 @@ class VirtioPort(PublishedComparison):
             cases.append((f"phase (open ({data}, (0, 0)))", "Unavailable"))
         self.compare_port(cases)
 
+    def test_geometry(self):
+        # All three sizes divide the capacity. Only powers of two can
+        # have come from the configuration reader.
+        cases = []
+        for unit, phase in [(512, "Idle"), (4096, "Idle"), (1536, "Unavailable")]:
+            session = (7, 3, 25165824, unit, unit)
+            layout = display(Some((session, (0, 256, 4096, 254, unit + 1))))
+            cases.append((f"phase (open ({layout}, (0, 0)))", phase))
+        self.compare_port(cases)
+
     def test_reservation(self):
         self.compare_port([
             ("phase first", "Prepared"),

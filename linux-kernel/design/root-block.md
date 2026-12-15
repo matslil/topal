@@ -155,9 +155,11 @@ TK-DEC-526 gives the initial root reader a serialized
 [split queue](../knowledge/common/driver-frameworks.md#lk-driver-block-004--associating-split-queue-completions).
 Use one current state per lifetime. Open only on a fresh ready queue
 with both indices zero. Retain the session, configuration generation,
-depth, segment bounds and writable space together. Admit an identity
-or read command only when idle. Hold the complete command, including
-the original reader ticket, across every subsequent transition.
+depth, segment bounds and writable space together. Recheck the
+power-of-two constraints on depth and logical block size at this
+boundary. Admit an identity or read command only when idle. Hold the
+complete command, including the original reader ticket, across every
+subsequent transition.
 
 For completed count N, use slot N modulo depth and head zero for
 the one chain. Distinguish the old index N modulo 65536 from the

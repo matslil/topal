@@ -338,9 +338,12 @@ pub port-phase is fn (port : BlockPort) -> PortPhase
     DrainingPort order then Draining
     StoppedPort then Stopped
 
-depth? is fn (size : Int) -> Boolean
-  sizes is collect (4 iterate ({ n } n * 2) take-while ({ n } n <= 32768))
+power-of-two? is fn (size : Int, ceiling : Int) -> Boolean
+  sizes is collect (1 iterate ({ n } n * 2) take-while ({ n } n <= ceiling))
   sizes fold false { found, n } found or (n = size)
+
+depth? is fn (size : Int) -> Boolean
+  (size >= 4) and (power-of-two? (size, 32768))
 
 layout-fits? is fn (
   (device : Int, lifetime : Int, sectors : Int, unit : Int, maximum : Int),
@@ -350,7 +353,8 @@ layout-fits? is fn (
   bounds is (segment >= 20) and (segment < 4294967296)
   count is (slots > 0) and ((slots + 2) <= size)
   payload is (maximum <= (segment * slots)) and ((maximum + 1) <= space)
-  disk is aligned? (sectors * 512, maximum, unit)
+  logical is (unit >= 512) and (power-of-two? (unit, 2147483648))
+  disk is logical and (aligned? (sectors * 512, maximum, unit))
   (current and (depth? size)) and ((bounds and count) and (payload and disk))
 
 fresh-port is fn (
