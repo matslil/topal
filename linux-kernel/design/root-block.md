@@ -71,6 +71,53 @@ failure. Removal must close admission and drain transfers before reuse.
 The read decision creates no queue, mapping or disk access. Writes,
 flush, discard, filesystem mounting and distribution boot remain open.
 
+## TK-GPT-READ-001
+
+TK-DEC-514 supplies the [GPT checksum](../knowledge/common/driver-frameworks.md#lk-driver-gpt-001--locating-the-root-partition).
+Use reflected CRC-32 with polynomial `0xedb88320`, initial register
+of all ones and complemented output. Take zero for a fresh checksum
+or the previous result to continue. Reject a result outside the
+unsigned 32-bit range or a non-octet. The [ext4 checksum](#tk-ext4-checksum-001)
+uses a different polynomial and seed convention.
+
+TK-DEC-515 begins with a bound, whole-disk [region](#tk-block-read-001),
+one-based slot and an owner-supplied entry limit. Keep the device,
+generation, capacity and transfer geometry throughout. Accept logical
+blocks of 512, 1024, 2048 or 4096 bytes. Request the first 512 bytes
+for the protective MBR, then logical block one. Require the MBR
+signature and one protective record starting at block one. Reject
+hybrid layouts. Take capacity from the session even if the MBR
+size predates a resize.
+
+Accept revision 1.0, a 92-byte header, 128-byte entries and a
+nonzero disk GUID. Check the signature, reserved field, location,
+checksum, declared slot count, requested slot, inclusive usable
+interval and space for both arrays and headers before requesting
+entries. Reserve at least 16 KiB for each array. A disk may have
+grown beyond its advertised alternate header. Keep the original
+usable bounds. This reader neither recovers nor repairs a table.
+
+TK-DEC-516 streams the exact entry bytes in logical block order.
+Every step requires a fresh positive ticket, enough result space
+and the exact [completed read](#tk-ext4-primary-001) on the same
+region. A missing, stale or malformed delivery invalidates this
+attempt. The owner pins a single disk view and serializes the
+requests. Preserve original slot numbers across unused entries
+with zero type GUID. For every occupied slot require a distinct,
+nonzero partition GUID and a nonempty interval inside usable space.
+Reject overlaps, including those unrelated to the requested slot.
+Keep selections private until the last byte passes the array CRC.
+An empty requested slot leaves the partition unavailable.
+
+TK-DEC-517 converts both start and inclusive length to
+[virtio sectors](#tk-virtio-block-001). Recheck the whole region
+and slot at publication. The [board owner](#tk-x64-q35-root-001)
+selects the bound disk before discovery and checks the resulting
+partition again. Only the board chooses the root slot. This split
+also admits boards with other enumeration and transport mechanisms.
+The result is a location for reading. Filesystem identity, actual
+queue ownership, writable mounts and boot require separate evidence.
+
 ## TK-EXT4-PRIMARY-001
 
 TK-DEC-454 carries the original partition, ticket, relative start and
