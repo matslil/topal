@@ -1333,3 +1333,60 @@ and three regular-file regressions. Each stage ran under the 512 MiB
 wrapper limit with swap disabled. Directory and file inputs agreed
 in the interpreter. The hosted x86-64 artifacts passed the build,
 artifact and result checks at both `-O0` and `-O2`.
+
+## Confirming a missing component
+
+[TK-DEC-506](design/root-block.md#tk-ext4-miss-001) keeps three
+directory operations distinct. A listing supplies rows. An exact
+search answers one name. A search for an open also retains the
+authorized request that selected that name. The reader checks the
+last kind before converting a negative search to an open result.
+The generic `MissingMember` alone cannot identify the operation.
+
+The [two-block example](tools/device-tree/test_ext4_miss.py) uses
+`absent/../shell`. The first directory block lacks the name. There
+is no answer yet. A failed next bitmap read provides no answer
+either. With the second bitmap and block verified, the reader
+returns the whole request as evidence of the missing component.
+The later parent component cannot cancel the failed lookup.
+
+A separate search and a listing lookup both report the name
+`absent` missing. Neither returns a request. In `bin//absent` the
+root search finds `bin`, and the child search establishes absence.
+Only the latter returns the request with its two separators. There
+is no inode read for a missing member.
+
+The [link case](tools/device-tree/README.md#check-a-missing-open-component)
+starts at `shell//sh`. Following `shell` spends the last expansion
+and restarts in the same directory. The request attached to the
+miss names `absent//sh`. It retains the final no-follow flag.
+
+### Returning ENOENT
+
+TK-DEC-507 compares the request from the completed search with
+the owner's pending request. A change from `absent//sh` to
+`absent/sh` with the same first name prevented an answer. So did
+a changed follow flag, a missing request, a different or absent
+proposal, a nonnegative error code and a pending search.
+
+In the combined case the VFS delegated `absent/sh` from
+`/disk/absent/sh` to mount 7. The [x86-64 adapter](kernel/arch/x86_64/vfs/open-flags.t)
+supplied −2. With the original plan and an empty report the
+[descriptor owner](kernel/vfs/descriptors.t) returned that number.
+Slot 0 remained empty and the next open still proposed description
+1. A report claiming acquisition of (1, 1) withheld the result
+and left the slot empty.
+
+High-risk self-review covered the source of the directory query,
+end-of-directory checks, link restart, exact request, proposed
+description and owner report. The mount and credentials must remain
+stable throughout. These examples do not exercise live access,
+creation, a guest filesystem or a native syscall.
+
+All six new hosted cases passed. The three earlier exact searches
+for an absent name, a child and a match across two blocks also
+passed, as did the successful two-directory open and child listing.
+Each stage used the 512 MiB wrapper with swap disabled. Directory
+and file interpreter results agreed with the expected values. The
+hosted x86-64 builds, artifact checks and results passed at `-O0`
+and `-O2`.

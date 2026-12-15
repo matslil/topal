@@ -226,6 +226,9 @@ was run from that file. A [pathname from the VFS](step-4-root-block.md#searching
 now supplies successive names to the root and child directory search.
 The synthetic `/disk/bin//shell` comparison reaches the same descriptor
 through two directory grants and a final regular-file decision.
+For [a missing component](step-4-root-block.md#confirming-a-missing-component)
+the read-only owner can return `ENOENT` without consuming a descriptor.
+The search must finish under the same request and proposal.
 Parent components, absolute link targets and other link storage
 representations remain open.
 [Regular file reads](step-4-root-block.md#reading-a-regular-file)
