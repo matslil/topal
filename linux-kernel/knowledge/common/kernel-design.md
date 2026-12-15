@@ -496,3 +496,20 @@ Recheck search order, trailing slashes and [link handling](https://docs.kernel.o
 when refreshing the baseline. The [Topal walk](../../design/root-block.md#tk-ext4-path-001)
 uses immutable observations and a separate owner decision per step.
 
+## LK-CORE-VFS-004 — An absolute target during open
+
+For the ordinary Linux 7.2.9 open profile, a leading slash in
+[symbolic link text](https://github.com/gregkh/linux/blob/v7.2.9/fs/namei.c#L2023-L2086)
+restarts lookup at the [calling process's root](https://man7.org/linux/man-pages/man7/path_resolution.7.html).
+That root can differ from both the containing filesystem's root and
+the caller's working directory. Retain the unconsumed input after
+the target. A target consisting only of slashes can select the root
+itself. The [path walk](https://docs.kernel.org/filesystems/path-lookup.html)
+continues with the same [link count](https://github.com/gregkh/linux/blob/v7.2.9/fs/namei.c#L1979-L1985).
+
+For example, opening `/disk/bin/sh` with `bin` pointing to `/usr/bin`
+resumes at `/usr/bin/sh`. The final follow choice applies to `sh`.
+On refresh recheck root selection, [final flags](../x86_64/abi-and-entry.md#lk-x64-open-link-001--opening-a-directory-link)
+and mount restrictions before widening the [Topal continuation](../../design/source-boot-open.md#tk-vfs-open-restart-001)
+to scoped or restricted lookups.
+

@@ -153,3 +153,32 @@ request for any operation outside this profile. In particular, the
 write bit alone cannot describe a writable open. Never infer permission
 or install a descriptor from a delegation. A local target, lookup error
 or stopped request has no handoff.
+
+## TK-VFS-OPEN-RESTART-001
+
+TK-DEC-511 retains the checked [link view](#tk-vfs-open-link-001)
+with each delegation. An authorized filesystem can return the exact
+pending request, the replacement path and the unconsumed suffix
+as separate byte lists. For a relative link the provider includes
+the verified parent prefix in the replacement. For an
+[absolute link](../knowledge/common/kernel-design.md#lk-core-vfs-004--an-absolute-target-during-open)
+it supplies the text from the first slash. Only the VFS knows the
+process root. The serialized owner pins the view and supplies a
+trusted reply from the same operation. The reply grants no rights.
+
+Match the positive mount and description, nonempty original suffix,
+read intent, directory requirement, final follow choice and positive
+remaining count. Require nonempty replacement bytes and an exact
+suffix starting at a component boundary. A final link requires
+following enabled. A separator after it requires traversal even if
+final following is disabled. A missing, stale or inconsistent reply
+cannot produce a selection, Linux error or new delegation.
+
+Spend one expansion. A relative replacement continues with the
+same owner and the new suffix. For an absolute replacement, walk
+the retained namespace from its root, with the original proposal
+and flags. Use the same remaining count for any further links in
+that view. Do not copy a second application pathname, select a new
+base or allocate another slot. A local result still requires normal
+policy and backing checks. A delegation requires a new decision.
+These rules apply only to the immutable ordinary open profile.
