@@ -44,8 +44,16 @@ half is advance (seen, copy (first, left append 0))
 COMPLETE = EVENTS + """
 posted is advance (half, post (second, (1, 2, 0), shape))
 returned is advance (posted, used (second, 2, Some (1, 0, 513)))
+"""
+DONE = COMPLETE + """
 done is advance (returned, copy (second, right append 0))
 """
+CLOSE = """
+cancel is transport virtio-block reader-cancel
+drain is transport virtio-block port-drain
+stop is transport virtio-block port-stopped
+"""
+DRAIN = "Some ((7, 3, 42, 2), (7, 3, 11, 2049, 1))"
 
 
 class VirtioReader(PublishedComparison):
@@ -144,7 +152,66 @@ following is begin (free, Some (region, (12, 0, 512, 512)))
             ("deliver (done, (7, 4, 11))", "None"),
             ("phase (release (done, owner))", "Idle"),
             ("plan following", "PublishChain ((7, 3, 42, 3), (2, 3, 0), (0, 4096, 512))"),
-        ], COMPLETE + "following is begin (release (done, owner), Some (region, (12, 7, 1, 1)))\n")
+        ], DONE + "following is begin (release (done, owner), Some (region, (12, 7, 1, 1)))\n")
+
+    def test_cancel(self):
+        self.compare_reader([
+            ("step stale", "Used"),
+            ("result (closed, owner)", "CancelledRead"),
+            ("deliver (closed, owner)", "None"),
+            ("result (late, owner)", "CancelledRead"),
+            ("phase (release (closed, (7, 3, 10)))", "Unavailable"),
+            ("phase pending", "Draining"),
+            ("drain pending", DRAIN),
+            ("phase (stop (pending, (first, true, true, true)))", "Draining"),
+            ("phase (stop (pending, (second, true, true, true)))", "Stopped"),
+        ], COMPLETE + CLOSE + """
+stale is cancel (returned, (7, 3, 12))
+closed is cancel (stale, owner)
+late is advance (closed, copy (second, right append 0))
+pending is release (late, owner)
+""")
+
+    def test_broken(self):
+        self.compare_reader([
+            ("step waiting", "Posted"),
+            ("result (failure, owner)", "InvalidTransfer"),
+            ("deliver (failure, owner)", "None"),
+            ("result (closed, owner)", "InvalidTransfer"),
+            ("phase pending", "Broken"),
+            ("drain pending", DRAIN),
+            ("phase (stop (pending, (second, true, false, true)))", "Broken"),
+            ("phase (stop (pending, (second, true, true, true)))", "Stopped"),
+        ], EVENTS + CLOSE + """
+posted is advance (half, post (second, (1, 2, 0), shape))
+waiting is advance (posted, used (first, 2, Some (1, 0, 513)))
+failure is advance (waiting, used (second, 2, Some (1, 0, 512)))
+closed is cancel (failure, owner)
+pending is release (closed, owner)
+""")
+
+    def test_device_error(self):
+        self.compare_reader([
+            ("step unrelated", "Used"),
+            ("result (failed, owner)", "FailedRead"),
+            ("result (late, owner)", "FailedRead"),
+            ("deliver (failed, owner)", "None"),
+            ("phase (release (failed, owner))", "Idle"),
+        ], COMPLETE + """
+unrelated is advance (returned, copy (first, left append 0))
+failed is advance (unrelated, copy (second, right append 1))
+late is advance (failed, copy (second, right append 0))
+""")
+
+    def test_status(self):
+        for i, (status, outcome) in enumerate([(2, "UnsupportedTransfer"), (255, "InvalidTransfer")]):
+            if i:
+                self.new_workspace()
+            self.compare_reader([
+                ("result (failure, owner)", outcome),
+                ("deliver (failure, owner)", "None"),
+                ("phase (release (failure, owner))", "Idle"),
+            ], COMPLETE + f"failure is advance (returned, copy (second, right append {status}))\n")
 
 
 if __name__ == "__main__":
