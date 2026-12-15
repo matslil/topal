@@ -40,8 +40,8 @@ def field(name, value):
             f"{name} is {name}-low concat {name}-high\n")
 
 
-def expected(sector, count=1):
-    key = (7, 3, 11, sector, count)
+def expected(sector, count=1, *, ticket=11):
+    key = (7, 3, ticket, sector, count)
     return display(Some((key, pack("<IIQ", 0, 0, sector), 512 * count + 1)))
 
 
