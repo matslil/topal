@@ -75,3 +75,114 @@ pub config-offsets is fn (features : BlockFeatures, length : Int) -> Optional Li
   features
     Accepted chosen then planned-fields (chosen, length)
     otherwise absent
+
+# TK-DEC-523. Keep the two feature words, PCI generation and four
+# storage limits with the original device and driver lifetime.
+pub BlockLimits is Union
+  NoLimits
+  ChangedConfig
+  StableLimits : ((Int, Int, Int, Int), Int, (Int, Int, Int, Int))
+
+power? is fn (number : Int, ceiling : Int) -> Boolean
+  powers is collect (1 iterate ({ n } n * 2) take-while ({ n } n <= ceiling))
+  powers fold false { found, n } found or (n = number)
+
+geometry? is fn (capacity : Int, unit : Int) -> Boolean
+  (unit >= 512) and (power? (unit, 2147483648))
+    false then false
+    true then whole-blocks? (capacity, unit)
+
+whole-blocks? is fn (capacity : Int, unit : Int) -> Boolean
+  unit = 0
+    true then false
+    false then (capacity > 0) and (((capacity * 512) % unit) = 0)
+
+field is fn (values : List (Int, Int), (wanted : Int, fallback : Int)) -> Int
+  values fold fallback { previous, (offset, value) } at-field ((wanted, previous), (offset, value))
+
+at-field is fn ((wanted : Int, previous : Int), (offset : Int, value : Int)) -> Int
+  wanted = offset
+    true then value
+    false then previous
+
+segment-count is fn (reported : Int) -> Int
+  reported = 0
+    true then 1
+    false then reported
+
+decode-limits is fn (
+  (chosen : (Int, Int, Int, Int), revision : Int), values : List (Int, Int)
+) -> BlockLimits
+  capacity is (field (values, (0, 0))) + (4294967296 * (field (values, (4, 0))))
+  maximum is field (values, (8, 4294967295))
+  count is segment-count (field (values, (12, 1)))
+  unit is field (values, (20, 512))
+  (maximum > 0) and (geometry? (capacity, unit))
+    false then NoLimits
+    true then StableLimits (chosen, revision, (capacity, unit, maximum, count))
+
+inspect-words is fn (
+  (chosen : (Int, Int, Int, Int), revision : Int, offsets : List Int), values : List (Int, Int)
+) -> BlockLimits
+  empty : List Int is Empty
+  actual is values fold empty { result, (offset, value) } result append offset
+  valid is values fold true { ok, (offset, value) } ok and (word? value)
+  valid and (actual = offsets)
+    false then NoLimits
+    true then decode-limits ((chosen, revision), values)
+
+inspect-sample is fn (
+  (chosen : (Int, Int, Int, Int), before : Int, after : Int, offsets : List Int), values : List (Int, Int)
+) -> BlockLimits
+  before = after
+    false then ChangedConfig
+    true then exact-fields ((chosen, before, offsets), values)
+
+exact-fields is fn (
+  (chosen : (Int, Int, Int, Int), revision : Int, offsets : List Int), values : List (Int, Int)
+) -> BlockLimits
+  (entry-count values) = (entry-count offsets)
+    false then NoLimits
+    true then inspect-words ((chosen, revision, offsets), values)
+
+current? is fn (
+  (device : Int, lifetime : Int, low : Int, high : Int),
+  (source : Int, epoch : Int, status : Int, before : Int, after : Int)
+) -> Boolean
+  owner is (device = source) and (lifetime = epoch)
+  first is (before >= 0) and (before < 256)
+  last is (after >= 0) and (after < 256)
+  (owner and (status = 11)) and (first and last)
+
+check-config is fn (
+  (chosen : (Int, Int, Int, Int), offsets : List Int),
+  (source : Int, epoch : Int, status : Int, before : Int, after : Int, values : List (Int, Int))
+) -> BlockLimits
+  current? (chosen, (source, epoch, status, before, after))
+    false then NoLimits
+    true then inspect-sample ((chosen, before, after, offsets), values)
+
+sample is fn (
+  (chosen : (Int, Int, Int, Int), length : Int), observation : (Int, Int, Int, Int, Int, List (Int, Int))
+) -> BlockLimits
+  planned-fields (chosen, length)
+    None then NoLimits
+    Some offsets then check-config ((chosen, offsets), observation)
+
+pub block-limits is fn (
+  (features : BlockFeatures, length : Int), observation : (Int, Int, Int, Int, Int, List (Int, Int))
+) -> BlockLimits
+  features
+    Accepted chosen then sample ((chosen, length), observation)
+    otherwise NoLimits
+
+pub stable-config is fn (limits : BlockLimits) -> Optional ((Int, Int, Int, Int), Int, (Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int), Int, (Int, Int, Int, Int)) is None
+  limits
+    StableLimits data then Some data
+    otherwise absent
+
+pub config-changed? is fn (limits : BlockLimits) -> Boolean
+  limits
+    ChangedConfig then true
+    otherwise false
