@@ -24,6 +24,20 @@ last is right append 0
 correct is returned ((second, two), (513, last))
 done is finish (progress, correct)
 """
+IDENTITY = """
+identify is transport virtio-block identity-command
+storage is transport virtio-block identity-buffer
+answer is transport virtio-block returned-identity
+serial is transport virtio-block identity-observation
+command is identify (disk, (12, 21))
+token is Some (7, 3, 12, 0, 0)
+"""
+
+
+def field(name, value):
+    return (f"{name}-low : List Int is {display(value[:10])}\n"
+            f"{name}-high : List Int is {display(value[10:])}\n"
+            f"{name} is {name}-low concat {name}-high\n")
 
 
 def expected(sector, count=1):
@@ -148,6 +162,65 @@ sentinel is returned ((second, two), (513, right append 255))
 invalid is returned ((second, two), (513, right append (-1)))
 outside is (right select-index (0 .. 511)) append 256 append 0
 bad is returned ((second, two), (513, outside))
+""")
+
+    def test_identity_frame(self):
+        key = (7, 3, 12, 0, 0)
+        self.compare([
+            ("frame command", display(Some((key, pack("<IIQ", 8, 0, 0), 21)))),
+            ("storage command", display(Some(bytes(20) + b"\xff"))),
+            ("storage first", "None"),
+            ("storage small", "None"),
+            ("frame small", "None"),
+            ("frame (identify (disk, (0, 21)))", "None"),
+            ("frame (identify ((7, 0, 1040, 512, 512), (12, 21)))", "None"),
+        ], IDENTITY + "small is identify (disk, (12, 20))\n")
+
+    def test_serial(self):
+        names = [b"", b"topal-root", b"19-character-serial", b"0123456789abcdefghij"]
+        setup = IDENTITY
+        cases = []
+        for i, name in enumerate(names):
+            setup += field(f"id{i}", name.ljust(20, b"\0"))
+            cases.append((f"serial (answer ((command, token), (21, id{i} append 0)))",
+                          display(Some((7, 3, 12, name)))))
+        self.compare(cases, setup)
+
+    def test_padding(self):
+        valid = list(b"topal-root".ljust(20, b"\0"))
+        setup = IDENTITY + field("good", valid)
+        cases = [("serial (answer ((command, token), (21, good append 0)))",
+                  display(Some((7, 3, 12, b"topal-root"))))]
+        for i, (offset, value) in enumerate([(19, 42), (1, 0), (0, 128), (3, 255), (0, 256)]):
+            bad = valid.copy()
+            bad[offset] = value
+            setup += field(f"bad{i}", bad)
+            cases.append((f"answer ((command, token), (21, bad{i} append 0))", "InvalidIdentity"))
+        self.compare(cases, setup)
+
+    def test_identity_response(self):
+        cases = [
+            ("command, token", "20, complete", "InvalidIdentity"),
+            ("command, token", "21, name", "InvalidIdentity"),
+            ("command, token", "22, complete append 0", "InvalidIdentity"),
+            ("command, token", "21, name append 1", "IdentityIoError"),
+            ("command, token", "21, name append 2", "UnsupportedIdentity"),
+            ("command, token", "21, name append 255", "InvalidIdentity"),
+            ("first, token", "21, complete", "NoIdentityReply"),
+            ("command, Some (7, 4, 12, 0, 0)", "21, complete", "NoIdentityReply"),
+            ("command, Some (7, 3, 13, 0, 0)", "21, complete", "NoIdentityReply"),
+            ("command, Some (7, 3, 12, 0, 1)", "21, complete", "NoIdentityReply"),
+        ]
+        self.compare([
+            (f"answer (({command}), ({pair}))", result) for command, pair, result in cases
+        ] + [
+            ("serial (answer ((command, token), (21, complete)))",
+             display(Some((7, 3, 12, b"topal-root")))),
+            ("serial (answer ((command, token), (21, name append 1)))", "None"),
+            ("result (finish (window, wrong), owner)", "ReadPending"),
+        ], IDENTITY + field("name", b"topal-root".ljust(20, b"\0")) + """
+complete is name append 0
+wrong is transport virtio-block returned-read ((command, token), (21, complete))
 """)
 
 

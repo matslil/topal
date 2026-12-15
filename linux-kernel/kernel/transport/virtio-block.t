@@ -101,6 +101,7 @@ pub virtio-return is fn (
 pub BlockCommand is Union
   NoCommand
   ReadSectors : ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int))
+  GetIdentity : (Int, Int, Int)
 
 allowed? is fn (
   (source : Int, observed : Int, ticket : Int, sector : Int, count : Int),
@@ -160,6 +161,7 @@ pub command-frame is fn (command : BlockCommand) -> Optional ((Int, Int, Int, In
   command
     NoCommand then absent
     ReadSectors details then read-fields (sector-key details)
+    GetIdentity owner then Some (identity-key owner, header (8, 0), 21)
 
 # TK-DEC-519. A short used prefix cannot cover the final status.
 # Do not inspect any byte unless the exact writable part is present.
@@ -198,5 +200,90 @@ pub returned-read is fn (
   (used : Int, bytes : List Int)
 ) -> Record (checked : Optional (Int, Int, Int, Int, Int), status : Optional Int, data : List Int)
   command
-    NoCommand then unmatched ()
     ReadSectors details then read-reply (details, (observed, used, bytes))
+    otherwise unmatched ()
+
+# TK-DEC-520. Count zero distinguishes this private key from any
+# sector read. A short identifier needs a freshly cleared field.
+identity-key is fn ((device : Int, generation : Int, ticket : Int)) -> (Int, Int, Int, Int, Int)
+  (device, generation, ticket, 0, 0)
+
+pub identity-command is fn (
+  (device : Int, generation : Int, sectors : Int, unit : Int, limit : Int),
+  (ticket : Int, space : Int)
+) -> BlockCommand
+  valid is session? (device, generation, sectors, unit, limit)
+  valid and ((ticket > 0) and (space >= 21))
+    true then GetIdentity (device, generation, ticket)
+    false then NoCommand
+
+pub identity-buffer is fn (command : BlockCommand) -> Optional List Int
+  absent : Optional List Int is None
+  word is little-word 0
+  field is word concat word concat word concat word concat word
+  command
+    GetIdentity owner then Some (field append 255)
+    otherwise absent
+
+pub IdentityReply is Union
+  NoIdentityReply
+  InvalidIdentity
+  IdentityIoError
+  UnsupportedIdentity
+  DeviceIdentity : (Int, Int, Int, List Int)
+
+serial-byte is fn (
+  (name : List Int, padding : Boolean, valid : Boolean), byte : Int
+) -> (List Int, Boolean, Boolean)
+  byte = 0
+    true then (name, true, valid)
+    false then (name append byte, padding, valid and ((not padding) and ((byte > 0) and (byte < 128))))
+
+serial-result is fn (
+  (device : Int, generation : Int, ticket : Int), (name : List Int, padding : Boolean, valid : Boolean)
+) -> IdentityReply
+  valid
+    true then DeviceIdentity (device, generation, ticket, name)
+    false then InvalidIdentity
+
+identity-error is fn (code : Int) -> IdentityReply
+  code = 2
+    true then UnsupportedIdentity
+    false then InvalidIdentity
+
+decode-identity is fn (owner : (Int, Int, Int), (code : Int, bytes : List Int)) -> IdentityReply
+  empty : List Int is Empty
+  code = 0
+    true then serial-result (owner, bytes fold (empty, false, true) { state, b } serial-byte (state, b))
+    false then device-error code
+
+device-error is fn (code : Int) -> IdentityReply
+  code = 1
+    true then IdentityIoError
+    false then identity-error code
+
+identity-result is fn (owner : (Int, Int, Int), (status : Optional Int, data : List Int)) -> IdentityReply
+  status
+    None then InvalidIdentity
+    Some code then decode-identity (owner, (code, data))
+
+identity-reply is fn (
+  owner : (Int, Int, Int), (observed : Optional (Int, Int, Int, Int, Int), used : Int, bytes : List Int)
+) -> IdentityReply
+  matches? (observed, identity-key owner)
+    false then NoIdentityReply
+    true then identity-result (owner, response (20, (used, bytes)))
+
+pub returned-identity is fn (
+  (command : BlockCommand, observed : Optional (Int, Int, Int, Int, Int)),
+  (used : Int, bytes : List Int)
+) -> IdentityReply
+  command
+    GetIdentity owner then identity-reply (owner, (observed, used, bytes))
+    otherwise NoIdentityReply
+
+pub identity-observation is fn (reply : IdentityReply) -> Optional (Int, Int, Int, List Int)
+  absent : Optional (Int, Int, Int, List Int) is None
+  reply
+    DeviceIdentity fields then Some fields
+    otherwise absent
