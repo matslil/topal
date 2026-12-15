@@ -716,3 +716,144 @@ pub port-stopped is fn (
   (draining? (port, token)) and (handled and (quiescent and reclaimed))
     false then port
     true then StoppedPort
+
+# TK-DEC-531. Keep the selection for the entire logical read.
+# Only a finished reader can return the port after admission.
+ReadRange is Union
+  ChosenRange : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+
+pub ReaderResult is Union
+  UnrelatedRead
+  Receiving
+  Received : List Int
+  FailedRead
+  UnsupportedTransfer
+  InvalidTransfer
+  CancelledRead
+
+pub BlockReader is Union
+  DeclinedRead : BlockPort
+  ActiveRead : (BlockPort, ReadRange, List Int)
+  FinishedRead : (BlockPort, ReadRange, ReaderResult)
+
+selected is fn (range : ReadRange) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  range
+    ChosenRange fields then Some fields
+
+read-label is fn (
+  (device : Int, lifetime : Int, base : Int, size : Int, unit : Int, maximum : Int),
+  (ticket : Int, offset : Int, count : Int, space : Int)
+) -> (Int, Int, Int)
+  (device, lifetime, ticket)
+
+label is fn (range : ReadRange) -> (Int, Int, Int)
+  range
+    ChosenRange fields then read-label fields
+
+matches-region? is fn (
+  (device : Int, lifetime : Int, sectors : Int, unit : Int, maximum : Int),
+  (source : Int, epoch : Int, base : Int, size : Int, alignment : Int, limit : Int)
+) -> Boolean
+  same is (device = source) and (lifetime = epoch)
+  geometry is (unit = alignment) and (maximum = limit)
+  (same and geometry) and (drivers block-read block-range? (base, size, sectors * 512))
+
+empty-read is fn (port : BlockPort, range : ReadRange) -> BlockReader
+  window is drivers block-read selected-read (selected range)
+  empty : List Int is Empty
+  drivers block-read block-delivery (window, label range)
+    None then DeclinedRead port
+    Some delivery then FinishedRead (port, range, Received empty)
+
+begin-read is fn (port : BlockPort, range : ReadRange) -> BlockReader
+  first is drivers block-read block-piece (selected range, 0)
+  reserved is reserve-read (port, drivers block-read block-request first)
+  empty : List Int is Empty
+  reserved
+    PreparedPort order then ActiveRead (reserved, range, empty)
+    otherwise empty-read (port, range)
+
+admit-range is fn (
+  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), completed : Int),
+  (region : (Int, Int, Int, Int, Int, Int), request : (Int, Int, Int, Int))
+) -> BlockReader
+  position is (session, budget, completed)
+  port is IdlePort (Position position)
+  matches-region? (session, region)
+    false then DeclinedRead port
+    true then begin-read (port, ChosenRange (region, request))
+
+choose-read is fn (
+  cursor : Cursor, selection : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> BlockReader
+  cursor
+    Position data then admit-range (data, selection)
+
+start-reader is fn (
+  port : BlockPort, selection : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> BlockReader
+  port
+    IdlePort cursor then choose-read (cursor, selection)
+    otherwise DeclinedRead port
+
+pub selected-reader is fn (
+  port : BlockPort, selection : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> BlockReader
+  selection
+    None then DeclinedRead port
+    Some fields then start-reader (port, fields)
+
+pub refused-port is fn (reader : BlockReader) -> BlockPort
+  reader
+    DeclinedRead port then port
+    otherwise NoPort
+
+live-port is fn ((port : BlockPort, range : ReadRange, prefix : List Int)) -> BlockPort
+  port
+
+active-port is fn (reader : BlockReader) -> BlockPort
+  reader
+    ActiveRead data then live-port data
+    otherwise NoPort
+
+pub reader-phase is fn (reader : BlockReader) -> PortPhase
+  port-phase (active-port reader)
+
+pub reader-frame is fn (reader : BlockReader) -> Optional ((Int, Int, Int, Int, Int), List Int, Int)
+  port-frame (active-port reader)
+
+pub reader-plan is fn (reader : BlockReader) -> Publication
+  port-plan (active-port reader)
+
+owned-answer is fn (range : ReadRange, (answer : ReaderResult, current : (Int, Int, Int))) -> ReaderResult
+  (label range) = current
+    true then answer
+    false then UnrelatedRead
+
+pending-answer is fn (
+  (port : BlockPort, range : ReadRange, prefix : List Int), current : (Int, Int, Int)
+) -> ReaderResult
+  owned-answer (range, (Receiving, current))
+
+finished-answer is fn (
+  (port : BlockPort, range : ReadRange, answer : ReaderResult), current : (Int, Int, Int)
+) -> ReaderResult
+  owned-answer (range, (answer, current))
+
+pub reader-result is fn (reader : BlockReader, current : (Int, Int, Int)) -> ReaderResult
+  reader
+    DeclinedRead port then UnrelatedRead
+    ActiveRead data then pending-answer (data, current)
+    FinishedRead data then finished-answer (data, current)
+
+return-port is fn (
+  (port : BlockPort, range : ReadRange, answer : ReaderResult), current : (Int, Int, Int)
+) -> BlockPort
+  (label range) = current
+    true then port
+    false then NoPort
+
+pub reader-consumed is fn (reader : BlockReader, current : (Int, Int, Int)) -> BlockPort
+  reader
+    FinishedRead data then return-port (data, current)
+    otherwise NoPort
