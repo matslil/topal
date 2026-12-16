@@ -2083,6 +2083,29 @@ only in another library. These checks cover `TOPAL-COMPILER-O0-001`,
 `TOPAL-COMPILER-DEBUG-001`, `TOPAL-COMPILER-LIBRARY-SOURCE-001` and
 `TOPAL-COMPILER-ARTIFACT-001`. They do not measure peak memory.
 
+#### Sharing checked location metadata
+
+The [compiler model](../src/topal-language/src/compiler_model/model.rs)
+used to reserve space in every expression for a checked location,
+including in the file comparison, which uses no external locations.
+After validation the constructor now owns a shared, immutable record.
+The analyzer keeps a reference under the binding name and reuses it
+for the ordered write and read. Rust callers constructing these three
+expression variants now supply an `Arc<CompilerLocation>`.
+
+On this x86-64 host, Rust's `size_of` for `CompilerExpressionKind`
+fell from 504 to 376 bytes and `CompilerExpression` from 744 to 616
+bytes. The record itself stayed at 488 bytes. These measurements
+exclude the referenced allocations and say nothing about peak use.
+
+The [binding test](../src/topal-language/src/compiler_model/tests/models_fundamental_layout_policy_values_as_distinct_nominal_enums.rs)
+checks that all three operations share one allocation. The rejection
+cases and a nested list calculation also passed. Fifteen compiler checks
+selected by exact name passed, including the [ordered calls](../src/topal-compiler/src/codegen/tests/emits_recursive_nominal_values_across_custom_generator_directions.rs)
+and debug information required by
+[TOPAL-COMPILER-EXTERNAL-LOCATION-001](../spec/compiler.md#topal-compiler-external-location-001--closed-checked-external-location).
+The call-order check reads emitted LLVM text.
+
 ## Reading a short symbolic link
 
 [TK-DEC-498 to 500](design/root-block.md#tk-ext4-link-001) connect
