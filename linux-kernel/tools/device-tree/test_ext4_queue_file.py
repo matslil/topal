@@ -3,15 +3,27 @@
 import unittest
 
 from published_directory import PublishedComparison, VFS_LIBRARY
+from test_crc32c import crc32c
 from test_descriptor_arguments import ADAPTER
 from test_descriptors import TABLE
 from test_device_tree import Some, display
+from test_ext4 import REGION
+from test_ext4_blocks import ONES, SMALL, USED, marked
+from test_ext4_descriptor import SEED
+from test_ext4_directory import entries, sealed_leaf
+from test_ext4_extents import leaf
+from test_ext4_file import plan
+from test_ext4_inode import GENERATION, descriptor, inode
 from test_ext4_integrity import sealed
+from test_ext4_lookup import MEMBERS
 from test_ext4_open import MOUNT_PROPOSAL, MOUNT_REQUEST
 from test_ext4_queue_search import LOAD_COMPONENT, QueueComparison
+from test_ext4_root_load import QUEUE, SCHEDULED, SCHEDULED_SLOT
 from test_immutable_file import FILE
 from test_namespace import TREE
 from test_open_flags import FLAGS
+from test_range_descriptor import PUBLISH
+from test_virtio_message import expected as frame
 
 
 NAME = b"shell"
@@ -39,11 +51,12 @@ opening is vfs descriptors slots-opening proposal
 suffix : List Int is {display(NAME)}
 delegated is Some (7, Some suffix, 5, false, false, true, 0)
 """
-OPEN = """
+START_OPEN = """
 expected is (7, Some wanted, 5, false, false, true, 0)
 slot-port is ack (slot-done, slot)
 walk is filesystems ext4 open-root (entry, (delegated, Some (expected, root-id)))
-""" + LOAD_COMPONENT + """
+"""
+INSTALL = """
 picked is pick (verified, (delegated, Some (expected, file-id)))
 errors is vfs descriptor-arguments link-read-errors ()
 lookup-result is filesystems ext4 open-outcome (picked, (errors exhausted, errors not-directory))
@@ -73,6 +86,73 @@ needed is vfs immutable-file range-call-request
 planned is invoke (file, (command, Some 5))
 """
 
+# With 1 KiB blocks every allocation or data block takes two submissions.
+# Only the queue supplies deliveries. Keep the port through both owners.
+SMALL_COMPONENT = """
+lookup is filesystems ext4 component-load (walk, (15, 18, 1024))
+ask-component is filesystems ext4 component-request
+resume is filesystems ext4 component-return
+mask is ask-component lookup
+first-mask is prefix concat (ones8 select-index (8 .. 512))
+mask-half is transfer (begin (slot-port, mask), receipts (6, first-mask))
+mask-done is transfer (mask-half, receipts (7, ones8))
+mapped is resume (lookup, report (mask-done, mask))
+page is ask-component mapped
+page-start is begin (ack (mask-done, mask), page)
+first-page is head-bytes concat (pad8 select-index (64 .. 512))
+last-page is (pad8 select-index (0 .. 500)) concat tail-bytes
+page-half is transfer (page-start, receipts (8, first-page))
+page-done is transfer (page-half, receipts (9, last-page))
+searched is resume (mapped, report (page-done, page))
+child is ask-component searched
+child-start is begin (ack (page-done, page), child)
+child-done is transfer (child-start, receipts (10, record-bytes concat ones7))
+loaded is resume (searched, report (child-done, child))
+verified is filesystems ext4 component-target loaded
+pick is filesystems ext4 member-open
+backing is filesystems ext4 open-backing
+"""
+
+FILE_BLOCK = """
+file-request is filesystems ext4 file-request
+file-return is filesystems ext4 file-return
+piece is filesystems ext4 range-piece
+requested is filesystems ext4 range-read (verified, needed planned)
+allocation is file-request (requested, (18, 1024))
+check-start is begin (ack (child-done, child), allocation)
+check-half is transfer (check-start, receipts (11, first-mask))
+check-done is transfer (check-half, receipts (12, ones8))
+checked-map is report (check-done, allocation)
+allocated is file-return ((requested, 18, 1024), checked-map delivered)
+content is file-request (allocated, (19, 1024))
+data-start is begin (ack (check-done, allocation), content)
+first-sector is lead concat (pad8 select-index (9 .. 512))
+data-half is transfer (data-start, receipts (13, first-sector))
+pending is report (data-half, content)
+data-done is transfer (data-half, receipts (14, pad8))
+data-report is report (data-done, content)
+received is file-return ((allocated, 19, 1024), data-report delivered)
+final-port is ack (data-done, content)
+"""
+
+PUBLISH_READ = PUBLISH + f"""
+ready is vfs immutable-file range-call-receive (planned, piece received)
+offered is vfs immutable-file range-call-transfer ready
+confirm is vfs immutable-file range-confirm
+outcome is vfs immutable-file range-outcome
+copied : List Int is {display(b"abcde")}
+different : List Int is {display(b"abcdX")}
+wrong is confirm (ready, Some different)
+rejected is publish (wrong, decide (operation, outcome wrong))
+retry is invoke (current-file rejected, (command, Some 5))
+correct is confirm (ready, Some copied)
+published is publish (correct, decide (operation, outcome correct))
+end is invoke (current-file published, (command, absent))
+no-copy : Optional List Int is None
+empty-read is confirm (end, no-copy)
+eof is publish (empty-read, decide (operation, outcome empty-read))
+"""
+
 
 class MountDelegation(PublishedComparison):
     show_stages = True
@@ -93,12 +173,9 @@ class Ext4QueueFile(QueueComparison):
         super().compare_text(body, libraries + VFS_LIBRARY, [*modules, ADAPTER, TABLE, FILE],
                              answer, check_file=check_file)
 
-    def open_file(self):
-        setup, _, version = self.regular_records()
-        return setup + DELEGATED + OPEN + READ, version
-
     def test_open(self):
-        setup, version = self.open_file()
+        setup, _, version = self.regular_records()
+        setup += DELEGATED + START_OPEN + LOAD_COMPONENT + INSTALL + READ
         self.compare_headers([
             ("opening", "Some 5"),
             ("delegated", display(DELEGATION)),
@@ -120,6 +197,55 @@ missing is vfs descriptors slots-report (acquired refused)
 unconfirmed is commit-open ((original, proposal, missing), (lookup-result, codes))
 retained is vfs descriptors slots-return-state unconfirmed
 """, fields={"header": sealed()}, board=True)
+
+    def small_records(self):
+        used = marked(USED | {30})
+        row = descriptor(bitmap=3, allocation=4, bitmap_crc=crc32c(MEMBERS, SEED),
+                         block_crc=crc32c(used, SEED), width=32)
+        item = inode(mapping=leaf((0, 1, 25)), size=1024, sectors=2)
+        data = inode(13, mode=0o100644, size=5, mapping=leaf((0, 1, 30)), sectors=2)
+        page = sealed_leaf(entries())
+        self.assertEqual(page[64:-12], bytes(1024 - 76))
+        root = (*REGION[:4], 2, GENERATION, 1024, 0o755, 2)
+        version = (*REGION[:4], 13, GENERATION, 5, 0o644, 2)
+        # SCHEDULED takes 64 bytes for the front of the sector. The
+        # 32-byte descriptor ends before the contrasting padding.
+        setup = (QUEUE + self.bind("desc", row + bytes([255]) * 32)
+                 + self.bind("bits", MEMBERS) + self.bind("item", item)
+                 + SCHEDULED + SCHEDULED_SLOT + ONES
+                 + self.bind("wanted", NAME) + self.bind("prefix", used)
+                 + self.bind("head-bytes", page[:64]) + self.bind("tail-bytes", page[-12:])
+                 + self.bind("record-bytes", data) + self.bind("lead", b"abcdeTAIL")
+                 + f"root-id is {display(root)}\nfile-id is {display(version)}\n")
+        return setup, version
+
+    def test_read(self):
+        setup, version = self.small_records()
+        setup += DELEGATED + START_OPEN + SMALL_COMPONENT + INSTALL + READ
+        self.compare_headers([
+            ("row", display(Some((REGION, (12, 2048, 32, 1024))))),
+            ("inspect-frame child-start", frame(2070, ticket=17)),
+            ("number installed", "Some 4"),
+            ("current", "Some (5, 1)"),
+            ("needed planned", display(Some((version, 0, 5)))),
+            ("file-request (requested, (17, 1024))", "None"),
+            ("allocation", plan(18, 3)),
+            ("inspect-frame check-start", frame(2054, ticket=18)),
+            ("piece allocated", "None"),
+            ("content", plan(19, 30)),
+            ("inspect-frame data-start", frame(2108, ticket=19)),
+            ("inspect-frame data-half", frame(2109, ticket=19)),
+            ("pending waiting", "true"),
+            ("pending delivered", "None"),
+            ("transport virtio-block port-phase final-port", "Idle"),
+            ("piece received", display(Some((version, 0, b"abcde")))),
+            ("offered", display(Some(b"abcde"))),
+            ("value rejected", "None"),
+            ("needed retry", display(Some((version, 0, 5)))),
+            ("value published", "Some 5"),
+            ("needed end", "None"),
+            ("value eof", "Some 0"),
+        ], setup + FILE_BLOCK + PUBLISH_READ, fields={"header": sealed(SMALL)}, board=True)
 
 
 if __name__ == "__main__":

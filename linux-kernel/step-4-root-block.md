@@ -1902,6 +1902,47 @@ confirmed compiler build. The cause and that combined compiled result
 remain unknown. The comparisons kept the 512 MiB limit, disabled swap
 and the 60-second deadline for each invocation.
 
+#### Reading through the installed descriptor
+
+The [read comparison](tools/device-tree/test_ext4_queue_file.py) uses the
+same delegated request, a fresh queue and the [1 KiB geometry](tools/device-tree/test_ext4_blocks.py).
+This invented filesystem has a 32-byte group descriptor followed by
+contrasting padding. The inode table starts at block 8. The partition
+starts at sector 2048. Each block spans two 512-byte sectors.
+
+| Submissions | Ticket | Sectors | Reader selection |
+| --- | --- | --- | --- |
+| 1–2 | 11 | 2050–2051 | Primary |
+| 3 | 12 | 2052 | First 32 bytes of the descriptor sector |
+| 4 | 13 | 2056 | Inode bitmap |
+| 5 | 14 | 2064 | Second half, inode 2 |
+| 6–7 | 15 | 2054–2055 | Allocation of directory block 25 |
+| 8–9 | 16 | 2098–2099 | Directory containing `shell` |
+| 10 | 17 | 2070 | First half, inode 13 |
+| 11–12 | 18 | 2054–2055 | Fresh allocation check for file block 30 |
+| 13–14 | 19 | 2108–2109 | File contents |
+
+The [file reader](design/root-block.md#tk-ext4-file-001) refuses reuse
+of ticket 17. The bitmap alone supplies no file bytes. Sector 2108
+starts with `abcdeTAIL`. Although the first five bytes are already
+present, the queue withholds the delivery until sector 2109 arrives.
+The [range owner](design/immutable-file-description.md#tk-vfs-range-descriptor-001)
+gets only `abcde` with inode 13's version and offset zero. The port
+returns to idle.
+
+The two receipts exercise independent outcomes of that same offer.
+With `abcdX` the adapter publishes no result and the original five
+bytes remain pending at offset zero. With `abcde` it publishes five.
+A subsequent sequential read from the updated description returns zero
+without requesting storage or copy capacity.
+
+Both interpreters passed before an initial exit of 241 with no
+confirmed build. After [early release of shared bodies](#releasing-duplicate-checked-bodies-before-emission)
+the same caller passed both interpreters and hosted x86-64 at `-O0`
+and `-O2` under the same limits. The earlier exit remains unexplained.
+The receipts are invented values. Live device access, application
+memory transfers and mount lifetime are still unverified.
+
 #### Hosted compiler resources
 
 The initial `bin` case passed both interpreter modes. The unoptimized
