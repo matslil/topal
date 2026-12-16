@@ -23,11 +23,14 @@ fn shared_hosted_definitions(functions: &[CompilerFunction]) -> BTreeMap<&str, &
         if !prior.is_empty() {
             // Instances arrive in callee-before-caller order. Compare only
             // temporary copies. Avoid retaining a second program in memory.
-            let probe = definition_key(function, &aliases);
+            let Some(probe) = definition_key(function, &aliases) else {
+                continue;
+            };
             if let Some(first) = prior.iter().find(|candidate| {
-                candidate.parameters == probe.parameters
+                candidate.module_identity == probe.module_identity
+                    && candidate.parameters.len() == probe.parameters.len()
                     && candidate.result_type == probe.result_type
-                    && definition_key(candidate, &aliases) == probe
+                    && definition_key(candidate, &aliases).as_ref() == Some(&probe)
             }) {
                 aliases.insert(function.symbol.as_str(), first.symbol.as_str());
                 continue;
@@ -38,62 +41,132 @@ fn shared_hosted_definitions(functions: &[CompilerFunction]) -> BTreeMap<&str, &
     aliases
 }
 
-// Keep all source identity, bindings, types, ranges and evidence. Only direct
-// calls already proved to share an emitted definition can use the same name.
-// Unvisited expression forms retain their original symbols in the comparison.
-fn definition_key(function: &CompilerFunction, aliases: &BTreeMap<&str, &str>) -> CompilerFunction {
+// Hosted lowering uses the checked operations and types, never the frontend's
+// inferred integer bounds. Keep actual range values, checks and error spans.
+// Only already equivalent callees can compare equal under different symbols.
+fn definition_key(
+    function: &CompilerFunction,
+    aliases: &BTreeMap<&str, &str>,
+) -> Option<CompilerFunction> {
     let mut key = function.clone();
     key.symbol.clear();
-    normalize_block_targets(&mut key.body, aliases);
-    key
+    clear_inferred_bounds(&mut key.parameters);
+    normalize_block_targets(&mut key.body, aliases, &[])?;
+    Some(key)
 }
 
-fn normalize_block_targets(block: &mut CompilerBlock, aliases: &BTreeMap<&str, &str>) {
+fn clear_inferred_bounds(parameters: &mut [CompilerParameter]) {
+    for parameter in parameters {
+        parameter.int_range = None;
+    }
+}
+
+fn normalize_block_targets(
+    block: &mut CompilerBlock,
+    aliases: &BTreeMap<&str, &str>,
+    packages: &[(&str, &str)],
+) -> Option<()> {
     for statement in &mut block.statements {
         let value = match statement {
             CompilerStatement::Binding(binding) => &mut binding.value,
             CompilerStatement::Discard(value) => value,
         };
-        normalize_targets(value, aliases);
+        normalize_targets(value, aliases, packages)?;
     }
-    normalize_targets(&mut block.result, aliases);
+    normalize_targets(&mut block.result, aliases, packages)
 }
 
-fn normalize_targets(value: &mut CompilerExpression, aliases: &BTreeMap<&str, &str>) {
+fn normalize_targets(
+    value: &mut CompilerExpression,
+    aliases: &BTreeMap<&str, &str>,
+    packages: &[(&str, &str)],
+) -> Option<()> {
     use CompilerExpressionKind as K;
-    let visit = |child: &mut CompilerExpression| normalize_targets(child, aliases);
+    let visit = |child: &mut CompilerExpression| normalize_targets(child, aliases, packages);
+    value.int_range = None;
     match &mut value.kind {
+        K::Local(name) => {
+            if let Some(&(_, key)) = packages.iter().rev().find(|(old, _)| *old == name) {
+                key.clone_into(name);
+            }
+        }
+        K::PrivateBinding {
+            storage_name,
+            value,
+            body,
+        } if storage_name.starts_with("topal.package.argument.") => {
+            // A computed product runs once outside the new scope. Preserve
+            // its source position and field index, replacing only the global
+            // instance number with a lexical depth in the comparison copy.
+            visit(value)?;
+            let (base, ordinal) = storage_name.rsplit_once('.')?;
+            ordinal.parse::<usize>().ok()?;
+            let key = format!("{base}.#{}", packages.len());
+            let mut nested = packages.to_vec();
+            nested.push((storage_name, &key));
+            normalize_targets(body, aliases, &nested)?;
+            *storage_name = key;
+        }
         K::Call { symbol, arguments } => {
             if let Some(&target) = aliases.get(symbol.as_str()) {
                 target.clone_into(symbol);
             }
-            arguments.iter_mut().for_each(visit);
+            arguments.iter_mut().try_for_each(visit)?;
         }
-        K::Tuple(items) => items.iter_mut().for_each(visit),
+        K::Tuple(items) => items.iter_mut().try_for_each(visit)?,
         K::Record(fields) => {
             for (_, field) in fields {
-                visit(field);
+                visit(field)?;
             }
         }
-        K::Binary { left, right, .. }
-        | K::ListConcat { left, right }
-        | K::PrivateBinding {
+        // Compound operand names encode position and field order. They
+        // already have stable identities, so compare those names exactly.
+        K::PrivateBinding {
             value: left,
             body: right,
             ..
-        } => {
-            visit(left);
-            visit(right);
+        }
+        | K::Binary { left, right, .. }
+        | K::Fallible { left, right, .. }
+        | K::ListRangeSelect {
+            list: left,
+            range: right,
+            ..
+        }
+        | K::ListEntry {
+            value: left,
+            remaining: right,
+        }
+        | K::ListAppend {
+            list: left,
+            value: right,
+        }
+        | K::ListPrepend {
+            list: left,
+            value: right,
+        }
+        | K::ListConcat { left, right } => {
+            visit(left)?;
+            visit(right)?;
         }
         K::OptionalSome(item)
+        | K::IntToNat(item)
+        | K::IntToNatBoundary(item)
+        | K::Validate { value: item, .. }
+        | K::Negate(item)
+        | K::Absolute(item)
         | K::Not(item)
+        | K::ListEmptyPredicate(item)
+        | K::ListFirst(item)
+        | K::ListRest(item)
+        | K::ListReverse(item)
         | K::ListEntryCount(item)
         | K::RecordField { record: item, .. }
         | K::TupleField { tuple: item, .. }
         | K::Sum {
             payload: Some(item),
             ..
-        } => visit(item),
+        } => visit(item)?,
         K::BooleanDecision {
             subject,
             when_true,
@@ -104,37 +177,80 @@ fn normalize_targets(value: &mut CompilerExpression, aliases: &BTreeMap<&str, &s
             some_action: when_true,
             none_action: when_false,
             ..
+        }
+        | K::ListDecision {
+            subject,
+            entry_action: when_true,
+            empty_action: when_false,
+            ..
         } => {
-            visit(subject);
-            visit(when_true);
-            visit(when_false);
+            visit(subject)?;
+            visit(when_true)?;
+            visit(when_false)?;
+        }
+        K::OrderedComparisonDecision {
+            subject,
+            rules,
+            otherwise,
+        } => {
+            visit(subject)?;
+            for rule in rules {
+                visit(&mut rule.operand)?;
+                visit(&mut rule.action)?;
+            }
+            visit(otherwise)?;
+        }
+        K::EnumDecision {
+            subject,
+            rules,
+            otherwise,
+        } => {
+            visit(subject)?;
+            for rule in rules {
+                visit(&mut rule.action)?;
+            }
+            if let Some(otherwise) = otherwise {
+                visit(otherwise)?;
+            }
         }
         K::SumDecision {
             subject,
             rules,
             otherwise,
         } => {
-            visit(subject);
+            visit(subject)?;
             for rule in rules {
-                visit(&mut rule.action);
+                visit(&mut rule.action)?;
             }
             if let Some(otherwise) = otherwise {
-                visit(otherwise);
+                visit(otherwise)?;
             }
         }
         K::ListFold {
             list,
             initial,
             body,
-            ..
+            parameters,
         } => {
-            visit(list);
-            visit(initial);
-            normalize_block_targets(body, aliases);
+            visit(list)?;
+            visit(initial)?;
+            clear_inferred_bounds(parameters);
+            normalize_block_targets(body, aliases, packages)?;
         }
-        K::Block(block) => normalize_block_targets(block, aliases),
+        K::Block(block) => normalize_block_targets(block, aliases, packages)?,
+        K::Unit
+        | K::Boolean(_)
+        | K::Int(_)
+        | K::Enum(_)
+        | K::Sum { payload: None, .. }
+        | K::OptionalNone
+        | K::ListEmpty => {}
+        // An unvisited subtree could refer to a renamed binding. In that case
+        // emit separate definitions. Elsewhere it must still compare exactly.
+        _ if !packages.is_empty() => return None,
         _ => {}
     }
+    Some(())
 }
 
 fn plain_library_value(ty: &CompilerType) -> bool {
