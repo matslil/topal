@@ -531,9 +531,22 @@ The partition starts at sector 2048. Expect the checked header
 at sectors 2050 and 2051 and the next request at sector 2056.
 The first half of the header must still be private.
 
+For the full queue comparison, follow the per-record decoders after
+the initial selection. The same port must carry all five transfers.
+Expect the inode bitmap at sector 2072 and inode 2 in the upper
+half of sector 2112. The [extent](test_ext4_extents.py) names
+block 20 in the [group zero fixture](test_ext4_blocks.py). A
+[search for `bin`](../../design/root-block.md#tk-ext4-search-001)
+must request the block bitmap with a fresh ticket. The comparison
+stops there. It does not read that bitmap or return a name.
+
+With just bit 1 cleared in the inode bitmap and both affected
+checksums recomputed, expect a valid free slot, an idle port and
+no fifth frame. No disk, image, mount or VM is involved.
+
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_root_load.py -f -v \
-  Ext4RootLoad.test_board
+  Ext4RootLoad.test_board Ext4RootLoad.test_queue Ext4RootLoad.test_queue_free
 ```
 
 ## Check a root data block

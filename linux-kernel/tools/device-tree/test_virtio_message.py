@@ -32,6 +32,20 @@ serial is transport virtio-block identity-observation
 command is identify (disk, (12, 21))
 token is Some (7, 3, 12, 0, 0)
 """
+# The synthetic provider on queue 42 supplies a submission number and
+# one sector of data. Only the reader can select a sector and ticket.
+SECTOR_RECEIPTS = """
+transfer is transport virtio-block reader-transfer
+inspect-frame is transport virtio-block reader-frame
+receipts is fn (
+  ordinal : Int, data : List Int
+) -> (((Int, Int, Int, Int), (Int, Int, Int), (Int, Int, Int)), ((Int, Int, Int, Int), Int, Optional (Int, Int, Int)), ((Int, Int, Int, Int), List Int))
+  key is (7, 3, 42, ordinal)
+  index is ordinal - 1
+  posted is (key, (index, ordinal, 0), (0, 4096, 512))
+  seen is (key, ordinal, Some (index, 0, 513))
+  (posted, seen, (key, data append 0))
+"""
 
 
 def field(name, value):
