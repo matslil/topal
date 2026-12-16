@@ -2427,6 +2427,34 @@ the same five-byte offer. The rejected receipt leaves the next
 request at zero with ticket 23. The matching receipt publishes
 five bytes and the next call returns zero.
 
+#### Retrying a child read after a failed copy
+
+The [retry](tools/device-tree/README.md#check-descriptor-installation-after-the-queue-lookup)
+uses the same 19 transfers for the first offer. It supplies `abcdX` as
+the copy receipt for `abcde`. The VFS withholds the result. Calling
+read on the resulting description asks for the same five bytes at
+offset zero. The [final collection](design/root-block.md#tk-ext4-file-series-001)
+starts the new load and the reader continues on the port returned
+after submission 19.
+
+| Submissions | Ticket | Sectors | Expected result |
+| --- | ---: | --- | --- |
+| 20–21 | 23 | 2054–2055 | A fresh allocation check for block 30 |
+| 22–23 | 24 | 2108–2109 | No piece after the first sector, then all five bytes |
+
+The [caller](tools/device-tree/test_ext4_queue_file.py) checks both
+frames of each block. It uses the new collection's reply to advance the
+second call and supplies the matching receipt only to that call. The
+expected result is five, an idle port and EOF with no further request.
+The immutable model still depends on a serialized owner and stable
+backing. It uses synthetic receipts throughout.
+
+With the compiler at `c1f8e9840324`, the retry passed both interpreter
+checks. The run exited with code 241 before a confirmed `-O0` build.
+The following two cases did not start. A separate `--retry` measurement
+verified the emitted LLVM text and its manifest. The exit remains
+unexplained.
+
 #### Hosted compiler resources
 
 The initial `bin` case passed both interpreter modes. The unoptimized
@@ -2629,7 +2657,7 @@ payload still uses field joins. A tuple containing a union also keeps
 field joins so that no field extraction separates sibling `phi`
 instructions. The freestanding path and function environments keep
 their previous lowering. Ten selected compiler tests passed,
-including the DWARF, capture and list fold checks. This preserves the private layout in
+including the DWARF, capture and list fold checks. The layout follows
 [TOPAL-COMPILER-SUM-001](../spec/compiler.md#topal-compiler-sum-001--sealed-nominal-sum-lowering).
 
 | Hosted compiler | LLVM bytes | `phi` | `insertvalue` | `extractvalue` |

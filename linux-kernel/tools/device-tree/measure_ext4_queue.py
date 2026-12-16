@@ -1,4 +1,4 @@
-"""Measure hosted compiler output for the fixed 19-submission child read."""
+"""Measure hosted compiler output for a fixed child read or its retry."""
 
 import hashlib
 import json
@@ -64,13 +64,19 @@ class Measurement:
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] not in ([], ["--publication"]):
-        sys.exit("Expected no arguments or --publication.")
+    cases = {
+        (): "test_child_read",
+        ("--publication",): "test_child_publication",
+        ("--retry",): "test_child_retry",
+    }
+    method = cases.get(tuple(sys.argv[1:]))
+    if method is None:
+        sys.exit("Expected no arguments, --publication or --retry.")
 
     class ReadText(Measurement, queue.Ext4QueuePath):
         pass
 
-    case = ReadText("test_child_publication" if sys.argv[1:] else "test_child_read")
+    case = ReadText(method)
     run = case.run(unittest.TestResult())
     if not (run.wasSuccessful() and run.testsRun == 1 and case.measured):
         sys.exit(f"Child read measurement stopped during {case.stage}")
