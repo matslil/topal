@@ -223,9 +223,10 @@ requires its bit to be set in the verified inode bitmap before both
 request and delivery. The [root loader](step-4-root-block.md#loading-the-allocated-root)
 schedules these four metadata reads on a pinned partition. The
 [queue comparison](step-4-root-block.md#following-one-queue-to-inode-2)
-uses the individual decoders through inode 2 and stops a free inode
-before a fifth transfer. The full loader used direct synthetic
-deliveries in the compiled comparison.
+uses the individual decoders through inode 2. A free inode causes
+no fifth transfer. In the [loader comparison](step-4-root-block.md#feeding-queue-reports-to-the-loader)
+the full loader takes reports from the synthetic queue. The fixture
+supplies the last three selections.
 The [root block reader](step-4-root-block.md#mapping-root-data)
 checks inode-resident extents and group zero allocation before
 accepting one full synthetic directory block. The [directory reader](step-4-root-block.md#checking-the-first-directory-block)

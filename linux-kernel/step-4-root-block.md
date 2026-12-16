@@ -107,9 +107,29 @@ ended with code 241 before a confirmed compiler build. The cause
 remains unknown. The revised queue comparison decodes each record
 once. The [three board cases](tools/device-tree/README.md#check-the-ext4-root-metadata-sequence)
 passed both interpreter modes and compiled x86-64 at `-O0` and
-`-O2` under 512 MiB with swap disabled. The full loader consuming
-queue reports in compiled code, live storage, journal handling and
-mount eligibility remain open.
+`-O2` under 512 MiB with swap disabled.
+
+### Feeding queue reports to the loader
+
+The [loader comparison](tools/device-tree/test_ext4_root_load.py)
+fixes the last three selections to the values checked by the
+individual decoders above. The loader selects the primary. It
+consumes all five reader reports in order, including the first
+wait. Each complete record reaches the decoder only once. The
+final delivery contains the upper half of sector 2112. The test
+compares all 256 bytes with the original inode.
+
+With ticket 14 the loader reported `RootReady` and supplied the
+same directory as the direct records. With only the last ticket
+changed to 15 the transport still delivered every byte and returned
+an idle port. The loader reported `MetadataUnavailable`, with no
+root or further request. Both [hosted cases](tools/device-tree/README.md#check-the-ext4-root-metadata-sequence)
+passed both interpreter modes and compiled x86-64 at `-O0` and
+`-O2` under the same 512 MiB limit with swap disabled.
+
+The owner supplied the later selections in this comparison. Having
+the loader drive each next queue submission in one compiled caller
+remains open, as do live storage, journal handling and mount eligibility.
 
 ## From disk identity to ext4 in one application
 

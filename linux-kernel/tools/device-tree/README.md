@@ -549,6 +549,19 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4RootLoad.test_board Ext4RootLoad.test_queue Ext4RootLoad.test_queue_free
 ```
 
+To check the loader separately, use the same [queue reports](test_ext4_root_load.py)
+with the last three selections fixed to the values checked above.
+The loader receives five reports in order, including the wait after
+the first sector. Compare every byte of the final delivery. Expect
+the same 256 bytes and an idle port in both cases. Ticket 14 belongs
+to the load and supplies the directory. Ticket 15 belongs to another
+read and must leave the loader without an entry or a pending request.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_root_load.py -f -v \
+  Ext4RootLoad.test_queue_reports Ext4RootLoad.test_queue_wrong_ticket
+```
+
 ## Check a root data block
 
 Start with the [extent cases](test_ext4_extents.py) and the
