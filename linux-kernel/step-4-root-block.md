@@ -1756,6 +1756,40 @@ Each run checked the source, dependencies and fresh executable before
 execution under the 512 MiB limit with swap disabled and 60 seconds
 per invocation.
 
+### Continuing a delegated component
+
+[TK-DEC-544](design/root-block.md#tk-ext4-component-continue-001)
+keeps the unused ticket interval with a completed inode. The
+[component loader](kernel/filesystems/ext4.t) derives the opening
+request from the checked selection. `component-descend` takes the
+load and an independent search grant. `component-open` checks the
+final grant. `component-follow` uses the relative link decision to
+start another component in the containing directory. None takes a
+replacement request, walk, ticket or capacity.
+
+The [comparisons](tools/device-tree/test_ext4_component_continue.py)
+start with a request for `bin//shell`. The directory search selects
+inode 11 on ticket 17. Its grant covers the full original spelling.
+Ticket 18 checks the allocation of block 27. Ticket 19 supplies that
+directory and ticket 20 selects inode 13 at byte 11264. The checked
+path is `bin/shell`. A file grant with this shortened spelling must
+fail because the pending request still has both separators.
+
+The independent search control ends at the same inode 11 and has no
+opening request. A mismatched proposal, prior directory grant, absent
+decision, pending inode or cancellation cannot authorize descent.
+An exhausted interval still leaves the checked directory visible.
+Only a completed search can report a missing child. For a relative
+link from `shell//sh` to `missing`, the miss belongs to `missing//sh`
+with zero remaining expansions.
+
+All five [continuation cases](tools/device-tree/README.md#check-a-delegated-continuation)
+passed the directory and file interpreter modes and both x86-64
+artifact and result comparisons at `-O0` and `-O2`. Together they took
+362 seconds with a 512 MiB limit, swap disabled and 60 seconds per
+invocation. These are arithmetic checks on invented records. The
+owner still supplies independent access decisions and stable media.
+
 ### Following the queue to a name
 
 The [queue comparison](tools/device-tree/test_ext4_queue_search.py)

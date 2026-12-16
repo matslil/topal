@@ -2075,7 +2075,7 @@ ComponentPart is Enum (SearchBlocks, FetchMember)
 ComponentAction is Union
   PendingComponent : (ComponentPart, Int, (Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
   AbsentComponent
-  LoadedComponent : (Inode, (Int, Int, Int, Int, Int, Int))
+  LoadedComponent : (Inode, (Int, Int, Int, Int, Int, Int), (Int, Int, Int))
 
 pub ComponentLoad is Union
   UnusableComponent
@@ -2172,10 +2172,10 @@ after-search-block is fn (walk : RootWalk, grant : (Int, Int, Int)) -> Component
     SelectedMember fields then schedule-member ((walk, lookup), grant)
     UnavailableLookup then schedule-block (walk, grant)
 
-finish-component is fn (walk : RootWalk, inode : Inode) -> ComponentLoad
+finish-component is fn ((walk : RootWalk, remaining : (Int, Int, Int)), inode : Inode) -> ComponentLoad
   inode-summary inode
     None then UnusableComponent
-    Some facts then TrackedComponent (walk, LoadedComponent (inode, facts))
+    Some facts then TrackedComponent (walk, LoadedComponent (inode, facts, remaining))
 
 decode-component is fn (
   (walk : RootWalk, part : ComponentPart, ticket : Int, stop : Int, space : Int),
@@ -2183,7 +2183,7 @@ decode-component is fn (
 ) -> ComponentLoad
   part
     SearchBlocks then after-search-block (root-walk-return ((walk, ticket, space), delivery), (ticket + 1, stop, space))
-    FetchMember then finish-component (walk, read-member ((search-result walk, ticket, space), delivery))
+    FetchMember then finish-component ((walk, (ticket + 1, stop, space)), read-member ((search-result walk, ticket, space), delivery))
 
 check-component-reply is fn (
   (walk : RootWalk, part : ComponentPart, stop : Int, region : (Int, Int, Int, Int, Int, Int), request : (Int, Int, Int, Int)),
@@ -2241,7 +2241,7 @@ pub cancel-component is fn (load : ComponentLoad) -> ComponentLoad
 # A checked inode belongs to the completed search still held here.
 # Reuse its member identity without another read or caller input.
 component-record is fn (
-  lookup : RootLookup, (inode : Inode, facts : (Int, Int, Int, Int, Int, Int))
+  lookup : RootLookup, (inode : Inode, facts : (Int, Int, Int, Int, Int, Int), remaining : (Int, Int, Int))
 ) -> MemberTarget
   verified-target ((lookup, inode), Some facts)
 
@@ -3584,6 +3584,72 @@ pub open-redirect is fn (result : MemberOpen) -> Optional (Int, Optional List In
   result
     MemberRedirect fields then redirect-request fields
     otherwise absent
+
+# TK-DEC-544. Read the opening request from the checked selection.
+# The access decision never supplies the request it is checked against.
+selected-opening is fn (
+  name : List Int, (searched : List Int, request : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int))
+) -> Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)
+  absent : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int) is None
+  name = searched
+    true then Some request
+    false then absent
+
+member-opening is fn (
+  (entry : WalkEntry, tickets : List Int, name : List Int, number : Int, hint : Int)
+) -> Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)
+  absent : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int) is None
+  entry-query entry
+    OpeningName fields then selected-opening (name, fields)
+    otherwise absent
+
+target-opening is fn (
+  (lookup : RootLookup, inode : Inode, facts : (Int, Int, Int, Int, Int, Int))
+) -> Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)
+  absent : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int) is None
+  lookup
+    SelectedMember fields then member-opening fields
+    otherwise absent
+
+pub component-delegation is fn (load : ComponentLoad) -> Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)
+  absent : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int) is None
+  component-target load
+    VerifiedTarget fields then target-opening fields
+    otherwise absent
+
+pub component-open is fn (
+  load : ComponentLoad,
+  grant : Optional ((Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> MemberOpen
+  member-open (component-target load, (component-delegation load, grant))
+
+next-component-load is fn (
+  next : RootWalk, (inode : Inode, facts : (Int, Int, Int, Int, Int, Int), remaining : (Int, Int, Int))
+) -> ComponentLoad
+  component-load (next, remaining)
+
+continue-component is fn ((walk : RootWalk, action : ComponentAction), next : RootWalk) -> ComponentLoad
+  action
+    LoadedComponent fields then next-component-load (next, fields)
+    otherwise UnusableComponent
+
+resume-component is fn (load : ComponentLoad, next : RootWalk) -> ComponentLoad
+  load
+    TrackedComponent fields then continue-component (fields, next)
+    otherwise UnusableComponent
+
+pub component-descend is fn (
+  load : ComponentLoad,
+  grant : Optional ((Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> ComponentLoad
+  child is open-child (component-target load, (component-delegation load, grant))
+  resume-component (load, child)
+
+pub component-follow is fn (
+  load : ComponentLoad,
+  grant : Optional ((Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> ComponentLoad
+  resume-component (load, open-search (component-open (load, grant)))
 
 relative-step is fn (
   (entry : WalkEntry, size : Int, tickets : List Int, request : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), step : LinkStep)

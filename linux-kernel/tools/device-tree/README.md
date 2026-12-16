@@ -816,6 +816,25 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4ComponentLoad.test_wrong_inode Ext4ComponentLoad.test_child
 ```
 
+### Check a delegated continuation
+
+Review the [continuation rules](../../design/root-block.md#tk-ext4-component-continue-001)
+and [fixed records](test_ext4_component_continue.py). Use the same
+four modules and fresh applications as the [component checks](#check-the-component-loader).
+The directory and file have separate grants. Verify that only the
+exact `bin//shell` spelling can authorize the descent and the open.
+After inode 11 at ticket 17, expect the allocation check on ticket 18.
+An exclusive end of 18 must leave the target available without a
+further selection. Check the original spelling on a child miss and
+the replacement request on a relative link miss.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_component_continue.py -f -v \
+  Ext4ComponentContinue.test_descend Ext4ComponentContinue.test_binding \
+  Ext4ComponentContinue.test_exhaustion Ext4ComponentContinue.test_miss \
+  Ext4ComponentContinue.test_relative
+```
+
 ### Check one queue through directory search
 
 Follow the [metadata schedule](#check-the-ext4-root-metadata-sequence)

@@ -836,6 +836,32 @@ outcome grants access, spends a descriptor or authorizes another
 component. This protocol operates on byte selections on either board.
 Queue operation and stable media remain provider obligations.
 
+## TK-EXT4-COMPONENT-CONTINUE-001
+
+TK-DEC-544 carries the [component loader](#tk-ext4-component-load-001)
+through a [delegated path](#tk-ext4-path-001). When the selected inode
+arrives, retain the first unused ticket, exclusive end and capacity
+from the same read grant. Derive the delegation from the completed
+search. Require the exact searched name and the original opening
+query. Independent searches, misses, pending or failed reads and
+cancelled loads cannot supply a delegation for this operation.
+
+The owner supplies a separate access decision for the selected
+object. Use the retained request to check that decision on a final
+[open](#tk-ext4-open-001), descent into a child or relative link
+expansion. Never substitute the request in the decision for the
+one that authorized the search. Reuse the checked walk and ticket
+history. Only the remaining interval can fund a subsequent search.
+Exhaustion blocks new reads without invalidating the verified target.
+
+Each transition follows at most one directory or relative link.
+Keep the exact suffix and allowance on descent. A relative link
+installs the replacement request with the reduced allowance.
+An absolute link still needs the [namespace owner](#tk-ext4-open-restart-001).
+A failed continuation cannot supply a missing-name result or a
+descriptor. The serialized owner still verifies its pending proposal,
+pins the mount and retires outstanding reads.
+
 ## TK-EXT4-LINK-001
 
 TK-DEC-498 reads [short link text](../knowledge/common/kernel-design.md#lk-core-ext4-013--short-symbolic-links)
