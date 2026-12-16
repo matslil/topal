@@ -1028,6 +1028,20 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4QueuePath.test_child_publication
 ```
 
+For the [retry on the same queue](../../step-4-root-block.md#retrying-a-child-read-after-a-failed-copy),
+review `REJECTED_COPY`, `RETRY_READ` and `following_block(20)` in
+[the test source](test_ext4_queue_file.py). Follow the rejected
+publication to a new call at offset zero. Submissions 20 and 21
+must recheck the allocation bitmap with ticket 23. Submissions
+22 and 23 must read the two data sectors with ticket 24. Check
+that the first sector cannot supply a piece. The matching receipt
+must use the second offer. Expect five bytes, an idle port and EOF.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_file.py -f -v \
+  Ext4QueuePath.test_child_retry
+```
+
 ### Measure the child read LLVM text
 
 To compare [hosted compiler output sizes](../../step-4-root-block.md#keeping-only-the-field-reads-a-hosted-caller-uses),
@@ -1035,13 +1049,15 @@ review the twelve inputs and source builder above. The
 [measurement](measure_ext4_queue.py) replaces the comparison with hosted
 `-O0` LLVM emission. It checks the input list before staging and verifies
 the manifest. With no arguments the measurement ends at the byte offer.
-Use `--publication` to include the copy outcomes and EOF. Compare the
-input digest across builds of the same case before comparing LLVM bytes,
+Use `--publication` to include the copy outcomes and EOF or `--retry`
+for the 23-submission read. Compare the input digest across builds
+of the same case before comparing LLVM bytes,
 private definitions or counts of joins, field insertions and extractions.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/measure_ext4_queue.py
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/measure_ext4_queue.py --publication
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/measure_ext4_queue.py --retry
 ```
 
 Keep the counts only if the command succeeds. This path skips both

@@ -239,13 +239,15 @@ confirm is vfs immutable-file range-confirm
 outcome is vfs immutable-file range-outcome
 """
 
-PUBLISH_READ = COLLECT + f"""copied : List Int is {display(b"abcde")}
+REJECTED_COPY = COLLECT + f"""copied : List Int is {display(b"abcde")}
 different : List Int is {display(b"abcdX")}
 wrong is confirm (ready, Some different)
 rejected is publish (wrong, decide (operation, outcome wrong))
 retry is invoke (current-file rejected, (command, Some 5))
 retry-load is next-load (first-step, provider retry)
-correct is confirm (ready, Some copied)
+"""
+
+PUBLISH_READ = REJECTED_COPY + """correct is confirm (ready, Some copied)
 published is publish (correct, decide (operation, outcome correct))
 end is invoke (current-file published, (command, absent))
 eof-load is next-load (first-step, provider end)
@@ -254,20 +256,22 @@ empty-read is confirm (end, no-copy)
 eof is publish (empty-read, decide (operation, outcome empty-read))
 """
 
-# Both an additional block in one call and a second read use the port
-# returned after submission 14. Only the loader selects the next block.
-FOLLOWING_BLOCK = """
+
+def following_block(first):
+    # Continue on the port returned after submission 14 or 19.
+    # Only the loader selects the next allocation and data blocks.
+    return f"""
 another-map is file-request following-load
-map-start is begin (final-port, another-map)
-map-prefix is transfer (map-start, receipts (15, first-mask))
+another-start is begin (final-port, another-map)
+map-prefix is transfer (another-start, receipts ({first}, first-mask))
 map-wait is file-return (following-load, report (map-prefix, another-map))
-map-full is transfer (map-prefix, receipts (16, ones8))
-second-run is file-return (map-wait, report (map-full, another-map))
+another-full is transfer (map-prefix, receipts ({first + 1}, ones8))
+second-run is file-return (map-wait, report (another-full, another-map))
 another-block is file-request second-run
-next-start is begin (ack (map-full, another-map), another-block)
-next-half is transfer (next-start, receipts (17, next-sector))
+next-start is begin (ack (another-full, another-map), another-block)
+next-half is transfer (next-start, receipts ({first + 2}, next-sector))
 next-wait is file-return (second-run, report (next-half, another-block))
-next-done is transfer (next-half, receipts (18, pad8))
+next-done is transfer (next-half, receipts ({first + 3}, pad8))
 last-part is file-return (next-wait, report (next-done, another-block))
 returned-port is ack (next-done, another-block)
 joined is propose-range (following-call, piece last-part)
@@ -286,7 +290,7 @@ SECOND_BLOCK = """
 following-load is assembled
 following-call is ready
 next-sector is greeting concat (pad8 select-index (5 .. 512))
-""" + FOLLOWING_BLOCK + """
+""" + following_block(15) + """
 sequential is vfs descriptor-arguments decode-read (4, 0, 7, absent)
 ordinary is vfs descriptor-arguments descriptor-read (sequential, (origins, io-source))
 following is vfs descriptor-arguments descriptor-read-request ordinary
@@ -301,8 +305,22 @@ first-result is publish (first-copy, decide (operation, outcome first-copy))
 following-call is invoke (current-file first-result, (command, Some 3))
 following-load is next-load (first-step, provider following-call)
 next-sector is first-sector
-""" + FOLLOWING_BLOCK + """
+""" + following_block(15) + """
 end is invoke (current-file published, (command, absent))
+no-copy : Optional List Int is None
+empty-read is confirm (end, no-copy)
+eof is publish (empty-read, decide (operation, outcome empty-read))
+"""
+
+# TK-EXT4-FILE-SERIES-001. Resolve the first copy as a failure. The
+# retry must collect a fresh offer before a matching receipt can succeed.
+RETRY_READ = REJECTED_COPY + """
+following-call is retry
+following-load is retry-load
+next-sector is first-sector
+""" + following_block(20) + """
+end is invoke (current-file published, (command, absent))
+eof-load is next-load (last-step, provider end)
 no-copy : Optional List Int is None
 empty-read is confirm (end, no-copy)
 eof is publish (empty-read, decide (operation, outcome empty-read))
@@ -546,7 +564,7 @@ planned is invoke (file, (command, Some 3))
             ("value first-result", "Some 3"),
             ("provider following-call", display(Some((5, version, 3, 2)))),
             ("another-map", plan(20, 3)),
-            ("inspect-frame map-start", frame(2054, ticket=20)),
+            ("inspect-frame another-start", frame(2054, ticket=20)),
             ("file-request map-wait", plan(20, 3)),
             ("another-block", plan(21, 30)),
             ("inspect-frame next-start", frame(2108, ticket=21)),
@@ -609,6 +627,39 @@ retained is filesystems ext4 component-delegation
             *(self.child_publication(version) if publish else []),
         ], setup, fields={"header": sealed(SMALL)}, board=True)
 
+    def test_child_retry(self):
+        setup, version = self.child_setup(self.request(b"/disk/bin//shell"), progress=True)
+        self.compare_headers([
+            ("delegated", display(Some((7, Some(b"bin//shell"), 5, False, False, True, 0)))),
+            ("number installed", "Some 4"),
+            ("installed-reference", "Some (5, 1)"),
+            ("initial-window", display(Some((5, version, 0, 5)))),
+            ("allocation", plan(21, 3)),
+            ("content", plan(22, 30)),
+            ("before-last data-pair", "None"),
+            ("offered", display(Some(b"abcde"))),
+            ("transport virtio-block port-phase final-port", "Idle"),
+            ("value rejected", "None"),
+            ("provider retry", display(Some((5, version, 0, 5)))),
+            ("another-map", plan(23, 3)),
+            ("inspect-frame another-start", frame(2054, ticket=23)),
+            ("inspect-frame map-prefix", frame(2055, ticket=23)),
+            ("file-request map-wait", plan(23, 3)),
+            ("another-block", plan(24, 30)),
+            ("inspect-frame next-start", frame(2108, ticket=24)),
+            ("inspect-frame next-half", frame(2109, ticket=24)),
+            ("file-request next-wait", plan(24, 30)),
+            ("piece next-wait", "None"),
+            ("answer", display((Some((5, 0, 5)), Some((version, 0, b"abcde")), None))),
+            ("filesystems ext4 file-load-phase finished-load", "FileLoadComplete"),
+            ("transport virtio-block port-phase returned-port", "Idle"),
+            ("combined", display(Some(b"abcde"))),
+            ("value published", "Some 5"),
+            ("provider end", "None"),
+            ("filesystems ext4 file-load-phase eof-load", "FileLoadUnavailable"),
+            ("value eof", "Some 0"),
+        ], setup + RETRY_READ, fields={"header": sealed(SMALL)}, board=True)
+
     def test_positional(self):
         setup, version = self.small_records(two_blocks=True)
         setup += self.request() + START_OPEN + SMALL_COMPONENT + INSTALL
@@ -638,7 +689,7 @@ data-done is transfer (data-half, receipts (14, edge-sector))
             ("provider ready", "None"),
             ("offered", "None"),
             ("another-map", plan(20, 3)),
-            ("inspect-frame map-start", frame(2054, ticket=20)),
+            ("inspect-frame another-start", frame(2054, ticket=20)),
             ("file-request map-wait", plan(20, 3)),
             ("another-block", plan(21, 27)),
             ("inspect-frame next-start", frame(2102, ticket=21)),
