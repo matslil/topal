@@ -453,6 +453,12 @@ final-port is ack (data-done, content)
             ("installed-reference", "Some (5, 1)"),
             ("transport virtio-block port-phase final-port", "Idle"),
             ("offered", display(Some(b"abcde"))),
+            *self.child_publication(version),
+        ], setup + PUBLISH_READ, fields={"header": sealed(SMALL)}, board=True)
+
+    @staticmethod
+    def child_publication(version):
+        return [
             ("value rejected", "None"),
             ("needed retry", display(Some((version, 0, 5)))),
             ("provider retry", display(Some((5, version, 0, 5)))),
@@ -461,7 +467,7 @@ final-port is ack (data-done, content)
             ("provider end", "None"),
             ("filesystems ext4 file-load-phase eof-load", "FileLoadUnavailable"),
             ("value eof", "Some 0"),
-        ], setup + PUBLISH_READ, fields={"header": sealed(SMALL)}, board=True)
+        ]
 
     def test_read(self):
         setup, version = self.small_records()
@@ -557,14 +563,18 @@ planned is invoke (file, (command, Some 3))
         ], setup, fields={"header": sealed(SMALL)}, board=True)
 
     def test_child_read(self):
-        # With the namespace and target flags, check every handoff
-        # through the confirmed byte offer. Publication is above.
+        self.compare_child(publish=False)
+
+    def test_child_publication(self):
+        self.compare_child(publish=True)
+
+    def compare_child(self, *, publish):
         setup, version = self.child_setup(self.request(b"/disk/bin//shell"), progress=True)
         delegation = display(Some((7, Some(b"bin//shell"), 5, False, False, True, 0)))
         setup += """
 verified is filesystems ext4 component-target loaded
 retained is filesystems ext4 component-delegation
-""" + COLLECT
+""" + (PUBLISH_READ if publish else COLLECT)
         self.compare_headers([
             ("delegated", delegation),
             ("inspect-frame folder-start", frame(2069, ticket=17)),
@@ -596,6 +606,7 @@ retained is filesystems ext4 component-delegation
             ("transport virtio-block port-phase final-port", "Idle"),
             ("filesystems ext4 file-load-phase assembled", "FileLoadComplete"),
             ("offered", display(Some(b"abcde"))),
+            *(self.child_publication(version) if publish else []),
         ], setup, fields={"header": sealed(SMALL)}, board=True)
 
     def test_positional(self):

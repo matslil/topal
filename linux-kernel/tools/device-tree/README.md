@@ -1015,18 +1015,33 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4QueuePath.test_child_read Ext4QueueFile.test_child_read
 ```
 
+To check the entire path in a single application, inspect
+`Ext4QueuePath.test_child_publication`. It keeps all the pathname,
+frame and partial delivery checks from `Ext4QueuePath.test_child_read`.
+It also checks the same two outcomes as the ten-module case. A receipt
+for `abcdX` should leave all five bytes at offset zero, with the next
+bitmap request on ticket 23. A receipt for `abcde` should publish five
+and leave the next read at EOF without a provider request.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_file.py -f -v \
+  Ext4QueuePath.test_child_publication
+```
+
 ### Measure the child read LLVM text
 
 To compare [hosted compiler output sizes](../../step-4-root-block.md#keeping-only-the-field-reads-a-hosted-caller-uses),
 review the twelve inputs and source builder above. The
-[measurement](measure_ext4_queue.py) uses the single child read
-fixture and replaces the comparison with hosted `-O0` LLVM emission.
-It checks the input list before staging, verifies the manifest and
-counts bytes, private definitions and field extraction lines in
-the temporary output. It takes no arguments.
+[measurement](measure_ext4_queue.py) replaces the comparison with hosted
+`-O0` LLVM emission. It checks the input list before staging and verifies
+the manifest. With no arguments the measurement ends at the byte offer.
+Use `--publication` to include the copy outcomes and EOF. Compare the
+input digest across builds of the same case before comparing LLVM bytes,
+private definitions or counts of joins, field insertions and extractions.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/measure_ext4_queue.py
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/measure_ext4_queue.py --publication
 ```
 
 Keep the counts only if the command succeeds. This path skips both
