@@ -903,11 +903,14 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
 
 For the [complete read](../../step-4-root-block.md#reading-through-the-installed-descriptor),
 use the ten modules from the second comparison. Check the smaller
-filesystem's descriptor width and inode offsets. The reader needs both
-sectors of block 30 even though the file ends in the first. Expect
-only `abcde`, a rejected copy that leaves the offset unchanged, and
-a matching copy followed by EOF. The data and both receipts are fixed
-byte lists.
+filesystem's descriptor width and inode offsets. The [file loader](#check-the-ext4-file-loader)
+must retain tickets 18 and 19 through the respective half-block
+reports. The reader needs both sectors of block 30 even though the
+file ends in the first. Expect the VFS to acknowledge only `abcde`
+and no remaining window. Verify the loader has finished before
+checking the two copy receipts. A rejected copy leaves the offset
+unchanged. A matching copy leads to EOF. All data and receipts are
+fixed byte lists.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_file.py -f -v \
@@ -921,7 +924,8 @@ modules with [namespace](../../kernel/vfs/namespace.t) and
 obtains its delegation from the namespace. Only the grants and expected
 answers depend on the fixture's choice of description and suffix.
 Use the [hosted compiler build](#check-one-queue-through-directory-search)
-with [early release of shared definitions](../../step-4-root-block.md#releasing-duplicate-checked-bodies-before-emission).
+with [early release of shared definitions](../../step-4-root-block.md#releasing-duplicate-checked-bodies-before-emission)
+and [union forwarding](../../step-4-root-block.md#passing-an-unchanged-union-between-functions).
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_file.py -f -v \
