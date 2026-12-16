@@ -1,0 +1,113 @@
+"""TK-EXT4-SEARCH-001. Follow one synthetic Q35 queue from the primary to a name."""
+
+import unittest
+
+from test_crc32c import crc32c
+from test_device_tree import Some, display
+from test_ext4 import REGION, HeaderComparison
+from test_ext4_blocks import FULL, ONES, marked
+from test_ext4_descriptor import SEED
+from test_ext4_directory import entries, sealed_leaf
+from test_ext4_extents import leaf
+from test_ext4_inode import changed, descriptor, inode
+from test_ext4_integrity import sealed
+from test_ext4_root_load import QUEUE, QUEUE_MAP, READ_SLOT, VIEW
+from test_virtio_message import expected as frame
+
+
+# The previous five submissions supplied root inode 2. Subsequent
+# receipts identify queue submissions only. All positions, tickets and
+# byte counts in the frame assertions are independent expectations.
+SEARCH = """
+entry is filesystems ext4 allocated-root ((observed, 14, 1024), slot-report delivered)
+slot-port is ack (slot-done, slot)
+walk is filesystems ext4 root-search (entry, wanted)
+next-read is filesystems ext4 root-walk-read
+advance is filesystems ext4 root-walk-return
+answer is filesystems ext4 search-result
+found? is filesystems ext4 member-found?
+member is filesystems ext4 member-read
+mask is next-read (walk, (15, 4096))
+mask-start is begin (slot-port, mask)
+first-mask is prefix concat (ones8 select-index (16 .. 512))
+mask-first is transfer (mask-start, receipts (6, first-mask))
+middle is collect (1 iterate ({ i } i + 1) take-while ({ i } i < 7))
+mask-last is middle fold mask-first { state, i } transfer (state, receipts (6 + i, ones8))
+mask-part is report (mask-last, mask)
+mask-done is transfer (mask-last, receipts (13, ones8))
+mask-report is report (mask-done, mask)
+mapped is advance ((walk, 15, 4096), mask-report delivered)
+page is next-read (mapped, (16, 4096))
+page-start is begin (ack (mask-done, mask), page)
+first-page is head-bytes concat (pad8 select-index (64 .. 512))
+last-page is (pad8 select-index (0 .. 500)) concat tail-bytes
+page-first is transfer (page-start, receipts (14, first-page))
+page-last is middle fold page-first { state, i } transfer (state, receipts (14 + i, pad8))
+page-part is report (page-last, page)
+page-done is transfer (page-last, receipts (21, last-page))
+page-report is report (page-done, page)
+searched is advance ((mapped, 16, 4096), page-report delivered)
+selected is answer searched
+child is member (selected, (17, 256))
+page-port is ack (page-done, page)
+child-start is begin (page-port, child)
+"""
+
+
+def selection(ticket, offset, length=4096):
+    return display(Some((REGION, (ticket, offset, length, length))))
+
+
+class Ext4QueueSearch(HeaderComparison):
+    show_stages = True
+
+    def search(self, name, found, *, bad_tail=False):
+        bits = marked({2, 11, 13})
+        row = descriptor(bitmap_crc=crc32c(bits, SEED), block_crc=crc32c(FULL, SEED))
+        page = sealed_leaf(entries(4096))
+        if bad_tail:
+            page = changed(page, 4095)
+        self.assertEqual(page[64:-12], bytes(4096 - 76))
+        # Share the fixed zero-filled middle with the sector provider.
+        setup = (QUEUE + self.bind("desc", row) + self.bind("bits", bits)
+                 + self.bind("item", inode(mapping=leaf((0, 1, 20))))
+                 + QUEUE_MAP + READ_SLOT + ONES
+                 + self.bind("wanted", name) + self.bind("prefix", FULL)
+                 + self.bind("head-bytes", page[:64]) + self.bind("tail-bytes", page[-12:])
+                 + SEARCH)
+        self.compare_headers([
+            ("filesystems ext4 root-view entry", VIEW),
+            ("next-read (walk, (14, 4096))", "None"),
+            ("mask", selection(15, 8192)),
+            ("inspect-frame mask-start", frame(2064, ticket=15)),
+            ("inspect-frame mask-last", frame(2071, ticket=15)),
+            ("mask-part waiting", "true"),
+            ("mask-part delivered", "None"),
+            ("found? (answer mapped)", "None"),
+            ("page", selection(16, 81920)),
+            ("inspect-frame page-start", frame(2208, ticket=16)),
+            ("inspect-frame page-last", frame(2215, ticket=16)),
+            ("page-part waiting", "true"),
+            ("page-part delivered", "None"),
+            ("page-report waiting", "false"),
+            ("transport virtio-block port-phase page-port", "Idle"),
+            ("filesystems ext4 root-walk-failed? searched", display(bad_tail)),
+            ("filesystems ext4 root-walk-rows searched", "None"),
+            ("found? selected", display(found)),
+            ("member (selected, (16, 256))", "None"),
+            ("child", selection(17, 35328, 256) if found == Some(True) else "None"),
+            ("inspect-frame child-start", frame(2117, ticket=17) if found == Some(True) else "None"),
+        ], setup, fields={"header": sealed()}, board=True)
+
+    def test_found(self):
+        self.search(b"bin", Some(True))
+
+    def test_missing(self):
+        self.search(b"Bin", Some(False))
+
+    def test_invalid_tail(self):
+        self.search(b"bin", None, bad_tail=True)
+
+
+if __name__ == "__main__":
+    unittest.main()

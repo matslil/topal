@@ -1684,6 +1684,77 @@ uses fixed byte lists. Indexed inodes, hash cookies, live permission
 decisions and storage remain open. No image, VM or paused diagnostic
 was used.
 
+### Following the queue to a name
+
+The [queue comparison](tools/device-tree/test_ext4_queue_search.py)
+continues the [four metadata reads](#following-one-queue-to-inode-2)
+on the same synthetic Q35 port. The loader selects the primary,
+then each decoder supplies the next selection. The inode bitmap
+now marks 2, 11 and 13 as allocated. The descriptor carries the
+new checksum.
+The [exact search](design/root-block.md#tk-ext4-search-001) takes
+the verified root, including its map, and the requested name.
+
+| Submissions | Ticket | Sector range | Purpose |
+| ---: | ---: | ---: | --- |
+| 1 through 5 | 11 through 14 | [Metadata sectors](#following-one-queue-to-inode-2) | Load inode 2 |
+| 6 through 13 | 15 | 2064 through 2071 | Check allocation of block 20 |
+| 14 through 21 | 16 | 2208 through 2215 | Validate the entire directory block |
+
+The comparison checks the first and last frame of each eight-sector
+read. At seven sectors the reader must still be waiting without a
+delivery. The directory begins with the two anchors and contains
+`bin` in the first sector. Its checksum ends in the last sector.
+An exact match needs both. The search supplies no directory listing.
+
+Inode 11 is ten 256-byte slots into the table at block 8. Its byte
+offset is `8 × 4096 + 10 × 256 = 35328`. The partition begins at
+sector 2048, so ticket 17 should select sector `2048 + 35328 / 512 = 2117`.
+Ticket 16 already belongs to the directory read.
+
+All three [hosted cases](tools/device-tree/README.md#check-one-queue-through-directory-search)
+passed both interpreter modes and compiled x86-64 at `-O0` and `-O2`
+under 512 MiB with swap disabled. The comparison checked each fresh
+artifact before execution. The name `bin` selected the slot above.
+`Bin` yielded a definite miss. Changing only the final checksum byte
+made the search unavailable. In both negative cases the port was idle
+and no inode frame was available. This comparison stops at the frame
+for inode 11. It does not establish a mount or live I/O.
+
+#### Hosted compiler resources
+
+The initial `bin` case passed both interpreter modes. The unoptimized
+Rust build of `topalc` exceeded the 60-second deadline during the
+`-O0` build. With Rust optimization level 1, another comparison ended
+with code 241 after the file result and before a confirmed build.
+That exit does not identify a cause.
+
+The [compiler pipeline](../src/topal-compiler/src/pipeline.rs)
+now hands ownership of the checked program and LLVM text to the
+[toolchain](../src/topal-compiler/src/toolchain.rs). The program
+stays available through foreign symbol verification. The compiler
+then retains the source and dependency digests, language revision
+and link inputs. It releases the LLVM text after writing the input
+file. The [hosted emitter](../src/topal-compiler/src/codegen/generator_new.rs)
+also consumes emitted functions as it assembles the module and
+writes debug metadata directly into the same string.
+
+Nine focused compiler tests passed. The [artifact check](../src/topal-compiler/src/artifact.rs)
+compared the encoded manifests while retaining and after releasing
+the program. It checked the application digest and the identities,
+order and digests of a source module and synthetic foreign input.
+The five-transfer loader control passed again in both interpreter
+modes and at both compiler levels. These checks cover
+`TOPAL-COMPILER-ARTIFACT-001`. They do not measure peak memory or
+establish the cause of the earlier exit.
+
+With that change the caller using the [complete loader](#selecting-every-read-on-one-queue)
+and search still timed out during the `-O0` build after passing both
+interpreters. The revised caller uses each of the four decoders
+directly. It keeps the same queue, sectors, byte counts, checksums
+and expected answers. Compiling the complete loader and search
+together within the same limits remains open.
+
 ## Reading a short symbolic link
 
 [TK-DEC-498 to 500](design/root-block.md#tk-ext4-link-001) connect
