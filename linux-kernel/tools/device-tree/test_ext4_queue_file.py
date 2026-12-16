@@ -169,13 +169,18 @@ path : List Int is {display(b"/disk/shell")}
 
 
 class Ext4QueueFile(QueueComparison):
+    vfs_modules = (ADAPTER, TABLE, FILE)
+
+    def request(self):
+        return DELEGATED
+
     def compare_text(self, body, libraries, modules, answer, *, check_file=False):
-        super().compare_text(body, libraries + VFS_LIBRARY, [*modules, ADAPTER, TABLE, FILE],
+        super().compare_text(body, libraries + VFS_LIBRARY, [*modules, *self.vfs_modules],
                              answer, check_file=check_file)
 
     def test_open(self):
         setup, _, version = self.regular_records()
-        setup += DELEGATED + START_OPEN + LOAD_COMPONENT + INSTALL + READ
+        setup += self.request() + START_OPEN + LOAD_COMPONENT + INSTALL + READ
         self.compare_headers([
             ("opening", "Some 5"),
             ("delegated", display(DELEGATION)),
@@ -221,8 +226,9 @@ retained is vfs descriptors slots-return-state unconfirmed
 
     def test_read(self):
         setup, version = self.small_records()
-        setup += DELEGATED + START_OPEN + SMALL_COMPONENT + INSTALL + READ
+        setup += self.request() + START_OPEN + SMALL_COMPONENT + INSTALL + READ
         self.compare_headers([
+            ("delegated", display(DELEGATION)),
             ("row", display(Some((REGION, (12, 2048, 32, 1024))))),
             ("inspect-frame child-start", frame(2070, ticket=17)),
             ("number installed", "Some 4"),
@@ -246,6 +252,15 @@ retained is vfs descriptors slots-return-state unconfirmed
             ("needed end", "None"),
             ("value eof", "Some 0"),
         ], setup + FILE_BLOCK + PUBLISH_READ, fields={"header": sealed(SMALL)}, board=True)
+
+
+class Ext4QueuePath(Ext4QueueFile):
+    """Run both geometries with the delegation produced by the namespace."""
+
+    vfs_modules = (*Ext4QueueFile.vfs_modules, TREE, FLAGS)
+
+    def request(self):
+        return self.bind("mount", b"disk") + self.bind("path", b"/disk/shell") + MOUNT
 
 
 if __name__ == "__main__":
