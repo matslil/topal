@@ -2129,6 +2129,12 @@ and a fresh VFS request through `file-collection-next`. It uses the
 offset chosen by the VFS. The previous call may have been positional
 or its application copy may have failed.
 
+The final collection holds the original identity, target and unused
+grant. Projecting its loader returns the ordinary completed state,
+which carries no target or grant. A continuing or unconfirmed step
+shares one loader field. Its reply is empty on failure. Only the
+final collection can supply a file for a fresh call.
+
 The [two-request comparison](tools/device-tree/test_ext4_file_load.py)
 read `ab` with tickets 18 and 19. The next request for `cde` checked
 the same bitmap and block with tickets 20 and 21. Replaying either
@@ -2170,7 +2176,7 @@ starts at sector 2048. Each block spans two 512-byte sectors.
 | 13–14 | 19 | 2108–2109 | File contents |
 
 The [loader](design/root-block.md#tk-ext4-file-load-001) receives
-the VFS window and the half-open ticket interval [18, 20). Starting
+the VFS window and the half-open ticket interval [18, 22). Starting
 at 17 would reuse the inode ticket and yields no selection. One
 cursor retains the verified target and ticket history. Its next
 action either requests a block or offers bytes. The queue supplies
@@ -2188,9 +2194,10 @@ no outstanding selection or piece. The port returns to idle.
 
 The two receipts exercise independent outcomes of that same offer.
 With `abcdX` the adapter publishes no result and the original five
-bytes remain pending at offset zero. With `abcde` it publishes five.
-A subsequent sequential read from the updated description returns zero
-without requesting storage or copy capacity.
+bytes remain pending at offset zero. A retry through the final
+collection requests the bitmap with ticket 20. With `abcde` the
+adapter publishes five. A subsequent sequential read from the updated
+description returns zero without requesting storage or copy capacity.
 
 Both interpreters passed before an initial exit of 241 with no
 confirmed build. After [early release of shared bodies](#releasing-duplicate-checked-bodies-before-emission)
@@ -2216,6 +2223,33 @@ interpreters, the artifact checks and the hosted x86-64 results at
 `-O0` and `-O2`. The two cases took 234 seconds together under the same
 512 MiB limit, with swap disabled and 60 seconds per invocation.
 The earlier exits remain unexplained.
+
+#### Reading twice through one descriptor
+
+The [successive read case](tools/device-tree/test_ext4_queue_file.py)
+uses the same five-byte file and one open of `/disk/shell`. It
+repeats a three-byte read on descriptor 4. The first 14 submissions
+follow the [same route](#reading-through-the-installed-descriptor).
+The VFS checks the receipt for `abc` and publishes three. Its next
+request identifies description 5 at offset 3 with just two bytes left.
+
+The [completed collection](#starting-the-next-read-on-the-same-open)
+supplies the file and ticket bounds. The idle port after submission
+14 carries the next bitmap check on sectors 2054 and 2055 with ticket
+20. Submissions 17 and 18 fetch sectors 2108 and 2109 again with
+ticket 21. A partial data report supplies no piece.
+
+The second proposal identifies (5, 3, 2). The first confirmation
+cannot release its bytes. The matching confirmation permits `de`,
+the copy receipt yields two and the next call returns zero. The
+fixture checks the port is idle after both calls. No application
+memory or live storage participates in the comparison.
+
+The two-read case, positional case and both single-read controls
+passed both interpreters and hosted x86-64 at `-O0` and `-O2`,
+including source, dependency and executable digest checks. The
+comparisons retained 512 MiB with swap disabled and a 60-second
+deadline per invocation.
 
 #### Reading across two blocks on one queue
 
@@ -2245,7 +2279,8 @@ different piece with no remaining window. Returning the first reply
 here must withhold the entire transfer. With the second reply, the
 exact copy receipt `XYZHELL` yielded seven. The next ordinary
 read on the published description requested seven bytes at offset
-zero. The loader finished and the port returned to idle.
+zero. The loader finished and the port returned to idle. Only the
+last collection can start this sequential read with ticket 22.
 
 The [hosted comparison](tools/device-tree/README.md#check-descriptor-installation-after-the-queue-lookup)
 passed both interpreter modes and the x86-64 artifact and result
@@ -2276,7 +2311,9 @@ Both searches retain the original spelling, including both separators.
 The [loader](#continuing-a-delegated-component) checks the file grant
 against that spelling even though the verified path is `bin/shell`.
 The descriptor owner checks the resulting backing before installing
-slot 4. A separate read grant supplies the last two tickets.
+slot 4. A separate read grant covers tickets 21 through 24. A
+rejected copy leaves the offset at zero while the next selection
+uses ticket 23. EOF after a matching copy starts no load.
 
 The original caller passed both interpreter checks. Its two validation
 runs ended with code 241 before confirming either hosted build, including
@@ -2336,6 +2373,50 @@ the first reply could not release the second proposal. The four
 queue reads took 552 seconds together. The fixtures used only
 invented reports. Live device transfers, stable mounts and actual
 application copies remain unverified.
+
+With the check for [successive reads](#starting-the-next-read-on-the-same-open)
+the child comparison reached both interpreter results but stopped
+with status 241 before a confirmed `-O0` build. The same gap remained
+after folding the two data reports, moving the grant to the final
+collection and sharing the nonfinal loader field. No cause was
+established. The data fold checks that the first report is waiting
+with no delivery and that the loader has no piece before submission 19.
+
+The child fixture now shares matching byte ranges of the three
+single-extent inode records. For each of the two later inodes it
+checks the intervals [8, 60), [64, 124) and [132, 255) against
+the independently constructed root record before reusing them.
+It keeps the first eight bytes, physical block, checksum fields
+and final sentinel explicit. The child directory has only 40
+leading bytes before the checked zero padding.
+
+With the shared slices, exit 241 still followed the file interpreter
+check. Separating intermediate observations from the next-call
+checks allowed both applications to complete `-O0`. Each then
+stopped at 241 before a confirmed `-O2` build.
+
+The [child cases](tools/device-tree/README.md#check-descriptor-installation-after-the-queue-lookup)
+run all 19 submissions from the pathname to the VFS offer in separate
+applications. The first forwards both partial and complete reports
+for the child and file blocks. It checks the intermediate frames,
+the final offer and the idle port. It passed both interpreters and
+hosted x86-64 at `-O0` and `-O2`.
+
+With complete block reports alone, checking both copy outcomes
+together or the rejected copy alone again stopped at 241 after a
+matching `-O0` result. The exit code does not establish a cause.
+
+The second case starts from the exact delegation checked in the
+first. It proposes a fresh slot from the inherited table and checks
+both copy outcomes. The ten-module comparison omits the namespace
+and target open flags. With partial reports this also stopped at
+241 after the `-O0` result. The current version passes only complete
+blocks to the loaders, as in the root directory. Both interpreters,
+both hosted builds, artifact checks and results passed in 153 seconds
+under 512 MiB with swap disabled and 60 seconds per invocation. The
+retry selected ticket 23. EOF required no load. A single application
+observing the entire pathname, every partial report and both copy
+outcomes at this revision remains unverified at `-O2`.
 
 #### Hosted compiler resources
 

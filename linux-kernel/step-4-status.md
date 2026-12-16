@@ -285,6 +285,8 @@ is required before the VFS continues the read or offers a transfer.
 The [next request on the same open](step-4-root-block.md#starting-the-next-read-on-the-same-open)
 uses the unused tickets from the completed load and checks allocation
 again even for the same block.
+The [two-read queue case](step-4-root-block.md#reading-twice-through-one-descriptor)
+uses the same descriptor for `abc`, the short read `de` and EOF.
 The [positional read](step-4-root-block.md#reading-across-two-blocks-on-one-queue)
 follows 18 transfers across two extents. It returns seven bytes
 at offset 1021 and leaves the next sequential request at zero.
@@ -298,9 +300,11 @@ With [two opens of the same sparse inode](step-4-root-block.md#opening-the-same-
 the second description assembled a five-byte offer across a hole
 and an unwritten extent without a storage request.
 The [child directory read](step-4-root-block.md#reading-through-a-child-directory-on-one-queue)
-follows 19 transfers for `/disk/bin//shell`, installs descriptor 4,
-rejects a mismatched copy and returns `abcde` before EOF. Both
-interpreters and both hosted x86-64 profiles agreed.
+follows 19 transfers for `/disk/bin//shell`, installs descriptor 4
+and offers `abcde`. The copy and retry comparison starts with the
+same delegated request. Both cases passed in both interpreters and
+both hosted builds. The combined pathname and copy check remains
+open at `-O2` after exit 241 on this revision.
 Live storage and a mounted root remain open.
 The [short link reader](step-4-root-block.md#reading-a-short-symbolic-link)
 keeps that path separate from the text in the inode. It checks the

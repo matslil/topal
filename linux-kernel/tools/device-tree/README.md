@@ -941,9 +941,9 @@ request and EOF has none. The reader needs both sectors of block 30 even though 
 file ends in the first. Expect a [proposal](../../step-4-source-descriptors.md#waiting-for-the-storage-provider)
 for (5, 0, 5), the piece `abcde` and no remaining window. Pass the
 reply from that same loader step to the VFS before checking the
-two copy receipts. A rejected copy leaves the offset
-unchanged. A matching copy leads to EOF. All data and receipts are
-fixed byte lists.
+two copy receipts. A rejected copy leaves the offset unchanged but
+the next allocation check needs ticket 20. A matching copy leads to
+EOF and no new load. All data and receipts are fixed byte lists.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_file.py -f -v \
@@ -965,6 +965,19 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4QueuePath.test_open Ext4QueuePath.test_read
 ```
 
+For [successive reads](../../step-4-root-block.md#reading-twice-through-one-descriptor),
+use the same twelve modules and the five-byte inode. Make two
+three-byte requests to descriptor 4. Expect `abc`, then `de`, then
+EOF. Follow the returned port across submissions 14 and 15 and the
+published file across calls. Only the second confirmation can release
+the last two bytes. The second call needs its own bitmap and data
+tickets even though the sectors repeat.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_file.py -f -v \
+  Ext4QueuePath.test_series
+```
+
 For the [positional read](../../step-4-root-block.md#reading-across-two-blocks-on-one-queue),
 review the same twelve modules and the two extents in `small_records`.
 Starting at 1021 leaves three bytes in block 30. The VFS must
@@ -973,7 +986,8 @@ selects block 27. A partial assembly must give no new provider start.
 Check both half-block reports. Both proposals should retain (5, 1021, 7).
 Reusing the first reply for the second must give no transfer. Check
 the final `XYZHELL` and the unchanged starting position of a subsequent
-sequential read with the correct reply.
+sequential read with the correct reply. Only the last collection can
+start that request with ticket 22.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_file.py -f -v \
@@ -984,14 +998,21 @@ For the [child directory case](../../step-4-root-block.md#reading-through-a-chil
 review the same twelve hosted modules, the `bin` inode, its directory
 data and the three independent access decisions. Follow tickets 15
 through 20 across both components. The directory uses block 27 and
-the file uses block 30. Check the zero intervals against the complete
-inode records. In each two-report fold the selection before the last
-report must still be the original request. Verify the retained double
-separator, the selected path, both copy outcomes and the subsequent EOF.
+the file uses block 30. Compare every shared interval with both the
+root record and the selected inode. The bitmap and directory folds
+must preserve the selection before the second report. The data fold
+must offer no bytes at that point. Verify the retained double
+separator, the selected path and the complete offer in `Ext4QueuePath`.
+`Ext4QueueFile` starts with the same delegation and runs all 19
+submissions in a fresh application with the ten queue and file
+modules. Only complete blocks go to the loaders in this case.
+Check the same offer and idle port in both. After a rejected
+copy the retry starts with ticket 23. After the accepted copy EOF
+starts no load.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_file.py -f -v \
-  Ext4QueuePath.test_child_read
+  Ext4QueuePath.test_child_read Ext4QueueFile.test_child_read
 ```
 
 ### Measure the child read LLVM text
