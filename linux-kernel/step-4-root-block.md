@@ -2636,6 +2636,29 @@ storage, parent and mount crossings, intermediate links, live mount
 stability, permission checks and native delivery remain unverified.
 The cases used no disk, guest or paused diagnostic.
 
+### Reading the target of a relative link
+
+[The second linked-slot comparison](tools/device-tree/test_ext4_follow.py)
+continues the same `/bin/sh` open through [descriptor confirmation](step-4-source-descriptors.md#confirming-a-new-file-description).
+The target named `busybox` contains the five invented bytes `hello`.
+The request asks for eight bytes. The [provider window](step-4-source-descriptors.md#starting-a-read-on-the-right-open-description)
+selects description 1, inode 11, offset zero and length five.
+
+The [retained open](#retaining-the-opened-file-for-a-read) must still
+account for ticket 17 from the link and 20 from the target. Reusing
+either ticket must leave the loader unavailable. The redirect and
+the original grant for inode 13 cannot supply a read of inode 11.
+Ticket 21 selects the allocation bitmap at byte 3072 and ticket 22
+selects the data at byte 30720. The VFS offer must end before the
+following `TAIL` bytes. The test stops before an application copy.
+
+The linked read and the original open-only comparison both passed
+in the directory and file interpreters and hosted x86-64 at `-O0`
+and `-O2`. The two cases took 165 seconds under 512 MiB with swap
+disabled and a 60-second deadline for each invocation. The fixture
+supplies complete block reports directly. It does not exercise a
+queue, live mount or executable image.
+
 ## Searching from a delegated pathname
 
 [TK-DEC-503](design/root-block.md#tk-ext4-path-001) checks the

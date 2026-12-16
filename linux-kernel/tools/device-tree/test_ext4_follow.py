@@ -201,7 +201,7 @@ class Ext4LinkedSlot(FollowComparison):
         super().compare_text(body, libraries + VFS_LIBRARY, [*modules, *MODULES, TREE, FLAGS],
                              answer, check_file=check_file)
 
-    def test_open(self):
+    def linked(self, cases, extra=""):
         # The synthetic mount is /bin. No host paths or programs are read.
         item = inode(11, mode=0o100755, size=5, links=1, mapping=leaf((0, 1, 30)))
         source = self.link(b"busybox") + self.bind("destination", item)
@@ -215,6 +215,7 @@ class Ext4LinkedSlot(FollowComparison):
             ("backing repeated", "None"),
             ("number installed", "Some 0"),
             ("reference", "Some (1, 1)"),
+            *cases,
         ], source + """
 mount is bin
 word is 0
@@ -230,7 +231,49 @@ forwarded is next-request first-open
 repeated is select-member (member, (forwarded, permit))
 grant is Some ((7, Some name, 1, false, false, true, 0), {display(DESTINATION)})
 picked is select-member (member, (forwarded, grant))
-""" + INSTALL, data=NAMES, blocks=(30,))
+""" + INSTALL + extra, data=NAMES, blocks=(30,))
+
+    def test_open(self):
+        self.linked([])
+
+    def test_read(self):
+        # The file contains just five invented text bytes. Check that the
+        # redirect and the old link grant cannot supply the file's data.
+        payload = self.bind_block("payload", b"helloTAIL" + bytes(1015))
+        self.linked([
+            ("confirmed", "Some (1, 1)"),
+            ("window", display(Some((1, DESTINATION, 0, 5)))),
+            ("phase (load ((first-open, window), space))", "FileLoadUnavailable"),
+            ("phase (load ((repeated, window), space))", "FileLoadUnavailable"),
+            ("phase (load ((picked, window), (17, 23, 1024)))", "FileLoadUnavailable"),
+            ("phase (load ((picked, window), (20, 23, 1024)))", "FileLoadUnavailable"),
+            ("query requested", plan(21, 3)),
+            ("query allocated", plan(22, 30)),
+            ("piece received", display(Some((DESTINATION, 0, b"hello")))),
+            ("phase finished", "FileLoadComplete"),
+            ("vfs immutable-file range-call-transfer ready", display(Some(b"hello"))),
+        ], payload + """
+confirmed is vfs descriptors slots-open-reference (proposal, installed)
+owner is vfs immutable-file range-installed (opened, confirmed)
+request is (reference is reference, offset is absent, count is 8)
+planned is vfs immutable-file range-call (owner, (request, Some 5))
+window is vfs immutable-file range-provider-request planned
+load is filesystems ext4 open-file-load
+phase is filesystems ext4 file-load-phase
+query is filesystems ext4 file-load-request
+deliver is filesystems ext4 file-load-return
+piece is filesystems ext4 file-load-piece
+space is (21, 23, 1024)
+requested is load ((picked, window), space)
+allocation is transfer ((21, 30720, 0), (bitmap, payload))
+allocated is deliver (requested, (waiting is false, delivered is allocation))
+content is transfer ((21, 30720, 1), (bitmap, payload))
+received is deliver (allocated, (waiting is false, delivered is content))
+collection is vfs immutable-file range-call-collect (planned, piece received)
+feedback is vfs immutable-file range-collection-report collection
+finished is filesystems ext4 file-load-accept (received, feedback)
+ready is vfs immutable-file range-collected-call collection
+""")
 
 
 if __name__ == "__main__":

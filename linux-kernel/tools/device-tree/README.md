@@ -1075,6 +1075,13 @@ The final open requires a new decision even though the same slot
 is pending. In `test_child` the starting directory is below the
 mount. Expect block 27 again and a miss for the replacement name.
 
+For the [first read through the link](../../step-4-root-block.md#reading-the-target-of-a-relative-link),
+check the confirmed slot and inode 11 in the VFS request. Neither
+the redirect nor the reused link grant can start the file loader.
+Tickets 17 and 20 already served the two inode records. The next
+two requests should use 21 for the bitmap and 22 for block 30.
+Expect only the five text bytes `hello` from the nine-byte prefix.
+
 The [hosted comparison](#check-the-published-directory-modules)
 uses synthetic records throughout. Review the four lookup modules
 and the selected method first. The slot cases also stage the x86-64
@@ -1089,7 +1096,8 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_follow.py -f -v \
-  Ext4LinkedSlot.test_open Ext4Follow.test_self Ext4Follow.test_errors Ext4Follow.test_unsupported Ext4Follow.test_child
+  Ext4LinkedSlot.test_open Ext4LinkedSlot.test_read \
+  Ext4Follow.test_self Ext4Follow.test_errors Ext4Follow.test_unsupported Ext4Follow.test_child
 ```
 
 ## Check successive components of an open
