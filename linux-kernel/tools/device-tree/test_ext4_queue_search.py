@@ -9,7 +9,7 @@ from test_ext4_blocks import FULL, ONES, marked
 from test_ext4_descriptor import SEED
 from test_ext4_directory import entries, sealed_leaf
 from test_ext4_extents import leaf
-from test_ext4_inode import GENERATION, changed, descriptor, inode
+from test_ext4_inode import GENERATION, ROOT_TABLE, changed, descriptor, inode
 from test_ext4_integrity import sealed
 from test_ext4_root_load import QUEUE, SCHEDULED, SCHEDULED_SLOT, VIEW, request
 from test_virtio_message import expected as frame
@@ -67,9 +67,10 @@ def selection(ticket, offset, length=4096):
 class Ext4QueueSearch(HeaderComparison):
     show_stages = True
 
-    def queue_source(self, name, *, bad_tail=False, allocation=FULL):
+    def queue_source(self, name, *, bad_tail=False, allocation=FULL, table=ROOT_TABLE):
         bits = marked({2, 11, 13})
-        row = descriptor(bitmap_crc=crc32c(bits, SEED), block_crc=crc32c(allocation, SEED))
+        row = descriptor(start=table, bitmap_crc=crc32c(bits, SEED),
+                         block_crc=crc32c(allocation, SEED))
         page = sealed_leaf(entries(4096))
         if bad_tail:
             page = changed(page, 4095)
@@ -147,6 +148,34 @@ class Ext4QueueSearch(HeaderComparison):
 
     def test_other_inode(self):
         self.check_member(13, None)
+
+    def test_relocated(self):
+        # Move only the four table blocks. The descriptor carries the
+        # location and the revised checksum of the allocation bitmap.
+        used = marked({0, 1, 2, 3, 16, 17, 18, 19, 20, 21}, first=0, span=128)
+        data = inode(11, generation=GENERATION + 1, mapping=leaf((0, 1, 21)))
+        facts = (4, 0o40755, 2, 4096, 0x80000, GENERATION + 1)
+        setup = self.queue_source(b"bin", allocation=used, table=16)
+        setup += self.bind("record-bytes", data) + TARGET
+        # Compare the same record at its old offset without a second transfer.
+        setup += f"""
+old-slot is Some ({display(REGION)}, 17, 35328, 256, record-bytes)
+old-target is filesystems ext4 member-target ((selected, 17, 256), old-slot)
+"""
+        self.compare_headers([
+            ("bitmap", request(13, 12288, 8)),
+            ("slot", request(14, 65792, 256)),
+            ("inspect-frame reading-slot", frame(2176, ticket=14)),
+            ("filesystems ext4 root-view entry", VIEW),
+            ("mask", selection(15, 8192)),
+            ("page", selection(16, 81920)),
+            ("child", selection(17, 68096, 256)),
+            ("inspect-frame child-start", frame(2181, ticket=17)),
+            ("child-report delivered", display(Some((REGION, 17, 68096, 256, data)))),
+            ("transport virtio-block port-phase (ack (child-done, child))", "Idle"),
+            ("filesystems ext4 target-info verified", display(Some((b"bin", 11, 4, facts)))),
+            ("filesystems ext4 target-info old-target", "None"),
+        ], setup, fields={"header": sealed()}, board=True)
 
 
 if __name__ == "__main__":

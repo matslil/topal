@@ -251,7 +251,9 @@ and follows 21 synthetic transfers to the inode request for `bin`.
 A missing name and an invalid directory checksum give separate answers.
 The [22nd transfer](step-4-root-block.md#reading-the-selected-inode)
 supplies the selected inode. The reader rejects a record checksummed
-for another allocated slot. These hosted checks use invented sectors.
+for another allocated slot. [Moving the table](step-4-root-block.md#moving-the-inode-table)
+changes both inode requests. The same bytes at the old offset no
+longer supply a target. These hosted checks use invented sectors.
 Live storage and a mounted root remain open.
 The [short link reader](step-4-root-block.md#reading-a-short-symbolic-link)
 keeps that path separate from the text in the inode. It checks the
