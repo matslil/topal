@@ -932,6 +932,18 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4QueuePath.test_open Ext4QueuePath.test_read
 ```
 
+For the [positional read](../../step-4-root-block.md#reading-across-two-blocks-on-one-queue),
+review the same twelve modules and the two extents in `small_records`.
+Starting at 1021 leaves three bytes in block 30. The VFS must
+acknowledge those bytes and request four more before the loader
+selects block 27. Check both half-block reports, the final `XYZHELL`
+and the unchanged starting position of a subsequent sequential read.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_file.py -f -v \
+  Ext4QueuePath.test_positional
+```
+
 ## Check a short symbolic link
 
 Start with the [inode examples](test_ext4_link.py). In `test_limits`
