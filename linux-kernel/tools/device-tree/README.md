@@ -1057,6 +1057,12 @@ keep the inode fixed and change only the description. Each matching
 pair selects the bitmap. Neither crossed pair can start a read. Also
 check the inode ticket, grant capacity and end of the requested range.
 
+For [two sparse opens](../../step-4-root-block.md#opening-the-same-sparse-inode-twice),
+keep both descriptions live. Verify the two confirmations, cross the
+requests and check that neither produces bytes. With the second
+matching open, expect two zero bytes from the hole followed by three
+from the unwritten extent. Neither step needs a block request.
+
 For [link traversal](test_ext4_follow.py), take `/bin` as the mount
 point in `test_open`. The two names are `sh` and `busybox`. After
 the first expansion look for a fresh bitmap request at byte 3072,
@@ -1073,7 +1079,8 @@ and namespace. They do not open the fixture paths on the host.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_open.py -f -v \
-  Ext4Open.test_decision Ext4Open.test_binding Ext4Open.test_open_load Ext4Slot.test_delivery
+  Ext4Open.test_decision Ext4Open.test_binding Ext4Open.test_open_load \
+  Ext4Slot.test_sparse_reopen Ext4Slot.test_delivery
 ```
 
 ```sh
