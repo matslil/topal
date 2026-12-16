@@ -786,6 +786,34 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4Search.test_child Ext4Search.test_grant Ext4Search.test_target Ext4Search.test_alias
 ```
 
+### Check one queue through directory search
+
+Follow the [metadata schedule](#check-the-ext4-root-metadata-sequence)
+and [derive the sector numbers](../../step-4-root-block.md#following-the-queue-to-a-name)
+before running the [queue comparison](test_ext4_queue_search.py).
+This uses the same seven Topal modules and a fresh workspace for
+each case. The provider supplies invented 512-byte sectors. No
+device, disk image, guest or mount is involved.
+
+Expect a fresh inode request only for `bin`. Changing the first byte
+to uppercase should give a definite miss. Changing the last checksum
+byte should make the lookup unavailable even though the name bytes
+are intact. Check that the port returns to idle in all three cases.
+
+Use the [documented interpreter build](../../step-4-device-tree.md#hosted-verification).
+Build `topalc` separately with the same Rust optimization level.
+The caller still runs at both Topal `-O0` and `-O2`. Stop on the first
+failed prerequisite.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 1455M -- env CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_DEV_CODEGEN_UNITS=1024 CARGO_PROFILE_DEV_OPT_LEVEL=1 RUST_MIN_STACK=16777216 cargo build --offline --locked --package topal-compiler --bin topalc -j1
+```
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_search.py -f -v \
+  Ext4QueueSearch.test_found Ext4QueueSearch.test_missing Ext4QueueSearch.test_invalid_tail
+```
+
 ## Check a short symbolic link
 
 Start with the [inode examples](test_ext4_link.py). In `test_limits`

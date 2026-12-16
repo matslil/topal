@@ -245,6 +245,11 @@ synthetic `bin/shell` example reaches the second component's inode request.
 An [exact search](step-4-root-block.md#searching-for-one-name) can
 select one component in a plain directory even when listing it would
 require hash cookies. A search result supplies no listing or second lookup.
+The [single queue comparison](step-4-root-block.md#following-the-queue-to-a-name)
+uses the individual metadata decoders and follows 21 synthetic transfers
+to the inode request for `bin`. A missing name and an invalid directory
+checksum give separate answers. The [full loader and search together](step-4-root-block.md#hosted-compiler-resources)
+still lack compiled verification.
 The [short link reader](step-4-root-block.md#reading-a-short-symbolic-link)
 keeps that path separate from the text in the inode. It checks the
 mount, suffix and inode grant before replying to a delegated link read.
