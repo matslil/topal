@@ -697,6 +697,15 @@ on x86-64. It does not publish or execute a freestanding reader.
 
 ## Primary ext4 record
 
+The layout decoder shares a 340-byte prefix for its field reads.
+The last field it needs is the high block count at offsets 336
+through 339. An otherwise ordinary header with only byte 339 set
+to one exceeds the partition. Losing that last byte would turn the
+rejection into an apparent fit. The [wide count case](tools/device-tree/test_ext4.py)
+checks this boundary and a valid high count on a larger partition.
+The complete 1024-byte record still supplies octet validation,
+the algorithm, checksum, seed and reserved inode numbers.
+
 The [filesystem comparison](tools/device-tree/test_ext4.py) sends the
 [primary read](kernel/filesystems/ext4.t) through the board, partition
 and transfer modules. With 512-byte logical blocks the two reads start
