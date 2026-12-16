@@ -1939,7 +1939,9 @@ passed the directory and file interpreters and x86-64 at `-O0` and
 in a valid bitmap, stale or incomplete reports and cancellation during
 both reading and assembly. The first interpreter run rejected a named
 tuple containing a file cursor. Binding its fields individually kept
-the same values within the supported parameter forms.
+the same values within the supported parameter forms. All seven passed
+again in 372 seconds with the single retained cursor and the
+[updated hosted compiler](#passing-an-unchanged-union-between-functions).
 
 #### Reading through the installed descriptor
 
@@ -2008,6 +2010,37 @@ interpreters, the artifact checks and the hosted x86-64 results at
 `-O0` and `-O2`. The two cases took 234 seconds together under the same
 512 MiB limit, with swap disabled and 60 seconds per invocation.
 The earlier exits remain unexplained.
+
+#### Reading across two blocks on one queue
+
+The [positional case](tools/device-tree/test_ext4_queue_file.py) asks
+for seven bytes at offset 1021 in a 1029-byte file. It uses the same
+pathname and descriptor as the sequential read. Its checksummed inode
+maps logical blocks 0 and 1 to physical blocks 30 and 27 respectively.
+The first fourteen submissions use the sector positions above. The
+last three bytes of sector 2109 are `XYZ`.
+
+The [VFS collection report](step-4-source-descriptors.md#confirming-a-piece-for-the-storage-provider)
+returns that piece and a four-byte window at 1024. The VFS has no
+transfer for the caller yet. Only this report lets the file loader
+advance. The same port then carries four more submissions.
+
+| Submissions | Ticket | Sectors | Reader selection |
+| --- | --- | --- | --- |
+| 15–16 | 20 | 2054–2055 | Fresh allocation check for block 27 |
+| 17–18 | 21 | 2102–2103 | Second logical block |
+
+Sector 2102 starts with `HELLO`. Completing the block supplied only
+`HELL` to the VFS because the request ended one byte before EOF.
+The exact copy receipt `XYZHELL` yielded seven. The next ordinary
+read on the published description requested seven bytes at offset
+zero. The loader finished and the port returned to idle.
+
+The [hosted comparison](tools/device-tree/README.md#check-descriptor-installation-after-the-queue-lookup)
+passed both interpreter modes and the x86-64 artifact and result
+checks at `-O0` and `-O2`. It took 140 seconds under 512 MiB with
+swap disabled and 60 seconds per invocation. All sectors, grants
+and copy receipts are invented. The test stops at the next request.
 
 #### Hosted compiler resources
 

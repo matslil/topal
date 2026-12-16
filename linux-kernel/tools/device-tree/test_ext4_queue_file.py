@@ -73,8 +73,7 @@ reference is vfs descriptors slots-reference
 file is vfs immutable-file range-state opened
 """
 
-READ = """
-arguments is vfs descriptor-arguments decode-read (4, 0, 7, absent)
+READ_COMMAND = """
 fd is vfs descriptor-arguments read-descriptor arguments
 current is vfs descriptors slots-base-reference (committed, fd)
 observed is vfs immutable-file range-io-reference (file, current)
@@ -83,8 +82,12 @@ operation is vfs descriptor-arguments descriptor-read (arguments, (origins, io-s
 command is vfs descriptor-arguments descriptor-read-request operation
 invoke is vfs immutable-file range-call
 needed is vfs immutable-file range-call-request
-planned is invoke (file, (command, Some 5))
 """
+READ = (
+    "\narguments is vfs descriptor-arguments decode-read (4, 0, 7, absent)"
+    + READ_COMMAND
+    + "planned is invoke (file, (command, Some 5))\n"
+)
 
 # With 1 KiB blocks every allocation or data block takes two submissions.
 # Only the queue supplies deliveries. Keep the port through both owners.
@@ -113,12 +116,13 @@ pick is filesystems ext4 member-open
 backing is filesystems ext4 open-backing
 """
 
-FILE_BLOCK = """
+FILE_LOADER = """
 read-window is filesystems ext4 file-load
 file-request is filesystems ext4 file-load-request
 file-return is filesystems ext4 file-load-return
 piece is filesystems ext4 file-load-piece
-requested is read-window ((verified, needed planned), (18, 20, 1024))
+"""
+FIRST_BLOCK = """
 allocation is file-request requested
 check-start is begin (ack (child-done, child), allocation)
 check-half is transfer (check-start, receipts (11, first-mask))
@@ -132,13 +136,22 @@ first-sector is lead concat (pad8 select-index (9 .. 512))
 data-half is transfer (data-start, receipts (13, first-sector))
 pending is report (data-half, content)
 waiting-content is file-return (allocated, pending)
-data-done is transfer (data-half, receipts (14, pad8))
+"""
+FIRST_DELIVERY = """
 data-report is report (data-done, content)
 received is file-return (waiting-content, data-report)
 final-port is ack (data-done, content)
 """
 
-PUBLISH_READ = PUBLISH + f"""
+FILE_BLOCK = (
+    FILE_LOADER
+    + "requested is read-window ((verified, needed planned), (18, 20, 1024))"
+    + FIRST_BLOCK
+    + "data-done is transfer (data-half, receipts (14, pad8))"
+    + FIRST_DELIVERY
+)
+
+COLLECT = PUBLISH + """
 collection is vfs immutable-file range-call-collect (planned, piece received)
 feedback is vfs immutable-file range-collection-report collection
 assembled is filesystems ext4 file-load-accept (received, feedback)
@@ -146,7 +159,9 @@ ready is vfs immutable-file range-collected-call collection
 offered is vfs immutable-file range-call-transfer ready
 confirm is vfs immutable-file range-confirm
 outcome is vfs immutable-file range-outcome
-copied : List Int is {display(b"abcde")}
+"""
+
+PUBLISH_READ = COLLECT + f"""copied : List Int is {display(b"abcde")}
 different : List Int is {display(b"abcdX")}
 wrong is confirm (ready, Some different)
 rejected is publish (wrong, decide (operation, outcome wrong))
@@ -157,6 +172,37 @@ end is invoke (current-file published, (command, absent))
 no-copy : Optional List Int is None
 empty-read is confirm (end, no-copy)
 eof is publish (empty-read, decide (operation, outcome empty-read))
+"""
+
+# The first block ends in XYZ. Its successor starts with HELLO, but
+# the request ends before O. Use the actual VFS acknowledgement to
+# select the next allocation. Keep the port returned after submission 14.
+SECOND_BLOCK = """
+another-map is file-request assembled
+map-start is begin (final-port, another-map)
+map-prefix is transfer (map-start, receipts (15, first-mask))
+map-wait is file-return (assembled, report (map-prefix, another-map))
+map-full is transfer (map-prefix, receipts (16, ones8))
+second-run is file-return (map-wait, report (map-full, another-map))
+another-block is file-request second-run
+next-start is begin (ack (map-full, another-map), another-block)
+next-sector is greeting concat (pad8 select-index (5 .. 512))
+next-half is transfer (next-start, receipts (17, next-sector))
+next-wait is file-return (second-run, report (next-half, another-block))
+next-done is transfer (next-half, receipts (18, pad8))
+last-part is file-return (next-wait, report (next-done, another-block))
+returned-port is ack (next-done, another-block)
+joined is vfs immutable-file range-call-collect (ready, piece last-part)
+answer is vfs immutable-file range-collection-report joined
+finished-load is filesystems ext4 file-load-accept (last-part, answer)
+entire is vfs immutable-file range-collected-call joined
+combined is vfs immutable-file range-call-transfer entire
+correct is confirm (entire, Some copied)
+published is publish (correct, decide (operation, outcome correct))
+sequential is vfs descriptor-arguments decode-read (4, 0, 7, absent)
+ordinary is vfs descriptor-arguments descriptor-read (sequential, (origins, io-source))
+following is vfs descriptor-arguments descriptor-read-request ordinary
+again is invoke (current-file published, (following, Some 7))
 """
 
 
@@ -209,16 +255,18 @@ unconfirmed is commit-open ((original, proposal, missing), (lookup-result, codes
 retained is vfs descriptors slots-return-state unconfirmed
 """, fields={"header": sealed()}, board=True)
 
-    def small_records(self):
-        used = marked(USED | {30})
+    def small_records(self, *, two_blocks=False):
+        used = marked(USED | ({27, 30} if two_blocks else {30}))
         row = descriptor(bitmap=3, allocation=4, bitmap_crc=crc32c(MEMBERS, SEED),
                          block_crc=crc32c(used, SEED), width=32)
         item = inode(mapping=leaf((0, 1, 25)), size=1024, sectors=2)
-        data = inode(13, mode=0o100644, size=5, mapping=leaf((0, 1, 30)), sectors=2)
+        length = 1029 if two_blocks else 5
+        mapping = leaf((0, 1, 30), (1, 1, 27)) if two_blocks else leaf((0, 1, 30))
+        data = inode(13, mode=0o100644, size=length, mapping=mapping, sectors=4 if two_blocks else 2)
         page = sealed_leaf(entries())
         self.assertEqual(page[64:-12], bytes(1024 - 76))
         root = (*REGION[:4], 2, GENERATION, 1024, 0o755, 2)
-        version = (*REGION[:4], 13, GENERATION, 5, 0o644, 2)
+        version = (*REGION[:4], 13, GENERATION, length, 0o644, 2)
         # SCHEDULED takes 64 bytes for the front of the sector. The
         # 32-byte descriptor ends before the contrasting padding.
         setup = (QUEUE + self.bind("desc", row + bytes([255]) * 32)
@@ -274,6 +322,44 @@ class Ext4QueuePath(Ext4QueueFile):
 
     def request(self):
         return self.bind("mount", b"disk") + self.bind("path", b"/disk/shell") + MOUNT
+
+    def test_positional(self):
+        setup, version = self.small_records(two_blocks=True)
+        setup += self.request() + START_OPEN + SMALL_COMPONENT + INSTALL
+        setup += self.bind("edge", b"XYZ") + self.bind("greeting", b"HELLO")
+        setup += self.bind("copied", b"XYZHELL") + """
+arguments is vfs descriptor-arguments decode-read (4, 0, 7, Some 1021)
+""" + READ_COMMAND + """
+planned is invoke (file, (command, Some 7))
+""" + FILE_LOADER + """
+requested is read-window ((verified, needed planned), (18, 22, 1024))
+""" + FIRST_BLOCK + """
+edge-sector is (pad8 select-index (0 .. 509)) concat edge
+data-done is transfer (data-half, receipts (14, edge-sector))
+""" + FIRST_DELIVERY + COLLECT + SECOND_BLOCK
+        self.compare_headers([
+            ("delegated", display(DELEGATION)),
+            ("number installed", "Some 4"),
+            ("needed planned", display(Some((version, 1021, 7)))),
+            ("allocation", plan(18, 3)),
+            ("content", plan(19, 30)),
+            ("piece received", display(Some((version, 1021, b"XYZ")))),
+            ("feedback", display((Some((version, 1021, b"XYZ")), Some((version, 1024, 4))))),
+            ("offered", "None"),
+            ("another-map", plan(20, 3)),
+            ("inspect-frame map-start", frame(2054, ticket=20)),
+            ("file-request map-wait", plan(20, 3)),
+            ("another-block", plan(21, 27)),
+            ("inspect-frame next-start", frame(2102, ticket=21)),
+            ("inspect-frame next-half", frame(2103, ticket=21)),
+            ("piece next-wait", "None"),
+            ("answer", display((Some((version, 1024, b"HELL")), None))),
+            ("filesystems ext4 file-load-phase finished-load", "FileLoadComplete"),
+            ("transport virtio-block port-phase returned-port", "Idle"),
+            ("combined", display(Some(b"XYZHELL"))),
+            ("value published", "Some 7"),
+            ("needed again", display(Some((version, 0, 7)))),
+        ], setup, fields={"header": sealed(SMALL)}, board=True)
 
 
 if __name__ == "__main__":
