@@ -186,6 +186,8 @@ stopped is cancel initial
         empty = "(None, None, None)"
         self.compare_load([
             ("piece initial", display(Some((version(1027), 1022, bytes(2))))),
+            ("query (accept (initial, (head, rest)))", plan(18, 3)),
+            ("phase (accept (opened, (head, rest)))", "FileLoadUnavailable"),
             ("answer (take (initial, good))", empty),
             ("answer (take (initial, (missing-key, head, rest)))", empty),
             ("answer (take (opened, (missing-key, head, rest)))", empty),

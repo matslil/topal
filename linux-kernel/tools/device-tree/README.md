@@ -1339,6 +1339,8 @@ For [collection](../../step-4-root-block.md#confirming-a-piece-on-the-same-open)
 compare a direct inode read with a read through a granted open.
 Both offer the same two bytes from a hole. Only the matching open
 can confirm them, and only if a ticket remains for the next bitmap.
+Try the shorter direct receipt against both loads. Expect a bitmap
+selection for the direct read and no continuation for the open file.
 Check the reply after a cancelled read, an out-of-order report and
 a failed transfer as well as a matching continuation.
 
