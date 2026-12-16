@@ -221,9 +221,11 @@ checks the selected group's bitmap and table locations, the inode
 checksum and the dimensions of inode 2. The [allocation check](step-4-root-block.md#checking-root-allocation)
 requires its bit to be set in the verified inode bitmap before both
 request and delivery. The [root loader](step-4-root-block.md#loading-the-allocated-root)
-schedules these four metadata reads on a pinned partition. A synthetic
-queue delivered the checked primary and prepared the descriptor request.
-The full sequence through inode 2 used direct synthetic deliveries.
+schedules these four metadata reads on a pinned partition. The
+[queue comparison](step-4-root-block.md#following-one-queue-to-inode-2)
+uses the individual decoders through inode 2 and stops a free inode
+before a fifth transfer. The full loader used direct synthetic
+deliveries in the compiled comparison.
 The [root block reader](step-4-root-block.md#mapping-root-data)
 checks inode-resident extents and group zero allocation before
 accepting one full synthetic directory block. The [directory reader](step-4-root-block.md#checking-the-first-directory-block)

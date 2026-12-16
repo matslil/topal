@@ -11,7 +11,7 @@ from test_ext4 import ABSENT, DIRECTORY, EXT4, EXTENTS, FILESYSTEMS, geometry, h
 from test_gpt import GPT, PAD, SIZE, GptComparison, header, mbr
 from test_gpt_read import table
 from test_virtio_config import CONFIG
-from test_virtio_message import expected, field
+from test_virtio_message import SECTOR_RECEIPTS, expected, field
 from test_virtio_port import INQUIRY
 from test_virtio_session import ACTIVATE, READY_SESSION, SETUP
 
@@ -274,18 +274,7 @@ window is read (volume, (11, 1024, 1024, 1024))
     def test_discovery_to_ext4(self):
         # All six commands share a queue. The provider reports each
         # completed transfer without supplying a disk offset or ticket.
-        setup = self.disk_records() + QUEUED + DISCOVERY + """
-transfer is transport virtio-block reader-transfer
-inspect-frame is transport virtio-block reader-frame
-receipts is fn (
-  ordinal : Int, data : List Int
-) -> (((Int, Int, Int, Int), (Int, Int, Int), (Int, Int, Int)), ((Int, Int, Int, Int), Int, Optional (Int, Int, Int)), ((Int, Int, Int, Int), List Int))
-  key is (7, 3, 42, ordinal)
-  index is ordinal - 1
-  posted is (key, (index, ordinal, 0), (0, 4096, 512))
-  seen is (key, ordinal, Some (index, 0, 513))
-  (posted, seen, (key, data append 0))
-"""
+        setup = self.disk_records() + QUEUED + DISCOVERY + SECTOR_RECEIPTS
         for i, payload in enumerate(("protective", "primary", "records"), 2):
             setup += f"""
 request{i} is ask-scan scan{i-1}

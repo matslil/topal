@@ -67,9 +67,49 @@ cases with allocated and unallocated inode 2.
 
 High-risk self-review covered the four-ticket boundary, exact
 delivery identity, validation order, allocation, directory type
-and terminal states. The remaining records used direct synthetic
-deliveries. End-to-end queue delivery through inode 2, actual
-storage stability, journal handling and mount eligibility remain open.
+and terminal states. The full loader comparison used direct
+synthetic deliveries.
+
+## Following one queue to inode 2
+
+The [Q35 comparison](tools/device-tree/test_ext4_root_load.py)
+starts with the loader's first selection. After the primary,
+each [ext4 decoder](kernel/filesystems/ext4.t) selects the next
+record using its checked predecessor. The [provider](tools/device-tree/test_virtio_message.py)
+supplies the submission number and invented bytes. Only the
+[reader](design/root-block.md#tk-virtio-reader-001) selects the
+sector. Each completed read returns its port to the same owner.
+
+| Submission | Ticket | Sector | Bytes taken from that sector |
+| ---: | ---: | ---: | --- |
+| 1 | 11 | 2050 | First 512 bytes of the primary, withheld |
+| 2 | 11 | 2051 | Last 512 bytes, completing the primary |
+| 3 | 12 | 2056 | First 64 bytes for descriptor zero |
+| 4 | 13 | 2072 | First eight bytes for the inode bitmap |
+| 5 | 14 | 2112 | Last 256 bytes for inode 2 |
+
+Clearing only bit 1 in the inode bitmap and recomputing its
+checksum and the descriptor checksum still produced a verified
+map. Inode 2 was free. The port was idle after submission 4,
+and no fifth frame was available.
+
+The first expectation for the next request was wrong. The
+[iterator](design/root-block.md#tk-ext4-iteration-001) declines a
+one-block directory on a volume with directory indexing enabled.
+This inode has no index flag, so an [exact name search](design/root-block.md#tk-ext4-search-001)
+for `bin` can proceed. It refused ticket 14 and requested the 4096-byte
+block bitmap at relative offset 8192 with ticket 15. The comparison
+ends before any bitmap bytes or directory entries arrive.
+
+An application that also passed each report through the aggregate
+loader agreed in both interpreter modes. The bounded comparison
+ended with code 241 before a confirmed compiler build. The cause
+remains unknown. The revised queue comparison decodes each record
+once. The [three board cases](tools/device-tree/README.md#check-the-ext4-root-metadata-sequence)
+passed both interpreter modes and compiled x86-64 at `-O0` and
+`-O2` under 512 MiB with swap disabled. The full loader consuming
+queue reports in compiled code, live storage, journal handling and
+mount eligibility remain open.
 
 ## From disk identity to ext4 in one application
 
