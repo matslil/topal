@@ -1029,6 +1029,32 @@ pub slots-open-return is fn ((current : DescriptorTable, plan : SlotPlan, report
     true then slots-return ((current, plan, report), codes)
     false then path-result ((current, plan, report), (single, codes limit, path-failure (plan, outcome)))
 
+# TK-DEC-547. A fresh open must have returned this assignment and the
+# complete proposed table, including slot flags and description status.
+returned-open is fn (
+  (fd : Int, owner : Int, serial : Int), completion : SlotCompletion
+) -> Optional (Int, Int)
+  missing : Optional (Int, Int) is None
+  same is (slots-return-value completion) = (Some fd)
+  fresh is (fd >= 0) and ((owner > 0) and (serial = 1))
+  live is slots-reference (slots-return-state completion, fd)
+  (fresh and same) and (same-pair? ((owner, serial), live))
+    false then missing
+    true then live
+
+pub slots-open-reference is fn (plan : SlotPlan, completion : SlotCompletion) -> Optional (Int, Int)
+  missing : Optional (Int, Int) is None
+  matches is matches-origin? (slots-return-state completion, slots-state plan)
+  matches and (empty? (slots-releases plan))
+    false then missing
+    true then fresh-reference (slots-reply plan, completion)
+
+fresh-reference is fn (reply : SlotReply, completion : SlotCompletion) -> Optional (Int, Int)
+  missing : Optional (Int, Int) is None
+  reply
+    Assigned fields then returned-open (fields, completion)
+    otherwise missing
+
 # TK-VFS-OPENAT-BASE-001. Use the original table for the entire lookup.
 pub slots-base-reference is fn (table : DescriptorTable, requested : Optional Int) -> Optional (Int, Int)
   missing : Optional (Int, Int) is None

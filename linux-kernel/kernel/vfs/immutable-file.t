@@ -1448,6 +1448,23 @@ pub range-io-reference is fn (state : RangeDescription, selected : Optional (Int
     None then absent
     Some facts then selected
 
+# TK-DEC-547. Keep the candidate only after both owners have confirmed
+# the same first reference. Duplicates and closes have their own rules.
+installed-range is fn (transition : RangeTransition, (id : Int, serial : Int)) -> RangeDescription
+  state is range-state transition
+  expected is (id, serial)
+  fresh is (id > 0) and (serial = 1)
+  acquired is same-reference? (expected, range-acquired transition)
+  live is range-io-reference (state, Some expected)
+  (fresh and acquired) and (same-reference? (expected, live))
+    true then state
+    false then NoRangeFile
+
+pub range-installed is fn (transition : RangeTransition, confirmed : Optional (Int, Int)) -> RangeDescription
+  confirmed
+    None then NoRangeFile
+    Some reference then installed-range (transition, reference)
+
 # TK-DEC-489. Preserve the decoded invocation through every provider
 # piece. The proposed transition stays private until target acceptance.
 pub RangeCall is Union

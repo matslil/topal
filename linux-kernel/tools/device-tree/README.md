@@ -1332,6 +1332,12 @@ Reusing 4 after a close must leave 5 intact. Compare the [request
 and report](../../design/immutable-file-description.md#tk-vfs-range-descriptor-001)
 before looking at the value returned to the caller.
 
+For [open confirmation](../../step-4-source-descriptors.md#confirming-a-new-file-description),
+compare the entire table for slot 4 with the proposal. Both alternate
+tables still name description 5 and serial 1. Check that neither
+confirms the open. Only the matching acquisition should leave the
+new file available for I/O.
+
 For the [initial provider request](../../step-4-source-descriptors.md#starting-a-read-on-the-right-open-description),
 compare the alias on description 5 with the reopened slot on
 description 6. The same file view can belong to both. After a partial
@@ -1349,6 +1355,7 @@ before comparing interpreter and compiler results.
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_range_descriptor.py -f -v \
   RangeDescriptor.test_refused RangeDescriptor.test_slots RangeDescriptor.test_reuse \
   RangeDescriptor.test_request RangeDescriptor.test_no_data RangeDescriptor.test_incomplete \
+  RangeDescriptor.test_installed_reference RangeDescriptor.test_installed_owner \
   RangeDescriptor.test_provider_identity RangeDescriptor.test_provider_start \
   RangeDescriptor.test_collection RangeDescriptor.test_collection_failure \
   RangeDescriptor.test_publication RangeDescriptor.test_decision RangeDescriptor.test_report \

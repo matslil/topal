@@ -621,6 +621,26 @@ the test and the assigned identity from the table. The first two bytes
 of a five-byte file gave `ab`, a result of 2 and the next
 request at offset 2.
 
+### Confirming a new file description
+
+[TK-DEC-547](design/source-boot-open.md#tk-vfs-open-install-001) ties a
+provisional file to a completed open. The [table owner](kernel/vfs/descriptors.t)
+returns the first live reference through `slots-open-reference` only
+when the descriptor and the full table agree with the proposal. The
+[file owner](kernel/vfs/immutable-file.t) uses `range-installed` to
+retain a candidate with that same acquisition. A failed open leaves
+no new file to read. The caller still owns the original table and
+files until it publishes both results together.
+
+The [hosted comparisons](tools/device-tree/test_range_descriptor.py)
+confirmed description 5, serial 1 in slot 4. Changing just the
+close-on-exec flag or description status preserved that pair but
+invalidated the confirmation. An error, a withheld return, a capacity
+check and a successful duplicate also gave no first reference.
+The installed owner accepted the original pair. It rejected a
+missing reference, a different description and the alias's serial.
+Duplicate and close continue to use their existing transitions.
+
 ### Starting a read on the right open description
 
 [TK-DEC-545](design/immutable-file-description.md#tk-vfs-range-provider-001)
