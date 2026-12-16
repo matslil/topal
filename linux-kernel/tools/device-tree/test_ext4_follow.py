@@ -14,7 +14,7 @@ from test_ext4_inode import GENERATION, inode
 from test_ext4_iteration import WALK, plan
 from test_ext4_link import link_inode
 from test_ext4_lookup import MEMBERS, ONE, LookupComparison, request
-from test_ext4_open import INSTALL, MOUNT, OPEN
+from test_ext4_open import EXCHANGE, INSTALL, MOUNT, OPEN
 from test_ext4_walk import OPEN as DESCEND
 from test_namespace import TREE
 from test_open_flags import FLAGS
@@ -250,9 +250,13 @@ picked is select-member (member, (forwarded, grant))
             ("query requested", plan(21, 3)),
             ("query allocated", plan(22, 30)),
             ("piece received", display(Some((DESTINATION, 0, b"hello")))),
+            ("phase (after-collect stopped)", "FileLoadCancelled"),
+            ("file-reply stopped", "(None, None, None)"),
+            ("vfs immutable-file range-call-transfer declined", "None"),
+            ("file-reply accepted", display((Some((1, 0, 5)), Some((DESTINATION, 0, b"hello")), None))),
             ("phase finished", "FileLoadComplete"),
             ("vfs immutable-file range-call-transfer ready", display(Some(b"hello"))),
-        ], payload + """
+        ], payload + EXCHANGE + """
 confirmed is vfs descriptors slots-open-reference (proposal, installed)
 owner is vfs immutable-file range-installed (opened, confirmed)
 request is (reference is reference, offset is absent, count is 8)
@@ -269,10 +273,13 @@ allocation is transfer ((21, 30720, 0), (bitmap, payload))
 allocated is deliver (requested, (waiting is false, delivered is allocation))
 content is transfer ((21, 30720, 1), (bitmap, payload))
 received is deliver (allocated, (waiting is false, delivered is content))
-collection is vfs immutable-file range-call-collect (planned, piece received)
-feedback is vfs immutable-file range-collection-report collection
-finished is filesystems ext4 file-load-accept (received, feedback)
-ready is vfs immutable-file range-collected-call collection
+collection is propose-range (planned, piece received)
+feedback is range-feedback collection
+stopped is collect-file (filesystems ext4 cancel-file-load received, feedback)
+declined is advance-range (collection, file-reply stopped)
+accepted is collect-file (received, feedback)
+finished is after-collect accepted
+ready is advance-range (collection, file-reply accepted)
 """)
 
 
