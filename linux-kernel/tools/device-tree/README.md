@@ -881,6 +881,26 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4QueueSearch.test_component
 ```
 
+## Check descriptor installation after the queue lookup
+
+Review the [two callers](test_ext4_queue_file.py) and the
+[mount contract](../../step-4-root-block.md#installing-a-descriptor-after-the-queue-lookup).
+The first uses `descriptor-arguments`, `descriptors`, `namespace` and
+`open-flags` to resolve the invented path `/disk/shell`. Check the
+proposed description and the entire delegation. The second uses the
+seven queue modules with `descriptor-arguments`, `descriptors` and
+`immutable-file`. Both build the inherited table. The callers share
+fixed expectations only. Neither runs the output of the other.
+
+Expect the mismatched grant to leave descriptor 4 free. The matching
+grant should install it and select five bytes at offset zero. Check
+the source, dependency and executable digests in each hosted comparison.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_file.py -f -v \
+  MountDelegation.test_request Ext4QueueFile.test_open
+```
+
 ## Check a short symbolic link
 
 Start with the [inode examples](test_ext4_link.py). In `test_limits`
