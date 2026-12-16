@@ -8,11 +8,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use topal_language::compiler::CompilerProgram;
 
 use crate::{
-    CompileError, CompileOptions, DigestEntry, Emit, LLVM_DEFAULT_PIPELINE, LLVM_MAJOR,
-    NativeArtifactMetadata, OptimizationLevel, OptimizationPlan, RUNTIME_GLOBAL_DCE,
-    artifact::sha256,
+    CompileError, CompileOptions, Emit, LLVM_DEFAULT_PIPELINE, LLVM_MAJOR, NativeArtifactMetadata,
+    OptimizationLevel, OptimizationPlan, RUNTIME_GLOBAL_DCE,
+    artifact::{ArtifactSource, sha256},
     backend::LlvmModule,
-    frontend::{SharedObjectLink, StaticArchiveLink},
+    frontend::{CheckedProgram, SharedObjectLink, StaticArchiveLink},
     metadata_path,
     standard_library::STANDARD_LIBRARY_ENTRY,
 };
@@ -23,7 +23,6 @@ const DYNAMIC_LOADER: &str = "/lib64/ld-linux-x86-64.so.2";
 struct ForeignLinkInputs<'a> {
     static_archives: &'a [StaticArchiveLink],
     shared_objects: &'a [SharedObjectLink],
-    dependencies: &'a [DigestEntry],
 }
 
 #[derive(Clone, Debug)]
@@ -115,16 +114,14 @@ fn verify(directory: &Path) -> Result<String, CompileError> {
 }
 
 pub(crate) fn materialize(
-    program: &CompilerProgram,
-    static_archives: &[StaticArchiveLink],
-    shared_objects: &[SharedObjectLink],
-    foreign_dependencies: &[DigestEntry],
-    llvm: &LlvmModule,
+    checked: CheckedProgram,
+    llvm: LlvmModule,
     options: &CompileOptions,
     plan: &OptimizationPlan,
 ) -> Result<NativeArtifactMetadata, CompileError> {
     let tools = LlvmTools::discover(options.llvm_tools.as_deref())?;
-    let mut foreign_symbols = verify_static_archives(static_archives, &tools)?;
+    let mut foreign_symbols = verify_static_archives(checked.static_archives(), &tools)?;
+    let shared_objects = checked.shared_objects();
     for (identity, symbols) in verify_shared_objects(shared_objects, &tools)? {
         foreign_symbols.entry(identity).or_default().extend(symbols);
     }
@@ -139,7 +136,9 @@ pub(crate) fn materialize(
             "standard-library slice does not export `{STANDARD_LIBRARY_ENTRY}`"
         )));
     }
-    verify_foreign_symbols(program, &foreign_symbols)?;
+    verify_foreign_symbols(checked.program(), &foreign_symbols)?;
+    // Release the checked bodies before the external LLVM tools read the IR.
+    let (source, static_archives, shared_objects) = checked.into_link_inputs();
     let output_parent = options.output.parent().unwrap_or_else(|| Path::new("."));
     fs::create_dir_all(output_parent).map_err(|error| {
         CompileError::Io(format!(
@@ -149,13 +148,12 @@ pub(crate) fn materialize(
     })?;
     let temporary = temporary_directory(output_parent)?;
     let result = materialize_in(
-        program,
+        source,
         &ForeignLinkInputs {
-            static_archives,
-            shared_objects,
-            dependencies: foreign_dependencies,
+            static_archives: &static_archives,
+            shared_objects: &shared_objects,
         },
-        llvm.as_bytes(),
+        llvm,
         options,
         plan,
         &tools,
@@ -298,9 +296,9 @@ fn verify_foreign_symbols(
 }
 
 fn materialize_in(
-    program: &CompilerProgram,
+    source: ArtifactSource,
     foreign: &ForeignLinkInputs<'_>,
-    llvm: &[u8],
+    llvm: LlvmModule,
     options: &CompileOptions,
     plan: &OptimizationPlan,
     tools: &LlvmTools,
@@ -314,9 +312,8 @@ fn materialize_in(
         options.emit == Emit::Executable && !foreign.shared_objects.is_empty();
     let additional_platform_requirements =
         shared_platform_requirements(foreign.shared_objects, deploy_shared_objects);
-    let metadata = NativeArtifactMetadata::for_program(
-        program,
-        foreign.dependencies,
+    let metadata = NativeArtifactMetadata::from_source(
+        source,
         &additional_platform_requirements,
         &options.source_name,
         options.emit.name(),
@@ -363,14 +360,15 @@ fn materialize_in(
 
 fn generate_native_output(
     foreign: &ForeignLinkInputs<'_>,
-    llvm: &[u8],
+    llvm: LlvmModule,
     options: &CompileOptions,
     plan: &OptimizationPlan,
     tools: &LlvmTools,
     temporary: &Path,
 ) -> Result<PathBuf, CompileError> {
     let input = temporary.join("module.ll");
-    fs::write(&input, llvm).map_err(io_error("write LLVM IR", &input))?;
+    fs::write(&input, llvm.as_bytes()).map_err(io_error("write LLVM IR", &input))?;
+    drop(llvm);
     let passes = llvm_passes(plan)?;
     let generated = match options.emit {
         Emit::LlvmIr if plan.enabled_optimizations.is_empty() => input,
