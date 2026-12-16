@@ -58,8 +58,14 @@ impl<'a> Generator<'a> {
         }
     }
 
-    fn emit(mut self) -> String {
-        for (alias, first) in shared_hosted_definitions(&self.program.functions) {
+    #[cfg(test)]
+    fn emit(self) -> String {
+        let aliases = shared_hosted_definitions(&self.program.functions);
+        self.emit_with_aliases(aliases)
+    }
+
+    fn emit_with_aliases(mut self, aliases: impl IntoIterator<Item = (&'a str, &'a str)>) -> String {
+        for (alias, first) in aliases {
             self.call_targets.insert(alias, self.call_targets[first]);
         }
         for function in &self.program.functions {

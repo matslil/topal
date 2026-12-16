@@ -41,6 +41,18 @@ fn shared_hosted_definitions(functions: &[CompilerFunction]) -> BTreeMap<&str, &
     aliases
 }
 
+// Keep the checked call sites and their symbols intact. Once every comparison
+// has finished, only the alias names need to survive alongside the retained
+// definitions during hosted emission. No alias can itself be a target.
+fn release_shared_bodies(functions: &mut Vec<CompilerFunction>) -> BTreeMap<String, String> {
+    let aliases: BTreeMap<_, _> = shared_hosted_definitions(functions)
+        .into_iter()
+        .map(|(alias, first)| (alias.to_owned(), first.to_owned()))
+        .collect();
+    functions.retain(|function| !aliases.contains_key(&function.symbol));
+    aliases
+}
+
 // Hosted lowering uses the checked operations and types, never the frontend's
 // inferred integer bounds. Keep actual range values, checks and error spans.
 // Only already equivalent callees can compare equal under different symbols.
