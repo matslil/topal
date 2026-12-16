@@ -3611,17 +3611,21 @@ target-opening is fn (
     SelectedMember fields then member-opening fields
     otherwise absent
 
-pub component-delegation is fn (load : ComponentLoad) -> Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)
+target-delegation is fn (target : MemberTarget) -> Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)
   absent : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int) is None
-  component-target load
+  target
     VerifiedTarget fields then target-opening fields
     otherwise absent
+
+pub component-delegation is fn (load : ComponentLoad) -> Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)
+  target-delegation (component-target load)
 
 pub component-open is fn (
   load : ComponentLoad,
   grant : Optional ((Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int))
 ) -> MemberOpen
-  member-open (component-target load, (component-delegation load, grant))
+  target is component-target load
+  member-open (target, (target-delegation target, grant))
 
 next-component-load is fn (
   next : RootWalk, (inode : Inode, facts : (Int, Int, Int, Int, Int, Int), remaining : (Int, Int, Int))
@@ -3642,7 +3646,8 @@ pub component-descend is fn (
   load : ComponentLoad,
   grant : Optional ((Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int))
 ) -> ComponentLoad
-  child is open-child (component-target load, (component-delegation load, grant))
+  target is component-target load
+  child is open-child (target, (target-delegation target, grant))
   resume-component (load, child)
 
 pub component-follow is fn (
