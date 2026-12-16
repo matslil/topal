@@ -10,6 +10,7 @@ from test_device_tree import Some, display
 from test_ext4 import REGION
 from test_ext4_blocks import ONES, SMALL, USED, marked
 from test_ext4_descriptor import SEED
+from test_ext4_descent import directory
 from test_ext4_directory import entries, sealed_leaf
 from test_ext4_extents import leaf
 from test_ext4_file import plan
@@ -56,8 +57,7 @@ expected is (7, Some wanted, 5, false, false, true, 0)
 slot-port is ack (slot-done, slot)
 walk is filesystems ext4 open-root (entry, (delegated, Some (expected, root-id)))
 """
-INSTALL = """
-picked is pick (verified, (delegated, Some (expected, file-id)))
+INSTALL_SLOT = """
 errors is vfs descriptor-arguments link-read-errors ()
 lookup-result is filesystems ext4 open-outcome (picked, (errors exhausted, errors not-directory))
 limits is vfs descriptor-arguments descriptor-read-open opening
@@ -72,6 +72,7 @@ committed is vfs descriptors slots-return-state installed
 reference is vfs descriptors slots-reference
 file is vfs immutable-file range-state opened
 """
+INSTALL = "\npicked is pick (verified, (delegated, Some (expected, file-id)))" + INSTALL_SLOT
 
 READ_COMMAND = """
 fd is vfs descriptor-arguments read-descriptor arguments
@@ -91,8 +92,7 @@ READ = (
 
 # With 1 KiB blocks every allocation or data block takes two submissions.
 # Only the queue supplies deliveries. Keep the port through both owners.
-SMALL_COMPONENT = """
-lookup is filesystems ext4 component-load (walk, (15, 18, 1024))
+ROOT_PAGE = """
 ask-component is filesystems ext4 component-request
 resume is filesystems ext4 component-return
 mask is ask-component lookup
@@ -107,6 +107,8 @@ last-page is (pad8 select-index (0 .. 500)) concat tail-bytes
 page-half is transfer (page-start, receipts (8, first-page))
 page-done is transfer (page-half, receipts (9, last-page))
 searched is resume (mapped, report (page-done, page))
+"""
+SMALL_COMPONENT = "\nlookup is filesystems ext4 component-load (walk, (15, 18, 1024))" + ROOT_PAGE + """
 child is ask-component searched
 child-start is begin (ack (page-done, page), child)
 child-done is transfer (child-start, receipts (10, record-bytes concat ones7))
@@ -116,27 +118,64 @@ pick is filesystems ext4 member-open
 backing is filesystems ext4 open-backing
 """
 
+# TK-DEC-544. Only the access decision is new at the boundary. The
+# loader carries the original request, ticket interval and capacity.
+CHILD_COMPONENT = "\nlookup is filesystems ext4 component-load (walk, (15, 21, 1024))" + ROOT_PAGE + """
+folder is ask-component searched
+folder-start is begin (ack (page-done, page), folder)
+folder-done is transfer (folder-start, receipts (10, folder-bytes concat ones7))
+parent is resume (searched, report (folder-done, folder))
+in-folder is filesystems ext4 component-descend (parent, Some (expected, folder-id))
+child-mask is ask-component in-folder
+map-start is begin (ack (folder-done, folder), child-mask)
+map-half is transfer (map-start, receipts (11, first-mask))
+map-wait is resume (in-folder, report (map-half, child-mask))
+map-full is transfer (map-half, receipts (12, ones8))
+in-page is resume (map-wait, report (map-full, child-mask))
+child-page is ask-component in-page
+list-start is begin (ack (map-full, child-mask), child-page)
+list-first is folder-head concat (pad8 select-index (64 .. 512))
+list-last is (pad8 select-index (0 .. 500)) concat folder-tail
+list-half is transfer (list-start, receipts (13, list-first))
+list-wait is resume (in-page, report (list-half, child-page))
+list-done is transfer (list-half, receipts (14, list-last))
+in-slot is resume (list-wait, report (list-done, child-page))
+child is ask-component in-slot
+child-start is begin (ack (list-done, child-page), child)
+child-done is transfer (child-start, receipts (15, record-bytes concat ones7))
+loaded is resume (in-slot, report (child-done, child))
+verified is filesystems ext4 component-target loaded
+retained is filesystems ext4 component-delegation
+backing is filesystems ext4 open-backing
+picked is filesystems ext4 component-open (loaded, Some (expected, file-id))
+"""
+
 FILE_LOADER = """
 read-window is filesystems ext4 file-load
 file-request is filesystems ext4 file-load-request
 file-return is filesystems ext4 file-load-return
 piece is filesystems ext4 file-load-piece
 """
-FIRST_BLOCK = """
+
+
+def first_block(submission):
+    return f"""
 allocation is file-request requested
 check-start is begin (ack (child-done, child), allocation)
-check-half is transfer (check-start, receipts (11, first-mask))
+check-half is transfer (check-start, receipts ({submission}, first-mask))
 waiting-map is file-return (requested, report (check-half, allocation))
-check-done is transfer (check-half, receipts (12, ones8))
+check-done is transfer (check-half, receipts ({submission + 1}, ones8))
 checked-map is report (check-done, allocation)
 allocated is file-return (waiting-map, checked-map)
 content is file-request allocated
 data-start is begin (ack (check-done, allocation), content)
 first-sector is lead concat (pad8 select-index (9 .. 512))
-data-half is transfer (data-start, receipts (13, first-sector))
+data-half is transfer (data-start, receipts ({submission + 2}, first-sector))
 pending is report (data-half, content)
 waiting-content is file-return (allocated, pending)
 """
+
+
 FIRST_DELIVERY = """
 data-report is report (data-done, content)
 received is file-return (waiting-content, data-report)
@@ -146,7 +185,7 @@ final-port is ack (data-done, content)
 FILE_BLOCK = (
     FILE_LOADER
     + "requested is read-window ((verified, needed planned), (18, 20, 1024))"
-    + FIRST_BLOCK
+    + first_block(11)
     + "data-done is transfer (data-half, receipts (14, pad8))"
     + FIRST_DELIVERY
 )
@@ -255,8 +294,10 @@ unconfirmed is commit-open ((original, proposal, missing), (lookup-result, codes
 retained is vfs descriptors slots-return-state unconfirmed
 """, fields={"header": sealed()}, board=True)
 
-    def small_records(self, *, two_blocks=False):
-        used = marked(USED | ({27, 30} if two_blocks else {30}))
+    def small_records(self, *, two_blocks=False, suffix=NAME, directory_blocks=()):
+        file_blocks = {27, 30} if two_blocks else {30}
+        self.assertTrue(file_blocks.isdisjoint(directory_blocks))
+        used = marked(USED.union(file_blocks, directory_blocks))
         row = descriptor(bitmap=3, allocation=4, bitmap_crc=crc32c(MEMBERS, SEED),
                          block_crc=crc32c(used, SEED), width=32)
         item = inode(mapping=leaf((0, 1, 25)), size=1024, sectors=2)
@@ -272,7 +313,7 @@ retained is vfs descriptors slots-return-state unconfirmed
         setup = (QUEUE + self.bind("desc", row + bytes([255]) * 32)
                  + self.bind("bits", MEMBERS) + self.bind("item", item)
                  + SCHEDULED + SCHEDULED_SLOT + ONES
-                 + self.bind("wanted", NAME) + self.bind("prefix", used)
+                 + self.bind("wanted", suffix) + self.bind("prefix", used)
                  + self.bind("head-bytes", page[:64]) + self.bind("tail-bytes", page[-12:])
                  + self.bind("record-bytes", data) + self.bind("lead", b"abcdeTAIL")
                  + f"root-id is {display(root)}\nfile-id is {display(version)}\n")
@@ -320,8 +361,50 @@ class Ext4QueuePath(Ext4QueueFile):
 
     vfs_modules = (*Ext4QueueFile.vfs_modules, TREE, FLAGS)
 
-    def request(self):
-        return self.bind("mount", b"disk") + self.bind("path", b"/disk/shell") + MOUNT
+    def request(self, path=b"/disk/shell"):
+        return self.bind("mount", b"disk") + self.bind("path", path) + MOUNT
+
+    def test_child_read(self):
+        suffix = b"bin//shell"
+        delegation = display(Some((7, Some(suffix), 5, False, False, True, 0)))
+        setup, version = self.small_records(suffix=suffix, directory_blocks=(27,))
+        folder = inode(11, size=1024, sectors=2, mapping=leaf((0, 1, 27)))
+        view = (*REGION[:4], 11, GENERATION, 1024, 0o755, 2)
+        page = directory()
+        self.assertEqual(page[64:-12], bytes(1024 - 76))
+        setup += (self.bind("folder-bytes", folder) + self.bind("folder-head", page[:64])
+                  + self.bind("folder-tail", page[-12:]) + f"folder-id is {display(view)}\n")
+        setup += self.request(b"/disk/bin//shell") + START_OPEN + CHILD_COMPONENT + INSTALL_SLOT
+        setup += READ + FILE_LOADER + """
+requested is read-window ((verified, needed planned), (21, 23, 1024))
+""" + first_block(16) + """
+data-done is transfer (data-half, receipts (19, pad8))
+""" + FIRST_DELIVERY + PUBLISH_READ
+        self.compare_headers([
+            ("delegated", delegation),
+            ("inspect-frame folder-start", frame(2069, ticket=17)),
+            ("retained parent", delegation),
+            ("inspect-frame map-start", frame(2054, ticket=18)),
+            ("ask-component map-wait", plan(18, 3)),
+            ("inspect-frame list-start", frame(2102, ticket=19)),
+            ("ask-component list-wait", plan(19, 27)),
+            ("inspect-frame child-start", frame(2070, ticket=20)),
+            ("retained loaded", delegation),
+            ("filesystems ext4 target-path verified", display(Some(b"bin/shell"))),
+            ("backing picked", display(Some((5, version, version)))),
+            ("number installed", "Some 4"),
+            ("needed planned", display(Some((version, 0, 5)))),
+            ("inspect-frame check-start", frame(2054, ticket=21)),
+            ("inspect-frame data-start", frame(2108, ticket=22)),
+            ("piece waiting-content", "None"),
+            ("transport virtio-block port-phase final-port", "Idle"),
+            ("filesystems ext4 file-load-phase assembled", "FileLoadComplete"),
+            ("offered", display(Some(b"abcde"))),
+            ("value rejected", "None"),
+            ("needed retry", display(Some((version, 0, 5)))),
+            ("value published", "Some 5"),
+            ("value eof", "Some 0"),
+        ], setup, fields={"header": sealed(SMALL)}, board=True)
 
     def test_positional(self):
         setup, version = self.small_records(two_blocks=True)
@@ -333,7 +416,7 @@ arguments is vfs descriptor-arguments decode-read (4, 0, 7, Some 1021)
 planned is invoke (file, (command, Some 7))
 """ + FILE_LOADER + """
 requested is read-window ((verified, needed planned), (18, 22, 1024))
-""" + FIRST_BLOCK + """
+""" + first_block(11) + """
 edge-sector is (pad8 select-index (0 .. 509)) concat edge
 data-done is transfer (data-half, receipts (14, edge-sector))
 """ + FIRST_DELIVERY + COLLECT + SECOND_BLOCK

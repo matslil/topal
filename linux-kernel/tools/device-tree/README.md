@@ -832,8 +832,14 @@ the replacement request on a relative link miss.
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_component_continue.py -f -v \
   Ext4ComponentContinue.test_descend Ext4ComponentContinue.test_binding \
   Ext4ComponentContinue.test_exhaustion Ext4ComponentContinue.test_miss \
-  Ext4ComponentContinue.test_relative
+  Ext4ComponentContinue.test_relative Ext4ComponentContinue.test_redirected_directory \
+  Ext4ComponentContinue.test_absolute
 ```
+
+For a redirected directory, only the rewritten path and reduced
+allowance can authorize the next step. For an absolute link, verify
+the [namespace handoff](../../design/root-block.md#tk-ext4-open-restart-001)
+and the absence of a local read.
 
 ### Check one queue through directory search
 
@@ -962,6 +968,36 @@ and the unchanged starting position of a subsequent sequential read.
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_file.py -f -v \
   Ext4QueuePath.test_positional
 ```
+
+For the [child directory case](../../step-4-root-block.md#reading-through-a-child-directory-on-one-queue),
+review the same twelve hosted modules, the `bin` inode, its directory
+data and the three independent access decisions. Follow tickets 15
+through 20 across both components. The directory uses block 27 and
+the file uses block 30. Verify the retained double separator, the
+selected path, both copy outcomes and the subsequent EOF.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_file.py -f -v \
+  Ext4QueuePath.test_child_read
+```
+
+### Measure the child read LLVM text
+
+To compare [hosted compiler output sizes](../../step-4-root-block.md#keeping-only-the-field-reads-a-hosted-caller-uses),
+review the twelve inputs and source builder above. The
+[measurement](measure_ext4_queue.py) uses the single child read
+fixture and replaces the comparison with hosted `-O0` LLVM emission.
+It checks the input list before staging, verifies the manifest and
+counts bytes, private definitions and field extraction lines in
+the temporary output. It takes no arguments.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/measure_ext4_queue.py
+```
+
+Keep the counts only if the command succeeds. This path skips both
+interpreters, executable generation and application execution. Run the
+separate read comparison above to verify actual results.
 
 ## Check a short symbolic link
 

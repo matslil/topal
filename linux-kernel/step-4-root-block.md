@@ -1790,6 +1790,15 @@ artifact and result comparisons at `-O0` and `-O2`. Together they took
 invocation. These are arithmetic checks on invented records. The
 owner still supplies independent access decisions and stable media.
 
+Two [link comparisons](tools/device-tree/README.md#check-a-delegated-continuation)
+also passed in all four modes. The link text `bin` replaces
+`shell//sh` with `bin//sh`. After selecting inode 11 on ticket 20,
+neither the original grant nor one with an unspent allowance can
+start another read. The new grant with zero expansions remaining
+can ask for the bitmap on ticket 21. With `/bin` as the link text,
+the namespace gets the original request, absolute text and `//sh`
+separately. There is no local selection, file backing or miss.
+
 ### Following the queue to a name
 
 The [queue comparison](tools/device-tree/test_ext4_queue_search.py)
@@ -2076,6 +2085,36 @@ checks at `-O0` and `-O2`. It took 140 seconds under 512 MiB with
 swap disabled and 60 seconds per invocation. All sectors, grants
 and copy receipts are invented. The test stops at the next request.
 
+#### Reading through a child directory on one queue
+
+The [child read](tools/device-tree/test_ext4_queue_file.py) starts at
+`/disk/bin//shell`. The namespace delegates `bin//shell` for proposed
+description 5. The first nine submissions use the same positions as
+the [root file case](#reading-through-the-installed-descriptor).
+The component grant allows tickets 15 through 20. The independent
+directory decision authorizes the step from the verified `bin` to
+the next search. It carries no new read tickets.
+
+| Submissions | Ticket | Sectors | Reader selection |
+| --- | --- | --- | --- |
+| 10 | 17 | 2069 | First half, directory inode 11 |
+| 11–12 | 18 | 2054–2055 | Allocation of directory block 27 |
+| 13–14 | 19 | 2102–2103 | Directory under `bin` |
+| 15 | 20 | 2070 | First half, file inode 13 |
+| 16–17 | 21 | 2054–2055 | Allocation of file block 30 |
+| 18–19 | 22 | 2108–2109 | File contents |
+
+Both searches retain the original spelling, including both separators.
+The [loader](#continuing-a-delegated-component) checks the file grant
+against that spelling even though the verified path is `bin/shell`.
+The descriptor owner checks the resulting backing before installing
+slot 4. A separate read grant supplies the last two tickets.
+
+The original caller passed both interpreter checks. Its two validation
+runs ended with code 241 before confirming either hosted build, including
+after [reducing the LLVM text](#keeping-only-the-field-reads-a-hosted-caller-uses).
+The code alone cannot explain the exits.
+
 #### Hosted compiler resources
 
 The initial `bin` case passed both interpreter modes. The unoptimized
@@ -2222,6 +2261,40 @@ Both modules contained 1,073 definitions beginning with
 occupied 88,730,747 bytes. Forwarding unchanged sums reduced that
 to 58,395,285 bytes. This measures the text before LLVM assembly.
 It does not measure process memory or executable size.
+
+#### Keeping only the field reads a hosted caller uses
+
+The first [child directory comparison](#reading-through-a-child-directory-on-one-queue)
+passed both interpreter modes. The run ended with code 241 before a
+confirmed `-O0` build. The exit code does not establish a cause.
+In a [separate measurement](tools/device-tree/README.md#measure-the-child-read-llvm-text)
+with the same twelve modules, field extractions accounted for over
+a third of the LLVM text. Passing a whole union on to the next
+function can leave many of its individual fields unused.
+
+The [hosted emitter](../src/topal-compiler/src/codegen/ll_value.rs)
+records which instructions extract tuple fields, record fields,
+record order or sum payloads. It retains all other lines, including
+tag reads, calls, checks, joins and debug information. It first finds
+all values referenced by those lines, including loop inputs defined
+later. A reverse pass then keeps every field needed by another field.
+A nested extraction always follows its parent. The full aggregate
+layout, source evaluation and freestanding output stay unchanged.
+
+| Hosted compiler | LLVM bytes | Private fastcc definitions | Field extractions | Bytes in those lines |
+| --- | ---: | ---: | ---: | ---: |
+| Before (`78db87619512`) | 63,522,406 | 1,102 | 139,473 | 23,913,376 |
+| After (`5baeb35ab62b`) | 55,381,259 | 1,102 | 76,175 | 15,772,229 |
+
+Both measurements verified the source, dependencies, target, profile
+and output digest. They count lines containing ` = extractvalue `
+in hosted `-O0` text. They do not measure memory or execution time.
+All fourteen selected compiler tests passed. The [focused checks](../src/topal-compiler/src/codegen/hosted_definitions_tests.rs)
+cover a debug-only nested field, a loop using `%v10` with unused
+`%v1`, a call with no users and a whole union returned unchanged.
+These exercise [TOPAL-COMPILER-DEBUG-001](../spec/compiler.md#topal-compiler-debug-001--gdb-observable-unoptimized-code),
+[TOPAL-COMPILER-O0-001](../spec/compiler.md#topal-compiler-o0-001--unoptimized-semantic-reference)
+and [TOPAL-COMPILER-SUM-001](../spec/compiler.md#topal-compiler-sum-001--sealed-nominal-sum-lowering).
 
 ## Reading a short symbolic link
 
