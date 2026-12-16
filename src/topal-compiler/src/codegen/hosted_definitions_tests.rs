@@ -27,6 +27,8 @@ relay (Move (3, 5))
     let ty = "{ i32, { ptr, ptr } }";
     let forward = private_body(&llvm, ty, "forward");
     assert!(forward.contains(&format!("extractvalue {ty} %arg0, 0")));
+    assert!(!forward.contains(&format!("extractvalue {ty} %arg0, 1")));
+    assert!(forward.contains(&format!("store {ty} %arg0")));
     assert!(forward.contains(&format!("ret {ty} %arg0,")));
     let relay = private_body(&llvm, ty, "relay");
     let call = relay
@@ -39,6 +41,52 @@ relay (Move (3, 5))
     assert!(!forward.contains("insertvalue"));
     assert!(!relay.contains("insertvalue"));
     assert!(llvm.contains(&format!("insertvalue {ty} poison, i32 1, 0")));
+}
+
+#[test]
+fn hosted_projections_retain_debug_ancestors_and_other_instructions() {
+    // TOPAL-COMPILER-DEBUG-001, TOPAL-COMPILER-O0-001
+    let mut body = FunctionBody::new(0);
+    let mut debug = DebugInfo::new("fields.t", false, false);
+    let span = Span::new(0, 0);
+    let ty = "{ { i1, i1 }, { i1, i1 } }";
+    let left = body.project_field(ty, "%arg0", 0, span, &mut debug);
+    let right = body.project_field(ty, "%arg0", 1, span, &mut debug);
+    body.project_field("{ i1, i1 }", &left, 0, span, &mut debug);
+    let flag = body.project_field("{ i1, i1 }", &right, 1, span, &mut debug);
+    body.debug_value_operand(&format!("i1 {flag}"), 1, 2);
+    body.instruction_without_debug("call i1 @other()");
+    body.terminator("ret void", 3);
+
+    let full = body.render();
+    assert_eq!(full.matches("extractvalue").count(), 4);
+    let hosted = body.render_hosted();
+    assert_eq!(hosted.matches("extractvalue").count(), 2);
+    assert!(hosted.contains(&format!("{right} = extractvalue")));
+    assert!(hosted.contains(&format!("{flag} = extractvalue")));
+    assert!(hosted.contains(&format!("#dbg_value(i1 {flag},")));
+    assert!(hosted.contains("call i1 @other()"));
+    assert_eq!(body.render(), full);
+}
+
+#[test]
+fn hosted_projections_keep_a_later_loop_input_by_its_whole_number() {
+    // TOPAL-COMPILER-O0-001. %v10 is used on the back edge, %v1 is dead.
+    let mut body = FunctionBody::new(0);
+    let mut debug = DebugInfo::new("loop.t", false, false);
+    body.terminator("br label %loop", 1);
+    body.start_block("loop");
+    body.instruction_without_debug("phi i1 [ false, %entry ], [ %v10, %loop ]");
+    for _ in 0..10 {
+        body.project_field("{ i1, i1 }", "%arg0", 0, Span::new(0, 0), &mut debug);
+    }
+    body.terminator("br i1 %v0, label %loop, label %done", 2);
+    body.start_block("done");
+    body.terminator("ret void", 3);
+    let hosted = body.render_hosted();
+    assert_eq!(hosted.matches("extractvalue").count(), 1);
+    assert!(hosted.contains("%v10 = extractvalue"));
+    assert!(!hosted.contains("%v1 ="));
 }
 
 #[test]
