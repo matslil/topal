@@ -6,7 +6,7 @@ from test_crc32c import crc32c
 from test_device_tree import Some, display
 from test_ext4 import REGION, HeaderComparison
 from test_ext4_allocation import BITS
-from test_ext4_blocks import FULL_CRC
+from test_ext4_blocks import FULL_CRC, marked
 from test_ext4_descriptor import SEED
 from test_ext4_extents import leaf
 from test_ext4_inode import GENERATION, changed, descriptor, inode
@@ -108,6 +108,23 @@ bitmap is filesystems ext4 inode-bitmap-read (group, (13, 1024))
 """ + READ_MAP + """
 observed is filesystems ext4 inode-bitmap ((group, 13, 1024), map-report delivered)
 slot is filesystems ext4 root-read (observed, (14, 1024))
+"""
+SCHEDULED = """
+# The owner uses only the loader's selection for both admission and
+# consumption. The provider has observations for each submission.
+accept is filesystems ext4 root-load-return
+after-header is accept (initial, complete)
+row is query after-header
+""" + READ_ROW + """
+after-row is accept (after-header, row-report)
+bitmap is query after-row
+""" + READ_MAP + """
+after-map is accept (after-row, map-report)
+slot is query after-map
+"""
+SCHEDULED_SLOT = READ_SLOT + """
+finished is accept (after-map, slot-report)
+entry is filesystems ext4 loaded-root (finished, volume)
 """
 QUEUE_REPORTS = f"""
 # Use the selections checked in test_queue, varying only the last
@@ -257,6 +274,51 @@ next-read is filesystems ext4 root-walk-read
     def test_queue_wrong_ticket(self):
         # A complete read under another ticket cannot finish this load.
         self.check_queue_reports(15, "MetadataUnavailable", "None")
+
+    def check_schedule(self, setup, bitmap_offset, map_sector, slot_offset, slot_sector):
+        data = inode(mapping=leaf((0, 1, 20)))
+        self.compare_headers([
+            ("first-request", request(11, 1024, 1024)),
+            ("inspect-frame reading", frame(2050)),
+            ("partial waiting", "true"),
+            ("partial delivered", "None"),
+            ("inspect-frame half", frame(2051)),
+            ("row", request(12, 4096, 64)),
+            ("inspect-frame reading-row", frame(2056, ticket=12)),
+            ("bitmap", request(13, bitmap_offset, 8)),
+            ("inspect-frame reading-map", frame(map_sector, ticket=13)),
+            ("slot", request(14, slot_offset, 256)),
+            ("inspect-frame reading-slot", frame(slot_sector, ticket=14)),
+            ("transport virtio-block port-phase (ack (slot-done, slot))", "Idle"),
+            ("filesystems ext4 root-load-phase finished", "RootReady"),
+            ("query finished", "None"),
+            ("filesystems ext4 root-view entry", VIEW),
+        ], setup + self.bind("item", data) + SCHEDULED + SCHEDULED_SLOT,
+            fields={"header": sealed()}, board=True)
+
+    def test_scheduled(self):
+        self.check_schedule(self.queue_data(BITS), 12288, 2072, 33024, 2112)
+
+    def test_scheduled_relocated(self):
+        # Move the inode bitmap from block 3 to 5 and the table from
+        # blocks 8..11 to 16..19. Only the descriptor tells the loader.
+        used = marked({0, 1, 2, 5, 16, 17, 18, 19, 20}, first=0, span=128)
+        row = descriptor(allocation=5, start=16, bitmap_crc=crc32c(BITS, SEED),
+                         block_crc=crc32c(used, SEED))
+        setup = QUEUE + self.bind("desc", row) + self.bind("bits", BITS)
+        self.check_schedule(setup, 20480, 2088, 65792, 2176)
+
+    def test_scheduled_free(self):
+        free = bytes([BITS[0] & ~2]) + BITS[1:]
+        self.compare_headers([
+            ("bitmap", request(13, 12288, 8)),
+            ("inspect-frame reading-map", frame(2072, ticket=13)),
+            ("filesystems ext4 root-load-phase after-map", "MetadataUnavailable"),
+            ("slot", "None"),
+            ("transport virtio-block port-phase map-port", "Idle"),
+            ("inspect-frame (begin (map-port, slot))", "None"),
+            ("filesystems ext4 root-view (filesystems ext4 loaded-root (after-map, volume))", "None"),
+        ], self.queue_data(free) + SCHEDULED, fields={"header": sealed()}, board=True)
 
     def test_prefixes(self):
         for i, (prefix, expected) in enumerate([
