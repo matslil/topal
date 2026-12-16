@@ -277,8 +277,11 @@ in the combined pathname comparison. A mismatched copy receipt leaves
 the first five bytes available at offset zero.
 The [ext4 file loader](step-4-root-block.md#scheduling-a-file-window)
 retains the selection through partial reports and checks the accepted
-piece and remaining VFS window before reading a second block. Both
-14-transfer callers now use the loader and the [VFS collection report](step-4-source-descriptors.md#confirming-a-piece-for-the-storage-provider).
+piece and remaining VFS window before reading a second block.
+The [VFS proposal](step-4-source-descriptors.md#waiting-for-the-storage-provider)
+keeps the original description and window with the accepted bytes.
+An [ext4 confirmation](step-4-root-block.md#confirming-a-piece-on-the-same-open)
+is required before the VFS continues the read or offers a transfer.
 The [positional read](step-4-root-block.md#reading-across-two-blocks-on-one-queue)
 follows 18 transfers across two extents. It returns seven bytes
 at offset 1021 and leaves the next sequential request at zero.

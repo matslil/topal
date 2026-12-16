@@ -2197,10 +2197,12 @@ maps logical blocks 0 and 1 to physical blocks 30 and 27 respectively.
 The first fourteen submissions use the sector positions above. The
 last three bytes of sector 2109 are `XYZ`.
 
-The [VFS collection report](step-4-source-descriptors.md#confirming-a-piece-for-the-storage-provider)
-returns that piece and a four-byte window at 1024. The VFS has no
-transfer for the caller yet. Only this report lets the file loader
-advance. The same port then carries four more submissions.
+The [VFS proposal](step-4-source-descriptors.md#waiting-for-the-storage-provider)
+returns that piece and a four-byte window at 1024. It retains
+description 5, original start 1021 and length 7. The loader must
+[confirm the transition](#confirming-a-piece-on-the-same-open)
+before the VFS can advance. The VFS has no transfer for the caller
+yet. The same port then carries four more submissions.
 
 | Submissions | Ticket | Sectors | Reader selection |
 | --- | --- | --- | --- |
@@ -2209,7 +2211,10 @@ advance. The same port then carries four more submissions.
 
 Sector 2102 starts with `HELLO`. Completing the block supplied only
 `HELL` to the VFS because the request ended one byte before EOF.
-The exact copy receipt `XYZHELL` yielded seven. The next ordinary
+The second proposal still identifies (5, 1021, 7). It describes a
+different piece with no remaining window. Returning the first reply
+here must withhold the entire transfer. With the second reply, the
+exact copy receipt `XYZHELL` yielded seven. The next ordinary
 read on the published description requested seven bytes at offset
 zero. The loader finished and the port returned to idle.
 
@@ -2279,6 +2284,29 @@ invented sectors and receipts throughout.
 The two 14-submission controls and the 18-submission positional read
 also passed with the revised inode construction in all four modes.
 Together those three checks took 345 seconds under the same limits.
+
+With the [new confirmation step](#confirming-a-piece-on-the-same-open),
+the child caller initially passed both interpreters and the `-O0`
+artifact and result comparisons. The bounded run then exited with
+code 241 before a confirmed `-O2` build. The cause remains unknown.
+
+The [queue comparison](tools/device-tree/test_ext4_queue_file.py)
+now applies the two file bitmap reports in order with one Topal
+`fold`, as for the child directory bitmap. The first report must
+be waiting with no bytes. The remembered selection immediately
+before the second report must still be ticket 21 for block 3. The
+second report must make data ticket 22 available. The file owner
+obtains its next call from the reply of the same loader step.
+All 19 submissions passed both interpreter modes, the two hosted
+x86-64 builds, the artifact checks and both results under 512 MiB
+with swap disabled and 60 seconds per invocation.
+
+Both 14-submission controls and the 18-submission positional read
+also passed with the same confirmation step. In the positional case,
+the first reply could not release the second proposal. The four
+queue reads took 552 seconds together. The fixtures used only
+invented reports. Live device transfers, stable mounts and actual
+application copies remain unverified.
 
 #### Hosted compiler resources
 
@@ -2698,6 +2726,15 @@ and `-O2`. The two cases took 165 seconds under 512 MiB with swap
 disabled and a 60-second deadline for each invocation. The fixture
 supplies complete block reports directly. It does not exercise a
 queue, live mount or executable image.
+
+After adding [provider confirmation](#confirming-a-piece-on-the-same-open),
+the linked read also cancelled the loader after the block arrived.
+The VFS had a proposal for the entire five-byte file. The cancelled
+loader kept its disposition, issued no confirmation and the VFS
+withheld the transfer. With the original active loader, the reply
+confirmed (1, 0, 5), the five bytes and no next window. Only that
+case offered `hello`. The two interpreters and both hosted x86-64
+profiles agreed under the same limits.
 
 ## Searching from a delegated pathname
 

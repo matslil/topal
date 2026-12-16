@@ -17,7 +17,7 @@ from test_ext4_file import plan
 from test_ext4_inode import GENERATION, descriptor, inode
 from test_ext4_integrity import sealed
 from test_ext4_lookup import MEMBERS
-from test_ext4_open import MOUNT_PROPOSAL, MOUNT_REQUEST
+from test_ext4_open import EXCHANGE, MOUNT_PROPOSAL, MOUNT_REQUEST
 from test_ext4_queue_search import LOAD_COMPONENT, QueueComparison
 from test_ext4_root_load import QUEUE, SCHEDULED, SCHEDULED_SLOT
 from test_immutable_file import FILE
@@ -96,6 +96,9 @@ READ = (
 # With 1 KiB blocks every allocation or data block takes two submissions.
 # Only the queue supplies deliveries. Keep the port through both owners.
 ROOT_PAGE = """
+empty-reports : List (Boolean, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)) is Empty
+after-pair : Function is { (state, selection) } state
+before-last : Function is { (state, selection) } selection
 ask-component is filesystems ext4 component-request
 resume is filesystems ext4 component-return
 mask is ask-component lookup
@@ -127,9 +130,6 @@ folder-start is begin (ack (page-done, page), folder)
 folder-done is transfer (folder-start, receipts (10, folder-bytes concat ones7))
 parent is resume (searched, report (folder-done, folder))
 in-folder is filesystems ext4 component-descend (parent, Some (expected, folder-id))
-empty-reports : List (Boolean, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)) is Empty
-after-pair : Function is { (state, selection) } state
-before-last : Function is { (state, selection) } selection
 child-mask is ask-component in-folder
 map-start is begin (ack (folder-done, folder), child-mask)
 map-half is transfer (map-start, receipts (11, first-mask))
@@ -174,10 +174,12 @@ def first_block(submission):
 allocation is file-request requested
 check-start is begin (ack (child-done, child), allocation)
 check-half is transfer (check-start, receipts ({submission}, first-mask))
-waiting-map is file-return (requested, report (check-half, allocation))
+part-map is report (check-half, allocation)
 check-done is transfer (check-half, receipts ({submission + 1}, ones8))
 checked-map is report (check-done, allocation)
-allocated is file-return (waiting-map, checked-map)
+file-maps is empty-reports append (part-map waiting, part-map delivered) append (checked-map waiting, checked-map delivered)
+file-map-pair is file-maps fold (requested, allocation) {{ (state, selection), (busy, reply) }} (file-return (state, (waiting is busy, delivered is reply)), file-request state)
+allocated is after-pair file-map-pair
 content is file-request allocated
 data-start is begin (ack (check-done, allocation), content)
 first-sector is lead concat (pad8 select-index (9 .. 512))
@@ -201,11 +203,12 @@ FILE_BLOCK = (
     + FIRST_DELIVERY
 )
 
-COLLECT = PUBLISH + """
-collection is vfs immutable-file range-call-collect (planned, piece received)
-feedback is vfs immutable-file range-collection-report collection
-assembled is filesystems ext4 file-load-accept (received, feedback)
-ready is vfs immutable-file range-collected-call collection
+COLLECT = PUBLISH + EXCHANGE + """
+collection is propose-range (planned, piece received)
+feedback is range-feedback collection
+first-step is collect-file (received, feedback)
+assembled is after-collect first-step
+ready is advance-range (collection, file-reply first-step)
 offered is vfs immutable-file range-call-transfer ready
 confirm is vfs immutable-file range-confirm
 outcome is vfs immutable-file range-outcome
@@ -242,10 +245,11 @@ next-wait is file-return (second-run, report (next-half, another-block))
 next-done is transfer (next-half, receipts (18, pad8))
 last-part is file-return (next-wait, report (next-done, another-block))
 returned-port is ack (next-done, another-block)
-joined is vfs immutable-file range-call-collect (ready, piece last-part)
-answer is vfs immutable-file range-collection-report joined
-finished-load is filesystems ext4 file-load-accept (last-part, answer)
-entire is vfs immutable-file range-collected-call joined
+joined is propose-range (ready, piece last-part)
+answer is range-feedback joined
+last-step is collect-file (last-part, answer)
+finished-load is after-collect last-step
+entire is advance-range (joined, file-reply last-step)
 combined is vfs immutable-file range-call-transfer entire
 correct is confirm (entire, Some copied)
 published is publish (correct, decide (operation, outcome correct))
@@ -366,7 +370,9 @@ discarded is retain-file (opened, confirm-slot (proposal, unconfirmed))
             ("file-request (read-window ((picked, initial-window), (17, 20, 1024)))", "None"),
             ("allocation", plan(18, 3)),
             ("inspect-frame check-start", frame(2054, ticket=18)),
-            ("file-request waiting-map", plan(18, 3)),
+            ("part-map waiting", "true"),
+            ("part-map delivered", "None"),
+            ("before-last file-map-pair", plan(18, 3)),
             ("piece allocated", "None"),
             ("content", plan(19, 30)),
             ("inspect-frame data-start", frame(2108, ticket=19)),
@@ -377,7 +383,7 @@ discarded is retain-file (opened, confirm-slot (proposal, unconfirmed))
             ("piece waiting-content", "None"),
             ("transport virtio-block port-phase final-port", "Idle"),
             ("piece received", display(Some((version, 0, b"abcde")))),
-            ("feedback", display((Some((version, 0, b"abcde")), None))),
+            ("feedback", display((Some((5, 0, 5)), Some((version, 0, b"abcde")), None))),
             ("filesystems ext4 file-load-phase assembled", "FileLoadComplete"),
             ("file-request assembled", "None"),
             ("piece assembled", "None"),
@@ -437,6 +443,9 @@ data-done is transfer (data-half, receipts (19, pad8))
             ("needed planned", display(Some((version, 0, 5)))),
             ("initial-window", display(Some((5, version, 0, 5)))),
             ("inspect-frame check-start", frame(2054, ticket=21)),
+            ("part-map waiting", "true"),
+            ("part-map delivered", "None"),
+            ("before-last file-map-pair", plan(21, 3)),
             ("inspect-frame data-start", frame(2108, ticket=22)),
             ("piece waiting-content", "None"),
             ("transport virtio-block port-phase final-port", "Idle"),
@@ -472,8 +481,10 @@ data-done is transfer (data-half, receipts (14, edge-sector))
             ("initial-window", display(Some((5, version, 1021, 7)))),
             ("allocation", plan(18, 3)),
             ("content", plan(19, 30)),
+            ("before-last file-map-pair", plan(18, 3)),
             ("piece received", display(Some((version, 1021, b"XYZ")))),
-            ("feedback", display((Some((version, 1021, b"XYZ")), Some((version, 1024, 4))))),
+            ("feedback", display((Some((5, 1021, 7)), Some((version, 1021, b"XYZ")),
+                                  Some((version, 1024, 4))))),
             ("provider ready", "None"),
             ("offered", "None"),
             ("another-map", plan(20, 3)),
@@ -483,7 +494,8 @@ data-done is transfer (data-half, receipts (14, edge-sector))
             ("inspect-frame next-start", frame(2102, ticket=21)),
             ("inspect-frame next-half", frame(2103, ticket=21)),
             ("piece next-wait", "None"),
-            ("answer", display((Some((version, 1024, b"HELL")), None))),
+            ("answer", display((Some((5, 1021, 7)), Some((version, 1024, b"HELL")), None))),
+            ("vfs immutable-file range-call-transfer (advance-range (joined, file-reply first-step))", "None"),
             ("filesystems ext4 file-load-phase finished-load", "FileLoadComplete"),
             ("transport virtio-block port-phase returned-port", "Idle"),
             ("combined", display(Some(b"XYZHELL"))),
