@@ -1942,6 +1942,15 @@ routes a sequential request for seven bytes. The file has five bytes
 and the caller supplies capacity for five. The resulting window carries
 the verified inode version, offset zero and length five.
 
+All [queue callers](tools/device-tree/test_ext4_queue_file.py) use
+`component-open` to take the request and target from the same
+completed component. The caller supplies only the file grant.
+The [installation check](step-4-source-descriptors.md#confirming-a-new-file-description)
+must return (5, 1) before the file owner can retain the candidate.
+The two 22-transfer cases also try the withheld result with that
+same candidate. Even the reference from the successful table cannot
+select it for I/O.
+
 Both sides of the contract passed in the directory and file interpreters
 and on hosted x86-64 at `-O0` and `-O2`. The two callers compare against
 the same values independently. An earlier single caller with all twelve
@@ -1954,6 +1963,15 @@ delegation directly from the namespace and inherited table, then uses
 the same selection and grant checks as the separate queue case. These
 comparisons kept the 512 MiB limit, disabled swap and the 60-second
 deadline for each invocation.
+
+After adding open confirmation, all six queue cases passed again
+in the two interpreters and hosted x86-64 at `-O0` and `-O2`. These
+included both 22-transfer opens, both 14-transfer sequential reads,
+the 18-transfer positional read and the 19-transfer child read.
+The run took 860 seconds under the same limits and checked source,
+dependency and executable digests for each compiled result. These
+are synthetic queue reports. Live I/O and atomic publication of
+the table and file remain unverified.
 
 #### Scheduling a file window
 

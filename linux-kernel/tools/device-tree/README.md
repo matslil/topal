@@ -917,9 +917,13 @@ seven queue modules with `descriptor-arguments`, `descriptors` and
 `immutable-file`. Both build the inherited table. The callers share
 fixed expectations only. Neither runs the output of the other.
 
-Expect the mismatched grant to leave descriptor 4 free. The matching
-grant should install it and select five bytes at offset zero. Check
-the source, dependency and executable digests in each hosted comparison.
+Check that `component-open` uses the request retained with the target.
+Expect the mismatched grant to leave descriptor 4 free. Check that
+the [file owner](../../step-4-source-descriptors.md#confirming-a-new-file-description)
+discards the candidate when installation is withheld. The matching
+grant should install descriptor 4, confirm description 5 and serial 1,
+and select five bytes at offset zero. Check the source, dependency
+and executable digests in each hosted comparison.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_file.py -f -v \
