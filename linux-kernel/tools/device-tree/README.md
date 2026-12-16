@@ -832,9 +832,14 @@ The [synthetic inode constructor](test_ext4_inode.py) uses the inode
 number in the checksum seed. A record checksummed for inode 13 must
 leave the target unavailable even though both slots are allocated.
 
+For `test_relocated`, move the table to blocks 16 through 19 and
+update the allocation bitmap and checksums. The [offset calculation](../../step-4-root-block.md#moving-the-inode-table)
+changes both inode requests while the two bitmap locations and the
+directory block stay fixed. Only the new offset should supply the target.
+
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_search.py -f -v \
-  Ext4QueueSearch.test_member Ext4QueueSearch.test_other_inode
+  Ext4QueueSearch.test_member Ext4QueueSearch.test_other_inode Ext4QueueSearch.test_relocated
 ```
 
 ## Check a short symbolic link

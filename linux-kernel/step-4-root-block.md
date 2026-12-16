@@ -1760,6 +1760,28 @@ after this change. Both member cases passed in both interpreter modes
 and compiled x86-64 at `-O0` and `-O2` under the original 512 MiB limit
 with swap disabled and a 60-second deadline for each invocation.
 
+#### Moving the inode table
+
+The [relocation case](tools/device-tree/test_ext4_queue_search.py)
+moves the four table blocks from 8 through 11 to 16 through 19.
+The descriptor gives the new location and the checksum of the revised
+block bitmap. The bitmap locations and directory block stay fixed.
+The relocation adds `8 × 4096 = 32768` bytes, or 64 sectors, to both
+inode positions.
+
+| Request | Ticket | Partition byte offset | Sector | Start within sector |
+| --- | ---: | ---: | ---: | ---: |
+| Root inode 2 | 14 | 65792 | 2176 | 256 |
+| Selected inode 11 | 17 | 68096 | 2181 | 0 |
+
+The provider still supplies exactly 22 transfers. A separate call to
+`member-target` presents the same inode bytes, partition, ticket and
+length with the previous offset 35328. Only the offset changes.
+Both interpreter modes and compiled x86-64 at `-O0` and `-O2`
+accepted the directory at 68096 and rejected the old position.
+The port returned to idle. The same 512 MiB limit, disabled swap,
+60-second deadlines and artifact checks applied.
+
 #### Hosted compiler resources
 
 The initial `bin` case passed both interpreter modes. The unoptimized
