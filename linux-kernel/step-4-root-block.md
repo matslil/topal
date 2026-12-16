@@ -2114,6 +2114,12 @@ produced no reply. All eight loader comparisons passed in the same
 four modes in 438 seconds with swap disabled and a 60-second
 deadline per invocation.
 
+The shorter `file-load-accept` receipt carries no open identity.
+Supplying the same bytes and remainder to both active loads confirmed
+that only a direct inode read could advance that way. The descriptor
+read became unavailable. Both the paired comparison and the direct
+two-block read passed the four modes after separating the interfaces.
+
 #### Reading through the installed descriptor
 
 The [read comparison](tools/device-tree/test_ext4_queue_file.py) uses the

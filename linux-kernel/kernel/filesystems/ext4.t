@@ -2951,12 +2951,21 @@ accept-file-load is fn (
     LoadBlock fields then NoFileLoad
     OfferBytes bytes then accept-file-offer ((cursor, bytes, (ticket, stop, space, origin)), (receipt, remaining))
 
+# The direct inode interface has no description in its receipt.
+accept-direct-file is fn (
+  (cursor : FileCursor, action : FileLoadAction, ticket : Int, stop : Int, space : Int, origin : Optional (Int, Int, Int)),
+  report : (Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+) -> FileLoad
+  origin
+    None then accept-file-load ((cursor, action, ticket, stop, space, origin), report)
+    Some key then NoFileLoad
+
 pub file-load-accept is fn (
   load : FileLoad,
   (receipt : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), remaining : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
 ) -> FileLoad
   load
-    ActiveFileLoad fields then accept-file-load (fields, (receipt, remaining))
+    ActiveFileLoad fields then accept-direct-file (fields, (receipt, remaining))
     otherwise load
 
 pub cancel-file-load is fn (load : FileLoad) -> FileLoad

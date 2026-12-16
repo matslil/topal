@@ -780,6 +780,11 @@ cursor through partial transfers, block changes and sparse pieces.
 Only a load from a matching open can confirm a [VFS proposal](immutable-file-description.md#tk-vfs-range-advance-001).
 A direct inode read has no such identity.
 
+Keep the two receipt forms separate. Only a direct inode load
+may advance from a piece and remaining window alone. Supplying
+that shorter receipt to an active open-bound load invalidates it,
+even if the bytes and remainder match.
+
 At an offer, check all three original fields before accepting the
 piece. Require the exact offered view, offset and bytes, and the
 exact remaining window from that same cursor. Return the next
