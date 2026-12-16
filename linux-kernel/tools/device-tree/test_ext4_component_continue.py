@@ -141,6 +141,45 @@ checked is accept (restarted, (waiting is false, delivered is Some (facts, 18, 3
 finished is accept (checked, (waiting is false, delivered is Some (facts, 19, 25600, 1024, first)))
 """, path=b"shell//sh", link=b"missing", stop=20)
 
+    def test_redirected_directory(self):
+        # A relative link selects bin in the original directory. Only a
+        # fresh decision for the expanded suffix can start reading bin.
+        folder = inode(11, size=1024, sectors=2, mapping=leaf((0, 1, 27)))
+        setup = self.bind("folder-data", folder) + self.bind("expanded", b"bin//sh")
+        self.compare_open([
+            ("query restarted", plan(18, 3)),
+            ("query checked", plan(19, 25)),
+            ("query matched-name", display(Some((REGION, (20, 10752, 256, 1024))))),
+            ("delegation selected", display(Some(request(b"bin//sh")))),
+            ("phase (descend (selected, Some (q, folder-id)))", "ComponentUnavailable"),
+            ("phase (descend (selected, Some (unspent, folder-id)))", "ComponentUnavailable"),
+            ("query child", plan(21, 3)),
+            ("query (accept (child, waiting))", plan(21, 3)),
+        ], setup + """
+restarted is follow-link (done, permission)
+checked is accept (restarted, (waiting is false, delivered is Some (facts, 18, 3072, 1024, bitmap)))
+matched-name is accept (checked, (waiting is false, delivered is Some (facts, 19, 25600, 1024, first)))
+selected is accept (matched-name, (waiting is false, delivered is Some (facts, 20, 10752, 256, folder-data)))
+unspent is (7, Some expanded, 9, false, false, false, 1)
+updated is (7, Some expanded, 9, false, false, false, 0)
+child is descend (selected, Some (updated, folder-id))
+""", path=b"shell//sh", link=b"bin", stop=22)
+
+    def test_absolute(self):
+        path, text = b"shell//sh", b"/bin"
+        self.compare_open([
+            ("filesystems ext4 open-continuation link-result",
+             display(Some((request(path, 1), text, b"//sh")))),
+            ("filesystems ext4 open-redirect link-result", "None"),
+            ("backing link-result", "None"),
+            ("phase local-load", "ComponentUnavailable"),
+            ("query local-load", "None"),
+            ("missed (miss local-load)", "None"),
+        ], """
+link-result is pick (done, permission)
+local-load is follow-link (done, permission)
+""", path=path, link=text)
+
 
 if __name__ == "__main__":
     unittest.main()
