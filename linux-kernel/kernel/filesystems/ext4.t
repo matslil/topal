@@ -126,10 +126,13 @@ ordinary is fn (
     false then geometry ((region, ticket, bytes, block-size exponent), (word (bytes, 92), word (bytes, 96), readonly))
 
 layout is fn ((region : (Int, Int, Int, Int, Int, Int), ticket : Int, bytes : List Int)) -> Primary
-  exponent is word (bytes, 24)
+  # Geometry ends with the high block count at offsets 336..339.
+  # Keep the original record for integrity, seed and reserved inode checks.
+  fields is bytes select-index (0 .. 340)
+  exponent is word (fields, 24)
   exponent > 6
     true then InvalidGeometry
-    false then ordinary ((region, ticket, bytes), exponent)
+    false then ordinary ((region, ticket, fields), exponent)
 
 # TK-DEC-458. Only later metadata uses this seed. Preserve an
 # explicit zero, otherwise compute the residue of the UUID alone.

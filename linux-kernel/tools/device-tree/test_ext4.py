@@ -208,10 +208,14 @@ done is finish (window, reply)
         region = (7, 3, 1048576, blocks * 4096, 512, 512)
         self.compare_headers([
             ("decode (current, Some (facts, 11, 1024, 1024, header))", BAD),
+            # Only byte 339 differs from the ordinary 512-block volume.
+            # Dropping the last byte of the geometry would admit it.
+            ("decode (current, Some (facts, 11, 1024, 1024, upper))", BAD),
             ("decode ((Some huge, 11), Some (huge, 11, 1024, 1024, header))",
              geometry(region, blocks=blocks, groups=131073, span=32768)),
         ], f"huge is {display(region)}\n", fields={
             "header": {0: 8388672, 32: 32768, 36: 32768, 336: 1},
+            "upper": {336: 0x01000000},
         })
 
     def test_geometry(self):
