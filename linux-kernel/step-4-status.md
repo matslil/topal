@@ -259,6 +259,9 @@ supplies the selected inode. The reader rejects a record checksummed
 for another allocated slot. [Moving the table](step-4-root-block.md#moving-the-inode-table)
 changes both inode requests. The same bytes at the old offset no
 longer supply a target. These hosted checks use invented sectors.
+The [regular file comparison](step-4-root-block.md#following-a-regular-file-open-on-the-same-queue)
+follows the same port to a verified `shell` inode. Offering a backing
+for the open requires the separate grant for that file.
 Live storage and a mounted root remain open.
 The [short link reader](step-4-root-block.md#reading-a-short-symbolic-link)
 keeps that path separate from the text in the inode. It checks the

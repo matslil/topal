@@ -1845,6 +1845,33 @@ accepted the directory at 68096 and rejected the old position.
 The port returned to idle. The same 512 MiB limit, disabled swap,
 60-second deadlines and artifact checks applied.
 
+#### Following a regular file open on the same queue
+
+The [regular file case](tools/device-tree/test_ext4_queue_search.py)
+starts with a delegated request for `shell` and a search decision
+for the root. The [component loader](#scheduling-one-pathname-component)
+selects all three reads after the root metadata. Its ticket interval
+is 15 through 17 and it retains 4096 bytes of capacity. The reader
+reports waiting after the seventh sector of each full block. Both
+reports leave the exact selection unchanged. The eighth sector
+completes each read.
+
+The directory names inode 13. Ticket 17 therefore selects
+`8 × 4096 + 12 × 256 = 35840` bytes from the partition start.
+Transfer 22 supplies sector `2048 + 35840 / 512 = 2118`. The reader
+returns exactly 256 bytes and releases the port. No further read
+is pending. The [open decision](design/root-block.md#tk-ext4-open-001)
+rejects the root search grant for this file. With a matching file
+grant it offers description 9 and both copies of the five-byte file's
+version. The comparison stops before installing a descriptor or
+reading file data.
+
+Both interpreter modes and both hosted x86-64 profiles passed with
+the single retained walk. The 512 MiB limit, disabled swap, 60-second
+deadlines and source, dependency and executable checks were unchanged.
+The [earlier directory case](#reading-the-selected-inode) passed
+again with the shared transfer fixture and the updated filesystem.
+
 #### Hosted compiler resources
 
 The initial `bin` case passed both interpreter modes. The unoptimized
