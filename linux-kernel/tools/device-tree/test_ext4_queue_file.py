@@ -57,7 +57,8 @@ expected is (7, Some wanted, 5, false, false, true, 0)
 slot-port is ack (slot-done, slot)
 walk is filesystems ext4 open-root (entry, (delegated, Some (expected, root-id)))
 """
-INSTALL_SLOT = """
+INSTALL = """
+picked is filesystems ext4 component-open (loaded, Some (expected, file-id))
 errors is vfs descriptor-arguments link-read-errors ()
 lookup-result is filesystems ext4 open-outcome (picked, (errors exhausted, errors not-directory))
 limits is vfs descriptor-arguments descriptor-read-open opening
@@ -70,9 +71,11 @@ installed is commit-open ((original, proposal, confirmation), (lookup-result, co
 number is vfs descriptors slots-return-value
 committed is vfs descriptors slots-return-state installed
 reference is vfs descriptors slots-reference
-file is vfs immutable-file range-state opened
+confirm-slot is vfs descriptors slots-open-reference
+retain-file is vfs immutable-file range-installed
+installed-reference is confirm-slot (proposal, installed)
+file is retain-file (opened, installed-reference)
 """
-INSTALL = "\npicked is pick (verified, (delegated, Some (expected, file-id)))" + INSTALL_SLOT
 
 READ_COMMAND = """
 fd is vfs descriptor-arguments read-descriptor arguments
@@ -113,8 +116,6 @@ child is ask-component searched
 child-start is begin (ack (page-done, page), child)
 child-done is transfer (child-start, receipts (10, record-bytes concat ones7))
 loaded is resume (searched, report (child-done, child))
-verified is filesystems ext4 component-target loaded
-pick is filesystems ext4 member-open
 backing is filesystems ext4 open-backing
 """
 
@@ -156,7 +157,6 @@ loaded is resume (in-slot, report (child-done, child))
 verified is filesystems ext4 component-target loaded
 retained is filesystems ext4 component-delegation
 backing is filesystems ext4 open-backing
-picked is filesystems ext4 component-open (loaded, Some (expected, file-id))
 """
 
 FILE_LOADER = """
@@ -291,18 +291,22 @@ class Ext4QueueFile(QueueComparison):
             ("number unconfirmed", "None"),
             ("reference (retained, 3)", "Some (4, 1)"),
             ("reference (retained, 4)", "None"),
+            ("confirm-slot (proposal, unconfirmed)", "None"),
+            ("vfs immutable-file range-io-reference (discarded, current)", "None"),
             ("number installed", "Some 4"),
+            ("installed-reference", "Some (5, 1)"),
             ("reference (committed, 3)", "Some (4, 1)"),
             ("current", "Some (5, 1)"),
             ("needed planned", display(Some((version, 0, 5)))),
         ], setup + """
 # Even a successful lookup cannot install the slot with a receipt
 # from a mismatched grant.
-wrong is pick (verified, (delegated, Some (expected, root-id)))
+wrong is filesystems ext4 component-open (loaded, Some (expected, root-id))
 refused is acquire (limits, backing wrong)
 missing is vfs descriptors slots-report (acquired refused)
 unconfirmed is commit-open ((original, proposal, missing), (lookup-result, codes))
 retained is vfs descriptors slots-return-state unconfirmed
+discarded is retain-file (opened, confirm-slot (proposal, unconfirmed))
 """, fields={"header": sealed()}, board=True)
 
     def bind_inode(self, name, data):
@@ -355,6 +359,7 @@ retained is vfs descriptors slots-return-state unconfirmed
             ("row", display(Some((REGION, (12, 2048, 32, 1024))))),
             ("inspect-frame child-start", frame(2070, ticket=17)),
             ("number installed", "Some 4"),
+            ("installed-reference", "Some (5, 1)"),
             ("current", "Some (5, 1)"),
             ("needed planned", display(Some((version, 0, 5)))),
             ("initial-window", display(Some((5, version, 0, 5)))),
@@ -405,7 +410,7 @@ class Ext4QueuePath(Ext4QueueFile):
         self.assertEqual(page[64:-12], bytes(1024 - 76))
         setup += (self.bind_inode("folder-bytes", folder) + self.bind("folder-head", page[:64])
                   + self.bind("folder-tail", page[-12:]) + f"folder-id is {display(view)}\n")
-        setup += self.request(b"/disk/bin//shell") + START_OPEN + CHILD_COMPONENT + INSTALL_SLOT
+        setup += self.request(b"/disk/bin//shell") + START_OPEN + CHILD_COMPONENT + INSTALL
         setup += READ + FILE_LOADER + """
 requested is read-window ((picked, initial-window), (21, 23, 1024))
 """ + first_block(16) + """
@@ -428,6 +433,7 @@ data-done is transfer (data-half, receipts (19, pad8))
             ("filesystems ext4 target-path verified", display(Some(b"bin/shell"))),
             ("backing picked", display(Some((5, version, version)))),
             ("number installed", "Some 4"),
+            ("installed-reference", "Some (5, 1)"),
             ("needed planned", display(Some((version, 0, 5)))),
             ("initial-window", display(Some((5, version, 0, 5)))),
             ("inspect-frame check-start", frame(2054, ticket=21)),
@@ -461,6 +467,7 @@ data-done is transfer (data-half, receipts (14, edge-sector))
         self.compare_headers([
             ("delegated", display(DELEGATION)),
             ("number installed", "Some 4"),
+            ("installed-reference", "Some (5, 1)"),
             ("needed planned", display(Some((version, 1021, 7)))),
             ("initial-window", display(Some((5, version, 1021, 7)))),
             ("allocation", plan(18, 3)),
