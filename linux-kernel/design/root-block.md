@@ -771,6 +771,29 @@ records a checked decision. Matching numbers alone cannot authorize
 a read, pin the media or establish a live reference. This contract
 uses no target-specific register layout or queue format.
 
+## TK-EXT4-FILE-COLLECTION-001
+
+TK-DEC-549 binds [each piece](#tk-ext4-file-load-001) to the
+[open that started the load](#tk-ext4-open-load-001). Keep the
+description identity, original offset and selected amount with the
+cursor through partial transfers, block changes and sparse pieces.
+Only a load from a matching open can confirm a [VFS proposal](immutable-file-description.md#tk-vfs-range-advance-001).
+A direct inode read has no such identity.
+
+At an offer, check all three original fields before accepting the
+piece. Require the exact offered view, offset and bytes, and the
+exact remaining window from that same cursor. Return the next
+loader state and the confirmation together. A nonfinal piece
+requires a successfully scheduled continuation, including an
+immediate offer from a hole. A final piece requires completion.
+
+On disagreement, missing evidence or exhausted resources return
+no confirmation. An out-of-order report invalidates an active load.
+Failed, cancelled and complete loads keep their terminal disposition
+and issue no further confirmations. The owner uses only the reply
+from the current transition. It must still ensure serialized delivery,
+stable media, retirement of outstanding transfers and copy publication.
+
 ## TK-EXT4-DESCENT-001
 
 TK-DEC-492 checks the two [leading entries](../knowledge/common/kernel-design.md#lk-core-ext4-011--child-directories)

@@ -180,6 +180,57 @@ different is Some (version, 1022, zero append 1)
 stopped is cancel initial
 """, position=1022, amount=5, size=1027, mapping=leaf((1, 1, 30)))
 
+    def test_collection(self):
+        # TK-DEC-549. The first two bytes are in a hole. Confirming
+        # them also requires the next allocation read to be schedulable.
+        empty = "(None, None, None)"
+        self.compare_load([
+            ("piece initial", display(Some((version(1027), 1022, bytes(2))))),
+            ("answer (take (initial, good))", empty),
+            ("answer (take (initial, (missing-key, head, rest)))", empty),
+            ("answer (take (opened, (missing-key, head, rest)))", empty),
+            ("answer (take (opened, (Some (2, 1022, 5), head, rest)))", empty),
+            ("answer (take (opened, (Some (1, 1021, 5), head, rest)))", empty),
+            ("answer (take (opened, (Some (1, 1022, 4), head, rest)))", empty),
+            ("answer (take (opened, (key, wrong, rest)))", empty),
+            ("answer (take (opened, (key, no-piece, rest)))", empty),
+            ("answer (take (opened, (key, head, no-window)))", empty),
+            ("answer (take (opened, (key, head, Some (version, 1024, 2))))", empty),
+            ("phase (after exhausted)", "FileLoadUnavailable"),
+            ("answer exhausted", empty),
+            ("phase (after cancelled)", "FileLoadCancelled"),
+            ("answer cancelled", empty),
+            ("answer accepted", display((Some((1, 1022, 5)), Some((version(1027), 1022, bytes(2))),
+                                         Some((version(1027), 1024, 3))))),
+            ("query reading", plan(18, 3)),
+            ("phase (after early)", "FileLoadUnavailable"),
+            ("answer early", empty),
+            ("phase (after broken)", "FileLoadReadFailed"),
+            ("answer broken", empty),
+        ], """
+intent is (7, Some shell, 1, false, false, true, 0)
+picked is filesystems ext4 member-open (member, (Some intent, Some (intent, version)))
+start-read is filesystems ext4 open-file-load
+expected is Some (1, version, 1022, 5)
+opened is start-read ((picked, expected), grant)
+short is start-read ((picked, expected), (18, 18, 1024))
+take is filesystems ext4 file-load-collect
+after is filesystems ext4 file-collected-load
+answer is filesystems ext4 file-collection-reply
+missing-key : Optional (Int, Int, Int) is None
+key is Some (1, 1022, 5)
+head is Some (version, 1022, pad0)
+wrong is Some (version, 1022, zero append 1)
+rest is Some (version, 1024, 3)
+good is (key, head, rest)
+exhausted is take (short, good)
+cancelled is take (cancel opened, good)
+accepted is take (opened, good)
+reading is after accepted
+early is take (reading, good)
+broken is take (resume (reading, failure), good)
+""", position=1022, amount=5, size=1027, mapping=leaf((1, 1, 30)))
+
     def test_two_blocks(self):
         # The second logical block is earlier on disk. A second allocation
         # check uses the next ticket, even on the same group bitmap.
