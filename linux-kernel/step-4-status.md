@@ -1406,8 +1406,11 @@ merely because a PR is open.
 
 ## Review packaging
 
-The open Step 4 work is consolidated into one PR against the repository default
-branch. Definition, specification, implementation and qualification stages remain
-separate commits. Further Step 4 increments update that PR. Previously published
-increment PRs retain their historical review/evidence references and are
-superseded by the consolidated PR. No automatic merge is authorized.
+[PR #1027](https://github.com/matslil/topal/pull/1027) consolidates the earlier
+Step 4 work against the default branch and is ready for human review.
+The [follow-up PR #1041](https://github.com/matslil/topal/pull/1041) starts
+from that branch so its diff shows the root lookup work separately.
+Review and merge the base first. Check GitHub for the current bases,
+heads and review state before updating either PR. Keep each further
+stage in its own commit on the active follow-up. Earlier increment PRs
+retain their historical evidence. No automatic merge is authorized.
