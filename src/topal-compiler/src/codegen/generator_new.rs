@@ -447,7 +447,11 @@ impl<'a> Generator<'a> {
         self.functions.push(format!(
             "define internal fastcc {return_type} @{}({parameters}) nounwind noinline{extra_attributes} !dbg !{subprogram} {{\n{}\n}}\n",
             linkage_symbol,
-            body.render()
+            if self.kernel_library_mode {
+                body.render()
+            } else {
+                body.render_hosted()
+            }
         ));
     }
 
@@ -787,8 +791,10 @@ impl<'a> Generator<'a> {
                 .iter()
                 .enumerate()
                 .map(|(index, field_type)| {
-                    let field = body.instruction(
-                        &format!("extractvalue {aggregate_type} {aggregate}, {index}"),
+                    let field = body.project_field(
+                        &aggregate_type,
+                        aggregate,
+                        index,
                         span,
                         &mut self.debug,
                     );
@@ -867,22 +873,18 @@ impl<'a> Generator<'a> {
             .iter()
             .enumerate()
             .map(|(index, (label, field_type))| {
-                let field = body.instruction(
-                    &format!("extractvalue {aggregate_type} {aggregate}, {index}"),
-                    span,
-                    &mut self.debug,
-                );
+                let field =
+                    body.project_field(&aggregate_type, aggregate, index, span, &mut self.debug);
                 let field = self.emit_extracted_machine_value(&field, field_type, body, span);
                 (label.clone(), field)
             })
             .collect();
         let order = (0..field_types.len())
             .map(|position| {
-                body.instruction(
-                    &format!(
-                        "extractvalue {aggregate_type} {aggregate}, {}",
-                        field_types.len() + position
-                    ),
+                body.project_field(
+                    &aggregate_type,
+                    aggregate,
+                    field_types.len() + position,
                     span,
                     &mut self.debug,
                 )
@@ -952,8 +954,10 @@ impl<'a> Generator<'a> {
         let mut payloads = Vec::with_capacity(sum.alternatives.len());
         for alternative in sum.alternatives.iter() {
             let payload = if let Some(payload_type) = &alternative.payload {
-                let field = body.instruction(
-                    &format!("extractvalue {aggregate_type} {aggregate}, {field_index}"),
+                let field = body.project_field(
+                    &aggregate_type,
+                    aggregate,
+                    field_index,
                     span,
                     &mut self.debug,
                 );
@@ -974,8 +978,8 @@ impl<'a> Generator<'a> {
             payloads,
             sum: sum.clone(),
             // TOPAL-COMPILER-SUM-001. Forwarding a hosted parameter or
-            // call result preserves its initialized slots. Keep every
-            // projection for decisions, debug info and payload uses.
+            // call result preserves its initialized slots. Keep projections
+            // needed for decisions, debug info and payload uses.
             original: (!self.kernel_library_mode && plain_library_value(&value_type))
                 .then(|| aggregate.to_owned()),
         }
@@ -1052,7 +1056,7 @@ impl<'a> Generator<'a> {
         body.terminator("ret void", location);
         self.functions.push(format!(
             "define internal void @topal.main() nounwind noinline !dbg !{subprogram} {{\n{}\n}}\n",
-            body.render()
+            body.render_hosted()
         ));
     }
 
