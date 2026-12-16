@@ -2106,6 +2106,37 @@ and debug information required by
 [TOPAL-COMPILER-EXTERNAL-LOCATION-001](../spec/compiler.md#topal-compiler-external-location-001--closed-checked-external-location).
 The call-order check reads emitted LLVM text.
 
+#### Passing an unchanged union between functions
+
+The [hosted emitter](../src/topal-compiler/src/codegen/generator_new.rs)
+keeps the original LLVM operand when it extracts a plain union or
+variant from a parameter, call or nested field. Passing or returning
+that same immutable value can use the operand directly. This preserves
+the tag and all initialized payload slots, including inactive slots.
+The compiler still emits the projections used by decisions and debug
+information. A constructor, zero value or join of distinct branches
+has to assemble its own value. The freestanding path and sums with
+function environments keep their previous lowering.
+
+The [two new tests](../src/topal-compiler/src/codegen/hosted_definitions_tests.rs)
+check the operand of the call and both returns, then a different
+function whose choice needs a tag and payload from two predecessors.
+They compare the LLVM text with and without early release. Both passed
+alongside seven checks covering nested calls, private definitions,
+products, nominal debug information, function environments and folds.
+These checks cover [TOPAL-COMPILER-SUM-001](../spec/compiler.md#topal-compiler-sum-001--sealed-nominal-sum-lowering)
+and [TOPAL-COMPILER-O0-001](../spec/compiler.md#topal-compiler-o0-001--unoptimized-semantic-reference).
+
+For the [combined read](tools/device-tree/test_ext4_queue_file.py)
+with the file loader, a separate measurement staged the same twelve
+modules and requested hosted `-O0` LLVM text. Both manifests matched
+the application, dependencies, target, profile and output digest.
+Both modules contained 1,073 definitions beginning with
+`define internal fastcc`. With the compiler at `1ced1d4` the text
+occupied 88,730,747 bytes. Forwarding unchanged sums reduced that
+to 58,395,285 bytes. This measures the text before LLVM assembly.
+It does not measure process memory or executable size.
+
 ## Reading a short symbolic link
 
 [TK-DEC-498 to 500](design/root-block.md#tk-ext4-link-001) connect

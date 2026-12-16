@@ -665,11 +665,13 @@ impl Generator<'_> {
                     tag: left_tag,
                     payloads: left_payloads,
                     sum,
+                    ..
                 },
                 LlValue::Sum {
                     tag: right_tag,
                     payloads: right_payloads,
                     sum: right_sum,
+                    ..
                 },
             ) => {
                 debug_assert_eq!(sum, right_sum);
@@ -1382,7 +1384,10 @@ impl Generator<'_> {
         span: Span,
     ) -> LlValue {
         let emitted_subject = self.emit_expression(subject, body, environment);
-        let LlValue::Sum { tag, payloads, sum } = emitted_subject else {
+        let LlValue::Sum {
+            tag, payloads, sum, ..
+        } = emitted_subject
+        else {
             unreachable!("checked decision subject is a nominal sum")
         };
         let labels = rules
