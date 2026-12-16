@@ -1910,13 +1910,13 @@ Rust build of `topalc` exceeded the 60-second deadline during the
 with code 241 after the file result and before a confirmed build.
 That exit does not identify a cause.
 
-The [compiler pipeline](../src/topal-compiler/src/pipeline.rs)
-now hands ownership of the checked program and LLVM text to the
-[toolchain](../src/topal-compiler/src/toolchain.rs). The program
-stays available through foreign symbol verification. The compiler
-then retains the source and dependency digests, language revision
-and link inputs. It releases the LLVM text after writing the input
-file. The [hosted emitter](../src/topal-compiler/src/codegen/generator_new.rs)
+The first [pipeline change](../src/topal-compiler/src/pipeline.rs)
+handed ownership of the checked program and LLVM text to the
+[toolchain](../src/topal-compiler/src/toolchain.rs). At that stage
+the program stayed available through foreign symbol verification.
+The compiler then retained the source and dependency digests,
+language revision and link inputs. It releases the LLVM text after
+writing the input file. The [hosted emitter](../src/topal-compiler/src/codegen/generator_new.rs)
 also consumes emitted functions as it assembles the module and
 writes debug metadata directly into the same string.
 
@@ -1971,6 +1971,29 @@ hosted x86-64 at `-O0` and `-O2`. Each artifact was checked before
 execution. The run kept the original 512 MiB limit, disabled swap
 and allowed 60 seconds per invocation. This completes the hosted
 comparison through transfer 22. Live device and mount checks remain open.
+
+#### Releasing duplicate checked bodies before emission
+
+The [hosted backend](../src/topal-compiler/src/backend.rs) now takes
+ownership of the checked program. It records the source identity,
+dependencies, archive and shared object inputs and every foreign
+declaration before lowering. The toolchain still verifies the selected
+libraries and their symbols before publication.
+
+The [emitter](../src/topal-compiler/src/codegen/hosted_definitions.rs)
+first finishes all definition comparisons. It then retains the alias
+names and drops the duplicate bodies before building the LLVM text.
+Each retained definition stays in its original relative order.
+The freestanding emitters keep their original function tables.
+
+Fourteen focused compiler tests passed. Three [comparisons](../src/topal-compiler/src/codegen/hosted_definitions_tests.rs)
+checked byte-for-byte LLVM equality with and without early release
+for repeated calls, nested helpers and computed products, including
+debug information. A separate check retained a foreign declaration
+alongside the first definition. The symbol check rejected a name found
+only in another library. These checks cover `TOPAL-COMPILER-O0-001`,
+`TOPAL-COMPILER-DEBUG-001`, `TOPAL-COMPILER-LIBRARY-SOURCE-001` and
+`TOPAL-COMPILER-ARTIFACT-001`. They do not measure peak memory.
 
 ## Reading a short symbolic link
 

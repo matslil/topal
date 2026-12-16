@@ -1,6 +1,18 @@
 use super::*;
 use topal_language::compiler::{CompilerSourceModule, analyze_for_compiler_with_modules};
 
+fn compare_emission(program: &CompilerProgram, source_name: &str) -> String {
+    // TOPAL-COMPILER-O0-001, TOPAL-COMPILER-DEBUG-001. Compare all LLVM
+    // including call arguments, definition order and debug information.
+    let retained = Generator::new(program, source_name).emit();
+    let compact = emit_owned_llvm(program.clone(), source_name);
+    assert_eq!(
+        compact, retained,
+        "releasing aliases changed the LLVM module"
+    );
+    compact
+}
+
 fn checked_calls() -> CompilerProgram {
     let source = "use language (version is v0.1)
 use library sample (version is v0.1)
@@ -27,7 +39,7 @@ fn identical_module_bodies_keep_each_call_and_argument() {
         panic!("one checked specialization for every application")
     };
     let before = program.clone();
-    let llvm = emit_llvm(&program, "switches-test.t");
+    let llvm = compare_emission(&program, "switches-test.t");
     let definition = format!("define internal fastcc i1 @{}(", first.symbol);
     assert_eq!(llvm.matches(&definition).count(), 1);
     let call = format!("call fastcc i1 @{}(i1 ", first.symbol);
@@ -72,7 +84,7 @@ pub read is fn (value : Boolean) -> Boolean
     let shared = shared_hosted_definitions(&program.functions);
     assert_eq!(shared[inner_again.symbol.as_str()], inner.symbol);
     assert_eq!(shared[outer_again.symbol.as_str()], outer.symbol);
-    let llvm = emit_llvm(&program, "nested-test.t");
+    let llvm = compare_emission(&program, "nested-test.t");
     assert_eq!(
         llvm.matches(&format!("call fastcc i1 @{}(", outer.symbol))
             .count(),
@@ -123,7 +135,7 @@ pub read is fn ((bytes : List Int, start : Int, width : Int)) -> Int
     let shared = shared_hosted_definitions(&program.functions);
     assert_eq!(shared[inner_again.symbol.as_str()], inner.symbol);
     assert_eq!(shared[outer_again.symbol.as_str()], outer.symbol);
-    let llvm = emit_llvm(&program, "fields-test.t");
+    let llvm = compare_emission(&program, "fields-test.t");
     assert_eq!(llvm.matches(&format!("@{}(", outer.symbol)).count(), 3);
     assert!(!llvm.contains(&format!("@{}(", outer_again.symbol)));
     assert_eq!(program, before);
@@ -256,4 +268,22 @@ fn distinct_sources_bodies_and_signatures_remain_separate() {
         function.module_identity = None;
     }
     assert!(shared_hosted_definitions(&local).is_empty());
+}
+
+#[test]
+fn releasing_aliases_preserves_definition_order_and_foreign_declarations() {
+    // Only the middle function may be released. The final declaration
+    // remains live even though its checked expression is otherwise identical.
+    let mut functions = checked_calls().functions;
+    functions[2].foreign = Some(topal_language::compiler::CompilerCFunction {
+        library_identity: "example".into(),
+        external_symbol: "example_flip".into(),
+        parameters: vec![CompilerCValue::SignedInt32],
+        result: CompilerCValue::SignedInt32,
+    });
+    let before = functions.clone();
+    let aliases = release_shared_bodies(&mut functions);
+    assert_eq!(functions, [before[0].clone(), before[2].clone()]);
+    assert_eq!(aliases.len(), 1);
+    assert_eq!(aliases[&before[1].symbol], before[0].symbol);
 }
