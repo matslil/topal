@@ -160,7 +160,9 @@ picked is filesystems ext4 component-open (loaded, Some (expected, file-id))
 """
 
 FILE_LOADER = """
-read-window is filesystems ext4 file-load
+provider is vfs immutable-file range-provider-request
+initial-window is provider planned
+read-window is filesystems ext4 open-file-load
 file-request is filesystems ext4 file-load-request
 file-return is filesystems ext4 file-load-return
 piece is filesystems ext4 file-load-piece
@@ -193,7 +195,7 @@ final-port is ack (data-done, content)
 
 FILE_BLOCK = (
     FILE_LOADER
-    + "requested is read-window ((verified, needed planned), (18, 20, 1024))"
+    + "requested is read-window ((picked, initial-window), (18, 20, 1024))"
     + first_block(11)
     + "data-done is transfer (data-half, receipts (14, pad8))"
     + FIRST_DELIVERY
@@ -355,7 +357,8 @@ retained is vfs descriptors slots-return-state unconfirmed
             ("number installed", "Some 4"),
             ("current", "Some (5, 1)"),
             ("needed planned", display(Some((version, 0, 5)))),
-            ("file-request (read-window ((verified, needed planned), (17, 20, 1024)))", "None"),
+            ("initial-window", display(Some((5, version, 0, 5)))),
+            ("file-request (read-window ((picked, initial-window), (17, 20, 1024)))", "None"),
             ("allocation", plan(18, 3)),
             ("inspect-frame check-start", frame(2054, ticket=18)),
             ("file-request waiting-map", plan(18, 3)),
@@ -376,8 +379,10 @@ retained is vfs descriptors slots-return-state unconfirmed
             ("offered", display(Some(b"abcde"))),
             ("value rejected", "None"),
             ("needed retry", display(Some((version, 0, 5)))),
+            ("provider retry", display(Some((5, version, 0, 5)))),
             ("value published", "Some 5"),
             ("needed end", "None"),
+            ("provider end", "None"),
             ("value eof", "Some 0"),
         ], setup + FILE_BLOCK + PUBLISH_READ, fields={"header": sealed(SMALL)}, board=True)
 
@@ -402,7 +407,7 @@ class Ext4QueuePath(Ext4QueueFile):
                   + self.bind("folder-tail", page[-12:]) + f"folder-id is {display(view)}\n")
         setup += self.request(b"/disk/bin//shell") + START_OPEN + CHILD_COMPONENT + INSTALL_SLOT
         setup += READ + FILE_LOADER + """
-requested is read-window ((verified, needed planned), (21, 23, 1024))
+requested is read-window ((picked, initial-window), (21, 23, 1024))
 """ + first_block(16) + """
 data-done is transfer (data-half, receipts (19, pad8))
 """ + FIRST_DELIVERY + PUBLISH_READ
@@ -424,6 +429,7 @@ data-done is transfer (data-half, receipts (19, pad8))
             ("backing picked", display(Some((5, version, version)))),
             ("number installed", "Some 4"),
             ("needed planned", display(Some((version, 0, 5)))),
+            ("initial-window", display(Some((5, version, 0, 5)))),
             ("inspect-frame check-start", frame(2054, ticket=21)),
             ("inspect-frame data-start", frame(2108, ticket=22)),
             ("piece waiting-content", "None"),
@@ -432,7 +438,9 @@ data-done is transfer (data-half, receipts (19, pad8))
             ("offered", display(Some(b"abcde"))),
             ("value rejected", "None"),
             ("needed retry", display(Some((version, 0, 5)))),
+            ("provider retry", display(Some((5, version, 0, 5)))),
             ("value published", "Some 5"),
+            ("provider end", "None"),
             ("value eof", "Some 0"),
         ], setup, fields={"header": sealed(SMALL)}, board=True)
 
@@ -445,7 +453,7 @@ arguments is vfs descriptor-arguments decode-read (4, 0, 7, Some 1021)
 """ + READ_COMMAND + """
 planned is invoke (file, (command, Some 7))
 """ + FILE_LOADER + """
-requested is read-window ((verified, needed planned), (18, 22, 1024))
+requested is read-window ((picked, initial-window), (18, 22, 1024))
 """ + first_block(11) + """
 edge-sector is (pad8 select-index (0 .. 509)) concat edge
 data-done is transfer (data-half, receipts (14, edge-sector))
@@ -454,10 +462,12 @@ data-done is transfer (data-half, receipts (14, edge-sector))
             ("delegated", display(DELEGATION)),
             ("number installed", "Some 4"),
             ("needed planned", display(Some((version, 1021, 7)))),
+            ("initial-window", display(Some((5, version, 1021, 7)))),
             ("allocation", plan(18, 3)),
             ("content", plan(19, 30)),
             ("piece received", display(Some((version, 1021, b"XYZ")))),
             ("feedback", display((Some((version, 1021, b"XYZ")), Some((version, 1024, 4))))),
+            ("provider ready", "None"),
             ("offered", "None"),
             ("another-map", plan(20, 3)),
             ("inspect-frame map-start", frame(2054, ticket=20)),
@@ -472,6 +482,7 @@ data-done is transfer (data-half, receipts (14, edge-sector))
             ("combined", display(Some(b"XYZHELL"))),
             ("value published", "Some 7"),
             ("needed again", display(Some((version, 0, 7)))),
+            ("provider again", display(Some((5, version, 0, 7)))),
         ], setup, fields={"header": sealed(SMALL)}, board=True)
 
 

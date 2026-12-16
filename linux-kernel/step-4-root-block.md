@@ -2018,6 +2018,26 @@ then passed both interpreter modes and hosted x86-64 at `-O0` and
 `-O2` under 512 MiB. The checks use synthetic records. Live association,
 stable storage and release on last close remain owner obligations.
 
+The [queue callers](tools/device-tree/test_ext4_queue_file.py) now
+start the file loader from the same `picked` value that supplied the
+backing at open. The file target is no longer a separate read input.
+The [child read](#reading-through-a-child-directory-on-one-queue)
+requests five bytes for description 5. A mismatched copy leaves
+that same initial request available. After a successful sequential
+read, EOF produces no provider request.
+
+The [positional read](#reading-across-two-blocks-on-one-queue) starts
+at offset 1021 on the same description. After accepting `XYZ`, the
+VFS has a four-byte continuation but no new provider start. Only the
+existing cursor can consume that acknowledgement and select the next
+bitmap. A subsequent sequential call starts at zero.
+
+The two 14-submission controls and both longer reads passed in both
+interpreter modes and both hosted compiler profiles. The four checks
+took 544 seconds under 512 MiB with swap disabled and a 60-second
+deadline per invocation. Both compiled profiles verified the caller,
+module identities, source and executable digests before each run.
+
 #### Reading through the installed descriptor
 
 The [read comparison](tools/device-tree/test_ext4_queue_file.py) uses the
