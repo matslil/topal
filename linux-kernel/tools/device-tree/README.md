@@ -901,6 +901,19 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   MountDelegation.test_request Ext4QueueFile.test_open
 ```
 
+For the [complete read](../../step-4-root-block.md#reading-through-the-installed-descriptor),
+use the ten modules from the second comparison. Check the smaller
+filesystem's descriptor width and inode offsets. The reader needs both
+sectors of block 30 even though the file ends in the first. Expect
+only `abcde`, a rejected copy that leaves the offset unchanged, and
+a matching copy followed by EOF. The data and both receipts are fixed
+byte lists.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_file.py -f -v \
+  Ext4QueueFile.test_read
+```
+
 ## Check a short symbolic link
 
 Start with the [inode examples](test_ext4_link.py). In `test_limits`

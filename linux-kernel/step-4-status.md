@@ -266,6 +266,9 @@ The [descriptor check](step-4-root-block.md#installing-a-descriptor-after-the-qu
 uses a separately checked mount request. The queue caller installs
 descriptor 4 and selects five bytes. The single caller including
 namespace resolution still lacks a compiled result.
+The [1 KiB block case](step-4-root-block.md#reading-through-the-installed-descriptor)
+follows 14 transfers through a five-byte read and EOF. A mismatched
+copy receipt leaves the first five bytes available at offset zero.
 Live storage and a mounted root remain open.
 The [short link reader](step-4-root-block.md#reading-a-short-symbolic-link)
 keeps that path separate from the text in the inode. It checks the
