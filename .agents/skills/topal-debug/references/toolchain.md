@@ -570,8 +570,15 @@ and its inputs before validating it under the original limits.
 
 When a hosted comparison reports `has overflowed its stack`, identify
 the failing process from the runner. If the interpreter stopped before
-compilation, both compiler comparisons remain unrun. Check the source
-call chain, termination and input depth before changing the test.
+compilation, both compiler comparisons remain unrun.
+
+Compare the recorded build of the failing tool with the fixture's
+documented profile. A joint Cargo build can replace `target/debug/topal`
+while rebuilding `topalc`. The path alone cannot tell you the Rust
+optimization level used for the interpreter. The Topal application's
+`-O0` and `-O2` labels describe a separate choice. If the build record
+is missing, mark the profile unknown. Check the source call chain,
+termination and input depth before changing the test.
 
 For example, one `openat` test entered the pathname walker from inside
 several base selection helpers. Returning the selected base first let
