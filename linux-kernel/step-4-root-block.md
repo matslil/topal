@@ -1767,6 +1767,11 @@ final grant. `component-follow` uses the relative link decision to
 start another component in the containing directory. None takes a
 replacement request, walk, ticket or capacity.
 
+Each open or descent resolves its target once. The request comparison
+and access decision use that same target. Computing the selection
+again would repeat the check of the completed directory search and
+its allocation map.
+
 The [comparisons](tools/device-tree/test_ext4_component_continue.py)
 start with a request for `bin//shell`. The directory search selects
 inode 11 on ticket 17. Its grant covers the full original spelling.
@@ -2115,6 +2120,37 @@ runs ended with code 241 before confirming either hosted build, including
 after [reducing the LLVM text](#keeping-only-the-field-reads-a-hosted-caller-uses).
 The code alone cannot explain the exits.
 
+With the same compiler, the 14- and 18-submission controls passed
+in both interpreter modes and at both compiler levels in 261 seconds.
+The [next caller](tools/device-tree/test_ext4_queue_file.py) builds
+the same 256-byte inodes using the existing zero buffer. The fixture
+compares every omitted interval with zeros before staging. It keeps
+the mode, size, links, sector count, flags, extent records, generation,
+both checksum halves, extra size and final sentinel as literal bytes.
+All three cases still depend on the complete record checksum.
+
+With shared padding and a single target lookup per access decision,
+the child run again ended at 241 after the file interpreter result.
+The final caller uses one Topal `fold` per two-sector child block.
+Each iteration passes the actual report to `component-return` and
+remembers the selection from before that report. In each pair the
+first report must say waiting with no bytes. The last remembered
+selection must still name the same bitmap or directory block. The
+final loader state supplies the next request.
+
+All 19 submissions passed together in both interpreter modes and in
+hosted x86-64 executables at `-O0` and `-O2`. Both manifests, including
+the application, twelve dependencies and executable digests, matched
+before execution. The queue returned to idle. A copy of `abcdX` left
+the five bytes available at offset zero. Confirming `abcde` returned
+five and the next read returned zero. The run took 159 seconds under
+512 MiB with swap disabled and 60 seconds per invocation. It used
+invented sectors and receipts throughout.
+
+The two 14-submission controls and the 18-submission positional read
+also passed with the revised inode construction in all four modes.
+Together those three checks took 345 seconds under the same limits.
+
 #### Hosted compiler resources
 
 The initial `bin` case passed both interpreter modes. The unoptimized
@@ -2286,7 +2322,8 @@ layout, source evaluation and freestanding output stay unchanged.
 | Before (`78db87619512`) | 63,522,406 | 1,102 | 139,473 | 23,913,376 |
 | After (`5baeb35ab62b`) | 55,381,259 | 1,102 | 76,175 | 15,772,229 |
 
-Both measurements verified the source, dependencies, target, profile
+Both measurements used the caller and modules at `881d0b5` and
+verified the source, dependencies, target, profile
 and output digest. They count lines containing ` = extractvalue `
 in hosted `-O0` text. They do not measure memory or execution time.
 All fourteen selected compiler tests passed. The [focused checks](../src/topal-compiler/src/codegen/hosted_definitions_tests.rs)

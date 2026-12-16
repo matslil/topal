@@ -973,8 +973,10 @@ For the [child directory case](../../step-4-root-block.md#reading-through-a-chil
 review the same twelve hosted modules, the `bin` inode, its directory
 data and the three independent access decisions. Follow tickets 15
 through 20 across both components. The directory uses block 27 and
-the file uses block 30. Verify the retained double separator, the
-selected path, both copy outcomes and the subsequent EOF.
+the file uses block 30. Check the zero intervals against the complete
+inode records. In each two-report fold the selection before the last
+report must still be the original request. Verify the retained double
+separator, the selected path, both copy outcomes and the subsequent EOF.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_file.py -f -v \
