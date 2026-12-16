@@ -18,6 +18,30 @@ from test_virtio_message import expected as frame
 # The previous five submissions supplied root inode 2. Subsequent
 # receipts identify queue submissions only. All positions, tickets and
 # byte counts in the frame assertions are independent expectations.
+READ_MASK = """mask-start is begin (slot-port, mask)
+first-mask is prefix concat (ones8 select-index (16 .. 512))
+mask-first is transfer (mask-start, receipts (6, first-mask))
+middle is collect (1 iterate ({ i } i + 1) take-while ({ i } i < 7))
+mask-last is middle fold mask-first { state, i } transfer (state, receipts (6 + i, ones8))
+mask-part is report (mask-last, mask)
+mask-done is transfer (mask-last, receipts (13, ones8))
+mask-report is report (mask-done, mask)"""
+READ_PAGE = """page-start is begin (ack (mask-done, mask), page)
+first-page is head-bytes concat (pad8 select-index (64 .. 512))
+last-page is (pad8 select-index (0 .. 500)) concat tail-bytes
+page-first is transfer (page-start, receipts (14, first-page))
+page-last is middle fold page-first { state, i } transfer (state, receipts (14 + i, pad8))
+page-part is report (page-last, page)
+page-done is transfer (page-last, receipts (21, last-page))
+page-report is report (page-done, page)"""
+START_CHILD = """page-port is ack (page-done, page)
+child-start is begin (page-port, child)
+"""
+READ_CHILD = """
+# The requested inode fills the first half of the sector. The second
+# half has different bytes and must stay outside the delivery.
+child-done is transfer (child-start, receipts (22, record-bytes concat ones7))
+child-report is report (child-done, child)"""
 SEARCH = """
 slot-port is ack (slot-done, slot)
 walk is filesystems ext4 root-search (entry, wanted)
@@ -27,36 +51,43 @@ answer is filesystems ext4 search-result
 found? is filesystems ext4 member-found?
 member is filesystems ext4 member-read
 mask is next-read (walk, (15, 4096))
-mask-start is begin (slot-port, mask)
-first-mask is prefix concat (ones8 select-index (16 .. 512))
-mask-first is transfer (mask-start, receipts (6, first-mask))
-middle is collect (1 iterate ({ i } i + 1) take-while ({ i } i < 7))
-mask-last is middle fold mask-first { state, i } transfer (state, receipts (6 + i, ones8))
-mask-part is report (mask-last, mask)
-mask-done is transfer (mask-last, receipts (13, ones8))
-mask-report is report (mask-done, mask)
+""" + READ_MASK + """
 mapped is advance ((walk, 15, 4096), mask-report delivered)
 page is next-read (mapped, (16, 4096))
-page-start is begin (ack (mask-done, mask), page)
-first-page is head-bytes concat (pad8 select-index (64 .. 512))
-last-page is (pad8 select-index (0 .. 500)) concat tail-bytes
-page-first is transfer (page-start, receipts (14, first-page))
-page-last is middle fold page-first { state, i } transfer (state, receipts (14 + i, pad8))
-page-part is report (page-last, page)
-page-done is transfer (page-last, receipts (21, last-page))
-page-report is report (page-done, page)
+""" + READ_PAGE + """
 searched is advance ((mapped, 16, 4096), page-report delivered)
 selected is answer searched
 child is member (selected, (17, 256))
-page-port is ack (page-done, page)
-child-start is begin (page-port, child)
-"""
-TARGET = """
-# The requested inode fills the first half of the sector. The second
-# half has different bytes and must stay outside the delivery.
-child-done is transfer (child-start, receipts (22, record-bytes concat ones7))
-child-report is report (child-done, child)
+""" + START_CHILD
+TARGET = READ_CHILD + """
 verified is filesystems ext4 member-target ((selected, 17, 256), child-report delivered)
+"""
+
+# TK-DEC-541. Only the loader supplies the three selections. Pass
+# both partial reports through it before completing the same reads.
+COMPONENT = """
+slot-port is ack (slot-done, slot)
+intent is (7, Some wanted, 9, false, false, false, 0)
+walk is filesystems ext4 open-root (entry, (Some intent, Some (intent, root-id)))
+lookup is filesystems ext4 component-load (walk, (15, 18, 4096))
+ask-component is filesystems ext4 component-request
+resume is filesystems ext4 component-return
+mask is ask-component lookup
+""" + READ_MASK + """
+waiting-mask is resume (lookup, mask-part)
+mapped is resume (waiting-mask, mask-report)
+page is ask-component mapped
+""" + READ_PAGE + """
+waiting-page is resume (mapped, page-part)
+searched is resume (waiting-page, page-report)
+child is ask-component searched
+""" + START_CHILD + READ_CHILD + """
+loaded is resume (searched, child-report)
+verified is filesystems ext4 component-target loaded
+pick is filesystems ext4 member-open
+backing is filesystems ext4 open-backing
+opened is pick (verified, (Some intent, Some (intent, file-id)))
+wrong is pick (verified, (Some intent, Some (intent, root-id)))
 """
 
 
@@ -67,7 +98,7 @@ def selection(ticket, offset, length=4096):
 class Ext4QueueSearch(HeaderComparison):
     show_stages = True
 
-    def queue_source(self, name, *, bad_tail=False, allocation=FULL, table=ROOT_TABLE):
+    def queue_records(self, name, *, bad_tail=False, allocation=FULL, table=ROOT_TABLE):
         bits = marked({2, 11, 13})
         row = descriptor(start=table, bitmap_crc=crc32c(bits, SEED),
                          block_crc=crc32c(allocation, SEED))
@@ -80,8 +111,35 @@ class Ext4QueueSearch(HeaderComparison):
                 + self.bind("item", inode(mapping=leaf((0, 1, 20))))
                 + SCHEDULED + SCHEDULED_SLOT + ONES
                 + self.bind("wanted", name) + self.bind("prefix", allocation)
-                + self.bind("head-bytes", page[:64]) + self.bind("tail-bytes", page[-12:])
-                + SEARCH)
+                + self.bind("head-bytes", page[:64]) + self.bind("tail-bytes", page[-12:]))
+
+    def queue_source(self, name, **options):
+        return self.queue_records(name, **options) + SEARCH
+
+    def test_component(self):
+        used = marked({0, 1, 2, 3, 8, 9, 10, 11, 20, 21}, first=0, span=128)
+        data = inode(13, mode=0o100644, size=5, mapping=leaf((0, 1, 21)))
+        root = (*REGION[:4], 2, GENERATION, 4096, 0o755, 2)
+        version = (*REGION[:4], 13, GENERATION, 5, 0o644, 2)
+        setup = self.queue_records(b"shell", allocation=used) + self.bind("record-bytes", data)
+        setup += f"root-id is {display(root)}\nfile-id is {display(version)}\n"
+        self.compare_headers([
+            ("filesystems ext4 root-load-phase finished", "RootReady"),
+            ("mask", selection(15, 8192)),
+            ("mask-part waiting", "true"),
+            ("ask-component waiting-mask", selection(15, 8192)),
+            ("page", selection(16, 81920)),
+            ("page-part waiting", "true"),
+            ("ask-component waiting-page", selection(16, 81920)),
+            ("child", display(Some((REGION, (17, 35840, 256, 4096))))),
+            ("inspect-frame child-start", frame(2118, ticket=17)),
+            ("child-report delivered", display(Some((REGION, 17, 35840, 256, data)))),
+            ("transport virtio-block port-phase (ack (child-done, child))", "Idle"),
+            ("filesystems ext4 component-phase loaded", "ComponentReady"),
+            ("ask-component loaded", "None"),
+            ("backing wrong", "None"),
+            ("backing opened", display(Some((9, version, version)))),
+        ], setup + COMPONENT, fields={"header": sealed()}, board=True)
 
     def search(self, name, found, *, bad_tail=False):
         setup = self.queue_source(name, bad_tail=bad_tail)

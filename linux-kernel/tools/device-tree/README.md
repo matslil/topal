@@ -869,6 +869,18 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4QueueSearch.test_member Ext4QueueSearch.test_other_inode Ext4QueueSearch.test_relocated
 ```
 
+For [a regular file open](../../step-4-root-block.md#following-a-regular-file-open-on-the-same-queue)
+follow the same seven modules through the [component loader](#check-the-component-loader).
+The provider supplies the inode for `shell` in sector 2118. Check
+that both waiting reports preserve the selected ranges. Expect no
+backing under the root grant and a matching offer for description 9
+under the file grant. The fixture supplies only synthetic metadata.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_search.py -f -v \
+  Ext4QueueSearch.test_component
+```
+
 ## Check a short symbolic link
 
 Start with the [inode examples](test_ext4_link.py). In `test_limits`
