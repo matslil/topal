@@ -44,6 +44,58 @@ relay (Move (3, 5))
 }
 
 #[test]
+fn nested_tags_follow_their_actual_uses() {
+    // TOPAL-COMPILER-SUM-001, TOPAL-COMPILER-SUM-EQUALITY-001,
+    // TOPAL-COMPILER-DEBUG-001. A match can bind the aggregate for
+    // debug information even when it does not inspect its inner tag.
+    let program = topal_language::compiler::analyze_for_compiler(
+        "use language (version is v0.1)
+Message is Union
+  Stop
+  Move : (Int, Int)
+Envelope is Union
+  EmptyEnvelope
+  Packet : Message
+forward is fn (item : Envelope) -> Envelope
+  item
+unwrap is fn (item : Envelope) -> Message
+  item
+    Packet inner then inner
+    EmptyEnvelope then Stop
+stopped is fn (item : Envelope) -> Boolean
+  item
+    Packet inner then inner = Stop
+    EmptyEnvelope then false
+value is forward (Packet (Move (3, 5)))
+(unwrap value, stopped value)
+",
+    )
+    .unwrap();
+    let llvm = compare_emission(&program, "nested.t");
+    let message = "{ i32, { ptr, ptr } }";
+    let envelope = format!("{{ i32, {message} }}");
+    let field = format!("extractvalue {envelope} %arg0, 1");
+    let tag = format!("extractvalue {message} ");
+    let forward = private_body(&llvm, &envelope, "forward");
+    assert!(!forward.contains(&field));
+    assert!(!forward.contains(&tag));
+    // The returned join also has a Message tag. Follow the specific
+    // incoming field, independently of projections of the joined value.
+    let reads_inner_tag = |body: &str| {
+        let line = body.lines().find(|line| line.contains(&field)).unwrap();
+        let inner = line.trim().split_once(" = ").unwrap().0;
+        assert!(body.contains(&format!("store {message} {inner},")));
+        body.contains(&format!("{tag}{inner}, 0"))
+    };
+    let unwrap = private_body(&llvm, message, "unwrap");
+    assert!(!reads_inner_tag(unwrap));
+    assert!(unwrap.contains(&format!("phi {message} ")));
+    let stopped = private_body(&llvm, "i1", "stopped");
+    assert!(reads_inner_tag(stopped));
+    assert!(stopped.contains("switch i32 "));
+}
+
+#[test]
 fn hosted_projections_retain_debug_ancestors_and_other_instructions() {
     // TOPAL-COMPILER-DEBUG-001, TOPAL-COMPILER-O0-001
     let mut body = FunctionBody::new(0);
