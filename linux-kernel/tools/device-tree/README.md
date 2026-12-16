@@ -104,7 +104,10 @@ zero, no address for a one-byte block map and rejection of a one-byte
 directory block.
 The [geometry reader](../../kernel/filesystems/ext4.t) should receive
 the same 1024 bytes from two 512-byte replies and from the middle
-of a 4096-byte reply. Neither result qualifies a mount.
+of a 4096-byte reply. Check byte 339 in the wide block count. Its
+nonzero value makes the volume too large for the selected partition.
+The [geometry prefix](../../step-4-root-block.md#primary-ext4-record)
+must include this byte. Neither transfer qualifies a mount.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4.py -f -v \
@@ -812,6 +815,19 @@ rtk scripts/run_bounded.py --memory-limit 1455M -- env CARGO_INCREMENTAL=0 CARGO
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_search.py -f -v \
   Ext4QueueSearch.test_found Ext4QueueSearch.test_missing Ext4QueueSearch.test_invalid_tail
+```
+
+For the [member comparison](test_ext4_queue_search.py), keep inode
+11 selected and supply sector 2117 as submission 22. Its first half
+contains the record. The second half contains 256 bytes of padding.
+Expect exactly the first 256 bytes and an idle port in both cases.
+The [synthetic inode constructor](test_ext4_inode.py) uses the inode
+number in the checksum seed. A record checksummed for inode 13 must
+leave the target unavailable even though both slots are allocated.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_search.py -f -v \
+  Ext4QueueSearch.test_member Ext4QueueSearch.test_other_inode
 ```
 
 ## Check a short symbolic link
