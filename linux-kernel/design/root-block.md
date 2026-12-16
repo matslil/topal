@@ -773,6 +773,37 @@ search selects the same inode request as a listing lookup, with the
 same tickets and target checks. Neither result grants access. Indexed
 nodes, hash cookies and namespace changes remain separate obligations.
 
+## TK-EXT4-COMPONENT-LOAD-001
+
+TK-DEC-541 connects one pending [exact search](#tk-ext4-search-001)
+to the [reader reports](#tk-virtio-reader-001) through the
+[selected inode](#tk-ext4-lookup-001). Accept a plain or delegated
+name search, including one in a granted child. Refuse a listing,
+a completed walk or an unavailable walk. The serialized owner pins
+the view, grants consecutive positive tickets up to an exclusive end
+and supplies reusable result capacity. Check the bound, history and
+capacity before each request. Require a ticket only when a read is
+needed. Each complete block consumes one ticket, however many device
+transfers it takes. Check all directory blocks before selecting an
+inode. A hit requires one further ticket for its exact slot.
+
+Retain the checked predecessor and selection together. The owner
+submits that selection and returns a report without supplying a new
+ticket or capacity. Waiting without a delivery preserves the request.
+Waiting with bytes or completion without bytes ends the operation
+as a read failure. Match the complete region, ticket, offset, declared
+count and actual length before advancing the corresponding decoder.
+Exhaustion, mismatches and invalid metadata cannot establish absence.
+Cancellation prevents later reports from advancing the lookup. The
+owner must still retire any outstanding read and recover the port.
+
+Only a completed miss retains the walk for the [open owner](#tk-ext4-miss-001).
+Preserve the distinction between an independent search and a delegated
+request. Only the checked inode supplies a member target. Neither
+outcome grants access, spends a descriptor or authorizes another
+component. This protocol operates on byte selections on either board.
+Queue operation and stable media remain provider obligations.
+
 ## TK-EXT4-LINK-001
 
 TK-DEC-498 reads [short link text](../knowledge/common/kernel-design.md#lk-core-ext4-013--short-symbolic-links)

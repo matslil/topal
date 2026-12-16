@@ -789,6 +789,33 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4Search.test_child Ext4Search.test_grant Ext4Search.test_target Ext4Search.test_alias
 ```
 
+### Check the component loader
+
+Start with the [component contract](../../design/root-block.md#tk-ext4-component-load-001)
+and the [synthetic cases](test_ext4_component_load.py). Review the
+[hosted comparison](#check-the-published-directory-modules) first.
+The loader uses the four checksum and filesystem modules from
+the [root metadata sequence](#check-the-ext4-root-metadata-sequence).
+The small fixture starts with an allocated root. It needs no device,
+image or VM. Check the first block at 25 KiB and the inode 11 record
+at `8192 + 10 × 256 = 10752` bytes. Each request retains the granted
+capacity of 1024 bytes, even when it needs only 256.
+
+Waiting must preserve the selection. Cancellation, mismatches and
+failed reads must leave no target or evidence of absence. Two tickets
+are sufficient to report a miss in one block. A hit needs a third.
+Only a delegated miss should retain the original open request. For
+two blocks the second bitmap request must use a new ticket, even
+when the first block contained the name. An invalid final checksum
+must prevent the inode request.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_component_load.py -f -v \
+  Ext4ComponentLoad.test_selected Ext4ComponentLoad.test_admission Ext4ComponentLoad.test_reports \
+  Ext4ComponentLoad.test_missing Ext4ComponentLoad.test_exhausted Ext4ComponentLoad.test_two_blocks \
+  Ext4ComponentLoad.test_wrong_inode Ext4ComponentLoad.test_child
+```
+
 ### Check one queue through directory search
 
 Follow the [metadata schedule](#check-the-ext4-root-metadata-sequence)
