@@ -14,6 +14,7 @@ use topal_language::modules::{declared_libraries, select_source_modules};
 
 use crate::CompileError;
 use crate::DigestEntry;
+use crate::artifact::ArtifactSource;
 use crate::standard_library::{
     StandardLibrarySlice, source_interface_digest, standard_library_manifest_path,
 };
@@ -68,8 +69,18 @@ impl CheckedProgram {
         &self.shared_objects
     }
 
-    pub(crate) fn foreign_dependencies(&self) -> &[DigestEntry] {
-        &self.foreign_dependencies
+    pub(crate) fn into_link_inputs(
+        self,
+    ) -> (
+        ArtifactSource,
+        Vec<StaticArchiveLink>,
+        Vec<SharedObjectLink>,
+    ) {
+        (
+            ArtifactSource::new(&self.program, &self.foreign_dependencies),
+            self.static_archives,
+            self.shared_objects,
+        )
     }
 }
 

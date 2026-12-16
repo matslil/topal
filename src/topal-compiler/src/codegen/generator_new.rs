@@ -153,18 +153,18 @@ impl<'a> Generator<'a> {
             module.push_str(LIST_NESTED_INT_STRING_CORE_RUNTIME);
             module.push('\n');
         }
-        for global in &self.globals {
+        for global in self.globals {
             let _ = writeln!(module, "{global}");
         }
         module.push('\n');
-        for function in &self.functions {
-            module.push_str(function);
+        for function in self.functions {
+            module.push_str(&function);
             module.push('\n');
         }
         module.push_str(
             "define void @_start() naked noreturn nounwind {\nentry:\n  call void asm sideeffect \"andq $$-16, %rsp\\0A\\09callq topal.main\\0A\\09xorl %edi, %edi\\0A\\09callq topal.platform.exit\", \"~{rax},~{rcx},~{rdx},~{rsi},~{rdi},~{r8},~{r9},~{r10},~{r11},~{memory},~{dirflag},~{fpsr},~{flags}\"()\n  unreachable\n}\n\n",
         );
-        module.push_str(&self.debug.finish());
+        self.debug.append_to(&mut module);
         module
     }
 
