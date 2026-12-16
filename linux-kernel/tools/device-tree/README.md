@@ -1262,6 +1262,7 @@ before comparing interpreter and compiler results.
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_range_descriptor.py -f -v \
   RangeDescriptor.test_refused RangeDescriptor.test_slots RangeDescriptor.test_reuse \
   RangeDescriptor.test_request RangeDescriptor.test_no_data RangeDescriptor.test_incomplete \
+  RangeDescriptor.test_collection RangeDescriptor.test_collection_failure \
   RangeDescriptor.test_publication RangeDescriptor.test_decision RangeDescriptor.test_report \
   RangeDescriptor.test_errors RangeDescriptor.test_failed_receipt
 ```
@@ -1270,6 +1271,11 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_vfs.py -f -v \
   Ext4Vfs.test_descriptor
 ```
+
+In the [storage receipt cases](../../step-4-source-descriptors.md#confirming-a-piece-for-the-storage-provider),
+expect a receipt for `ab` and a request for the remaining three bytes.
+The last piece has a receipt without another request. A failed
+assembly has neither, including after a later matching suffix.
 
 In the combined case look for description 5, serial 1, bytes `ab`,
 a return of 2 and a second two-byte request at offset 2. In the
