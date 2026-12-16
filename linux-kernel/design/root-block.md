@@ -715,6 +715,38 @@ failed read has no piece to deliver. Provider acceptance and application
 delivery are separate observations. Neither confers authority to open
 a file or mount a volume.
 
+## TK-EXT4-FILE-LOAD-001
+
+TK-DEC-542 schedules one [range request](#tk-ext4-range-001) from
+the [VFS](immutable-file-description.md#tk-vfs-range-read-001).
+Require the exact verified file view and a nonempty interval entirely
+inside that file. Zero and EOF are already handled by the VFS.
+The owner supplies a positive first ticket, an exclusive end at or
+above it and nonnegative reusable block capacity. The loader retains
+one [file cursor](#tk-ext4-file-001) and its ticket history throughout.
+Only a storage request needs an available ticket and full block space.
+Holes and unwritten extents can therefore supply a piece even with an
+empty ticket interval.
+
+Derive the selection from that cursor and grant. The owner submits
+it and supplies [reader reports](#tk-virtio-reader-001) without
+choosing a replacement ticket or capacity. Waiting without delivery
+preserves the selection. Contradictory or missing delivery is a read
+failure. Require a matching complete block before advancing the cursor
+and consuming one ticket. A bitmap and its data use separate tickets.
+Never turn a failed read into zeros or EOF.
+
+Offer one versioned piece at a time. Before advancing, require the
+owner's confirmation of the exact view, offset and bytes accepted
+into the private VFS assembly. Also match its next window against the
+retained cursor, including the remaining length. Only acceptance of
+the final piece with no next window completes the load. Unavailable
+selection, a mismatched reply or an out-of-order operation while
+active makes the load unavailable. Cancellation discards an outstanding
+selection or offer. Terminal states ignore later input. The owner still
+retires outstanding I/O, pins the file and mount and decides whether
+to publish the [application transfer](immutable-file-description.md#tk-vfs-range-descriptor-001).
+
 ## TK-EXT4-DESCENT-001
 
 TK-DEC-492 checks the two [leading entries](../knowledge/common/kernel-design.md#lk-core-ext4-011--child-directories)

@@ -2736,6 +2736,202 @@ pub range-piece is fn (state : FileRead) -> Optional ((Int, Int, Int, Int, Int, 
     FilePiece fields then cursor-piece fields
     otherwise absent
 
+# TK-DEC-542. Retain one file cursor across reader reports and VFS
+# pieces. Only the VFS assembles the bytes and commits the position.
+pub FileLoad is Union
+  NoFileLoad
+  FailedFileLoad
+  CancelledFileLoad
+  FinishedFileLoad
+  ActiveFileLoad : (FileRead, Int, Int, Int)
+
+pub FileLoadPhase is Enum (FileLoadUnavailable, FileLoadReadFailed, FileLoadCancelled, FileLoadWaiting, FileLoadOffering, FileLoadComplete)
+
+active-file-phase is fn ((state : FileRead, ticket : Int, stop : Int, space : Int)) -> FileLoadPhase
+  state
+    WaitingFile fields then FileLoadWaiting
+    FilePiece fields then FileLoadOffering
+    otherwise FileLoadUnavailable
+
+pub file-load-phase is fn (load : FileLoad) -> FileLoadPhase
+  load
+    NoFileLoad then FileLoadUnavailable
+    FailedFileLoad then FileLoadReadFailed
+    CancelledFileLoad then FileLoadCancelled
+    FinishedFileLoad then FileLoadComplete
+    ActiveFileLoad fields then active-file-phase fields
+
+schedule-file-block is fn (state : FileRead, (ticket : Int, stop : Int, space : Int)) -> FileLoad
+  file-request (state, (ticket, space))
+    None then NoFileLoad
+    Some selection then ActiveFileLoad (state, ticket, stop, space)
+
+available-file-block is fn (state : FileRead, (ticket : Int, stop : Int, space : Int)) -> FileLoad
+  ticket < stop
+    false then NoFileLoad
+    true then schedule-file-block (state, (ticket, stop, space))
+
+schedule-file is fn (state : FileRead, (ticket : Int, stop : Int, space : Int)) -> FileLoad
+  state
+    UnavailableFileRead then NoFileLoad
+    WaitingFile fields then available-file-block (state, (ticket, stop, space))
+    FilePiece fields then ActiveFileLoad (state, ticket, stop, space)
+
+within-file? is fn (
+  (device : Int, generation : Int, base : Int, span : Int, number : Int, version : Int, size : Int, mode : Int, links : Int),
+  (offset : Int, amount : Int)
+) -> Boolean
+  (offset >= 0) and ((amount > 0) and (amount <= (size - offset)))
+
+start-file-load is fn (
+  (target : MemberTarget, ticket : Int, stop : Int, space : Int),
+  (view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), offset : Int, amount : Int)
+) -> FileLoad
+  grant is (ticket > 0) and ((ticket <= stop) and (space >= 0))
+  grant and (within-file? (view, (offset, amount)))
+    false then NoFileLoad
+    true then schedule-file (start-range (target, (view, offset, amount)), (ticket, stop, space))
+
+pub file-load is fn (
+  (target : MemberTarget, request : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)),
+  (ticket : Int, stop : Int, space : Int)
+) -> FileLoad
+  request
+    None then NoFileLoad
+    Some window then start-file-load ((target, ticket, stop, space), window)
+
+scheduled-file-request is fn (
+  (state : FileRead, ticket : Int, stop : Int, space : Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  file-request (state, (ticket, space))
+
+pub file-load-request is fn (load : FileLoad) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+  load
+    ActiveFileLoad fields then scheduled-file-request fields
+    otherwise absent
+
+scheduled-file-piece is fn (
+  (state : FileRead, ticket : Int, stop : Int, space : Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)
+  range-piece state
+
+pub file-load-piece is fn (load : FileLoad) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int) is None
+  load
+    ActiveFileLoad fields then scheduled-file-piece fields
+    otherwise absent
+
+file-without-delivery is fn (load : FileLoad, waiting : Boolean) -> FileLoad
+  waiting
+    true then load
+    false then FailedFileLoad
+
+file-with-delivery is fn (
+  (state : FileRead, ticket : Int, stop : Int, space : Int),
+  report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
+) -> FileLoad
+  report waiting
+    true then FailedFileLoad
+    false then schedule-file (file-return ((state, ticket, space), report delivered), (ticket + 1, stop, space))
+
+scheduled-file-report is fn (
+  (state : FileRead, ticket : Int, stop : Int, space : Int),
+  report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
+) -> FileLoad
+  report delivered
+    None then file-without-delivery (ActiveFileLoad (state, ticket, stop, space), report waiting)
+    Some bytes then file-with-delivery ((state, ticket, stop, space), report)
+
+active-file-report is fn (
+  (state : FileRead, ticket : Int, stop : Int, space : Int),
+  report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
+) -> FileLoad
+  fields is (state, ticket, stop, space)
+  active-file-phase fields
+    FileLoadWaiting then scheduled-file-report (fields, report)
+    otherwise NoFileLoad
+
+pub file-load-return is fn (
+  load : FileLoad,
+  report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
+) -> FileLoad
+  load
+    ActiveFileLoad fields then active-file-report (fields, report)
+    otherwise load
+
+same-remainder? is fn (
+  (target : MemberTarget, offset : Int, amount : Int),
+  (view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), start : Int, count : Int)
+) -> Boolean
+  ((amount > 0) and ((offset = start) and (amount = count))) and (matching-view? (member-view target, view))
+
+finish-file-load is fn (amount : Int) -> FileLoad
+  amount = 0
+    true then FinishedFileLoad
+    false then NoFileLoad
+
+continue-file-load is fn (
+  (target : MemberTarget, tickets : List Int, offset : Int, amount : Int, retained : FileMap),
+  (grant : (Int, Int, Int), window : ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+) -> FileLoad
+  same-remainder? ((target, offset, amount), window)
+    false then NoFileLoad
+    true then schedule-file (begin-file (target, tickets, offset, amount, retained), grant)
+
+resume-file-load is fn (
+  (target : MemberTarget, tickets : List Int, offset : Int, amount : Int, retained : FileMap),
+  (grant : (Int, Int, Int), remaining : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+) -> FileLoad
+  remaining
+    None then finish-file-load amount
+    Some window then continue-file-load ((target, tickets, offset, amount, retained), (grant, window))
+
+advance-file-load is fn (
+  (state : FileRead, ticket : Int, stop : Int, space : Int),
+  remaining : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+) -> FileLoad
+  continuation state
+    NoPiece then NoFileLoad
+    StartReading fields then resume-file-load (fields, ((ticket, stop, space), remaining))
+
+expected-file-piece? is fn (
+  expected : ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int),
+  receipt : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)
+) -> Boolean
+  receipt
+    None then false
+    Some observed then expected = observed
+
+accepted-file-piece? is fn (
+  offered : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int),
+  receipt : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)
+) -> Boolean
+  offered
+    None then false
+    Some expected then expected-file-piece? (expected, receipt)
+
+accept-file-load is fn (
+  (state : FileRead, ticket : Int, stop : Int, space : Int),
+  (receipt : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), remaining : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+) -> FileLoad
+  accepted-file-piece? (range-piece state, receipt)
+    false then NoFileLoad
+    true then advance-file-load ((state, ticket, stop, space), remaining)
+
+pub file-load-accept is fn (
+  load : FileLoad,
+  (receipt : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), remaining : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+) -> FileLoad
+  load
+    ActiveFileLoad fields then accept-file-load (fields, (receipt, remaining))
+    otherwise load
+
+pub cancel-file-load is fn (load : FileLoad) -> FileLoad
+  load
+    ActiveFileLoad fields then CancelledFileLoad
+    otherwise load
+
 # TK-DEC-494. Only an independently granted directory view can start
 # another walk. Derive the child, its parent and its history from the
 # completed lookup. The caller cannot supply a new allocation map.

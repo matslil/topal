@@ -270,6 +270,9 @@ The [1 KiB block case](step-4-root-block.md#reading-through-the-installed-descri
 follows 14 transfers through a five-byte read and EOF, including
 in the combined pathname comparison. A mismatched copy receipt leaves
 the first five bytes available at offset zero.
+The [ext4 file loader](step-4-root-block.md#scheduling-a-file-window)
+retains the selection through partial reports and checks the accepted
+piece and remaining VFS window before reading a second block.
 Live storage and a mounted root remain open.
 The [short link reader](step-4-root-block.md#reading-a-short-symbolic-link)
 keeps that path separate from the text in the inode. It checks the
