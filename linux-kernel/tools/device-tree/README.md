@@ -930,7 +930,10 @@ For the [complete read](../../step-4-root-block.md#reading-through-the-installed
 use the ten modules from the second comparison. Check the smaller
 filesystem's descriptor width and inode offsets. The [file loader](#check-the-ext4-file-loader)
 must retain tickets 18 and 19 through the respective half-block
-reports. The reader needs both sectors of block 30 even though the
+reports. Follow the [retained open](../../step-4-root-block.md#retaining-the-opened-file-for-a-read)
+from `open-backing` to `open-file-load`. The [VFS provider request](../../step-4-source-descriptors.md#starting-a-read-on-the-right-open-description)
+must name description 5. A failed copy permits the same initial
+request and EOF has none. The reader needs both sectors of block 30 even though the
 file ends in the first. Expect the VFS to acknowledge only `abcde`
 and no remaining window. Verify the loader has finished before
 checking the two copy receipts. A rejected copy leaves the offset
@@ -961,7 +964,8 @@ For the [positional read](../../step-4-root-block.md#reading-across-two-blocks-o
 review the same twelve modules and the two extents in `small_records`.
 Starting at 1021 leaves three bytes in block 30. The VFS must
 acknowledge those bytes and request four more before the loader
-selects block 27. Check both half-block reports, the final `XYZHELL`
+selects block 27. A partial assembly must give no new provider start.
+Check both half-block reports, the final `XYZHELL`
 and the unchanged starting position of a subsequent sequential read.
 
 ```sh

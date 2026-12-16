@@ -282,6 +282,10 @@ piece and remaining VFS window before reading a second block. Both
 The [positional read](step-4-root-block.md#reading-across-two-blocks-on-one-queue)
 follows 18 transfers across two extents. It returns seven bytes
 at offset 1021 and leaves the next sequential request at zero.
+The [initial storage request](step-4-source-descriptors.md#starting-a-read-on-the-right-open-description)
+identifies the live open description. The [retained file](step-4-root-block.md#retaining-the-opened-file-for-a-read)
+supplies the checked inode for that description. A different open
+of the same file cannot start its loader.
 The [child directory read](step-4-root-block.md#reading-through-a-child-directory-on-one-queue)
 follows 19 transfers for `/disk/bin//shell`, installs descriptor 4,
 rejects a mismatched copy and returns `abcde` before EOF. Both
