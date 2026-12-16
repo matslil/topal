@@ -302,8 +302,10 @@ mount, suffix and inode grant before replying to a delegated link read.
 The [delegated open](step-4-root-block.md#opening-an-ext4-member)
 can use one ordinary name from a final relative link to continue in
 the containing directory. The synthetic `/bin/sh` open selects
-`busybox` under a separate grant and returns descriptor 0. No program
-was run from that file. A [pathname from the VFS](step-4-root-block.md#searching-from-a-delegated-pathname)
+`busybox` under a separate grant and returns descriptor 0. The
+[first read](step-4-root-block.md#reading-the-target-of-a-relative-link)
+rejects both earlier inode tickets and offers the five text bytes
+`hello`. No program was run from that file. A [pathname from the VFS](step-4-root-block.md#searching-from-a-delegated-pathname)
 now supplies successive names to the root and child directory search.
 The synthetic `/disk/bin//shell` comparison reaches the same descriptor
 through two directory grants and a final regular-file decision.
