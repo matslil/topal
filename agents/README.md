@@ -10,7 +10,8 @@ when the task calls for them.
 | --- | --- |
 | Plan a feature or follow a correction through the language and tools | [topal-change](../.agents/skills/topal-change/SKILL.md) |
 | Resolve a disputed claim or check an external interface and its provenance | [topal-research](../.agents/skills/topal-research/SKILL.md) |
-| Reproduce a bug, compare tools or diagnose a Linux or Topal guest failure | [topal-debug](../.agents/skills/topal-debug/SKILL.md) |
+| Choose evidence for a bug, tool disagreement or guest failure | [topal-debug](../.agents/skills/topal-debug/SKILL.md) |
+| Resume after a reported safety interruption, including a request to try again | [Check the handoff first](../.agents/skills/topal-debug/SKILL.md#resume-from-evidence) |
 | Check a change, investigate a test result or review a PR | [topal-verify](../.agents/skills/topal-verify/SKILL.md) |
 | Learn from a recurring problem or substantial delivery | [topal-retrospective](../.agents/skills/topal-retrospective/SKILL.md) |
 

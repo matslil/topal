@@ -11,6 +11,126 @@ to check each link and the [validation strategy](../../../se/validation-strategy
 to exercise the intended use. Select relevant cases from the
 [test strategy](../../../se/test-strategy.md).
 
+Before selecting a command or retry, [check the diagnostic method](../topal-debug/SKILL.md#choose-the-evidence-first).
+If the question concerns a saved observation, read just the relevant
+fields. For example, [check both Linux boot records](../../../linux-kernel/labs/qemu/x86_64/debugging.md#check-the-records-first)
+for container results. Stop there. Importing the test module would
+load lab helpers without adding evidence about those fields.
+For an interrupted validation, [match the report to the runner](../topal-debug/references/toolchain.md#check-one-validation-scope).
+Require evidence from the workload before reporting that it started.
+
+Before a test run, review the selected methods and their helpers for
+builds, guest launches, external effects and writes. A suite can
+exercise more than its name suggests.
+When offline and live checks share a suite, read the method names from
+source first. Check imports, setup and teardown before invoking a runner,
+even in discovery or list mode. Select the reviewed methods by full name
+and confirm the runner reported exactly those cases. If a name changed,
+inspect the replacement before using it.
+
+Before running a Python test file directly, follow the script entry
+point to the runner. For example, check that `unittest.main()` receives
+the selected names and fail-fast option. A file that only declares test
+classes can run imports and exit successfully with no tests. If the
+runner is missing or replaces the arguments, inspect the intended
+invocation in source. Keep the selection narrow and verify the report.
+
+For `topal test`, [trace the final value](../topal-debug/references/toolchain.md#check-what-one-topal-test-can-start)
+before running a case. One selected test can start a separate application.
+For a hosted comparison, [review the selected source files](../topal-debug/references/toolchain.md#review-the-selected-source-files)
+for each tool before the first run. Verify that every supported entry
+point uses the intended fixture. Compiler metadata checked after a build
+cannot establish which files the interpreter already evaluated.
+
+Before running a test, check what the runner reports if an assertion fails.
+For example, a Python test can include compiler diagnostics in its
+failure message or display both byte sequences. Use [invented values](../topal-debug/references/toolchain.md#check-arithmetic-and-delivery-with-data)
+even for the expected answer. If a failure would reveal private
+state, stay with source review or isolate the comparison on fixed data.
+Check the reporting helper too. A fallback that prints the last lines
+of a failed run can expose the whole command or the input. Report the
+case, [last confirmed stage](../topal-debug/references/toolchain.md#unexpected-hosted-exit)
+and first missing or differing result. Keep raw output private even
+when the report is incomplete.
+
+For Cargo, review the package, target, enabled features and build steps
+separately from the test body. Even a list request can compile a target
+and run build scripts. A successful exit with zero matching cases leaves
+the claim unchecked. The [compiler example](../topal-debug/references/toolchain.md#check-compiler-options-without-running-a-workload)
+shows how to verify the target without broadening the run.
+
+## Check where a run stops
+
+After a safety interruption, follow each proposed output to its next
+consumer. Check that the steps together answer an independent question
+and leave out the paused operation, including prerequisites, cache
+misses and cleanup. A useful review question is “If every generated file were
+missing, what would run?” Answer from source. Leave existing files
+intact. If the answer is uncertain, use the [direct comparisons](../topal-debug/SKILL.md#choose-the-evidence-first)
+that can be established from the available records.
+
+Review the proposed method on paper first. Would a missing report
+start a producer? Would a mismatch schedule a retry? If so, read
+the saved fields directly and report missing or stale evidence.
+Leave automatic recovery off the path of an offline check.
+
+For an offline reader test, verify the failure path too. Use a fixed missing
+field or malformed value in a synthetic record. Keep the original file
+intact. If testing a consumer with a mock, check that it reports the
+missing evidence without calling the producer. Leave regeneration to
+a separately assessed operation.
+
+For a mock, follow the selected method to each call that could launch a
+tool. Check where it looks up the function and when the mock takes effect.
+A mock of a helper cannot intercept a direct call in another method or
+an earlier import. If any path is uncertain, stay with source review.
+See the [bounded runner example](../topal-debug/references/toolchain.md#check-a-refusal-without-starting-a-command).
+
+Check loops, queued jobs and test framework behavior. For example,
+[`topalc test --exact`](../topal-debug/references/toolchain.md#compiled-behavior-and-cost)
+still runs two profiles by default, even if the first fails. In Python,
+`unittest.TestCase.subTest` can record a failure and let the next iteration
+start. To check a sequence of dependent profiles, replace the tool
+and application calls with mocks. Let the first compiler mock report
+success but supply no metadata. Expect one compiler call, no launch,
+no second build and an error identifying the first profile. Repeat with
+a mismatched [output digest](../topal-debug/references/toolchain.md#published-functions-and-build-inputs).
+Use plain text as the output and vary the synthetic record. Keep the
+launch mocked even for the matching control. Check every helper the
+example uses. Single-file and directory tests can have different loops.
+
+Keep dependent steps in one comparison that propagates the first
+failure. Select fail-fast mode for a diagnostic batch when later cases
+depend on earlier results. It cannot stop work that already started.
+For a safety notice, [stop affected work](../topal-debug/SKILL.md#when-execution-is-unavailable)
+regardless of the runner's exit status.
+
+If the hosted program itself [exits unexpectedly](../topal-debug/references/toolchain.md#unexpected-hosted-exit),
+check the runner with a simulated unsuccessful return after a matching
+manifest. Verify one application call, no later profile and a failure
+that names the stage. Keep all launches mocked. This checks the runner
+without reproducing the termination.
+
+If a later comparison reports unexpected application inputs, stop
+before staging or running it. Check the fixture setup for files left
+by an earlier batch. Give each batch a fresh temporary directory for
+the application, libraries and outputs. Keep the empty-directory check
+and leave unfamiliar files alone. To test isolation, mock both the
+interpreter and compiler stages. Make the first batch agree and the
+second disagree in the interpreter. Verify distinct directories, one
+compiler stage and no third batch. See [source selection](../topal-debug/references/toolchain.md#review-the-selected-source-files).
+
+Use an independent source or model check only when its effects are
+known and it leaves any denied behavior out. Record which integration
+checks remain open. Never count an omitted or blocked run as a pass.
+
+For [guest records](../topal-debug/references/toolchain.md#check-a-guest-record-as-data),
+report source selection, byte encoding and observed delivery separately.
+Two implementations sharing the same constants can agree on the wrong
+answer. Derive the expected bytes from the pinned contract and fixture.
+
+## Select evidence for the claim
+
 | Claim | Useful evidence |
 | --- | --- |
 | Design or formal rule | Trace the requirement to the rule and back. Work through a valid example, rejection, boundary and interaction. Check for ambiguity and an observable diagnostic. |
@@ -21,14 +141,28 @@ to exercise the intended use. Select relevant cases from the
 | Instructions or skills | Check discovery, syntax, links and authority. Walk through success, expected failure and unavailable prerequisites. Verify commands against this checkout and distinguish inspection from execution. |
 
 Run memory-intensive checks through [the bounded runner](../../../scripts/run_bounded.py),
-including Cargo formatting, builds, tests and Clippy. From the repository root,
-these examples select one Topal case and one Rust integration suite.
+including Cargo formatting, builds, tests and Clippy. For a selection
+question about the [self-check](../../../tests/standard-library/harness.t),
+use just its file from the repository root. Expect exactly its path and
+stop. A missing or unexpected result leaves selection unverified.
 
 ```sh
-rtk scripts/run_bounded.py -- target/debug/topal test --list --filter harness tests/standard-library
-rtk scripts/run_bounded.py -- target/debug/topal test --jobs 1 --exact tests/standard-library/harness.t tests/standard-library
-rtk scripts/run_bounded.py -- cargo test -p topal-lsp --test protocol
+rtk scripts/run_bounded.py --memory-limit 512M -- target/debug/topal test --list tests/standard-library/harness.t
 ```
+
+For a separate execution check, review the self-check and its result
+type first. Expect one `PASS` for that path and zero failures.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- target/debug/topal test tests/standard-library/harness.t
+```
+
+To check which diagnostic the editor test expects, read the
+[LSP transcript](../../../src/topal-lsp/tests/protocol.rs). The fixture
+sends `#` on open and expects `E-UNKNOWN-TOKEN`. That answers the
+expectation question. Verifying actual delivery would require the Rust
+integration test, which starts a [language server](../../../src/topal-lsp/src/main.rs)
+over standard input and output.
 
 Use binaries built for the revision being verified. Check the selection actually
 ran. For a failed check, inspect the baseline, expected result, setup and first
@@ -40,5 +174,18 @@ which changed behavior it could miss and add focused evidence for material gaps.
 Review the complete diff, including trace links and unintended semantic changes.
 Report the revision, scenario or ID, method, result, limits and remaining human
 decisions. Distinguish failed, inconclusive and unrun checks. Record risk and
-actual review independence. For requested changes, commit coherent increments,
-push and open a PR following the repository rules. Leave merging to the human.
+actual review independence.
+
+## Check open pull requests
+
+Before opening a PR, include every open PR in the repository, even
+drafts and branches without auto-merge. Check each current head against
+its actual base. When changes overlap, also check whether they can land
+together. Resolve conflicts on the branches in scope and verify the
+result. Recheck if the base or either head moves.
+
+Report conflicts, draft status, reviews and checks separately. A clean
+merge with no reported checks leaves CI unconfirmed. Commit each stage
+and push to the existing PR for that step, or open one if needed.
+Preserve draft and auto-merge settings unless explicitly asked to
+change them. Leave the merge decision to the human.
