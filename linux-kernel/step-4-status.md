@@ -248,7 +248,9 @@ require hash cookies. A search result supplies no listing or second lookup.
 The [single queue comparison](step-4-root-block.md#following-the-queue-to-a-name)
 uses the individual metadata decoders and follows 21 synthetic transfers
 to the inode request for `bin`. A missing name and an invalid directory
-checksum give separate answers. The [full loader and search together](step-4-root-block.md#hosted-compiler-resources)
+checksum give separate answers. The [22nd transfer](step-4-root-block.md#reading-the-selected-inode)
+supplies the selected inode. The reader rejects a record checksummed
+for another allocated slot. The [full loader and search together](step-4-root-block.md#hosted-compiler-resources)
 still lack compiled verification.
 The [short link reader](step-4-root-block.md#reading-a-short-symbolic-link)
 keeps that path separate from the text in the inode. It checks the

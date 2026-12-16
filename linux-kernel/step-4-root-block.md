@@ -1718,7 +1718,7 @@ An exact match needs both. The search supplies no directory listing.
 
 Inode 11 is ten 256-byte slots into the table at block 8. Its byte
 offset is `8 × 4096 + 10 × 256 = 35328`. The partition begins at
-sector 2048, so ticket 17 should select sector `2048 + 35328 / 512 = 2117`.
+sector 2048, so ticket 17 selects sector `2048 + 35328 / 512 = 2117`.
 Ticket 16 already belongs to the directory read.
 
 All three [hosted cases](tools/device-tree/README.md#check-one-queue-through-directory-search)
@@ -1729,6 +1729,32 @@ artifact before execution. The name `bin` selected the slot above.
 made the search unavailable. In both negative cases the port was idle
 and no inode frame was available. This comparison stops at the frame
 for inode 11. It does not establish a mount or live I/O.
+
+#### Reading the selected inode
+
+The [next two cases](tools/device-tree/test_ext4_queue_search.py)
+add a 22nd transfer on that port. The group bitmap also marks block
+21, which the new directory inode names. Both cases select inode 11
+with ticket 17. The transport delivers the first 256 bytes of sector
+2117 and returns to idle. The comparison checks the full delivery,
+including partition, position and every byte. The second half of the
+sector contains only padding.
+
+The [member reader](design/root-block.md#tk-ext4-lookup-001) retained
+`bin`, inode 11, type hint 4 and the verified directory metadata.
+The directory had mode `040755`, two links, size 4096, extent flag
+`0x80000` and generation `0x1234ABCE`. Recomputing the checksum for
+inode 13 left the target unavailable even though both slots were
+allocated. No traversal grant or child block read follows.
+
+An earlier comparison ended with code 241 after the `-O0` artifact
+check and before a confirmed result. Its cause is unknown. The
+[geometry prefix](#primary-ext4-record) avoids repeated field scans
+over the entire header. The wide count, legacy format, primary read,
+last covered octet, explicit seed and check ordering cases all passed
+after this change. Both member cases passed in both interpreter modes
+and compiled x86-64 at `-O0` and `-O2` under the original 512 MiB limit
+with swap disabled and a 60-second deadline for each invocation.
 
 #### Hosted compiler resources
 

@@ -9,7 +9,7 @@ from test_ext4_blocks import FULL, ONES, marked
 from test_ext4_descriptor import SEED
 from test_ext4_directory import entries, sealed_leaf
 from test_ext4_extents import leaf
-from test_ext4_inode import changed, descriptor, inode
+from test_ext4_inode import GENERATION, changed, descriptor, inode
 from test_ext4_integrity import sealed
 from test_ext4_root_load import QUEUE, QUEUE_MAP, READ_SLOT, VIEW
 from test_virtio_message import expected as frame
@@ -52,6 +52,13 @@ child is member (selected, (17, 256))
 page-port is ack (page-done, page)
 child-start is begin (page-port, child)
 """
+TARGET = """
+# The requested inode fills the first half of the sector. The second
+# half has different bytes and must stay outside the delivery.
+child-done is transfer (child-start, receipts (22, record-bytes concat ones7))
+child-report is report (child-done, child)
+verified is filesystems ext4 member-target ((selected, 17, 256), child-report delivered)
+"""
 
 
 def selection(ticket, offset, length=4096):
@@ -61,20 +68,23 @@ def selection(ticket, offset, length=4096):
 class Ext4QueueSearch(HeaderComparison):
     show_stages = True
 
-    def search(self, name, found, *, bad_tail=False):
+    def queue_source(self, name, *, bad_tail=False, allocation=FULL):
         bits = marked({2, 11, 13})
-        row = descriptor(bitmap_crc=crc32c(bits, SEED), block_crc=crc32c(FULL, SEED))
+        row = descriptor(bitmap_crc=crc32c(bits, SEED), block_crc=crc32c(allocation, SEED))
         page = sealed_leaf(entries(4096))
         if bad_tail:
             page = changed(page, 4095)
         self.assertEqual(page[64:-12], bytes(4096 - 76))
         # Share the fixed zero-filled middle with the sector provider.
-        setup = (QUEUE + self.bind("desc", row) + self.bind("bits", bits)
-                 + self.bind("item", inode(mapping=leaf((0, 1, 20))))
-                 + QUEUE_MAP + READ_SLOT + ONES
-                 + self.bind("wanted", name) + self.bind("prefix", FULL)
-                 + self.bind("head-bytes", page[:64]) + self.bind("tail-bytes", page[-12:])
-                 + SEARCH)
+        return (QUEUE + self.bind("desc", row) + self.bind("bits", bits)
+                + self.bind("item", inode(mapping=leaf((0, 1, 20))))
+                + QUEUE_MAP + READ_SLOT + ONES
+                + self.bind("wanted", name) + self.bind("prefix", allocation)
+                + self.bind("head-bytes", page[:64]) + self.bind("tail-bytes", page[-12:])
+                + SEARCH)
+
+    def search(self, name, found, *, bad_tail=False):
+        setup = self.queue_source(name, bad_tail=bad_tail)
         self.compare_headers([
             ("filesystems ext4 root-view entry", VIEW),
             ("next-read (walk, (14, 4096))", "None"),
@@ -107,6 +117,29 @@ class Ext4QueueSearch(HeaderComparison):
 
     def test_invalid_tail(self):
         self.search(b"bin", None, bad_tail=True)
+
+    def check_member(self, number, expected):
+        # Both slots are allocated. Only the identity covered by the
+        # checksum differs. Ticket 17 and the sector remain unchanged.
+        used = marked({0, 1, 2, 3, 8, 9, 10, 11, 20, 21}, first=0, span=128)
+        data = inode(number, generation=GENERATION + 1, mapping=leaf((0, 1, 21)))
+        setup = self.queue_source(b"bin", allocation=used) + self.bind("record-bytes", data)
+        self.compare_headers([
+            ("found? selected", "Some true"),
+            ("child", selection(17, 35328, 256)),
+            ("inspect-frame child-start", frame(2117, ticket=17)),
+            ("child-report waiting", "false"),
+            ("child-report delivered", display(Some((REGION, 17, 35328, 256, data)))),
+            ("transport virtio-block port-phase (ack (child-done, child))", "Idle"),
+            ("filesystems ext4 target-info verified", display(expected)),
+        ], setup + TARGET, fields={"header": sealed()}, board=True)
+
+    def test_member(self):
+        facts = (4, 0o40755, 2, 4096, 0x80000, GENERATION + 1)
+        self.check_member(11, Some((b"bin", 11, 4, facts)))
+
+    def test_other_inode(self):
+        self.check_member(13, None)
 
 
 if __name__ == "__main__":
