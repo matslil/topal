@@ -1872,6 +1872,36 @@ deadlines and source, dependency and executable checks were unchanged.
 The [earlier directory case](#reading-the-selected-inode) passed
 again with the shared transfer fixture and the updated filesystem.
 
+#### Installing a descriptor after the queue lookup
+
+The [mount and file comparisons](tools/device-tree/test_ext4_queue_file.py)
+start with the same four inherited references. The namespace resolves
+`/disk/shell` with flag word zero and a zero link budget. It proposes
+description 5. The mount contract includes status 32768, a successful
+pathname copy, a clear close-on-exec bit and the delegation
+`(7, Some "shell", 5, false, false, true, 0)`. The suffix is a byte list.
+
+The queue caller takes those fixed observations as input. It obtains a
+fresh proposal from the table and supplies independent root and file
+grants. After the same 22 transfers, the [file owner](design/immutable-file-description.md#tk-vfs-range-descriptor-001)
+must acquire a reference for that proposal. Reusing the root grant
+produces no receipt. Even with the successful lookup outcome, the
+table then retains descriptor 3 and leaves descriptor 4 free.
+
+With the file grant, descriptor 4 refers to description 5, serial 1.
+The [x86-64 adapter](kernel/arch/x86_64/vfs/descriptor-arguments.t)
+routes a sequential request for seven bytes. The file has five bytes
+and the caller supplies capacity for five. The resulting window carries
+the verified inode version, offset zero and length five.
+
+Both sides of the contract passed in the directory and file interpreters
+and on hosted x86-64 at `-O0` and `-O2`. The two callers compare against
+the same values independently. An earlier single caller with all twelve
+modules passed both interpreters and exited with code 241 before a
+confirmed compiler build. The cause and that combined compiled result
+remain unknown. The comparisons kept the 512 MiB limit, disabled swap
+and the 60-second deadline for each invocation.
+
 #### Hosted compiler resources
 
 The initial `bin` case passed both interpreter modes. The unoptimized

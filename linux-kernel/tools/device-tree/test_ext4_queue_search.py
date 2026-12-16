@@ -65,10 +65,7 @@ verified is filesystems ext4 member-target ((selected, 17, 256), child-report de
 
 # TK-DEC-541. Only the loader supplies the three selections. Pass
 # both partial reports through it before completing the same reads.
-COMPONENT = """
-slot-port is ack (slot-done, slot)
-intent is (7, Some wanted, 9, false, false, false, 0)
-walk is filesystems ext4 open-root (entry, (Some intent, Some (intent, root-id)))
+LOAD_COMPONENT = """
 lookup is filesystems ext4 component-load (walk, (15, 18, 4096))
 ask-component is filesystems ext4 component-request
 resume is filesystems ext4 component-return
@@ -86,6 +83,12 @@ loaded is resume (searched, child-report)
 verified is filesystems ext4 component-target loaded
 pick is filesystems ext4 member-open
 backing is filesystems ext4 open-backing
+"""
+COMPONENT = """
+slot-port is ack (slot-done, slot)
+intent is (7, Some wanted, 9, false, false, false, 0)
+walk is filesystems ext4 open-root (entry, (Some intent, Some (intent, root-id)))
+""" + LOAD_COMPONENT + """
 opened is pick (verified, (Some intent, Some (intent, file-id)))
 wrong is pick (verified, (Some intent, Some (intent, root-id)))
 """
@@ -95,7 +98,7 @@ def selection(ticket, offset, length=4096):
     return display(Some((REGION, (ticket, offset, length, length))))
 
 
-class Ext4QueueSearch(HeaderComparison):
+class QueueComparison(HeaderComparison):
     show_stages = True
 
     def queue_records(self, name, *, bad_tail=False, allocation=FULL, table=ROOT_TABLE):
@@ -113,16 +116,22 @@ class Ext4QueueSearch(HeaderComparison):
                 + self.bind("wanted", name) + self.bind("prefix", allocation)
                 + self.bind("head-bytes", page[:64]) + self.bind("tail-bytes", page[-12:]))
 
-    def queue_source(self, name, **options):
-        return self.queue_records(name, **options) + SEARCH
-
-    def test_component(self):
+    def regular_records(self):
         used = marked({0, 1, 2, 3, 8, 9, 10, 11, 20, 21}, first=0, span=128)
         data = inode(13, mode=0o100644, size=5, mapping=leaf((0, 1, 21)))
         root = (*REGION[:4], 2, GENERATION, 4096, 0o755, 2)
         version = (*REGION[:4], 13, GENERATION, 5, 0o644, 2)
         setup = self.queue_records(b"shell", allocation=used) + self.bind("record-bytes", data)
         setup += f"root-id is {display(root)}\nfile-id is {display(version)}\n"
+        return setup, data, version
+
+
+class Ext4QueueSearch(QueueComparison):
+    def queue_source(self, name, **options):
+        return self.queue_records(name, **options) + SEARCH
+
+    def test_component(self):
+        setup, data, version = self.regular_records()
         self.compare_headers([
             ("filesystems ext4 root-load-phase finished", "RootReady"),
             ("mask", selection(15, 8192)),

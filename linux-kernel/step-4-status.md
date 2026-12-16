@@ -262,6 +262,10 @@ longer supply a target. These hosted checks use invented sectors.
 The [regular file comparison](step-4-root-block.md#following-a-regular-file-open-on-the-same-queue)
 follows the same port to a verified `shell` inode. Offering a backing
 for the open requires the separate grant for that file.
+The [descriptor check](step-4-root-block.md#installing-a-descriptor-after-the-queue-lookup)
+uses a separately checked mount request. The queue caller installs
+descriptor 4 and selects five bytes. The single caller including
+namespace resolution still lacks a compiled result.
 Live storage and a mounted root remain open.
 The [short link reader](step-4-root-block.md#reading-a-short-symbolic-link)
 keeps that path separate from the text in the inode. It checks the
