@@ -282,6 +282,9 @@ The [VFS proposal](step-4-source-descriptors.md#waiting-for-the-storage-provider
 keeps the original description and window with the accepted bytes.
 An [ext4 confirmation](step-4-root-block.md#confirming-a-piece-on-the-same-open)
 is required before the VFS continues the read or offers a transfer.
+The [next request on the same open](step-4-root-block.md#starting-the-next-read-on-the-same-open)
+uses the unused tickets from the completed load and checks allocation
+again even for the same block.
 The [positional read](step-4-root-block.md#reading-across-two-blocks-on-one-queue)
 follows 18 transfers across two extents. It returns seven bytes
 at offset 1021 and leaves the next sequential request at zero.

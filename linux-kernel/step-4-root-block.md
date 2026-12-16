@@ -2120,6 +2120,35 @@ that only a direct inode read could advance that way. The descriptor
 read became unavailable. Both the paired comparison and the direct
 two-block read passed the four modes after separating the interfaces.
 
+#### Starting the next read on the same open
+
+[TK-DEC-550](design/root-block.md#tk-ext4-file-series-001) keeps
+the target and unused tickets together after a successful collection.
+The [loader](kernel/filesystems/ext4.t) accepts the final collection
+and a fresh VFS request through `file-collection-next`. It uses the
+offset chosen by the VFS. The previous call may have been positional
+or its application copy may have failed.
+
+The [two-request comparison](tools/device-tree/test_ext4_file_load.py)
+read `ab` with tickets 18 and 19. The next request for `cde` checked
+the same bitmap and block with tickets 20 and 21. Replaying either
+earlier delivery failed. Retrying offset zero also began at ticket
+20. After the second call the exclusive stop at 22 prevented another
+block selection. A different description, stale view, oversized
+range, cancellation and repeated terminal receipt supplied no load.
+Both interpreters and hosted x86-64 at `-O0` and `-O2` agreed.
+
+With the [two sparse opens](#opening-the-same-sparse-inode-twice)
+the final collection could offer two zero bytes again with an empty
+ticket interval and zero block capacity. The first collection, a
+repeated terminal receipt and the other open all failed to start
+another read. This case and four loader cases passed in all four
+modes under 512 MiB with swap disabled and 60 seconds per invocation.
+
+The fixture tries alternative outcomes independently. A real owner
+must retire the previous request and use each collection once. It
+must still manage the lifetime of the description and its backing.
+
 #### Reading through the installed descriptor
 
 The [read comparison](tools/device-tree/test_ext4_queue_file.py) uses the

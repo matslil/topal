@@ -1350,11 +1350,18 @@ selection for the direct read and no continuation for the open file.
 Check the reply after a cancelled read, an out-of-order report and
 a failed transfer as well as a matching continuation.
 
+For [successive reads](../../step-4-root-block.md#starting-the-next-read-on-the-same-open),
+expect `ab` and `cde` from the same five-byte file. Check for four
+distinct tickets even though both reads select the same bitmap and
+data block. Retrying the first offset must also start with ticket 20.
+The [sparse case](test_ext4_open.py) can offer zeros with no tickets
+left. Its second open has a different identity despite the same bytes.
+
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_file_load.py -f -v \
   Ext4FileLoad.test_delivery Ext4FileLoad.test_two_blocks Ext4FileLoad.test_sparse \
   Ext4FileLoad.test_acceptance Ext4FileLoad.test_admission Ext4FileLoad.test_reports \
-  Ext4FileLoad.test_unallocated Ext4FileLoad.test_collection
+  Ext4FileLoad.test_unallocated Ext4FileLoad.test_collection Ext4FileLoad.test_series
 ```
 
 ## Check a root member through a descriptor

@@ -799,6 +799,31 @@ and issue no further confirmations. The owner uses only the reply
 from the current transition. It must still ensure serialized delivery,
 stable media, retirement of outstanding transfers and copy publication.
 
+## TK-EXT4-FILE-SERIES-001
+
+TK-DEC-550 lets one description serve another read from the unused
+part of its block ticket grant. Only the [collection](#tk-ext4-file-collection-001)
+that confirms the final piece of an open file can start the next
+load. Keep the verified target, description identity, first unused
+ticket, exclusive stop and block capacity together. A partial reply,
+direct inode read, failure, cancellation or further input to the
+terminal state supplies no continuation.
+
+Require a fresh [VFS request](immutable-file-description.md#tk-vfs-range-provider-001)
+for that same description. Check its full view and byte range again
+against the retained target. Start a fresh file cursor with the
+original lookup exclusions. Recheck allocation for initialized data,
+even on a second read of the same block. No caller-supplied target,
+ticket or capacity can replace the retained values. An empty interval
+still permits holes and unwritten extents. EOF needs no load.
+
+The serialized owner consumes the final collection once and supplies
+the next request only after resolving publication. A failed copy can
+leave the position unchanged and a positional read can select another
+offset. Neither restores consumed tickets. Keep the backing pinned and
+the grant exclusive across calls. Immutable values alone cannot ensure
+single use, exclude overlapping grants or establish a live descriptor.
+
 ## TK-EXT4-DESCENT-001
 
 TK-DEC-492 checks the two [leading entries](../knowledge/common/kernel-design.md#lk-core-ext4-011--child-directories)
