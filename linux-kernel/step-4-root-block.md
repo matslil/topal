@@ -1961,13 +1961,22 @@ starts at sector 2048. Each block spans two 512-byte sectors.
 | 11–12 | 18 | 2054–2055 | Fresh allocation check for file block 30 |
 | 13–14 | 19 | 2108–2109 | File contents |
 
-The [file reader](design/root-block.md#tk-ext4-file-001) refuses reuse
-of ticket 17. The bitmap alone supplies no file bytes. Sector 2108
-starts with `abcdeTAIL`. Although the first five bytes are already
-present, the queue withholds the delivery until sector 2109 arrives.
-The [range owner](design/immutable-file-description.md#tk-vfs-range-descriptor-001)
-gets only `abcde` with inode 13's version and offset zero. The port
-returns to idle.
+The [loader](design/root-block.md#tk-ext4-file-load-001) receives
+the VFS window and the half-open ticket interval [18, 20). Starting
+at 17 would reuse the inode ticket and yields no selection. One
+cursor retains the verified target and ticket history. Its next
+action either requests a block or offers bytes. The queue supplies
+a report after each of submissions 11 to 14. After the first sector
+of each block the same selection remains pending. Completing the
+bitmap supplies no file bytes.
+
+Sector 2108 starts with `abcdeTAIL`. Although the first five bytes
+are already present, the queue withholds delivery until sector 2109
+arrives. The [range owner](design/immutable-file-description.md#tk-vfs-range-descriptor-001)
+gets only `abcde` with inode 13's version and offset zero. It returns
+[the accepted piece](step-4-source-descriptors.md#confirming-a-piece-for-the-storage-provider)
+and no remaining window from that same call. The loader finishes with
+no outstanding selection or piece. The port returns to idle.
 
 The two receipts exercise independent outcomes of that same offer.
 With `abcdX` the adapter publishes no result and the original five
@@ -1989,6 +1998,16 @@ then completes the same 14 submissions and both receipt outcomes in
 one application. It passed in both interpreter modes and both compiler
 profiles. The receipts are invented values. Live device access,
 application memory transfers and mount lifetime are still unverified.
+
+After connecting the loader and the VFS report, the twelve-module
+caller stopped with code 241 after both interpreter checks. Storing
+the cursor once and [sharing checked metadata](#sharing-checked-location-metadata)
+each left the first build unconfirmed. With [union forwarding](#passing-an-unchanged-union-between-functions)
+both the full pathname and the separate descriptor case passed both
+interpreters, the artifact checks and the hosted x86-64 results at
+`-O0` and `-O2`. The two cases took 234 seconds together under the same
+512 MiB limit, with swap disabled and 60 seconds per invocation.
+The earlier exits remain unexplained.
 
 #### Hosted compiler resources
 

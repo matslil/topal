@@ -114,29 +114,35 @@ backing is filesystems ext4 open-backing
 """
 
 FILE_BLOCK = """
-file-request is filesystems ext4 file-request
-file-return is filesystems ext4 file-return
-piece is filesystems ext4 range-piece
-requested is filesystems ext4 range-read (verified, needed planned)
-allocation is file-request (requested, (18, 1024))
+read-window is filesystems ext4 file-load
+file-request is filesystems ext4 file-load-request
+file-return is filesystems ext4 file-load-return
+piece is filesystems ext4 file-load-piece
+requested is read-window ((verified, needed planned), (18, 20, 1024))
+allocation is file-request requested
 check-start is begin (ack (child-done, child), allocation)
 check-half is transfer (check-start, receipts (11, first-mask))
+waiting-map is file-return (requested, report (check-half, allocation))
 check-done is transfer (check-half, receipts (12, ones8))
 checked-map is report (check-done, allocation)
-allocated is file-return ((requested, 18, 1024), checked-map delivered)
-content is file-request (allocated, (19, 1024))
+allocated is file-return (waiting-map, checked-map)
+content is file-request allocated
 data-start is begin (ack (check-done, allocation), content)
 first-sector is lead concat (pad8 select-index (9 .. 512))
 data-half is transfer (data-start, receipts (13, first-sector))
 pending is report (data-half, content)
+waiting-content is file-return (allocated, pending)
 data-done is transfer (data-half, receipts (14, pad8))
 data-report is report (data-done, content)
-received is file-return ((allocated, 19, 1024), data-report delivered)
+received is file-return (waiting-content, data-report)
 final-port is ack (data-done, content)
 """
 
 PUBLISH_READ = PUBLISH + f"""
-ready is vfs immutable-file range-call-receive (planned, piece received)
+collection is vfs immutable-file range-call-collect (planned, piece received)
+feedback is vfs immutable-file range-collection-report collection
+assembled is filesystems ext4 file-load-accept (received, feedback)
+ready is vfs immutable-file range-collected-call collection
 offered is vfs immutable-file range-call-transfer ready
 confirm is vfs immutable-file range-confirm
 outcome is vfs immutable-file range-outcome
@@ -234,17 +240,24 @@ retained is vfs descriptors slots-return-state unconfirmed
             ("number installed", "Some 4"),
             ("current", "Some (5, 1)"),
             ("needed planned", display(Some((version, 0, 5)))),
-            ("file-request (requested, (17, 1024))", "None"),
+            ("file-request (read-window ((verified, needed planned), (17, 20, 1024)))", "None"),
             ("allocation", plan(18, 3)),
             ("inspect-frame check-start", frame(2054, ticket=18)),
+            ("file-request waiting-map", plan(18, 3)),
             ("piece allocated", "None"),
             ("content", plan(19, 30)),
             ("inspect-frame data-start", frame(2108, ticket=19)),
             ("inspect-frame data-half", frame(2109, ticket=19)),
             ("pending waiting", "true"),
             ("pending delivered", "None"),
+            ("file-request waiting-content", plan(19, 30)),
+            ("piece waiting-content", "None"),
             ("transport virtio-block port-phase final-port", "Idle"),
             ("piece received", display(Some((version, 0, b"abcde")))),
+            ("feedback", display((Some((version, 0, b"abcde")), None))),
+            ("filesystems ext4 file-load-phase assembled", "FileLoadComplete"),
+            ("file-request assembled", "None"),
+            ("piece assembled", "None"),
             ("offered", display(Some(b"abcde"))),
             ("value rejected", "None"),
             ("needed retry", display(Some((version, 0, 5)))),

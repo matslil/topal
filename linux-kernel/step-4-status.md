@@ -272,7 +272,8 @@ in the combined pathname comparison. A mismatched copy receipt leaves
 the first five bytes available at offset zero.
 The [ext4 file loader](step-4-root-block.md#scheduling-a-file-window)
 retains the selection through partial reports and checks the accepted
-piece and remaining VFS window before reading a second block.
+piece and remaining VFS window before reading a second block. Both
+14-transfer callers now use the loader and the [VFS collection report](step-4-source-descriptors.md#confirming-a-piece-for-the-storage-provider).
 Live storage and a mounted root remain open.
 The [short link reader](step-4-root-block.md#reading-a-short-symbolic-link)
 keeps that path separate from the text in the inode. It checks the

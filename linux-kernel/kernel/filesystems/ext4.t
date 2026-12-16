@@ -2738,20 +2738,23 @@ pub range-piece is fn (state : FileRead) -> Optional ((Int, Int, Int, Int, Int, 
 
 # TK-DEC-542. Retain one file cursor across reader reports and VFS
 # pieces. Only the VFS assembles the bytes and commits the position.
+FileLoadAction is Union
+  LoadBlock : (Int, Int, WalkRead)
+  OfferBytes : List Int
+
 pub FileLoad is Union
   NoFileLoad
   FailedFileLoad
   CancelledFileLoad
   FinishedFileLoad
-  ActiveFileLoad : (FileRead, Int, Int, Int)
+  ActiveFileLoad : (FileCursor, FileLoadAction, Int, Int, Int)
 
 pub FileLoadPhase is Enum (FileLoadUnavailable, FileLoadReadFailed, FileLoadCancelled, FileLoadWaiting, FileLoadOffering, FileLoadComplete)
 
-active-file-phase is fn ((state : FileRead, ticket : Int, stop : Int, space : Int)) -> FileLoadPhase
-  state
-    WaitingFile fields then FileLoadWaiting
-    FilePiece fields then FileLoadOffering
-    otherwise FileLoadUnavailable
+active-file-phase is fn ((cursor : FileCursor, action : FileLoadAction, ticket : Int, stop : Int, space : Int)) -> FileLoadPhase
+  action
+    LoadBlock fields then FileLoadWaiting
+    OfferBytes bytes then FileLoadOffering
 
 pub file-load-phase is fn (load : FileLoad) -> FileLoadPhase
   load
@@ -2761,21 +2764,30 @@ pub file-load-phase is fn (load : FileLoad) -> FileLoadPhase
     FinishedFileLoad then FileLoadComplete
     ActiveFileLoad fields then active-file-phase fields
 
-schedule-file-block is fn (state : FileRead, (ticket : Int, stop : Int, space : Int)) -> FileLoad
-  file-request (state, (ticket, space))
-    None then NoFileLoad
-    Some selection then ActiveFileLoad (state, ticket, stop, space)
+schedule-file-block is fn (
+  (cursor : FileCursor, skip : Int, amount : Int, action : WalkRead),
+  (ticket : Int, stop : Int, space : Int)
+) -> FileLoad
+  file-selection ((cursor, skip, amount, action), (ticket, space))
+    SelectedRange fields then ActiveFileLoad (cursor, LoadBlock (skip, amount, action), ticket, stop, space)
+    otherwise NoFileLoad
 
-available-file-block is fn (state : FileRead, (ticket : Int, stop : Int, space : Int)) -> FileLoad
+available-file-block is fn (
+  (cursor : FileCursor, skip : Int, amount : Int, action : WalkRead),
+  (ticket : Int, stop : Int, space : Int)
+) -> FileLoad
   ticket < stop
     false then NoFileLoad
-    true then schedule-file-block (state, (ticket, stop, space))
+    true then schedule-file-block ((cursor, skip, amount, action), (ticket, stop, space))
+
+offer-file-piece is fn ((cursor : FileCursor, bytes : List Int), (ticket : Int, stop : Int, space : Int)) -> FileLoad
+  ActiveFileLoad (cursor, OfferBytes bytes, ticket, stop, space)
 
 schedule-file is fn (state : FileRead, (ticket : Int, stop : Int, space : Int)) -> FileLoad
   state
     UnavailableFileRead then NoFileLoad
-    WaitingFile fields then available-file-block (state, (ticket, stop, space))
-    FilePiece fields then ActiveFileLoad (state, ticket, stop, space)
+    WaitingFile fields then available-file-block (fields, (ticket, stop, space))
+    FilePiece fields then offer-file-piece (fields, (ticket, stop, space))
 
 within-file? is fn (
   (device : Int, generation : Int, base : Int, span : Int, number : Int, version : Int, size : Int, mode : Int, links : Int),
@@ -2800,10 +2812,17 @@ pub file-load is fn (
     None then NoFileLoad
     Some window then start-file-load ((target, ticket, stop, space), window)
 
+selected-file-block is fn (
+  (cursor : FileCursor, ticket : Int, space : Int), (skip : Int, amount : Int, action : WalkRead)
+) -> Selection
+  file-selection ((cursor, skip, amount, action), (ticket, space))
+
 scheduled-file-request is fn (
-  (state : FileRead, ticket : Int, stop : Int, space : Int)
+  (cursor : FileCursor, action : FileLoadAction, ticket : Int, stop : Int, space : Int)
 ) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
-  file-request (state, (ticket, space))
+  action
+    LoadBlock fields then selected-request (selected-file-block ((cursor, ticket, space), fields))
+    OfferBytes bytes then selected-request NoSelection
 
 pub file-load-request is fn (load : FileLoad) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
   absent : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
@@ -2812,9 +2831,12 @@ pub file-load-request is fn (load : FileLoad) -> Optional ((Int, Int, Int, Int, 
     otherwise absent
 
 scheduled-file-piece is fn (
-  (state : FileRead, ticket : Int, stop : Int, space : Int)
+  (cursor : FileCursor, action : FileLoadAction, ticket : Int, stop : Int, space : Int)
 ) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)
-  range-piece state
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int) is None
+  action
+    LoadBlock fields then absent
+    OfferBytes bytes then cursor-piece (cursor, bytes)
 
 pub file-load-piece is fn (load : FileLoad) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)
   absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int) is None
@@ -2828,29 +2850,30 @@ file-without-delivery is fn (load : FileLoad, waiting : Boolean) -> FileLoad
     false then FailedFileLoad
 
 file-with-delivery is fn (
-  (state : FileRead, ticket : Int, stop : Int, space : Int),
-  report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
+  (cursor : FileCursor, ticket : Int, stop : Int, space : Int, report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))),
+  (skip : Int, amount : Int, action : WalkRead)
 ) -> FileLoad
+  pending is (cursor, skip, amount, action)
   report waiting
     true then FailedFileLoad
-    false then schedule-file (file-return ((state, ticket, space), report delivered), (ticket + 1, stop, space))
+    false then schedule-file (await-file (pending, ((ticket, space), report delivered)), (ticket + 1, stop, space))
 
 scheduled-file-report is fn (
-  (state : FileRead, ticket : Int, stop : Int, space : Int),
-  report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
+  (cursor : FileCursor, ticket : Int, stop : Int, space : Int, report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))),
+  (skip : Int, amount : Int, action : WalkRead)
 ) -> FileLoad
+  pending is (skip, amount, action)
   report delivered
-    None then file-without-delivery (ActiveFileLoad (state, ticket, stop, space), report waiting)
-    Some bytes then file-with-delivery ((state, ticket, stop, space), report)
+    None then file-without-delivery (ActiveFileLoad (cursor, LoadBlock pending, ticket, stop, space), report waiting)
+    Some bytes then file-with-delivery ((cursor, ticket, stop, space, report), pending)
 
 active-file-report is fn (
-  (state : FileRead, ticket : Int, stop : Int, space : Int),
+  (cursor : FileCursor, action : FileLoadAction, ticket : Int, stop : Int, space : Int),
   report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
 ) -> FileLoad
-  fields is (state, ticket, stop, space)
-  active-file-phase fields
-    FileLoadWaiting then scheduled-file-report (fields, report)
-    otherwise NoFileLoad
+  action
+    LoadBlock fields then scheduled-file-report ((cursor, ticket, stop, space, report), fields)
+    OfferBytes bytes then NoFileLoad
 
 pub file-load-return is fn (
   load : FileLoad,
@@ -2888,12 +2911,12 @@ resume-file-load is fn (
     Some window then continue-file-load ((target, tickets, offset, amount, retained), (grant, window))
 
 advance-file-load is fn (
-  (state : FileRead, ticket : Int, stop : Int, space : Int),
-  remaining : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+  (cursor : FileCursor, bytes : List Int),
+  (grant : (Int, Int, Int), remaining : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
 ) -> FileLoad
-  continuation state
+  after-piece (cursor, bytes)
     NoPiece then NoFileLoad
-    StartReading fields then resume-file-load (fields, ((ticket, stop, space), remaining))
+    StartReading fields then resume-file-load (fields, (grant, remaining))
 
 expected-file-piece? is fn (
   expected : ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int),
@@ -2911,13 +2934,21 @@ accepted-file-piece? is fn (
     None then false
     Some expected then expected-file-piece? (expected, receipt)
 
-accept-file-load is fn (
-  (state : FileRead, ticket : Int, stop : Int, space : Int),
+accept-file-offer is fn (
+  (cursor : FileCursor, bytes : List Int, grant : (Int, Int, Int)),
   (receipt : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), remaining : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
 ) -> FileLoad
-  accepted-file-piece? (range-piece state, receipt)
+  accepted-file-piece? (cursor-piece (cursor, bytes), receipt)
     false then NoFileLoad
-    true then advance-file-load ((state, ticket, stop, space), remaining)
+    true then advance-file-load ((cursor, bytes), (grant, remaining))
+
+accept-file-load is fn (
+  (cursor : FileCursor, action : FileLoadAction, ticket : Int, stop : Int, space : Int),
+  (receipt : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), remaining : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+) -> FileLoad
+  action
+    LoadBlock fields then NoFileLoad
+    OfferBytes bytes then accept-file-offer ((cursor, bytes, (ticket, stop, space)), (receipt, remaining))
 
 pub file-load-accept is fn (
   load : FileLoad,
