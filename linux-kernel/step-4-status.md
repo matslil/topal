@@ -245,6 +245,11 @@ synthetic `bin/shell` example reaches the second component's inode request.
 An [exact search](step-4-root-block.md#searching-for-one-name) can
 select one component in a plain directory even when listing it would
 require hash cookies. A search result supplies no listing or second lookup.
+The [component loader](step-4-root-block.md#scheduling-one-pathname-component)
+selects each bitmap, directory block and inode slot within the owner's
+ticket and capacity limits. Only a completed miss can retain a missing
+open request. A granted child search continues with the parent's ticket
+history and supplies a checked target for `bin/shell`.
 The [single queue comparison](step-4-root-block.md#following-the-queue-to-a-name)
 uses the [full loader and search together](step-4-root-block.md#hosted-compiler-resources)
 and follows 21 synthetic transfers to the inode request for `bin`.

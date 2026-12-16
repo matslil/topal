@@ -1693,6 +1693,69 @@ uses fixed byte lists. Indexed inodes, hash cookies, live permission
 decisions and storage remain open. No image, VM or paused diagnostic
 was used.
 
+### Scheduling one pathname component
+
+[TK-DEC-541](design/root-block.md#tk-ext4-component-load-001) gives
+the [filesystem](kernel/filesystems/ext4.t) responsibility for the
+next read after an exact search begins. The owner starts a
+`component-load` with that walk, a ticket interval and reusable
+capacity. It asks for `component-request` and passes the reader
+report to `component-return`. The loader keeps the selected region,
+request and checked predecessor. It accepts a waiting report without
+data and checks each completed delivery before decoding it.
+
+The [small cases](tools/device-tree/test_ext4_component_load.py)
+start with an allocated root. Tickets 11 through 14 have already
+been used. For a single block the new requests are as follows.
+
+| Ticket | Byte offset | Count | Purpose |
+| ---: | ---: | ---: | --- |
+| 15 | 3072 | 1024 | Check allocation of block 25 |
+| 16 | 25600 | 1024 | Search the complete directory |
+| 17 | 10752 | 256 | Verify inode 11 for `bin` |
+
+With 17 as the exclusive end, the miss for `Bin` was complete.
+Only the delegated search retained the original `Bin/shell` request
+for `missed-open`. The hit for `bin` needed another ticket. Exhaustion
+gave neither a target nor a miss. With 18 as the end, the reader
+returned the directory after verifying the selected slot. It retained
+1024 bytes of capacity throughout.
+
+For two blocks, finding the name in the first block left the search
+pending. Tickets 17 and 18 selected another bitmap read and block
+29. The slot request moved to ticket 19. Changing the final checksum
+byte prevented the request. A listing, an earlier ticket, insufficient
+capacity and an empty interval all failed admission. A changed
+generation, ticket, offset, count or length prevented advancement.
+Cancellation survived a late reply. A contradictory report and
+completion without data both produced a read failure.
+
+A second [granted search](design/root-block.md#tk-ext4-descent-001)
+starts from the verified directory. It cannot reuse ticket 17.
+Tickets 18 through 20 read the bitmap, child directory at block 27
+and inode 13 at offset 11264. The final target retained `bin/shell`,
+the regular file mode and the five-byte length. This verifies
+metadata only. No file data or process image was loaded.
+
+The first representation kept a directory in each of several
+alternatives. The [hosted compiler](../src/topal-compiler/src/codegen/llvm_types_and_runtime.rs)
+gives each payload its own fields. The child comparison and the
+combined queue comparison both ended with code 241 after the file
+interpreter result and before a confirmed `-O0` build. The reports
+do not establish a cause. The revised loader keeps one walk and a
+separate pending selection, miss or checked inode. Projecting the
+target reuses the exact search on the retained walk. It accepts no
+new name, inode number or delivery.
+
+All eight [component comparisons](tools/device-tree/README.md#check-the-component-loader)
+passed with the revised loader in both interpreter modes and on
+hosted x86-64 at `-O0` and `-O2`. A record sealed for inode 13
+at the location selected for inode 11 produced neither a target nor
+a miss. A completed target survived a late contradictory report.
+Each run checked the source, dependencies and fresh executable before
+execution under the 512 MiB limit with swap disabled and 60 seconds
+per invocation.
+
 ### Following the queue to a name
 
 The [queue comparison](tools/device-tree/test_ext4_queue_search.py)

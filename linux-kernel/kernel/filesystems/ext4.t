@@ -2067,6 +2067,204 @@ pub member-target is fn (
   inode is read-member ((lookup, ticket, space), delivery)
   verified-target ((lookup, inode), inode-summary inode)
 
+# TK-DEC-541. One retained walk supplies the pending directory, the
+# exact result at EOF and the original request on a delegated miss.
+# Never copy the directory into each alternative of the next action.
+ComponentPart is Enum (SearchBlocks, FetchMember)
+
+ComponentAction is Union
+  PendingComponent : (ComponentPart, Int, (Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  AbsentComponent
+  LoadedComponent : (Inode, (Int, Int, Int, Int, Int, Int))
+
+pub ComponentLoad is Union
+  UnusableComponent
+  MissingComponentRead
+  CancelledComponent
+  TrackedComponent : (RootWalk, ComponentAction)
+
+pub ComponentPhase is Enum (ComponentUnavailable, ComponentReadFailed, ComponentCancelled, SearchingDirectory, ReadingComponentInode, ComponentMissing, ComponentReady)
+
+pending-phase is fn (
+  (part : ComponentPart, stop : Int, region : (Int, Int, Int, Int, Int, Int), request : (Int, Int, Int, Int))
+) -> ComponentPhase
+  part
+    SearchBlocks then SearchingDirectory
+    FetchMember then ReadingComponentInode
+
+tracked-phase is fn ((walk : RootWalk, action : ComponentAction)) -> ComponentPhase
+  action
+    PendingComponent fields then pending-phase fields
+    AbsentComponent then ComponentMissing
+    LoadedComponent fields then ComponentReady
+
+pub component-phase is fn (load : ComponentLoad) -> ComponentPhase
+  load
+    UnusableComponent then ComponentUnavailable
+    MissingComponentRead then ComponentReadFailed
+    CancelledComponent then ComponentCancelled
+    TrackedComponent fields then tracked-phase fields
+
+pending-component is fn (
+  (walk : RootWalk, part : ComponentPart, stop : Int),
+  (region : (Int, Int, Int, Int, Int, Int), request : (Int, Int, Int, Int))
+) -> ComponentLoad
+  TrackedComponent (walk, PendingComponent (part, stop, region, request))
+
+schedule-component is fn (
+  (walk : RootWalk, part : ComponentPart, stop : Int),
+  selection : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> ComponentLoad
+  selection
+    None then UnusableComponent
+    Some fields then pending-component ((walk, part, stop), fields)
+
+schedule-block is fn (walk : RootWalk, (ticket : Int, stop : Int, space : Int)) -> ComponentLoad
+  (ticket > 0) and (ticket < stop)
+    false then UnusableComponent
+    true then schedule-component ((walk, SearchBlocks, stop), root-walk-read (walk, (ticket, space)))
+
+start-component is fn (
+  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, rows : List (Int, Int, Int, List Int), action : WalkRead),
+  grant : (Int, Int, Int)
+) -> ComponentLoad
+  query-name (entry-query entry)
+    None then UnusableComponent
+    Some name then schedule-block (DirectoryWalk (entry, logical, length, tickets, rows, action), grant)
+
+pub component-load is fn (walk : RootWalk, grant : (Int, Int, Int)) -> ComponentLoad
+  walk
+    UnavailableWalk then UnusableComponent
+    DirectoryWalk fields then start-component (fields, grant)
+
+pending-request is fn (
+  (part : ComponentPart, stop : Int, region : (Int, Int, Int, Int, Int, Int), request : (Int, Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  Some (region, request)
+
+tracked-request is fn (
+  (walk : RootWalk, action : ComponentAction)
+) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+  action
+    PendingComponent fields then pending-request fields
+    otherwise absent
+
+pub component-request is fn (load : ComponentLoad) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+  load
+    TrackedComponent fields then tracked-request fields
+    otherwise absent
+
+schedule-member is fn (
+  (walk : RootWalk, lookup : RootLookup), (ticket : Int, stop : Int, space : Int)
+) -> ComponentLoad
+  ticket < stop
+    false then UnusableComponent
+    true then schedule-component ((walk, FetchMember, stop), member-read (lookup, (ticket, space)))
+
+# A miss needs no inode ticket. An unavailable lookup can proceed
+# only if the walk still selects another bitmap or directory block.
+after-search-block is fn (walk : RootWalk, grant : (Int, Int, Int)) -> ComponentLoad
+  lookup is search-result walk
+  lookup
+    MissingMember then TrackedComponent (walk, AbsentComponent)
+    SelectedMember fields then schedule-member ((walk, lookup), grant)
+    UnavailableLookup then schedule-block (walk, grant)
+
+finish-component is fn (walk : RootWalk, inode : Inode) -> ComponentLoad
+  inode-summary inode
+    None then UnusableComponent
+    Some facts then TrackedComponent (walk, LoadedComponent (inode, facts))
+
+decode-component is fn (
+  (walk : RootWalk, part : ComponentPart, ticket : Int, stop : Int, space : Int),
+  delivery : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
+) -> ComponentLoad
+  part
+    SearchBlocks then after-search-block (root-walk-return ((walk, ticket, space), delivery), (ticket + 1, stop, space))
+    FetchMember then finish-component (walk, read-member ((search-result walk, ticket, space), delivery))
+
+check-component-reply is fn (
+  (walk : RootWalk, part : ComponentPart, stop : Int, region : (Int, Int, Int, Int, Int, Int), request : (Int, Int, Int, Int)),
+  (source : (Int, Int, Int, Int, Int, Int), ticket : Int, offset : Int, count : Int, bytes : List Int)
+) -> ComponentLoad
+  exact is exact-record? (request, (ticket, offset, count, entry-count bytes))
+  (region = source) and exact
+    false then UnusableComponent
+    true then decode-component ((walk, part, ticket, stop, root-capacity request), Some (source, ticket, offset, count, bytes))
+
+completed-component is fn (
+  (walk : RootWalk, part : ComponentPart, stop : Int, region : (Int, Int, Int, Int, Int, Int), request : (Int, Int, Int, Int)),
+  delivery : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
+) -> ComponentLoad
+  delivery
+    None then MissingComponentRead
+    Some fields then check-component-reply ((walk, part, stop, region, request), fields)
+
+waiting-component is fn (
+  load : ComponentLoad, delivery : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
+) -> ComponentLoad
+  delivery
+    None then load
+    Some fields then MissingComponentRead
+
+pending-report is fn (
+  (walk : RootWalk, report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))),
+  (part : ComponentPart, stop : Int, region : (Int, Int, Int, Int, Int, Int), request : (Int, Int, Int, Int))
+) -> ComponentLoad
+  report waiting
+    true then waiting-component (TrackedComponent (walk, PendingComponent (part, stop, region, request)), report delivered)
+    false then completed-component ((walk, part, stop, region, request), report delivered)
+
+component-progress is fn (
+  (walk : RootWalk, action : ComponentAction),
+  report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
+) -> ComponentLoad
+  action
+    PendingComponent fields then pending-report ((walk, report), fields)
+    otherwise TrackedComponent (walk, action)
+
+pub component-return is fn (
+  load : ComponentLoad,
+  report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
+) -> ComponentLoad
+  load
+    TrackedComponent fields then component-progress (fields, report)
+    otherwise load
+
+pub cancel-component is fn (load : ComponentLoad) -> ComponentLoad
+  component-request load
+    Some fields then CancelledComponent
+    None then load
+
+# A checked inode belongs to the completed search still held here.
+# Reuse its member identity without another read or caller input.
+component-record is fn (
+  lookup : RootLookup, (inode : Inode, facts : (Int, Int, Int, Int, Int, Int))
+) -> MemberTarget
+  verified-target ((lookup, inode), Some facts)
+
+tracked-target is fn ((walk : RootWalk, action : ComponentAction)) -> MemberTarget
+  action
+    LoadedComponent fields then component-record (search-result walk, fields)
+    otherwise UnavailableTarget
+
+pub component-target is fn (load : ComponentLoad) -> MemberTarget
+  load
+    TrackedComponent fields then tracked-target fields
+    otherwise UnavailableTarget
+
+tracked-miss is fn ((walk : RootWalk, action : ComponentAction)) -> RootWalk
+  action
+    AbsentComponent then walk
+    otherwise UnavailableWalk
+
+pub component-miss is fn (load : ComponentLoad) -> RootWalk
+  load
+    TrackedComponent fields then tracked-miss fields
+    otherwise UnavailableWalk
+
 named-target is fn (
   (entry : WalkEntry, tickets : List Int, name : List Int, number : Int, hint : Int),
   facts : (Int, Int, Int, Int, Int, Int)
