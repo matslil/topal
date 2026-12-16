@@ -77,6 +77,19 @@ current-file is vfs immutable-file range-published-state
 value is vfs immutable-file range-published-value
 """
 
+COLLECTION = ALIASES + CALL + """
+gather is vfs immutable-file range-call-collect
+collected is vfs immutable-file range-collected-call
+feedback is vfs immutable-file range-collection-report
+initial is begin-read (file, (command read, Some 5))
+head-piece is Some (view, 0, first-bytes)
+tail-piece is Some (view, 2, more-bytes)
+prefix is gather (initial, head-piece)
+partial is collected prefix
+suffix is gather (partial, tail-piece)
+ready is collected suffix
+"""
+
 
 class RangeDescriptor(PublishedComparison):
     def compare_ranges(self, body, *expected):
@@ -160,6 +173,37 @@ wrong is confirm (ready, Some (more-bytes concat first-bytes))
  number (read, outcome (confirm (ready, missing))),
  number (read, outcome wrong), number (read, outcome complete))
 """, "None", "None", "None", "None", "Some 5")
+
+    def test_collection(self):
+        # TK-DEC-543. The last accepted piece and a failed assembly
+        # both lack another window. Only one has a storage receipt.
+        self.compare_ranges(COLLECTION + """
+copied is first-bytes concat more-bytes
+other is gather (ready, tail-piece)
+(feedback prefix, window partial, transfer partial, feedback suffix,
+ window ready, transfer ready, feedback other, transfer (collected other),
+ number (read, outcome (confirm (ready, missing))),
+ number (read, outcome (confirm (ready, Some copied))))
+""", display((Some((VIEW, 0, b"ab")), Some((VIEW, 2, 3)))),
+                            display(Some((VIEW, 2, 3))), "None",
+                            display((Some((VIEW, 2, b"cde")), None)), "None",
+                            display(Some(b"abcde")), "(None, None)", "None", "None", "Some 5")
+
+    def test_collection_failure(self):
+        stale = (*VIEW[:5], VIEW[5] + 1, *VIEW[6:])
+        self.compare_ranges(COLLECTION + f"""
+absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int) is None
+old is {display(stale)}
+empty-bytes : List Int is Empty
+refused is gather (partial, Some (old, 2, more-bytes))
+late is gather (collected refused, tail-piece)
+(feedback refused, feedback late, transfer (collected late),
+ feedback (gather (partial, absent)), feedback (gather (partial, head-piece)),
+ feedback (gather (partial, Some (view, 2, empty-bytes))),
+ feedback (gather (partial, Some (view, 2, first-bytes append 256))),
+ feedback (gather (partial, Some (view, 2, more-bytes append 0))),
+ number (read, outcome (confirm (collected late, Some (first-bytes concat more-bytes)))))
+""", "(None, None)", "(None, None)", "None", *(["(None, None)"] * 5), "None")
 
     def test_publication(self):
         self.compare_ranges(ALIASES + CALL + PUBLISH + """

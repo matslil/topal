@@ -621,6 +621,28 @@ the test and the assigned identity from the table. The first two bytes
 of a five-byte file gave `ab`, a result of 2 and the next
 request at offset 2.
 
+### Confirming a piece for the storage provider
+
+[TK-DEC-543](design/immutable-file-description.md#tk-vfs-range-descriptor-001)
+lets the [file owner](kernel/vfs/immutable-file.t) report each accepted
+piece and its next request together. Both come from one call to
+`range-call-collect`. Keep the returned call for the next piece or
+copy decision. The [provider](step-4-root-block.md#scheduling-a-file-window)
+receives the report only.
+
+The [descriptor comparison](tools/device-tree/test_range_descriptor.py)
+accepts `ab` at zero and requests three bytes at offset 2. At this
+point there is no application transfer. Accepting `cde` reports that
+piece with no further request. The complete offer is `abcde`.
+Without a copy receipt the target still withholds the byte count.
+
+An absent piece, stale view, wrong offset, empty or overlong piece,
+non-byte value or extra delivery gives neither a storage receipt nor
+a subsequent request. Supplying the expected suffix after failure
+cannot revive the call. Both new comparisons and the earlier incomplete
+and publication controls passed the directory and file interpreters
+and hosted x86-64 at `-O0` and `-O2`.
+
 ### Verification of descriptor reads from a root member
 
 The initial combined case confirmed both interpreter results and

@@ -362,6 +362,16 @@ and disposition. Preserve the difference between empty bytes, no
 transfer, a refused destination and an invalid interval. An incomplete
 or failed provider read has no confirmed byte count.
 
+TK-DEC-543 supplies the [file loader](root-block.md#tk-ext4-file-load-001)
+with one receipt for each piece accepted into this private assembly.
+Derive the updated call and receipt together from the existing
+[range checks](#tk-vfs-range-read-001). Report the exact accepted
+view, offset and bytes with the next window of that same call.
+A complete assembly has a receipt and no next window. A failed
+assembly has neither. Keep the failed call so later input cannot
+restart it. A receipt acknowledges storage only. The copy and
+target decision below still govern publication and file position.
+
 ## TK-X64-RANGE-READ-001
 
 TK-DEC-490 uses the [ordinary read adapter](#tk-x64-descriptor-read-001)

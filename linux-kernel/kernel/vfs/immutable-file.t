@@ -1498,6 +1498,40 @@ pub range-call-receive is fn (
   call
     PendingRange fields then collect-range (fields, incoming)
 
+# TK-DEC-543. Only an accepted addition to the private assembly
+# leaves a ReadingRange. A missing next window alone is ambiguous.
+pub RangeCollection is Union
+  CollectedRange : (RangeCall, Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int))
+
+pub range-call-collect is fn (
+  call : RangeCall, incoming : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)
+) -> RangeCollection
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int) is None
+  updated is range-call-receive (call, incoming)
+  call-stage updated
+    ReadingRange fields then CollectedRange (updated, incoming)
+    NoRangeTransfer fields then CollectedRange (updated, absent)
+
+collected-call is fn (
+  (call : RangeCall, accepted : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int))
+) -> RangeCall
+  call
+
+pub range-collected-call is fn (collection : RangeCollection) -> RangeCall
+  collection
+    CollectedRange fields then collected-call fields
+
+collected-report is fn (
+  (call : RangeCall, accepted : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int))
+) -> (Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+  (accepted, range-call-request call)
+
+pub range-collection-report is fn (
+  collection : RangeCollection
+) -> (Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+  collection
+    CollectedRange fields then collected-report fields
+
 confirm-range is fn (
   (state : RangeDescription, stage : RangeStage, reference : Optional (Int, Int), supplied : Optional Int, count : Int),
   receipt : Optional List Int
