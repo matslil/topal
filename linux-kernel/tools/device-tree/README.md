@@ -1362,6 +1362,12 @@ compare the alias on description 5 with the reopened slot on
 description 6. The same file view can belong to both. After a partial
 delivery only the collection report can advance the existing loader.
 
+For [provider confirmation](../../step-4-source-descriptors.md#waiting-for-the-storage-provider),
+compare the last three bytes of the sequential read with a separate
+positional read of those same bytes. Crossing their replies must
+withhold the transfer and preserve the original position. Check a
+wrong continuation at the first piece and an extra one at the end.
+
 The [combined case](test_ext4_vfs.py) supplies the regular file from
 the synthetic root lookup above. The only extra published modules
 are the descriptor table and x86-64 argument adapter. All register
@@ -1376,6 +1382,7 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   RangeDescriptor.test_request RangeDescriptor.test_no_data RangeDescriptor.test_incomplete \
   RangeDescriptor.test_installed_reference RangeDescriptor.test_installed_owner \
   RangeDescriptor.test_provider_identity RangeDescriptor.test_provider_start \
+  RangeDescriptor.test_provider_advance RangeDescriptor.test_provider_refusal \
   RangeDescriptor.test_collection RangeDescriptor.test_collection_failure \
   RangeDescriptor.test_publication RangeDescriptor.test_decision RangeDescriptor.test_report \
   RangeDescriptor.test_errors RangeDescriptor.test_failed_receipt
