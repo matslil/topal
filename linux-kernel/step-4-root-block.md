@@ -1991,6 +1991,33 @@ the same values within the supported parameter forms. All seven passed
 again in 372 seconds with the single retained cursor and the
 [updated hosted compiler](#passing-an-unchanged-union-between-functions).
 
+#### Retaining the opened file for a read
+
+[TK-DEC-546](design/root-block.md#tk-ext4-open-load-001) keeps the
+verified target inside the regular file alternative of `MemberOpen`.
+The VFS still receives the proposal and the two views from
+`open-backing`. A read now passes that retained open and the
+[initial provider request](step-4-source-descriptors.md#starting-a-read-on-the-right-open-description)
+to `open-file-load`. The caller cannot select a different inode
+between opening and starting the loader. The existing `file-load`
+operation remains available for an independent verified target.
+
+The [open comparison](tools/device-tree/test_ext4_open.py) opens
+inode 13 twice. The views and windows are identical. Pairing either
+open with the other's request supplies no block selection. Each
+matching request can ask for block 3 with ticket 18. An old generation,
+absent request, mismatched grant, reused inode ticket, 1023 bytes of
+space or a window past EOF also supplies no selection. In the control,
+ticket 19 selects block 30 and the loader offers exactly `abcde`.
+
+The first directory comparison rejected a named tuple parameter
+containing `MemberTarget` with `E-UNSUPPORTED-PARAMETER-CLASSIFIER`.
+Passing the target directly and binding the remaining fields individually
+kept the same values. This [case and the previous regular open](tools/device-tree/README.md#check-a-delegated-ext4-open)
+then passed both interpreter modes and hosted x86-64 at `-O0` and
+`-O2` under 512 MiB. The checks use synthetic records. Live association,
+stable storage and release on last close remain owner obligations.
+
 #### Reading through the installed descriptor
 
 The [read comparison](tools/device-tree/test_ext4_queue_file.py) uses the

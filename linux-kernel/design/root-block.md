@@ -747,6 +747,30 @@ selection or offer. Terminal states ignore later input. The owner still
 retires outstanding I/O, pins the file and mount and decides whether
 to publish the [application transfer](immutable-file-description.md#tk-vfs-range-descriptor-001).
 
+## TK-EXT4-OPEN-LOAD-001
+
+TK-DEC-546 retains the verified member target with a successful
+[regular file open](#tk-ext4-open-001). Keep the description identity,
+observed and granted views together with the lookup, inode and ticket
+history used for that open. The public backing report to the VFS
+still carries just the identity and the two views.
+
+Start a [file load](#tk-ext4-file-load-001) from that retained open
+and an [initial provider request](immutable-file-description.md#tk-vfs-range-provider-001).
+Require the same positive description identity and the full nine-field
+view, even for two opens of the same inode at the same offset. Select
+the target only from the retained open. Use the existing checks on
+the target, range, tickets and capacity without repeating the pathname
+lookup. A missing request, directory, link step, unresolved open or
+mismatch supplies no selection and no file bytes.
+
+The serialized owner associates a backing with a description only
+after the table and file owner agree. It keeps both pinned through
+the last reference and discards a failed proposal. The request
+records a checked decision. Matching numbers alone cannot authorize
+a read, pin the media or establish a live reference. This contract
+uses no target-specific register layout or queue format.
+
 ## TK-EXT4-DESCENT-001
 
 TK-DEC-492 checks the two [leading entries](../knowledge/common/kernel-design.md#lk-core-ext4-011--child-directories)
