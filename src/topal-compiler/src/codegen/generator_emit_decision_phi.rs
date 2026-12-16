@@ -1,6 +1,89 @@
+// Match zero_machine_value exactly. A record also carries its field
+// permutation, which in general cannot be initialized with all zeroes.
+fn zero_filled_slot(ty: &CompilerType) -> bool {
+    use CompilerType as T;
+    match ty {
+        T::Boolean | T::Int | T::Nat | T::Enum(_) | T::List(_) | T::Optional(_) => true,
+        T::Tuple(fields) => fields.iter().all(zero_filled_slot),
+        T::Sum(sum) => sum
+            .alternatives
+            .iter()
+            .all(|alt| alt.payload.as_ref().is_none_or(zero_filled_slot)),
+        _ => false,
+    }
+}
+
+// An incoming operand must already exist on its own edge. A nullary
+// constructor can supply a typed constant without adding instructions
+// to the predecessor. Never synthesize a selected payload.
+fn sum_edge_operand(branch: &LlValue, expected: &CompilerSumType) -> Option<String> {
+    let LlValue::Sum {
+        tag, sum, original, ..
+    } = branch
+    else {
+        return None;
+    };
+    if sum != expected {
+        return None;
+    }
+    if let Some(operand) = original {
+        return Some(operand.clone());
+    }
+    let index = tag.parse::<usize>().ok()?;
+    let slots = sum
+        .alternatives
+        .iter()
+        .filter_map(|alt| alt.payload.as_ref());
+    if sum.alternatives.get(index)?.payload.is_some() || !slots.clone().all(zero_filled_slot) {
+        return None;
+    }
+    if index == 0 {
+        return Some("zeroinitializer".into());
+    }
+    let fields = std::iter::once(format!("i32 {index}"))
+        .chain(slots.map(|ty| format!("{} zeroinitializer", llvm_value_type(ty))))
+        .collect::<Vec<_>>();
+    Some(format!("{{ {} }}", fields.join(", ")))
+}
+
 impl Generator<'_> {
-    #[allow(clippy::too_many_lines)] // Exhaustive joins preserve checked representation identity.
     fn emit_decision_phi(
+        &mut self,
+        branches: &[(LlValue, String)],
+        body: &mut FunctionBody,
+        span: Span,
+    ) -> LlValue {
+        // TOPAL-COMPILER-SUM-001. Only join whole results here. Recursing
+        // into a product must finish all sibling phis before any projection.
+        if !self.kernel_library_mode
+            && let Some((LlValue::Sum { sum, .. }, _)) = branches.first()
+            && sum.alternatives.iter().any(|alt| {
+                matches!(
+                    &alt.payload,
+                    Some(CompilerType::Tuple(_) | CompilerType::Record(_) | CompilerType::Sum(_))
+                )
+            })
+            && plain_library_value(&CompilerType::Sum(sum.clone()))
+            && let Some(edges) = branches
+                .iter()
+                .map(|(value, label)| {
+                    Some(format!("[{}, %{label}]", sum_edge_operand(value, sum)?))
+                })
+                .collect::<Option<Vec<_>>>()
+        {
+            let ty = llvm_value_type(&CompilerType::Sum(sum.clone()));
+            let joined = body.instruction(
+                &format!("phi {ty} {}", edges.join(", ")),
+                span,
+                &mut self.debug,
+            );
+            return self.emit_sum_extract(&joined, sum, body, span);
+        }
+        self.emit_field_phis(branches, body, span)
+    }
+
+    #[allow(clippy::too_many_lines)] // Exhaustive joins preserve checked representation identity.
+    fn emit_field_phis(
         &mut self,
         branches: &[(LlValue, String)],
         body: &mut FunctionBody,
@@ -76,7 +159,7 @@ impl Generator<'_> {
                         span,
                         &mut self.debug,
                     ),
-                    value: Box::new(self.emit_decision_phi(&payload_branches, body, span)),
+                    value: Box::new(self.emit_field_phis(&payload_branches, body, span)),
                 }
             }
             LlValue::Task { task, .. } => LlValue::Task {
@@ -271,7 +354,7 @@ impl Generator<'_> {
                                     )
                                 })
                                 .collect::<Vec<_>>();
-                            Box::new(self.emit_decision_phi(&payload_branches, body, span))
+                            Box::new(self.emit_field_phis(&payload_branches, body, span))
                         })
                     })
                     .collect();
@@ -294,7 +377,7 @@ impl Generator<'_> {
                                 (fields[index].clone(), predecessor.clone())
                             })
                             .collect::<Vec<_>>();
-                        self.emit_decision_phi(&field_branches, body, span)
+                        self.emit_field_phis(&field_branches, body, span)
                     })
                     .collect(),
             ),
@@ -312,7 +395,7 @@ impl Generator<'_> {
                             .collect::<Vec<_>>();
                         (
                             fields[index].0.clone(),
-                            self.emit_decision_phi(&field_branches, body, span),
+                            self.emit_field_phis(&field_branches, body, span),
                         )
                     })
                     .collect();
@@ -1374,7 +1457,10 @@ impl Generator<'_> {
                 if matches!(
                     fields.as_slice(),
                     [CompilerType::Int, CompilerType::String]
-                        | [CompilerType::String, CompilerType::Int | CompilerType::String]
+                        | [
+                            CompilerType::String,
+                            CompilerType::Int | CompilerType::String
+                        ]
                 ) =>
             {
                 let left = body.instruction(

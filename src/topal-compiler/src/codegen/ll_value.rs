@@ -55,7 +55,8 @@ enum LlValue {
         payloads: Vec<Option<Box<Self>>>,
         sum: CompilerSumType,
         // Only a direct decomposition of one immutable machine value can
-        // reuse that operand. Constructors and control-flow joins start fresh.
+        // reuse that operand, including a complete aggregate phi. A field
+        // join can never reuse an operand from a single predecessor.
         original: Option<String>,
     },
     Range {
@@ -490,7 +491,9 @@ impl LlValue {
     }
 
     fn kernel_region_pointer(&self) -> &str {
-        let Self::KernelRegion(value) = self else { unreachable!("checked systems region") };
+        let Self::KernelRegion(value) = self else {
+            unreachable!("checked systems region")
+        };
         value
     }
 

@@ -301,10 +301,10 @@ the second description assembled a five-byte offer across a hole
 and an unwritten extent without a storage request.
 The [child directory read](step-4-root-block.md#reading-through-a-child-directory-on-one-queue)
 follows 19 transfers for `/disk/bin//shell`, installs descriptor 4
-and offers `abcde`. The copy and retry comparison starts with the
-same delegated request. Both cases passed in both interpreters and
-both hosted builds. The combined pathname and copy check remains
-open at `-O2` after exit 241 on this revision.
+and offers `abcde`. With [whole union joins](step-4-root-block.md#joining-whole-hosted-unions),
+the same application also checks the rejected copy, the next request
+at offset zero and the successful copy through EOF. Both interpreter
+modes and the hosted x86-64 results at `-O0` and `-O2` passed.
 Live storage and a mounted root remain open.
 The [short link reader](step-4-root-block.md#reading-a-short-symbolic-link)
 keeps that path separate from the text in the inode. It checks the

@@ -114,6 +114,97 @@ choose (false, (Move 3, Stop))
     assert!(!body.contains(&format!("ret {ty} %arg")));
 }
 
+#[test]
+fn nested_sum_join_preserves_the_whole_incoming_value() {
+    // TOPAL-COMPILER-SUM-001, TOPAL-COMPILER-DEBUG-001
+    let program = topal_language::compiler::analyze_for_compiler(
+        "use language (version is v0.1)
+Message is Union
+  Stop
+  Move : (Int, Int)
+  Wait
+  Mark : Boolean
+choose is fn (flag : Boolean, item : Message) -> Message
+  flag
+    true then item
+    false then Stop
+relay is fn (flag : Boolean, item : Message) -> Message
+  flag
+    true then choose (flag, item)
+    false then Wait
+relay (true, Move (3, 5))
+",
+    )
+    .unwrap();
+    let llvm = compare_emission(&program, "edges.t");
+    let ty = "{ i32, { ptr, ptr }, i1 }";
+    let choose = private_body(&llvm, ty, "choose");
+    let relay = private_body(&llvm, ty, "relay");
+    for body in [choose, relay] {
+        assert_eq!(body.matches(" = phi ").count(), 1);
+        let join = body
+            .lines()
+            .find(|line| line.contains(&format!(" = phi {ty} ")))
+            .unwrap();
+        let result = join.trim().split_once(" = ").unwrap().0;
+        assert!(body.contains(&format!("ret {ty} {result},")));
+        assert!(!body.contains("insertvalue"));
+        assert!(body.contains(&format!("store {ty} %arg1")));
+    }
+    assert!(choose.contains("[%arg1, %decision.true"));
+    assert!(choose.contains("[zeroinitializer, %decision.false"));
+    assert!(relay.contains("[{ i32 2, { ptr, ptr } zeroinitializer, i1 zeroinitializer }, %"));
+    let call = format!(" = call fastcc {ty} @topal.fn.choose.");
+    assert_eq!(relay.matches(&call).count(), 1);
+    let incoming = relay
+        .split_once(&call)
+        .unwrap()
+        .0
+        .lines()
+        .last()
+        .unwrap()
+        .trim();
+    assert!(relay.contains(&format!("[{incoming}, %decision.true")));
+}
+
+#[test]
+fn selected_payload_and_product_siblings_keep_field_joins() {
+    // TOPAL-COMPILER-SUM-001. A constructed payload needs its actual
+    // operands. A sum inside a tuple must not split the block's phi list.
+    let program = topal_language::compiler::analyze_for_compiler(
+        "use language (version is v0.1)
+Message is Union
+  Stop
+  Move : (Int, Int)
+choose is fn (flag : Boolean, item : Message) -> Message
+  flag
+    true then item
+    false then Move (7, 9)
+pair is fn (flag : Boolean, item : Message) -> (Message, Boolean)
+  flag
+    true then (item, false)
+    false then (Stop, true)
+pair (false, choose (false, Stop))
+",
+    )
+    .unwrap();
+    let llvm = compare_emission(&program, "fields.t");
+    let ty = "{ i32, { ptr, ptr } }";
+    let choose = private_body(&llvm, ty, "choose");
+    let pair = private_body(&llvm, &format!("{{ {ty}, i1 }}"), "pair");
+    for body in [choose, pair] {
+        assert!(body.contains("phi i32 "));
+        assert_eq!(body.matches("phi ptr ").count(), 2);
+        assert!(!body.contains(&format!("phi {ty} ")));
+    }
+    assert!(pair.contains("phi i1 "));
+    let record = CompilerType::Record(vec![
+        ("a".into(), CompilerType::Boolean),
+        ("b".into(), CompilerType::Boolean),
+    ]);
+    assert!(!zero_filled_slot(&CompilerType::Tuple(vec![record])));
+}
+
 fn compare_emission(program: &CompilerProgram, source_name: &str) -> String {
     // TOPAL-COMPILER-O0-001, TOPAL-COMPILER-DEBUG-001. Compare all LLVM
     // including call arguments, definition order and debug information.

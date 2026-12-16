@@ -2414,9 +2414,18 @@ and target open flags. With partial reports this also stopped at
 blocks to the loaders, as in the root directory. Both interpreters,
 both hosted builds, artifact checks and results passed in 153 seconds
 under 512 MiB with swap disabled and 60 seconds per invocation. The
-retry selected ticket 23. EOF required no load. A single application
-observing the entire pathname, every partial report and both copy
-outcomes at this revision remains unverified at `-O2`.
+retry selected ticket 23. EOF required no load.
+
+With [whole union joins](#joining-whole-hosted-unions), the
+[combined test](tools/device-tree/test_ext4_queue_file.py)
+`Ext4QueuePath.test_child_publication` passed both interpreter modes,
+both hosted x86-64 builds, the artifact checks and both results in
+162 seconds under the same limits. One application now checks the
+pathname, every intermediate observation from the first case and
+both copy outcomes from the second. Its two outcomes start from
+the same five-byte offer. The rejected receipt leaves the next
+request at zero with ticket 23. The matching receipt publishes
+five bytes and the next call returns zero.
 
 #### Hosted compiler resources
 
@@ -2542,8 +2551,9 @@ variant from a parameter, call or nested field. Passing or returning
 that same immutable value can use the operand directly. This preserves
 the tag and all initialized payload slots, including inactive slots.
 The compiler still emits the projections used by decisions and debug
-information. A constructor, zero value or join of distinct branches
-has to assemble its own value. The freestanding path and sums with
+information. A join of distinct branches must produce its own value.
+It can now [select a whole operand](#joining-whole-hosted-unions)
+when every branch supplies one. The freestanding path and sums with
 function environments keep their previous lowering.
 
 The [two new tests](../src/topal-compiler/src/codegen/hosted_definitions_tests.rs)
@@ -2599,6 +2609,40 @@ cover a debug-only nested field, a loop using `%v10` with unused
 These exercise [TOPAL-COMPILER-DEBUG-001](../spec/compiler.md#topal-compiler-debug-001--gdb-observable-unoptimized-code),
 [TOPAL-COMPILER-O0-001](../spec/compiler.md#topal-compiler-o0-001--unoptimized-semantic-reference)
 and [TOPAL-COMPILER-SUM-001](../spec/compiler.md#topal-compiler-sum-001--sealed-nominal-sum-lowering).
+
+#### Joining whole hosted unions
+
+The [child publication comparison](tools/device-tree/README.md#measure-the-child-read-llvm-text)
+threads a large immutable file state through decisions. The hosted
+[compiler](../src/topal-compiler/src/codegen/generator_emit_decision_phi.rs)
+can use one LLVM `phi` for the whole union when the result has nested
+payloads and each branch supplies the exact aggregate. A branch can
+return a parameter, a call result or a previous join. A payload-free
+constructor can supply its declaration tag and zero-filled slots if
+they match the compiler's ordinary inactive values. A record's field
+order prevents that shortcut.
+
+The [regressions](../src/topal-compiler/src/codegen/hosted_definitions_tests.rs)
+check the two edges, zero and nonzero tags, one call, the returned
+operand and the parameter's debug store. Constructing a selected
+payload still uses field joins. A tuple containing a union also keeps
+field joins so that no field extraction separates sibling `phi`
+instructions. The freestanding path and function environments keep
+their previous lowering. Ten selected compiler tests passed,
+including the DWARF, capture and list fold checks. This preserves the private layout in
+[TOPAL-COMPILER-SUM-001](../spec/compiler.md#topal-compiler-sum-001--sealed-nominal-sum-lowering).
+
+| Hosted compiler | LLVM bytes | `phi` | `insertvalue` | `extractvalue` |
+| --- | ---: | ---: | ---: | ---: |
+| Field joins (`bff3a4543cdf`) | 66,899,255 | 47,455 | 72,492 | 90,614 |
+| Whole unions where available | 47,966,725 | 13,727 | 28,389 | 52,435 |
+
+Both measurements used `--publication` at `5734202d6441` and emitted
+1,156 private `fastcc` definitions at Topal `-O0`. The caller and twelve
+module digests gave the same input SHA-256 in both comparisons,
+`3ce3e27737e204a209ee589fa70e990d6d25458d12504bd7fb821dcbc339ae8a`.
+The 28.3% reduction concerns LLVM text only. It does not measure
+peak memory or establish the cause of the earlier exits.
 
 ## Reading a short symbolic link
 
