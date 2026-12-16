@@ -174,5 +174,18 @@ which changed behavior it could miss and add focused evidence for material gaps.
 Review the complete diff, including trace links and unintended semantic changes.
 Report the revision, scenario or ID, method, result, limits and remaining human
 decisions. Distinguish failed, inconclusive and unrun checks. Record risk and
-actual review independence. For requested changes, commit coherent increments,
-push and open a PR following the repository rules. Leave merging to the human.
+actual review independence.
+
+## Check open pull requests
+
+Before opening a PR, include every open PR in the repository, even
+drafts and branches without auto-merge. Check each current head against
+its actual base. When changes overlap, also check whether they can land
+together. Resolve conflicts on the branches in scope and verify the
+result. Recheck if the base or either head moves.
+
+Report conflicts, draft status, reviews and checks separately. A clean
+merge with no reported checks leaves CI unconfirmed. Commit each stage
+and push to the existing PR for that step, or open one if needed.
+Preserve draft and auto-merge settings unless explicitly asked to
+change them. Leave the merge decision to the human.
