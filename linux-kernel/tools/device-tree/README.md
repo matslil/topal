@@ -1218,6 +1218,29 @@ five zeros across a block boundary, and a refusal on a stale
 generation. The last case must leave the next request at zero.
 No case opens a real file for the guest or checks live permissions.
 
+## Check the ext4 file loader
+
+Review the [file window](../../design/root-block.md#tk-ext4-file-load-001)
+and [fixed inputs](test_ext4_file_load.py). Each comparison stages
+only CRC32C, ext4, directory and extent arithmetic in a fresh
+[hosted application](#check-the-published-directory-modules). The
+fixtures use invented inode slots, 1 KiB blocks and byte receipts.
+No storage device or mount is involved.
+
+Check that a waiting report preserves the selection. A replay, a
+failed transfer, insufficient space or a free allocation bit must
+withhold the file bytes. In the [two-block case](../../step-4-root-block.md#scheduling-a-file-window),
+expect a fresh bitmap request only after the owner accepts the first
+three bytes. For the sparse case expect five zero-valued bytes across
+two pieces without a storage request.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_file_load.py -f -v \
+  Ext4FileLoad.test_delivery Ext4FileLoad.test_two_blocks Ext4FileLoad.test_sparse \
+  Ext4FileLoad.test_acceptance Ext4FileLoad.test_admission Ext4FileLoad.test_reports \
+  Ext4FileLoad.test_unallocated
+```
+
 ## Check a root member through a descriptor
 
 Follow [the descriptor comparison](test_range_descriptor.py) from a

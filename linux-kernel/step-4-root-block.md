@@ -1907,6 +1907,40 @@ the same selection and grant checks as the separate queue case. These
 comparisons kept the 512 MiB limit, disabled swap and the 60-second
 deadline for each invocation.
 
+#### Scheduling a file window
+
+[TK-DEC-542](design/root-block.md#tk-ext4-file-load-001) gives the
+[ext4 provider](kernel/filesystems/ext4.t) a verified inode, an exact
+VFS window, a ticket interval and reusable block capacity. The owner
+submits the selection from `file-load-request` and passes the reader
+report to `file-load-return`. A partial report preserves the same
+selection. A completed block consumes one ticket. A failed transfer
+and an invalid selection remain distinguishable.
+
+The [two-block example](tools/device-tree/test_ext4_file_load.py)
+reads seven bytes from offset 1021 in a 1029-byte file. Tickets 18
+and 19 select the allocation bitmap and block 30. The provider offers
+`XYZ` from the last three bytes of that block. It needs confirmation
+of those bytes and a remaining request for four bytes at 1024 before
+issuing another read. Tickets 20 and 21 then select a fresh bitmap
+and block 27. The second piece is `HELL`. Only confirmation of that
+piece with no remaining window ends the operation.
+
+The sparse example covers offsets 1022 through 1026. A hole and an
+unwritten extent supply two and three zero-valued bytes respectively
+with no block capacity or tickets. A separate example uses an initialized
+second block. The preceding hole leaves ticket 18 available for its
+bitmap. A different file version, changed bytes, a shifted start or
+a shorter remaining request prevents that selection.
+
+All seven [hosted cases](tools/device-tree/README.md#check-the-ext4-file-loader)
+passed the directory and file interpreters and x86-64 at `-O0` and
+`-O2`. They include exhaustion between bitmap and data, a free block
+in a valid bitmap, stale or incomplete reports and cancellation during
+both reading and assembly. The first interpreter run rejected a named
+tuple containing a file cursor. Binding its fields individually kept
+the same values within the supported parameter forms.
+
 #### Reading through the installed descriptor
 
 The [read comparison](tools/device-tree/test_ext4_queue_file.py) uses the
