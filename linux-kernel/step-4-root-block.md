@@ -2452,8 +2452,10 @@ backing. It uses synthetic receipts throughout.
 With the compiler at `c1f8e9840324`, the retry passed both interpreter
 checks. The run exited with code 241 before a confirmed `-O0` build.
 The following two cases did not start. A separate `--retry` measurement
-verified the emitted LLVM text and its manifest. The exit remains
-unexplained.
+verified the emitted LLVM text and its manifest. With [projected
+tags](#using-the-tag-of-a-projected-union) the same test again ended
+with 241 between the file result and the first confirmed build. The
+exits remain unexplained.
 
 #### Hosted compiler resources
 
@@ -2615,8 +2617,9 @@ function can leave many of its individual fields unused.
 
 The [hosted emitter](../src/topal-compiler/src/codegen/ll_value.rs)
 records which instructions extract tuple fields, record fields,
-record order or sum payloads. It retains all other lines, including
-tag reads, calls, checks, joins and debug information. It first finds
+record order or sum payloads. The [later change](#using-the-tag-of-a-projected-union)
+also tracks tags of projected unions. It retains all other lines,
+including calls, checks, joins and debug information. It first finds
 all values referenced by those lines, including loop inputs defined
 later. A reverse pass then keeps every field needed by another field.
 A nested extraction always follows its parent. The full aggregate
@@ -2671,6 +2674,36 @@ module digests gave the same input SHA-256 in both comparisons,
 `3ce3e27737e204a209ee589fa70e990d6d25458d12504bd7fb821dcbc339ae8a`.
 The 28.3% reduction concerns LLVM text only. It does not measure
 peak memory or establish the cause of the earlier exits.
+
+#### Using the tag of a projected union
+
+The [retry](#retrying-a-child-read-after-a-failed-copy) forwards
+unions nested in file and directory state. Even when the caller
+passed the whole state unchanged, the emitter used to retain a read
+of each nested tag. That also kept every field needed to reach it.
+The [hosted emitter](../src/topal-compiler/src/codegen/generator_new.rs)
+now tracks the tag of a projected union like any other field. It
+still emits the tag when a decision, comparison or debug record needs
+it. Direct parameter and call handling stays the same.
+
+The [test](../src/topal-compiler/src/codegen/hosted_definitions_tests.rs)
+compares three uses of a message in an envelope. Forwarding the
+envelope needs no payload extraction. Returning the message retains
+its debug store. Comparing it with `Stop` requires its tag. The first
+assertion counted the returned join's own tag as a use of the incoming
+field. The corrected assertion follows that exact field. All eleven
+selected compiler tests passed.
+
+| Hosted compiler | LLVM bytes | `extractvalue` | Bytes in those lines |
+| --- | ---: | ---: | ---: |
+| Before (`c1f8e9840324`) | 48,283,975 | 52,831 | 17,165,569 |
+| Tracking projected tags | 36,151,203 | 26,422 | 5,032,797 |
+
+Both [measurements](tools/device-tree/README.md#measure-the-child-read-llvm-text)
+used `--retry` at `65e0cb95caab` with input SHA-256
+`9c7c2bbb5a4ed2ea228e51b9c4b8547faa43b5db846cb98124921dd8f7192e54`.
+Both verified 1,156 private `fastcc` definitions, 13,709 joins and
+28,730 field insertions. These counts describe the hosted `-O0` text.
 
 ## Reading a short symbolic link
 

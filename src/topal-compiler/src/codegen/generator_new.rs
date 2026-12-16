@@ -814,7 +814,7 @@ impl<'a> Generator<'a> {
         match value_type {
             CompilerType::Tuple(fields) => self.emit_tuple_extract(value, fields, body, span),
             CompilerType::Record(fields) => self.emit_record_extract(value, fields, body, span),
-            CompilerType::Sum(sum) => self.emit_sum_extract(value, sum, body, span),
+            CompilerType::Sum(sum) => self.emit_sum_fields(value, sum, body, span, true),
             CompilerType::Function => LlValue::Enum {
                 value: value.to_owned(),
                 enumeration: function_value_enumeration(self.program),
@@ -943,13 +943,31 @@ impl<'a> Generator<'a> {
         body: &mut FunctionBody,
         span: Span,
     ) -> LlValue {
+        self.emit_sum_fields(aggregate, sum, body, span, false)
+    }
+
+    fn emit_sum_fields(
+        &mut self,
+        aggregate: &str,
+        sum: &CompilerSumType,
+        body: &mut FunctionBody,
+        span: Span,
+        projected: bool,
+    ) -> LlValue {
         let value_type = CompilerType::Sum(sum.clone());
         let aggregate_type = llvm_value_type(&value_type);
-        let tag = body.instruction(
-            &format!("extractvalue {aggregate_type} {aggregate}, 0"),
-            span,
-            &mut self.debug,
-        );
+        // A projected sum can itself be unused. Its tag must not keep
+        // the entire parent chain live. Decisions, guards and debug
+        // records still retain every operand that they reference.
+        let tag = if projected {
+            body.project_field(&aggregate_type, aggregate, 0, span, &mut self.debug)
+        } else {
+            body.instruction(
+                &format!("extractvalue {aggregate_type} {aggregate}, 0"),
+                span,
+                &mut self.debug,
+            )
+        };
         let mut field_index = 1;
         let mut payloads = Vec::with_capacity(sum.alternatives.len());
         for alternative in sum.alternatives.iter() {
