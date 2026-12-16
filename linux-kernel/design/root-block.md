@@ -805,9 +805,10 @@ TK-DEC-550 lets one description serve another read from the unused
 part of its block ticket grant. Only the [collection](#tk-ext4-file-collection-001)
 that confirms the final piece of an open file can start the next
 load. Keep the verified target, description identity, first unused
-ticket, exclusive stop and block capacity together. A partial reply,
-direct inode read, failure, cancellation or further input to the
-terminal state supplies no continuation.
+ticket, exclusive stop and block capacity together in that final
+collection. The completed loader itself carries no grant. A partial
+reply, direct inode read, failure, cancellation or further input to
+the terminal state supplies no continuation.
 
 Require a fresh [VFS request](immutable-file-description.md#tk-vfs-range-provider-001)
 for that same description. Check its full view and byte range again
