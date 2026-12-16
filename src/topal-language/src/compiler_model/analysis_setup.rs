@@ -148,7 +148,7 @@ struct Analyzer {
     task_types: TaskTypes,
     task_definitions: TaskDefinitions,
     external_metadata: BTreeMap<String, CompilerExternalMetadata>,
-    external_locations: BTreeMap<String, CompilerLocation>,
+    external_locations: BTreeMap<String, std::sync::Arc<CompilerLocation>>,
     instances: Vec<CompilerFunction>,
     active_calls: Vec<String>,
     generalized_exports: BTreeSet<String>,

@@ -670,15 +670,17 @@ pub enum CompilerExpressionKind {
         layout: CompilerExternalLayout,
         value: Box<CompilerExpression>,
     },
-    ExternalLocationConstruct(CompilerLocation),
+    // The constructor and its ordered operations share the same validated
+    // location. Keep the range and layout out of unrelated expression nodes.
+    ExternalLocationConstruct(std::sync::Arc<CompilerLocation>),
     ExternalLocationWrite {
         location: Box<CompilerExpression>,
         value: Box<CompilerExpression>,
-        metadata: CompilerLocation,
+        metadata: std::sync::Arc<CompilerLocation>,
     },
     ExternalLocationRead {
         location: Box<CompilerExpression>,
-        metadata: CompilerLocation,
+        metadata: std::sync::Arc<CompilerLocation>,
     },
     KernelRegion {
         operation: CompilerKernelRegionOperation,
