@@ -391,6 +391,29 @@ report for continuation. It cannot authorize starting a second cursor.
 As with all immutable states, the serialized owner must use the current
 call and keep the description and its backing together until last close.
 
+## TK-VFS-RANGE-ADVANCE-001
+
+TK-DEC-548 makes a [provider read](#tk-vfs-range-provider-001) advance
+only after both owners accept the same piece. Keep the collected call
+private. Derive a report from the [collection](#tk-vfs-range-descriptor-001)
+only if a piece was accepted. Include the description, original start
+and selected amount, the exact versioned piece and the remaining window
+or its absence. The original start and amount stay fixed even when a
+later positional read could request the very same suffix.
+
+Require the provider's confirmation of that entire report before using
+the updated call. Two missing reports never agree. On a missing or
+changed confirmation discard the private assembly and fail the call
+as invalid backing. It offers no transfer, has no next window and
+cannot be resumed by another piece. Preserve the original file and
+position. A matching final confirmation permits the ordinary copy and
+[target decision](#tk-x64-range-read-001). It does not publish either.
+
+The serialized owner must keep proposal and reply paired, retire
+outstanding work on failure and use each transition once. The report
+detects disagreement. It cannot authenticate a provider or distinguish
+identical observations from different invocations.
+
 ## TK-X64-RANGE-READ-001
 
 TK-DEC-490 uses the [ordinary read adapter](#tk-x64-descriptor-read-001)

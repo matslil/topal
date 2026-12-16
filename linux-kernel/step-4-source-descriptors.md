@@ -691,6 +691,38 @@ cannot revive the call. Both new comparisons and the earlier incomplete
 and publication controls passed the directory and file interpreters
 and hosted x86-64 at `-O0` and `-O2`.
 
+### Waiting for the storage provider
+
+[TK-DEC-548](design/immutable-file-description.md#tk-vfs-range-advance-001)
+keeps the result of `range-provider-collect` in a proposal. The
+[VFS](kernel/vfs/immutable-file.t) exposes three fields through
+`range-provider-report`. They describe the original window, the piece
+just accepted and any remaining window. Only `range-provider-advance`
+checks the reply and returns the next call for a provider read.
+
+The [comparisons](tools/device-tree/test_range_descriptor.py) ask for
+seven bytes from a five-byte file. After `ab` the original window
+remains (5, 0, 5) and the next request asks for three bytes at offset
+two. A separate positional read has the same final piece `cde` but
+starts at (5, 2, 3). Crossing the two replies withheld delivery,
+even with the exact five-byte copy receipt. The next sequential
+read still started at zero. Matching replies allowed all five bytes
+to be delivered and the following read returned zero.
+
+Changing the description, length, view, offset, bytes or continuation
+also withheld the offer. A failed prefix could not accept later input.
+These cases supply the provider's answer as data.
+
+The first caller reused an existing local name. After correcting that
+binding, both interpreters accepted the single optional report but
+the compiler rejected its classifier. Renaming a private helper
+did not resolve it. The [compiler's product rules](../src/topal-language/src/compiler_model/function_body_context_member_span.rs)
+exclude a plain nested three-integer tuple from this boxed layout.
+The three fields now travel together as separate optional values with
+explicit comparisons. The two new cases and three existing provider
+and collection controls passed both interpreter modes and hosted
+x86-64 at `-O0` and `-O2` under 512 MiB.
+
 ### Verification of descriptor reads from a root member
 
 The initial combined case confirmed both interpreter results and

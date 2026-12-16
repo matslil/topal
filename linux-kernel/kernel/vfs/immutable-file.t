@@ -1574,6 +1574,108 @@ pub range-collection-report is fn (
   collection
     CollectedRange fields then collected-report fields
 
+# TK-DEC-548. Expose the report first. Return the updated call only
+# through the operation that checks the provider's reply.
+pub RangeProposal is Union
+  AwaitingProvider : RangeCollection
+
+provider-origin is fn (
+  (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), position : Int, next : Int, live : List Int, maximum : Int, quantum : Int),
+  (offset : Int, amount : Int)
+) -> Optional (Int, Int, Int)
+  Some (id, offset, amount)
+
+assembly-origin is fn (
+  (state : RangeDescription, sequential : Boolean, offset : Int, amount : Int, data : List Int)
+) -> Optional (Int, Int, Int)
+  absent : Optional (Int, Int, Int) is None
+  state
+    NoRangeFile then absent
+    LiveRange fields then provider-origin (fields, (offset, amount))
+
+range-proposal-origin is fn (stage : RangeStage) -> Optional (Int, Int, Int)
+  absent : Optional (Int, Int, Int) is None
+  stage
+    NoRangeTransfer fields then absent
+    ReadingRange fields then assembly-origin fields
+
+pub range-provider-collect is fn (
+  call : RangeCall, incoming : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)
+) -> RangeProposal
+  AwaitingProvider (range-call-collect (call, incoming))
+
+proposal-report is fn (
+  (call : RangeCall, accepted : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int))
+) -> (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+  (range-proposal-origin (call-stage call), accepted, range-call-request call)
+
+collected-proposal is fn (collection : RangeCollection) -> (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+  collection
+    CollectedRange fields then proposal-report fields
+
+pub range-provider-report is fn (proposal : RangeProposal) -> (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+  proposal
+    AwaitingProvider collection then collected-proposal collection
+
+matches-start? is fn (key : (Int, Int, Int), expected : Optional (Int, Int, Int)) -> Boolean
+  expected
+    None then false
+    Some start then key = start
+
+same-start? is fn (expected : Optional (Int, Int, Int), observed : Optional (Int, Int, Int)) -> Boolean
+  observed
+    None then false
+    Some key then matches-start? (key, expected)
+
+matches-collected? is fn (piece : ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), expected : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)) -> Boolean
+  expected
+    None then false
+    Some original then piece = original
+
+same-collected? is fn (expected : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), observed : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)) -> Boolean
+  observed
+    None then false
+    Some piece then matches-collected? (piece, expected)
+
+matches-next? is fn (window : ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int), expected : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)) -> Boolean
+  expected
+    None then false
+    Some original then window = original
+
+finished-window? is fn (window : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)) -> Boolean
+  window
+    None then true
+    Some more then false
+
+same-next? is fn (expected : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int), observed : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)) -> Boolean
+  observed
+    None then finished-window? expected
+    Some window then matches-next? (window, expected)
+
+agreed-proposal? is fn (
+  (origin : Optional (Int, Int, Int), accepted : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), remaining : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)),
+  (key : Optional (Int, Int, Int), received : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), following : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+) -> Boolean
+  same is (same-start? (origin, key)) and (same-collected? (accepted, received))
+  same and (same-next? (remaining, following))
+
+advance-proposal is fn (
+  collection : RangeCollection,
+  confirmed : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+) -> RangeCall
+  call is range-collected-call collection
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int) is None
+  agreed-proposal? (collected-proposal collection, confirmed)
+    true then call
+    false then range-call-receive (call, absent)
+
+pub range-provider-advance is fn (
+  proposal : RangeProposal,
+  confirmed : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+) -> RangeCall
+  proposal
+    AwaitingProvider collection then advance-proposal (collection, confirmed)
+
 confirm-range is fn (
   (state : RangeDescription, stage : RangeStage, reference : Optional (Int, Int), supplied : Optional Int, count : Int),
   receipt : Optional List Int

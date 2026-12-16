@@ -90,6 +90,22 @@ suffix is gather (partial, tail-piece)
 ready is collected suffix
 """
 
+PROVIDER = ALIASES + CALL + PUBLISH + """
+propose is vfs immutable-file range-provider-collect
+feedback is vfs immutable-file range-provider-report
+advance is vfs immutable-file range-provider-advance
+initial is begin-read (file, (command read, Some 5))
+prefix is propose (initial, Some (view, 0, first-bytes))
+rest is Some (view, 2, 3)
+start is Some (5, 0, 5)
+head-reply is (start, Some (view, 0, first-bytes), rest)
+partial is advance (prefix, head-reply)
+suffix is propose (partial, Some (view, 2, more-bytes))
+end-window : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+last-reply is (start, Some (view, 2, more-bytes), end-window)
+copied is first-bytes concat more-bytes
+"""
+
 
 class RangeDescriptor(PublishedComparison):
     def compare_ranges(self, body, *expected):
@@ -250,6 +266,52 @@ failed is collected (gather (initial, tail-piece))
  provider (begin-read (file, (command zero, nothing))),
  provider (begin-read (file, (command end, nothing))))
 """, display(Some((5, VIEW, 0, 5))), display(Some((VIEW, 2, 3))), *(["None"] * 6))
+
+    def test_provider_advance(self):
+        # TK-DEC-548. The final piece is identical to a separate read
+        # at offset two, but only the original window can finish it.
+        self.compare_ranges(PROVIDER + """
+ready is advance (suffix, last-reply)
+other is begin-read (file, (command positional, Some 3))
+single is propose (other, Some (view, 2, more-bytes))
+wrong is advance (suffix, feedback single)
+refused is confirm (wrong, Some copied)
+rejected is publish (refused, decide (read, outcome refused))
+again is begin-read (current-file rejected, (command read, Some 5))
+complete is confirm (ready, Some copied)
+published is publish (complete, decide (read, outcome complete))
+end is begin-read (current-file published, (command read, nothing))
+(feedback prefix, window partial, transfer partial, feedback suffix,
+ feedback single, transfer wrong, value rejected, window again,
+ transfer ready, value published, window end, number (read, outcome (confirm (end, missing))))
+""", display((Some((5, 0, 5)), Some((VIEW, 0, b"ab")), Some((VIEW, 2, 3)))),
+                            display(Some((VIEW, 2, 3))), "None",
+                            display((Some((5, 0, 5)), Some((VIEW, 2, b"cde")), None)),
+                            display((Some((5, 2, 3)), Some((VIEW, 2, b"cde")), None)),
+                            "None", "None", display(Some((VIEW, 0, 5))),
+                            display(Some(b"abcde")), "Some 5", "None", "Some 0")
+
+    def test_provider_refusal(self):
+        self.compare_ranges(PROVIDER + f"""
+failed is propose (initial, Some (view, 2, more-bytes))
+absent is feedback failed
+changed : List Int is {display(b"cdX")}
+older is {display((*VIEW[:5], VIEW[5] + 1, *VIEW[6:]))}
+bad-next is advance (prefix, (start, Some (view, 0, first-bytes), Some (view, 2, 2)))
+late is propose (bad-next, Some (view, 2, more-bytes))
+final is Some (view, 2, more-bytes)
+(absent, window (advance (failed, absent)), window (advance (prefix, absent)),
+ window bad-next, feedback late, transfer (advance (late, last-reply)),
+ transfer (advance (suffix, absent)), transfer (advance (suffix, head-reply)),
+ transfer (advance (suffix, (Some (6, 0, 5), final, end-window))),
+ transfer (advance (suffix, (Some (5, 0, 4), final, end-window))),
+ transfer (advance (suffix, (start, Some (older, 2, more-bytes), end-window))),
+ transfer (advance (suffix, (start, Some (view, 1, more-bytes), end-window))),
+ transfer (advance (suffix, (start, Some (view, 2, changed), end-window))),
+ transfer (advance (suffix, (start, final, rest))),
+ transfer (advance (suffix, last-reply)))
+""", "(None, None, None)", "None", "None", "None", "(None, None, None)",
+                            *(["None"] * 9), display(Some(b"abcde")))
 
     def test_collection(self):
         # TK-DEC-543. The last accepted piece and a failed assembly
