@@ -42,28 +42,35 @@ class Measurement:
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
         self.assertEqual(metadata["native_slices"], [{"kind": "llvm-ir", "sha256": digest}])
         self.stage = "instruction counts"
-        definitions = projections = projection_bytes = 0
+        definitions = projections = projection_bytes = joins = inserts = 0
         with result.open("rb") as stream:
             for line in stream:
                 if line.startswith(b"define internal fastcc "):
                     definitions += 1
+                if b" = phi " in line:
+                    joins += 1
+                if b" = insertvalue " in line:
+                    inserts += 1
                 if b" = extractvalue " in line:
                     projections += 1
                     projection_bytes += len(line)
+        inputs = json.dumps([metadata["source_sha256"], dependencies], sort_keys=True).encode()
+        print("Input SHA-256", hashlib.sha256(inputs).hexdigest())
         print("LLVM bytes", result.stat().st_size, "internal fastcc definitions", definitions,
+              "phi lines", joins, "insertvalue lines", inserts,
               "extractvalue lines", projections, "extractvalue bytes", projection_bytes)
         self.measured = True
         self.stage = "cleanup"
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 1:
-        sys.exit("This measurement takes no arguments.")
+    if sys.argv[1:] not in ([], ["--publication"]):
+        sys.exit("Expected no arguments or --publication.")
 
     class ReadText(Measurement, queue.Ext4QueuePath):
         pass
 
-    case = ReadText("test_child_read")
+    case = ReadText("test_child_publication" if sys.argv[1:] else "test_child_read")
     run = case.run(unittest.TestResult())
     if not (run.wasSuccessful() and run.testsRun == 1 and case.measured):
         sys.exit(f"Child read measurement stopped during {case.stage}")
