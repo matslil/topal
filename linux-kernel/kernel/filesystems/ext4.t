@@ -3349,26 +3349,26 @@ pub MemberOpen is Union
   NoMemberOpen
   MemberNotDirectory
   MemberLinkLimit
-  MemberFile : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+  MemberFile : (MemberTarget, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int))
   MemberListing : (Int, List (Int, Int, Int, List Int))
   MemberRedirect : (WalkEntry, Int, List Int, (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), LinkStep)
   MemberAbsolute : (List Int, LinkStep)
 
 regular-open is fn (
-  (id : Int, required : Boolean, allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  (target : MemberTarget, id : Int, required : Boolean, allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
   observed : (Int, Int, Int, Int, Int, Int, Int, Int, Int)
 ) -> MemberOpen
   observed = allowed
     false then NoMemberOpen
-    true then regular-intent ((id, observed, allowed), required)
+    true then regular-intent (target, (id, observed, allowed, required))
 
 regular-intent is fn (
-  selection : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
-  required : Boolean
+  target : MemberTarget,
+  (id : Int, observed : (Int, Int, Int, Int, Int, Int, Int, Int, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int), required : Boolean)
 ) -> MemberOpen
   required
     true then MemberNotDirectory
-    false then MemberFile selection
+    false then MemberFile (target, id, observed, allowed)
 
 # TK-DEC-505. A separator requires a directory and forces traversal
 # of this link. Keep the final follow flag for the remaining name.
@@ -3378,7 +3378,7 @@ open-kind is fn (
   (owner : Int, id : Int, required : Boolean, follow : Boolean, remaining : Int, tail : List Int)
 ) -> MemberOpen
   member-view target
-    Some view then regular-open ((id, required or (not (empty? tail)), allowed), view)
+    Some view then regular-open ((target, id, required or (not (empty? tail)), allowed), view)
     None then open-link ((target, allowed, expected, tail), member-link target)
 
 open-selected is fn (
@@ -3414,12 +3414,19 @@ open-path is fn (
     None then NoMemberOpen
     Some suffix then open-granted ((target, suffix, request), permission)
 
+# TK-DEC-546. Retain the target with the description. Only the
+# proposal and the observed and granted views cross to the VFS.
+file-backing is fn (
+  (target : MemberTarget, id : Int, observed : (Int, Int, Int, Int, Int, Int, Int, Int, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+  (id, observed, allowed)
+
 pub open-backing is fn (
   result : MemberOpen
 ) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int))
   absent : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)) is None
   result
-    MemberFile selection then Some selection
+    MemberFile fields then Some (file-backing fields)
     otherwise absent
 
 open-id is fn (
@@ -3435,9 +3442,34 @@ pub open-outcome is fn (
   result
     MemberNotDirectory then outcome with (lookup-error is Some not-directory)
     MemberLinkLimit then outcome with (lookup-error is Some exhausted)
-    MemberFile selection then outcome with (selected is open-id selection)
+    MemberFile fields then outcome with (selected is open-id (file-backing fields))
     MemberListing selection then outcome with (selected is listing-id selection)
     otherwise outcome
+
+load-open-window is fn (
+  (target : MemberTarget, id : Int, observed : (Int, Int, Int, Int, Int, Int, Int, Int, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  (owner : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), offset : Int, amount : Int, grant : (Int, Int, Int))
+) -> FileLoad
+  same is (id > 0) and (id = owner)
+  same and ((view = observed) and (view = allowed))
+    false then NoFileLoad
+    true then file-load ((target, Some (view, offset, amount)), grant)
+
+requested-open-load is fn (
+  (result : MemberOpen, grant : (Int, Int, Int)),
+  (owner : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), offset : Int, amount : Int)
+) -> FileLoad
+  result
+    MemberFile fields then load-open-window (fields, (owner, view, offset, amount, grant))
+    otherwise NoFileLoad
+
+pub open-file-load is fn (
+  (result : MemberOpen, request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)),
+  grant : (Int, Int, Int)
+) -> FileLoad
+  request
+    None then NoFileLoad
+    Some window then requested-open-load ((result, grant), window)
 
 # TK-DEC-502. One expansion consumes one allowance. The caller must
 # obtain a fresh decision for the member selected by the new search.

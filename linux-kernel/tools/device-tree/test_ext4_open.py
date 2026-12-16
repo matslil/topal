@@ -6,7 +6,7 @@ from published_directory import VFS_LIBRARY
 from test_descriptor_handoff import MODULES
 from test_device_tree import Some, display
 from test_ext4_extents import leaf
-from test_ext4_file import ALLOCATION, CONTENT, READ
+from test_ext4_file import ALLOCATION, CONTENT, READ, plan
 from test_ext4_inode import inode
 from test_ext4_lookup import LookupComparison
 from test_ext4_vfs import version
@@ -32,6 +32,42 @@ class Ext4Open(LookupComparison):
     def regular(self, cases, extra=""):
         item = inode(13, mode=0o100644, size=5, mapping=leaf((0, 1, 30)))
         self.selected(cases, self.bind("object", item) + REGULAR + extra, blocks=(30,))
+
+    def test_open_load(self):
+        # TK-DEC-546. Equal inode versions on independent opens are
+        # insufficient to associate a provider with a read.
+        self.regular([
+            ("backing picked", display(Some((1, VERSION, VERSION)))),
+            ("backing reopened", display(Some((2, VERSION, VERSION)))),
+            ("query valid", plan(18, 3)),
+            ("query (load ((reopened, second-window), budget))", plan(18, 3)),
+            ("query (load ((reopened, first-window), budget))", "None"),
+            ("query (load ((picked, second-window), budget))", "None"),
+            ("query (load ((picked, Some (1, older, 0, 5)), budget))", "None"),
+            ("query (load ((picked, absent), budget))", "None"),
+            ("query (load ((refused, first-window), budget))", "None"),
+            ("query (load ((picked, first-window), (17, 20, 1024)))", "None"),
+            ("query (load ((picked, first-window), (18, 20, 1023)))", "None"),
+            ("query (load ((picked, Some (1, version, 1, 5)), budget))", "None"),
+            ("query data-read", plan(19, 30)),
+            ("piece ready", display(Some((VERSION, 0, b"abcde")))),
+        ], self.bind_block("payload", b"abcdeTAIL" + bytes(1015)) + f"""
+load is filesystems ext4 open-file-load
+query is filesystems ext4 file-load-request
+deliver is filesystems ext4 file-load-return
+piece is filesystems ext4 file-load-piece
+another is (7, Some shell, 2, false, false, true, 0)
+reopened is select-member (member, (Some another, Some (another, version)))
+refused is select-member (member, (Some another, grant))
+older is {display((*VERSION[:5], VERSION[5] - 1, *VERSION[6:]))}
+absent : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+first-window is Some (1, version, 0, 5)
+second-window is Some (2, version, 0, 5)
+budget is (18, 20, 1024)
+valid is load ((picked, first-window), budget)
+data-read is deliver (valid, (waiting is false, delivered is Some (facts, 18, 3072, 1024, bitmap)))
+ready is deliver (data-read, (waiting is false, delivered is Some (facts, 19, 30720, 1024, payload)))
+""")
 
     def test_decision(self):
         self.regular([
