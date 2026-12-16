@@ -1323,6 +1323,11 @@ Reusing 4 after a close must leave 5 intact. Compare the [request
 and report](../../design/immutable-file-description.md#tk-vfs-range-descriptor-001)
 before looking at the value returned to the caller.
 
+For the [initial provider request](../../step-4-source-descriptors.md#starting-a-read-on-the-right-open-description),
+compare the alias on description 5 with the reopened slot on
+description 6. The same file view can belong to both. After a partial
+delivery only the collection report can advance the existing loader.
+
 The [combined case](test_ext4_vfs.py) supplies the regular file from
 the synthetic root lookup above. The only extra published modules
 are the descriptor table and x86-64 argument adapter. All register
@@ -1335,6 +1340,7 @@ before comparing interpreter and compiler results.
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_range_descriptor.py -f -v \
   RangeDescriptor.test_refused RangeDescriptor.test_slots RangeDescriptor.test_reuse \
   RangeDescriptor.test_request RangeDescriptor.test_no_data RangeDescriptor.test_incomplete \
+  RangeDescriptor.test_provider_identity RangeDescriptor.test_provider_start \
   RangeDescriptor.test_collection RangeDescriptor.test_collection_failure \
   RangeDescriptor.test_publication RangeDescriptor.test_decision RangeDescriptor.test_report \
   RangeDescriptor.test_errors RangeDescriptor.test_failed_receipt

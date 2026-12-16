@@ -621,6 +621,34 @@ the test and the assigned identity from the table. The first two bytes
 of a five-byte file gave `ab`, a result of 2 and the next
 request at offset 2.
 
+### Starting a read on the right open description
+
+[TK-DEC-545](design/immutable-file-description.md#tk-vfs-range-provider-001)
+adds `range-provider-request` to the [range owner](kernel/vfs/immutable-file.t).
+The owner checks the live reference while preparing a read. Only
+the initial nonempty window can select a provider. The description
+identity accompanies the view, offset and bounded length.
+
+The [slot reuse comparison](tools/device-tree/test_range_descriptor.py)
+opens the same five-byte file twice. The original slot and its alias
+share one description. Closing slot 4 leaves the alias usable. A new
+open reuses slot 4 with the same view and a different description.
+
+| Read | Reference | Provider | Offset | Length |
+| --- | --- | ---: | ---: | ---: |
+| Original slot 4 before close | (5, 1) | 5 | 0 | 5 |
+| Positional read through slot 5 after close | (5, 2) | 5 | 2 | 3 |
+| Reopened slot 4 | (6, 1) | 6 | 0 | 5 |
+
+Neither the closed reference nor the alias used on the new owner
+produced a provider request. After collecting `ab`, the next window
+still requested three bytes at offset 2. Only the original loader
+can continue. The provider start was absent for the partial, complete
+and failed assemblies, a short destination, zero count and EOF.
+The [two new cases](tools/device-tree/README.md#check-a-root-member-through-a-descriptor)
+and the collection control passed in directory and file interpreter
+modes and on hosted x86-64 at `-O0` and `-O2` under 512 MiB.
+
 ### Confirming a piece for the storage provider
 
 [TK-DEC-543](design/immutable-file-description.md#tk-vfs-range-descriptor-001)
