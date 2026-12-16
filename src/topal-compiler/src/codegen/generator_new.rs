@@ -897,9 +897,18 @@ impl<'a> Generator<'a> {
         body: &mut FunctionBody,
         span: Span,
     ) -> String {
-        let LlValue::Sum { tag, payloads, sum } = value else {
+        let LlValue::Sum {
+            tag,
+            payloads,
+            sum,
+            original,
+        } = value
+        else {
             unreachable!("checked sum aggregate retains its sum value")
         };
+        if let Some(operand) = original {
+            return operand.clone();
+        }
         let value_type = CompilerType::Sum(sum.clone());
         let aggregate_type = llvm_value_type(&value_type);
         let mut aggregate = body.instruction(
@@ -932,7 +941,8 @@ impl<'a> Generator<'a> {
         body: &mut FunctionBody,
         span: Span,
     ) -> LlValue {
-        let aggregate_type = llvm_value_type(&CompilerType::Sum(sum.clone()));
+        let value_type = CompilerType::Sum(sum.clone());
+        let aggregate_type = llvm_value_type(&value_type);
         let tag = body.instruction(
             &format!("extractvalue {aggregate_type} {aggregate}, 0"),
             span,
@@ -963,6 +973,11 @@ impl<'a> Generator<'a> {
             tag,
             payloads,
             sum: sum.clone(),
+            // TOPAL-COMPILER-SUM-001. Forwarding a hosted parameter or
+            // call result preserves its initialized slots. Keep every
+            // projection for decisions, debug info and payload uses.
+            original: (!self.kernel_library_mode && plain_library_value(&value_type))
+                .then(|| aggregate.to_owned()),
         }
     }
 

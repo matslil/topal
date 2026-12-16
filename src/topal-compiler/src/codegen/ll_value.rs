@@ -54,6 +54,9 @@ enum LlValue {
         tag: String,
         payloads: Vec<Option<Box<Self>>>,
         sum: CompilerSumType,
+        // Only a direct decomposition of one immutable machine value can
+        // reuse that operand. Constructors and control-flow joins start fresh.
+        original: Option<String>,
     },
     Range {
         value: String,
@@ -636,6 +639,7 @@ fn zero_machine_value(value_type: &CompilerType) -> LlValue {
         },
         CompilerType::Sum(sum) => LlValue::Sum {
             tag: "0".into(),
+            original: None,
             payloads: sum
                 .alternatives
                 .iter()

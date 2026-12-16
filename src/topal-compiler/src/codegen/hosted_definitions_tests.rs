@@ -1,6 +1,71 @@
 use super::*;
 use topal_language::compiler::{CompilerSourceModule, analyze_for_compiler_with_modules};
 
+fn private_body<'a>(llvm: &'a str, ty: &str, name: &str) -> &'a str {
+    let signature = format!("define internal fastcc {ty} @topal.fn.{name}.");
+    let (_, definition) = llvm.split_once(&signature).expect("private definition");
+    definition.split_once("\n}").expect("end of definition").0
+}
+
+#[test]
+fn unchanged_sums_use_the_exact_parameter_and_call_result() {
+    // TOPAL-COMPILER-SUM-001, TOPAL-COMPILER-DEBUG-001
+    let program = topal_language::compiler::analyze_for_compiler(
+        "use language (version is v0.1)
+Message is Union
+  Stop
+  Move : (Int, Int)
+forward is fn (item : Message) -> Message
+  item
+relay is fn (item : Message) -> Message
+  forward item
+relay (Move (3, 5))
+",
+    )
+    .unwrap();
+    let llvm = compare_emission(&program, "forward.t");
+    let ty = "{ i32, { ptr, ptr } }";
+    let forward = private_body(&llvm, ty, "forward");
+    assert!(forward.contains(&format!("extractvalue {ty} %arg0, 0")));
+    assert!(forward.contains(&format!("ret {ty} %arg0,")));
+    let relay = private_body(&llvm, ty, "relay");
+    let call = relay
+        .lines()
+        .find(|line| line.contains(&format!("call fastcc {ty} @topal.fn.forward.")))
+        .unwrap();
+    assert!(call.contains(&format!("({ty} %arg0)")));
+    let result = call.trim().split_once(" = ").unwrap().0;
+    assert!(relay.contains(&format!("ret {ty} {result},")));
+    assert!(!forward.contains("insertvalue"));
+    assert!(!relay.contains("insertvalue"));
+    assert!(llvm.contains(&format!("insertvalue {ty} poison, i32 1, 0")));
+}
+
+#[test]
+fn sum_join_builds_a_new_operand_from_both_predecessors() {
+    // TOPAL-COMPILER-SUM-001. An input may be used on just one edge.
+    let program = topal_language::compiler::analyze_for_compiler(
+        "use language (version is v0.1)
+Message is Union
+  Stop
+  Move : Int
+choose is fn (flag : Boolean, (left : Message, right : Message)) -> Message
+  flag
+    true then left
+    false then right
+choose (false, (Move 3, Stop))
+",
+    )
+    .unwrap();
+    let llvm = compare_emission(&program, "join.t");
+    let ty = "{ i32, ptr }";
+    let body = private_body(&llvm, ty, "choose");
+    assert!(body.contains("phi i32 "));
+    assert!(body.contains("phi ptr "));
+    assert!(body.contains(&format!("insertvalue {ty} poison, i32 %")));
+    assert!(!body.contains(&format!("ret {ty} %arg")));
+}
+
 fn compare_emission(program: &CompilerProgram, source_name: &str) -> String {
     // TOPAL-COMPILER-O0-001, TOPAL-COMPILER-DEBUG-001. Compare all LLVM
     // including call arguments, definition order and debug information.

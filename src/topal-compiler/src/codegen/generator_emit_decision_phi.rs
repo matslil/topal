@@ -275,7 +275,12 @@ impl Generator<'_> {
                         })
                     })
                     .collect();
-                LlValue::Sum { tag, payloads, sum }
+                LlValue::Sum {
+                    tag,
+                    payloads,
+                    sum,
+                    original: None,
+                }
             }
             LlValue::Tuple(fields) => LlValue::Tuple(
                 (0..fields.len())
@@ -428,7 +433,9 @@ impl Generator<'_> {
                     span,
                 );
             }
-            LlValue::Sum { tag, payloads, sum } => {
+            LlValue::Sum {
+                tag, payloads, sum, ..
+            } => {
                 let labels = sum
                     .alternatives
                     .iter()
