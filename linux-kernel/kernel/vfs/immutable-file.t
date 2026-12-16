@@ -1483,6 +1483,31 @@ call-stage is fn (call : RangeCall) -> RangeStage
 pub range-call-request is fn (call : RangeCall) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
   range-request (call-stage call)
 
+# TK-DEC-545. The live reference was checked before ReadingRange.
+# Aliases share the description. A new open of the same view does not.
+provider-window is fn (
+  (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), position : Int, next : Int, live : List Int, maximum : Int, quantum : Int),
+  (offset : Int, amount : Int, data : List Int)
+) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+  absent : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+  (empty? data) and (amount > 0)
+    false then absent
+    true then Some (id, view, offset, amount)
+
+initial-provider is fn (
+  (state : RangeDescription, sequential : Boolean, offset : Int, amount : Int, data : List Int)
+) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+  absent : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+  state
+    NoRangeFile then absent
+    LiveRange fields then provider-window (fields, (offset, amount, data))
+
+pub range-provider-request is fn (call : RangeCall) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+  absent : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+  call-stage call
+    NoRangeTransfer fields then absent
+    ReadingRange fields then initial-provider fields
+
 pub range-call-transfer is fn (call : RangeCall) -> Optional List Int
   range-transfer (call-stage call)
 

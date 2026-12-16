@@ -174,6 +174,44 @@ wrong is confirm (ready, Some (more-bytes concat first-bytes))
  number (read, outcome wrong), number (read, outcome complete))
 """, "None", "None", "None", "None", "Some 5")
 
+    def test_provider_identity(self):
+        # TK-DEC-545. Reopen the very same view on the vacated slot.
+        # Only the surviving alias still belongs to the first provider.
+        self.compare_ranges(ALIASES + CALL + CLOSE + """
+provider is vfs immutable-file range-provider-request
+reuse is allocate (kept, (false, 32768))
+again is open-file (configure (opening reuse), (grant, grant))
+now is table (commit (kept, (reuse, report (acquired again))))
+current is ref (now, 4)
+reopened is owner again
+latest is check ((now, limit), (decode 4, observed (reopened, current)))
+new-read is route (words (4, 0, 7, nothing), (initial-owners, latest))
+old-call is begin-read (file, (command read, Some 5))
+alias-call is begin-read (remaining, (command positional, Some 3))
+new-call is begin-read (reopened, (command new-read, Some 5))
+(pair, alias, current, window old-call, window new-call,
+ provider old-call, provider alias-call, provider new-call,
+ provider (begin-read (remaining, (command read, Some 5))),
+ provider (begin-read (reopened, (command positional, Some 3))))
+""", "Some (5, 1)", "Some (5, 2)", "Some (6, 1)",
+                            display(Some((VIEW, 0, 5))), display(Some((VIEW, 0, 5))),
+                            display(Some((5, VIEW, 0, 5))), display(Some((5, VIEW, 2, 3))),
+                            display(Some((6, VIEW, 0, 5))), "None", "None")
+
+    def test_provider_start(self):
+        # A continuation is still a valid collection window. It must
+        # never restart a provider after its first accepted piece.
+        self.compare_ranges(COLLECTION + """
+provider is vfs immutable-file range-provider-request
+zero is route (words (4, 0, 0, nothing), (initial-owners, selected))
+end is route (words (4, 0, 1, Some 5), (initial-owners, selected))
+failed is collected (gather (initial, tail-piece))
+(provider initial, window partial, provider partial, provider ready, provider failed,
+ provider (begin-read (file, (command read, Some 4))),
+ provider (begin-read (file, (command zero, nothing))),
+ provider (begin-read (file, (command end, nothing))))
+""", display(Some((5, VIEW, 0, 5))), display(Some((VIEW, 2, 3))), *(["None"] * 6))
+
     def test_collection(self):
         # TK-DEC-543. The last accepted piece and a failed assembly
         # both lack another window. Only one has a storage receipt.

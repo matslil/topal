@@ -372,6 +372,25 @@ assembly has neither. Keep the failed call so later input cannot
 restart it. A receipt acknowledges storage only. The copy and
 target decision below still govern publication and file position.
 
+## TK-VFS-RANGE-PROVIDER-001
+
+TK-DEC-545 binds the initial [storage window](#tk-vfs-range-read-001)
+to the open description that requested it. Two opens of one inode
+may have equal views and positions. Only references to the same
+description share a provider. Check the exact live serial as part
+of [preparing the call](#tk-vfs-range-descriptor-001). Derive the
+description identity and full view from that call's retained owner.
+Return them together with the selected offset and bounded amount.
+Do not pass a slot number or ask the caller to choose an identity.
+
+Only a nonempty read with sufficient capacity and an empty private
+assembly can start a provider. A stale reference, zero length, EOF,
+error or failed assembly cannot do so. After the first piece the
+remaining window belongs to the existing loader. Use the collection
+report for continuation. It cannot authorize starting a second cursor.
+As with all immutable states, the serialized owner must use the current
+call and keep the description and its backing together until last close.
+
 ## TK-X64-RANGE-READ-001
 
 TK-DEC-490 uses the [ordinary read adapter](#tk-x64-descriptor-read-001)
