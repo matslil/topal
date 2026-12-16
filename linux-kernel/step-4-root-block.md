@@ -1898,9 +1898,14 @@ Both sides of the contract passed in the directory and file interpreters
 and on hosted x86-64 at `-O0` and `-O2`. The two callers compare against
 the same values independently. An earlier single caller with all twelve
 modules passed both interpreters and exited with code 241 before a
-confirmed compiler build. The cause and that combined compiled result
-remain unknown. The comparisons kept the 512 MiB limit, disabled swap
-and the 60-second deadline for each invocation.
+confirmed compiler build. The cause remains unknown.
+
+After [early release of shared bodies](#releasing-duplicate-checked-bodies-before-emission)
+the combined caller passed all four modes. It obtains the proposal and
+delegation directly from the namespace and inherited table, then uses
+the same selection and grant checks as the separate queue case. These
+comparisons kept the 512 MiB limit, disabled swap and the 60-second
+deadline for each invocation.
 
 #### Reading through the installed descriptor
 
@@ -1940,8 +1945,16 @@ Both interpreters passed before an initial exit of 241 with no
 confirmed build. After [early release of shared bodies](#releasing-duplicate-checked-bodies-before-emission)
 the same caller passed both interpreters and hosted x86-64 at `-O0`
 and `-O2` under the same limits. The earlier exit remains unexplained.
-The receipts are invented values. Live device access, application
-memory transfers and mount lifetime are still unverified.
+
+The [combined cases](tools/device-tree/README.md#check-descriptor-installation-after-the-queue-lookup)
+add the namespace and target open flags to the ten queue and file
+modules. The application resolves `/disk/shell` and passes the resulting
+delegation directly to the root and file decisions. The test checks
+the delegation against the independent expectation. The 1 KiB case
+then completes the same 14 submissions and both receipt outcomes in
+one application. It passed in both interpreter modes and both compiler
+profiles. The receipts are invented values. Live device access,
+application memory transfers and mount lifetime are still unverified.
 
 #### Hosted compiler resources
 

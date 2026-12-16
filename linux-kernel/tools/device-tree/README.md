@@ -914,6 +914,20 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4QueueFile.test_read
 ```
 
+To check the whole path in one application, review the same ten
+modules with [namespace](../../kernel/vfs/namespace.t) and
+[open flags](../../kernel/arch/x86_64/vfs/open-flags.t). The
+`Ext4QueuePath` cases inherit both sets of assertions. The application
+obtains its delegation from the namespace. Only the grants and expected
+answers depend on the fixture's choice of description and suffix.
+Use the [hosted compiler build](#check-one-queue-through-directory-search)
+with [early release of shared definitions](../../step-4-root-block.md#releasing-duplicate-checked-bodies-before-emission).
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_file.py -f -v \
+  Ext4QueuePath.test_open Ext4QueuePath.test_read
+```
+
 ## Check a short symbolic link
 
 Start with the [inode examples](test_ext4_link.py). In `test_limits`
