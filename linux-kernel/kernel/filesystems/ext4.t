@@ -2747,7 +2747,6 @@ pub FileLoad is Union
   FailedFileLoad
   CancelledFileLoad
   FinishedFileLoad
-  FinishedOpenLoad : (MemberTarget, Int, Int, Int, Int)
   ActiveFileLoad : (FileCursor, FileLoadAction, Int, Int, Int, Optional (Int, Int, Int))
 
 pub FileLoadPhase is Enum (FileLoadUnavailable, FileLoadReadFailed, FileLoadCancelled, FileLoadWaiting, FileLoadOffering, FileLoadComplete)
@@ -2763,7 +2762,6 @@ pub file-load-phase is fn (load : FileLoad) -> FileLoadPhase
     FailedFileLoad then FileLoadReadFailed
     CancelledFileLoad then FileLoadCancelled
     FinishedFileLoad then FileLoadComplete
-    FinishedOpenLoad fields then FileLoadComplete
     ActiveFileLoad fields then active-file-phase fields
 
 schedule-file-block is fn (
@@ -2892,28 +2890,10 @@ same-remainder? is fn (
 ) -> Boolean
   ((amount > 0) and ((offset = start) and (amount = count))) and (matching-view? (member-view target, view))
 
-# TK-DEC-550. A completed open keeps the unused part of the grant.
-finish-open-load is fn (
-  (target : MemberTarget, ticket : Int, stop : Int, space : Int),
-  (id : Int, offset : Int, amount : Int)
-) -> FileLoad
-  FinishedOpenLoad (target, id, ticket, stop, space)
-
-completed-file-load is fn (
-  target : MemberTarget,
-  (ticket : Int, stop : Int, space : Int, origin : Optional (Int, Int, Int))
-) -> FileLoad
-  origin
-    None then FinishedFileLoad
-    Some key then finish-open-load ((target, ticket, stop, space), key)
-
-finish-file-load is fn (
-  (target : MemberTarget, amount : Int),
-  grant : (Int, Int, Int, Optional (Int, Int, Int))
-) -> FileLoad
+finish-file-load is fn (amount : Int) -> FileLoad
   amount = 0
+    true then FinishedFileLoad
     false then NoFileLoad
-    true then completed-file-load (target, grant)
 
 continue-file-load is fn (
   (target : MemberTarget, tickets : List Int, offset : Int, amount : Int, retained : FileMap),
@@ -2928,7 +2908,7 @@ resume-file-load is fn (
   (grant : (Int, Int, Int, Optional (Int, Int, Int)), remaining : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
 ) -> FileLoad
   remaining
-    None then finish-file-load ((target, amount), grant)
+    None then finish-file-load amount
     Some window then continue-file-load ((target, tickets, offset, amount, retained), (grant, window))
 
 advance-file-load is fn (
@@ -2996,65 +2976,87 @@ pub cancel-file-load is fn (load : FileLoad) -> FileLoad
 # TK-DEC-549. Only a successful step on the matching open can
 # acknowledge the private VFS assembly. A terminal load never replies.
 pub FileCollection is Union
-  UnconfirmedCollection : FileLoad
-  ConfirmedCollection : (FileLoad, (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)))
+  CollectionStep : (FileLoad, (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)))
+  FinalCollection : (MemberTarget, Int, Int, Int, (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int))
+
+unconfirmed-file is fn (load : FileLoad) -> FileCollection
+  key : Optional (Int, Int, Int) is None
+  receipt : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int) is None
+  remaining : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+  CollectionStep (load, (key, receipt, remaining))
+
+# TK-DEC-550. Only the final confirmation needs the target beyond
+# this call. The exhausted cursor and terminal load hold no grant.
+cursor-target is fn ((target : MemberTarget, tickets : List Int, offset : Int, amount : Int, retained : FileMap)) -> MemberTarget
+  target
+
+file-target is fn (cursor : FileCursor) -> MemberTarget
+  cursor
+    ReadingMember fields then cursor-target fields
 
 matches-file-origin? is fn (key : (Int, Int, Int), origin : Optional (Int, Int, Int)) -> Boolean
   origin
     None then false
     Some original then key = original
 
-same-file-origin? is fn (origin : Optional (Int, Int, Int), supplied : Optional (Int, Int, Int)) -> Boolean
-  supplied
-    None then false
-    Some key then matches-file-origin? (key, origin)
-
 collected-file-step is fn (
-  next : FileLoad, report : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+  next : FileLoad,
+  (cursor : FileCursor, ticket : Int, stop : Int, space : Int, key : (Int, Int, Int), receipt : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), remaining : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
 ) -> FileCollection
   next
-    ActiveFileLoad fields then ConfirmedCollection (next, report)
-    FinishedOpenLoad fields then ConfirmedCollection (next, report)
-    otherwise UnconfirmedCollection next
+    ActiveFileLoad fields then CollectionStep (next, (Some key, receipt, remaining))
+    FinishedFileLoad then FinalCollection (file-target cursor, ticket, stop, space, key, receipt)
+    otherwise unconfirmed-file next
+
+collect-identified-file is fn (
+  (cursor : FileCursor, action : FileLoadAction, ticket : Int, stop : Int, space : Int, origin : Optional (Int, Int, Int)),
+  (key : (Int, Int, Int), receipt : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), remaining : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+) -> FileCollection
+  active is (cursor, action, ticket, stop, space, origin)
+  matches-file-origin? (key, origin)
+    false then unconfirmed-file NoFileLoad
+    true then collected-file-step (accept-file-load (active, (receipt, remaining)), (cursor, ticket, stop, space, key, receipt, remaining))
 
 collect-active-file is fn (
   (cursor : FileCursor, action : FileLoadAction, ticket : Int, stop : Int, space : Int, origin : Optional (Int, Int, Int)),
-  (key : Optional (Int, Int, Int), receipt : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), remaining : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+  (supplied : Optional (Int, Int, Int), receipt : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), remaining : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
 ) -> FileCollection
-  active is (cursor, action, ticket, stop, space, origin)
-  same-file-origin? (origin, key)
-    false then UnconfirmedCollection NoFileLoad
-    true then collected-file-step (accept-file-load (active, (receipt, remaining)), (key, receipt, remaining))
+  supplied
+    None then unconfirmed-file NoFileLoad
+    Some key then collect-identified-file ((cursor, action, ticket, stop, space, origin), (key, receipt, remaining))
 
 pub file-load-collect is fn (
   load : FileLoad, report : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
 ) -> FileCollection
   load
     ActiveFileLoad fields then collect-active-file (fields, report)
-    otherwise UnconfirmedCollection load
+    otherwise unconfirmed-file load
 
-confirmed-file-load is fn (
+step-file-load is fn (
   (load : FileLoad, report : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)))
 ) -> FileLoad
   load
 
 pub file-collected-load is fn (collection : FileCollection) -> FileLoad
   collection
-    UnconfirmedCollection load then load
-    ConfirmedCollection fields then confirmed-file-load fields
+    CollectionStep fields then step-file-load fields
+    FinalCollection fields then FinishedFileLoad
 
-confirmed-file-report is fn (
+step-file-report is fn (
   (load : FileLoad, report : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)))
 ) -> (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
   report
 
-pub file-collection-reply is fn (collection : FileCollection) -> (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
-  key : Optional (Int, Int, Int) is None
-  receipt : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int) is None
+final-file-report is fn (
+  (target : MemberTarget, ticket : Int, stop : Int, space : Int, key : (Int, Int, Int), receipt : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int))
+) -> (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
   remaining : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+  (Some key, receipt, remaining)
+
+pub file-collection-reply is fn (collection : FileCollection) -> (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
   collection
-    UnconfirmedCollection load then (key, receipt, remaining)
-    ConfirmedCollection fields then confirmed-file-report fields
+    CollectionStep fields then step-file-report fields
+    FinalCollection fields then final-file-report fields
 
 # TK-DEC-494. Only an independently granted directory view can start
 # another walk. Derive the child, its parent and its history from the
@@ -3573,29 +3575,25 @@ pub open-file-load is fn (
 
 # TK-DEC-550. Only the VFS selects the start and length of a new
 # request. The final collection retains the backing and ticket bounds.
+collected-owner is fn ((id : Int, offset : Int, amount : Int)) -> Int
+  id
+
 next-open-window is fn (
-  (target : MemberTarget, id : Int, ticket : Int, stop : Int, space : Int),
+  (target : MemberTarget, ticket : Int, stop : Int, space : Int, key : (Int, Int, Int), receipt : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)),
   (owner : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), offset : Int, amount : Int)
 ) -> FileLoad
+  id is collected-owner key
   (id > 0) and (id = owner)
     false then NoFileLoad
     true then start-open-window ((target, id, view, offset, amount), (ticket, stop, space))
-
-next-collected-window is fn (
-  load : FileLoad,
-  window : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
-) -> FileLoad
-  load
-    FinishedOpenLoad fields then next-open-window (fields, window)
-    otherwise NoFileLoad
 
 requested-file-series is fn (
   collection : FileCollection,
   window : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
 ) -> FileLoad
   collection
-    UnconfirmedCollection load then NoFileLoad
-    ConfirmedCollection fields then next-collected-window (confirmed-file-load fields, window)
+    FinalCollection fields then next-open-window (fields, window)
+    otherwise NoFileLoad
 
 pub file-collection-next is fn (
   collection : FileCollection,
