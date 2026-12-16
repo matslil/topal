@@ -938,9 +938,10 @@ reports. Follow the [retained open](../../step-4-root-block.md#retaining-the-ope
 from `open-backing` to `open-file-load`. The [VFS provider request](../../step-4-source-descriptors.md#starting-a-read-on-the-right-open-description)
 must name description 5. A failed copy permits the same initial
 request and EOF has none. The reader needs both sectors of block 30 even though the
-file ends in the first. Expect the VFS to acknowledge only `abcde`
-and no remaining window. Verify the loader has finished before
-checking the two copy receipts. A rejected copy leaves the offset
+file ends in the first. Expect a [proposal](../../step-4-source-descriptors.md#waiting-for-the-storage-provider)
+for (5, 0, 5), the piece `abcde` and no remaining window. Pass the
+reply from that same loader step to the VFS before checking the
+two copy receipts. A rejected copy leaves the offset
 unchanged. A matching copy leads to EOF. All data and receipts are
 fixed byte lists.
 
@@ -969,8 +970,10 @@ review the same twelve modules and the two extents in `small_records`.
 Starting at 1021 leaves three bytes in block 30. The VFS must
 acknowledge those bytes and request four more before the loader
 selects block 27. A partial assembly must give no new provider start.
-Check both half-block reports, the final `XYZHELL`
-and the unchanged starting position of a subsequent sequential read.
+Check both half-block reports. Both proposals should retain (5, 1021, 7).
+Reusing the first reply for the second must give no transfer. Check
+the final `XYZHELL` and the unchanged starting position of a subsequent
+sequential read with the correct reply.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_file.py -f -v \
@@ -1081,6 +1084,9 @@ the redirect nor the reused link grant can start the file loader.
 Tickets 17 and 20 already served the two inode records. The next
 two requests should use 21 for the bitmap and 22 for block 30.
 Expect only the five text bytes `hello` from the nine-byte prefix.
+Keep that same proposal for the cancelled loader and the matching
+control. Cancellation after receipt of the block must withhold
+the entire VFS transfer.
 
 The [hosted comparison](#check-the-published-directory-modules)
 uses synthetic records throughout. Review the four lookup modules
