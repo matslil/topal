@@ -80,23 +80,52 @@ partial is report (half, first-request)
 done is transfer (half, receipts (2, header select-index (512 .. 1024)))
 complete is report (done, first-request)
 """
-QUEUE_MAP = """
-# Select each subsequent read with the decoder of the previous record.
-primary is decode ((volume, 11), complete delivered)
-row is filesystems ext4 descriptor-read (primary, (0, 12, 1024))
+READ_ROW = """
 reading-row is begin (ack (done, first-request), row)
 row-sector is desc concat (pad8 select-index (64 .. 512))
 row-done is transfer (reading-row, receipts (3, row-sector))
 row-report is report (row-done, row)
-group is filesystems ext4 group-descriptor ((primary, 0, 12, 1024), row-report delivered)
-bitmap is filesystems ext4 inode-bitmap-read (group, (13, 1024))
+"""
+READ_MAP = """
 reading-map is begin (ack (row-done, row), bitmap)
 map-sector is bits concat (pad8 select-index (8 .. 512))
 map-done is transfer (reading-map, receipts (4, map-sector))
 map-report is report (map-done, bitmap)
+map-port is ack (map-done, bitmap)
+"""
+READ_SLOT = """
+reading-slot is begin (map-port, slot)
+slot-done is transfer (reading-slot, receipts (5, pad7 concat item))
+slot-report is report (slot-done, slot)
+"""
+QUEUE_MAP = """
+# Select each subsequent read with the decoder of the previous record.
+primary is decode ((volume, 11), complete delivered)
+row is filesystems ext4 descriptor-read (primary, (0, 12, 1024))
+""" + READ_ROW + """
+group is filesystems ext4 group-descriptor ((primary, 0, 12, 1024), row-report delivered)
+bitmap is filesystems ext4 inode-bitmap-read (group, (13, 1024))
+""" + READ_MAP + """
 observed is filesystems ext4 inode-bitmap ((group, 13, 1024), map-report delivered)
 slot is filesystems ext4 root-read (observed, (14, 1024))
-map-port is ack (map-done, bitmap)
+"""
+QUEUE_REPORTS = f"""
+# Use the selections checked in test_queue, varying only the last
+# ticket. Pass the reader reports to the loader in order.
+facts is {display(REGION)}
+row is Some (facts, (12, 4096, 64, 1024))
+bitmap is Some (facts, (13, 12288, 8, 1024))
+slot is Some (facts, (slot-ticket, 33024, 256, 1024))
+""" + READ_ROW + READ_MAP + READ_SLOT + """
+empty : List (Boolean, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)) is Empty
+prefix is empty append (partial waiting, partial delivered)
+primary is prefix append (complete waiting, complete delivered)
+pair is primary append (row-report waiting, row-report delivered)
+rows is pair append (map-report waiting, map-report delivered)
+reports is rows append (slot-report waiting, slot-report delivered)
+accept is filesystems ext4 root-load-return
+finished is reports fold initial { state, (busy, reply) } accept (state, (waiting is busy, delivered is reply))
+entry is filesystems ext4 loaded-root (finished, volume)
 """
 
 
@@ -164,10 +193,9 @@ next-request is query second
 following is begin (ack (done, first-request), next-request)
 """, fields={"header": sealed()}, board=True)
 
-    def queue_map(self, bits):
+    def queue_data(self, bits):
         row = descriptor(bitmap_crc=crc32c(bits, SEED), block_crc=FULL_CRC)
-        # Use the individual decoders once for this end-to-end comparison.
-        return QUEUE + self.bind("desc", row) + self.bind("bits", bits) + QUEUE_MAP
+        return QUEUE + self.bind("desc", row) + self.bind("bits", bits)
 
     def test_queue(self):
         data = inode(mapping=leaf((0, 1, 20)))
@@ -188,10 +216,7 @@ following is begin (ack (done, first-request), next-request)
             ("filesystems ext4 root-walk-failed? listing", "true"),
             ("next-read (walk, (14, 4096))", "None"),
             ("next-read (walk, (15, 4096))", display(Some((REGION, (15, 8192, 4096, 4096))))),
-        ], self.queue_map(BITS) + self.bind("item", data) + """
-reading-slot is begin (map-port, slot)
-slot-done is transfer (reading-slot, receipts (5, pad7 concat item))
-slot-report is report (slot-done, slot)
+        ], self.queue_data(BITS) + QUEUE_MAP + self.bind("item", data) + READ_SLOT + """
 entry is filesystems ext4 allocated-root ((observed, 14, 1024), slot-report delivered)
 # TK-DEC-477 and TK-DEC-495 distinguish listing from looking up bin.
 listing is filesystems ext4 root-walk entry
@@ -209,7 +234,29 @@ next-read is filesystems ext4 root-walk-read
             ("slot", "None"),
             ("transport virtio-block port-phase map-port", "Idle"),
             ("inspect-frame (begin (map-port, slot))", "None"),
-        ], self.queue_map(free), fields={"header": sealed()}, board=True)
+        ], self.queue_data(free) + QUEUE_MAP, fields={"header": sealed()}, board=True)
+
+    def check_queue_reports(self, ticket, phase, view):
+        data = inode(mapping=leaf((0, 1, 20)))
+        setup = self.queue_data(BITS) + self.bind("item", data) + f"slot-ticket is {ticket}\n"
+        self.compare_headers([
+            ("first-request", request(11, 1024, 1024)),
+            ("partial waiting", "true"),
+            ("partial delivered", "None"),
+            ("inspect-frame reading-slot", frame(2112, ticket=ticket)),
+            ("slot-report delivered", display(Some((REGION, ticket, 33024, 256, data)))),
+            ("transport virtio-block port-phase (ack (slot-done, slot))", "Idle"),
+            ("filesystems ext4 root-load-phase finished", phase),
+            ("query finished", "None"),
+            ("filesystems ext4 root-view entry", view),
+        ], setup + QUEUE_REPORTS, fields={"header": sealed()}, board=True)
+
+    def test_queue_reports(self):
+        self.check_queue_reports(14, "RootReady", VIEW)
+
+    def test_queue_wrong_ticket(self):
+        # A complete read under another ticket cannot finish this load.
+        self.check_queue_reports(15, "MetadataUnavailable", "None")
 
     def test_prefixes(self):
         for i, (prefix, expected) in enumerate([
