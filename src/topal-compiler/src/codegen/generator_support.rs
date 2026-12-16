@@ -554,6 +554,7 @@ struct Generator<'a> {
     source_name: &'a str,
     globals: Vec<String>,
     functions: Vec<String>,
+    call_targets: BTreeMap<&'a str, &'a CompilerFunction>,
     foreign_declarations: BTreeSet<String>,
     next_global: usize,
     needs_infinity_result_runtime: bool,
