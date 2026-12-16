@@ -83,6 +83,29 @@ The outcome is an internal value. Only a trusted namespace can supply
 it. Matching numbers alone cannot authenticate a path, enforce rights
 or establish backing provenance across requests.
 
+## TK-VFS-OPEN-INSTALL-001
+
+TK-DEC-547 connects the [open result](#tk-vfs-open-result-001)
+to a [range-backed file](immutable-file-description.md#tk-vfs-range-provider-001).
+The table owner confirms a fresh assignment only when the returned
+slot, the entire resulting table and the live reference at that slot
+match the proposal. Require a positive description, serial one and
+no releases. Reject a withheld return, an error, a provisional
+capacity check or an alias. Comparing only the slot and reference
+would miss a changed close-on-exec flag or description status.
+
+The range owner may retain the new description only when that
+confirmation agrees with its own first acquisition and the reference
+is live in the proposed owner state. Otherwise discard the candidate.
+An absent confirmation and an absent acquisition cannot confirm each
+other. This operation is for a new file only. A failed duplicate or
+close must preserve its existing description.
+
+The serialized owner supplies the proposal, completion and acquisition
+from the same open, publishes the table and file together and retains
+the originals until then. Numeric agreement cannot distinguish two
+byte-for-byte identical reports or grant access to a file.
+
 ## TK-X64-OPEN-RESULT-001
 
 The x86-64 adapter supplies signed results for the admitted profile.

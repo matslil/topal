@@ -131,6 +131,45 @@ kept is table (commit (live, (fresh, report (acquired missing))))
  released (close-file (source, no-ref)), describe (source, no-ref), observed (source, pair))
 """, f"(Some 5, {MAX}, 256)", f"(None, {MAX}, 256)", *(["None"] * 6), "Some (5, 1)")
 
+    def test_installed_reference(self):
+        # TK-DEC-547. The alternate tables have the same descriptor,
+        # description and serial. Only the flag or file status differs.
+        self.compare_ranges(ALIASES + """
+finish is vfs descriptors slots-open-return
+number is vfs descriptors slots-return-value
+confirmed-open is vfs descriptors slots-open-reference
+reply is report (acquired opened)
+success is (copy-error is nothing, no-slot is false, lookup-error is nothing, selected is opening fresh)
+failure is success with (lookup-error is Some (-2), selected is nothing)
+returned is finish ((live, fresh, reply), (success, codes))
+withheld is finish ((live, fresh, report no-ref), (success, codes))
+failed is finish ((live, fresh, report no-ref), (failure, codes))
+flagged is allocate (live, (true, 32768))
+changed is allocate (live, (false, 32769))
+only-check is vfs descriptors slots-open-path ((live, nothing), (true, false))
+alias-result is vfs descriptors slots-return ((installed, share, report (acquired shared)), codes)
+(number returned, number withheld, number failed, number alias-result,
+ confirmed-open (fresh, returned), confirmed-open (fresh, withheld), confirmed-open (fresh, failed),
+ ref (table flagged, 4), ref (table changed, 4),
+ confirmed-open (flagged, returned), confirmed-open (changed, returned),
+ confirmed-open (only-check, returned), confirmed-open (share, alias-result))
+""", "Some 4", "None", "Some -2", "Some 5", "Some (5, 1)", "None", "None",
+                            "Some (5, 1)", "Some (5, 1)", *(["None"] * 4))
+
+    def test_installed_owner(self):
+        self.compare_ranges(ALIASES + """
+retain is vfs immutable-file range-installed
+unassigned is open-file (configure nothing, (grant, grant))
+held is retain (opened, pair)
+(observed (held, pair), observed (held, alias),
+ observed (retain (opened, no-ref), pair),
+ observed (retain (opened, Some (6, 1)), pair),
+ observed (retain (opened, alias), pair),
+ observed (retain (shared, alias), alias),
+ observed (retain (unassigned, no-ref), pair),
+ observed (file, pair), observed (file, alias))
+""", "Some (5, 1)", *(["None"] * 6), "Some (5, 1)", "Some (5, 2)")
+
     def test_request(self):
         self.compare_ranges(ALIASES + CALL + OFFER + """
 returned is outcome complete
