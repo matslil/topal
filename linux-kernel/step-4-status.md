@@ -286,6 +286,11 @@ The [initial storage request](step-4-source-descriptors.md#starting-a-read-on-th
 identifies the live open description. The [retained file](step-4-root-block.md#retaining-the-opened-file-for-a-read)
 supplies the checked inode for that description. A different open
 of the same file cannot start its loader.
+The [installation check](step-4-source-descriptors.md#confirming-a-new-file-description)
+requires the full proposed table and matching first acquisition.
+With [two opens of the same sparse inode](step-4-root-block.md#opening-the-same-sparse-inode-twice),
+the second description assembled a five-byte offer across a hole
+and an unwritten extent without a storage request.
 The [child directory read](step-4-root-block.md#reading-through-a-child-directory-on-one-queue)
 follows 19 transfers for `/disk/bin//shell`, installs descriptor 4,
 rejects a mismatched copy and returns `abcde` before EOF. Both

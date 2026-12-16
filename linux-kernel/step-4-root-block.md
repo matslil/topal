@@ -2038,6 +2038,30 @@ took 544 seconds under 512 MiB with swap disabled and a 60-second
 deadline per invocation. Both compiled profiles verified the caller,
 module identities, source and executable digests before each run.
 
+#### Opening the same sparse inode twice
+
+The [sparse comparison](tools/device-tree/test_ext4_open.py) opens
+`/disk/shell` twice on the same table. Both grants name inode 13.
+Slots 0 and 1 return distinct [first references](step-4-source-descriptors.md#confirming-a-new-file-description)
+for descriptions 1 and 2. The second completion cannot confirm the
+first proposal. Offering the second reference to the first file
+owner leaves no provider request.
+
+Both positional reads ask for five bytes at offset 1022. Neither
+open can supply a piece for the other description. With the matching
+request the loader offers two zero bytes from the hole. For the
+second open the VFS accepts this prefix and confirms the remaining
+window. The same loader supplies the final three zeros from the
+unwritten extent. Neither piece requests storage, even with no
+available tickets or block buffer. The comparison ends at the
+five-byte VFS offer, before application delivery.
+
+Both this case and the [single-open delivery](tools/device-tree/README.md#check-a-delegated-ext4-open)
+passed the directory and file interpreters and hosted x86-64 at
+`-O0` and `-O2` under 512 MiB. The delivery case also checked that
+withholding installation discarded the candidate even when the
+successful control supplied its reference.
+
 #### Reading through the installed descriptor
 
 The [read comparison](tools/device-tree/test_ext4_queue_file.py) uses the

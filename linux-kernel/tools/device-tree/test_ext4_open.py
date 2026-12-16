@@ -169,6 +169,90 @@ class Ext4Slot(LookupComparison):
         return (self.bind("mount", b"disk") + self.bind("path", path)
                 + f"word is {word}\nbudget is {budget}\n" + MOUNT)
 
+    def test_sparse_reopen(self):
+        # Two descriptions name the same bytes. Neither a hole nor an
+        # unwritten extent needs a read, so also check the actual offers.
+        item = inode(13, mode=0o100644, size=1027, mapping=leaf((1, 0x8001, 30)))
+        view = version(1027)
+        source = self.bind("object", item) + READ + OPEN + self.mount(b"/disk/shell")
+        self.selected([
+            ("number installed", "Some 0"),
+            ("number second-slot", "Some 1"),
+            ("reference", "Some (1, 1)"),
+            ("next-ref", "Some (2, 1)"),
+            ("confirm-slot (proposal, installed)", "Some (1, 1)"),
+            ("confirm-slot (next-proposal, second-slot)", "Some (2, 1)"),
+            ("confirm-slot (proposal, second-slot)", "None"),
+            ("provider wrong-open", "None"),
+            ("first-window", display(Some((1, view, 1022, 5)))),
+            ("second-window", display(Some((2, view, 1022, 5)))),
+            ("phase crossed", "FileLoadUnavailable"),
+            ("piece crossed", "None"),
+            ("piece (load ((picked, second-window), budgetless))", "None"),
+            ("piece (load ((picked, first-window), budgetless))",
+             display(Some((view, 1022, bytes(2))))),
+            ("query head-load", "None"),
+            ("piece head-load", display(Some((view, 1022, bytes(2))))),
+            ("provider partial", "None"),
+            ("transfer partial", "None"),
+            ("query tail-load", "None"),
+            ("piece tail-load", display(Some((view, 1024, bytes(3))))),
+            ("phase finished", "FileLoadComplete"),
+            ("transfer ready", display(Some(bytes(5)))),
+        ], source + f"""
+version is {display(view)}
+grant is Some ((7, Some shell, 1, false, false, true, 0), version)
+picked is select-member (member, (delegated, grant))
+""" + INSTALL + """
+next-proposal is vfs descriptors slots-open-path ((committed, status), vfs namespace namespace-linked-slot q)
+next-id is vfs descriptors slots-opening next-proposal
+next-begin is vfs namespace namespace-begin-linked ((home, q), (next-id, base))
+next-ready is vfs namespace namespace-prepare-linked (next-begin, (ignored, mounted))
+next-result is vfs namespace namespace-finish-linked (next-ready, budget)
+next-request is vfs namespace namespace-open-delegation next-result
+next-grant is Some ((7, Some shell, 2, false, false, true, 0), version)
+reopened is select-member (member, (next-request, next-grant))
+next-outcome is outcome (reopened, (errors exhausted, errors not-directory))
+next-limits is vfs descriptor-arguments descriptor-read-open next-id
+next-file is acquire (next-limits, backing reopened)
+next-report is vfs descriptors slots-report (acquired next-file)
+second-slot is complete-open ((committed, next-proposal, next-report), (next-outcome, codes))
+both is vfs descriptors slots-return-state second-slot
+next-ref is vfs descriptors slots-reference (both, 1)
+confirm-slot is vfs descriptors slots-open-reference
+hold is vfs immutable-file range-installed
+first-state is hold (opened, confirm-slot (proposal, installed))
+second-state is hold (next-file, confirm-slot (next-proposal, second-slot))
+wrong-state is hold (opened, confirm-slot (next-proposal, second-slot))
+invoke is vfs immutable-file range-call
+provider is vfs immutable-file range-provider-request
+first-request is (reference is reference, offset is Some 1022, count is 5)
+next-window is (reference is next-ref, offset is Some 1022, count is 5)
+first-read is invoke (first-state, (first-request, Some 5))
+second-read is invoke (second-state, (next-window, Some 5))
+wrong-open is invoke (wrong-state, (first-request, Some 5))
+first-window is provider first-read
+second-window is provider second-read
+budgetless is (18, 18, 0)
+load is filesystems ext4 open-file-load
+query is filesystems ext4 file-load-request
+phase is filesystems ext4 file-load-phase
+piece is filesystems ext4 file-load-piece
+accept is filesystems ext4 file-load-accept
+gather is vfs immutable-file range-call-collect
+collected is vfs immutable-file range-collected-call
+feedback is vfs immutable-file range-collection-report
+transfer is vfs immutable-file range-call-transfer
+crossed is load ((reopened, first-window), budgetless)
+head-load is load ((reopened, second-window), budgetless)
+prefix-collected is gather (second-read, piece head-load)
+partial is collected prefix-collected
+tail-load is accept (head-load, feedback prefix-collected)
+suffix-collected is gather (partial, piece tail-load)
+ready is collected suffix-collected
+finished is accept (tail-load, feedback suffix-collected)
+""", blocks=(30,))
+
     def test_delivery(self):
         item = inode(13, mode=0o100644, size=5, mapping=leaf((0, 1, 30)))
         source = self.bind("object", item) + READ + OPEN + self.mount(b"/disk/shell")
@@ -180,6 +264,8 @@ class Ext4Slot(LookupComparison):
             ("acquired stale", "None"),
             ("number unconfirmed", "None"),
             ("vfs descriptors slots-reference (retained, 0)", "None"),
+            ("confirm-slot (proposal, unconfirmed)", "None"),
+            ("vfs immutable-file range-io-reference (discarded, reference)", "None"),
             ("vfs immutable-file range-transfer ready", display(Some(b"abcde"))),
         ], source + f"""
 grant is Some ((7, Some shell, 1, false, false, true, 0), {display(VERSION)})
@@ -189,7 +275,10 @@ stale is acquire ((Some 2, 1000, 32), backing picked)
 missing is vfs descriptors slots-report (acquired stale)
 unconfirmed is complete-open ((original, proposal, missing), (lookup-result, codes))
 retained is vfs descriptors slots-return-state unconfirmed
-owner is vfs immutable-file range-state opened
+confirm-slot is vfs descriptors slots-open-reference
+hold is vfs immutable-file range-installed
+discarded is hold (opened, confirm-slot (proposal, unconfirmed))
+owner is hold (opened, confirm-slot (proposal, installed))
 planned is vfs immutable-file range-prepare (owner, ((1, 1), absent, 5, Some 5))
 reading is filesystems ext4 range-read (member, vfs immutable-file range-request planned)
 """ + ALLOCATION + CONTENT + """
