@@ -562,6 +562,19 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4RootLoad.test_queue_reports Ext4RootLoad.test_queue_wrong_ticket
 ```
 
+For the [complete schedule](../../step-4-root-block.md#selecting-every-read-on-one-queue),
+follow the loader's selection through each submission, report and
+acknowledgement. The provider supplies only ordinals and invented
+bytes. Moving the bitmap to block 5 and the table to block 16 must
+move the last two frames to sectors 2088 and 2176. Both layouts must
+return the same directory. With inode 2 free, expect an idle port
+after four transfers and no directory.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_root_load.py -f -v \
+  Ext4RootLoad.test_scheduled Ext4RootLoad.test_scheduled_relocated Ext4RootLoad.test_scheduled_free
+```
+
 ## Check a root data block
 
 Start with the [extent cases](test_ext4_extents.py) and the

@@ -535,6 +535,16 @@ Derive every request and validate every delivery through the existing
 per-record checks. Never take a metadata location or checksum seed
 from the caller.
 
+TK-DEC-540 retains the exact partition and read request alongside
+the checked predecessor. Compute the next selection when accepting
+the predecessor. Observing the request or waiting for the rest of
+the transfer leaves it unchanged. Before decoding a completion,
+match the partition, ticket, offset, declared count and actual length
+against that selection. Keep the granted capacity with the request.
+The decoder still checks the record against the predecessor and the
+filesystem format. This contract uses byte offsets and applies to
+either board architecture independently of its queue mechanism.
+
 Only the allocated directory can supply a root entry. Recheck the
 complete partition view on use, including transfer geometry. Neither
 failure nor cancellation can accept a late report. Cancellation of a

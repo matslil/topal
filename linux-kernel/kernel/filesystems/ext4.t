@@ -922,14 +922,14 @@ pub allocated-root is fn (
 # TK-DEC-539. The next record retains the checked predecessor.
 # Each step spends one ticket regardless of its transfer count.
 RootRecord is Union
-  NeedPrimary : (Int, Int, Int, Int, Int, Int)
+  NeedPrimary
   NeedDescriptor : Primary
   NeedInodeMap : Descriptor
   NeedRootSlot : InodeMap
 
 pub RootLoad is Union
   RefusedRootLoad
-  ReadingRoot : (RootRecord, Int, Int)
+  ReadingRoot : (RootRecord, (Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
   MissingRootRead
   UnusableMetadata
   CancelledRootLoad
@@ -957,21 +957,18 @@ begin-root-load is fn (
   grant is (first > 0) and (((stop - first) >= 4) and (space >= 1024))
   (current and aligned) and (fits and grant)
     false then RefusedRootLoad
-    true then ReadingRoot (NeedPrimary region, first, space)
+    true then ReadingRoot (NeedPrimary, region, primary-read (first, space))
 
 pub root-load is fn (volume : Optional (Int, Int, Int, Int, Int, Int), grant : (Int, Int, Int)) -> RootLoad
   volume
     None then RefusedRootLoad
     Some region then begin-root-load (region, grant)
 
+# TK-DEC-540. Publish the exact request retained at admission.
 load-selection is fn (
-  (record : RootRecord, ticket : Int, space : Int)
+  (record : RootRecord, region : (Int, Int, Int, Int, Int, Int), request : (Int, Int, Int, Int))
 ) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
-  record
-    NeedPrimary region then Some (region, primary-read (ticket, space))
-    NeedDescriptor primary then descriptor-read (primary, (0, ticket, space))
-    NeedInodeMap descriptor then inode-bitmap-read (descriptor, (ticket, space))
-    NeedRootSlot observation then root-read (observation, (ticket, space))
+  Some (region, request)
 
 pub root-load-request is fn (
   load : RootLoad
@@ -981,11 +978,26 @@ pub root-load-request is fn (
     ReadingRoot data then load-selection data
     otherwise absent
 
-next-root-read is fn (record : RootRecord, (ticket : Int, space : Int)) -> RootLoad
-  next is (record, ticket + 1, space)
-  load-selection next
+pending-root is fn (
+  record : RootRecord, (region : (Int, Int, Int, Int, Int, Int), request : (Int, Int, Int, Int))
+) -> RootLoad
+  ReadingRoot (record, region, request)
+
+next-root-read is fn (
+  record : RootRecord, selected : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> RootLoad
+  selected
     None then UnusableMetadata
-    Some request then ReadingRoot next
+    Some fields then pending-root (record, fields)
+
+after-primary is fn (primary : Primary, (ticket : Int, space : Int)) -> RootLoad
+  next-root-read (NeedDescriptor primary, descriptor-read (primary, (0, ticket, space)))
+
+after-descriptor is fn (descriptor : Descriptor, grant : (Int, Int)) -> RootLoad
+  next-root-read (NeedInodeMap descriptor, inode-bitmap-read (descriptor, grant))
+
+after-inode-map is fn (observation : InodeMap, grant : (Int, Int)) -> RootLoad
+  next-root-read (NeedRootSlot observation, root-read (observation, grant))
 
 finish-root-load is fn (entry : RootEntry, region : (Int, Int, Int, Int, Int, Int)) -> RootLoad
   entry
@@ -993,24 +1005,40 @@ finish-root-load is fn (entry : RootEntry, region : (Int, Int, Int, Int, Int, In
     AllocatedDirectory data then LoadedRoot (region, entry)
 
 read-root-record is fn (
-  (record : RootRecord, ticket : Int, space : Int),
-  (region : (Int, Int, Int, Int, Int, Int), serial : Int, offset : Int, count : Int, bytes : List Int)
+  (record : RootRecord, region : (Int, Int, Int, Int, Int, Int), ticket : Int, space : Int, fields : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
 ) -> RootLoad
-  reply is Some (region, serial, offset, count, bytes)
-  grant is (ticket, space)
+  reply is Some fields
+  grant is (ticket + 1, space)
   record
-    NeedPrimary source then next-root-read (NeedDescriptor (primary-geometry ((Some source, ticket), reply)), grant)
-    NeedDescriptor primary then next-root-read (NeedInodeMap (group-descriptor ((primary, 0, ticket, space), reply)), grant)
-    NeedInodeMap descriptor then next-root-read (NeedRootSlot (inode-bitmap ((descriptor, ticket, space), reply)), grant)
+    NeedPrimary then after-primary (primary-geometry ((Some region, ticket), reply), grant)
+    NeedDescriptor primary then after-descriptor (group-descriptor ((primary, 0, ticket, space), reply), grant)
+    NeedInodeMap descriptor then after-inode-map (inode-bitmap ((descriptor, ticket, space), reply), grant)
     NeedRootSlot observation then finish-root-load (allocated-root ((observation, ticket, space), reply), region)
 
+# Finish checking the report before entering a metadata decoder.
+RootUpdate is Union
+  KeepRootLoad : RootLoad
+  DecodeRoot : (RootRecord, (Int, Int, Int, Int, Int, Int), Int, Int, ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
+
+root-capacity is fn ((ticket : Int, offset : Int, count : Int, space : Int)) -> Int
+  space
+
+check-root-reply is fn (
+  (record : RootRecord, region : (Int, Int, Int, Int, Int, Int), request : (Int, Int, Int, Int)),
+  (source : (Int, Int, Int, Int, Int, Int), ticket : Int, offset : Int, count : Int, bytes : List Int)
+) -> RootUpdate
+  exact is exact-record? (request, (ticket, offset, count, entry-count bytes))
+  (region = source) and exact
+    false then KeepRootLoad UnusableMetadata
+    true then DecodeRoot (record, region, ticket, root-capacity request, (source, ticket, offset, count, bytes))
+
 root-load-delivery is fn (
-  (record : RootRecord, ticket : Int, space : Int),
+  (record : RootRecord, region : (Int, Int, Int, Int, Int, Int), request : (Int, Int, Int, Int)),
   delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
-) -> RootLoad
+) -> RootUpdate
   delivered
-    None then MissingRootRead
-    Some fields then read-root-record ((record, ticket, space), fields)
+    None then KeepRootLoad MissingRootRead
+    Some fields then check-root-reply ((record, region, request), fields)
 
 waiting-root is fn (
   load : RootLoad, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
@@ -1020,21 +1048,29 @@ waiting-root is fn (
     Some fields then MissingRootRead
 
 root-progress is fn (
-  (record : RootRecord, ticket : Int, space : Int),
+  (record : RootRecord, region : (Int, Int, Int, Int, Int, Int), request : (Int, Int, Int, Int)),
   report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
-) -> RootLoad
-  data is (record, ticket, space)
+) -> RootUpdate
+  data is (record, region, request)
   report waiting
-    true then waiting-root (ReadingRoot data, report delivered)
+    true then KeepRootLoad (waiting-root (ReadingRoot data, report delivered))
     false then root-load-delivery (data, report delivered)
+
+root-update is fn (
+  load : RootLoad,
+  report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
+) -> RootUpdate
+  load
+    ReadingRoot data then root-progress (data, report)
+    otherwise KeepRootLoad load
 
 pub root-load-return is fn (
   load : RootLoad,
   report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
 ) -> RootLoad
-  load
-    ReadingRoot data then root-progress (data, report)
-    otherwise load
+  root-update (load, report)
+    KeepRootLoad result then result
+    DecodeRoot data then read-root-record data
 
 pub cancel-root-load is fn (load : RootLoad) -> RootLoad
   load

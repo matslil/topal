@@ -127,9 +127,61 @@ root or further request. Both [hosted cases](tools/device-tree/README.md#check-t
 passed both interpreter modes and compiled x86-64 at `-O0` and
 `-O2` under the same 512 MiB limit with swap disabled.
 
-The owner supplied the later selections in this comparison. Having
-the loader drive each next queue submission in one compiled caller
-remains open, as do live storage, journal handling and mount eligibility.
+### Selecting every read on one queue
+
+[TK-DEC-540](design/root-block.md#tk-ext4-root-load-001) keeps the
+pending partition and request with the checked predecessor. One
+[hosted caller](tools/device-tree/README.md#check-the-ext4-root-metadata-sequence)
+now asks the loader for each selection. It uses that same selection
+to start the read, obtain the report and recover the port. The loader
+checks the delivery against the retained request before calling the
+corresponding decoder. The decoder still verifies the record and
+its relationship to earlier metadata.
+
+The primary took two submissions and withheld the first sector. The
+descriptor came from sector 2056. Moving the inode bitmap and table in
+the descriptor changed both subsequent requests without changing the
+caller. All offsets below are relative to the partition. Sector numbers
+include its 2048-sector starting offset.
+
+| Layout | Bitmap offset | Bitmap sector | Inode 2 offset | Inode sector | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Original | 12288 | 2072 | 33024 | 2112 | Directory ready |
+| Relocated | 20480 | 2088 | 65792 | 2176 | Same directory |
+| Free inode 2 | 12288 | 2072 | No request | No frame | Metadata unavailable |
+
+With the allocation bit cleared and checksums recomputed, the port
+was idle after four submissions. The loader exposed no directory.
+The [13 tests](tools/device-tree/test_ext4_root_load.py) made 24
+comparisons. Both interpreter modes and both x86-64 profiles agreed
+under the 512 MiB limit with swap disabled. Each compiled run checked
+the source, dependency and executable digests first. Live storage,
+journal handling and mount eligibility remain open.
+
+### Compiling the repeated calls
+
+The [hosted emitter](../src/topal-compiler/src/codegen/hosted_definitions.rs)
+can use one private LLVM definition for repeated, identical checked
+instances of a source-library declaration. It keeps every application,
+argument and call in order. It compares copies of the checked functions,
+ignoring their generated symbol and resolving calls to helpers already
+proved identical. The checked source, types, bindings, spans and evidence
+remain intact. Freestanding emission does not install these aliases.
+
+Five focused compiler tests passed, including [three cases](../src/topal-compiler/src/codegen/hosted_definitions_tests.rs)
+for call arguments, different identities and changed helper bodies.
+High-risk self-review covered the direct private calls and unoptimized
+behavior required by `TOPAL-COMPILER-LIBRARY-SOURCE-001` and
+`TOPAL-COMPILER-O0-001`, pending request identity, checksums and
+allocation before a slot read.
+
+An earlier compiler test build exited with code 241. A joint build
+also replaced the [interpreter build](step-4-device-tree.md#hosted-verification)
+with an unoptimized one and the directory case overflowed its stack.
+With the documented interpreter restored, an earlier hosted build
+timed out and another run exited with code 241 after the file result.
+Neither exit code establishes its cause. The passing comparisons used
+the original per-command deadlines and separate tool builds.
 
 ## From disk identity to ext4 in one application
 
