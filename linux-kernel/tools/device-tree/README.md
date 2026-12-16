@@ -1335,11 +1335,18 @@ expect a fresh bitmap request only after the owner accepts the first
 three bytes. For the sparse case expect five zero-valued bytes across
 two pieces without a storage request.
 
+For [collection](../../step-4-root-block.md#confirming-a-piece-on-the-same-open),
+compare a direct inode read with a read through a granted open.
+Both offer the same two bytes from a hole. Only the matching open
+can confirm them, and only if a ticket remains for the next bitmap.
+Check the reply after a cancelled read, an out-of-order report and
+a failed transfer as well as a matching continuation.
+
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_file_load.py -f -v \
   Ext4FileLoad.test_delivery Ext4FileLoad.test_two_blocks Ext4FileLoad.test_sparse \
   Ext4FileLoad.test_acceptance Ext4FileLoad.test_admission Ext4FileLoad.test_reports \
-  Ext4FileLoad.test_unallocated
+  Ext4FileLoad.test_unallocated Ext4FileLoad.test_collection
 ```
 
 ## Check a root member through a descriptor

@@ -159,6 +159,15 @@ committed is vfs descriptors slots-return-state installed
 reference is vfs descriptors slots-reference (committed, 0)
 """
 
+EXCHANGE = """
+propose-range is vfs immutable-file range-provider-collect
+range-feedback is vfs immutable-file range-provider-report
+advance-range is vfs immutable-file range-provider-advance
+collect-file is filesystems ext4 file-load-collect
+after-collect is filesystems ext4 file-collected-load
+file-reply is filesystems ext4 file-collection-reply
+"""
+
 
 class Ext4Slot(LookupComparison):
     def compare_text(self, body, libraries, modules, answer, *, check_file=False):
@@ -193,17 +202,28 @@ class Ext4Slot(LookupComparison):
              display(Some((view, 1022, bytes(2))))),
             ("query head-load", "None"),
             ("piece head-load", display(Some((view, 1022, bytes(2))))),
+            ("phase (after-collect wrong-receipt)", "FileLoadUnavailable"),
+            ("file-reply wrong-receipt", "(None, None, None)"),
+            ("vfs immutable-file range-call-request declined", "None"),
+            ("file-reply first-step", display((Some((2, 1022, 5)),
+                                               Some((view, 1022, bytes(2))), Some((view, 1024, 3))))),
             ("provider partial", "None"),
             ("transfer partial", "None"),
             ("query tail-load", "None"),
             ("piece tail-load", display(Some((view, 1024, bytes(3))))),
+            ("file-reply last-step", display((Some((2, 1022, 5)),
+                                              Some((view, 1024, bytes(3))), None))),
+            ("transfer (advance-range (suffix-collected, file-reply first-step))", "None"),
             ("phase finished", "FileLoadComplete"),
+            ("phase (after-collect repeated)", "FileLoadComplete"),
+            ("file-reply repeated", "(None, None, None)"),
+            ("transfer (advance-range (suffix-collected, file-reply repeated))", "None"),
             ("transfer ready", display(Some(bytes(5)))),
         ], source + f"""
 version is {display(view)}
 grant is Some ((7, Some shell, 1, false, false, true, 0), version)
 picked is select-member (member, (delegated, grant))
-""" + INSTALL + """
+""" + INSTALL + EXCHANGE + """
 next-proposal is vfs descriptors slots-open-path ((committed, status), vfs namespace namespace-linked-slot q)
 next-id is vfs descriptors slots-opening next-proposal
 next-begin is vfs namespace namespace-begin-linked ((home, q), (next-id, base))
@@ -238,19 +258,21 @@ load is filesystems ext4 open-file-load
 query is filesystems ext4 file-load-request
 phase is filesystems ext4 file-load-phase
 piece is filesystems ext4 file-load-piece
-accept is filesystems ext4 file-load-accept
-gather is vfs immutable-file range-call-collect
-collected is vfs immutable-file range-collected-call
-feedback is vfs immutable-file range-collection-report
 transfer is vfs immutable-file range-call-transfer
 crossed is load ((reopened, first-window), budgetless)
 head-load is load ((reopened, second-window), budgetless)
-prefix-collected is gather (second-read, piece head-load)
-partial is collected prefix-collected
-tail-load is accept (head-load, feedback prefix-collected)
-suffix-collected is gather (partial, piece tail-load)
-ready is collected suffix-collected
-finished is accept (tail-load, feedback suffix-collected)
+other-open is propose-range (first-read, piece head-load)
+wrong-receipt is collect-file (head-load, range-feedback other-open)
+prefix-collected is propose-range (second-read, piece head-load)
+declined is advance-range (prefix-collected, file-reply wrong-receipt)
+first-step is collect-file (head-load, range-feedback prefix-collected)
+partial is advance-range (prefix-collected, file-reply first-step)
+tail-load is after-collect first-step
+suffix-collected is propose-range (partial, piece tail-load)
+last-step is collect-file (tail-load, range-feedback suffix-collected)
+ready is advance-range (suffix-collected, file-reply last-step)
+finished is after-collect last-step
+repeated is collect-file (finished, range-feedback suffix-collected)
 """, blocks=(30,))
 
     def test_delivery(self):

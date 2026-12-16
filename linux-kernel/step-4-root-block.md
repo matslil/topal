@@ -2080,6 +2080,40 @@ passed the directory and file interpreters and hosted x86-64 at
 withholding installation discarded the candidate even when the
 successful control supplied its reference.
 
+#### Confirming a piece on the same open
+
+[TK-DEC-549](design/root-block.md#tk-ext4-file-collection-001) keeps
+the original description, start and amount with the [loader](kernel/filesystems/ext4.t).
+The VFS [proposes a piece](step-4-source-descriptors.md#waiting-for-the-storage-provider).
+`file-load-collect` compares the original window, checks the offered
+bytes and attempts the transition. It returns the next load and the
+reply together. `file-collected-load` selects that load.
+`file-collection-reply` supplies the confirmation to the VFS.
+
+The [two-open case](#opening-the-same-sparse-inode-twice) also
+crossed a receipt after the initial requests. Both calls expect two
+zero bytes from the same inode at offset 1022. A proposal from
+description 1 failed against the loader for description 2. Its
+reply carried no confirmation and the VFS could not continue.
+
+The two correct receipts kept (2, 1022, 5) throughout. The final
+receipt described three bytes at 1024. The VFS withheld delivery
+when given the first reply again. Returning the last receipt to the
+completed loader produced no second confirmation. The matching
+control offered five bytes. This comparison and the independent
+regular open passed both interpreters and hosted x86-64 at `-O0`
+and `-O2` under 512 MiB.
+
+The [loader comparisons](tools/device-tree/test_ext4_file_load.py)
+also used a hole followed by an initialized extent. A direct inode
+load offered the same two bytes but could not confirm a description.
+The matching open confirmed them and selected the next bitmap with
+ticket 18. Without that ticket the first two bytes received no
+confirmation. Cancellation, a failed read and an early receipt
+produced no reply. All eight loader comparisons passed in the same
+four modes in 438 seconds with swap disabled and a 60-second
+deadline per invocation.
+
 #### Reading through the installed descriptor
 
 The [read comparison](tools/device-tree/test_ext4_queue_file.py) uses the

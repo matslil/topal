@@ -2747,11 +2747,11 @@ pub FileLoad is Union
   FailedFileLoad
   CancelledFileLoad
   FinishedFileLoad
-  ActiveFileLoad : (FileCursor, FileLoadAction, Int, Int, Int)
+  ActiveFileLoad : (FileCursor, FileLoadAction, Int, Int, Int, Optional (Int, Int, Int))
 
 pub FileLoadPhase is Enum (FileLoadUnavailable, FileLoadReadFailed, FileLoadCancelled, FileLoadWaiting, FileLoadOffering, FileLoadComplete)
 
-active-file-phase is fn ((cursor : FileCursor, action : FileLoadAction, ticket : Int, stop : Int, space : Int)) -> FileLoadPhase
+active-file-phase is fn ((cursor : FileCursor, action : FileLoadAction, ticket : Int, stop : Int, space : Int, origin : Optional (Int, Int, Int))) -> FileLoadPhase
   action
     LoadBlock fields then FileLoadWaiting
     OfferBytes bytes then FileLoadOffering
@@ -2766,28 +2766,28 @@ pub file-load-phase is fn (load : FileLoad) -> FileLoadPhase
 
 schedule-file-block is fn (
   (cursor : FileCursor, skip : Int, amount : Int, action : WalkRead),
-  (ticket : Int, stop : Int, space : Int)
+  (ticket : Int, stop : Int, space : Int, origin : Optional (Int, Int, Int))
 ) -> FileLoad
   file-selection ((cursor, skip, amount, action), (ticket, space))
-    SelectedRange fields then ActiveFileLoad (cursor, LoadBlock (skip, amount, action), ticket, stop, space)
+    SelectedRange fields then ActiveFileLoad (cursor, LoadBlock (skip, amount, action), ticket, stop, space, origin)
     otherwise NoFileLoad
 
 available-file-block is fn (
   (cursor : FileCursor, skip : Int, amount : Int, action : WalkRead),
-  (ticket : Int, stop : Int, space : Int)
+  (ticket : Int, stop : Int, space : Int, origin : Optional (Int, Int, Int))
 ) -> FileLoad
   ticket < stop
     false then NoFileLoad
-    true then schedule-file-block ((cursor, skip, amount, action), (ticket, stop, space))
+    true then schedule-file-block ((cursor, skip, amount, action), (ticket, stop, space, origin))
 
-offer-file-piece is fn ((cursor : FileCursor, bytes : List Int), (ticket : Int, stop : Int, space : Int)) -> FileLoad
-  ActiveFileLoad (cursor, OfferBytes bytes, ticket, stop, space)
+offer-file-piece is fn ((cursor : FileCursor, bytes : List Int), (ticket : Int, stop : Int, space : Int, origin : Optional (Int, Int, Int))) -> FileLoad
+  ActiveFileLoad (cursor, OfferBytes bytes, ticket, stop, space, origin)
 
-schedule-file is fn (state : FileRead, (ticket : Int, stop : Int, space : Int)) -> FileLoad
+schedule-file is fn (state : FileRead, (ticket : Int, stop : Int, space : Int, origin : Optional (Int, Int, Int))) -> FileLoad
   state
     UnavailableFileRead then NoFileLoad
-    WaitingFile fields then available-file-block (fields, (ticket, stop, space))
-    FilePiece fields then offer-file-piece (fields, (ticket, stop, space))
+    WaitingFile fields then available-file-block (fields, (ticket, stop, space, origin))
+    FilePiece fields then offer-file-piece (fields, (ticket, stop, space, origin))
 
 within-file? is fn (
   (device : Int, generation : Int, base : Int, span : Int, number : Int, version : Int, size : Int, mode : Int, links : Int),
@@ -2796,21 +2796,22 @@ within-file? is fn (
   (offset >= 0) and ((amount > 0) and (amount <= (size - offset)))
 
 start-file-load is fn (
-  (target : MemberTarget, ticket : Int, stop : Int, space : Int),
+  (target : MemberTarget, ticket : Int, stop : Int, space : Int, origin : Optional (Int, Int, Int)),
   (view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), offset : Int, amount : Int)
 ) -> FileLoad
   grant is (ticket > 0) and ((ticket <= stop) and (space >= 0))
   grant and (within-file? (view, (offset, amount)))
     false then NoFileLoad
-    true then schedule-file (start-range (target, (view, offset, amount)), (ticket, stop, space))
+    true then schedule-file (start-range (target, (view, offset, amount)), (ticket, stop, space, origin))
 
 pub file-load is fn (
   (target : MemberTarget, request : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)),
   (ticket : Int, stop : Int, space : Int)
 ) -> FileLoad
+  origin : Optional (Int, Int, Int) is None
   request
     None then NoFileLoad
-    Some window then start-file-load ((target, ticket, stop, space), window)
+    Some window then start-file-load ((target, ticket, stop, space, origin), window)
 
 selected-file-block is fn (
   (cursor : FileCursor, ticket : Int, space : Int), (skip : Int, amount : Int, action : WalkRead)
@@ -2818,7 +2819,7 @@ selected-file-block is fn (
   file-selection ((cursor, skip, amount, action), (ticket, space))
 
 scheduled-file-request is fn (
-  (cursor : FileCursor, action : FileLoadAction, ticket : Int, stop : Int, space : Int)
+  (cursor : FileCursor, action : FileLoadAction, ticket : Int, stop : Int, space : Int, origin : Optional (Int, Int, Int))
 ) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
   action
     LoadBlock fields then selected-request (selected-file-block ((cursor, ticket, space), fields))
@@ -2831,7 +2832,7 @@ pub file-load-request is fn (load : FileLoad) -> Optional ((Int, Int, Int, Int, 
     otherwise absent
 
 scheduled-file-piece is fn (
-  (cursor : FileCursor, action : FileLoadAction, ticket : Int, stop : Int, space : Int)
+  (cursor : FileCursor, action : FileLoadAction, ticket : Int, stop : Int, space : Int, origin : Optional (Int, Int, Int))
 ) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)
   absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int) is None
   action
@@ -2850,29 +2851,29 @@ file-without-delivery is fn (load : FileLoad, waiting : Boolean) -> FileLoad
     false then FailedFileLoad
 
 file-with-delivery is fn (
-  (cursor : FileCursor, ticket : Int, stop : Int, space : Int, report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))),
+  (cursor : FileCursor, ticket : Int, stop : Int, space : Int, origin : Optional (Int, Int, Int), report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))),
   (skip : Int, amount : Int, action : WalkRead)
 ) -> FileLoad
   pending is (cursor, skip, amount, action)
   report waiting
     true then FailedFileLoad
-    false then schedule-file (await-file (pending, ((ticket, space), report delivered)), (ticket + 1, stop, space))
+    false then schedule-file (await-file (pending, ((ticket, space), report delivered)), (ticket + 1, stop, space, origin))
 
 scheduled-file-report is fn (
-  (cursor : FileCursor, ticket : Int, stop : Int, space : Int, report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))),
+  (cursor : FileCursor, ticket : Int, stop : Int, space : Int, origin : Optional (Int, Int, Int), report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))),
   (skip : Int, amount : Int, action : WalkRead)
 ) -> FileLoad
   pending is (skip, amount, action)
   report delivered
-    None then file-without-delivery (ActiveFileLoad (cursor, LoadBlock pending, ticket, stop, space), report waiting)
-    Some bytes then file-with-delivery ((cursor, ticket, stop, space, report), pending)
+    None then file-without-delivery (ActiveFileLoad (cursor, LoadBlock pending, ticket, stop, space, origin), report waiting)
+    Some bytes then file-with-delivery ((cursor, ticket, stop, space, origin, report), pending)
 
 active-file-report is fn (
-  (cursor : FileCursor, action : FileLoadAction, ticket : Int, stop : Int, space : Int),
+  (cursor : FileCursor, action : FileLoadAction, ticket : Int, stop : Int, space : Int, origin : Optional (Int, Int, Int)),
   report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
 ) -> FileLoad
   action
-    LoadBlock fields then scheduled-file-report ((cursor, ticket, stop, space, report), fields)
+    LoadBlock fields then scheduled-file-report ((cursor, ticket, stop, space, origin, report), fields)
     OfferBytes bytes then NoFileLoad
 
 pub file-load-return is fn (
@@ -2896,7 +2897,7 @@ finish-file-load is fn (amount : Int) -> FileLoad
 
 continue-file-load is fn (
   (target : MemberTarget, tickets : List Int, offset : Int, amount : Int, retained : FileMap),
-  (grant : (Int, Int, Int), window : ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+  (grant : (Int, Int, Int, Optional (Int, Int, Int)), window : ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
 ) -> FileLoad
   same-remainder? ((target, offset, amount), window)
     false then NoFileLoad
@@ -2904,7 +2905,7 @@ continue-file-load is fn (
 
 resume-file-load is fn (
   (target : MemberTarget, tickets : List Int, offset : Int, amount : Int, retained : FileMap),
-  (grant : (Int, Int, Int), remaining : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+  (grant : (Int, Int, Int, Optional (Int, Int, Int)), remaining : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
 ) -> FileLoad
   remaining
     None then finish-file-load amount
@@ -2912,7 +2913,7 @@ resume-file-load is fn (
 
 advance-file-load is fn (
   (cursor : FileCursor, bytes : List Int),
-  (grant : (Int, Int, Int), remaining : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+  (grant : (Int, Int, Int, Optional (Int, Int, Int)), remaining : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
 ) -> FileLoad
   after-piece (cursor, bytes)
     NoPiece then NoFileLoad
@@ -2935,7 +2936,7 @@ accepted-file-piece? is fn (
     Some expected then expected-file-piece? (expected, receipt)
 
 accept-file-offer is fn (
-  (cursor : FileCursor, bytes : List Int, grant : (Int, Int, Int)),
+  (cursor : FileCursor, bytes : List Int, grant : (Int, Int, Int, Optional (Int, Int, Int))),
   (receipt : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), remaining : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
 ) -> FileLoad
   accepted-file-piece? (cursor-piece (cursor, bytes), receipt)
@@ -2943,12 +2944,12 @@ accept-file-offer is fn (
     true then advance-file-load ((cursor, bytes), (grant, remaining))
 
 accept-file-load is fn (
-  (cursor : FileCursor, action : FileLoadAction, ticket : Int, stop : Int, space : Int),
+  (cursor : FileCursor, action : FileLoadAction, ticket : Int, stop : Int, space : Int, origin : Optional (Int, Int, Int)),
   (receipt : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), remaining : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
 ) -> FileLoad
   action
     LoadBlock fields then NoFileLoad
-    OfferBytes bytes then accept-file-offer ((cursor, bytes, (ticket, stop, space)), (receipt, remaining))
+    OfferBytes bytes then accept-file-offer ((cursor, bytes, (ticket, stop, space, origin)), (receipt, remaining))
 
 pub file-load-accept is fn (
   load : FileLoad,
@@ -2962,6 +2963,69 @@ pub cancel-file-load is fn (load : FileLoad) -> FileLoad
   load
     ActiveFileLoad fields then CancelledFileLoad
     otherwise load
+
+# TK-DEC-549. Only a successful step on the matching open can
+# acknowledge the private VFS assembly. A terminal load never replies.
+pub FileCollection is Union
+  UnconfirmedCollection : FileLoad
+  ConfirmedCollection : (FileLoad, (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)))
+
+matches-file-origin? is fn (key : (Int, Int, Int), origin : Optional (Int, Int, Int)) -> Boolean
+  origin
+    None then false
+    Some original then key = original
+
+same-file-origin? is fn (origin : Optional (Int, Int, Int), supplied : Optional (Int, Int, Int)) -> Boolean
+  supplied
+    None then false
+    Some key then matches-file-origin? (key, origin)
+
+collected-file-step is fn (
+  next : FileLoad, report : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+) -> FileCollection
+  next
+    ActiveFileLoad fields then ConfirmedCollection (next, report)
+    FinishedFileLoad then ConfirmedCollection (next, report)
+    otherwise UnconfirmedCollection next
+
+collect-active-file is fn (
+  (cursor : FileCursor, action : FileLoadAction, ticket : Int, stop : Int, space : Int, origin : Optional (Int, Int, Int)),
+  (key : Optional (Int, Int, Int), receipt : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), remaining : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+) -> FileCollection
+  active is (cursor, action, ticket, stop, space, origin)
+  same-file-origin? (origin, key)
+    false then UnconfirmedCollection NoFileLoad
+    true then collected-file-step (accept-file-load (active, (receipt, remaining)), (key, receipt, remaining))
+
+pub file-load-collect is fn (
+  load : FileLoad, report : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+) -> FileCollection
+  load
+    ActiveFileLoad fields then collect-active-file (fields, report)
+    otherwise UnconfirmedCollection load
+
+confirmed-file-load is fn (
+  (load : FileLoad, report : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)))
+) -> FileLoad
+  load
+
+pub file-collected-load is fn (collection : FileCollection) -> FileLoad
+  collection
+    UnconfirmedCollection load then load
+    ConfirmedCollection fields then confirmed-file-load fields
+
+confirmed-file-report is fn (
+  (load : FileLoad, report : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)))
+) -> (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+  report
+
+pub file-collection-reply is fn (collection : FileCollection) -> (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+  key : Optional (Int, Int, Int) is None
+  receipt : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int) is None
+  remaining : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+  collection
+    UnconfirmedCollection load then (key, receipt, remaining)
+    ConfirmedCollection fields then confirmed-file-report fields
 
 # TK-DEC-494. Only an independently granted directory view can start
 # another walk. Derive the child, its parent and its history from the
@@ -3446,6 +3510,13 @@ pub open-outcome is fn (
     MemberListing selection then outcome with (selected is listing-id selection)
     otherwise outcome
 
+start-open-window is fn (
+  (target : MemberTarget, id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), offset : Int, amount : Int),
+  (ticket : Int, stop : Int, space : Int)
+) -> FileLoad
+  origin is Some (id, offset, amount)
+  start-file-load ((target, ticket, stop, space, origin), (view, offset, amount))
+
 load-open-window is fn (
   (target : MemberTarget, id : Int, observed : (Int, Int, Int, Int, Int, Int, Int, Int, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
   (owner : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), offset : Int, amount : Int, grant : (Int, Int, Int))
@@ -3453,7 +3524,7 @@ load-open-window is fn (
   same is (id > 0) and (id = owner)
   same and ((view = observed) and (view = allowed))
     false then NoFileLoad
-    true then file-load ((target, Some (view, offset, amount)), grant)
+    true then start-open-window ((target, id, view, offset, amount), grant)
 
 requested-open-load is fn (
   (result : MemberOpen, grant : (Int, Int, Int)),
