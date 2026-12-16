@@ -253,6 +253,8 @@ history and supplies a checked target for `bin/shell`.
 The [delegated continuation](step-4-root-block.md#continuing-a-delegated-component)
 keeps the original request and remaining read grant across a directory.
 A relative link changes the request and consumes one expansion.
+Only a matching grant for that new request can authorize descent.
+An absolute link hands the text and unconsumed suffix to the namespace.
 The [single queue comparison](step-4-root-block.md#following-the-queue-to-a-name)
 uses the [full loader and search together](step-4-root-block.md#hosted-compiler-resources)
 and follows 21 synthetic transfers to the inode request for `bin`.
@@ -280,6 +282,10 @@ piece and remaining VFS window before reading a second block. Both
 The [positional read](step-4-root-block.md#reading-across-two-blocks-on-one-queue)
 follows 18 transfers across two extents. It returns seven bytes
 at offset 1021 and leaves the next sequential request at zero.
+The [child directory read](step-4-root-block.md#reading-through-a-child-directory-on-one-queue)
+follows 19 transfers for `/disk/bin//shell`, installs descriptor 4,
+rejects a mismatched copy and returns `abcde` before EOF. Both
+interpreters and both hosted x86-64 profiles agreed.
 Live storage and a mounted root remain open.
 The [short link reader](step-4-root-block.md#reading-a-short-symbolic-link)
 keeps that path separate from the text in the inode. It checks the

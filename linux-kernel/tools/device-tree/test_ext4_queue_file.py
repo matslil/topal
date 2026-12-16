@@ -126,20 +126,29 @@ folder-start is begin (ack (page-done, page), folder)
 folder-done is transfer (folder-start, receipts (10, folder-bytes concat ones7))
 parent is resume (searched, report (folder-done, folder))
 in-folder is filesystems ext4 component-descend (parent, Some (expected, folder-id))
+empty-reports : List (Boolean, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)) is Empty
+after-pair : Function is { (state, selection) } state
+before-last : Function is { (state, selection) } selection
 child-mask is ask-component in-folder
 map-start is begin (ack (folder-done, folder), child-mask)
 map-half is transfer (map-start, receipts (11, first-mask))
-map-wait is resume (in-folder, report (map-half, child-mask))
+map-first is report (map-half, child-mask)
 map-full is transfer (map-half, receipts (12, ones8))
-in-page is resume (map-wait, report (map-full, child-mask))
+map-last is report (map-full, child-mask)
+map-reports is empty-reports append (map-first waiting, map-first delivered) append (map-last waiting, map-last delivered)
+map-pair is map-reports fold (in-folder, child-mask) { (state, selection), (busy, reply) } (resume (state, (waiting is busy, delivered is reply)), ask-component state)
+in-page is after-pair map-pair
 child-page is ask-component in-page
 list-start is begin (ack (map-full, child-mask), child-page)
 list-first is folder-head concat (pad8 select-index (64 .. 512))
 list-last is (pad8 select-index (0 .. 500)) concat folder-tail
 list-half is transfer (list-start, receipts (13, list-first))
-list-wait is resume (in-page, report (list-half, child-page))
+page-first is report (list-half, child-page)
 list-done is transfer (list-half, receipts (14, list-last))
-in-slot is resume (list-wait, report (list-done, child-page))
+page-last is report (list-done, child-page)
+page-reports is empty-reports append (page-first waiting, page-first delivered) append (page-last waiting, page-last delivered)
+page-pair is page-reports fold (in-page, child-page) { (state, selection), (busy, reply) } (resume (state, (waiting is busy, delivered is reply)), ask-component state)
+in-slot is after-pair page-pair
 child is ask-component in-slot
 child-start is begin (ack (list-done, child-page), child)
 child-done is transfer (child-start, receipts (15, record-bytes concat ones7))
@@ -294,6 +303,23 @@ unconfirmed is commit-open ((original, proposal, missing), (lookup-result, codes
 retained is vfs descriptors slots-return-state unconfirmed
 """, fields={"header": sealed()}, board=True)
 
+    def bind_inode(self, name, data):
+        # Keep the independent 256-byte record, including both checksum
+        # halves and the final sentinel. Reuse the caller's zero padding
+        # only for verified empty intervals between the populated fields.
+        self.assertEqual(len(data), 256)
+        bindings, parts = [], []
+        previous = 0
+        for start, end in ((0, 8), (26, 36), (40, 76), (100, 104), (124, 132), (255, 256)):
+            if previous < start:
+                count = start - previous
+                self.assertEqual(data[previous:start], bytes(count))
+                parts.append(f"(pad7 select-index (0 .. {count}))")
+            parts.append(self.bind_bytes(f"{name}p{start}", data[start:end], bindings))
+            previous = end
+        bindings.append(f"{name} is " + " concat ".join(parts))
+        return "\n".join(bindings) + "\n"
+
     def small_records(self, *, two_blocks=False, suffix=NAME, directory_blocks=()):
         file_blocks = {27, 30} if two_blocks else {30}
         self.assertTrue(file_blocks.isdisjoint(directory_blocks))
@@ -311,11 +337,11 @@ retained is vfs descriptors slots-return-state unconfirmed
         # SCHEDULED takes 64 bytes for the front of the sector. The
         # 32-byte descriptor ends before the contrasting padding.
         setup = (QUEUE + self.bind("desc", row + bytes([255]) * 32)
-                 + self.bind("bits", MEMBERS) + self.bind("item", item)
+                 + self.bind("bits", MEMBERS) + self.bind_inode("item", item)
                  + SCHEDULED + SCHEDULED_SLOT + ONES
                  + self.bind("wanted", suffix) + self.bind("prefix", used)
                  + self.bind("head-bytes", page[:64]) + self.bind("tail-bytes", page[-12:])
-                 + self.bind("record-bytes", data) + self.bind("lead", b"abcdeTAIL")
+                 + self.bind_inode("record-bytes", data) + self.bind("lead", b"abcdeTAIL")
                  + f"root-id is {display(root)}\nfile-id is {display(version)}\n")
         return setup, version
 
@@ -372,7 +398,7 @@ class Ext4QueuePath(Ext4QueueFile):
         view = (*REGION[:4], 11, GENERATION, 1024, 0o755, 2)
         page = directory()
         self.assertEqual(page[64:-12], bytes(1024 - 76))
-        setup += (self.bind("folder-bytes", folder) + self.bind("folder-head", page[:64])
+        setup += (self.bind_inode("folder-bytes", folder) + self.bind("folder-head", page[:64])
                   + self.bind("folder-tail", page[-12:]) + f"folder-id is {display(view)}\n")
         setup += self.request(b"/disk/bin//shell") + START_OPEN + CHILD_COMPONENT + INSTALL_SLOT
         setup += READ + FILE_LOADER + """
@@ -385,9 +411,13 @@ data-done is transfer (data-half, receipts (19, pad8))
             ("inspect-frame folder-start", frame(2069, ticket=17)),
             ("retained parent", delegation),
             ("inspect-frame map-start", frame(2054, ticket=18)),
-            ("ask-component map-wait", plan(18, 3)),
+            ("map-first waiting", "true"),
+            ("map-first delivered", "None"),
+            ("before-last map-pair", plan(18, 3)),
             ("inspect-frame list-start", frame(2102, ticket=19)),
-            ("ask-component list-wait", plan(19, 27)),
+            ("page-first waiting", "true"),
+            ("page-first delivered", "None"),
+            ("before-last page-pair", plan(19, 27)),
             ("inspect-frame child-start", frame(2070, ticket=20)),
             ("retained loaded", delegation),
             ("filesystems ext4 target-path verified", display(Some(b"bin/shell"))),
