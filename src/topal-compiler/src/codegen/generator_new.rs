@@ -22,6 +22,11 @@ impl<'a> Generator<'a> {
             source_name,
             globals: Vec::new(),
             functions: Vec::new(),
+            call_targets: program
+                .functions
+                .iter()
+                .map(|function| (function.symbol.as_str(), function))
+                .collect(),
             foreign_declarations: BTreeSet::new(),
             next_global: 0,
             needs_infinity_result_runtime: false,
@@ -54,8 +59,13 @@ impl<'a> Generator<'a> {
     }
 
     fn emit(mut self) -> String {
+        for (alias, first) in shared_hosted_definitions(&self.program.functions) {
+            self.call_targets.insert(alias, self.call_targets[first]);
+        }
         for function in &self.program.functions {
-            self.emit_function(function);
+            if self.call_targets[function.symbol.as_str()].symbol == function.symbol {
+                self.emit_function(function);
+            }
         }
         self.emit_main();
         let mut module = format!(

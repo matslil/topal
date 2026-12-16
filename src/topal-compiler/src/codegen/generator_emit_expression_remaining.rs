@@ -1337,10 +1337,9 @@ impl Generator<'_> {
             CompilerExpressionKind::Call { symbol, arguments } => {
                 let values = self.emit_call_argument_values(arguments, body, environment);
                 let target = self
-                    .program
-                    .functions
-                    .iter()
-                    .find(|function| function.symbol == *symbol)
+                    .call_targets
+                    .get(symbol.as_str())
+                    .copied()
                     .expect("checked call target has a generated function");
                 let parameter_types = target
                     .parameters
@@ -1363,7 +1362,7 @@ impl Generator<'_> {
                     machine_arguments.push("ptr %tail.context".into());
                 }
                 let arguments = machine_arguments.join(", ");
-                let linkage_symbol = format!("{}{}", self.kernel_function_prefix, symbol);
+                let linkage_symbol = format!("{}{}", self.kernel_function_prefix, target.symbol);
                 let symbol = linkage_symbol.as_str();
                 if !result_captures.is_empty() {
                     let aggregate = body.instruction(

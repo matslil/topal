@@ -21,6 +21,7 @@ use topal_source::Span;
 use crate::{DATA_LAYOUT, TARGET_TRIPLE};
 
 include!("codegen/generator_support.rs");
+include!("codegen/hosted_definitions.rs");
 include!("codegen/generator_new.rs");
 include!("codegen/freestanding_library.rs");
 include!("codegen/freestanding_numeric_library.rs");
