@@ -233,6 +233,62 @@ early is take (reading, good)
 broken is take (resume (reading, failure), good)
 """, position=1022, amount=5, size=1027, mapping=leaf((1, 1, 30)))
 
+    def test_series(self):
+        # TK-DEC-550. A second request for the same block must start
+        # another allocation check with the first unused ticket.
+        old = (*version(5)[:5], GENERATION + 1, *version(5)[6:])
+        data = self.bind_block("payload", b"abcdeTAIL" + bytes(1015))
+        copied = self.bind("prefix-bytes", b"ab") + self.bind("suffix-bytes", b"cde")
+        self.compare_load([
+            ("query opened", plan(18, 3)),
+            ("piece offered", display(Some((version(5), 0, b"ab")))),
+            ("phase finished", "FileLoadComplete"),
+            ("query finished", "None"),
+            ("piece finished", "None"),
+            ("phase (again (direct, more))", "FileLoadUnavailable"),
+            ("phase (again (cancelled, more))", "FileLoadUnavailable"),
+            ("phase (again (incorrect, more))", "FileLoadUnavailable"),
+            ("phase (again (repeated, more))", "FileLoadUnavailable"),
+            ("phase (again (first-step, absent))", "FileLoadUnavailable"),
+            ("phase (again (first-step, Some (2, version, 2, 3)))", "FileLoadUnavailable"),
+            ("phase (again (first-step, Some (1, old, 2, 3)))", "FileLoadUnavailable"),
+            ("phase (again (first-step, Some (1, version, 2, 4)))", "FileLoadUnavailable"),
+            ("phase (again (first-step, Some (1, version, 5, 0)))", "FileLoadUnavailable"),
+            ("query (again (first-step, first-window))", plan(20, 3)),
+            ("query second", plan(20, 3)),
+            ("phase (resume (second, mask))", "FileLoadUnavailable"),
+            ("query checked", plan(21, 30)),
+            ("phase (resume (checked, content))", "FileLoadUnavailable"),
+            ("piece last", display(Some((version(5), 2, b"cde")))),
+            ("phase (after final-step)", "FileLoadComplete"),
+            ("phase (again (final-step, first-window))", "FileLoadUnavailable"),
+        ], data + copied + f"""
+old is {display(old)}
+intent is (7, Some shell, 1, false, false, true, 0)
+picked is filesystems ext4 member-open (member, (Some intent, Some (intent, version)))
+first-window is Some (1, version, 0, 2)
+more is Some (1, version, 2, 3)
+absent : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+opened is filesystems ext4 open-file-load ((picked, first-window), grant)
+take is filesystems ext4 file-load-collect
+after is filesystems ext4 file-collected-load
+again is filesystems ext4 file-collection-next
+content is (waiting is false, delivered is Some (facts, 19, 30720, 1024, payload))
+offered is resume (resume (opened, mask), content)
+head is Some (version, 0, prefix-bytes)
+report is (Some (1, 0, 2), head, no-window)
+direct is take (accept (resume (resume (initial, mask), content), (head, no-window)), report)
+cancelled is take (cancel offered, report)
+incorrect is take (offered, (Some (2, 0, 2), head, no-window))
+first-step is take (offered, report)
+finished is after first-step
+repeated is take (finished, report)
+second is again (first-step, more)
+checked is resume (second, (waiting is false, delivered is Some (facts, 20, 3072, 1024, bitmap)))
+last is resume (checked, (waiting is false, delivered is Some (facts, 21, 30720, 1024, payload)))
+final-step is take (last, (Some (1, 2, 3), Some (version, 2, suffix-bytes), no-window))
+""", amount=2, grant=(18, 22, 1024))
+
     def test_two_blocks(self):
         # The second logical block is earlier on disk. A second allocation
         # check uses the next ticket, even on the same group bitmap.

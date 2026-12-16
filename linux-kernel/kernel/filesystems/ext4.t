@@ -2747,6 +2747,7 @@ pub FileLoad is Union
   FailedFileLoad
   CancelledFileLoad
   FinishedFileLoad
+  FinishedOpenLoad : (MemberTarget, Int, Int, Int, Int)
   ActiveFileLoad : (FileCursor, FileLoadAction, Int, Int, Int, Optional (Int, Int, Int))
 
 pub FileLoadPhase is Enum (FileLoadUnavailable, FileLoadReadFailed, FileLoadCancelled, FileLoadWaiting, FileLoadOffering, FileLoadComplete)
@@ -2762,6 +2763,7 @@ pub file-load-phase is fn (load : FileLoad) -> FileLoadPhase
     FailedFileLoad then FileLoadReadFailed
     CancelledFileLoad then FileLoadCancelled
     FinishedFileLoad then FileLoadComplete
+    FinishedOpenLoad fields then FileLoadComplete
     ActiveFileLoad fields then active-file-phase fields
 
 schedule-file-block is fn (
@@ -2890,10 +2892,28 @@ same-remainder? is fn (
 ) -> Boolean
   ((amount > 0) and ((offset = start) and (amount = count))) and (matching-view? (member-view target, view))
 
-finish-file-load is fn (amount : Int) -> FileLoad
+# TK-DEC-550. A completed open keeps the unused part of the grant.
+finish-open-load is fn (
+  (target : MemberTarget, ticket : Int, stop : Int, space : Int),
+  (id : Int, offset : Int, amount : Int)
+) -> FileLoad
+  FinishedOpenLoad (target, id, ticket, stop, space)
+
+completed-file-load is fn (
+  target : MemberTarget,
+  (ticket : Int, stop : Int, space : Int, origin : Optional (Int, Int, Int))
+) -> FileLoad
+  origin
+    None then FinishedFileLoad
+    Some key then finish-open-load ((target, ticket, stop, space), key)
+
+finish-file-load is fn (
+  (target : MemberTarget, amount : Int),
+  grant : (Int, Int, Int, Optional (Int, Int, Int))
+) -> FileLoad
   amount = 0
-    true then FinishedFileLoad
     false then NoFileLoad
+    true then completed-file-load (target, grant)
 
 continue-file-load is fn (
   (target : MemberTarget, tickets : List Int, offset : Int, amount : Int, retained : FileMap),
@@ -2908,7 +2928,7 @@ resume-file-load is fn (
   (grant : (Int, Int, Int, Optional (Int, Int, Int)), remaining : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
 ) -> FileLoad
   remaining
-    None then finish-file-load amount
+    None then finish-file-load ((target, amount), grant)
     Some window then continue-file-load ((target, tickets, offset, amount, retained), (grant, window))
 
 advance-file-load is fn (
@@ -2994,7 +3014,7 @@ collected-file-step is fn (
 ) -> FileCollection
   next
     ActiveFileLoad fields then ConfirmedCollection (next, report)
-    FinishedFileLoad then ConfirmedCollection (next, report)
+    FinishedOpenLoad fields then ConfirmedCollection (next, report)
     otherwise UnconfirmedCollection next
 
 collect-active-file is fn (
@@ -3550,6 +3570,40 @@ pub open-file-load is fn (
   request
     None then NoFileLoad
     Some window then requested-open-load ((result, grant), window)
+
+# TK-DEC-550. Only the VFS selects the start and length of a new
+# request. The final collection retains the backing and ticket bounds.
+next-open-window is fn (
+  (target : MemberTarget, id : Int, ticket : Int, stop : Int, space : Int),
+  (owner : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), offset : Int, amount : Int)
+) -> FileLoad
+  (id > 0) and (id = owner)
+    false then NoFileLoad
+    true then start-open-window ((target, id, view, offset, amount), (ticket, stop, space))
+
+next-collected-window is fn (
+  load : FileLoad,
+  window : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+) -> FileLoad
+  load
+    FinishedOpenLoad fields then next-open-window (fields, window)
+    otherwise NoFileLoad
+
+requested-file-series is fn (
+  collection : FileCollection,
+  window : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+) -> FileLoad
+  collection
+    UnconfirmedCollection load then NoFileLoad
+    ConfirmedCollection fields then next-collected-window (confirmed-file-load fields, window)
+
+pub file-collection-next is fn (
+  collection : FileCollection,
+  request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+) -> FileLoad
+  request
+    None then NoFileLoad
+    Some window then requested-file-series (collection, window)
 
 # TK-DEC-502. One expansion consumes one allowance. The caller must
 # obtain a fresh decision for the member selected by the new search.

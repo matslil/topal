@@ -166,6 +166,7 @@ advance-range is vfs immutable-file range-provider-advance
 collect-file is filesystems ext4 file-load-collect
 after-collect is filesystems ext4 file-collected-load
 file-reply is filesystems ext4 file-collection-reply
+next-load is filesystems ext4 file-collection-next
 """
 
 
@@ -219,6 +220,11 @@ class Ext4Slot(LookupComparison):
             ("file-reply repeated", "(None, None, None)"),
             ("transfer (advance-range (suffix-collected, file-reply repeated))", "None"),
             ("transfer ready", display(Some(bytes(5)))),
+            ("phase (next-load (first-step, second-window))", "FileLoadUnavailable"),
+            ("phase (next-load (repeated, second-window))", "FileLoadUnavailable"),
+            ("phase (next-load (last-step, first-window))", "FileLoadUnavailable"),
+            ("query again-sparse", "None"),
+            ("piece again-sparse", display(Some((view, 1022, bytes(2))))),
         ], source + f"""
 version is {display(view)}
 grant is Some ((7, Some shell, 1, false, false, true, 0), version)
@@ -273,6 +279,7 @@ last-step is collect-file (tail-load, range-feedback suffix-collected)
 ready is advance-range (suffix-collected, file-reply last-step)
 finished is after-collect last-step
 repeated is collect-file (finished, range-feedback suffix-collected)
+again-sparse is next-load (last-step, second-window)
 """, blocks=(30,))
 
     def test_delivery(self):
