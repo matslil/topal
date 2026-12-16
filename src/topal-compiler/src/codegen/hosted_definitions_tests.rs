@@ -89,6 +89,153 @@ pub read is fn (value : Boolean) -> Boolean
 }
 
 #[test]
+fn computed_products_keep_each_call_site_and_share_their_reader() {
+    // TOPAL-COMPILER-LIBRARY-SOURCE-001, TOPAL-COMPILER-O0-001
+    let program = analyze_for_compiler_with_modules(
+        "use language (version is v0.1)
+use library sample (version is v0.1)
+read is sample fields read
+bytes : List Int is Entry (7, Entry (9, Empty))
+(read (bytes, 0, 1), read (bytes, 1, 1))
+",
+        &[CompilerSourceModule {
+            identity: vec!["sample".into(), "fields".into()],
+            source_name: "sample/fields.t".into(),
+            source: "use language (version is v0.1)
+value is fn ((total : Int, scale : Int)) -> Int
+  total
+pub read is fn ((bytes : List Int, start : Int, width : Int)) -> Int
+  field is bytes select-index (start .. (start + width))
+  value (field fold (0, 1) { (n, scale), b } (n + (scale * b), scale * 256))
+"
+            .into(),
+        }],
+    )
+    .unwrap();
+    let [inner, outer, inner_again, outer_again] = program.functions.as_slice() else {
+        panic!("expected two calls and two projections");
+    };
+    assert_ne!(
+        outer.parameters[1].int_range,
+        outer_again.parameters[1].int_range
+    );
+    let before = program.clone();
+    let shared = shared_hosted_definitions(&program.functions);
+    assert_eq!(shared[inner_again.symbol.as_str()], inner.symbol);
+    assert_eq!(shared[outer_again.symbol.as_str()], outer.symbol);
+    let llvm = emit_llvm(&program, "fields-test.t");
+    assert_eq!(llvm.matches(&format!("@{}(", outer.symbol)).count(), 3);
+    assert!(!llvm.contains(&format!("@{}(", outer_again.symbol)));
+    assert_eq!(program, before);
+
+    // A different projection is observable even when both fields are Int.
+    use CompilerExpressionKind as K;
+    let mut changed = program.functions.clone();
+    let K::PrivateBinding { body, .. } = &mut changed[3].body.result.kind else {
+        panic!("the folded pair must be evaluated once")
+    };
+    let K::Call { arguments, .. } = &mut body.kind else {
+        panic!("expected projection call")
+    };
+    arguments.swap(0, 1);
+    assert!(!shared_hosted_definitions(&changed).contains_key(outer_again.symbol.as_str()));
+}
+
+#[test]
+fn compound_operands_keep_their_positions() {
+    let program = analyze_for_compiler_with_modules(
+        "use language (version is v0.1)
+use library sample (version is v0.1)
+split is sample fields split
+(split (9, 2), split (15, 4))
+",
+        &[CompilerSourceModule {
+            identity: vec!["sample".into(), "fields".into()],
+            source_name: "sample/fields.t".into(),
+            source: "use language (version is v0.1)
+parts is fn ((full : Int, remainder : Int), width : Int) -> (Int, Int, Int)
+  (full, width, remainder)
+pub split is fn (length : Int, width : Int) -> (Int, Int, Int)
+  width = 0
+    true then (0, 0, 0)
+    false then parts (length /% width, width)
+"
+            .into(),
+        }],
+    )
+    .unwrap();
+    let [_, first, _, second] = program.functions.as_slice() else {
+        panic!("expected two calls and two helpers");
+    };
+    let shared = shared_hosted_definitions(&program.functions);
+    assert_eq!(shared[second.symbol.as_str()], first.symbol);
+    let mut changed = program.functions.clone();
+    use CompilerExpressionKind as K;
+    let K::BooleanDecision { when_false, .. } = &mut changed[3].body.result.kind else {
+        panic!("expected the width guard")
+    };
+    let K::PrivateBinding {
+        storage_name, body, ..
+    } = &mut when_false.kind
+    else {
+        panic!("expected the computed quotient and remainder")
+    };
+    assert!(storage_name.starts_with("topal.package.argument."));
+    let K::PrivateBinding { storage_name, .. } = &mut body.kind else {
+        panic!("expected a retained operand")
+    };
+    assert!(storage_name.starts_with("topal.package.operand."));
+    storage_name.push('1');
+    assert!(!shared_hosted_definitions(&changed).contains_key(second.symbol.as_str()));
+}
+
+#[test]
+fn nested_product_bindings_preserve_which_value_is_read() {
+    // Exercise the key in isolation. Use two temporaries at the same source
+    // position so the reference has to distinguish their lexical scopes.
+    use CompilerExpressionKind as K;
+    let program = checked_calls();
+    let shape = &program.functions[0].body.result;
+    let expression = |kind| CompilerExpression {
+        kind,
+        ..shape.clone()
+    };
+    let name = |ordinal| format!("topal.package.argument.7.9.{ordinal}");
+    let package = |ordinal, value, body| {
+        expression(K::PrivateBinding {
+            storage_name: name(ordinal),
+            value: Box::new(value),
+            body: Box::new(body),
+        })
+    };
+    let nested = |outer, inner, read| {
+        let subject = expression(K::Local(name(outer)));
+        let selected = expression(K::Local(name(read)));
+        package(
+            outer,
+            shape.clone(),
+            package(inner, expression(K::Not(Box::new(subject))), selected),
+        )
+    };
+    let mut pair = program.functions[..2].to_vec();
+    pair[0].body.result = nested(0, 1, 0);
+    pair[1].body.result = nested(2, 3, 2);
+    assert_eq!(shared_hosted_definitions(&pair).len(), 1);
+    pair[1].body.result = nested(2, 3, 3);
+    assert!(shared_hosted_definitions(&pair).is_empty());
+
+    // A reference under an opaque node cannot safely be renamed.
+    for (index, function) in pair.iter_mut().enumerate() {
+        let opaque = expression(K::ExitSequence {
+            preceding: vec![],
+            result: Box::new(expression(K::Local(name(index)))),
+        });
+        function.body.result = package(index, shape.clone(), opaque);
+        assert!(definition_key(function, &BTreeMap::new()).is_none());
+    }
+}
+
+#[test]
 fn distinct_sources_bodies_and_signatures_remain_separate() {
     let program = checked_calls();
     let functions = &program.functions;
