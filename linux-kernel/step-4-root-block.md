@@ -2828,7 +2828,7 @@ either ticket must leave the loader unavailable. The redirect and
 the original grant for inode 13 cannot supply a read of inode 11.
 Ticket 21 selects the allocation bitmap at byte 3072 and ticket 22
 selects the data at byte 30720. The VFS offer must end before the
-following `TAIL` bytes. The test stops before an application copy.
+following `TAIL` bytes. Application copies use fixed receipts.
 
 The linked read and the original open-only comparison both passed
 in the directory and file interpreters and hosted x86-64 at `-O0`
@@ -2845,6 +2845,27 @@ withheld the transfer. With the original active loader, the reply
 confirmed (1, 0, 5), the five bytes and no next window. Only that
 case offered `hello`. The two interpreters and both hosted x86-64
 profiles agreed under the same limits.
+
+#### Reading through the surviving alias
+
+The [linked read](tools/device-tree/test_ext4_follow.py) now publishes
+five bytes with a fixed target decision. Slot 0 holds reference (1, 1).
+Duplicating it into slot 1 acquires (1, 2). Closing slot 0 reports
+that a reference remains. The table drops 0 and the owner rejects
+the old serial. It can supply no VFS request for another load.
+
+The alias requests three bytes at offset 1. Its [new window](#starting-the-next-read-on-the-same-open)
+names the same description, so the final collection supplies tickets
+23 and 24. A new bitmap check and a new read of block 30 yield `ell`.
+Publishing that positional read leaves the next sequential call at
+EOF. The last close releases the file and removes slot 1. Even a
+positional call at offset 1 can no longer start a loader.
+
+Both interpreters and hosted x86-64 at `-O0` and `-O2` passed in
+128 seconds under 512 MiB with swap disabled and a 60-second
+deadline per invocation. The fixture supplies the two target
+decisions because this table starts empty. The [queue cases](#reading-twice-through-one-descriptor)
+exercise the x86-64 adapter with inherited descriptors.
 
 ## Searching from a delegated pathname
 

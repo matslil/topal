@@ -1107,7 +1107,12 @@ two requests should use 21 for the bitmap and 22 for block 30.
 Expect only the five text bytes `hello` from the nine-byte prefix.
 Keep that same proposal for the cancelled loader and the matching
 control. Cancellation after receipt of the block must withhold
-the entire VFS transfer.
+the entire VFS transfer. On the successful branch check the
+[surviving alias](../../step-4-root-block.md#reading-through-the-surviving-alias)
+after closing the original slot. Only the live serial can start the
+positional read of `ell` with tickets 23 and 24. Check sequential EOF
+and removal of the final slot. The target decisions here are fixed
+records for a table with no inherited streams.
 
 The [hosted comparison](#check-the-published-directory-modules)
 uses synthetic records throughout. Review the four lookup modules
