@@ -7,6 +7,16 @@ impl Generator<'_> {
         body: &mut FunctionBody,
         span: Span,
     ) -> String {
+        if value_type.is_boxed_optional_product() {
+            let size = list_link_offset(value_type);
+            let storage = body.instruction(
+                &format!("call ptr @topal.platform.allocate(i64 {size})"),
+                span,
+                &mut self.debug,
+            );
+            self.emit_product_store(&storage, value, value_type, body, span);
+            return storage;
+        }
         if value_type == &CompilerType::Boolean {
             let LlValue::Boolean(value) = value else {
                 unreachable!("checked Optional Boolean payload")
@@ -366,15 +376,24 @@ impl Generator<'_> {
                 );
                 LlValue::Rational(value)
             }
-            CompilerBinary::Modulo => LlValue::Int(body.instruction(
-                &format!(
-                    "call ptr @topal.runtime.int.modulo(ptr {}, ptr {})",
-                    left.integer(),
-                    right.integer()
-                ),
-                span,
-                &mut self.debug,
-            )),
+            CompilerBinary::Modulo => {
+                // Kernel components retain their certified runtime and allocation bound.
+                let runtime = if self.kernel_library_mode {
+                    "runtime"
+                } else {
+                    self.needs_hosted_modulo = true;
+                    "hosted"
+                };
+                LlValue::Int(body.instruction(
+                    &format!(
+                        "call ptr @topal.{runtime}.int.modulo(ptr {}, ptr {})",
+                        left.integer(),
+                        right.integer()
+                    ),
+                    span,
+                    &mut self.debug,
+                ))
+            }
             CompilerBinary::QuotientModulo => {
                 let pair = body.instruction(
                     &format!(
@@ -760,6 +779,11 @@ impl Generator<'_> {
         span: Span,
     ) -> String {
         debug_assert_eq!(element, right_element);
+        // Pairs with a list payload share storage with string pairs, but
+        // their second field needs structural equality for its own type.
+        if compiler_int_int_list_triple(element) || compiler_int_list_pair(element) {
+            return self.emit_product_list_equal(left, right, element, body, span);
+        }
         let runtime = if element == &CompilerType::Unit {
             self.scalar_list_runtime_fragments
                 .insert(ScalarListRuntimeFragment::Unit);
@@ -821,7 +845,7 @@ impl Generator<'_> {
             self.scalar_list_runtime_fragments
                 .insert(ScalarListRuntimeFragment::IntRange);
             "int.range"
-        } else if compiler_int_string_pair(element) || compiler_int_list_pair(element) {
+        } else if compiler_int_string_pair(element) {
             self.scalar_list_runtime_fragments
                 .insert(ScalarListRuntimeFragment::IntStringPair);
             "int-string"
@@ -960,7 +984,7 @@ impl Generator<'_> {
             CompilerType::Rational => "optional.rational.equal",
             CompilerType::String => "optional.string.equal",
             payload
-                if matches!(payload, CompilerType::Enum(_) | CompilerType::Function)
+                if matches!(payload, CompilerType::Boolean | CompilerType::Enum(_) | CompilerType::Function)
                     || compiler_nested_int_list_element(payload)
                     || matches!(payload, CompilerType::Tuple(fields)
                         if fields.as_slice() == [CompilerType::Int, CompilerType::String]) =>

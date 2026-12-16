@@ -1,0 +1,399 @@
+use language (version is v0.1)
+
+# TK-DEC-522. A provider identifies the device, its lifetime and
+# the platform access mode. No feature selection performs a transaction.
+pub BlockFeatures is Union
+  NoFeatures
+  Proposed : (Int, Int, Int, Int)
+  Accepted : (Int, Int, Int, Int)
+
+word? is fn (value : Int) -> Boolean
+  (value >= 0) and (value < 4294967296)
+
+required-high is fn (platform : Boolean) -> Int
+  platform
+    true then 3
+    false then 1
+
+pub block-choice is fn (
+  (device : Int, lifetime : Int, kind : Int, status : Int),
+  (low : Int, high : Int, platform : Boolean)
+) -> BlockFeatures
+  bound is (device > 0) and (lifetime > 0)
+  identified is (kind = 2) and (status = 3)
+  words is (word? low) and (word? high)
+  required is required-high platform
+  # Retain low bits 1 and 2 for limits and 5 and 6 for disk properties.
+  limits is (low % 8) - (low % 2)
+  properties is (low % 128) - (low % 32)
+  (bound and identified) and (words and ((high % 4) = required))
+    false then NoFeatures
+    true then Proposed (device, lifetime, limits + properties, required)
+
+pub selected-features is fn (features : BlockFeatures) -> Optional (Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int) is None
+  features
+    Proposed chosen then Some chosen
+    otherwise absent
+
+matching-features is fn (
+  chosen : (Int, Int, Int, Int),
+  (device : Int, lifetime : Int, low : Int, high : Int, status : Int)
+) -> BlockFeatures
+  (status = 11) and (chosen = (device, lifetime, low, high))
+    true then Accepted chosen
+    false then NoFeatures
+
+pub confirm-features is fn (
+  features : BlockFeatures, observation : (Int, Int, Int, Int, Int)
+) -> BlockFeatures
+  features
+    Proposed chosen then matching-features (chosen, observation)
+    otherwise NoFeatures
+
+add-field is fn (offsets : List Int, (present : Boolean, offset : Int)) -> List Int
+  present
+    true then offsets append offset
+    false then offsets
+
+planned-fields is fn (
+  (device : Int, lifetime : Int, low : Int, high : Int), length : Int
+) -> Optional List Int
+  absent : Optional List Int is None
+  empty : List Int is Empty
+  capacity is empty append 0 append 4
+  sizes is add-field (capacity, ((low % 4) >= 2, 8))
+  segments is add-field (sizes, ((low % 8) >= 4, 12))
+  offsets is add-field (segments, (low >= 64, 20))
+  fits is offsets fold true { ok, offset } ok and ((offset + 4) <= length)
+  fits
+    true then Some offsets
+    false then absent
+
+pub config-offsets is fn (features : BlockFeatures, length : Int) -> Optional List Int
+  absent : Optional List Int is None
+  features
+    Accepted chosen then planned-fields (chosen, length)
+    otherwise absent
+
+# TK-DEC-523. Keep the two feature words, PCI generation and four
+# storage limits with the original device and driver lifetime.
+pub BlockLimits is Union
+  NoLimits
+  ChangedConfig
+  StableLimits : ((Int, Int, Int, Int), Int, (Int, Int, Int, Int))
+
+power? is fn (number : Int, ceiling : Int) -> Boolean
+  powers is collect (1 iterate ({ n } n * 2) take-while ({ n } n <= ceiling))
+  powers fold false { found, n } found or (n = number)
+
+geometry? is fn (capacity : Int, unit : Int) -> Boolean
+  (unit >= 512) and (power? (unit, 2147483648))
+    false then false
+    true then whole-blocks? (capacity, unit)
+
+whole-blocks? is fn (capacity : Int, unit : Int) -> Boolean
+  unit = 0
+    true then false
+    false then (capacity > 0) and (((capacity * 512) % unit) = 0)
+
+field is fn (values : List (Int, Int), (wanted : Int, fallback : Int)) -> Int
+  values fold fallback { previous, (offset, value) } at-field ((wanted, previous), (offset, value))
+
+at-field is fn ((wanted : Int, previous : Int), (offset : Int, value : Int)) -> Int
+  wanted = offset
+    true then value
+    false then previous
+
+segment-count is fn (reported : Int) -> Int
+  reported = 0
+    true then 1
+    false then reported
+
+decode-limits is fn (
+  (chosen : (Int, Int, Int, Int), revision : Int), values : List (Int, Int)
+) -> BlockLimits
+  capacity is (field (values, (0, 0))) + (4294967296 * (field (values, (4, 0))))
+  maximum is field (values, (8, 4294967295))
+  count is segment-count (field (values, (12, 1)))
+  unit is field (values, (20, 512))
+  (maximum > 0) and (geometry? (capacity, unit))
+    false then NoLimits
+    true then StableLimits (chosen, revision, (capacity, unit, maximum, count))
+
+inspect-words is fn (
+  (chosen : (Int, Int, Int, Int), revision : Int, offsets : List Int), values : List (Int, Int)
+) -> BlockLimits
+  empty : List Int is Empty
+  actual is values fold empty { result, (offset, value) } result append offset
+  valid is values fold true { ok, (offset, value) } ok and (word? value)
+  valid and (actual = offsets)
+    false then NoLimits
+    true then decode-limits ((chosen, revision), values)
+
+inspect-sample is fn (
+  (chosen : (Int, Int, Int, Int), before : Int, after : Int, offsets : List Int), values : List (Int, Int)
+) -> BlockLimits
+  before = after
+    false then ChangedConfig
+    true then exact-fields ((chosen, before, offsets), values)
+
+exact-fields is fn (
+  (chosen : (Int, Int, Int, Int), revision : Int, offsets : List Int), values : List (Int, Int)
+) -> BlockLimits
+  (entry-count values) = (entry-count offsets)
+    false then NoLimits
+    true then inspect-words ((chosen, revision, offsets), values)
+
+current? is fn (
+  (device : Int, lifetime : Int, low : Int, high : Int),
+  (source : Int, epoch : Int, status : Int, before : Int, after : Int)
+) -> Boolean
+  owner is (device = source) and (lifetime = epoch)
+  first is (before >= 0) and (before < 256)
+  last is (after >= 0) and (after < 256)
+  (owner and (status = 11)) and (first and last)
+
+check-config is fn (
+  (chosen : (Int, Int, Int, Int), offsets : List Int),
+  (source : Int, epoch : Int, status : Int, before : Int, after : Int, values : List (Int, Int))
+) -> BlockLimits
+  current? (chosen, (source, epoch, status, before, after))
+    false then NoLimits
+    true then inspect-sample ((chosen, before, after, offsets), values)
+
+sample is fn (
+  (chosen : (Int, Int, Int, Int), length : Int), observation : (Int, Int, Int, Int, Int, List (Int, Int))
+) -> BlockLimits
+  planned-fields (chosen, length)
+    None then NoLimits
+    Some offsets then check-config ((chosen, offsets), observation)
+
+pub block-limits is fn (
+  (features : BlockFeatures, length : Int), observation : (Int, Int, Int, Int, Int, List (Int, Int))
+) -> BlockLimits
+  features
+    Accepted chosen then sample ((chosen, length), observation)
+    otherwise NoLimits
+
+pub stable-config is fn (limits : BlockLimits) -> Optional ((Int, Int, Int, Int), Int, (Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int), Int, (Int, Int, Int, Int)) is None
+  limits
+    StableLimits data then Some data
+    otherwise absent
+
+pub config-changed? is fn (limits : BlockLimits) -> Boolean
+  limits
+    ChangedConfig then true
+    otherwise false
+
+# TK-DEC-524. Bound a direct chain in exact bytes. Only the data
+# and status use writable space. The header counts toward the chain.
+fits-chain? is fn ((length : Int, space : Int)) -> Boolean
+  (length + 17) <= 4294967296
+    false then false
+    true then (length + 1) <= space
+
+fits-data? is fn ((length : Int, segment : Int, slots : Int, space : Int)) -> Boolean
+  length <= (segment * slots)
+    false then false
+    true then fits-chain? (length, space)
+
+positive-segments? is fn ((length : Int, segment : Int, slots : Int, space : Int)) -> Boolean
+  slots > 0
+    false then false
+    true then fits-data? (length, segment, slots, space)
+
+pub transfer-fits? is fn ((length : Int, segment : Int, slots : Int, space : Int)) -> Boolean
+  length > 0
+    false then false
+    true then positive-segments? (length, segment, slots, space)
+
+minimum is fn (a : Int, b : Int) -> Int
+  a < b
+    true then a
+    false then b
+
+rounded is fn (bytes : Int, unit : Int) -> Int
+  unit = 0
+    true then 0
+    false then bytes - (bytes % unit)
+
+pub BlockQueue is Union
+  NoQueue
+  PlannedQueue : ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int))
+
+# Retain the session, the queue bounds including the configuration
+# generation, and the feature choices through the enable readback.
+bounded-queue is fn (
+  (device : Int, lifetime : Int, low : Int, high : Int),
+  (revision : Int, entries : Int, capacity : Int, unit : Int, segment : Int, slots : Int, space : Int)
+) -> BlockQueue
+  ceiling is minimum (4294967279, space - 1)
+  maximum is rounded (minimum (ceiling, segment * slots), unit)
+  session is (device, lifetime, capacity, unit, maximum)
+  budget is (revision, entries, segment, slots, space)
+  (segment >= 20) and (transfer-fits? (unit, segment, slots, space))
+    false then NoQueue
+    true then PlannedQueue (session, budget, (low, high))
+
+direct-queue is fn (
+  (capacity : Int, unit : Int, maximum : Int, count : Int),
+  (chosen : (Int, Int, Int, Int), revision : Int, entries : Int, mapping : Int, space : Int)
+) -> BlockQueue
+  segment is minimum (mapping, maximum)
+  slots is minimum (count, entries - 2)
+  bounded-queue (chosen, (revision, entries, capacity, unit, segment, slots, space))
+
+queue-owner? is fn (
+  (device : Int, lifetime : Int, low : Int, high : Int),
+  (source : Int, epoch : Int, index : Int, entries : Int, enabled : Int)
+) -> Boolean
+  current is (device = source) and (lifetime = epoch)
+  available is (index = 0) and (enabled = 0)
+  (current and available) and ((entries >= 4) and (power? (entries, 32768)))
+
+inspect-queue is fn (
+  (chosen : (Int, Int, Int, Int), revision : Int, geometry : (Int, Int, Int, Int)),
+  (source : Int, epoch : Int, index : Int, entries : Int, enabled : Int, mapping : Int, space : Int)
+) -> BlockQueue
+  queue-owner? (chosen, (source, epoch, index, entries, enabled))
+    false then NoQueue
+    true then direct-queue (geometry, (chosen, revision, entries, mapping, space))
+
+pub plan-queue is fn (
+  limits : BlockLimits, observation : (Int, Int, Int, Int, Int, Int, Int)
+) -> BlockQueue
+  limits
+    StableLimits data then inspect-queue (data, observation)
+    otherwise NoQueue
+
+budget-fields is fn (
+  (device : Int, lifetime : Int, capacity : Int, unit : Int, maximum : Int),
+  (revision : Int, entries : Int, segment : Int, slots : Int, space : Int)
+) -> Optional (Int, Int, Int, Int)
+  Some (entries, slots, segment, maximum)
+
+planned-budget is fn (
+  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), features : (Int, Int))
+) -> Optional (Int, Int, Int, Int)
+  budget-fields (session, budget)
+
+pub queue-budget is fn (queue : BlockQueue) -> Optional (Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int) is None
+  queue
+    NoQueue then absent
+    PlannedQueue plan then planned-budget plan
+
+# TK-DEC-525. Keep enablement and driver readiness separate. Each
+# observation also identifies queue zero and the configuration sample.
+pub QueueConfirmation is Union
+  NoConfirmation
+  EnabledQueue : BlockQueue
+  ReadyQueue : BlockQueue
+
+queue-key is fn (
+  (device : Int, lifetime : Int, capacity : Int, unit : Int, maximum : Int),
+  (revision : Int, entries : Int, segment : Int, slots : Int, space : Int)
+) -> (Int, Int, Int, Int, Int, Int)
+  (device, lifetime, revision, 0, entries, 1)
+
+same-queue? is fn (
+  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), features : (Int, Int)),
+  observed : (Int, Int, Int, Int, Int, Int)
+) -> Boolean
+  (queue-key (session, budget)) = observed
+
+matches-queue? is fn (queue : BlockQueue, observed : (Int, Int, Int, Int, Int, Int)) -> Boolean
+  queue
+    NoQueue then false
+    PlannedQueue data then same-queue? (data, observed)
+
+pub queue-enabled is fn (
+  queue : BlockQueue, (observed : (Int, Int, Int, Int, Int, Int), status : Int)
+) -> QueueConfirmation
+  (status = 11) and (matches-queue? (queue, observed))
+    false then NoConfirmation
+    true then EnabledQueue queue
+
+check-ready is fn (
+  queue : BlockQueue, (observed : (Int, Int, Int, Int, Int, Int), status : Int)
+) -> QueueConfirmation
+  (status = 15) and (matches-queue? (queue, observed))
+    false then NoConfirmation
+    true then ReadyQueue queue
+
+pub queue-ready is fn (
+  enabled : QueueConfirmation, observation : ((Int, Int, Int, Int, Int, Int), Int)
+) -> QueueConfirmation
+  enabled
+    EnabledQueue queue then check-ready (queue, observation)
+    otherwise NoConfirmation
+
+active-queue is fn (confirmation : QueueConfirmation) -> BlockQueue
+  confirmation
+    ReadyQueue queue then queue
+    otherwise NoQueue
+
+session-fields is fn (
+  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), features : (Int, Int))
+) -> (Int, Int, Int, Int, Int)
+  session
+
+pub active-session is fn (confirmation : QueueConfirmation) -> Optional (Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  active-queue confirmation
+    NoQueue then absent
+    PlannedQueue data then Some (session-fields data)
+
+# TK-DEC-526. Keep a single source for the live session and all
+# limits needed to retain a command through completion.
+layout is fn (
+  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), features : (Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int))
+  Some (session, budget)
+
+pub active-layout is fn (
+  confirmation : QueueConfirmation
+) -> Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int)) is None
+  active-queue confirmation
+    NoQueue then absent
+    PlannedQueue data then layout data
+
+# Divide length minus one so the final segment is always nonempty.
+shape is fn ((full : Int, remainder : Int), segment : Int) -> Optional (Int, Int, Int)
+  Some (full, segment, remainder + 1)
+
+split is fn (
+  (revision : Int, entries : Int, segment : Int, slots : Int, space : Int), length : Int
+) -> Optional (Int, Int, Int)
+  absent : Optional (Int, Int, Int) is None
+  (segment > 0) and (transfer-fits? (length, segment, slots, space))
+    false then absent
+    true then divide-segments (length, segment)
+
+divide-segments is fn (length : Int, segment : Int) -> Optional (Int, Int, Int)
+  absent : Optional (Int, Int, Int) is None
+  segment = 0
+    true then absent
+    false then shape ((length - 1) /% segment, segment)
+
+request-fits? is fn (
+  (device : Int, lifetime : Int, capacity : Int, unit : Int, maximum : Int), length : Int
+) -> Boolean
+  (length <= maximum) and ((rounded (length, unit)) = length)
+
+split-request is fn (
+  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), features : (Int, Int)), length : Int
+) -> Optional (Int, Int, Int)
+  absent : Optional (Int, Int, Int) is None
+  request-fits? (session, length)
+    false then absent
+    true then split (budget, length)
+
+pub payload-shape is fn (confirmation : QueueConfirmation, length : Int) -> Optional (Int, Int, Int)
+  absent : Optional (Int, Int, Int) is None
+  active-queue confirmation
+    NoQueue then absent
+    PlannedQueue data then split-request (data, length)

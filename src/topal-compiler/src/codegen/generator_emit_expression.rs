@@ -7,6 +7,62 @@ impl Generator<'_> {
         environment: &BTreeMap<String, LlValue>,
     ) -> LlValue {
         match &expression.kind {
+            CompilerExpressionKind::KernelRegion {
+                operation,
+                region,
+                arguments,
+                argument_roles,
+            } => {
+                use topal_language::compiler::CompilerKernelRegionOperation as O;
+                let region = self.emit_expression(region, body, environment);
+                let mut native = vec![String::new(); arguments.len()];
+                for (argument, role) in arguments.iter().zip(argument_roles) {
+                    native[*role] = self.emit_expression(argument, body, environment).argument();
+                }
+                let mut arguments = native;
+                if self.kernel_tail_component {
+                    body.effect(&format!("call void @topal_tail_validate_view_v1(ptr %tail.context, ptr {})", region.kernel_region_pointer()), expression.span, &mut self.debug);
+                }
+                arguments.insert(0, format!("ptr {}", region.kernel_region_pointer()));
+                let (name, result) = match operation {
+                    O::Count => ("count", "ptr"),
+                    O::Load => ("load", "ptr"),
+                    O::Store => ("store", "i1"),
+                    O::UnsignedLoad(format) | O::UnsignedStore(format) => {
+                        arguments.push(format!("i64 {}", format.byte_count()));
+                        arguments.push(format!(
+                            "i1 {}",
+                            format.byte_order()
+                                == topal_semantics::RegionLibraryByteOrder::BigEndian
+                        ));
+                        (
+                            if matches!(operation, O::UnsignedLoad(_)) {
+                                "unsigned.load"
+                            } else {
+                                "unsigned.store"
+                            },
+                            if matches!(operation, O::UnsignedLoad(_)) {
+                                "ptr"
+                            } else {
+                                "i1"
+                            },
+                        )
+                    }
+                    O::Window { write } => {
+                        arguments.push(format!("i1 {write}"));
+                        ("window", "ptr")
+                    }
+                };
+                let value = body.instruction(
+                    &format!(
+                        "call {result} @topal.kernel.region.{name}({})",
+                        arguments.join(", ")
+                    ),
+                    expression.span,
+                    &mut self.debug,
+                );
+                machine_value(&expression.value_type, value)
+            }
             CompilerExpressionKind::Unit
             | CompilerExpressionKind::Identity(_)
             | CompilerExpressionKind::TypeView(_)
@@ -346,14 +402,16 @@ impl Generator<'_> {
                     captured_additional_initials: Vec::new(),
                 }
             }
+            CompilerExpressionKind::KnownCharacterList { text, characters } => self
+                .emit_known_character_list(text, characters, None, body, environment, expression.span),
             CompilerExpressionKind::StringRangeCharactersCollect {
                 text,
                 characters,
                 range,
-            } => self.emit_string_range_characters_collect(
+            } => self.emit_known_character_list(
                 text,
                 characters,
-                range,
+                Some(range),
                 body,
                 environment,
                 expression.span,
@@ -900,9 +958,15 @@ impl Generator<'_> {
                     function_captures: Vec::new(),
                 }
             }
-            CompilerExpressionKind::ListEntry { value, remaining } => {
-                let value = self.emit_expression(value, body, environment);
-                let remaining = self.emit_expression(remaining, body, environment);
+            CompilerExpressionKind::ListEntry { value: first, remaining: second }
+            | CompilerExpressionKind::ListPrepend { list: first, value: second } => {
+                // Both forms construct the same node. Evaluate operands in source order.
+                let first = self.emit_expression(first, body, environment);
+                let second = self.emit_expression(second, body, environment);
+                let (value, remaining) = match expression.kind {
+                    CompilerExpressionKind::ListPrepend { .. } => (second, first),
+                    _ => (first, second),
+                };
                 let LlValue::List {
                     value: remaining,
                     element,
@@ -911,6 +975,15 @@ impl Generator<'_> {
                 else {
                     unreachable!("checked Entry tail retains its List classifier")
                 };
+                if element.is_inline_list_product() {
+                    return LlValue::List {
+                        value: self.emit_product_node(
+                            &element, &value, &remaining, body, expression.span,
+                        ),
+                        element,
+                        function_captures: Vec::new(),
+                    };
+                }
                 let (allocation_size, next_offset) = match &element {
                     CompilerType::Unit
                     | CompilerType::Completed
@@ -1386,6 +1459,17 @@ impl Generator<'_> {
                 }
             }
             CompilerExpressionKind::ListContainsEntry { list, value } => {
+                if let CompilerType::List(element) = &list.value_type
+                    && (element.is_inline_list_product()
+                        || matches!(element.as_ref(), CompilerType::List(inner)
+                            if inner.as_ref() == &CompilerType::Int))
+                {
+                    let source = self.emit_expression(list, body, environment);
+                    let needle = self.emit_expression(value, body, environment);
+                    return self.emit_inline_list_query(
+                        source.list_pointer(), element, Some(&needle), body, expression.span,
+                    );
+                }
                 let string = matches!(&list.value_type, CompilerType::List(element)
                     if matches!(element.as_ref(), CompilerType::Character | CompilerType::String));
                 let rational = matches!(&list.value_type, CompilerType::List(element)
@@ -1521,42 +1605,24 @@ impl Generator<'_> {
                     function_captures: Vec::new(),
                 }
             }
-            CompilerExpressionKind::ListPrepend { list, value } => {
-                let CompilerType::List(element) = &expression.value_type else {
-                    unreachable!("checked List prepend retains its List result")
-                };
-                let list = self.emit_expression(list, body, environment);
-                let value = self.emit_expression(value, body, environment);
-                let node = body.instruction(
-                    "call ptr @topal.platform.allocate(i64 16)",
-                    expression.span,
-                    &mut self.debug,
-                );
-                body.effect(
-                    &format!("store ptr {}, ptr {node}, align 8", value.integer()),
-                    expression.span,
-                    &mut self.debug,
-                );
-                let next = body.instruction(
-                    &format!("getelementptr i8, ptr {node}, i64 8"),
-                    expression.span,
-                    &mut self.debug,
-                );
-                body.effect(
-                    &format!("store ptr {}, ptr {next}, align 8", list.list_pointer()),
-                    expression.span,
-                    &mut self.debug,
-                );
-                LlValue::List {
-                    value: node,
-                    element: element.as_ref().clone(),
-                    function_captures: Vec::new(),
-                }
-            }
             CompilerExpressionKind::ListAppend { list, value } => {
                 let CompilerType::List(element) = &expression.value_type else {
                     unreachable!("checked List append retains its List result")
                 };
+                if element.is_inline_list_product() {
+                    let source = self.emit_expression(list, body, environment);
+                    let value = self.emit_expression(value, body, environment);
+                    let suffix =
+                        self.emit_product_node(element, &value, "null", body, expression.span);
+                    return self.emit_list_copy(
+                        source.list_pointer(),
+                        element,
+                        &suffix,
+                        body,
+                        expression.span,
+                        |_, _, _, _| "true".to_owned(),
+                    );
+                }
                 let string = matches!(&list.value_type, CompilerType::List(element)
                     if element.as_ref() == &CompilerType::String);
                 let boolean = element.as_ref() == &CompilerType::Boolean;

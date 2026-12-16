@@ -1,0 +1,213 @@
+"""TK-EXT4-BLOCK-001. Inode extent records with invented block numbers."""
+
+import struct
+import unittest
+
+from published_directory import PublishedComparison
+from test_device_tree import display
+from test_ext4 import EXTENTS, FILESYSTEMS
+
+
+BAD = "InvalidExtent"
+HOLE = "ExtentHole"
+UNWRITTEN = "UnwrittenExtent"
+
+
+def leaf(*rows, magic=0xF30A, capacity=4, depth=0, entries=None):
+    raw = bytearray(60)
+    count = len(rows) if entries is None else entries
+    struct.pack_into("<HHHHI", raw, 0, magic, count, capacity, depth, 0)
+    for i, (logical, encoded, start) in enumerate(rows):
+        struct.pack_into("<IHHI", raw, 12 + i * 12, logical, encoded,
+                         start >> 32, start % 2**32)
+    return bytes(raw)
+
+
+def mapped(block, start, end):
+    return "InitializedBlock " + display((block, start, end))
+
+
+class Ext4Extents(PublishedComparison):
+    def compare_rows(self, rows, *, first=2, blocks=512):
+        bindings = ["resolve is filesystems ext4-extents resolve",
+                    "address is filesystems ext4-extents initialized"]
+        calls, expected, seen = [], [], {}
+        for data, logical, result in rows:
+            if isinstance(data, bytes):
+                if data not in seen:
+                    seen[data] = self.bind_bytes(len(seen), data, bindings)
+                data = seen[data]
+            arguments = f"(({first}, {blocks}, {logical}), {data})"
+            calls.append(f"resolve {arguments}")
+            expected.append(result)
+            if result.startswith("InitializedBlock "):
+                expected.append("Some " + result.removeprefix("InitializedBlock "))
+            else:
+                expected.append("None")
+            calls.append(f"address {arguments}")
+        body = "\n".join(bindings) + "\n(" + ",\n".join(calls) + ")\n"
+        self.compare_text(body, FILESYSTEMS, [EXTENTS],
+                          "(" + ", ".join(expected) + ")", check_file=True)
+
+    def test_runs(self):
+        data = leaf((0, 3, 80), (3, 1, 41), (4, 1, 42), (7, 2, 510))
+        self.compare_rows([
+            (data, 0, mapped(80, 80, 83)),
+            (data, 2, mapped(82, 80, 83)),
+            (data, 3, mapped(41, 41, 42)),
+            (data, 4, mapped(42, 42, 43)),
+            (data, 5, HOLE),
+            (data, 8, mapped(511, 510, 512)),
+            (data, 9, HOLE),
+        ])
+
+    def test_sparse(self):
+        data = leaf((3, 0x8002, 21), (6, 1, 51))
+        self.compare_rows([
+            (leaf(), 0, HOLE),
+            (data, 0, HOLE),
+            (data, 3, UNWRITTEN),
+            (data, 4, UNWRITTEN),
+            (data, 5, HOLE),
+            (data, 6, mapped(51, 51, 52)),
+        ])
+
+    def test_boundary(self):
+        start = 2**32 + 128
+        data = leaf((0, 32768, start), (32768, 32769, 32))
+        self.compare_rows([
+            (data, 32767, mapped(start + 32767, start, start + 32768)),
+            (data, 32768, UNWRITTEN),
+            (data, 32769, HOLE),
+            (leaf((0, 1, 2**48 - 1)), 0, mapped(2**48 - 1, 2**48 - 1, 2**48)),
+            (leaf((0, 2, 2**48 - 1)), 0, BAD),
+        ], blocks=2**48 + 1)
+
+    def test_header(self):
+        row = (0, 1, 42)
+        self.compare_rows([
+            (leaf(row, magic=0x0AF3), 0, BAD),
+            (leaf(row, capacity=0), 0, BAD),
+            (leaf(row, capacity=5), 0, BAD),
+            (leaf(row, entries=5), 0, BAD),
+            (leaf(row, depth=1), 0, "ExternalTree"),
+            (leaf(depth=1), 0, BAD),
+            (leaf(row, depth=6), 0, BAD),
+            (leaf(row, capacity=1), 0, mapped(42, 42, 43)),
+        ])
+
+    def test_order(self):
+        row = (1, 2, 42)
+        self.compare_rows([
+            (leaf(row, (0, 1, 20)), 1, BAD),
+            (leaf(row, (2, 1, 20)), 1, BAD),
+            (leaf(row, (3, 0, 20)), 1, BAD),
+            (leaf(row, (3, 1, 20)), 1, mapped(42, 42, 44)),
+        ])
+
+    def test_physical(self):
+        row = (0, 3, 20)
+        self.compare_rows([
+            (leaf(row, (3, 2, 511)), 0, BAD),
+            (leaf(row, (3, 1, 1)), 0, BAD),
+            (leaf(row, (3, 2, 19)), 0, BAD),
+            (leaf(row, (3, 0x8001, 22)), 0, BAD),
+            (leaf(row, (3, 2, 23)), 0, mapped(20, 20, 23)),
+        ])
+
+    def test_length(self):
+        data = leaf((2**32 - 2, 1, 20))
+        self.compare_rows([
+            (data, 2**32 - 2, mapped(20, 20, 21)),
+            (data, 2**32 - 1, BAD),
+            (data, -1, BAD),
+            (leaf((2**32 - 2, 2, 20)), 0, BAD),
+        ])
+
+    def test_shape(self):
+        self.compare_rows([
+            (leaf()[:-1], 0, BAD),
+            (leaf() + bytes(1), 0, BAD),
+            ("sample0 append (-1)", 0, BAD),
+            ("sample0 append 256", 0, BAD),
+            (leaf(), 0, HOLE),
+        ])
+
+    def windows(self, rows, *, data=None, root=None, size=1024, length=3077):
+        bindings = ["select-file is filesystems ext4-extents file-window",
+                    "scan is filesystems ext4-extents file-runs"]
+        if root is None:
+            root = leaf((0, 1, 25), (1, 1, 29))
+        if data is None:
+            data = leaf((0, 1, 30), (2, 0x8001, 37), (3, 1, 28))
+        self.bind_bytes("root", root, bindings)
+        self.bind_bytes("data", data, bindings)
+        calls, expected = [], []
+        for i, (fields, result) in enumerate(rows):
+            source = self.bind_bytes(i, fields["map"], bindings) if "map" in fields else "sampledata"
+            bounds = (fields.get("size", size),)
+            meta = (fields.get("kind", 8), fields.get("length", length), fields.get("flags", 0x80000))
+            request = (fields.get("at", 0), fields.get("count", 8))
+            bindings.append(f"runs{i} is scan ((3, 58), ({source}, sampleroot))")
+            calls.append(f"select-file ({display(bounds + meta)}, "
+                         f"({request[0]}, {request[1]}, runs{i}))")
+            if result is None:
+                expected.append("None")
+            else:
+                logical, skip, count, run = result
+                answer = (logical, skip, count, run is not None, *(run or (0, 0, 0)))
+                expected.append("Some " + display(answer))
+        body = "\n".join(bindings) + "\n(" + ",\n".join(calls) + ")\n"
+        self.compare_text(body, FILESYSTEMS, [EXTENTS],
+                          "(" + ", ".join(expected) + ")", check_file=True)
+
+    def test_windows(self):
+        self.windows([
+            (dict(at=1021), (0, 1021, 3, (30, 30, 31))),
+            (dict(at=1024), (1, 0, 8, None)),
+            (dict(at=2047), (1, 1023, 1, None)),
+            (dict(at=2048), (2, 0, 8, None)),
+            (dict(at=3072), (3, 0, 5, (28, 28, 29))),
+            (dict(at=3073, count=2), (3, 1, 2, (28, 28, 29))),
+            (dict(at=3077), (0, 0, 0, None)),
+            (dict(at=4096), (0, 0, 0, None)),
+            (dict(count=0), (0, 0, 0, None)),
+            (dict(length=0, map=leaf()), (0, 0, 0, None)),
+        ])
+
+    def test_exclusions(self):
+        self.windows([
+            (dict(map=leaf((0, 1, 25))), None),
+            (dict(map=leaf((0, 2, 28))), None),
+            (dict(map=leaf((0, 1, 29))), None),
+            (dict(map=leaf((0, 1, 28), (1, 1, 29))), None),
+            (dict(map=leaf((0, 1, 32), depth=1)), None),
+            (dict(map=leaf((0, 1, 32), (1, 0, 35))), None),
+            (dict(map=leaf((0, 1, 32), depth=1), count=0), None),
+            (dict(map=leaf((0, 3, 26))), (0, 0, 8, (26, 26, 29))),
+        ])
+
+    def test_format(self):
+        self.windows([
+            *[(dict(flags=0x80000 | mask), None)
+              for mask in (4, 512, 2048, 0x100000, 0x200000, 0x10000000)],
+            (dict(flags=0), None),
+            (dict(kind=4), None),
+            (dict(kind=10), None),
+            (dict(), (0, 0, 8, (30, 30, 31))),
+        ])
+
+    def test_intervals(self):
+        limit = 4096 * (2**32 - 1)
+        self.windows([
+            (dict(at=-1), None), (dict(count=-1), None),
+            (dict(size=0), None), (dict(size=3072), None),
+            (dict(size=131072), None), (dict(length=-1), None),
+            (dict(at=2**63), None), (dict(length=limit + 1), None),
+            (dict(at=limit - 1, count=2**63), (2**32 - 2, 4095, 1, None)),
+            (dict(at=2**63 - 1), (0, 0, 0, None)),
+        ], size=4096, length=limit)
+
+
+if __name__ == "__main__":
+    unittest.main()

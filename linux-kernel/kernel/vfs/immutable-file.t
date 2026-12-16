@@ -1,0 +1,1580 @@
+use language (version is v0.1)
+
+# TK-VFS-IMMUTABLE-READ-001. One serialized owner, one immutable backing.
+# The owner retains only the returned state. Numbers carry no authority.
+# Fields are description, metadata, bytes, position, next serial, live
+# serials, signed offset maximum and transfer quantum.
+pub FileDescription is Union
+  LiveFile : (Int, (Int, Boolean, Int, Int, Int), List Int, Int, Int, List Int, Int, Int)
+  InactiveFile
+
+pub FileReply is Union
+  FileReference : (Int, Int)
+  # FileData reports the read offset, returned bytes and shared position.
+  FileData : (Int, List Int, Int)
+  FilePosition : Int
+  FileClosed
+  FileReleased
+  InvalidBacking
+  NoFileReference
+  InvalidFileInterval
+  InvalidFileSeek
+  TransferRefused
+  NoFileExtent
+  UnconfirmedFileRead
+
+pub FileTransition is Union
+  FileResult : (FileDescription, FileReply)
+
+extract-state is fn ((state : FileDescription, reply : FileReply)) -> FileDescription
+  state
+
+extract-reply is fn ((state : FileDescription, reply : FileReply)) -> FileReply
+  reply
+
+pub file-state is fn (result : FileTransition) -> FileDescription
+  result
+    FileResult data then extract-state data
+
+pub file-reply is fn (result : FileTransition) -> FileReply
+  result
+    FileResult data then extract-reply data
+
+# TK-VFS-SNAPSHOT-FILE-001. Validate the entire backing before selecting
+# the reported length. Only the snapshot entry point can request zero
+# for a nonempty backing.
+reported-size is fn (snapshot : Boolean, length : Int) -> Int
+  snapshot
+    true then 0
+    false then length
+
+file-size is fn ((object : Int, directory : Boolean, size : Int, mode : Int, links : Int)) -> Int
+  size
+
+start-file is fn ((id : Int, maximum : Int, quantum : Int, bytes : List Int, snapshot : Boolean), (object : Int, directory : Boolean, size : Int, mode : Int, links : Int)) -> FileTransition
+  empty : List Int is Empty
+  regular is ((object > 0) and (not directory)) and (links = 1)
+  mode-fits is (mode >= 0) and (mode < 4096)
+  valid is bytes fold (regular and mode-fits) { ok, b } ok and ((b >= 0) and (b <= 255))
+  length is (size = (entry-count bytes)) and (size <= maximum)
+  facts is (object, directory, reported-size (snapshot, size), mode, links)
+  (valid and length) and ((id > 0) and (quantum > 0))
+    true then FileResult (LiveFile (id, facts, bytes, 0, 2, empty append 1, maximum, quantum), FileReference (id, 1))
+    false then FileResult (InactiveFile, InvalidBacking)
+
+open-backing is fn ((id : Int, maximum : Int, quantum : Int), (facts : (Int, Boolean, Int, Int, Int), contents : Optional List Int)) -> FileTransition
+  contents
+    None then FileResult (InactiveFile, InvalidBacking)
+    Some bytes then start-file ((id, maximum, quantum, bytes, false), facts)
+
+# Caller has checked read access and pinned both inputs to the same view.
+pub file-open is fn ((id : Int, maximum : Int, quantum : Int), (metadata : Optional (Int, Boolean, Int, Int, Int), contents : Optional List Int)) -> FileTransition
+  metadata
+    None then FileResult (InactiveFile, InvalidBacking)
+    Some facts then open-backing ((id, maximum, quantum), (facts, contents))
+
+start-snapshot is fn ((maximum : Int, quantum : Int), (id : Int, object : Int, bytes : List Int)) -> FileTransition
+  empty? bytes
+    true then FileResult (InactiveFile, InvalidBacking)
+    false then start-file ((id, maximum, quantum, bytes, true), (object, false, entry-count bytes, 256, 1))
+
+# The authorizing owner supplies one description, object and payload.
+pub file-open-snapshot is fn (limits : (Int, Int), selected : Optional (Int, Int, List Int)) -> FileTransition
+  selected
+    None then FileResult (InactiveFile, NoFileReference)
+    Some data then start-snapshot (limits, data)
+
+ReadCheck is Union
+  ConfirmLength : Optional Int
+  CheckCapacity : Optional Int
+  SnapshotCapacity : Optional Int
+
+FileAction is Union
+  ShareFile
+  ReleaseFile
+  ReadFile : (Optional Int, Int, ReadCheck)
+  SeekStart : Int
+  SeekCurrent : Int
+  SeekEnd : Int
+  SeekData : Int
+  SeekHole : Int
+  UnsupportedSeek
+
+release is fn ((id : Int, facts : (Int, Boolean, Int, Int, Int), bytes : List Int, position : Int, next : Int, live : List Int, maximum : Int, quantum : Int), serial : Int) -> FileTransition
+  remaining is live select { item } not (item = serial)
+  empty? remaining
+    true then FileResult (InactiveFile, FileReleased)
+    false then FileResult (LiveFile (id, facts, bytes, position, next, remaining, maximum, quantum), FileClosed)
+
+smaller is fn (a : Int, b : Int) -> Int
+  a < b
+    true then a
+    false then b
+
+# TK-VFS-READ-COUNT-001. The owner checks the complete interval first.
+# Each input here is nonnegative. Subtraction is exact, even past EOF.
+pub file-read-size is fn ((size : Int, offset : Int, count : Int, limit : Int)) -> Int
+  remaining is size - offset
+  remaining > 0
+    true then smaller (smaller (count, limit), remaining)
+    false then 0
+
+confirmed-length? is fn (amount : Int, confirmation : Optional Int) -> Boolean
+  confirmation
+    None then false
+    Some delivered then delivered = amount
+
+fits-capacity? is fn (amount : Int, capacity : Optional Int) -> Boolean
+  capacity
+    None then false
+    Some available then available >= amount
+
+confirmed? is fn (amount : Int, check : ReadCheck) -> Boolean
+  check
+    ConfirmLength length then confirmed-length? (amount, length)
+    CheckCapacity capacity then fits-capacity? (amount, capacity)
+    SnapshotCapacity capacity then fits-capacity? (amount, capacity)
+
+capacity-refusal is fn (capacity : Optional Int) -> FileReply
+  capacity
+    None then UnconfirmedFileRead
+    Some available then measured-refusal available
+
+measured-refusal is fn (available : Int) -> FileReply
+  available < 0
+    true then UnconfirmedFileRead
+    false then TransferRefused
+
+read-refusal is fn (check : ReadCheck) -> FileReply
+  check
+    ConfirmLength length then TransferRefused
+    CheckCapacity capacity then capacity-refusal capacity
+    SnapshotCapacity capacity then capacity-refusal capacity
+
+# A positional operation never installs an offset into the description.
+after-read is fn ((sequential : Boolean, position : Int, amount : Int)) -> Int
+  sequential
+    true then position + amount
+    false then position
+
+delivered is fn ((id : Int, facts : (Int, Boolean, Int, Int, Int), bytes : List Int, position : Int, next : Int, live : List Int, maximum : Int, quantum : Int), (sequential : Boolean, offset : Int, amount : Int)) -> FileTransition
+  data is bytes select-index (offset .. (offset + amount))
+  changed is after-read (sequential, position, amount)
+  state is LiveFile (id, facts, bytes, changed, next, live, maximum, quantum)
+  FileResult (state, FileData (offset, data, changed))
+
+nonempty is fn (row : (Int, (Int, Boolean, Int, Int, Int), List Int, Int, Int, List Int, Int, Int), (sequential : Boolean, offset : Int, amount : Int, confirmation : ReadCheck)) -> FileTransition
+  confirmed? (amount, confirmation)
+    false then FileResult (LiveFile row, read-refusal confirmation)
+    true then delivered (row, (sequential, offset, amount))
+
+complete is fn ((id : Int, facts : (Int, Boolean, Int, Int, Int), bytes : List Int, position : Int, next : Int, live : List Int, maximum : Int, quantum : Int), (sequential : Boolean, offset : Int, amount : Int, confirmation : ReadCheck)) -> FileTransition
+  empty : List Int is Empty
+  row is (id, facts, bytes, position, next, live, maximum, quantum)
+  offered is offered-size ((file-size facts, amount), confirmation)
+  amount = 0
+    true then FileResult (LiveFile row, FileData (offset, empty, position))
+    false then nonempty (row, (sequential, offset, offered, confirmation))
+
+# TK-VFS-IMMUTABLE-WINDOW-001. A positional view of retained metadata.
+# No application destination, shared position change or reference grant.
+window-data is fn (
+  (bytes : List Int, maximum : Int, limit : Int),
+  (offset : Int, count : Int)
+) -> Optional List Int
+  absent : Optional List Int is None
+  bounded is (limit > 0) and (count <= limit)
+  bounded and (file-advance-fits? (offset, count, maximum))
+    false then absent
+    true then window-slice ((bytes, limit), (offset, count))
+
+window-slice is fn ((bytes : List Int, limit : Int), (offset : Int, count : Int)) -> Optional List Int
+  empty : List Int is Empty
+  amount is file-read-size (entry-count bytes, offset, count, limit)
+  amount = 0
+    true then Some empty
+    false then Some (bytes select-index (offset .. (offset + amount)))
+
+window-file is fn (
+  (id : Int, facts : (Int, Boolean, Int, Int, Int), bytes : List Int, position : Int, next : Int, live : List Int, maximum : Int, quantum : Int),
+  (reference : (Int, Int), limit : Int, request : (Int, Int, Int, Int, Int))
+) -> Optional List Int
+  absent : Optional List Int is None
+  selected is window-reference? ((id, live), reference)
+  regular is (file-size facts) = (entry-count bytes)
+  selected and regular
+    false then absent
+    true then window-match ((id, file-object facts, bytes, maximum, limit), request)
+
+window-reference? is fn ((id : Int, live : List Int), (owner : Int, serial : Int)) -> Boolean
+  live-reference? (id, live, owner, serial)
+
+window-match is fn (
+  (id : Int, actual : Optional Int, bytes : List Int, maximum : Int, limit : Int),
+  (tag : Int, object : Int, description : Int, offset : Int, count : Int)
+) -> Optional List Int
+  absent : Optional List Int is None
+  (id = description) and (actual = (Some object))
+    false then absent
+    true then window-data ((bytes, maximum, limit), (offset, count))
+
+window-request is fn (
+  state : FileDescription, (reference : (Int, Int), limit : Int, ticket : (Int, Int, Int, Int, Int))
+) -> Optional List Int
+  absent : Optional List Int is None
+  state
+    InactiveFile then absent
+    LiveFile row then window-file (row, (reference, limit, ticket))
+
+pub file-window is fn (
+  state : FileDescription, (reference : (Int, Int), limit : Int, ticket : Optional (Int, Int, Int, Int, Int))
+) -> Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+  absent : Optional List Int is None
+  ticket
+    None then (ticket is ticket, bytes is absent)
+    Some request then (ticket is ticket, bytes is window-request (state, (reference, limit, request)))
+
+# TK-VFS-IMMUTABLE-SEEK-001. The addition can require one more bit
+# than either argument. The same predicate admits a full read interval.
+distance-fits? is fn ((origin : Int, amount : Int, maximum : Int)) -> Boolean
+  amount >= 0
+    true then (origin + amount) <= maximum
+    false then false
+
+pub file-advance-fits? is fn ((origin : Int, amount : Int, maximum : Int)) -> Boolean
+  origin >= 0
+    true then distance-fits? (origin, amount, maximum)
+    false then false
+
+pub file-retreat-fits? is fn ((origin : Int, amount : Int)) -> Boolean
+  amount >= 0
+    true then amount <= origin
+    false then false
+
+seek-fits? is fn ((origin : Int, delta : Int, maximum : Int)) -> Boolean
+  delta < 0
+    true then file-retreat-fits? (origin, 0 - delta)
+    false then file-advance-fits? (origin, delta, maximum)
+
+seek-to is fn ((id : Int, facts : (Int, Boolean, Int, Int, Int), bytes : List Int, position : Int, next : Int, live : List Int, maximum : Int, quantum : Int), (origin : Int, delta : Int)) -> FileTransition
+  target is origin + delta
+  seek-fits? (origin, delta, maximum)
+    true then FileResult (LiveFile (id, facts, bytes, target, next, live, maximum, quantum), FilePosition target)
+    false then FileResult (LiveFile (id, facts, bytes, position, next, live, maximum, quantum), InvalidFileSeek)
+
+# TK-VFS-IMMUTABLE-EXTENT-001. Every retained byte is data.
+pub file-extent-present? is fn ((offset : Int, length : Int)) -> Boolean
+  offset >= 0
+    true then offset < length
+    false then false
+
+extent-target is fn ((offset : Int, length : Int, hole : Boolean)) -> Int
+  hole
+    true then length
+    false then offset
+
+seek-extent is fn (row : (Int, (Int, Boolean, Int, Int, Int), List Int, Int, Int, List Int, Int, Int), (offset : Int, length : Int, hole : Boolean)) -> FileTransition
+  file-extent-present? (offset, length)
+    false then FileResult (LiveFile row, NoFileExtent)
+    true then seek-to (row, (0, extent-target (offset, length, hole)))
+
+# Only a nonempty snapshot can offer data at reported size zero.
+# Preserve the positive amount at zero capacity so the existing check
+# reports refusal. A shorter offer still needs an exact byte receipt.
+snapshot-prefix is fn (amount : Int, capacity : Optional Int) -> Int
+  capacity
+    None then amount
+    Some limit then positive-prefix (amount, limit)
+
+positive-prefix is fn (amount : Int, limit : Int) -> Int
+  limit > 0
+    true then smaller (amount, limit)
+    false then amount
+
+offered-size is fn ((size : Int, amount : Int), check : ReadCheck) -> Int
+  size = 0
+    true then snapshot-amount (amount, check)
+    false then amount
+
+snapshot-amount is fn (amount : Int, check : ReadCheck) -> Int
+  check
+    CheckCapacity capacity then snapshot-prefix (amount, capacity)
+    SnapshotCapacity capacity then snapshot-prefix (amount, capacity)
+    ConfirmLength length then amount
+
+# TK-VFS-SNAPSHOT-TRANSFER-001. A generated file can supply several
+# bounded pieces to one call. Its logical count still ends at EOF.
+read-amount is fn ((length : Int, offset : Int, count : Int, quantum : Int), check : ReadCheck) -> Int
+  check
+    SnapshotCapacity capacity then file-read-size (length, offset, count, length)
+    otherwise file-read-size (length, offset, count, quantum)
+
+# Validate the full interval even when a short read or EOF will follow.
+read-bytes is fn ((id : Int, facts : (Int, Boolean, Int, Int, Int), bytes : List Int, position : Int, next : Int, live : List Int, maximum : Int, quantum : Int), (sequential : Boolean, offset : Int, count : Int, confirmation : ReadCheck)) -> FileTransition
+  row is (id, facts, bytes, position, next, live, maximum, quantum)
+  file-advance-fits? (offset, count, maximum)
+    false then FileResult (LiveFile row, InvalidFileInterval)
+    true then complete (row, (sequential, offset, read-amount ((entry-count bytes, offset, count, quantum), confirmation), confirmation))
+
+choose-position is fn ((id : Int, facts : (Int, Boolean, Int, Int, Int), bytes : List Int, position : Int, next : Int, live : List Int, maximum : Int, quantum : Int), (supplied : Optional Int, count : Int, confirmation : ReadCheck)) -> FileTransition
+  row is (id, facts, bytes, position, next, live, maximum, quantum)
+  supplied
+    None then read-bytes (row, (true, position, count, confirmation))
+    Some offset then read-bytes (row, (false, offset, count, confirmation))
+
+apply-live is fn ((id : Int, facts : (Int, Boolean, Int, Int, Int), bytes : List Int, position : Int, next : Int, live : List Int, maximum : Int, quantum : Int), (serial : Int, action : FileAction)) -> FileTransition
+  row is (id, facts, bytes, position, next, live, maximum, quantum)
+  action
+    ShareFile then FileResult (LiveFile (id, facts, bytes, position, next + 1, live append next, maximum, quantum), FileReference (id, next))
+    ReleaseFile then release (row, serial)
+    ReadFile request then choose-position (row, request)
+    SeekStart delta then seek-to (row, (0, delta))
+    SeekCurrent delta then seek-to (row, (position, delta))
+    SeekEnd delta then seek-to (row, (file-size facts, delta))
+    SeekData offset then seek-extent (row, (offset, file-size facts, false))
+    SeekHole offset then seek-extent (row, (offset, file-size facts, true))
+    UnsupportedSeek then FileResult (LiveFile row, InvalidFileSeek)
+
+live-reference? is fn ((id : Int, live : List Int, owner : Int, serial : Int)) -> Boolean
+  (owner = id) and (live contains-entry serial)
+
+act is fn ((id : Int, facts : (Int, Boolean, Int, Int, Int), bytes : List Int, position : Int, next : Int, live : List Int, maximum : Int, quantum : Int), (owner : Int, serial : Int, action : FileAction)) -> FileTransition
+  row is (id, facts, bytes, position, next, live, maximum, quantum)
+  live-reference? (id, live, owner, serial)
+    false then FileResult (LiveFile row, NoFileReference)
+    true then apply-live (row, (serial, action))
+
+apply-action is fn ((state : FileDescription, action : FileAction), (owner : Int, serial : Int)) -> FileTransition
+  state
+    InactiveFile then FileResult (state, NoFileReference)
+    LiveFile row then act (row, (owner, serial, action))
+
+# TK-VFS-IMMUTABLE-METADATA-001. Observe only this retained description.
+observe-file is fn ((id : Int, facts : (Int, Boolean, Int, Int, Int), bytes : List Int, position : Int, next : Int, live : List Int, maximum : Int, quantum : Int), (owner : Int, serial : Int)) -> Optional (Int, Boolean, Int, Int, Int)
+  absent : Optional (Int, Boolean, Int, Int, Int) is None
+  live-reference? (id, live, owner, serial)
+    true then Some facts
+    false then absent
+
+pub file-metadata is fn (state : FileDescription, reference : (Int, Int)) -> Optional (Int, Boolean, Int, Int, Int)
+  absent : Optional (Int, Boolean, Int, Int, Int) is None
+  state
+    InactiveFile then absent
+    LiveFile row then observe-file (row, reference)
+
+# TK-X64-ELF-LOAD-INPUT-001. Bind the length to the live description
+# that supplies positional views. A reported snapshot size may differ.
+measured-file is fn (
+  (id : Int, facts : (Int, Boolean, Int, Int, Int), bytes : List Int, position : Int, next : Int, live : List Int, maximum : Int, quantum : Int),
+  reference : (Int, Int)
+) -> Optional (Int, Int, Int)
+  absent : Optional (Int, Int, Int) is None
+  current is window-reference? ((id, live), reference)
+  current and ((file-size facts) = (entry-count bytes))
+    false then absent
+    true then measured-size (id, facts)
+
+measured-size is fn (id : Int, (object : Int, directory : Boolean, size : Int, mode : Int, links : Int)) -> Optional (Int, Int, Int)
+  Some (object, id, size)
+
+pub file-version-size is fn (state : FileDescription, reference : (Int, Int)) -> Optional (Int, Int, Int)
+  absent : Optional (Int, Int, Int) is None
+  state
+    InactiveFile then absent
+    LiveFile row then measured-file (row, reference)
+
+pub file-duplicate is fn (state : FileDescription, reference : (Int, Int)) -> FileTransition
+  apply-action ((state, ShareFile), reference)
+
+pub file-close is fn (state : FileDescription, reference : (Int, Int)) -> FileTransition
+  apply-action ((state, ReleaseFile), reference)
+
+# The target selects an origin. All routes check the reference first.
+pub file-seek-start is fn (state : FileDescription, (reference : (Int, Int), delta : Int)) -> FileTransition
+  apply-action ((state, SeekStart delta), reference)
+
+pub file-seek-current is fn (state : FileDescription, (reference : (Int, Int), delta : Int)) -> FileTransition
+  apply-action ((state, SeekCurrent delta), reference)
+
+pub file-seek-end is fn (state : FileDescription, (reference : (Int, Int), delta : Int)) -> FileTransition
+  apply-action ((state, SeekEnd delta), reference)
+
+pub file-seek-data is fn (state : FileDescription, (reference : (Int, Int), offset : Int)) -> FileTransition
+  apply-action ((state, SeekData offset), reference)
+
+pub file-seek-hole is fn (state : FileDescription, (reference : (Int, Int), offset : Int)) -> FileTransition
+  apply-action ((state, SeekHole offset), reference)
+
+pub file-unsupported-seek is fn (state : FileDescription, reference : (Int, Int)) -> FileTransition
+  apply-action ((state, UnsupportedSeek), reference)
+
+negative-offset? is fn (supplied : Optional Int) -> Boolean
+  supplied
+    None then false
+    Some offset then offset < 0
+
+checked-read is fn (state : FileDescription, (reference : (Int, Int), supplied : Optional Int, count : Int, check : ReadCheck)) -> FileTransition
+  negative-offset? supplied
+    true then FileResult (state, InvalidFileInterval)
+    false then apply-action ((state, ReadFile (supplied, count, check)), reference)
+
+# No supplied offset means a sequential read. Confirmation models delivery.
+pub file-read is fn (state : FileDescription, (reference : (Int, Int), supplied : Optional Int, count : Int, confirmation : Optional Int)) -> FileTransition
+  checked-read (state, (reference, supplied, count, ConfirmLength confirmation))
+
+# TK-VFS-DESCRIPTOR-OWNERS-001. A missing slot never selects a default
+# reference. Resolve before checking a sequential request or delivering data.
+pub file-open-slot is fn ((proposed : Optional Int, maximum : Int, quantum : Int), backing : (Optional (Int, Boolean, Int, Int, Int), Optional List Int)) -> FileTransition
+  proposed
+    None then FileResult (InactiveFile, NoFileReference)
+    Some id then file-open ((id, maximum, quantum), backing)
+
+pub file-copy-slot is fn (state : FileDescription, selected : Optional (Int, Int)) -> FileTransition
+  selected
+    None then FileResult (state, NoFileReference)
+    Some pair then file-duplicate (state, pair)
+
+pub file-close-slot is fn (state : FileDescription, selected : Optional (Int, Int)) -> FileTransition
+  selected
+    None then FileResult (state, NoFileReference)
+    Some pair then file-close (state, pair)
+
+pub file-read-slot is fn (state : FileDescription, (selected : Optional (Int, Int), count : Int, confirmation : Optional Int)) -> FileTransition
+  sequential : Optional Int is None
+  selected
+    None then FileResult (state, NoFileReference)
+    Some pair then file-read (state, (pair, sequential, count, confirmation))
+
+acquired-reference is fn (reply : FileReply) -> Optional (Int, Int)
+  missing : Optional (Int, Int) is None
+  reply
+    FileReference pair then Some pair
+    otherwise missing
+
+pub file-acquired is fn (transition : FileTransition) -> Optional (Int, Int)
+  acquired-reference (file-reply transition)
+
+released-reference is fn (reply : FileReply) -> Optional Boolean
+  missing : Optional Boolean is None
+  reply
+    FileClosed then Some false
+    FileReleased then Some true
+    otherwise missing
+
+pub file-release-outcome is fn (transition : FileTransition) -> Optional Boolean
+  released-reference (file-reply transition)
+
+# TK-VFS-OPENAT-BASE-001. A regular file can be a live but unsuitable base.
+file-object is fn ((id : Int, directory : Boolean, size : Int, mode : Int, links : Int)) -> Optional Int
+  Some id
+
+observed-object is fn (facts : Optional (Int, Boolean, Int, Int, Int)) -> Optional Int
+  missing : Optional Int is None
+  facts
+    None then missing
+    Some row then file-object row
+
+# TK-VFS-STAT-AT-001. Keep the complete owner observation for empty names.
+pub file-slot-metadata is fn (state : FileDescription, selected : Optional (Int, Int)) -> Optional (Int, Boolean, Int, Int, Int)
+  missing : Optional (Int, Boolean, Int, Int, Int) is None
+  selected
+    None then missing
+    Some reference then file-metadata (state, reference)
+
+pub file-object-slot is fn (state : FileDescription, selected : Optional (Int, Int)) -> Optional Int
+  observed-object (file-slot-metadata (state, selected))
+
+# TK-VFS-DESCRIPTOR-HANDOFF-001. The sole prelude owner offers its
+# existing description. Only the table's matching confirmation moves it.
+pub FileHandoff is Union
+  RetainedFile : FileDescription
+  OfferedFile : (FileDescription, Int)
+
+handoff-object? is fn (actual : (Int, Boolean, Int, Int, Int), expected : Optional (Int, Boolean, Int, Int, Int)) -> Boolean
+  expected
+    None then false
+    Some row then row = actual
+
+handoff-file? is fn ((id : Int, facts : (Int, Boolean, Int, Int, Int), bytes : List Int, position : Int, next : Int, live : List Int, maximum : Int, quantum : Int), (owner : Int, serial : Int, expected : Optional (Int, Boolean, Int, Int, Int))) -> Boolean
+  initial is ((next = 2) and (serial = 1)) and ((entry-count live) = 1)
+  current is live-reference? (id, live, owner, serial)
+  (initial and current) and (handoff-object? (facts, expected))
+
+sole-file? is fn ((state : FileDescription, expected : Optional (Int, Boolean, Int, Int, Int)), (owner : Int, serial : Int)) -> Boolean
+  state
+    InactiveFile then false
+    LiveFile row then handoff-file? (row, (owner, serial, expected))
+
+pub file-prepare-handoff is fn ((state : FileDescription, reference : (Int, Int)), (target : Int, expected : Optional (Int, Boolean, Int, Int, Int))) -> FileHandoff
+  (target > 0) and (sole-file? ((state, expected), reference))
+    true then OfferedFile (state, target)
+    false then RetainedFile state
+
+offered-reference is fn ((state : FileDescription, target : Int)) -> Optional (Int, Int)
+  Some (target, 1)
+
+pub file-handoff-reference is fn (handoff : FileHandoff) -> Optional (Int, Int)
+  absent : Optional (Int, Int) is None
+  handoff
+    RetainedFile state then absent
+    OfferedFile data then offered-reference data
+
+move-description is fn ((id : Int, facts : (Int, Boolean, Int, Int, Int), bytes : List Int, position : Int, next : Int, live : List Int, maximum : Int, quantum : Int), target : Int) -> FileDescription
+  LiveFile (target, facts, bytes, position, next, live, maximum, quantum)
+
+move-file is fn (state : FileDescription, target : Int) -> FileDescription
+  state
+    InactiveFile then state
+    LiveFile row then move-description (row, target)
+
+match-offer is fn ((state : FileDescription, target : Int), pair : (Int, Int)) -> FileDescription
+  pair = (target, 1)
+    true then move-file (state, target)
+    false then state
+
+finish-offer is fn ((state : FileDescription, target : Int), confirmed : Optional (Int, Int)) -> FileDescription
+  confirmed
+    None then state
+    Some pair then match-offer ((state, target), pair)
+
+pub file-finish-handoff is fn (handoff : FileHandoff, confirmed : Optional (Int, Int)) -> FileDescription
+  handoff
+    RetainedFile state then state
+    OfferedFile data then finish-offer (data, confirmed)
+
+# Require a single choice before asking the owner to change position.
+SeekChoice is Union
+  NoChoice
+  Chosen : FileAction
+  Conflicting
+
+add-choice is fn (choices : SeekChoice, action : FileAction) -> SeekChoice
+  choices
+    NoChoice then Chosen action
+    otherwise Conflicting
+
+include-seek is fn (choices : SeekChoice, (selected : Boolean, action : FileAction)) -> SeekChoice
+  selected
+    true then add-choice (choices, action)
+    false then choices
+
+select-seek is fn (request : Record (reference : Optional (Int, Int), offset : Int, start : Boolean, current : Boolean, end : Boolean, data : Boolean, hole : Boolean)) -> SeekChoice
+  offset is request offset
+  a is include-seek (NoChoice, (request start, SeekStart offset))
+  b is include-seek (a, (request current, SeekCurrent offset))
+  c is include-seek (b, (request end, SeekEnd offset))
+  d is include-seek (c, (request data, SeekData offset))
+  include-seek (d, (request hole, SeekHole offset))
+
+apply-selected-seek is fn (state : FileDescription, (reference : (Int, Int), selected : SeekChoice)) -> FileTransition
+  selected
+    Chosen action then apply-action ((state, action), reference)
+    otherwise FileResult (state, NoFileReference)
+
+pub file-seek-slot is fn (state : FileDescription, request : Record (reference : Optional (Int, Int), offset : Int, start : Boolean, current : Boolean, end : Boolean, data : Boolean, hole : Boolean)) -> FileTransition
+  request reference
+    None then FileResult (state, NoFileReference)
+    Some pair then apply-selected-seek (state, (pair, select-seek request))
+
+pub file-seek-outcome is fn (transition : FileTransition) -> Record (position : Optional Int, invalid : Boolean, no-extent : Boolean)
+  missing : Optional Int is None
+  file-reply transition
+    FilePosition value then (position is Some value, invalid is false, no-extent is false)
+    InvalidFileSeek then (position is missing, invalid is true, no-extent is false)
+    NoFileExtent then (position is missing, invalid is false, no-extent is true)
+    otherwise (position is missing, invalid is false, no-extent is false)
+
+# TK-VFS-IMMUTABLE-DELIVERY-001. A prepared transition is private to
+# one serialized call. Only file-finish-read returns its committed state.
+pub FileReadStage is Union
+  StagedRead : (FileDescription, FileTransition, Optional (Int, Int), Optional Int, Int)
+
+pub FileReadCompletion is Union
+  CompletedRead : (FileTransition, Optional (Int, Int), Optional Int, Int)
+
+proposed-read is fn (state : FileDescription, (request : Record (reference : Optional (Int, Int), offset : Optional Int, count : Int), capacity : Optional Int)) -> FileTransition
+  request reference
+    None then FileResult (state, NoFileReference)
+    Some pair then checked-read (state, (pair, request offset, request count, CheckCapacity capacity))
+
+pub file-prepare-read is fn (state : FileDescription, (request : Record (reference : Optional (Int, Int), offset : Optional Int, count : Int), capacity : Optional Int)) -> FileReadStage
+  proposed is proposed-read (state, (request, capacity))
+  StagedRead (state, proposed, request reference, request offset, request count)
+
+read-payload is fn ((offset : Int, data : List Int, position : Int)) -> Optional List Int
+  Some data
+
+reply-bytes is fn (reply : FileReply) -> Optional List Int
+  absent : Optional List Int is None
+  reply
+    FileData result then read-payload result
+    otherwise absent
+
+read-bytes-of is fn (transition : FileTransition) -> Optional List Int
+  reply-bytes (file-reply transition)
+
+nonempty-transfer is fn (data : List Int) -> Optional List Int
+  absent : Optional List Int is None
+  empty? data
+    true then absent
+    false then Some data
+
+read-transfer is fn ((original : FileDescription, proposed : FileTransition, reference : Optional (Int, Int), supplied : Optional Int, count : Int)) -> Optional List Int
+  absent : Optional List Int is None
+  read-bytes-of proposed
+    None then absent
+    Some data then nonempty-transfer data
+
+pub file-read-transfer is fn (stage : FileReadStage) -> Optional List Int
+  stage
+    StagedRead pair then read-transfer pair
+
+same-bytes? is fn (data : List Int, receipt : Optional List Int) -> Boolean
+  receipt
+    None then false
+    Some copied then copied = data
+
+no-transfer? is fn (receipt : Optional List Int) -> Boolean
+  receipt
+    None then true
+    Some copied then false
+
+read-confirmed? is fn (offered : Optional List Int, receipt : Optional List Int) -> Boolean
+  offered
+    None then no-transfer? receipt
+    Some data then same-bytes? (data, receipt)
+
+finish-read is fn ((original : FileDescription, proposed : FileTransition, reference : Optional (Int, Int), supplied : Optional Int, count : Int), confirmed : Boolean) -> FileReadCompletion
+  confirmed
+    true then CompletedRead (proposed, reference, supplied, count)
+    false then CompletedRead (FileResult (original, UnconfirmedFileRead), reference, supplied, count)
+
+pub file-finish-read is fn (stage : FileReadStage, receipt : Optional List Int) -> FileReadCompletion
+  confirmed is read-confirmed? (file-read-transfer stage, receipt)
+  stage
+    StagedRead pair then finish-read (pair, confirmed)
+
+completed-transition is fn ((transition : FileTransition, reference : Optional (Int, Int), supplied : Optional Int, count : Int)) -> FileTransition
+  transition
+
+pub file-completed-read is fn (completion : FileReadCompletion) -> FileTransition
+  completion
+    CompletedRead values then completed-transition values
+
+read-disposition is fn (reply : FileReply) -> Record (bytes : Optional List Int, invalid : Boolean, refused : Boolean, untouched : Boolean)
+  absent : Optional List Int is None
+  reply
+    InvalidFileInterval then (bytes is absent, invalid is true, refused is false, untouched is false)
+    TransferRefused then (bytes is absent, invalid is false, refused is true, untouched is false)
+    NoFileReference then (bytes is absent, invalid is false, refused is false, untouched is true)
+    otherwise (bytes is reply-bytes reply, invalid is false, refused is false, untouched is false)
+
+read-outcome is fn (transition : FileTransition) -> Record (bytes : Optional List Int, invalid : Boolean, refused : Boolean, untouched : Boolean)
+  read-disposition (file-reply transition)
+
+bound-read is fn ((transition : FileTransition, reference : Optional (Int, Int), supplied : Optional Int, count : Int)) -> Record (reference : Optional (Int, Int), offset : Optional Int, count : Int, bytes : Optional List Int, invalid : Boolean, refused : Boolean, untouched : Boolean)
+  result is read-outcome transition
+  (reference is reference, offset is supplied, count is count, bytes is result bytes, invalid is result invalid, refused is result refused, untouched is result untouched)
+
+pub file-read-outcome is fn (completion : FileReadCompletion) -> Record (reference : Optional (Int, Int), offset : Optional Int, count : Int, bytes : Optional List Int, invalid : Boolean, refused : Boolean, untouched : Boolean)
+  completion
+    CompletedRead values then bound-read values
+
+# TK-X64-DIRECTORY-IO-001. Confirm regular-file identity before
+# rejecting a directory iteration request.
+pub file-io-reference is fn (state : FileDescription, selected : Optional (Int, Int)) -> Optional (Int, Int)
+  missing : Optional (Int, Int) is None
+  file-slot-metadata (state, selected)
+    None then missing
+    Some facts then selected
+
+# TK-VFS-SNAPSHOT-TRANSFER-001. A generated snapshot is the only
+# description with a nonempty backing and a zero reported length.
+# The transfer owner sees pieces. The private proposal is for one call.
+pub SnapshotReadStage is Union
+  SnapshotOffer : (FileReadStage, List (Int, List Int))
+
+pub SnapshotReadCompletion is Union
+  SnapshotResult : (FileReadStage, Boolean, List (Int, Int))
+
+pub SnapshotPublication is Union
+  PublishedRead : (FileTransition, Optional Int)
+
+snapshot-quantum is fn (
+  (id : Int, facts : (Int, Boolean, Int, Int, Int), bytes : List Int, position : Int, next : Int, live : List Int, maximum : Int, quantum : Int)
+) -> Int
+  ((file-size facts) = 0) and (not (empty? bytes))
+    true then quantum
+    false then 0
+
+snapshot-limit is fn (state : FileDescription) -> Int
+  state
+    InactiveFile then 0
+    LiveFile row then snapshot-quantum row
+
+snapshot-read is fn (
+  (state : FileDescription, quantum : Int),
+  (request : Record (reference : Optional (Int, Int), offset : Optional Int, count : Int), capacity : Optional Int)
+) -> FileTransition
+  quantum > 0
+    false then FileResult (state, NoFileReference)
+    true then snapshot-request (state, (request reference, request offset, request count, capacity))
+
+snapshot-request is fn (
+  state : FileDescription,
+  (reference : Optional (Int, Int), offset : Optional Int, count : Int, capacity : Optional Int)
+) -> FileTransition
+  reference
+    None then FileResult (state, NoFileReference)
+    Some pair then checked-read (state, (pair, offset, count, SnapshotCapacity capacity))
+
+snapshot-piece is fn (data : List Int, (at : Int, quantum : Int, size : Int)) -> (Int, List Int)
+  (at, data select-index (at .. (smaller (at + quantum, size))))
+
+snapshot-pieces is fn (data : List Int, quantum : Int) -> List (Int, List Int)
+  empty : List (Int, List Int) is Empty
+  size : Int is entry-count data
+  indices is collect (0 iterate ({ i } i + 1) take-while ({ i } (i * quantum) < size))
+  indices fold empty { result, i } result append (snapshot-piece (data, (i * quantum, quantum, size)))
+
+snapshot-offer is fn (data : Optional List Int, quantum : Int) -> List (Int, List Int)
+  empty : List (Int, List Int) is Empty
+  data
+    None then empty
+    Some bytes then snapshot-pieces (bytes, quantum)
+
+pub file-prepare-snapshot is fn (
+  state : FileDescription,
+  (request : Record (reference : Optional (Int, Int), offset : Optional Int, count : Int), capacity : Optional Int)
+) -> SnapshotReadStage
+  quantum is snapshot-limit state
+  proposed is snapshot-read ((state, quantum), (request, capacity))
+  staged is StagedRead (state, proposed, request reference, request offset, request count)
+  SnapshotOffer (staged, snapshot-offer (read-bytes-of proposed, quantum))
+
+offered-pieces is fn ((stage : FileReadStage, pieces : List (Int, List Int))) -> List (Int, List Int)
+  pieces
+
+pub file-snapshot-transfer is fn (stage : SnapshotReadStage) -> List (Int, List Int)
+  stage
+    SnapshotOffer data then offered-pieces data
+
+snapshot-result is fn (stage : FileReadStage, confirmed : Boolean) -> FileReadCompletion
+  stage
+    StagedRead data then finish-read (data, confirmed)
+
+snapshot-sizes is fn (pieces : List (Int, List Int), confirmed : Boolean) -> List (Int, Int)
+  empty : List (Int, Int) is Empty
+  confirmed
+    false then empty
+    true then pieces fold empty { result, (at, bytes) } result append (at, entry-count bytes)
+
+finish-snapshot is fn (
+  (stage : FileReadStage, offered : List (Int, List Int)),
+  receipt : List (Int, List Int)
+) -> SnapshotReadCompletion
+  confirmed is offered = receipt
+  SnapshotResult (stage, confirmed, snapshot-sizes (offered, confirmed))
+
+pub file-finish-snapshot is fn (stage : SnapshotReadStage, receipt : List (Int, List Int)) -> SnapshotReadCompletion
+  stage
+    SnapshotOffer data then finish-snapshot (data, receipt)
+
+completed-snapshot is fn ((transition : FileTransition, value : Optional Int)) -> FileTransition
+  transition
+
+pub file-completed-snapshot is fn (result : SnapshotPublication) -> FileTransition
+  result
+    PublishedRead data then completed-snapshot data
+
+snapshot-value is fn ((transition : FileTransition, value : Optional Int)) -> Optional Int
+  value
+
+pub file-snapshot-value is fn (result : SnapshotPublication) -> Optional Int
+  result
+    PublishedRead data then snapshot-value data
+
+snapshot-count is fn (bytes : List Int) -> Optional Int
+  size : Int is entry-count bytes
+  Some size
+
+snapshot-length is fn (data : Optional List Int) -> Optional Int
+  absent : Optional Int is None
+  data
+    None then absent
+    Some bytes then snapshot-count bytes
+
+snapshot-outcome is fn (
+  (stage : FileReadStage, confirmed : Boolean, lengths : List (Int, Int))
+) -> Record (reference : Optional (Int, Int), offset : Optional Int, count : Int, amount : Optional Int, pieces : List (Int, Int), invalid : Boolean, refused : Boolean, untouched : Boolean)
+  result is file-read-outcome (snapshot-result (stage, confirmed))
+  (reference is result reference, offset is result offset, count is result count, amount is snapshot-length (result bytes), pieces is lengths, invalid is result invalid, refused is result refused, untouched is result untouched)
+
+pub file-snapshot-outcome is fn (result : SnapshotReadCompletion) -> Record (reference : Optional (Int, Int), offset : Optional Int, count : Int, amount : Optional Int, pieces : List (Int, Int), invalid : Boolean, refused : Boolean, untouched : Boolean)
+  result
+    SnapshotResult data then snapshot-outcome data
+
+# TK-VFS-SNAPSHOT-PUBLICATION-001. A receipt proves the offered bytes
+# in this model. The adapter must also agree to return their full count.
+same-read-reference? is fn (expected : Optional (Int, Int), actual : Optional (Int, Int)) -> Boolean
+  expected
+    None then absent-reference? actual
+    Some pair then same-reference? (pair, actual)
+
+absent-reference? is fn (actual : Optional (Int, Int)) -> Boolean
+  actual
+    None then true
+    Some pair then false
+
+same-reference? is fn (expected : (Int, Int), actual : Optional (Int, Int)) -> Boolean
+  actual
+    None then false
+    Some pair then pair = expected
+
+no-snapshot-data? is fn (value : Optional Int, untouched : Boolean) -> Boolean
+  value
+    None then true
+    Some number then (number < 0) or (untouched and (number = 0))
+
+snapshot-accepted? is fn ((expected : Optional Int, value : Optional Int, untouched : Boolean)) -> Boolean
+  expected
+    None then no-snapshot-data? (value, untouched)
+    Some amount then confirmed-length? (amount, value)
+
+publish-snapshot is fn (
+  (stage : FileReadStage, confirmed : Boolean, lengths : List (Int, Int)),
+  (accepted : Boolean, value : Optional Int)
+) -> SnapshotPublication
+  absent : Optional Int is None
+  proposed is file-completed-read (snapshot-result (stage, confirmed and accepted))
+  file-reply proposed
+    UnconfirmedFileRead then PublishedRead (proposed, absent)
+    otherwise PublishedRead (proposed, value)
+
+pub file-publish-snapshot is fn (
+  pending : SnapshotReadCompletion,
+  checked : Record (reference : Optional (Int, Int), offset : Optional Int, count : Int, amount : Optional Int, pieces : List (Int, Int), invalid : Boolean, refused : Boolean, untouched : Boolean, value : Optional Int)
+) -> SnapshotPublication
+  expected is file-snapshot-outcome pending
+  value is checked value
+  owner is same-read-reference? (expected reference, checked reference)
+  request is ((expected offset) = (checked offset)) and ((expected count) = (checked count))
+  transfer is ((expected amount) = (checked amount)) and ((expected pieces) = (checked pieces))
+  failed is ((expected invalid) = (checked invalid)) and ((expected refused) = (checked refused))
+  status is failed and ((expected untouched) = (checked untouched))
+  matches is (owner and request) and (transfer and status)
+  accepted is matches and (snapshot-accepted? (expected amount, value, expected untouched))
+  pending
+    SnapshotResult data then publish-snapshot (data, (accepted, value))
+
+# TK-VFS-RETAINED-FILE-001. A private regular file owned by one
+# serialized operation. No slot or application read is granted.
+pub FileRetention is Union
+  NoRetention
+  HoldingFile : ((Int, Int, List Int, Int, Int, Int, Int), FileDescription, (Int, Int))
+  RetentionReleased
+
+retained-state is fn (
+  selection : (Int, Int, List Int, Int, Int, Int, Int), result : FileTransition
+) -> FileRetention
+  file-acquired result
+    None then NoRetention
+    Some ref then HoldingFile (selection, file-state result, ref)
+
+# Within one immutable namespace, two opens of one object must agree.
+consistent-object? is fn (
+  (original : (Int, Boolean, Int, Int, Int), before : List Int),
+  (selected : Int, facts : (Int, Boolean, Int, Int, Int), data : List Int)
+) -> Boolean
+  (file-object original) = (Some selected)
+    true then (original = facts) and (before = data)
+    false then true
+
+retain-choice is fn (
+  (object : Int, version : Int, name : List Int, selected : Int, size : Int, mode : Int, description : Int),
+  (original : (Int, Boolean, Int, Int, Int), before : List Int, facts : (Int, Boolean, Int, Int, Int), data : List Int, maximum : Int, quantum : Int)
+) -> FileRetention
+  origin is ((file-object original) = (Some object)) and (not (description = version))
+  target is facts = (selected, false, size, mode, 1)
+  valid is name fold (not (empty? name)) { ok, b } ok and ((b > 0) and (b <= 255))
+  same is consistent-object? ((original, before), (selected, facts, data))
+  (origin and target) and (valid and same)
+    false then NoRetention
+    true then retained-state ((object, version, name, selected, size, mode, description), start-file ((description, maximum, quantum, data, false), facts))
+
+retain-bytes is fn (
+  (selection : (Int, Int, List Int, Int, Int, Int, Int), original : (Int, Boolean, Int, Int, Int), before : List Int, facts : (Int, Boolean, Int, Int, Int)),
+  (contents : Optional List Int, maximum : Int, quantum : Int)
+) -> FileRetention
+  contents
+    None then NoRetention
+    Some data then retain-choice (selection, (original, before, facts, data, maximum, quantum))
+
+retain-metadata is fn (
+  (selection : (Int, Int, List Int, Int, Int, Int, Int), original : (Int, Boolean, Int, Int, Int), before : List Int),
+  source : Record (reference : (Int, Int), selection : Optional (Int, Int, List Int, Int, Int, Int, Int), metadata : Optional (Int, Boolean, Int, Int, Int), bytes : Optional List Int, maximum : Int, quantum : Int)
+) -> FileRetention
+  source metadata
+    None then NoRetention
+    Some facts then retain-bytes ((selection, original, before, facts), (source bytes, source maximum, source quantum))
+
+origin-version? is fn (
+  (object : Int, version : Int, name : List Int, selected : Int, size : Int, mode : Int, description : Int),
+  id : Int
+) -> Boolean
+  version = id
+
+retain-live is fn (
+  (id : Int, original : (Int, Boolean, Int, Int, Int), before : List Int, position : Int, next : Int, live : List Int, maximum : Int, quantum : Int),
+  (selection : (Int, Int, List Int, Int, Int, Int, Int), source : Record (reference : (Int, Int), selection : Optional (Int, Int, List Int, Int, Int, Int, Int), metadata : Optional (Int, Boolean, Int, Int, Int), bytes : Optional List Int, maximum : Int, quantum : Int))
+) -> FileRetention
+  current is (origin-version? (selection, id)) and (window-reference? ((id, live), source reference))
+  current and ((file-size original) = (entry-count before))
+    false then NoRetention
+    true then retain-metadata ((selection, original, before), source)
+
+retain-origin is fn (
+  origin : FileDescription,
+  (selection : (Int, Int, List Int, Int, Int, Int, Int), source : Record (reference : (Int, Int), selection : Optional (Int, Int, List Int, Int, Int, Int, Int), metadata : Optional (Int, Boolean, Int, Int, Int), bytes : Optional List Int, maximum : Int, quantum : Int))
+) -> FileRetention
+  origin
+    InactiveFile then NoRetention
+    LiveFile row then retain-live (row, (selection, source))
+
+# The owner provides the authorized selection and backing from one view.
+pub file-retain is fn (
+  origin : FileDescription,
+  source : Record (reference : (Int, Int), selection : Optional (Int, Int, List Int, Int, Int, Int, Int), metadata : Optional (Int, Boolean, Int, Int, Int), bytes : Optional List Int, maximum : Int, quantum : Int)
+) -> FileRetention
+  source selection
+    None then NoRetention
+    Some key then retain-origin (origin, (key, source))
+
+held-key is fn (
+  (key : (Int, Int, List Int, Int, Int, Int, Int), state : FileDescription, reference : (Int, Int))
+) -> Optional (Int, Int, List Int, Int, Int, Int, Int)
+  Some key
+
+pub file-retained-key is fn (hold : FileRetention) -> Optional (Int, Int, List Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, List Int, Int, Int, Int, Int) is None
+  hold
+    HoldingFile data then held-key data
+    otherwise absent
+
+held-window is fn (
+  (key : (Int, Int, List Int, Int, Int, Int, Int), state : FileDescription, reference : (Int, Int)),
+  (limit : Int, ticket : Optional (Int, Int, Int, Int, Int))
+) -> Record (selection : Optional (Int, Int, List Int, Int, Int, Int, Int), ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+  answer is file-window (state, (reference, limit, ticket))
+  (selection is Some key, ticket is answer ticket, bytes is answer bytes)
+
+pub file-retained-window is fn (
+  hold : FileRetention, (limit : Int, ticket : Optional (Int, Int, Int, Int, Int))
+) -> Record (selection : Optional (Int, Int, List Int, Int, Int, Int, Int), ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+  absent : Optional List Int is None
+  hold
+    HoldingFile data then held-window (data, (limit, ticket))
+    otherwise (selection is file-retained-key hold, ticket is ticket, bytes is absent)
+
+release-held is fn (
+  (key : (Int, Int, List Int, Int, Int, Int, Int), state : FileDescription, reference : (Int, Int))
+) -> FileRetention
+  file-reply (file-close (state, reference))
+    FileReleased then RetentionReleased
+    otherwise HoldingFile (key, state, reference)
+
+pub file-release-retained is fn (hold : FileRetention) -> FileRetention
+  hold
+    HoldingFile data then release-held data
+    otherwise NoRetention
+
+# TK-VFS-MAIN-FILE-001. The calling image and spelling are opaque
+# context for the process owner. Keep its file reference private.
+pub MainFile is Union
+  NoMainFile
+  HoldingMain : (((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), FileDescription, (Int, Int))
+  MainReleased
+
+main-state is fn (
+  key : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), result : FileTransition
+) -> MainFile
+  file-acquired result
+    None then NoMainFile
+    Some ref then HoldingMain (key, file-state result, ref)
+
+main-backing is fn (
+  (source : (Int, Int, Int, Int, Int, Int), name : List Int, object : Int, size : Int, mode : Int, description : Int),
+  (facts : (Int, Boolean, Int, Int, Int), contents : Optional List Int, id : Int, maximum : Int, quantum : Int)
+) -> MainFile
+  selected is (description = id) and (facts = (object, false, size, mode, 1))
+  valid is name fold (not (empty? name)) { ok, b } ok and ((b > 0) and (b <= 255))
+  selected and valid
+    false then NoMainFile
+    true then main-state ((source, name, object, size, mode, description), open-backing ((id, maximum, quantum), (facts, contents)))
+
+main-metadata is fn (
+  key : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int),
+  backing : Record (description : Int, metadata : Optional (Int, Boolean, Int, Int, Int), bytes : Optional List Int, maximum : Int, quantum : Int)
+) -> MainFile
+  backing metadata
+    None then NoMainFile
+    Some facts then main-backing (key, (facts, backing bytes, backing description, backing maximum, backing quantum))
+
+pub file-open-main is fn (
+  approved : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int),
+  backing : Record (description : Int, metadata : Optional (Int, Boolean, Int, Int, Int), bytes : Optional List Int, maximum : Int, quantum : Int)
+) -> MainFile
+  approved
+    None then NoMainFile
+    Some key then main-metadata (key, backing)
+
+main-key is fn (
+  (key : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), state : FileDescription, ref : (Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int)
+  Some key
+
+pub file-main-key is fn (main : MainFile) -> Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int) is None
+  main
+    HoldingMain data then main-key data
+    otherwise absent
+
+main-window is fn (
+  (key : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), state : FileDescription, ref : (Int, Int)),
+  (limit : Int, ticket : Optional (Int, Int, Int, Int, Int))
+) -> Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+  file-window (state, (ref, limit, ticket))
+
+pub file-main-window is fn (
+  main : MainFile, (limit : Int, ticket : Optional (Int, Int, Int, Int, Int))
+) -> Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+  absent : Optional List Int is None
+  main
+    HoldingMain data then main-window (data, (limit, ticket))
+    otherwise (ticket is ticket, bytes is absent)
+
+main-interpreter is fn (
+  (key : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), state : FileDescription, ref : (Int, Int)),
+  peer : Record (selection : Optional (Int, Int, List Int, Int, Int, Int, Int), metadata : Optional (Int, Boolean, Int, Int, Int), bytes : Optional List Int, maximum : Int, quantum : Int)
+) -> FileRetention
+  file-retain (state, (reference is ref, selection is peer selection, metadata is peer metadata, bytes is peer bytes, maximum is peer maximum, quantum is peer quantum))
+
+pub file-main-interpreter is fn (
+  main : MainFile,
+  peer : Record (selection : Optional (Int, Int, List Int, Int, Int, Int, Int), metadata : Optional (Int, Boolean, Int, Int, Int), bytes : Optional List Int, maximum : Int, quantum : Int)
+) -> FileRetention
+  main
+    HoldingMain data then main-interpreter (data, peer)
+    otherwise NoRetention
+
+release-main is fn (
+  (key : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), state : FileDescription, ref : (Int, Int))
+) -> MainFile
+  file-reply (file-close (state, ref))
+    FileReleased then MainReleased
+    otherwise HoldingMain (key, state, ref)
+
+pub file-release-main is fn (main : MainFile) -> MainFile
+  main
+    HoldingMain data then release-main data
+    otherwise NoMainFile
+
+# TK-VFS-RANGE-READ-001. The serialized owner pins the view and supplies
+# a separate grant. The storage and object labels detect mismatches.
+pub RangeDescription is Union
+  NoRangeFile
+  LiveRange : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, List Int, Int, Int)
+
+pub RangeTransition is Union
+  RangeResult : (RangeDescription, FileReply)
+
+range-description is fn ((state : RangeDescription, reply : FileReply)) -> RangeDescription
+  state
+
+range-result is fn ((state : RangeDescription, reply : FileReply)) -> FileReply
+  reply
+
+pub range-state is fn (result : RangeTransition) -> RangeDescription
+  result
+    RangeResult fields then range-description fields
+
+pub range-reply is fn (result : RangeTransition) -> FileReply
+  result
+    RangeResult fields then range-result fields
+
+regular-view? is fn (
+  (device : Int, media : Int, base : Int, span : Int, object : Int, generation : Int, size : Int, mode : Int, links : Int),
+  maximum : Int
+) -> Boolean
+  partition is ((device > 0) and (media > 0)) and ((base >= 0) and (span > 0))
+  member is ((object > 0) and (generation >= 0)) and (links > 0)
+  length is (size >= 0) and (size <= maximum)
+  (partition and member) and (length and ((mode >= 0) and (mode < 4096)))
+
+start-range is fn (
+  (id : Int, maximum : Int, quantum : Int),
+  view : (Int, Int, Int, Int, Int, Int, Int, Int, Int)
+) -> RangeTransition
+  live : List Int is Empty
+  ((id > 0) and (quantum > 0)) and (regular-view? (view, maximum))
+    false then RangeResult (NoRangeFile, InvalidBacking)
+    true then RangeResult (LiveRange (id, view, 0, 2, live append 1, maximum, quantum), FileReference (id, 1))
+
+open-range is fn (
+  (limits : (Int, Int, Int), view : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  granted : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int)
+) -> RangeTransition
+  granted
+    None then RangeResult (NoRangeFile, NoFileReference)
+    Some allowed then authorize-range (limits, (view, allowed))
+
+authorize-range is fn (
+  limits : (Int, Int, Int),
+  (view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> RangeTransition
+  view = allowed
+    false then RangeResult (NoRangeFile, NoFileReference)
+    true then start-range (limits, view)
+
+pub range-open is fn (
+  limits : (Int, Int, Int),
+  (observed : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int), granted : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> RangeTransition
+  observed
+    None then RangeResult (NoRangeFile, InvalidBacking)
+    Some view then open-range ((limits, view), granted)
+
+change-range is fn (
+  (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), position : Int, next : Int, live : List Int, maximum : Int, quantum : Int),
+  (owner : Int, serial : Int, share : Boolean)
+) -> RangeTransition
+  current is LiveRange (id, view, position, next, live, maximum, quantum)
+  remaining is live select { item } not (item = serial)
+  live-reference? (id, live, owner, serial)
+    false then RangeResult (current, NoFileReference)
+    true then update-range ((id, view, position, next, live, maximum, quantum), (share, remaining))
+
+update-range is fn (
+  (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), position : Int, next : Int, live : List Int, maximum : Int, quantum : Int),
+  (share : Boolean, remaining : List Int)
+) -> RangeTransition
+  share
+    true then RangeResult (LiveRange (id, view, position, next + 1, live append next, maximum, quantum), FileReference (id, next))
+    false then close-range (LiveRange (id, view, position, next, remaining, maximum, quantum), remaining)
+
+close-range is fn (state : RangeDescription, remaining : List Int) -> RangeTransition
+  empty? remaining
+    true then RangeResult (NoRangeFile, FileReleased)
+    false then RangeResult (state, FileClosed)
+
+pub range-duplicate is fn (state : RangeDescription, (owner : Int, serial : Int)) -> RangeTransition
+  state
+    NoRangeFile then RangeResult (state, NoFileReference)
+    LiveRange fields then change-range (fields, (owner, serial, true))
+
+pub range-close is fn (state : RangeDescription, (owner : Int, serial : Int)) -> RangeTransition
+  state
+    NoRangeFile then RangeResult (state, NoFileReference)
+    LiveRange fields then change-range (fields, (owner, serial, false))
+
+# TK-DEC-486. Hold one serialized description until the caller confirms
+# delivery. The original state survives all partial and failed reads.
+pub RangeStage is Union
+  NoRangeTransfer : (RangeDescription, FileReply)
+  ReadingRange : (RangeDescription, Boolean, Int, Int, List Int)
+
+range-size is fn (
+  (device : Int, media : Int, base : Int, span : Int, object : Int, generation : Int, size : Int, mode : Int, links : Int)
+) -> Int
+  size
+
+range-capacity is fn (
+  (state : RangeDescription, sequential : Boolean, offset : Int, amount : Int),
+  capacity : Optional Int
+) -> RangeStage
+  empty : List Int is Empty
+  fits-capacity? (amount, capacity)
+    false then NoRangeTransfer (state, capacity-refusal capacity)
+    true then ReadingRange (state, sequential, offset, amount, empty)
+
+range-count is fn (
+  (state : RangeDescription, position : Int, sequential : Boolean, offset : Int),
+  (amount : Int, capacity : Optional Int)
+) -> RangeStage
+  empty : List Int is Empty
+  amount = 0
+    true then NoRangeTransfer (state, FileData (offset, empty, position))
+    false then range-capacity ((state, sequential, offset, amount), capacity)
+
+range-interval is fn (
+  (state : RangeDescription, position : Int, size : Int, maximum : Int, quantum : Int),
+  (sequential : Boolean, offset : Int, count : Int, capacity : Optional Int)
+) -> RangeStage
+  file-advance-fits? (offset, count, maximum)
+    false then NoRangeTransfer (state, InvalidFileInterval)
+    true then range-count ((state, position, sequential, offset), (file-read-size (size, offset, count, quantum), capacity))
+
+choose-range is fn (
+  (state : RangeDescription, position : Int, size : Int, maximum : Int, quantum : Int),
+  (supplied : Optional Int, count : Int, capacity : Optional Int)
+) -> RangeStage
+  source is (state, position, size, maximum, quantum)
+  supplied
+    None then range-interval (source, (true, position, count, capacity))
+    Some offset then range-interval (source, (false, offset, count, capacity))
+
+selected-range is fn (
+  (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), position : Int, next : Int, live : List Int, maximum : Int, quantum : Int),
+  (reference : (Int, Int), supplied : Optional Int, count : Int, capacity : Optional Int)
+) -> RangeStage
+  state is LiveRange (id, view, position, next, live, maximum, quantum)
+  range-reference? ((id, live), reference)
+    false then NoRangeTransfer (state, NoFileReference)
+    true then choose-range ((state, position, range-size view, maximum, quantum), (supplied, count, capacity))
+
+range-reference? is fn ((id : Int, live : List Int), (owner : Int, serial : Int)) -> Boolean
+  live-reference? (id, live, owner, serial)
+
+prepare-range is fn (
+  state : RangeDescription, request : ((Int, Int), Optional Int, Int, Optional Int)
+) -> RangeStage
+  state
+    NoRangeFile then NoRangeTransfer (state, NoFileReference)
+    LiveRange fields then selected-range (fields, request)
+
+pub range-prepare is fn (
+  state : RangeDescription,
+  (reference : (Int, Int), supplied : Optional Int, count : Int, capacity : Optional Int)
+) -> RangeStage
+  negative-offset? supplied
+    true then NoRangeTransfer (state, InvalidFileInterval)
+    false then prepare-range (state, (reference, supplied, count, capacity))
+
+range-window is fn (
+  (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), position : Int, next : Int, live : List Int, maximum : Int, quantum : Int),
+  (offset : Int, remaining : Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+  remaining > 0
+    true then Some (view, offset, remaining)
+    false then absent
+
+remaining-range is fn (
+  (state : RangeDescription, sequential : Boolean, offset : Int, amount : Int, data : List Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+  collected is entry-count data
+  state
+    NoRangeFile then absent
+    LiveRange fields then range-window (fields, (offset + collected, amount - collected))
+
+pub range-request is fn (stage : RangeStage) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+  stage
+    ReadingRange fields then remaining-range fields
+    otherwise absent
+
+checked-piece is fn (
+  (view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), offset : Int, remaining : Int),
+  (source : (Int, Int, Int, Int, Int, Int, Int, Int, Int), start : Int, bytes : List Int)
+) -> Optional List Int
+  absent : Optional List Int is None
+  matching is (view = source) and (start = offset)
+  length is (not (empty? bytes)) and ((entry-count bytes) <= remaining)
+  bytes fold (matching and length) { ok, b } ok and ((b >= 0) and (b <= 255))
+    true then Some bytes
+    false then absent
+
+received-piece is fn (
+  request : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int),
+  piece : ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)
+) -> Optional List Int
+  absent : Optional List Int is None
+  request
+    None then absent
+    Some window then checked-piece (window, piece)
+
+range-piece is fn (
+  stage : RangeStage,
+  incoming : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)
+) -> Optional List Int
+  absent : Optional List Int is None
+  incoming
+    None then absent
+    Some piece then received-piece (range-request stage, piece)
+
+append-range is fn (
+  (state : RangeDescription, sequential : Boolean, offset : Int, amount : Int, data : List Int),
+  checked : Optional List Int
+) -> RangeStage
+  checked
+    None then NoRangeTransfer (state, InvalidBacking)
+    Some bytes then ReadingRange (state, sequential, offset, amount, data concat bytes)
+
+unexpected-range is fn ((state : RangeDescription, reply : FileReply)) -> RangeStage
+  NoRangeTransfer (state, InvalidBacking)
+
+pub range-receive is fn (
+  stage : RangeStage, incoming : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)
+) -> RangeStage
+  stage
+    NoRangeTransfer fields then unexpected-range fields
+    ReadingRange fields then append-range (fields, range-piece (stage, incoming))
+
+range-offer is fn (
+  (state : RangeDescription, sequential : Boolean, offset : Int, amount : Int, data : List Int)
+) -> Optional List Int
+  absent : Optional List Int is None
+  (entry-count data) = amount
+    true then nonempty-transfer data
+    false then absent
+
+pub range-transfer is fn (stage : RangeStage) -> Optional List Int
+  absent : Optional List Int is None
+  stage
+    NoRangeTransfer fields then absent
+    ReadingRange fields then range-offer fields
+
+commit-range is fn (
+  (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), position : Int, next : Int, live : List Int, maximum : Int, quantum : Int),
+  (sequential : Boolean, offset : Int, data : List Int)
+) -> RangeTransition
+  changed is after-read (sequential, position, entry-count data)
+  state is LiveRange (id, view, changed, next, live, maximum, quantum)
+  RangeResult (state, FileData (offset, data, changed))
+
+publish-range is fn (
+  state : RangeDescription, delivery : (Boolean, Int, List Int)
+) -> RangeTransition
+  state
+    NoRangeFile then RangeResult (state, NoFileReference)
+    LiveRange fields then commit-range (fields, delivery)
+
+finish-range is fn (
+  (state : RangeDescription, sequential : Boolean, offset : Int, amount : Int, data : List Int),
+  receipt : Optional List Int
+) -> RangeTransition
+  complete is (amount > 0) and ((entry-count data) = amount)
+  complete and (same-bytes? (data, receipt))
+    false then RangeResult (state, UnconfirmedFileRead)
+    true then publish-range (state, (sequential, offset, data))
+
+finish-untouched is fn ((state : RangeDescription, reply : FileReply), receipt : Optional List Int) -> RangeTransition
+  no-transfer? receipt
+    true then RangeResult (state, reply)
+    false then RangeResult (state, UnconfirmedFileRead)
+
+pub range-finish is fn (stage : RangeStage, receipt : Optional List Int) -> RangeTransition
+  stage
+    NoRangeTransfer fields then finish-untouched (fields, receipt)
+    ReadingRange fields then finish-range (fields, receipt)
+
+# TK-VFS-RANGE-DESCRIPTOR-001. Use the same acquisition and release
+# reports as the dense owner. The table must accept each transition.
+pub range-open-slot is fn (
+  (proposed : Optional Int, maximum : Int, quantum : Int),
+  views : (Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int), Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> RangeTransition
+  proposed
+    None then RangeResult (NoRangeFile, NoFileReference)
+    Some id then range-open ((id, maximum, quantum), views)
+
+# TK-DEC-501. A delegated selection must still name this proposal.
+range-member is fn (
+  (proposed : Optional Int, maximum : Int, quantum : Int),
+  (id : Int, observed : (Int, Int, Int, Int, Int, Int, Int, Int, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> RangeTransition
+  proposed = (Some id)
+    false then RangeResult (NoRangeFile, NoFileReference)
+    true then range-open ((id, maximum, quantum), (Some observed, Some allowed))
+
+pub range-open-member is fn (
+  limits : (Optional Int, Int, Int),
+  backing : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> RangeTransition
+  backing
+    None then RangeResult (NoRangeFile, NoFileReference)
+    Some selection then range-member (limits, selection)
+
+pub range-copy-slot is fn (state : RangeDescription, selected : Optional (Int, Int)) -> RangeTransition
+  selected
+    None then RangeResult (state, NoFileReference)
+    Some reference then range-duplicate (state, reference)
+
+pub range-close-slot is fn (state : RangeDescription, selected : Optional (Int, Int)) -> RangeTransition
+  selected
+    None then RangeResult (state, NoFileReference)
+    Some reference then range-close (state, reference)
+
+pub range-acquired is fn (transition : RangeTransition) -> Optional (Int, Int)
+  acquired-reference (range-reply transition)
+
+pub range-released is fn (transition : RangeTransition) -> Optional Boolean
+  released-reference (range-reply transition)
+
+range-metadata is fn (
+  (device : Int, media : Int, base : Int, span : Int, object : Int, generation : Int, size : Int, mode : Int, links : Int)
+) -> Optional (Int, Boolean, Int, Int, Int)
+  Some (object, false, size, mode, links)
+
+observe-range is fn (
+  (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), position : Int, next : Int, live : List Int, maximum : Int, quantum : Int),
+  reference : (Int, Int)
+) -> Optional (Int, Boolean, Int, Int, Int)
+  absent : Optional (Int, Boolean, Int, Int, Int) is None
+  range-reference? ((id, live), reference)
+    false then absent
+    true then range-metadata view
+
+selected-metadata is fn (
+  state : RangeDescription, reference : (Int, Int)
+) -> Optional (Int, Boolean, Int, Int, Int)
+  absent : Optional (Int, Boolean, Int, Int, Int) is None
+  state
+    NoRangeFile then absent
+    LiveRange fields then observe-range (fields, reference)
+
+pub range-slot-metadata is fn (
+  state : RangeDescription, selected : Optional (Int, Int)
+) -> Optional (Int, Boolean, Int, Int, Int)
+  absent : Optional (Int, Boolean, Int, Int, Int) is None
+  selected
+    None then absent
+    Some reference then selected-metadata (state, reference)
+
+pub range-io-reference is fn (state : RangeDescription, selected : Optional (Int, Int)) -> Optional (Int, Int)
+  absent : Optional (Int, Int) is None
+  range-slot-metadata (state, selected)
+    None then absent
+    Some facts then selected
+
+# TK-DEC-489. Preserve the decoded invocation through every provider
+# piece. The proposed transition stays private until target acceptance.
+pub RangeCall is Union
+  PendingRange : (RangeDescription, RangeStage, Optional (Int, Int), Optional Int, Int)
+
+pub RangeReceipt is Union
+  CheckedRange : (RangeDescription, RangeTransition, Optional (Int, Int), Optional Int, Int)
+
+requested-range is fn (
+  state : RangeDescription,
+  (request : Record (reference : Optional (Int, Int), offset : Optional Int, count : Int), capacity : Optional Int)
+) -> RangeStage
+  request reference
+    None then NoRangeTransfer (state, NoFileReference)
+    Some pair then range-prepare (state, (pair, request offset, request count, capacity))
+
+pub range-call is fn (
+  state : RangeDescription,
+  (request : Record (reference : Optional (Int, Int), offset : Optional Int, count : Int), capacity : Optional Int)
+) -> RangeCall
+  stage is requested-range (state, (request, capacity))
+  PendingRange (state, stage, request reference, request offset, request count)
+
+pending-stage is fn (
+  (state : RangeDescription, stage : RangeStage, reference : Optional (Int, Int), supplied : Optional Int, count : Int)
+) -> RangeStage
+  stage
+
+call-stage is fn (call : RangeCall) -> RangeStage
+  call
+    PendingRange fields then pending-stage fields
+
+pub range-call-request is fn (call : RangeCall) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+  range-request (call-stage call)
+
+pub range-call-transfer is fn (call : RangeCall) -> Optional List Int
+  range-transfer (call-stage call)
+
+collect-range is fn (
+  (state : RangeDescription, stage : RangeStage, reference : Optional (Int, Int), supplied : Optional Int, count : Int),
+  incoming : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)
+) -> RangeCall
+  PendingRange (state, range-receive (stage, incoming), reference, supplied, count)
+
+pub range-call-receive is fn (
+  call : RangeCall, incoming : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)
+) -> RangeCall
+  call
+    PendingRange fields then collect-range (fields, incoming)
+
+confirm-range is fn (
+  (state : RangeDescription, stage : RangeStage, reference : Optional (Int, Int), supplied : Optional Int, count : Int),
+  receipt : Optional List Int
+) -> RangeReceipt
+  CheckedRange (state, range-finish (stage, receipt), reference, supplied, count)
+
+pub range-confirm is fn (call : RangeCall, receipt : Optional List Int) -> RangeReceipt
+  call
+    PendingRange fields then confirm-range (fields, receipt)
+
+range-report is fn (
+  (state : RangeDescription, proposed : RangeTransition, reference : Optional (Int, Int), supplied : Optional Int, count : Int)
+) -> Record (reference : Optional (Int, Int), offset : Optional Int, count : Int, bytes : Optional List Int, invalid : Boolean, refused : Boolean, untouched : Boolean)
+  result is read-disposition (range-reply proposed)
+  (reference is reference, offset is supplied, count is count, bytes is result bytes, invalid is result invalid, refused is result refused, untouched is result untouched)
+
+pub range-outcome is fn (
+  pending : RangeReceipt
+) -> Record (reference : Optional (Int, Int), offset : Optional Int, count : Int, bytes : Optional List Int, invalid : Boolean, refused : Boolean, untouched : Boolean)
+  pending
+    CheckedRange fields then range-report fields
+
+# TK-DEC-490. A byte receipt alone cannot commit the proposed position.
+pub RangePublication is Union
+  PublishedRange : (RangeDescription, Optional Int)
+
+published-owner is fn ((state : RangeDescription, value : Optional Int)) -> RangeDescription
+  state
+
+published-value is fn ((state : RangeDescription, value : Optional Int)) -> Optional Int
+  value
+
+pub range-published-state is fn (result : RangePublication) -> RangeDescription
+  result
+    PublishedRange fields then published-owner fields
+
+pub range-published-value is fn (result : RangePublication) -> Optional Int
+  result
+    PublishedRange fields then published-value fields
+
+range-value? is fn (
+  result : Record (reference : Optional (Int, Int), offset : Optional Int, count : Int, bytes : Optional List Int, invalid : Boolean, refused : Boolean, untouched : Boolean),
+  number : Int
+) -> Boolean
+  immediate is (result untouched) and (absent-reference? (result reference))
+  error is (result invalid) or (result refused)
+  result bytes
+    Some bytes then (entry-count bytes) = number
+    None then (immediate and (number <= 0)) or (error and (number < 0))
+
+checked-range? is fn (
+  expected : Record (reference : Optional (Int, Int), offset : Optional Int, count : Int, bytes : Optional List Int, invalid : Boolean, refused : Boolean, untouched : Boolean),
+  checked : Record (reference : Optional (Int, Int), offset : Optional Int, count : Int, bytes : Optional List Int, invalid : Boolean, refused : Boolean, untouched : Boolean, value : Optional Int)
+) -> Boolean
+  owner is same-read-reference? (expected reference, checked reference)
+  request is ((expected offset) = (checked offset)) and ((expected count) = (checked count))
+  bytes is read-confirmed? (expected bytes, checked bytes)
+  failed is ((expected invalid) = (checked invalid)) and ((expected refused) = (checked refused))
+  flags is failed and ((expected untouched) = (checked untouched))
+  same is (owner and request) and (bytes and flags)
+  checked value
+    None then false
+    Some number then same and (range-value? (expected, number))
+
+publish-call is fn (
+  (state : RangeDescription, proposed : RangeTransition, reference : Optional (Int, Int), supplied : Optional Int, count : Int),
+  (accepted : Boolean, value : Optional Int)
+) -> RangePublication
+  absent : Optional Int is None
+  accepted
+    false then PublishedRange (state, absent)
+    true then PublishedRange (range-state proposed, value)
+
+pub range-publish is fn (
+  pending : RangeReceipt,
+  checked : Record (reference : Optional (Int, Int), offset : Optional Int, count : Int, bytes : Optional List Int, invalid : Boolean, refused : Boolean, untouched : Boolean, value : Optional Int)
+) -> RangePublication
+  accepted is checked-range? (range-outcome pending, checked)
+  pending
+    CheckedRange fields then publish-call (fields, (accepted, checked value))

@@ -1,0 +1,1403 @@
+# Step 4 implementation status
+
+Step 4 remains in progress. Earlier revisions of the Topal kernel booted
+and executed bounded static userspace under pinned x86-64 QEMU. The
+[saved evidence](#diagnostic-handoff) does not verify the current source.
+Distribution, Docker/Podman and VM-host qualification remain open.
+
+The approved implementation target remains x86-64. Other architectures inform
+systems abstractions; ARM64 implementation is outside the current focus.
+
+## Diagnostic handoff
+
+The private candidate build for double-fault qualification remains paused
+after a reported safety interruption. The exact notice is unavailable.
+The build also failed a final symbol check. That failure does not identify
+the cause of the interruption. Leave the saved diagnostic work aside and
+follow the [resumption guidance](../.agents/skills/topal-debug/SKILL.md#resume-from-evidence).
+
+The [offline checks](labs/qemu/x86_64/debugging.md#check-the-records-first)
+passed the four reference checks and the Topal board check. The Topal
+evidence check failed. The [saved boot record](labs/qemu/x86_64/results/topal-toolchain-gate.json)
+matches the source at `18bcaf1a1c39`. The [current source](kernel/arch/x86_64/toolchain-gate.t)
+changed at `b1a2273d0fa9` and again at `f67760072002` for the console device
+correction. The [direct digest comparison](labs/qemu/x86_64/debugging.md#compare-a-saved-boot-to-one-source-file)
+also found a mismatch without importing the runner. Preserve the record
+and the comparison. Booting this revision remains unverified.
+
+The [open results](step-4-source-open.md#returning-an-open-result)
+now check copy, capacity, lookup and access failures against the
+original table. The [`openat` checks](step-4-source-open.md#choosing-an-openat-base)
+resolve working directories, directory aliases, absent slots and
+non-directory bases. [Hosted `newfstatat`](step-4-source-namespace.md#observing-metadata-with-newfstatat)
+now compares empty names with and without `AT_EMPTY_PATH`, alias
+observations and flag priority. [The compiler decisions](step-4-source-namespace.md#preserving-name-errors-until-flag-admission)
+now defer saved errors for `newfstatat`. The [scalar checks](labs/qemu/x86_64/debugging.md#check-compiler-name-decisions)
+leave native ordering and code size unverified. The [stat delivery
+checks](step-4-source-namespace.md#completing-a-stat-request) cover
+short destinations, early errors and mismatched receipts. The
+[inherited descriptor checks](step-4-source-descriptors.md#inheriting-the-initial-descriptors)
+preserve the reopened file offset and discard incomplete assignments.
+The [console comparisons](step-4-source-descriptors.md#console-device-identity)
+cover inherited streams, aliases, closed slots and reuse. Earlier
+physical checks of the console used an incorrect device number.
+The [seek comparisons](step-4-source-descriptors.md#seeking-through-a-descriptor)
+follow all five modes through inherited, duplicated and reused slots.
+The [read comparisons](step-4-source-descriptors.md#reading-through-a-descriptor)
+check sequential and positional reads, including stale observations
+and receipt mismatches. Native size, linking and execution remain open.
+The [directory checks](step-4-source-descriptors.md#reading-a-directory)
+now follow slot selection, shared positions and complete receipts through
+synthetic listings, including the Device Tree base. The [four-level
+range correction](step-4-source-descriptors.md#four-level-range-correction)
+uses numerical inputs only. The [working directory calls](step-4-source-namespace.md#changing-directory-through-a-process-descriptor)
+now check selection, slot reuse, permission failures and terminated
+names. The [hosted Device Tree case](step-4-source-namespace.md#resource-failure-and-verification)
+passed under the original 512 MiB cap after sharing immutable source
+buffers. The [immutable system view](step-4-reusable-process-observations.md#checking-the-sealed-guest-view)
+now has complete byte comparisons in the compiler and hosted Topal.
+The [V6 selector](step-4-reusable-process-observations.md#following-the-selector-through-its-dependencies)
+now agrees in both interpreter modes and both hosted compiler profiles.
+The [mock checks](tools/device-tree/README.md#check-when-the-comparison-stops)
+cover unexpected inputs and interpreter disagreements. In both single-file
+and published module comparisons, missing metadata or a mismatched
+executable digest stopped the comparison before launch or another build.
+The [directory cursor examples](labs/qemu/x86_64/debugging.md#check-a-directory-position-with-ordinary-topal-values)
+passed with the shared checks on fixed values.
+[Retained process identity](step-4-reusable-process-observations.md#observing-the-current-process)
+now covers fixed parent and child views, cursor wrap, missing observations
+and x86-64 selector width. The compiler shares the four named operation
+codes between its source bridge and provider. Keep authority, live handoff,
+native delivery and erasure open. The [wait comparison](step-4-static-process-children.md#checking-the-hosted-wait-decision)
+now follows fixed child states and synthetic receipts through a failed
+copy, retry and second wait. The [Linux comparison](knowledge/x86_64/abi-and-entry.md#lk-x64-wait4-001--waiting-for-a-child)
+records where the approved retry differs. [Argument and environment
+checks](step-4-runtime-environments.md#checking-the-hosted-vector-copy)
+now cover the copied bytes, failure order and relative startup layout.
+The [copy and descriptor checks](step-4-repeated-static-exec.md#checking-successive-copies-before-commit)
+now follow one shared offset through three proposed replacements and
+a successful retry after a copy error. With a synthetic
+[inherited table](step-4-source-descriptors.md#inheriting-the-initial-descriptors),
+the file alias retains its position while marked standard input stays
+closed. Keep live image replacement, access checks and erasure unverified.
+
+The [raw boot file comparison](step-4-device-tree.md#reading-the-raw-boot-file)
+now covers the complete fixed board, CRC, namespace and permission
+receipts for `/sys/firmware/fdt`. The file can coexist with decoded
+properties. The hosted compiler and interpreter use synthetic inputs.
+Actual boot provenance, sanitization and guest delivery remain open.
+
+The [procfs comparison](step-4-device-tree.md#following-the-procfs-directory-link)
+now follows `/proc/device-tree` into the same synthetic system tree.
+The VFS distinguishes the final link from the target and checks access
+and exact receipt bytes for a link read. The live mount, credentials,
+native dispatch and guest observations remain unverified.
+The [x86-64 result checks](step-4-device-tree.md#returning-a-link-read-on-x86-64)
+include capacity before copying, lookup failures and contradictory
+receipts. Keep the existing native fallback separate from these results.
+
+The [linked open checks](step-4-device-tree.md#opening-through-the-procfs-link)
+cover final link selection, directory requirements, immutable writes,
+slot priority and a relative property read through the acquired directory.
+The [fixed inputs](tools/device-tree/README.md#check-opens-through-the-procfs-link)
+exercise the VFS and descriptor owners. Live publication, permissions,
+native calls and guest observations remain open.
+
+The [link metadata comparisons](step-4-device-tree.md#observing-the-link-and-its-target)
+now distinguish `stat`, `lstat` and `newfstatat`, including direct
+descriptor observations. The hosted encoder accepts owner-supplied
+times. The current [record checks](tools/device-tree/README.md#check-metadata-through-the-procfs-link)
+use synthetic mount facts. Keep generation, identity mapping,
+credential checks and native delivery unverified.
+
+The [working directory checks](step-4-device-tree.md#entering-the-directory-through-the-link)
+now connect linked lookup, permission on the resolved object, physical
+name delivery and a descriptor observation. The [fixture](tools/device-tree/README.md#check-the-working-directory-through-the-procfs-link)
+uses synthetic byte lists. A matching name cannot verify a live mount
+or an actual change to a process directory.
+
+The [delegated open](step-4-device-tree.md#forwarding-an-open-request)
+retains the unresolved suffix and original lookup choices. A forwarded
+request alone cannot complete an open. Live lookup and acquisition by
+the other filesystem remain open.
+
+The [procfs root](step-4-proc-directory.md) now answers a delegated
+directory open in the retained profile. The [fixed inventory](tools/device-tree/README.md#check-a-procfs-root)
+keeps the mount identity, visible dot inode, link inode and target
+separate. Live process visibility, changing mounts and native directory
+delivery remain open. No host process enumeration is needed for these
+comparisons.
+
+The [root attributes](step-4-proc-directory.md#root-attributes) combine
+registered directory links with a separately supplied process count.
+The [hosted checks](tools/device-tree/README.md#check-procfs-root-metadata)
+compare the mount, direct descriptor and empty name on one stable view.
+Live counts, credentials and native metadata calls remain unverified.
+
+The [calling task link checks](step-4-proc-directory.md#calling-task-links)
+cover the text of `self` and `thread-self` and a read of `self/exe`
+from an owner-confirmed local file. All paths and identities in
+the [comparison](tools/device-tree/README.md#check-calling-task-links)
+are synthetic. This leaves the [native startup fallback](design/bounded-static-elf-initial-readlinkat-fallback.md),
+access checks and actual image lifetime unqualified for replacement.
+
+The [executable lifetime cases](step-4-proc-directory.md#executable-lifetime)
+now use the file selected by the running owner. A failed copy preserves
+the current image and descriptors. Replacement consumes the old image,
+withholds the name during startup and requires a new access decision.
+The [synthetic comparison](tools/device-tree/README.md#check-the-executable-across-replacement)
+leaves live generation, admission, erasure and native entry open.
+
+The [pathname cases](step-4-runtime-environments.md#binding-the-executable-name)
+now carry one exact copied name through the boot namespace, startup
+layout and descriptor proposal. An error retains the current slots.
+The [comparison](tools/device-tree/README.md#check-the-executable-name-before-vector-copy)
+checks the sixteen-byte execution name separately from argument zero and
+rejects an old copy after replacement. Live access and native delivery
+remain unverified.
+
+The [startup record](step-4-runtime-environments.md#building-the-replacement-startup-record)
+now carries the successor identity, vector words, nineteen auxiliary
+pairs and five payloads. The [fixed cases](tools/device-tree/README.md#check-the-replacement-startup-records)
+cover full buffers, changed identities and successive generations.
+The compiler table agrees with the Topal policy. The tests supply
+synthetic bytes. Live entropy, installation and erasure remain open.
+
+The [auxiliary vector file](step-4-proc-directory.md#reading-the-saved-auxiliary-vector)
+connects those pairs to the mounted calling task. The [fixed cases](tools/device-tree/README.md#check-the-auxiliary-vector-file)
+exercise lookup, access, reads, seeking and a second replacement.
+The [file owner](design/immutable-file-description.md#tk-vfs-snapshot-file-001)
+keeps reported size separate from readable content. Live access decisions,
+retention and native delivery remain unverified.
+
+The [single-call cases](step-4-proc-directory.md#one-read-of-the-saved-vector)
+now return all 304 bytes in one logical read. The [fixed comparisons](tools/device-tree/README.md#check-one-snapshot-read-across-pieces)
+use a corrected compiler comparison for lists of pairs. A missing
+piece leaves the original position intact. Native transfer, actual
+permissions and serialization remain open. The private diagnostic
+above remains paused.
+
+The [shared read count](step-4-proc-directory.md#compiling-the-shared-read-count)
+has a 384-byte temporary bound for the isolated calculation. The
+[publication check](step-4-proc-directory.md#publishing-the-read-result-and-position)
+keeps the original position when x86-64 rejects a complete receipt.
+The next accepted read still starts with the first byte. These checks
+leave the stack budget and live transfer open.
+
+## Hosted comparisons
+
+The [root partition reader](step-4-root-block.md) selects the Q35
+root device separately from the seed, checks partition bounds, splits
+reads and verifies completion before supplying filesystem bytes.
+[Session setup](step-4-root-block.md#deriving-the-disk-session)
+derives geometry and transfer limits from consistent synthetic
+configuration words and checks queue readiness. The compiler verified
+the allocation bound and LLVM for one transfer predicate.
+One [split queue](step-4-root-block.md#tracking-a-split-queue-request)
+now retains each [virtio command](step-4-root-block.md#virtio-read-and-identity-messages)
+from an invented identity reply through five reads to preliminary
+ext4 geometry. The [logical reader](step-4-root-block.md#completing-a-logical-read)
+accepts one ext4 request and schedules both transfers. A short
+final completion or cancellation withholds the whole record.
+Live queue ownership and device I/O remain open.
+Both saved Linux boots report ext4 at `/dev/vda1`. A [primary GPT scan](step-4-root-block.md#discovering-the-root-partition)
+now derives the partition location from supplied blocks. Both 512-byte
+and 4096-byte logical blocks led to the same synthetic byte range.
+A [bounded discovery attempt](step-4-root-block.md#scheduling-partition-discovery)
+now assigns the read tickets, checks the complete page budget and
+selects the partition used for the first filesystem request.
+One [compiled application](step-4-root-block.md#from-disk-identity-to-ext4-in-one-application)
+now follows the same queue through identification, the scheduled
+GPT reads and both ext4 transfers. Only the second transfer supplied
+the preliminary geometry. Live discovery, alternate
+table recovery and boot from that partition remain open. The [primary
+geometry check](step-4-root-block.md#primary-ext4-record) uses invented
+extents and records. The [checksum check](step-4-root-block.md#primary-checksum-and-metadata-seed)
+retains a metadata seed only when the primary checksum and layout
+agree with the delivered record. The [group descriptor check](step-4-root-block.md#ordinary-group-descriptors)
+uses that seed, the group number and the exact delivered record.
+The [inode reader](step-4-root-block.md#selecting-the-root-inode)
+checks the selected group's bitmap and table locations, the inode
+checksum and the dimensions of inode 2. The [allocation check](step-4-root-block.md#checking-root-allocation)
+requires its bit to be set in the verified inode bitmap before both
+request and delivery. The [root loader](step-4-root-block.md#loading-the-allocated-root)
+schedules these four metadata reads on a pinned partition. The
+[queue comparison](step-4-root-block.md#following-one-queue-to-inode-2)
+uses the individual decoders through inode 2. A free inode causes
+no fifth transfer. The [ticket comparison](step-4-root-block.md#feeding-queue-reports-to-the-loader)
+checks the same inode bytes under different tickets. In the
+[complete schedule](step-4-root-block.md#selecting-every-read-on-one-queue)
+the loader selects all four reads on one synthetic queue. Moving
+the bitmap and table changes the final two sectors as expected.
+The [root block reader](step-4-root-block.md#mapping-root-data)
+checks inode-resident extents and group zero allocation before
+accepting one full synthetic directory block. The [directory reader](step-4-root-block.md#checking-the-first-directory-block)
+checks the first linear root block and retains its origin with the
+names. The [linear walk](step-4-root-block.md#walking-the-linear-root)
+keeps the same root for successive blocks and supplies a listing
+only at EOF. [Ordinary root lookup](step-4-root-block.md#looking-up-a-root-member)
+distinguishes a missing component from an unavailable lookup and
+verifies an allocated target in the same group. The inode mode
+supplies its type. A [child directory walk](step-4-root-block.md#walking-below-the-root)
+checks the traversal grant, the current and parent inode numbers,
+visited directories, reserved ranges and all previous tickets. The
+synthetic `bin/shell` example reaches the second component's inode request.
+An [exact search](step-4-root-block.md#searching-for-one-name) can
+select one component in a plain directory even when listing it would
+require hash cookies. A search result supplies no listing or second lookup.
+The [short link reader](step-4-root-block.md#reading-a-short-symbolic-link)
+keeps that path separate from the text in the inode. It checks the
+mount, suffix and inode grant before replying to a delegated link read.
+The [delegated open](step-4-root-block.md#opening-an-ext4-member)
+can use one ordinary name from a final relative link to continue in
+the containing directory. The synthetic `/bin/sh` open selects
+`busybox` under a separate grant and returns descriptor 0. No program
+was run from that file. A [pathname from the VFS](step-4-root-block.md#searching-from-a-delegated-pathname)
+now supplies successive names to the root and child directory search.
+The synthetic `/disk/bin//shell` comparison reaches the same descriptor
+through two directory grants and a final regular-file decision.
+For [a missing component](step-4-root-block.md#confirming-a-missing-component)
+the read-only owner can return `ENOENT` without consuming a descriptor.
+The search must finish under the same request and proposal.
+[Directory opens](step-4-root-block.md#opening-a-directory-on-the-mount)
+can use a complete linear listing from the mount itself or a selected
+child. The x86-64 comparison retains the inherited streams and
+executable and opens the directory at descriptor 4. Hash-ordered
+iteration and a live mount still require qualification.
+[Absolute links](step-4-root-block.md#resuming-at-the-process-root)
+stored in a verified inode can return the walk to the original
+namespace root. In the hosted `/disk/shell//sh` case, the link
+to `/disk/bin` leaves `bin//sh` on the same mount and the next
+search selects `bin`. Scoped roots, parent traversal across mounts
+and other link storage representations remain open.
+[Regular file reads](step-4-root-block.md#reading-a-regular-file)
+clip each piece to the request, block and file size. Holes and unwritten
+extents supply zeros. Initialized data requires a new bitmap check and a
+matching block reply. The [VFS range owner](step-4-root-block.md#delivering-a-regular-file-read)
+checks the supplied read grant and collects a bounded result.
+The [descriptor path](step-4-source-descriptors.md#reading-a-regular-root-member-through-a-descriptor)
+requires both an exact byte receipt and the matching target result
+before advancing an alias. Live permission
+checks, user copies, stable media, indexed directories,
+external extent nodes, other groups, live partition discovery, queue
+operation, full filesystem validation and a live root mount remain open.
+
+The [ELF interpreter decision](step-4-elf-interpreter.md) now reads
+the table fields, program entries and selected name from one retained
+immutable file version. The [fixed cases](tools/device-tree/README.md#check-the-interpreter-name-in-program-metadata)
+keep both aliases at the original position. The [local lookup](step-4-elf-interpreter.md#resolving-the-interpreter-name)
+now follows links in a frozen process namespace and checks a separate
+execution decision for the selected file. The [first interpreter read](step-4-elf-interpreter.md#holding-the-selected-file)
+uses a separate private reference and preserves the main file position.
+The [next check](step-4-elf-interpreter.md#checking-the-interpreter-table)
+orders the main file result before the interpreter format checks
+and reads the complete requested table on the same reference.
+The [combined records](step-4-elf-interpreter.md#retaining-both-program-tables)
+now derive the main result and stack declaration from the accepted
+table. The native x86-64 kernel reads no GNU property payload. An
+explicit executable stack request stays outside the supported profile.
+The [prefix and file checks](step-4-elf-interpreter.md#checking-the-main-prefix-and-file-types)
+now start at the initial main read and retain both file types and
+unrelocated entries with the tables. The [load calculations](step-4-elf-interpreter.md#checking-load-intervals)
+preserve file and memory intervals, zero tails, entry coverage and
+table translations for each file. The [placement policy](step-4-elf-interpreter.md#checking-proposed-positions)
+checks final page positions against occupied ranges and retains
+both the main and initial entry observations. The [ordinary auxiliary
+vector](step-4-elf-interpreter.md#retaining-the-native-auxiliary-vector)
+connects those observations to the procfs snapshot offer for the same
+image. The [entry calculation](step-4-elf-interpreter.md#planning-the-ordinary-entry-stack)
+now derives the payload locations and the saved bytes from one copy.
+The [ordinary replacement](step-4-runtime-environments.md#replacing-an-ordinary-program)
+checks stack-dependent input limits, changes the main file and
+descriptor table together, then waits for startup confirmation
+before offering the saved vector to procfs. These are hosted
+comparisons on synthetic observations. [Main file lookup](step-4-runtime-environments.md#looking-up-the-main-executable)
+now carries the caller and original spelling through local link
+traversal to a proposed execution check. The [ordinary startup module](step-4-runtime-environments.md#checking-the-process-limit-before-search)
+orders the name copy, process limit recheck, directory search and
+open decision. It directs the owner to clear the pending flag before
+lookup even when the file is absent. The [accounting comparison](step-4-runtime-environments.md#carrying-the-process-limit-across-attempts)
+follows counts through the parent namespaces and carries the pending
+flag across attempts on the same image. Live accounting, credential
+changes and serialization are still open. The [main file checks](step-4-runtime-environments.md#opening-the-main-program)
+carry that same name through approval, private file acquisition and
+copying. The first format read also needs a matching post-copy
+decision. An empty file still goes through argument validation.
+Live resolution, permission checks, file acquisition, address
+selection, temporary reservations, mapping, stack installation
+and dynamic startup remain open.
+
+Work can continue independently on the [hosted Device Tree comparisons](tools/device-tree/README.md#compare-the-hosted-compiler-and-interpreter).
+The [file checks](tools/device-tree/README.md#check-a-property-file)
+now cover lookup, byte slices and listings on the same snapshot. The
+[cursor checks](tools/device-tree/README.md#check-the-cursor-with-synthetic-record-sizes)
+use synthetic record sizes. The [x86-64 comparisons](tools/device-tree/README.md#check-x86-64-directory-records)
+check the pinned layout with fixed metadata. The [combined check](tools/device-tree/README.md#check-a-listing-through-to-the-target-bytes)
+now connects the decoded listing to the cursor and encoder. The
+[index checks](tools/device-tree/README.md#check-identities-across-directories)
+compare each child with its parent and check direct property lookup.
+The [published module checks](tools/device-tree/README.md#check-the-published-directory-modules)
+now reproduce the same 128 bytes through five separate modules and reject
+direct access to a private helper. The [cookie checks](tools/device-tree/README.md#check-a-continuation-cookie)
+resume after 72 bytes using cookie 301. The [shared position checks](tools/device-tree/README.md#check-a-shared-directory-position)
+use synthetic outcomes across duplicate, read and close. The
+[transfer checks](tools/device-tree/README.md#check-the-encoded-pages-across-aliases)
+now compare staged bytes and completion through both aliases on the root,
+`/bin` and a synthetic Device Tree. The [compiler checks](step-4-device-tree.md#checking-two-decisions-before-kernel-integration)
+verify two of the reader's decisions in isolation. The [complete scan](step-4-device-tree.md#checking-a-complete-directory-scan)
+now handles the first refusal in a single pass, with verified LLVM and
+allocation bounds for zero through 64 widths. The [hosted owner](step-4-device-tree.md#checking-the-returned-page)
+now checks the five result fields and the retained record boundaries.
+Rejected replies leave both aliases at the same index. The
+[retained listing](step-4-device-tree.md#retaining-the-directory-listing)
+distinguishes names, inodes, types and cookies even when every width
+matches. The [boot namespace](step-4-source-namespace.md) now feeds the
+same tree to lookup, metadata and directory reads. The [system tree](step-4-source-namespace.md#reading-the-system-tree)
+checks now exercise synthetic paths below `/sys/firmware/devicetree/base`,
+including invalid mounts, reads and a directory transfer. The [file checks](step-4-source-namespace.md#reading-through-two-file-references)
+now compare sequential and positional reads through two aliases,
+including simulated refusals. [Shared seeks](step-4-source-namespace.md#seeking-through-an-alias)
+now cover all three immutable origins, with isolated LLVM checks of
+the forward and backward distances. The [metadata comparisons](step-4-source-namespace.md#observing-an-immutable-file)
+now check all 144 bytes by pathname and through an open description
+after a seek, duplicate and close. The [working directory cases](step-4-source-namespace.md#selecting-a-working-directory)
+now check selection, retained directory aliases, parent names and
+simulated delivery of the terminated path. The [descriptor comparisons](step-4-source-descriptors.md)
+now check slot reuse, exec filtering and release through both owners.
+The [pathname cases](step-4-source-open.md) now check copy limits,
+exhaustion before lookup, immutable access and owner confirmation. They
+also follow a synthetic Device Tree property through two reads.
+The [x86-64 open checks](step-4-source-open.md#x86-64-open-flags)
+now decode fixed flag words. The [description table](step-4-source-descriptors.md#status-through-aliases)
+retains status through shared references, flag changes and exec filtering
+until final release. The [descriptor command checks](step-4-source-descriptors.md#descriptor-commands)
+now follow `fcntl` requests from fixed integer arguments to a live slot
+and a confirmed alias. The [replacement cases](step-4-source-descriptors.md#close-and-duplication)
+distinguish `dup2` from `dup3` on equal normalized numbers and check
+the target position before and after confirmation.
+The [descriptor results](step-4-source-descriptors.md#return-values)
+distinguish Linux errors, success on slot zero and a withheld result.
+Live procfs, sysfs and credentials remain open.
+The compiler checks do not establish a
+callable library or a stack bound. Guest publication, access and delivery
+remain unverified.
+
+## Implementation and evidence
+
+The [Device Tree input stage](step-4-device-tree.md) reads all four nodes,
+14 properties and one reservation from the DTB compiled by standard `dtc`.
+For two valid headers, 18 invalid headers and eight reservation tables,
+the [wire checks](tools/device-tree/test_compiled_policy.py) matched the
+expected results in the interpreter and both hosted x86-64 builds.
+The [compiled structural decoder](step-4-device-tree.md#compiled-structural-decoding)
+also returns all four result fields on five synthetic trees and rejects
+49 malformed inputs without returning a partial tree.
+The [individual node checks](step-4-device-tree.md#node-availability-and-compatibility-order)
+compare status values and ordered compatibility strings across all three
+executions. The [compiled node descriptions](step-4-device-tree.md#compiled-node-descriptions)
+cover register widths and simple bus translations, including a region that
+exceeds a window by one byte. In the full interpreted report, Topal retains the disabled
+console, reports its local availability, preserves
+compatibility identifiers in preference order and follows register spans
+through nested simple buses. A [second fixture](labs/qemu/x86_64/device-tree/providers.dts)
+resolves five references to clocks, resets and power domains, including a
+disabled controller. The [fixed clock decoder](step-4-device-tree.md#fixed-clock-descriptions)
+reads the oscillator's 24 MHz rate and distinguishes invalid fields from
+an unrelated binding. Using typed property tables, the interpreter and
+both hosted profiles agree on all [22 clock cases](step-4-device-tree.md#fixed-clock-descriptions).
+The [compiled clock report](step-4-device-tree.md#compiled-clock-report)
+also retains two valid rates and one binding error in order when reading
+a synthetic tree with four children.
+The [dependency policy](design/firmware-dependencies.md)
+separates structural errors from supplier observations. Its [72 hosted cases](step-4-device-tree.md#single-dependency-decisions)
+agree with the decision table under interpretation and compiled x86-64
+Linux execution at `-O0` and `-O2`. The [graph check](step-4-device-tree.md#cycles-in-resolved-references)
+distinguishes links on a cycle from other requests that lead to it.
+Six hosted graphs and two rejected inputs agreed across the same three
+executions.
+The [driver ledger](design/driver-acquisitions.md) tracks the cleanup
+owed after each successful acquisition. On synthetic records it transfers
+the entire list after success or requires reverse release after failure.
+The [ledger comparison](step-4-device-tree.md#acquiring-two-clock-references)
+covers seven snapshots, four ticket checks and 24 event streams.
+The interpreter and both compiled profiles preserve the ledger at the
+first refusal and agree on transfer and rollback.
+The [fixed clock registry](design/fixed-clock-registry.md) issues tickets,
+checks rate queries and drains existing holders on retirement.
+[Board shutdown](step-4-device-tree.md#shutting-down-the-clock-registry)
+closes every service while retaining existing tickets until release.
+The interpreter and both hosted profiles matched 708 replies across
+[56 histories](tools/drivers/README.md#compare-fixed-clock-implementations).
+The shared clock session confirmed two releases after successful setup
+and one or zero during rollback. Native device shutdown remains open.
+The [combined Device Tree report](step-4-device-tree.md#compiled-device-tree-report)
+matches the expected values for all five board layouts in the interpreter
+and both x86-64 Linux builds.
+The [file service](step-4-device-tree.md#reading-the-system-tree-as-files)
+walks one tree by name and reads binary property data by position.
+The tests distinguish a missing key, a zero-byte flag and a single zero.
+The [directory tests](step-4-device-tree.md#listing-system-tree-directories)
+compare all 17 names with individual lookups, including the disabled console.
+The [cursor policy](step-4-device-tree.md#reading-directory-entries-in-parts)
+selects complete prefixes and retains the index after a rejected transfer.
+The [x86-64 encoder](step-4-device-tree.md#encoding-x86-64-directory-records)
+emits the exact bytes for each selected span, including the last cookie.
+The [Linux binding](step-4-device-tree.md#binding-a-decoded-directory-to-records)
+checks each supplied key against the listing before making records available.
+The [snapshot index](step-4-device-tree.md#stable-identities-across-directories)
+uses a single reservation for the four nodes and 14 properties on the board.
+The hosted VFS binding and link still need live access checks and
+procfs and sysfs publication before an application in a guest can use them.
+The [clock selection](step-4-device-tree.md#selecting-fixed-clocks-for-a-consumer)
+retains repeated requests for a 64-bit clock. It rejects a whole list
+if a consumer or supplier has an unavailable ancestor. A separate sibling
+can still request a zero-rate clock. External board data enters through
+the interpreter's data input.
+The [hosted session](tools/drivers/README.md#exercise-a-compiled-board)
+connects those transitions to the board, policy and ledger. Native service
+ownership, synchronization, waits, boot integration, additional bindings,
+DMA and interrupt translation and device construction remain open.
+
+The [double-fault qualification work](design/double-fault-native-qualification.md)
+now checks the prepared pool and the ordering of both terminal records on
+synthetic snapshots. The [model suites](tools/user-memory/README.md) passed
+425 USER-memory and 83 process-memory tests, including thirteen new cases.
+These results cover saved data. A separate [host-array check](tools/user-memory/check_double_view_predicates.py)
+compiled the preparation and comparison templates with LLVM 22. The whole
+pool matched the expected result. Both predicates rejected each of 65,536
+single-bit changes and a stale source gate. The snapshot check was assumed.
+The [compiler component tests](../src/topal-compiler/src/systems_boot_domain_double_native_tests.rs)
+now construct the diagnostic objects and check their calls, roles and stack
+bounds. Image selection, native delivery and post-detach halt for this
+candidate remain open.
+
+The [offline replay](tools/user-memory/run_double_fault_component.py) releases
+each boot image after checking its binding and retains the ELF for observation
+checks. All 14 saved cases matched the [previous receipt](tools/user-memory/results/stage-4-double-fault-component.json),
+including the negative controls and artifact records. This run took 148.77 s
+under a 399 MiB cap. It reached the cap with 109,122 memory-limit events,
+zero out-of-memory events and swap disabled. No new image or VM was created.
+
+The [double-fault component](step-4-double-fault-component.md) prepares an
+unselected first-party diagnostic and a separate AP interrupt table. Exact object
+checks, 512 table layouts, altered-byte rejection and linker refusal pass, along
+with 548 selected tests and unchanged replay of 14 prior VM captures. No new
+image or VM is constructed; hardware double-fault delivery and complete owned
+table/current-context/terminal integration remain unqualified.
+
+The [retained-frame native stage](step-4-retained-native.md) executes four
+same-IST reentries before record reservation, during partial publication, before
+acknowledgment and after coordinator completion. Every case preserves all 3968
+retained-stack bytes and the original context/reason/owners. The first three keep
+ack 0/pending 3 without inventing coordinator activity; the last retains both
+records and ack 3. Separate hardware halt, 547 tests, three preserved image pairs
+and ten unchanged prior-capture readbacks pass. Early asynchronous entry, public
+initialization and the full Linux replacement goal remain unfinished.
+
+The [retained-entry component](step-4-retained-entry-component.md) separates
+hardware landing from a copied exception frame before compiled work. Its exact
+256-vector object and 5120 ordinary host copy/rejection cases pass; the new image
+role remains refused. All 48 selected compiler tests, 489 memory/observer tests
+and the separate preservation test pass. Three preceding kernel/boot-image pairs
+retain their bytes and ten saved VM captures replay unchanged. Native same-IST
+entry, stack transfer and the early asynchronous copy window remain unqualified.
+
+The [record-publication reentry stage](step-4-record-reentry.md) executes
+three peer failures before record reservation, during a partial record and after
+complete publication but before acknowledgment. Actual original NMI admission
+and later nested rejection are independently bound. The exact record state,
+first reason, owners and whole NMI stack remain retained; ack 1 and pending 2
+persist through bounded-wait failure and separately verified hardware halt.
+All 46 selected compiler tests and 489 memory/observer tests pass. Seven prior
+VM captures replay unchanged and preceding post-ack image bytes are preserved.
+Broader reentry, public initialization and full Linux replacement remain open.
+
+The [post-ack reentry stage](step-4-terminal-reentry.md) executes a real
+nested exception on the peer after its first record and acknowledgment. The
+existing checks reject the unsupported context on a separate owned ordinary
+stack, preserving both first records, ack mask 3 and all 4096 NMI-stack bytes.
+Coordinator completion and both CPUs' later halt are independently observed.
+All 44 selected compiler tests and 483 memory/observer tests pass; six preceding
+VM captures replay unchanged and the preceding returned image is reproduced
+byte-for-byte. Broader reentry and full Linux replacement remain unfinished.
+
+The [four-case returned native stage](step-4-returned-native.md) executes
+healthy cleanup, fully retired returned admission, earlier provider-cleanup
+rejection and expired failed-effect rejection in four owned two-CPU VMs. It
+binds the actual local purpose input and record-before-ack/peer completion,
+retains pending membership in both rejected cases and separately verifies halt.
+All 42 selected compiler tests and 480 memory/observer tests pass. Preceding
+phase-selection image bytes are preserved; public initialization and the full
+Linux replacement goal remain unfinished.
+
+The [returned terminal component](step-4-returned-terminal-component.md)
+connects winning selection to a separately revalidated local purpose, orders the
+complete terminal record before ack and parks failed local admission without
+fallback. All 41 selected compiler tests and 477 memory/observer tests pass;
+19 assumed-predicate host cases remain distinct from native admission. Its
+3559 / 4096-byte adapter/runtime preserves 51 preceding functions and their
+references, call graphs and stack frames. New link roles remain refused. No VM
+is launched in that component-only stage; the later native stage above
+supplies the original four-case evidence.
+
+The [one-shot phase-selection stage](step-4-phase-selection.md) validates the
+complete current view and quiescent producer before lookup, binds the initial
+invocation and retirement, then atomically selects phase 4 to 6 once. One VM
+observes results 1 then 0 for two real attempts, with independent views and no
+reopening. All 38 selected compiler tests and 477 memory/observer tests pass;
+preceding view images retain their bytes. Selection changes no shared failure
+or terminal acknowledgment. The component above adds the local protocol; all
+four original native cases remain required before returned-purpose activation.
+
+The [native normalized-view stage](step-4-normalized-view-native.md) binds a
+distinct adapter to the actual local scalar/frame/owner/table checks and captures
+its successful returned result in one owned two-CPU VM. All ten entry points,
+five complete owners and 2560 hierarchy words are independently reconstructed.
+The complete adapter/runtime bound is 3063 / 4096 bytes. All 35 selected compiler
+tests and 474 memory/observer tests pass; preceding entry images retain their
+bytes. Phase remains candidate 4, both members stay pending and the existing
+handler rejects the still-unqualified returned purpose. The subsequent stage
+above adds initial one-shot selection; the original four-case returned-purpose
+gate remains unfinished.
+
+The [normalized returned-view component](step-4-returned-view-component.md)
+checks the exception-entry controls/frame separately from ordinary-call writers,
+then retains complete five-owner and 2560-word bootstrap checks before any phase
+lookup. Its compiled view closure excludes phase/terminal effects; direct record
+references are checked separately. The component fits 2967 / 4096 stack bytes.
+All 34 selected compiler tests, one fresh preservation-construction test and 471
+memory-model tests pass. Thirty-two source-built local snapshot verdicts are
+distinct from real exception execution. That component-only stage selects no
+image; the subsequent native stage above supplies selected entry evidence.
+The later stages above add selected consumption evidence; the original
+returned gate remains unfinished.
+
+The [interrupted-root entry stage](step-4-entry-anchor.md) preserves the
+raw source register before compiled entry and passes it explicitly. A selected
+BSP gate enables actual post-retirement vector-6/frame/argument observation and
+existing-handler rejection, with pending membership and separate hardware halt.
+All 31 selected compiler tests and 471 memory/observer tests pass; the preceding
+writer images retain their bytes. The raw argument grants no ownership or new
+terminal purpose. Complete normalized admission and the original returned-phase
+native gate remain unfinished.
+
+The [experimental returned-writer stage](step-4-returned-writers.md) binds
+actual provider return, caller result admission, argument retirement and
+expiration before subsequent effects. Healthy and failed-restoration native
+selections pass, including local expired-candidate rejection and separate
+post-detach halt evidence. All 28 selected compiler tests and 471 memory/observer tests pass;
+the preceding content images retain their bytes. Candidate state grants no
+returned terminal admission. The original four-case gate, normalized-entry
+adaptation and full Linux replacement remain unfinished.
+
+The [inactive invocation-content stage](step-4-returned-record-content.md)
+defines the private provider/controller/caller-retirement/stack ABI and initializes
+its suffix once after complete initial-view/freshness checks. One native VM
+passes initialization and full ordinary retirement with 53 record captures,
+31 saved controls and ten static producer controls. All 25 selected compiler
+tests and 470 models pass; the preceding Healthy images retain their bytes.
+Invocation/phase stay zero. Exact writers, safe later-root lookup and returned
+admission remain unfinished; public initialization stays refused.
+
+The [native returned-record rejection stage](step-4-returned-record-rejection.md)
+qualifies repeated adoption and unsupported later-context adoption without
+changing initializer checks. Actual second attempts perform one and zero word
+lookups respectively, preserve the header and keep both member bits pending.
+Separate post-detach observation verifies both CPUs halted while QEMU runs.
+Final native cases, 24 selected compiler tests and 470 models pass; saved-record,
+rehashed-byte and QMP controls remain separate evidence. Invocation/phase writers,
+safe later-root lookup and returned-purpose activation remain unfinished.
+
+The [returned-record adoption stage](step-4-returned-record-adoption.md)
+checks the initial constructor view/RAM/ownership before lookup, writes and
+reads back the declared header, and publishes it inactive. One native VM
+passes adoption and ordinary retirement with 50 header captures and 13 saved
+controls. All 23 selected compiler tests and 470 models pass over 924 unchanged
+inputs; the preceding inactive kernel/boot pair retains its bytes. The selected
+unknown-view/reused-record native cases are qualified above; invocation/phase
+writers and actual returned admission remain pending. Public initialization stays refused.
+
+The [inactive returned-storage stage](step-4-returned-provider-inactive-storage.md)
+constructs and binds a separate 256-byte, 64-byte-aligned image object without
+changing mailbox or immutable-snapshot checks. Independent readback and 20
+controls pass; a fresh preceding Healthy kernel/boot pair retains its bytes.
+Selected compiler checks and 470 models pass. There are zero new VM runs.
+Live adoption, phase contents/writers, safe current lookup and native
+positive/rejection cases remain pending; public initialization stays refused.
+
+The [returned-phase model stage](step-4-returned-provider-phase-model.md)
+separates internal completion, actual return, source result admission and outgoing
+frame retirement. Its fifteen new model tests include 120/720 event permutations,
+stale callbacks and expiration before failed effects. All 387 USER-memory and 83
+process-memory tests and ten static producer controls pass over 913 unchanged
+inputs. Compiler/runtime sources and inspected historical images retain their
+identities. There are zero new VM runs or new native admission. The private
+phase resource, emitted writers and complete native positive/rejection cases
+remain required; public initialization stays refused.
+
+The [provider-failure stage](step-4-boot-domain-provider-fatal.md) qualifies
+five private native profiles: healthy continuation, bootstrap fatal, syscall
+fatal, early unready AP and rejected syscall context. The frozen cohort passes
+78 leaf commands over 1,088 unchanged inputs: 21 explicitly selected
+VM protocols, 433 compiler-library tests, 661 frontend tests, 263 semantics
+tests and 455 memory/model/reader tests. Full compiler tests also execute legacy
+VM fixtures. Independent replay rejects 332 saved-record and 28 QMP controls.
+All sixteen preceding kernel/boot pairs and the legacy build-only kernel preserve
+their bytes. General fatal/transition/firmware/asynchronous paths, continuous
+lifetime and all-root/alias/future-writer protection, public initialization and
+distribution/container/VM-host replacement remain acceptance blockers.
+
+The [checked source-operation stage](step-4-boot-participant-source-lowering.md)
+emits actual initialization and immediate retained-domain validation from the
+checked boot source. Console observations no longer trigger entry in this
+explicit selection. All 57 leaf commands pass over 1,380 unchanged inputs:
+sixteen explicitly selected VM protocols, 431 full
+compiler-library tests, 661 frontend tests, 263 semantics tests and 439 memory/
+model/reader tests. The full compiler suite also runs legacy VM integration
+fixtures beyond those sixteen protocols. Independent readback rejects 28 source
+and 110 domain saved-record controls. Twelve preceding native profiles and the
+legacy build-only kernel preserve their recorded bytes. Public initialization,
+general provider-fatal integration, remaining asynchronous/lifetime/protection
+paths and distribution/container/VM-host replacement remain acceptance blockers.
+
+The [native current-context stage](step-4-boot-domain-context.md) moves selected
+controls/descriptor/session and source-owner checks into the terminal handler.
+Kernel and actual USER interruption cases retain matching captures before ack.
+An unqualified AP root is rejected on real fault and later NMI entry; it remains
+pending despite both CPUs reaching hardware HLT. The frozen cohort passes
+46 checks over 1,075 unchanged inputs: twelve VM protocols, 98 altered-record
+controls and 434 memory models. Final formatting checks and four matching image
+reconstructions pass separately. The eight preceding native profiles preserve
+their bytes. Public initialization, general provider-fatal integration,
+firmware/asynchronous paths and all-root/future-writer protection remain blockers.
+
+The [retained-domain failure stage](step-4-boot-domain-failure.md) adds owned
+BSP exception routes, a retained deadline clock and monotonic failure records.
+Fresh healthy, kernel-fault and USER-interruption cases pass, including actual
+peer terminal entry and a separate post-debugger hardware-halt observation.
+All 44 leaf checks pass over 1,068 unchanged inputs: eleven VM protocols, 57 new
+altered-record controls, 661 frontend tests, 263 semantics tests and 429 memory
+models. Preceding native images retain their bytes. This qualifies the explicit
+private AP-fault/BSP-notification profile; public initialization, general fatal
+integration, firmware/asynchronous coverage and effective all-root protection
+remain acceptance blockers.
+
+The [private participant-continuation stage](step-4-boot-participant-continuation.md)
+returns from actual CPU entry with the original caller context intact and retains
+the armed domain through three successful execs, eight checked console copies
+and whole inactive-bank retirement. All 36 leaf checks pass over 1,042 unchanged
+inputs, including eight VM protocols, 67 new offline controls and 414 memory
+models. Independent replay checks 40 retained-domain snapshots and actual target
+mode/root/stack. Predecessor images retain their bytes. Public initialization,
+unrun firmware/asynchronous/fatal lifetime paths and effective all-root protection
+remain acceptance blockers; the private fixture does not certify those features.
+
+The [terminal participant-entry stage](step-4-boot-participant-entry.md) checks
+actual secondary-CPU execution and ordered acknowledgment, separately from
+dispatch completion. Source-built withholding and late-publication cases retain
+poison and all old/new owners. All 29 leaf commands pass over 1,030 stable inputs,
+including five VM protocols, 90 new offline controls and 414 memory models.
+Older images retain their bytes. This explicit experiment does not execute or
+certify the ordinary source continuation. Public initialization, unrun firmware/
+asynchronous/failure paths, continuous exclusion and all-root protection remain
+acceptance blockers.
+
+The [participant-backing stage](step-4-boot-participant-backing.md) binds
+separately whole supporting-root owners and retains independent image-owned
+root/stack/mailbox/exception storage. All 22 leaf commands pass over 1,017
+stable inputs, including two VM runs and 414 memory-model tests. Independent
+readback checks 41 support snapshots and 14 new offline controls. Both preceding
+startup-storage images and the legacy kernel retain their bytes. Prepared
+support remains inactive and grants no CPU-entry or protection witness; native
+entry, mode/exception setup and failure/asynchronous coverage remain blockers.
+
+The [startup-storage stage](step-4-boot-startup-storage.md) qualifies a whole
+boot-owned low page before writes, probes/restores it and retains/revalidates
+it through ordinary execution and final root restoration. All nineteen leaf
+commands pass over 1,009 stable inputs, including one native VM run, two
+independent readers and 406 memory-model checks. Readback checks 44 snapshots
+and rejects 13 new offline controls; the legacy kernel remains byte-identical.
+Native failure gaps, actual CPU entry and all-root/CPU protection remain
+acceptance blockers. The page supplies no startup, arrival or protection witness.
+
+The [boot-participant source stage](step-4-boot-participant-source.md) adds an
+explicit initialization request, typed provider entry and exact affine lifetime
+consumer to the checked source/IR pipeline. All fourteen commands pass over
+1,002 stable watched inputs, including 661 frontend, 263 semantics and 401
+memory-model tests. Native planning/emission refuse unqualified startup; the
+legacy kernel rebuild remains byte-identical. Actual entry and all-root/CPU
+protection still require implementation and native qualification.
+
+The [boot-participant arrival stage](step-4-boot-participant-arrival.md) defines
+and models an explicit target-local entry/acknowledgment protocol. Its 22 new
+tests include exhaustive event-order oracles and retained-owner failure checks;
+all 401 memory-model regressions pass over 345 stable watched inputs. Dispatch
+completion and arrival remain distinct, including arrival before startup return.
+Source lowering, native CPU entry and continuous exclusion remain unimplemented;
+the unchanged two-CPU VM and protected-root acceptance obligations stay in scope.
+
+The [scoped table-retention stage](step-4-retained-image-tables.md) retains exact
+whole inactive banks/low leaf through the checked boot continuation. Native
+checks and independent replay preserve IDs/generations/pins across allocator
+issuance from 5 to 204, 33 exec/exit entries and actual root restoration, then
+verify complete 69,632-byte retirement. All seventeen leaf validation commands
+pass over 998 stable inputs, including three VM protocols and 379 memory models.
+The immediate-discard, backing-only and original kernel identities remain
+unchanged. The new lifetime grants no activation or effective protection;
+complete root/alias/writer/CPU integration and original acceptance remain open.
+
+The [inactive boot-coverage stage](step-4-inactive-boot-coverage.md) checks every
+page of eleven retained boot/input/device roles through both actual inactive
+banks, preserving effective table permissions, identity and cache encodings.
+Independent replay checks 3,302 page views per completed check, exact native
+journals and 22 new offline controls. All fifteen commands pass over 989 stable
+inputs, including both VM protocols and 375 memory models. The new checker
+activates no table and grants no effective protection or lifetime authority;
+complete root/alias/writer/CPU integration and original acceptance remain open.
+
+The [processor-inventory stage](step-4-boot-processor-topology.md) adds native
+bounded firmware discovery, exact retained-copy decoding and actual BSP identity
+binding. Independent replay checks five root entries, both advertised enabled
+processors, 386 retained bytes, four native identity reads and 24 offline
+controls. All fifteen commands pass over 985 stable inputs, including both
+ordinary application/exec protocols and 371 memory models. Predecessor kernel
+identities remain unchanged. Discovery grants no processor startup, parking,
+hotplug, all-CPU exclusion, protected activation or continuous lifetime authority.
+
+The [boot-binding stage](step-4-kernel-image-boot-binding.md) binds actual boot
+handoff bytes, retained entry tables/descriptors/stack/resource and supported
+interpretation state to inactive construction and discard. Independent replay
+checks 64 MSR reads, both-CPU snapshots, complete boot bytes/cache indices and
+23 altered boot records/rehashes. All fifteen commands pass over 979 stable
+inputs, including 654 frontend, 257 semantics and 363 memory-model tests. Both
+native protocols complete ordinary application/exec workloads; predecessor
+kernel identities remain unchanged. These observations grant no activation,
+all-CPU/writer lifetime or effective protected-context witness.
+
+The [inactive table-construction stage](step-4-inactive-image-table-construction.md)
+constructs and verifies complete bootstrap/process primary-view banks and a
+distinct zero low USER leaf. Final reconstruction must match the full image
+partition/template, not only its eight-page bank count. Five native snapshots
+verify all three whole owners, 65,536 table bytes and complete 69,632-byte
+erase/release. Independent replay rejects 22 altered-record/rehash controls.
+All fifteen commands pass over 974 stable inputs, including 654 frontend,
+257 semantics and 358 memory-model tests. The previous backing-only VM and
+original-profile rebuild retain their kernel identities. Effective controls,
+complete root/alias/writer/lifetime integration, activation and production
+qualification remain unfinished.
+
+The [inactive image-backing stage](step-4-image-backing-preparation.md) adds
+source-bound reservation and affine discard of two actual image-sized banks.
+The final reconstructed image determines both whole eight-page allocations;
+native snapshots verify complete initialization, zeroing, erasure and release
+without changing CR3. Ordinary shell and three exec replacements complete;
+independent replay rejects twelve altered records. All thirteen commands pass
+over 964 stable inputs, including 653 frontend, 256 semantics and 354 memory
+model tests. The original-profile rebuild keeps its bytes. Table construction,
+effective protection, complete root/alias/writer integration and production
+qualification remain unfinished.
+
+The [whole-root backing stage](step-4-root-backing-owners.md) retains distinct
+bootstrap/process allocation purposes and compiler-derived whole owners, tied
+to the actual root object and freshly reconstructed image. Its requirements
+comparison exposes the remaining storage mismatch without granting native
+selection or runtime ownership. All twelve commands pass over 950 stable inputs,
+including four new owner tests, seven image/descriptor refusal controls and the
+ordinary four-execution VM case. Kernel bytes remain unchanged. Actual
+image-bound allocation, construction, effective protection and production
+qualification remain unfinished.
+
+The [provider-selected backing stage](step-4-provider-hierarchy-backing.md)
+retains hierarchy purpose in source, checked IR, model transitions and provider
+provenance. The current x86 realization uses its exact existing five-page owner
+and lifecycle. All eleven commands pass over 948 stable inputs, including 651
+frontend and 255 semantics tests, native owner/root equivalence and four
+ordinary guest executions. Complete image-derived storage, effective protection
+and production remain unfinished.
+
+The [inactive table-data component](step-4-inactive-image-tables.md) now derives
+draft x86 bank geometry and emits an initializer exercised as ordinary user
+data. Seven static cases and one VM case pass; four program executions complete
+16 valid and 92 refused requests. All nine validation commands and 354 host
+models pass over 773 stable inputs. The running kernel and original-profile
+rebuild retain the preceding image identity. Actual table ownership, effective
+image protection, complete source integration and production qualification
+remain unfinished.
+
+The [closed private image stage](step-4-closed-private-image.md) reuses
+canonical static/local compilation and source retention for the experimental
+process-MM producer. It reconstructs all 23 objects and 862 allocated
+contributions while preserving original audit inputs. All 51 unchanged pinned
+workloads, four child-exec generations, sixteen ordinary failed execs, selected
+compiler/static checks and 354 host models pass over 766 stable inputs.
+Independent saved-record readers pass. Mapping builders that enforce image
+protection, complete root-backing integration and production qualification
+remain unfinished.
+
+The [compiler image-layout component](step-4-compiler-image-layout.md) now derives
+image roles and additional leaf storage after complete fresh source/native/link
+reconstruction. Five Rust tests, workspace/static checks and 354 host models
+pass over 764 stable inputs. An unowned GOT entry remains refused. This is an
+opt-in descriptive compiler product; complete native backing, mapping builders,
+effective protection and production integration remain unfinished.
+
+The preceding [kernel-image protection design/model stage](step-4-kernel-image-protection.md)
+adds an explicit role/ownership contract across all usable roots and aliases,
+preserving bootstrap-equivalent meaning and core semantics. Twelve new model
+tests include all 256 small role/hole patterns, current x86 subdivision and
+larger-granule conflicts. All 353 host models and exact frozen replay pass.
+This creates no live authority, native mapping, protected context or public
+activation. The current kernel and its hardware-permission gaps are unchanged.
+
+The preceding [calendar placement stage](tools/user-memory/results/stage-3-calendar-placement.md)
+moves 4,864 Gregorian data bytes out of the process instruction body into
+read-only/non-executable ELF data loads. Both fresh native builds produce the
+same new kernel; all 51 pinned workloads, four child-exec generations, sixteen
+ordinary rejected execs, selected compiler checks and 341 models pass. All 759
+watched inputs remain stable. Frozen replay preserves the full native records.
+Fresh listings agree on all 848 selected privileged controls. Saved mappings
+still have writable supervisor routes and clear execute-disable bits where
+resolved; 32 endpoint checks at final retirement remain unresolved. Hardware
+protection, complete entries/lifetime and public activation remain unqualified.
+
+The preceding [calendar-data audit](tools/user-memory/results/stage-3-calendar-data.md)
+identifies the selected decoder discrepancy as the low byte of a Gregorian
+day-count table entry. Exact table/consumer bytes, source reconstruction and
+conditional graph checks pass, together with 337 host tests and frozen replay.
+The differing linear listings remain retained. This does not prove complete
+entry exclusion, hardware NX, runtime immutability or production qualification.
+
+The [rejected child-exec cohort](tools/process-memory/results/stage-3-exec-failures.md)
+adds sixteen ordinary failed execs with retained child/parent state, followed
+by four successful replacements. Close-on-exec flags remain local to the child,
+survive rejection and close its descriptor only on success. Native checks,
+independent readback, eight new controls, 330 models and frozen replay pass.
+The kernel and boot image are unchanged; broad acceptance remains unfinished.
+
+The [ordinary child-exec signal cohort](tools/process-memory/results/stage-3-exec-signals.md)
+now checks fork inheritance, child-only changes, successful-exec action reset,
+blocked-mask persistence and parent restoration in four native generations.
+The kernel and boot image are unchanged. Independent saved-record checks and
+frozen replay preserve the initial reader failure; signal delivery, production
+activation and the original distribution/container/VM-host target remain open.
+
+The experimental [owned user-memory work](step-4-owned-user-extents.md) now
+includes [selected clock/random stack retirement](tools/user-memory/results/stage-3-stack-retirement/README.md).
+Thirteen normal-return cleanup blocks preserve registers/flags and the existing
+stack bounds, with fresh native regressions and exact emission comparison.
+The subsequent [ordinary metadata cohort](tools/user-memory/results/stage-3-source-metadata/README.md)
+checks complete filesystem/descriptor transitions and observes the remaining
+clock callers, giving all thirteen selected cleanup blocks in same-kernel union.
+The subsequent [owner-boundary cohort](tools/user-memory/results/stage-3-owner-boundaries/README.md)
+checks 104 actual allocation/translation snapshots around 52 stat/write helper
+calls. Boundary equality does not establish a continuous mapping lifetime.
+The [subsequent interval observation](tools/user-memory/results/stage-3-owner-intervals/README.md)
+guards 26 selected identity-address ranges through each of those 52 copies.
+It records twelve ordinary write controls and preserves the two-CPU VM; this
+does not qualify physical aliases, DMA or all asynchronous behavior.
+The subsequent [recorded mapping analysis](tools/user-memory/results/stage-3-mapping-aliases/README.md)
+checks complete paging graphs at 156 observed boundaries, all 572 selected user
+pages and unique supervisor identity routes to the 26 protected ranges.
+Independent direct-table readback, 164 models and twenty offline controls pass.
+There is no new native execution; stale TLB, DMA and continuous mode/asynchronous
+exclusion remain required.
+The subsequent [local heap-publication checkpoint](tools/user-memory/results/stage-3-translation-publication/README.md)
+observes 20 publications across 36 requests, all 812 invalidation-loop states,
+sixteen old-backing releases and final detached-root cleanup. Native observation
+binds the flushing CR3 handoff; it does not treat bootstrap-context invalidations
+as user-root invalidations. The complete ordinary VM, 177 models and eighteen
+offline controls pass. Other mapping editors and general stable lifetime remain
+unqualified.
+The [linked paging-control inventory](tools/user-memory/results/stage-3-paging-controls/README.md)
+retains 847 selected sites, ten control-register writes and 29 invalidation sites
+across two full executable-section listings. Nine targeted tests and exact
+frozen replay pass. The subsequent calendar audit explains the selected decoder
+discrepancy's data context. Other unknown/overlapping rows and the embedded opcode
+candidate retain entry questions; no new guest or mode proof runs.
+The subsequent [image-publication checkpoint](tools/user-memory/results/stage-3-image-publication/README.md)
+observes four RELRO edits, three exec restorations and all 86 image invalidation
+states, retaining the previous heap/owner/metadata checks. The complete ordinary
+VM, 196 models, sixteen image controls and eighteen heap controls pass. Remaining
+editors, continuous mode/lifetime and production gates remain required.
+Actual ownership/lifetime and complete caller qualification, canonical production
+selection and original kernel acceptance remain required.
+
+The [process-MM foundation](step-4-process-memory-ownership.md) addresses the
+remaining fixed child/pair heap snapshot and shared active MM state. Its design
+preserves qualified child/pipe behavior with independent frame-backed heaps.
+Seventeen portable tests, 3,200 application-oracle transitions and saved-data
+controls pass. This portable stage changes no native behavior; actual integration,
+mapping-producer migration and public production qualification remain required.
+Its [first native preparation component](step-4-process-memory-ownership.md#stage-2-first-native-preparationcancellation-component)
+now copies, pins, cancels, erases and releases actual heaps in 32 ordinary `brk`
+invocations, including four 67-page heaps. The complete VM, 196 existing models,
+17 process-memory models, source/metadata readback and fourteen saved-data controls
+pass. This does not switch processes or activate the replacement in production;
+active/inactive binding, native failure paths and full process integration remain.
+The subsequent [independent process/MM component](step-4-process-memory-ownership.md#stage-3-first-independent-processmm-integration)
+passes eight real fork/clone creations and exits, eight handoffs, independent
+parent/child resize at 67/101 pages, wait-output retry and three parent execs in the
+complete ordinary ABI witness. Saved records cover 32 consumed/zeroed extents,
+with twenty offline controls and thirteen byte-identical predecessor artifacts.
+That archive is a test-only selection: child exec, live-child cancellation, complete
+caller/loan/mode/publication/fatal proofs and production reconstruction remain
+required. The full original step remains incomplete.
+The subsequent [child-exec cohort](step-4-process-memory-ownership.md#child-exec-and-replacement-startup)
+passes four child execs while retaining the parent, fresh empty/new child heaps,
+actual FS/registration reset and later FS restoration. It also passes the full
+ABI witness, checks 101 MM boundaries and 36 consumed/zeroed extents, and rejects
+thirty saved-data controls. Imported process ownership now stays usable during
+replacement startup independently of the image-stage counter. This remains a
+test-only component; live-child cancellation, broader exec/mapping/lifetime/fatal
+cases and production qualification remain required.
+The subsequent [parent cancellation cohort](step-4-process-memory-ownership.md#parent-termination-with-a-live-inactive-child)
+passes both parent exit operations at shell and early replacement startup with
+a child parked on a real pipe read. It retains independent parent/child heaps,
+writer aliases and a child-only dirty anonymous file, then observes complete
+inactive retirement, descriptor/shared-service destruction and detached active
+cleanup. Four native cases pass with the existing stack/physical bounds. This
+remains an experimental selection; other wait/relationship shapes, complete
+native lifetime/fatal proofs, application regressions and public activation
+remain required.
+
+The subsequent [blocked-writer cancellation cohort](step-4-process-memory-ownership.md#blocked-writer-cancellation-and-dirty-fifo-retirement)
+passes both parent exit operations at shell and early replacement startup with
+a child parked on a full FIFO write. It checks all dirty FIFO bytes, inverse
+endpoint ownership and whole-store erasure using the byte-identical kernel from
+the preceding cancellation stage. Four new VM cases and 64 saved-data controls
+pass. This extends experimental cancellation evidence; allocation-miss, other
+relationship, continuous lifetime/fatal and production gates remain open.
+The subsequent [physical-refusal cohort](step-4-process-memory-ownership.md#physical-allocation-refusal-and-ordinary-retry)
+passes real capacity and fragmentation failures in a 52-MiB guest using the
+same kernel. Complete firmware/catalog/registry readback binds both failures;
+ordinary ENOMEM return preserves descriptor/PID-policy state, followed by
+successful one-page and empty-heap forks using PIDs 2 and 3. The native test,
+27 process-memory tests, 21 new controls and retained-regression readback pass.
+Other resource/identity/fatal, continuous lifetime and public-kernel gates
+remain required.
+
+The subsequent [maximum-copy cohort](step-4-process-memory-ownership.md#successful-maximum-copy-and-emptyone-page-handoff)
+passes successful ordinary fork and fork-like clone with complete independent
+519-page heap copies, followed by four zero/one-page child handoffs and retained
+518-page parent contents in each case. Both native runs, 44 saved-data controls,
+complete erasure readback and current readers for retained same-kernel
+regressions pass. General process/MM geometry, all callers/loans, identity/fatal
+and continuous lifetime/public-activation gates remain open.
+
+The subsequent [runnable/zombie cohort](step-4-process-memory-ownership.md#runnable-and-zombie-child-relationships-at-parent-termination)
+passes eight parent-termination cases across both exit operations and startup
+positions. Runnable children retain their dirty heap/file until cancellation;
+zombies retain unreaped status after their resources retire, with no duplicate
+retirement during parent exit. All 176 saved-data controls and current readers
+for twelve retained same-kernel native runs pass. This adds bounded lifetime
+evidence; general orphan/init behavior, broader caller/loan/fatal and production
+qualification remain open.
+
+The [native ELF audit reader](step-4-process-memory-ownership.md#elf-symbol-scopes-in-native-audits)
+now preserves distinct local symbols in complete address-based enumeration and
+rejects ambiguous named lookups. Seven scope controls bring the user-memory
+suite to 203 passing tests. This prepares ordinary-interface process-MM
+regressions; it does not itself qualify new VM behavior or production use.
+
+The subsequent [ordinary-interface matrix](step-4-process-memory-ownership.md#ordinary-application-interfaces-on-the-process-mm-kernel)
+passes all nine existing source-built cohorts on the experimental process-MM
+kernel: transfers, exec refusals, signals, poll, pipes, storage, metadata, serial
+and stat. It records 36 source invocations, 2,032 application-interface syscalls,
+702 MM boundaries and 354 retired extents, with 139 saved-data controls.
+Whole MM histories and selected interface reconstruction pass, alongside fresh
+203 user-memory and 31 process-memory tests. Twenty previous native histories
+remain identified on the byte-identical kernel. An initial uninstrumented
+metadata observer assertion remains unexplained despite two later successful
+runs. Broader caller/loan/fatal, continuous lifetime, unchanged application-corpus
+and public-activation gates remain required; initial Step 4 is incomplete.
+
+The subsequent [unchanged application corpus](step-4-process-memory-ownership.md#unchanged-application-corpus-on-the-process-mm-kernel)
+passes all **51 pinned BusyBox workloads** on the same experimental kernel.
+It records **1,054 MM boundaries**, **333 retired extents / 25,694,208 erased
+backing bytes**, and **859 saved-data controls**. Complete final catalog/registry
+reconstruction binds all 152,008 firmware frames per VM. First-reach samples
+cover 66 of 91 extent-helper sites, without every-path or lifetime qualification.
+Fresh 203 user-memory and 37 process-memory tests pass. Nine interface and
+twenty process histories remain identified as previous native executions on
+the byte-identical kernel. Remaining caller/loan/mapping, identity-width/fatal,
+continuous lifetime and public activation work still blocks initial Step 4 and
+the original full Linux/distribution/container/VM-host objective.
+
+The subsequent [process-publication matrix](step-4-process-memory-ownership.md#process-publication-and-retirement-observations)
+passes all seven selected tests / **21 VMs** and complete source-bound readers.
+It records **279 publications**, **26,191 invalidation states**,
+**45 equal-size process publications** and **166 retired
+extents / 46,915,584 erased bytes**, with 252 new saved-data controls.
+The kernel remains byte-identical to the application-corpus kernel. Fresh
+workspace/all-target and 203/59 model checks pass; seven LLVM modules verify per
+build and thirteen predecessor contributions remain unchanged. Frozen replay
+repeats the new records and identified previous 51 application, nine interface
+and twenty process histories. Prepared-token cancellation, every caller/loan/
+mapping writer, continuous/AP/DMA/asynchronous lifetime, fatal/identity/resource
+and cold public reconstruction remain open. This completes the local observation
+component, not initial Step 4 or the complete Linux/distribution/container/VM-host
+objective.
+
+The subsequent [source-built failure diagnostics](step-4-process-memory-ownership.md#source-built-process-policy-failure-diagnostics)
+pass one fresh ordinary process VM and two diagnostic VMs. They check retained
+performed effects, held child/parent/candidate identities, poison and declared
+4,000-byte direct-MM caller retirement before and after replacement publication.
+All 27 diagnostic altered-record controls reject; frozen saved-record replay,
+fresh compiler/workspace/model checks and seven LLVM modules per build pass.
+The broader suite's original temporary-filesystem quota failure is retained;
+fresh qualification uses task-owned disk scratch with unchanged host protections.
+The ordinary kernel remains byte-identical; deliberately incorrect diagnostic
+policies have separate source/kernel identities. These selected failures do not
+qualify every fatal path, the outer caller, continuous lifetime or public
+activation. Initial Step 4 and the original full Linux objective remain open.
+
+The subsequent [partial-source failure cohort](step-4-process-memory-ownership.md#partial-source-status-failures-after-performed-stores)
+passes five fresh VMs: the ordinary cohort, both completed-invalid-delta
+diagnostics and two source-status failures after 13 stores. Actual source-result
+decoding and native fatal call sites bind retained metadata/issuance, every held
+heap identity, poison and declared 4,000-byte direct-MM invocation retirement.
+All 70 diagnostic saved-record controls, five-reader frozen replay, six fresh
+validation commands and seven LLVM modules per build pass. A guarded reference
+to the earlier full 383-test compiler suite is explicit; that suite is not newly
+rerun for this private-test/observer increment. The older three kernel identities
+remain unchanged. Other fatal paths, caller/loan/mapping lifetimes, asynchronous
+access and public/full Linux qualification remain open.
+
+The subsequent [combined caller census](step-4-process-memory-ownership.md#combined-first-reach-caller-census)
+reconstructs first-reach evidence for 88 of 91 helper sites from the earlier
+51 application and nine interface runs. Two old interface records lacking
+first-reach fields are explicitly excluded. All ten census models, frozen
+saved-data/native-byte replay and 73 surrounding process-memory tests pass.
+This runs no new VM or compiler build. The three unsampled legacy branches
+remain explicit gaps; samples do not establish admission, every path, private
+loans or continuous lifetime. Step 4 and public activation remain unfinished.
+
+The subsequent [pre-import missing-stat prefix](step-4-process-memory-ownership.md#native-pre-import-missing-stat-caller)
+reaches helper 101,781 through an ordinary source-built syscall and observes
+successful admission/return and all 4,080 actual caller bytes retired. A separate
+fresh ordinary process/MM VM completes. Both native runs and frozen saved-data
+readers pass, alongside a fresh full 383-test compiler suite, 203 user-memory
+models and 74 process-memory models. The same-kernel union now samples 89/91
+helper sites; offsets 88,215 and 94,687 remain unsampled. The prefix itself stops
+at its userspace marker. Other caller/loan/fatal/continuous-lifetime, production
+and full initial Linux acceptance remain required.
+
+The subsequent [ordinary caller-retirement cohort](step-4-process-memory-ownership.md#normal-return-caller-retirement-across-ordinary-processmm)
+observes 75 distinct normal returns, with 72 actual 80-byte and three 88-byte
+outer adapters, complete caller/private erasure and retained whole MM bytes.
+All three native VMs pass; the final fresh qualification and frozen replay pass
+203 user-memory and 80 process-memory models. Two earlier reader/test-discovery
+failures are preserved and reproduced. The preceding full 383-test compiler
+suite is referenced over unchanged inputs, not rerun. The kernel, C workload
+and application bytes remain unchanged. With the prior stat prefix, 76 sites
+have selected normal-return evidence; historical first-reach remains 89/91.
+Every-path, continuous/private-loan/fatal, production and initial Linux acceptance
+remain unfinished.
+
+The subsequent [interface caller-return cohort](step-4-process-memory-ownership.md#normal-return-callers-in-ordinary-interface-cohorts)
+passes the existing poll, pipe, storage and serial VMs and adds thirteen sites,
+bringing selected normal-return evidence to **89/91**. Both actual outer adapter
+alignments and complete caller/private erasure are observed. The original new
+reader's null-field failure is retained and reproduced; its corrected replay
+and six supplementary checks pass, including 203 user-memory and **82**
+process-memory models, without a VM rerun. Kernel/application bytes and the
+original interface checks remain unchanged. Two review comparison errors are
+also retained. Offsets 88,215 and 94,687, every-path/lifetime/fatal/publication,
+production and full initial Linux requirements remain open.
+
+The subsequent [conditional callee graph](step-4-owned-user-extents.md#stage-3-conditional-linked-callee-graph)
+checks 71,457 linked instructions, six registered callback sites and six guarded
+jump tables with 98 entries. Its selected edge set closes under explicit
+entry/stability/call-return assumptions, with `qualification_complete=false`.
+All 219 user-memory and 82 process-memory models and eleven altered native-record
+controls pass; frozen replay preserves the graph and reproduces the retained
+recovery-reader failure. No VM or kernel rebuild runs. Helpers 88,215/94,687,
+global entry/lifetime/effect/return proofs, production and initial Linux acceptance
+remain unfinished; native selected return coverage stays 89/91.
+
+The subsequent [saved boot/IDT binding](step-4-owned-user-extents.md#saved-boot-and-initial-interrupt-entry-binding)
+checks the private packaged image against its ELF loads, BSS, transition,
+initial descriptors and tables. Five additional bound entries expand the
+conditional graph to 206,533 instructions and 995 function identities. Thirteen
+offline image controls, 229 user-memory models, 82 process-memory models and
+exact frozen replay pass. It also finds an advertised independent 64-bit boot
+entry pointing into zero-filled payload, which requires an adapter correction.
+This adds no native execution or production provenance. Actual loader/CPU state,
+complete asynchronous effects, runtime entries/lifetime and the original Linux
+acceptance remain open; the 89/91 native helper coverage is unchanged.
+
+The subsequent [boot-header correction](step-4-owned-user-extents.md#boot-header-advertisement-correction)
+clears the unimplemented independent 64-bit entry advertisement in adapter
+revision 154. A fresh source-built process-MM Q35 regression passes; its kernel
+is byte-identical and its complete image changes only at header byte `0x236`.
+Two targeted compiler tests, 230 user-memory tests, 82 process-memory tests and
+the surrounding checks pass, with exact saved-data replay. The initial full
+compiler run was intentionally stopped after identifying legacy debugger-injected
+kernel-state cases and remains incomplete. The corrected native component is
+unpublished; separate loader, full fatal/entry/lifetime/production and original
+Linux acceptance obligations remain open.
+
+The subsequent [saved gateway model](step-4-owned-user-extents.md#saved-pre-invocation-gateway-checks-and-retained-diagnostics)
+checks 20,504 cases over four compiled gateways against an independent selected
+pre-invocation predicate. Thirty-six weakened-guard controls and 248/82 model
+tests pass, with exact frozen replay. Retained files also establish completion
+of 36 predecessor diagnostic cases before the earlier stop, superseding the
+previously unknown reach; the full compiler command remains interrupted. This
+is fresh host interpretation and read-only inventory, with no new VM execution,
+legacy-test removal, owner authority or production activation. Other operations,
+real entry/caller/owner/lifetime and full original Linux acceptance remain open.
+
+The [repeated-source milestone](step-4-repeated-source-tail-traversal.md) now has
+a source-only tail-plan inspector and an ordinary byte-traversal source.
+All 636 frontend and 295 compiler tests pass. Carried-value/storage-reuse proofs,
+native execution and real allocator integration remain its subsequent stages;
+this does not add an executed kernel capability.
+
+## Current executed capabilities
+
+Shared regular names now support hard links and rename/replacement/exchange
+through actual ordinary source loans. The
+[current qualification](step-4-shared-namespace-transactions.md) passes 2349 Rust
+tests, 230 Topal VM observations, 51 unchanged BusyBox workloads and 45 lab
+publication contracts. All four chmod-family calls retain shared inode behavior
+under V6 canonical metadata admission. This covers the prepared root and bounded
+object kinds; general credentials and filesystems remain required below.
+
+The subsequent [frame-owner model repair](step-4-frame-allocator-readiness.md)
+passes all 239 semantics tests and locked workspace all-target checking. It
+strengthens the reference allocator's authority, refusal and range checks;
+general native allocation remains required.
+
+The [systems implementation maintenance](step-4-modular-systems-implementation.md)
+restores the existing size ceiling across all 381 owned Rust sources. Complete
+workspace checks, preserved function/assertion inventories and an independently
+compared fresh primary VM pass. This changes no kernel capability or normative
+contract; the preceding 137 VM observations remain separately retained evidence.
+
+- Independently bound ordinary region instances, with exact caller-derived
+  identities, separate private code/data/hooks and disjoint temporary storage.
+  Root zero-fact Boolean and file-position two-fact callbacks coexist under one
+  frame ABI; false root completion clears temporary storage before refusing
+  owner resumption. Legacy contexts remain separately selectable. See the
+  [instance report](step-4-instance-scoped-region-actions.md).
+
+- Bounded framed inputs for ordinary region functions: exact caller-declared
+  zero-to-sixteen Nat facts, full-u64 transport, complete immutable input-frame
+  ownership/lifetime and stack/allocation evidence. The existing file-position
+  caller supplies its two facts through owned staging, with complete cleanup
+  and a separately selected legacy-ABI execution control. See the
+  [framed-action report](step-4-framed-region-actions.md).
+
+- Complete allocated code/read-only sections for every selected finite/numeric
+  policy slot, including relocated tables, with exact object/manifest/linked
+  bindings and independent changed-byte boot refusal. Source/native interfaces,
+  resource certificates and caller/cleanup contracts retain their meanings.
+
+- Complete immutable Unit/action region inputs bound independently of code,
+  with exact object-to-linked comparison and changed-literal boot refusal;
+  Unit entry ABI and empty-data functions retain their contracts.
+
+- Ordinary Topal arithmetic and imported byte codecs update actual persistent
+  shared file-position fields under an exclusive controller grant. Real syscall
+  integration supplies effective base/count, preserves append/alias/fork/exec
+  behavior and proves temporary cleanup/history retirement; positional/zero/EOF/
+  error paths issue no action.
+
+- Ordinary effectful Topal byte helpers on actual root-owned storage, suspended
+  owner access, dynamic output guards and complete arena/control/retired-stack
+  erasure before owner resumption, with physical debugger/refusal evidence.
+
+- Positional pread64/pwrite64 over sparse and immutable files, invocation-owned
+  offsets, Linux append placement and unchanged shared description positions.
+- Named RAM files with creation/exclusive/truncating opens, independent positions,
+  unlink-open lifetime, exact long directory records and complete reclamation.
+- Versioned ordinary Topal file-open disposition for existing and missing targets,
+  named/anonymous creation and truncation, with frozen compatibility.
+- An ordinary Topal Boolean/Enum policy library with source-bound code ownership,
+  actual helper calls, native ABI and stack evidence, and representation adaptation.
+- Ordinary Topal numeric deadline policy using shared arbitrary-precision algorithms,
+  exclusive owned arena lending, allocation/stack proofs and complete temporary erasure.
+- Closed ordinary source-module snapshots for the selected policy interfaces, including
+  transitive helpers, real module debug locations and digested dependency bytes.
+- Nested immutable numeric Records with named fields/reconstruction, complete
+  aggregate stack/allocation bounds and an imported structured deadline policy.
+- Bounded immutable integer Arrays with checked Optional reads, exact per-entry
+  allocation bounds and imported collection helpers using shared ordinary runtime.
+- Source ELF64 header interpretation over copied owned bytes, precommit exec
+  refusal, independently selected header/time policies and complete reclamation.
+- Versioned ordinary source selection of 70 Linux operations plus Unsupported,
+  with frozen 55/57/59/61/65-operation compatibility, actual nominal tag adaptation and
+  cleanup before native argument/handler access.
+- Source process-ID/cursor transitions over immutable Record snapshots, named
+  scalar result extraction and owned state publication after complete cleanup.
+- Actual ordinary identity-state Records retained between callbacks, with
+  published graph borrowing, independent successor preparation, cleanup before
+  publication, last-borrow retirement and complete store reclamation.
+- Complete source-produced nested state with Boolean history, full 64-bit
+  creation counts, ordinary nested presentation order and shared checked layout/
+  projection/native validation over independently owned successor graphs.
+- Generated privileged entry/return, checked memory/translation ownership,
+  kernel contexts, notifications, clock/deadline preemption and complete rollback.
+- A supplied static ELF in the qualified mapping profile, real user execution,
+  caller-owned argv/environment, repeated exec and normal exit status.
+- One independently owned child with private memory/registers/TLS, shared inherited
+  descriptions, child exec/exit, restored parent and once-only native wait.
+- Cooperative handoff between both live processes, native WNOHANG/blocking child
+  wait, independent saved continuations and complete active/inactive teardown.
+- Shared anonymous pipes with checked atomic/partial transfers, EOF, exact
+  read/write readiness, native metadata and blocked-owner cancellation.
+- Shared file descriptions and offsets, descriptor flags/aliases, an immutable
+  boot-root namespace, cwd/directory observations and prepared root/PID/UTS views.
+- Owned sparse RAM-file storage in `/tmp`: four named/anonymous regular
+  objects over eight shared pages, actual read/write/seek/truncate,
+  coherent directory/file metadata, private umask, alias/fork/exec sharing and
+  complete last-reference and active/inactive termination reclamation.
+- Signal registration/masks without user delivery; actual RTC seconds; borrowed
+  monotonic time/resolution and relative sleeps with source-defined saturation.
+- Unmodified pinned BusyBox utilities and interactive shell builtin/cwd/input
+  cycles, file redirection/append/reopen/list/remove and command substitution through
+  shared services, including transfers beyond FIFO capacity. Unknown syscall
+  selectors return ENOSYS.
+
+The [current runtime report](step-4-positional-file-transfers.md) records supplied
+offsets, append/error ordering, exact native positions and bytes, all four source
+dispatch versions, active/inactive cleanup and independent model/native/Linux/VM
+evidence. The [named-file report](step-4-named-volatile-files.md),
+[source-plan report](step-4-source-file-open-plans.md) and
+[sparse-file report](step-4-owned-volatile-files.md) retain their earlier qualified
+identities and foundations. Earlier interfaces remain explicit compatibility
+controls. Each report identifies its scope and limitations. A successful bounded
+witness does not establish general Linux compatibility.
+
+## Remaining acceptance work
+
+The [shared namespace increment](step-4-shared-namespace-transactions.md)
+qualifies independently owned entries/inodes, ordinary source actions, all five
+V6 adapters and changed table consumers. Its 47 namespace VM observations cover
+refusals, source faults, clock failures, lifecycle, physical cleanup and unchanged
+mv/ln workloads. The complete 230-observation refresh and all 45 publication
+contracts pass; full initial acceptance remains below.
+
+The [reusable-page action stage](step-4-source-ram-page-allocation.md) was qualified
+at the TK278 checkpoint:
+ordinary Topal updates the real filesystem allocation map, and the controller
+validates exact deltas before association publication. Its portable model,
+independent first/last-fit source components, actual x86-64 owner binding and
+21 targeted VM dispositions pass, alongside 137 freshly repeated preceding
+VM observations and all 42 lab contracts.
+
+After the user freed host RAM, complete Rust qualification passed under the
+unchanged memory policy: all-target workspace checking, all 2261 tests across
+41 targets, and the separate doc-test command. The
+[exact record and logs](tools/rust-qualification/results/tk278/final/qualification.json)
+bind the qualified revision and tool identities. Formatting and the 2000-line
+Rust ceiling also pass. Qualification corrected three stale controls: a legacy
+fixture selecting the new page declaration, the systems-rule count, and the
+provider-object relocation/import expectations. The latter now checks both
+allocator profiles and proves that its forward descriptor reference has a
+matching strong local BSS definition. The earlier failed attempt remains
+archived. No production code or qualified kernel changed in those corrections.
+The optional hosted workflow stays inactive; local qualification needs no
+workflow-location exception.
+
+This adds a bounded reusable RAM-page owner. General allocation and the initial
+distribution/container/VM-hosting acceptance remain unfinished.
+
+The next [unsigned-field stage](step-4-unsigned-region-fields.md) defines explicit
+portable encodings on existing borrowed regions. Its actual-owner model and
+all 190 semantics tests pass, with nine new encoding/refusal/lifetime tests.
+Typed source, exact runtime/cost binding and independent native components now
+pass: all sixteen formats, 92622 C calls and both byte-order GDB observations
+over actual source values, payload access and complete temporary erasure.
+The current file-position codec now uses the checked eight-byte store: its
+complete temporary bound is 464 bytes and its combined owning stack is 712.
+All eight source/native/binding tests and thirteen fresh targeted VM observations
+pass, including actual field/primitive/cleanup evidence and frozen bytewise
+interface controls. Complete locked Rust qualification now passes all 2280 tests
+across 41 targets, all-target checking and the separate doc-test command, with
+the [exact record/logs](tools/rust-qualification/results/tk279/final/qualification.json)
+archived. Its complete affected machine cohort now passes **158 fresh VM
+observations**, including forty unmodified BusyBox workloads; all **42 lab
+publication contracts** pass. The existing source arena and core language
+meaning are unchanged. This qualifies the unsigned-field increment; the initial
+acceptance areas below remain unfinished.
+
+The current [shared-inode mode stage](step-4-shared-inode-modes.md) executes all
+four chmod-family calls through an ordinary source action on actual regular,
+directory and pipe metadata. Its first two commits define the shared-state and
+actual-loan models and qualify 36906 independent native component calls. The
+third stage selects 65 operations, binds canonical inode geometry and complete
+12208/1296/1544-byte temporary/source-stack/combined-stack bounds, passes 33
+pinned Linux comparisons, twelve physical VM dispositions and five unchanged
+BusyBox chmod/stat/shell workloads. Complete owner-byte deltas, actual Nat facts,
+registers, frame/arena/retired-stack reclamation, generation lifetime,
+inactive-child cleanup and pre-entry/post-store refusal controls pass. All 264
+compiler unit tests, 628 language tests, 209 semantics tests, locked all-target
+checking and four specification/requirement coverage checks pass. The complete
+committed Rust rerun passes all **2305 tests across 41 targets**, locked all-target
+checking and the separate doc-test command, with the
+[exact record/logs](tools/rust-qualification/results/tk280/final/qualification.json)
+archived. The complete affected machine cohort passes **176 Topal VM
+observations**, including **45 unchanged BusyBox workloads**; all **43 lab
+publication contracts** pass. Its [final manifest/logs](labs/qemu/x86_64/results/tk280/final/qualification.json)
+retain current record hashes and exact counts, separately preserving failed
+attempts. Host safeguards and core language meaning are unchanged. This qualifies
+the inode-mode increment; preceding-kernel evidence remains historical and the
+original acceptance areas below are unfinished.
+
+Ordinary effectful functions now execute over actual
+[borrowed kernel regions](design/borrowed-kernel-regions.md). The
+[model foundation](step-4-borrowed-region-model.md) and
+[source/object stage](step-4-source-region-functions.md) lead to the
+[root invocation report](step-4-root-region-invocation.md): actual owner bytes,
+ordinary helper frames, dedicated root hooks and physical cleanup. The
+[persistent-field report](step-4-persistent-region-actions.md) adds a real
+subsystem operation: ordinary source arithmetic and a checked codec on the
+actual shared eight-byte position, with repeated invocation/terminal cleanup.
+General persistent allocation, broader ownership and kernel subsystems still
+need implementation and qualification.
+
+The [framed-input refinement](step-4-framed-region-actions.md) removes the fixed
+two-scalar transport restriction for qualified source objects while retaining
+exact per-caller signatures. It changes no Linux operation or core-language
+meaning and does not supply general persistent allocation or subsystem coverage.
+
+The [instance refinement](step-4-instance-scoped-region-actions.md) removes the
+single-object naming restriction and binds each qualified caller independently.
+It retains the ordinary signature/frame transport and first integrates root and
+field owners; general persistent allocation and broader callers remain required.
+
+The [allocator and storage readiness inventory](knowledge/common/allocator-readiness.md)
+connects the approved frame/region ownership and ordinary recursion contracts
+to current compiler restrictions. General allocation still requires workload-
+derived extents, proven repeated source execution and complete temporary and
+persistent lifetime evidence.
+
+| Area | Required result | Current limit |
+| --- | --- | --- |
+| Freestanding Topal libraries | Kernel policy/subsystems in ordinary Topal modules over qualified machine elements, as approved in Step 2 | Ordinary byte helpers with actual root loans and persistent file-position actions, explicit controller exclusion, complete code/data binding and cleanup; finite Boolean/Enum and bounded numeric policy with closed imports, immutable Records/Arrays, checked Optional reads, copied header interpretation, nominal syscall selection and source-produced nested retained identity state; broader types, general persistent allocation and subsystem effects remain; native adapters still carry substantial Linux policy |
+| Processes and execution | Process/thread creation, wait, general executable/mapping selection, dynamic ELF and libraries | Initial parent and one additional resumable child. One pinned static executable/mapping profile. [Hosted replacement checks](step-4-runtime-environments.md#replacing-an-ordinary-program) cover copied input, proposed ELF positions, a new main object, descriptor state and confirmed auxiliary bytes. Live access, allocation, mapping and dynamic startup remain open. |
+| Signals and scheduling | Delivery, interruption/restart, multiple runnable users, lifecycle and synchronization | Registration/masks, private thread registrations, kernel-context foundations, cooperative pair handoff and child/FIFO waits; no general user preemption, fairness or signal delivery |
+| Filesystems/devices | Writable storage, root mount, general VFS and actual distribution device interfaces | Immutable boot files, `/tmp` and four named/anonymous sparse RAM files over eight shared pages; linked-file create/reopen/unlink, positional transfers and dynamic directory records; hard links and rename/replacement/exchange over independent entry slots; no persistent storage or new directories; four shared FIFOs and qualified serial/entropy/time hardware; broader pipe controls and nonignored SIGPIPE remain |
+| Board descriptions and Device Tree | Interoperate with the DTS-to-DTB toolchain, validate DTB inputs and selected board bindings with provenance (`LK-DT-001`–`004`) | [Hosted DTB decoding, simple-bus translation and provider references](step-4-device-tree.md) and [binding inventory](knowledge/common/device-tree.md). Native consumption, other bindings and device construction remain open. |
+| Networking and isolation | Network stack, namespaces, credentials/capabilities, cgroups and other retained UAPI contracts | Research/design plus bounded initial-process views |
+| Reference distribution | Replace the Step 3 kernel and run declared command-line corpus from its ordinary prompt | Toolchain-gate VM and static BusyBox corpus |
+| Containers | Docker and Podman acceptance in the replacement-kernel VM | Reference Linux controls only |
+| VM hosting | Declared guest VM operation through Linux-compatible virtualization interfaces | Guest execution under QEMU only |
+| Full pinned UAPI | Complete retained interface inventory and regression/drift evidence | Explicitly qualified subsets; ENOSYS does not imply implementation |
+
+These are existing initial-plan/Step 2 obligations, not new scope. See the
+[Step 2 architecture](design/topal-kernel-architecture.md),
+[gap analysis](design/topal-gap-analysis.md), [baseline](baseline.md) and
+[Step 3 reference VM](step-3-report.md). Systems-only refinements proceed under
+standing authorization; a necessary core-language design change still requires
+a human decision. Human merge remains required, without pausing implementation
+merely because a PR is open.
+
+## Review packaging
+
+The open Step 4 work is consolidated into one PR against the repository default
+branch. Definition, specification, implementation and qualification stages remain
+separate commits. Further Step 4 increments update that PR. Previously published
+increment PRs retain their historical review/evidence references and are
+superseded by the consolidated PR. No automatic merge is authorized.

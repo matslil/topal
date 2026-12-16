@@ -19,6 +19,58 @@ impl Generator<'_> {
             .emit_expression(list, body, environment)
             .list_pointer()
             .to_owned();
+        self.emit_list_copy(&source, &element, "null", body, span, |generator, value, index, body| {
+            let entry = if indexes {
+                LlValue::Int(body.instruction(
+                    &format!("call ptr @topal.runtime.int.from.u64(i64 {index})"),
+                    span,
+                    &mut generator.debug,
+                ))
+            } else if element.is_inline_list_product() {
+                generator.emit_extracted_machine_value(value, &element, body, span)
+            } else if compiler_nested_int_list_element(&element) {
+                LlValue::List {
+                    value: value.to_owned(),
+                    element: CompilerType::Int,
+                    function_captures: Vec::new(),
+                }
+            } else {
+                LlValue::Int(value.to_owned())
+            };
+            let mut entries = Vec::with_capacity(parameters.len());
+            append_collection_argument(entry, &element, parameters, &mut entries);
+            let mut locals =
+                generator.emit_collection_environment(parameters, &entries, body, environment);
+            let keep = generator.emit_block(predicate, body, &mut locals);
+            if reject {
+                body.instruction(
+                    &format!("xor i1 {}, true", keep.boolean()),
+                    span,
+                    &mut generator.debug,
+                )
+            } else {
+                keep.boolean().to_owned()
+            }
+        })
+    }
+
+    // Publish only fresh links. Selection uses an empty suffix, while append
+    // copies every entry and finishes with a freshly constructed singleton.
+    #[allow(clippy::too_many_lines)]
+    fn emit_list_copy(
+        &mut self,
+        source: &str,
+        element: &CompilerType,
+        suffix: &str,
+        body: &mut FunctionBody,
+        span: Span,
+        predicate: impl FnOnce(&mut Self, &str, &str, &mut FunctionBody) -> String,
+    ) -> LlValue {
+        let (payload, offset) = if element.is_inline_list_product() {
+            (llvm_value_type(element), list_link_offset(element))
+        } else {
+            ("ptr".to_owned(), 8)
+        };
         let preheader = body.current_block.clone();
         let loop_label = body.label("list.select.loop");
         let visit = body.label("list.select.visit");
@@ -45,7 +97,7 @@ impl Generator<'_> {
             &mut self.debug,
         );
         let head = body.instruction(
-            &format!("phi ptr [null, %{preheader}], [{next_head}, %{advance}]"),
+            &format!("phi ptr [{suffix}, %{preheader}], [{next_head}, %{advance}]"),
             span,
             &mut self.debug,
         );
@@ -71,12 +123,12 @@ impl Generator<'_> {
 
         body.start_block(&visit);
         let value = body.instruction(
-            &format!("load ptr, ptr {current}, align 8"),
+            &format!("load {payload}, ptr {current}, align 8"),
             span,
             &mut self.debug,
         );
         let next_address = body.instruction(
-            &format!("getelementptr i8, ptr {current}, i64 8"),
+            &format!("getelementptr i8, ptr {current}, i64 {offset}"),
             span,
             &mut self.debug,
         );
@@ -86,33 +138,7 @@ impl Generator<'_> {
             span,
             &mut self.debug,
         );
-        let predicate_value = if indexes {
-            LlValue::Int(body.instruction(
-                &format!("call ptr @topal.runtime.int.from.u64(i64 {index})"),
-                span,
-                &mut self.debug,
-            ))
-        } else if compiler_nested_int_list_element(&element) {
-            LlValue::List {
-                value: value.clone(),
-                element: CompilerType::Int,
-                function_captures: Vec::new(),
-            }
-        } else {
-            LlValue::Int(value.clone())
-        };
-        let mut predicate_environment =
-            self.emit_collection_environment(parameters, &[predicate_value], body, environment);
-        let keep = self.emit_block(predicate, body, &mut predicate_environment);
-        let keep = if reject {
-            body.instruction(
-                &format!("xor i1 {}, true", keep.boolean()),
-                span,
-                &mut self.debug,
-            )
-        } else {
-            keep.boolean().to_owned()
-        };
+        let keep = predicate(self, &value, &index, body);
         body.terminator(
             &format!("br i1 {keep}, label %{selected}, label %{skipped}"),
             location,
@@ -123,22 +149,22 @@ impl Generator<'_> {
         body.start_block(&selected);
         body.define_reserved(
             &node,
-            "call ptr @topal.platform.allocate(i64 16)",
+            &format!("call ptr @topal.platform.allocate(i64 {})", offset + 8),
             span,
             &mut self.debug,
         );
         body.effect(
-            &format!("store ptr {value}, ptr {node}, align 8"),
+            &format!("store {payload} {value}, ptr {node}, align 8"),
             span,
             &mut self.debug,
         );
         let node_next = body.instruction(
-            &format!("getelementptr i8, ptr {node}, i64 8"),
+            &format!("getelementptr i8, ptr {node}, i64 {offset}"),
             span,
             &mut self.debug,
         );
         body.effect(
-            &format!("store ptr null, ptr {node_next}, align 8"),
+            &format!("store ptr {suffix}, ptr {node_next}, align 8"),
             span,
             &mut self.debug,
         );
@@ -156,7 +182,7 @@ impl Generator<'_> {
         body.terminator(&format!("br label %{selected_merge}"), location);
         body.start_block(&link);
         let previous_next = body.instruction(
-            &format!("getelementptr i8, ptr {previous}, i64 8"),
+            &format!("getelementptr i8, ptr {previous}, i64 {offset}"),
             span,
             &mut self.debug,
         );
@@ -199,8 +225,26 @@ impl Generator<'_> {
         body.start_block(&done);
         LlValue::List {
             value: head,
-            element,
+            element: element.clone(),
             function_captures: Vec::new(),
+        }
+    }
+
+    fn emit_fold_aggregate(
+        &mut self,
+        value: &LlValue,
+        classifier: &CompilerType,
+        body: &mut FunctionBody,
+        span: Span,
+    ) -> String {
+        match (value, classifier) {
+            (LlValue::Tuple(fields), CompilerType::Tuple(field_types)) => {
+                self.emit_tuple_aggregate(fields, field_types, body, span)
+            }
+            (LlValue::Sum { .. }, CompilerType::Sum(_)) => {
+                self.emit_sum_aggregate(value, body, span)
+            }
+            _ => unreachable!("checked aggregate fold retains its state classifier"),
         }
     }
 
@@ -218,32 +262,9 @@ impl Generator<'_> {
         // The private String-pair node layout is two pointer fields followed by
         // the next-node pointer. Keep this specialization explicit until the
         // general aggregate-list layout machinery is available.
-        let string_pair_optional_fold = matches!(
-            (&list.value_type, &initial.value_type),
-            (
-                CompilerType::List(element),
-                CompilerType::Optional(payload)
-            ) if element.as_ref()
-                == &CompilerType::Tuple(vec![CompilerType::String, CompilerType::String])
-                && payload.as_ref() == &CompilerType::String
-        );
-        let integer_pair_optional_nat_fold = matches!(
-            (&list.value_type, &initial.value_type),
-            (CompilerType::List(element), CompilerType::Optional(payload))
-                if compiler_integer_pair(element.as_ref())
-                    && payload.as_ref() == &CompilerType::Nat
-        );
-        let nested_int_optional_nat_fold = matches!(
-            (&list.value_type, &initial.value_type),
-            (CompilerType::List(element), CompilerType::Optional(payload))
-                if compiler_nested_int_list_element(element.as_ref())
-                    && payload.as_ref() == &CompilerType::Nat
-        );
-        let generic_optional_state_fold = matches!(
-            (&list.value_type, &initial.value_type),
-            (CompilerType::List(element), CompilerType::Optional(payload))
-                if element.as_ref() == payload.as_ref()
-        );
+        // The checker has established a single invariant state type. Read
+        // the Optional payload from that state, independently of the entry.
+        let optional_state_fold = matches!(initial.value_type, CompilerType::Optional(_));
         let string_list_fold = matches!(
             (&list.value_type, &initial.value_type),
             (CompilerType::List(element), CompilerType::List(state_element))
@@ -314,14 +335,12 @@ impl Generator<'_> {
         let rational_state_fold = initial.value_type == CompilerType::Rational;
         let rational_source_fold = matches!(&list.value_type, CompilerType::List(element)
             if element.as_ref() == &CompilerType::Rational);
-        let tuple_state_fold = matches!(initial.value_type, CompilerType::Tuple(_));
+        let aggregate_state_fold = matches!(
+            initial.value_type,
+            CompilerType::Tuple(_) | CompilerType::Sum(_)
+        );
         let boolean_state_fold = initial.value_type == CompilerType::Boolean;
         let generic_list_state_fold = matches!(initial.value_type, CompilerType::List(_));
-        let nested_int_source_boolean_fold = boolean_state_fold
-            && matches!(&list.value_type, CompilerType::List(element)
-                if compiler_nested_int_list_element(element.as_ref())
-                    || matches!(element.as_ref(), CompilerType::List(inner)
-                        if compiler_integer_pair(inner.as_ref())));
         let boolean_int_pair_fold = matches!(&list.value_type, CompilerType::List(element)
             if compiler_boolean_int_pair(element.as_ref()));
         let pair_fold = matches!(&list.value_type, CompilerType::List(element)
@@ -336,27 +355,23 @@ impl Generator<'_> {
             if compiler_three_pointer_tuple(element.as_ref()));
         let four_pointer_fold = matches!(&list.value_type, CompilerType::List(element)
             if compiler_int_int_string_int_tuple(element.as_ref()));
+        let product = match &list.value_type {
+            CompilerType::List(element) if element.is_inline_list_product() => {
+                Some(element.as_ref())
+            }
+            _ => None,
+        };
         let source = self
             .emit_expression(list, body, environment)
             .list_pointer()
             .to_owned();
         let initial_type = initial.value_type.clone();
         let initial_value = self.emit_expression(initial, body, environment);
-        let initial = if tuple_state_fold {
-            let LlValue::Tuple(fields) = &initial_value else {
-                unreachable!("checked tuple fold state retains its aggregate value")
-            };
-            let CompilerType::Tuple(field_types) = &initial.value_type else {
-                unreachable!("checked tuple fold state retains its classifier")
-            };
-            self.emit_tuple_aggregate(fields, field_types, body, span)
+        let initial = if aggregate_state_fold {
+            self.emit_fold_aggregate(&initial_value, &initial_type, body, span)
         } else if boolean_state_fold {
             initial_value.boolean().to_owned()
-        } else if string_pair_optional_fold
-            || integer_pair_optional_nat_fold
-            || nested_int_optional_nat_fold
-            || generic_optional_state_fold
-        {
+        } else if optional_state_fold {
             initial_value.optional_pointer().to_owned()
         } else if character_string_fold {
             initial_value.string().to_owned()
@@ -393,7 +408,7 @@ impl Generator<'_> {
             &mut self.debug,
         );
         let state_llvm_type =
-            (tuple_state_fold || boolean_state_fold).then(|| llvm_value_type(&initial_type));
+            (aggregate_state_fold || boolean_state_fold).then(|| llvm_value_type(&initial_type));
         let state = body.instruction(
             &format!(
                 "phi {} [{initial}, %{preheader}], [{next_state}, %{advance}]",
@@ -413,12 +428,13 @@ impl Generator<'_> {
         );
 
         body.start_block(&visit);
+        let payload = product.map_or_else(
+            || if boolean_int_pair_fold { "i1" } else { "ptr" }.to_owned(),
+            llvm_value_type,
+        );
+        let alignment = if boolean_int_pair_fold { 1 } else { 8 };
         let value = body.instruction(
-            &format!(
-                "load {}, ptr {current}, align {}",
-                if boolean_int_pair_fold { "i1" } else { "ptr" },
-                if boolean_int_pair_fold { 1 } else { 8 }
-            ),
+            &format!("load {payload}, ptr {current}, align {alignment}"),
             span,
             &mut self.debug,
         );
@@ -465,7 +481,9 @@ impl Generator<'_> {
         let next_address = body.instruction(
             &format!(
                 "getelementptr i8, ptr {current}, i64 {}",
-                if four_pointer_fold {
+                if let Some(row) = product {
+                    list_link_offset(row)
+                } else if four_pointer_fold {
                     32
                 } else if three_pointer_fold {
                     24
@@ -484,29 +502,14 @@ impl Generator<'_> {
             span,
             &mut self.debug,
         );
-        let state_value = if tuple_state_fold {
-            let CompilerType::Tuple(fields) = &initial_type else {
-                unreachable!("checked tuple fold state retains its classifier")
-            };
-            self.emit_tuple_extract(&state, fields, body, span)
+        let state_value = if aggregate_state_fold {
+            self.emit_extracted_machine_value(&state, &initial_type, body, span)
         } else if boolean_state_fold {
             LlValue::Boolean(state.clone())
-        } else if string_pair_optional_fold
-            || integer_pair_optional_nat_fold
-            || nested_int_optional_nat_fold
-        {
+        } else if let CompilerType::Optional(payload) = &initial_type {
             LlValue::Optional {
                 value: state.clone(),
-                payload: if generic_optional_state_fold {
-                    let CompilerType::Optional(payload) = &initial_type else {
-                        unreachable!("checked Optional fold state retains its classifier")
-                    };
-                    payload.as_ref().clone()
-                } else if string_pair_optional_fold {
-                    CompilerType::String
-                } else {
-                    CompilerType::Nat
-                },
+                payload: payload.as_ref().clone(),
                 function_captures: Vec::new(),
             }
         } else if generic_list_state_fold {
@@ -571,7 +574,9 @@ impl Generator<'_> {
         } else {
             LlValue::Int(state.clone())
         };
-        let entry_value = if let Some([second, third, fourth]) = four_tail {
+        let entry_value = if let Some(row) = product {
+            self.emit_extracted_machine_value(&value, row, body, span)
+        } else if let Some([second, third, fourth]) = four_tail {
             let CompilerType::List(element) = &list.value_type else {
                 unreachable!("checked four-pointer fold subject retains its List classifier")
             };
@@ -655,15 +660,12 @@ impl Generator<'_> {
                 if matches!(element.as_ref(), CompilerType::Character | CompilerType::String))
         {
             LlValue::String(value)
-        } else if (nested_int_list_state_fold
-            || nested_int_optional_nat_fold
-            || nested_int_source_int_list_state_fold
-            || nested_int_source_boolean_fold)
-            && matches!(&list.value_type, CompilerType::List(element)
-                if compiler_nested_int_list_element(element.as_ref())
-                    || matches!(element.as_ref(), CompilerType::List(inner)
-                        if compiler_integer_pair(inner.as_ref())))
+        } else if matches!(&list.value_type, CompilerType::List(element)
+            if compiler_nested_int_list_element(element)
+                || matches!(element.as_ref(), CompilerType::List(inner)
+                    if compiler_integer_pair(inner)))
         {
+            // The current entry is an inner list regardless of the fold state.
             let CompilerType::List(source_element) = &list.value_type else {
                 unreachable!("checked nested-list fold source retains its List classifier")
             };
@@ -680,13 +682,12 @@ impl Generator<'_> {
         } else {
             LlValue::Int(value)
         };
-        let mut parameter_values = vec![state_value];
-        match entry_value {
-            LlValue::Tuple(fields) if parameters.len() == fields.len() + 1 => {
-                parameter_values.extend(fields);
-            }
-            value => parameter_values.push(value),
-        }
+        let CompilerType::List(element) = &list.value_type else {
+            unreachable!("checked List fold retains the element classifier")
+        };
+        let mut parameter_values = Vec::with_capacity(parameters.len());
+        append_collection_argument(state_value, &initial_type, parameters, &mut parameter_values);
+        append_collection_argument(entry_value, element, parameters, &mut parameter_values);
         let mut action_environment =
             self.emit_collection_environment(parameters, &parameter_values, body, environment);
         let value = self.emit_block(action, body, &mut action_environment);
@@ -732,24 +733,14 @@ impl Generator<'_> {
             body.terminator(&format!("br label %{done}"), location);
             Some((payload, finish_label))
         } else {
-            let (value, llvm_type) = if tuple_state_fold {
-                let LlValue::Tuple(fields) = &value else {
-                    unreachable!("checked tuple fold action retains its aggregate result")
-                };
-                let CompilerType::Tuple(field_types) = &initial_type else {
-                    unreachable!("checked tuple fold state retains its classifier")
-                };
+            let (value, llvm_type) = if aggregate_state_fold {
                 (
-                    self.emit_tuple_aggregate(fields, field_types, body, span),
+                    self.emit_fold_aggregate(&value, &initial_type, body, span),
                     llvm_value_type(&initial_type),
                 )
             } else if boolean_state_fold {
                 (value.boolean().to_owned(), "i1".to_owned())
-            } else if string_pair_optional_fold
-                || integer_pair_optional_nat_fold
-                || nested_int_optional_nat_fold
-                || generic_optional_state_fold
-            {
+            } else if optional_state_fold {
                 (value.optional_pointer().to_owned(), "ptr".to_owned())
             } else if character_string_fold {
                 (value.string().to_owned(), "ptr".to_owned())
@@ -788,30 +779,14 @@ impl Generator<'_> {
                 span,
                 &mut self.debug,
             ))
-        } else if tuple_state_fold {
-            let CompilerType::Tuple(fields) = &initial_type else {
-                unreachable!("checked tuple fold state retains its classifier")
-            };
-            self.emit_tuple_extract(&state, fields, body, span)
+        } else if aggregate_state_fold {
+            self.emit_extracted_machine_value(&state, &initial_type, body, span)
         } else if boolean_state_fold {
             LlValue::Boolean(state)
-        } else if string_pair_optional_fold
-            || integer_pair_optional_nat_fold
-            || nested_int_optional_nat_fold
-            || generic_optional_state_fold
-        {
+        } else if let CompilerType::Optional(payload) = &initial_type {
             LlValue::Optional {
                 value: state,
-                payload: if generic_optional_state_fold {
-                    let CompilerType::Optional(payload) = &initial_type else {
-                        unreachable!("checked Optional fold state retains its classifier")
-                    };
-                    payload.as_ref().clone()
-                } else if string_pair_optional_fold {
-                    CompilerType::String
-                } else {
-                    CompilerType::Nat
-                },
+                payload: payload.as_ref().clone(),
                 function_captures: Vec::new(),
             }
         } else if generic_list_state_fold {

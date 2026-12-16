@@ -1160,6 +1160,26 @@ fn emits_nested_functions_with_exact_private_capture_parameters() {
 }
 
 #[test]
+fn computed_table_packages_are_evaluated_once_and_return_as_optional_values() {
+    // TOPAL-COMPILER-COMPOUND-PACKAGED-OPERAND-001,
+    // TOPAL-TYPE-OPTIONAL-BOUNDARY-001, TOPAL-DECISION-OPTIONAL-001
+    let program = analyze_for_compiler(include_str!(
+        "../../../../../examples/language/optional-tables.t"
+    ))
+    .unwrap();
+    let llvm = Generator::new(&program, "optional-tables.t").emit();
+    // Three reports, each built from one call returning all three tables.
+    let calls = llvm.lines().filter(|line| line.contains("call fastcc")
+        && line.contains("@topal.fn.tables.")).count();
+    assert_eq!(calls, 3);
+    assert!(llvm.contains("store { ptr, ptr, ptr, ptr }"));
+    assert!(llvm.contains("load { ptr, ptr, ptr, ptr }"));
+    assert!(llvm.contains("call ptr @topal.runtime.optional.payload"));
+    assert!(!llvm.contains("!DILocalVariable(name: \"topal.package."));
+    assert!(!llvm.contains("topal.runtime.package"));
+}
+
+#[test]
 fn emits_packaged_fields_as_an_exact_flat_private_signature() {
     // TOPAL-COMPILER-PACKAGED-OPERAND-001,
     // TOPAL-FUNCTION-PACKAGED-OPERAND-001, TOPAL-COMPILER-DEBUG-001
@@ -1245,6 +1265,109 @@ fn emits_optional_values_decisions_equality_and_debug_metadata() {
     assert!(llvm.contains("call i1 @topal.runtime.optional.int.equal"));
     assert!(llvm.contains("name: \"Optional Int\""));
     assert!(llvm.contains("name: \"Optional String\""));
+}
+
+#[test]
+fn list_pair_equality_uses_the_declared_second_field() {
+    // TOPAL-COMPILER-REGEX-001, TOPAL-TYPE-LIST-EQUALITY-001
+    for (field, comparison) in [
+        ("List Int", "int"),
+        ("List (Int, Int)", "int.pair"),
+        ("String", "int-string"),
+    ] {
+        let source = format!(
+            "use language (version is v0.1)\n\
+             rows : List (Int, {field}) is Empty\n\
+             rows = rows\n"
+        );
+        let program = analyze_for_compiler(&source).unwrap();
+        let llvm = Generator::new(&program, "pair-equality.t").emit();
+        assert!(llvm.contains(&format!("call i1 @topal.runtime.list.{comparison}.equal(")));
+        assert_eq!(
+            llvm.contains("call i1 @topal.runtime.list.int-string.equal("),
+            field == "String"
+        );
+    }
+}
+
+#[test]
+fn nested_rows_keep_the_inner_aggregate_and_the_following_link_distinct() {
+    // TOPAL-COMPILER-PACKING-LISTS-001, TOPAL-TYPE-PRODUCT-001
+    let source = include_str!("../../../../../examples/language/nested-row-reports.t");
+    let program = analyze_for_compiler(source).unwrap();
+    let llvm = Generator::new(&program, "nested-row-reports.t").emit();
+    assert!(llvm.contains("store { ptr, { ptr, ptr } }"));
+    assert!(llvm.contains("load { ptr, { ptr, ptr } }"));
+    assert!(llvm.contains("extractvalue { ptr, { ptr, ptr } }"));
+    assert!(llvm.contains("call ptr @topal.platform.allocate(i64 32)"));
+    assert!(llvm.contains("product.first.none"));
+    assert!(llvm.contains("product.equal.compare"));
+    assert!(llvm.contains("call i1 @topal.runtime.list.int.equal("));
+    assert!(!llvm.contains("call i1 @topal.runtime.list.int.triple.equal("));
+}
+
+#[test]
+fn optional_samples_use_three_pointer_payloads() {
+    // TOPAL-COMPILER-OPTIONAL-001, TOPAL-TYPE-PRODUCT-001
+    let source = include_str!("../../../../../examples/language/optional-row-samples.t");
+    let program = analyze_for_compiler(source).unwrap();
+    let llvm = Generator::new(&program, "optional-row-samples.t").emit();
+    assert!(llvm.contains("call ptr @topal.platform.allocate(i64 24)"));
+    assert!(llvm.contains("store { ptr, ptr }"));
+    assert!(llvm.contains("load { ptr, ptr }"));
+    assert!(llvm.contains("product.first.none"));
+}
+
+#[test]
+fn optional_coordinate_fields_keep_their_own_box() {
+    // TOPAL-COMPILER-OPTIONAL-001, TOPAL-TYPE-PRODUCT-001
+    let source = include_str!("../../../../../examples/language/optional-row-coordinates.t");
+    let program = analyze_for_compiler(source).unwrap();
+    let llvm = Generator::new(&program, "optional-row-coordinates.t").emit();
+    assert!(llvm.contains("store { ptr, ptr }"));
+    assert!(llvm.contains("load { ptr, ptr }"));
+    assert!(llvm.contains("call ptr @topal.platform.allocate(i64 16)"));
+    assert!(llvm.contains("call ptr @topal.platform.allocate(i64 24)"));
+    assert!(llvm.contains("product.first.none"));
+    assert!(llvm.contains("optional.decision.some"));
+}
+
+#[test]
+fn optional_fields_use_independent_row_and_payload_storage() {
+    // TOPAL-COMPILER-OPTIONAL-001, TOPAL-COLLECTION-SELECT-001,
+    // TOPAL-LIST-CONTAINS-ENTRY-001
+    let source = include_str!("../../../../../examples/language/optional-row-fields.t");
+    let program = analyze_for_compiler(source).unwrap();
+    let llvm = Generator::new(&program, "optional-row-fields.t").emit();
+    assert!(llvm.contains("store { ptr, ptr, ptr }"));
+    assert!(llvm.contains("load { ptr, ptr, ptr }"));
+    assert!(llvm.contains("call ptr @topal.platform.allocate(i64 24)"));
+    assert!(llvm.contains("call ptr @topal.platform.allocate(i64 32)"));
+    assert!(llvm.contains("optional.decision.none"));
+    assert!(llvm.contains("optional.product.equal.payload."));
+}
+
+#[test]
+fn optional_boolean_comparison_reads_payloads_only_in_the_present_branch() {
+    // TOPAL-COMPILER-OPTIONAL-001, TOPAL-TYPE-OPTIONAL-EQUALITY-001
+    let source = include_str!("../../../../../examples/language/optional-boolean-values.t");
+    let program = analyze_for_compiler(source).unwrap();
+    let llvm = Generator::new(&program, "optional-boolean-values.t").emit();
+    assert!(llvm.contains("name: \"Optional Boolean\""));
+    assert!(llvm.contains("store i1 "));
+    assert!(llvm.contains("optional.decision.none"));
+    let mut branches = 0;
+    for block in llvm.split("\noptional.product.equal.payload.").skip(1) {
+        let (payload, tag) = block.split_once("\noptional.product.equal.tag.").unwrap();
+        let (tag, _) = tag.split_once("\noptional.product.equal.merge.").unwrap();
+        assert!(!tag.contains("optional.payload"));
+        assert!(!tag.contains("load i1"));
+        assert_eq!(payload.matches("call ptr @topal.runtime.optional.payload").count(), 2);
+        assert_eq!(payload.matches("load i1, ptr").count(), 2);
+        assert!(payload.contains("icmp eq i1"));
+        branches += 1;
+    }
+    assert_eq!(branches, 6);
 }
 
 #[test]

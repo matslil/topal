@@ -9,4 +9,5 @@ include!("parser/statement_span.rs");
 #[cfg(test)]
 mod tests {
     include!("parser/tests/retains_generic_application_order.rs");
+    include!("parser/tests/comment_layout.rs");
 }

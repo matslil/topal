@@ -338,11 +338,40 @@ pub struct ParsedSource {
     pub diagnostics: Vec<SyntaxDiagnostic>,
 }
 
+// TOPAL-SYN-LEX-001, TOPAL-SYN-INDENT-001. Layout compares lines of code.
+// Keep their leading indentation and terminating newline. The lossless
+// token stream and every source span remain available to other tools.
+fn layout_tokens(tokens: &[Token]) -> std::borrow::Cow<'_, [Token]> {
+    let mut filtered = None;
+    let mut offset = 0;
+    for line in tokens.split_inclusive(|token| token.kind == TokenKind::Newline) {
+        let code = line
+            .iter()
+            .rposition(|token| !token.kind.is_trivia())
+            .map_or(0, |last| last + 1);
+        let newline = line
+            .last()
+            .filter(|token| code != 0 && token.kind == TokenKind::Newline);
+        if filtered.is_none() && code + usize::from(newline.is_some()) != line.len() {
+            let mut prefix = Vec::with_capacity(tokens.len());
+            prefix.extend_from_slice(&tokens[..offset]);
+            filtered = Some(prefix);
+        }
+        if let Some(output) = &mut filtered {
+            output.extend_from_slice(&line[..code]);
+            output.extend(newline.copied());
+        }
+        offset += line.len();
+    }
+    filtered.map_or(std::borrow::Cow::Borrowed(tokens), std::borrow::Cow::Owned)
+}
+
 #[must_use]
 pub fn parse(source: &SourceText, lexed: &Lexed) -> ParsedSource {
+    let layout = layout_tokens(&lexed.tokens);
     let mut parser = Parser {
         source,
-        tokens: &lexed.tokens,
+        tokens: &layout,
         cursor: 0,
         delimiter_depth: 0,
         current_indent: 0,

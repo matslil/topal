@@ -5,8 +5,8 @@ use std::process::Command;
 use std::sync::mpsc;
 use std::thread;
 
-use topal_language::interpreter::{Session, Value};
-use topal_language::modules::{declares_library, load_module_tree};
+use topal_interpreter::{EvaluationRequest, Interpreter};
+use topal_language::interpreter::Value;
 
 struct Arguments {
     paths: Vec<PathBuf>,
@@ -202,15 +202,19 @@ fn execute(path: &Path, library_root: &Path, working_directory: &Path) -> Outcom
     let failure = fs::read_to_string(path)
         .map_err(|error| format!("cannot read {}: {error}", path.display()))
         .and_then(|source| {
-            let mut session = Session::new();
+            let mut interpreter = Interpreter::new();
             let mut trace = Vec::new();
-            if declares_library(&source, "std") || declares_library(&source, "advent-of-code") {
-                load_module_tree(&mut session, library_root, &mut trace)
-                    .map_err(|error| format!("{identity}: {error}"))?;
-            }
-            let value = session
-                .evaluate_source_file(&source, &mut trace)
-                .map_err(|error| error.render(&identity))?;
+            let value = interpreter
+                .evaluate(
+                    EvaluationRequest {
+                        source: &source,
+                        source_name: &identity,
+                        library_root: Some(library_root),
+                        application_input: None,
+                    },
+                    &mut trace,
+                )
+                .map_err(|error| error.to_string())?;
             execute_application_manifest(value, library_root, working_directory)
         })
         .err();

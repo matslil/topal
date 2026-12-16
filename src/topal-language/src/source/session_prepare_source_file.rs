@@ -600,6 +600,7 @@ impl Session {
         let Value::Enum {
             type_name,
             alternative,
+            ..
         } = self.evaluate_expression(source, subject, trace)?
         else {
             return Err(diagnostic(
@@ -674,44 +675,19 @@ impl Session {
         }
         let subject_span = subject.span();
         let subject = self.evaluate_expression(source, subject, trace)?;
-        let Value::Enum {
-            type_name,
-            alternative,
-        } = &subject
-        else {
+        if !matches!(subject, Value::Enum { .. }) {
             return Err(diagnostic(
                 source,
                 "E-DECISION-SUBJECT-TYPE",
                 subject_span,
                 "enum alternative matchers require an Enum subject",
             ));
-        };
+        }
         let mut selected = None;
         for (index, rule) in rules.iter().enumerate() {
             let matches = match rule.matcher {
                 DecisionMatcher::Identifier(matcher) => {
-                    let name = source.slice(matcher);
-                    if type_name == "Comparison" {
-                        if !matches!(name, "Less" | "Equal" | "Greater") {
-                            return Err(diagnostic(
-                                source,
-                                "E-UNBOUND-NAME",
-                                matcher,
-                                format!("enum matcher `{name}` is not declared"),
-                            ));
-                        }
-                        alternative == name
-                    } else {
-                        let Some(candidate) = self.bindings.get(name).cloned() else {
-                            return Err(diagnostic(
-                                source,
-                                "E-UNBOUND-NAME",
-                                matcher,
-                                format!("enum matcher `{name}` is not declared"),
-                            ));
-                        };
-                        values_equal(subject.clone(), candidate, trace).unwrap_or(false)
-                    }
+                    self.matches_decision_name(source, &subject, matcher, trace)?
                 }
                 DecisionMatcher::Otherwise(_) => true,
                 _ => unreachable!("preselected final-fallback Enum decision shape"),
@@ -774,6 +750,7 @@ impl Session {
         let Value::Enum {
             type_name,
             alternative,
+            ..
         } = &subject
         else {
             return Err(diagnostic(
@@ -790,7 +767,7 @@ impl Session {
                 _ => None,
             })
             .collect::<BTreeSet<_>>();
-        if known_enum_alternatives(self, type_name).as_ref() != Some(&alternatives) {
+        if !covers_enum(&subject, &alternatives) {
             return Err(diagnostic(
                 source,
                 "E-INCOMPLETE-DECISION",

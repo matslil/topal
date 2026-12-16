@@ -809,7 +809,66 @@ fn compiler_nonnegative_iterate_collect(value: &CompilerExpression) -> bool {
     )
 }
 
+impl CompilerType {
+    /// Products stored as one private LLVM aggregate followed by a List link.
+    /// Keep existing specialized nodes on their original operation paths.
+    #[must_use]
+    pub fn is_inline_list_product(&self) -> bool {
+        self.is_inline_product_with_lists(|element| element == &Self::Int)
+    }
+
+    /// An Optional can box an immutable product containing complete tables
+    /// without admitting those products to unrelated List operations.
+    #[must_use]
+    pub fn is_boxed_optional_product(&self) -> bool {
+        self.is_inline_product_with_lists(|element| {
+            element == &Self::Int
+                || compiler_integer_pair(element)
+                || compiler_int_int_list_triple(element)
+                || element.is_inline_list_product()
+        })
+    }
+
+    fn is_inline_product_with_lists(&self, supports_element: impl Fn(&Self) -> bool) -> bool {
+        let Self::Tuple(fields) = self else {
+            return false;
+        };
+        fields.len() >= 2
+            && fields.iter().all(|field| match field {
+                Self::Int | Self::Boolean | Self::String => true,
+                // Nested products use the same complete private aggregate
+                // as a boxed report. Their fields stay together in the row.
+                Self::Tuple(_) => field.is_boxed_optional_product(),
+                // The row holds an Optional pointer. Its payload still needs
+                // a supported representation for construction and extraction.
+                Self::Optional(inner) => {
+                    matches!(inner.as_ref(), Self::Int | Self::Boolean | Self::String)
+                        // The triple uses its own three-pointer box. Only
+                        // the Optional header pointer lives in this row.
+                        || compiler_int_triple(inner)
+                        || compiler_int_int_list_triple(inner)
+                        || matches!(inner.as_ref(), Self::Tuple(fields)
+                            if fields.as_slice() == [Self::Int, Self::String])
+                        || matches!(inner.as_ref(), Self::List(element)
+                            if element.as_ref() == &Self::Int
+                                || compiler_integer_pair(element)
+                                || compiler_int_triple(element)
+                                || compiler_int_list_pair(element)
+                                || element.is_inline_list_product())
+                        || inner.is_boxed_optional_product()
+                }
+                Self::List(inner) => supports_element(inner),
+                _ => false,
+            })
+            && !compiler_specialized_list_element(self)
+    }
+}
+
 fn compiler_list_observation_element_supported(value_type: &CompilerType) -> bool {
+    value_type.is_inline_list_product() || compiler_list_equality_element_supported(value_type)
+}
+
+fn compiler_list_equality_element_supported(value_type: &CompilerType) -> bool {
     matches!(
         value_type,
         CompilerType::Unit
@@ -856,6 +915,10 @@ fn compiler_list_observation_element_supported(value_type: &CompilerType) -> boo
 }
 
 fn compiler_list_node_element_supported(value_type: &CompilerType) -> bool {
+    value_type.is_inline_list_product() || compiler_specialized_list_element(value_type)
+}
+
+fn compiler_specialized_list_element(value_type: &CompilerType) -> bool {
     matches!(
         value_type,
         CompilerType::Unit
@@ -1414,7 +1477,8 @@ fn compiler_abi_type_supported(value_type: &CompilerType) -> bool {
                     | CompilerType::Rational
                     | CompilerType::String
                     | CompilerType::Function
-            ) || compiler_nested_int_list_element(element.as_ref())
+            ) || element.is_inline_list_product()
+                || compiler_nested_int_list_element(element.as_ref())
                 || compiler_nested_string_list_element(element.as_ref())
                 || compiler_nested_integer_pair_list_element(element.as_ref())
                 || compiler_nested_int_string_list_element(element.as_ref())
@@ -1453,10 +1517,12 @@ fn compiler_abi_type_supported(value_type: &CompilerType) -> bool {
                     | CompilerType::Error
                     | CompilerType::SourceLocation
                     | CompilerType::Function
-            ) || compiler_integer_pair(payload)
+            ) || payload.is_boxed_optional_product()
+                || compiler_integer_pair(payload)
                 || compiler_list_integer_pair(payload)
                 || compiler_list_string_rational_pair(payload)
                 || compiler_int_triple(payload)
+                || compiler_int_int_list_triple(payload)
                 || compiler_string_string_rational_triple(payload)
                 || compiler_string_rational_string_list_triple(payload)
                 || compiler_string_string_list_int_triple(payload)

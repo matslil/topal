@@ -167,15 +167,10 @@ fn is_mutual_recursion_rule(rule: &str) -> bool {
 }
 
 fn recursion_rule_for_call(
-    call_stack: &[ActiveCall],
+    cycle: &[ActiveCall],
     target: &str,
-    target_signature: &str,
     function: &UserFunction,
 ) -> Option<&'static str> {
-    let cycle_start = call_stack
-        .iter()
-        .position(|active| active.signature == target_signature)?;
-    let cycle = &call_stack[cycle_start..];
     if function.recursion_target.is_none() {
         return function.termination_rule;
     }
@@ -292,10 +287,7 @@ fn literal_step_value(
         .filter(|value| value > &BigInt::from(0_u8))
 }
 
-fn supported_value_classifier(
-    classifier: &str,
-    enum_types: &BTreeMap<String, BTreeSet<String>>,
-) -> bool {
+fn supported_value_classifier(classifier: &str, enum_types: &EnumTypes) -> bool {
     matches!(
         classifier,
         "Boolean"

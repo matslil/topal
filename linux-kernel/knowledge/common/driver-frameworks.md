@@ -123,6 +123,150 @@ negotiated device protocol, typed virtqueues, and functional publication. No
 feature-dependent queue or configuration access is legal before negotiation;
 reset/removal invalidates the session and every derived queue capability.
 
+## LK-DRIVER-BLOCK-001 — Partition reads over modern virtio
+
+Reviewed for Linux 7.2.9 and the [Step 3 devices](../x86_64/platform-and-board.md#lk-x64-virtio-001--qualified-initial-virtual-device-set).
+The [VIRTIO 1.2 specification, sections 5.2.4 to 5.2.6](https://docs.oasis-open.org/virtio/virtio/v1.2/virtio-v1.2.html)
+defines capacity and the read position in units of 512 bytes. A
+negotiated block size does not change those units. The transfer length
+is a multiple of 512 bytes. The device reports success, I/O error or
+unsupported request in the final status byte (0, 1 or 2).
+
+The Linux [block layer](https://github.com/gregkh/linux/blob/v7.2.9/block/blk-core.c#L599-L635)
+checks the range within the partition before adding its start sector.
+The [driver](https://github.com/gregkh/linux/blob/v7.2.9/drivers/block/virtio_blk.c#L234-L244)
+uses the resulting disk position. [Queue limits](https://github.com/gregkh/linux/blob/v7.2.9/drivers/block/virtio_blk.c#L1170-L1213)
+cover segment sizes and logical block size separately. Queue depth alone
+does not determine the maximum transfer size. The [capacity and block
+size fields](https://github.com/gregkh/linux/blob/v7.2.9/include/uapi/linux/virtio_blk.h#L60-L76)
+belong to the device protocol. The partition location is a separate
+discovery result.
+
+For [Topal reads](../../design/root-block.md), recheck units, status
+handling, queue restrictions and partition translation when the baseline
+changes. These are storage dependencies for filesystem I/O. They do
+not prescribe an application ABI for raw disk access.
+
+## LK-DRIVER-BLOCK-002 — Read and identity messages
+
+Reviewed for Linux 7.2.9 on the x86-64 Q35 modern block devices.
+[VIRTIO 1.2 sections 2.7.8 and 5.2.6](https://docs.oasis-open.org/virtio/virtio/v1.2/virtio-v1.2.html)
+define the split queue completion length and the block message.
+The readable part starts with little-endian 32-bit type and reserved
+words, followed by a little-endian 64-bit sector. A read uses type 0
+and the [disk sector](#lk-driver-block-001--partition-reads-over-modern-virtio).
+The writable part holds the data and one final status byte. On a
+modern split queue only the reported prefix is available. If it ends
+before the status, the driver has no usable status. The header does
+not contribute to that length.
+
+The [Linux submission path](https://github.com/gregkh/linux/blob/v7.2.9/drivers/block/virtio_blk.c#L130-L148)
+keeps the completion association outside those bytes. Linux
+[requests the identifier](https://github.com/gregkh/linux/blob/v7.2.9/drivers/block/virtio_blk.c#L759-L784)
+separately. Type 8 takes sector zero and exactly 20 data bytes.
+An ASCII identifier shorter than the field uses NUL padding. A
+full-width identifier has no terminator.
+
+[QEMU 10.2.2](../../labs/qemu/x86_64/manifest.json) can
+[copy only through the first terminator](https://github.com/qemu/qemu/blob/v10.2.2/hw/block/virtio-blk.c#L825-L837)
+while [counting the writable capacity](https://github.com/qemu/qemu/blob/v10.2.2/hw/block/virtio-blk.c#L749-L762)
+in its [completion](https://github.com/qemu/qemu/blob/v10.2.2/hw/block/virtio-blk.c#L52-L62).
+Initialize the entire identity field before use. Revisit padding,
+length and status handling when changing the device model, queue
+format or baseline. These are inputs to
+[TK-VIRTIO-MESSAGE-001](../../design/root-block.md#tk-virtio-message-001)
+and board selection, independent of application ABI.
+
+## LK-DRIVER-BLOCK-003 — Negotiating a storage session
+
+Reviewed against Linux 7.2.9 and the x86-64 Q35
+[non-transitional PCI device](../../labs/qemu/x86_64/manifest.json).
+[VIRTIO 1.2](https://docs.oasis-open.org/virtio/virtio/v1.2/virtio-v1.2.html)
+sections 2.1, 2.2, 3.1 and 6 define status progression, feature
+acceptance, modern version bit 32 and platform access bit 33.
+The driver must confirm feature acceptance before proceeding with
+setup. Queue use waits for driver readiness. The device identifier
+for the block protocol is 2. Without multiqueue the request queue
+has index zero.
+
+Sections 2.5, 4.1.4 and 5.2.3 through 5.2.5 define the PCI
+configuration generation and block layout. Read the generation
+on both sides of the observations. Even the capacity alone can
+span two accesses. The generation is an eight-bit consistency
+indicator, separate from a driver session's lifetime.
+
+| Offset in device configuration | Little-endian value | Feature bit |
+| ---: | --- | ---: |
+| 0, 4 | Low and high halves of capacity in 512-byte sectors | Always |
+| 8 | Byte ceiling for one segment | 1 |
+| 12 | Maximum segments | 2 |
+| 20 | Logical block size in bytes | 6 |
+
+Section 2.7 bounds a split queue to a power of two through 32768
+entries and limits a chain to 2³² bytes. The [Linux limits calculation](https://github.com/gregkh/linux/blob/v7.2.9/drivers/block/virtio_blk.c#L1182-L1213)
+combines device and mapping limits, reserves space for the header
+and status, and uses one data segment when the count is absent or
+zero. [QEMU 10.2.2](https://github.com/qemu/qemu/blob/v10.2.2/hw/block/virtio-blk.c#L1057-L1088)
+can derive the segment count from queue depth. Do not infer the
+negotiated values from the board's queue size. These constraints
+feed [TK-VIRTIO-CONFIG-001](../../design/root-block.md#tk-virtio-config-001)
+and [block messages](#lk-driver-block-002--read-and-identity-messages).
+Recheck status, layout and limits when the baseline, transport or
+queue format changes.
+
+## LK-DRIVER-BLOCK-004 — Associating split queue completions
+
+Reviewed for Linux 7.2.9 and the [modern Q35 block device](../x86_64/platform-and-board.md#lk-x64-virtio-001--qualified-initial-virtual-device-set)
+with a direct split queue. [VIRTIO 1.2](https://docs.oasis-open.org/virtio/virtio/v1.2/virtio-v1.2.html)
+sections 2.7.6 through 2.7.8 and 2.7.13 through 2.7.14 distinguish
+the available ring position, the used ring position and the head
+of a descriptor chain. Both next-position counters start at zero
+and wrap after 65535. The slot is the counter modulo queue depth.
+An available entry cannot be withdrawn by moving the counter back.
+The driver must tolerate a notification without any new used entry.
+
+The device returns the chain head and written length. The
+[Linux block completion path](https://github.com/gregkh/linux/blob/v7.2.9/drivers/block/virtio_blk.c#L329-L355)
+obtains the associated request from the queue. The sector and
+driver ticket are absent from the returned ring entry. The driver
+needs its own association for as long as the chain is outstanding.
+The index cannot distinguish two full laps of the same queue.
+These observations constrain [TK-VIRTIO-PORT-001](../../design/root-block.md#tk-virtio-port-001)
+above [queue configuration](#lk-driver-block-003--negotiating-a-storage-session)
+and [block messages](#lk-driver-block-002--read-and-identity-messages).
+Recheck the ordering and completion contract before negotiating
+packed queues, in-order batching or a different transport.
+
+## LK-DRIVER-GPT-001 — Locating the root partition
+
+Reviewed for Linux 7.2.9 with [EFI partition support](../../labs/qemu/x86_64/reference-kernel.config).
+The [saved Linux inventories](../../labs/qemu/x86_64/results/verification.json)
+show partitions 1, 14 and 15 and the distribution boot names a GUID
+in `root=PARTUUID`. The reference boot requests `/dev/vda1`. These
+observations motivate GPT support. They provide no partition bytes
+or exact extent.
+
+[UEFI 2.11, sections 5.2 and 5.3](https://uefi.org/specs/UEFI/2.11/05_GUID_Partition_Table_Format.html)
+place a protective MBR at the start of the disk and the primary
+header at logical block 1. The entry array has its own location.
+Fields use little endian. For the [header and array checks](https://github.com/gregkh/linux/blob/v7.2.9/block/partitions/efi.c#L318-L420),
+use [reflected CRC-32](https://github.com/gregkh/linux/blob/v7.2.9/block/partitions/efi.c#L105-L120)
+with both complements. Zero the header checksum field for the
+header calculation. Cover the declared entry bytes including empty
+slots. Exclude padding beyond the array.
+
+Linux [retains slot numbers](https://github.com/gregkh/linux/blob/v7.2.9/block/partitions/efi.c#L682-L702)
+even when earlier slots are empty. Both endpoints belong to a
+partition. Multiply the starting block and block count by the
+logical block size divided by 512 to get [block layer sectors](#lk-driver-block-001--partition-reads-over-modern-virtio).
+A protective record's [reported size may be stale](https://github.com/gregkh/linux/blob/v7.2.9/block/partitions/efi.c#L193-L212).
+It cannot establish the partition extent.
+
+When refreshing the [Topal reader](../../design/root-block.md#tk-gpt-read-001),
+recheck protective and hybrid layouts, entry widths, slot limits,
+logical sizes, resized media and [alternate selection](https://github.com/gregkh/linux/blob/v7.2.9/block/partitions/efi.c#L576-L633).
+The primary path alone does not establish recovery support.
+
 ## LK-DRIVER-FUNCTIONAL-001 — Userspace-facing frameworks
 
 Functional subsystems translate device completion into stable UAPI. Initial

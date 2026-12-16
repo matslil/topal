@@ -239,6 +239,150 @@ fn emits_contextual_int_list_functions_as_finite_loops() {
 }
 
 #[test]
+fn emits_inline_product_lists_with_aligned_links_and_exact_fold_patterns() {
+    // TOPAL-LIST-APPEND-001, TOPAL-COLLECTION-SELECT-001, TOPAL-COLLECTION-FOLD-001,
+    // TOPAL-LIST-FIRST-001, TOPAL-DECISION-LIST-001, TOPAL-LIST-CONTAINS-ENTRY-001
+    let program = analyze_for_compiler(include_str!(
+        "../../../../../examples/language/list-product-values.t"
+    ))
+    .unwrap();
+    let llvm = Generator::new(&program, "list-product-values.t").emit();
+    assert!(llvm.contains("store { ptr, ptr, ptr, i1 }"));
+    assert!(llvm.contains("load { ptr, ptr, ptr, i1 }"));
+    assert!(llvm.contains("call ptr @topal.platform.allocate(i64 40)"));
+    assert!(llvm.contains("product.query.check"));
+    assert!(llvm.contains("product.first.none"));
+    assert!(llvm.contains("list.decision.entry"));
+    assert!(llvm.contains("phi { ptr, ptr }"));
+    assert!(llvm.lines().any(|line| {
+        line.contains("name: \"remaining\"") && line.contains("offset: 256")
+    }));
+}
+
+#[test]
+fn emits_optional_list_state_across_product_rows() {
+    // TOPAL-COLLECTION-FOLD-001, TOPAL-TYPE-PRODUCT-001
+    let source = r#"use language (version is v0.1)
+choose is fn ((previous : Optional List Int, include : Boolean, value : List Int)) -> Optional List Int
+  include
+    true then Some value
+    false then previous
+
+absent : Optional List Int is None
+empty : List Int is Empty
+rows : List (Int, Boolean, List Int) is Entry ((4, true, empty), Empty)
+rows fold absent { previous, (id, include, value) } choose (previous, include, value)
+"#;
+    let program = analyze_for_compiler(source).unwrap();
+    let llvm = Generator::new(&program, "optional-list-fold.t").emit();
+    assert!(llvm.contains("load { ptr, i1, ptr }"));
+    assert!(llvm.contains("phi ptr"));
+    assert!(llvm.contains("call ptr @topal.runtime.optional.some"));
+    assert!(llvm.contains("call ptr @topal.runtime.optional.none"));
+}
+
+#[test]
+fn inline_product_folds_use_a_complete_row_and_an_independent_sum_state() {
+    // TOPAL-COLLECTION-FOLD-001, TOPAL-TYPE-PRODUCT-001, TOPAL-COMPILER-SUM-001
+    let source = include_str!("../../../../../examples/language/list-product-sum-fold.t");
+    let program = analyze_for_compiler(source).unwrap();
+    let llvm = Generator::new(&program, "list-product-sum-fold.t").emit();
+    assert!(llvm.contains("list.fold.loop"));
+    assert!(llvm.contains("load { ptr, ptr, ptr }"));
+    assert!(llvm.contains("phi { i32, { ptr, ptr, ptr } }"));
+    assert!(llvm.contains("name: \"Choice\""));
+}
+
+#[test]
+fn nested_list_folds_keep_the_inner_list_and_sum_state() {
+    // TOPAL-COLLECTION-FOLD-001, TOPAL-COMPILER-LIST-NESTED-INT-001, TOPAL-COMPILER-SUM-001
+    let source = include_str!("../../../../../examples/language/nested-list-sum-fold.t");
+    let program = analyze_for_compiler(source).unwrap();
+    let llvm = Generator::new(&program, "nested-list-sum-fold.t").emit();
+    assert!(llvm.contains("list.fold.loop"));
+    assert!(llvm.contains("phi { i32, ptr, ptr }"));
+    assert!(llvm.contains("call ptr @topal.runtime.list.int.concat("));
+    assert!(llvm.contains("name: \"Prefix\""));
+}
+
+#[test]
+fn nested_int_entry_search_compares_complete_inner_lists() {
+    // TOPAL-LIST-CONTAINS-ENTRY-001, TOPAL-COMPILER-LIST-NESTED-INT-001
+    let source = r#"use language (version is v0.1)
+blank : List Int is Empty
+name : List Int is Entry (7, Empty)
+rows : List List Int is Entry (blank, Entry (name, Empty))
+rows contains-entry (blank append 7)
+"#;
+    let program = analyze_for_compiler(source).unwrap();
+    let llvm = Generator::new(&program, "nested-entry.t").emit();
+    assert!(llvm.contains("product.query.check"));
+    assert!(llvm.contains("call i1 @topal.runtime.list.int.equal("));
+    assert!(!llvm.contains("call i1 @topal.runtime.list.int.contains.entry("));
+}
+
+#[test]
+fn inline_product_node_sizes_include_padding_and_the_final_link() {
+    // TOPAL-TYPE-PRODUCT-001, TOPAL-TYPE-LIST-CONSTRUCT-001
+    use CompilerType::{Boolean, Int, List, Optional, String as Text, Tuple};
+    for (fields, offset) in [
+        (vec![Boolean, Boolean, Boolean], 8),
+        (vec![Text, List(Box::new(Int))], 16),
+        (vec![Boolean, Int, Boolean], 24),
+        (vec![Int, Int, Int, Int], 32),
+        (vec![Int, Int, Int, Int, Optional(Box::new(Int)), Boolean], 48),
+    ] {
+        let row = Tuple(fields);
+        assert!(row.is_inline_list_product());
+        assert_eq!(list_link_offset(&row), offset);
+    }
+    assert!(!Tuple(vec![Int, Int, Int]).is_inline_list_product());
+    assert!(!Tuple(vec![Int, CompilerType::Function]).is_inline_list_product());
+}
+
+#[test]
+fn emits_string_fold_with_an_exact_tagged_state() {
+    // TOPAL-COLLECTION-FOLD-001, TOPAL-COMPILER-SUM-001
+    let source = r#"use language (version is v0.1)
+Progress is Union
+  Idle
+  Pending : String
+
+values : List String is Entry ("one", Entry ("two", Empty))
+values fold Idle { state, item } Pending item
+"#;
+    let program = analyze_for_compiler(source).unwrap();
+    let state = llvm_value_type(&program.main.result.value_type);
+    let llvm = Generator::new(&program, "tagged-fold.t").emit();
+    assert!(llvm.contains("list.fold.loop"));
+    assert!(llvm.contains(&format!("phi {state} [")));
+    assert!(llvm.contains(&format!("extractvalue {state} ")));
+}
+
+#[test]
+fn emits_triple_list_decision_and_boolean_fold_over_the_tail() {
+    // TOPAL-LIST-PREPEND-001, TOPAL-DECISION-LIST-001, TOPAL-COLLECTION-FOLD-001
+    let source = r#"use language (version is v0.1)
+check is fn (rows : List (Int, Int, Int)) -> Boolean
+  rows
+    Empty then false
+    Entry (head, rest) then rest fold false { found, (a, b, c) } found or (c = 7)
+
+values : List (Int, Int, Int) is Entry ((4, 2, 7), Empty)
+check (values prepend (4, 2, 8))
+"#;
+    let program = analyze_for_compiler(source).unwrap();
+    let llvm = Generator::new(&program, "triple-tail.t").emit();
+    assert!(llvm.contains("list.decision.entry"));
+    assert!(llvm.contains("list.fold.loop"));
+    assert!(llvm.contains("phi i1 [false,"));
+    let tails = llvm
+        .lines()
+        .filter(|line| line.contains("getelementptr i8, ptr") && line.contains(", i64 24"));
+    assert!(tails.count() >= 2);
+}
+
+#[test]
 fn emits_int_pair_list_product_map_without_a_generic_runtime() {
     // TOPAL-TYPE-LIST-CONSTRUCT-001, TOPAL-COLLECTION-MAP-001,
     // TOPAL-FUNCTION-ANONYMOUS-001,
@@ -265,6 +409,23 @@ fn emits_int_pair_list_product_map_without_a_generic_runtime() {
     assert!(llvm.contains("list.map.loop"));
     assert!(llvm.contains("<anonymous fn/1>"));
     assert!(!llvm.contains("call ptr %"));
+}
+
+#[test]
+fn emits_list_display_for_integer_rows_with_nested_lists_and_flags() {
+    // TOPAL-TYPE-LIST-CONSTRUCT-001, TOPAL-COMPILER-PLATFORM-001
+    let source = r#"use language (version is v0.1)
+numbers : List Int is Entry (-1, Empty)
+rows : List (Int, List Int) is Entry ((4, numbers), Empty)
+flags : List (Int, Int, Boolean, Boolean) is Entry ((3, 5, true, false), Empty)
+triples : List (Int, Int, Int) is Entry ((7, 8, 9), Empty)
+(rows, flags append (5, 6, false, true), triples)
+"#;
+    let program = analyze_for_compiler(source).unwrap();
+    let llvm = Generator::new(&program, "list-row-display.t").emit();
+    assert!(llvm.contains("print.list.advance"));
+    assert!(llvm.contains("load i1, ptr"));
+    assert!(llvm.contains("call void @topal.runtime.int.print"));
 }
 
 #[test]

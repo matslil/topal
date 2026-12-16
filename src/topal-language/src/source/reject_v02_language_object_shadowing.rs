@@ -1213,6 +1213,7 @@ fn evaluate_arithmetic_error_code(
     Some(Value::Enum {
         type_name: "lang arithmetic ArithmeticErrorCode".to_owned(),
         alternative: code.to_owned(),
+        declaration: None,
     })
 }
 
@@ -1243,6 +1244,7 @@ fn evaluate_generator_error_code(
     Some(Value::Enum {
         type_name: "lang generator GeneratorErrorCode".to_owned(),
         alternative: "generator-closed".to_owned(),
+        declaration: None,
     })
 }
 
@@ -1272,19 +1274,22 @@ fn declare_enum(
         }
     }
     session.declared_names.insert(name_text.to_owned());
-    session.enum_types.insert(
-        name_text.to_owned(),
+    let declaration = EnumDeclaration(Rc::new(
         alternatives
             .iter()
             .map(|(alternative, _)| alternative.clone())
             .collect(),
-    );
+    ));
+    session
+        .enum_types
+        .insert(name_text.to_owned(), declaration.clone());
     for (alternative, _) in alternatives {
         session.bindings.insert(
             alternative.clone(),
             Value::Enum {
                 type_name: name_text.to_owned(),
                 alternative: alternative.clone(),
+                declaration: Some(declaration.clone()),
             },
         );
         session.declared_names.insert(alternative);
@@ -1331,7 +1336,10 @@ fn declare_union(
         declared.insert(alternative_name.to_owned(), classifier.clone());
         session.declared_names.insert(alternative_name.to_owned());
     }
-    session.union_types.insert(type_name.to_owned(), declared);
+    let declaration = Rc::new(declared);
+    session
+        .union_types
+        .insert(type_name.to_owned(), Rc::clone(&declaration));
     session.declared_names.insert(type_name.to_owned());
     let supports_equality = session.classifier_supports_equality(type_name);
     for alternative in alternatives
@@ -1343,6 +1351,7 @@ fn declare_union(
             alternative_name.to_owned(),
             Value::Union(Box::new(UnionValue {
                 type_name: type_name.to_owned(),
+                declaration: Rc::clone(&declaration),
                 alternative: alternative_name.to_owned(),
                 payload_classifier: None,
                 payload: None,
@@ -1372,7 +1381,9 @@ fn declare_variant(
         .enumerate()
         .map(|(index, classifier)| (format!("at {index}"), Some(classifier)))
         .collect();
-    session.union_types.insert(type_name.to_owned(), declared);
+    session
+        .union_types
+        .insert(type_name.to_owned(), Rc::new(declared));
     session.declared_names.insert(type_name.to_owned());
     trace.record(TraceEvent {
         event: "variant.declared",

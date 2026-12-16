@@ -984,7 +984,12 @@ impl Analyzer {
                     ..
                 } if sum.positional => {
                     let matcher_type = self.source.slice(type_name);
-                    if matcher_type != sum.name {
+                    if self
+                        .nominals_at(type_name)
+                        .sums
+                        .get(matcher_type)
+                        .is_none_or(|(declared, _)| declared != sum)
+                    {
                         return Err(source_diagnostic(
                             &self.source,
                             "E-VARIANT-TYPE",

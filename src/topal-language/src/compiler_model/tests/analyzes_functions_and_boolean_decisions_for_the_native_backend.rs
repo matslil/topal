@@ -254,6 +254,23 @@ fn models_optional_construction_boundaries_decisions_and_equality() {
 }
 
 #[test]
+fn models_optional_booleans_without_equating_absence_and_false() {
+    // TOPAL-TYPE-OPTIONAL-CONSTRUCT-001, TOPAL-TYPE-OPTIONAL-BOUNDARY-001,
+    // TOPAL-DECISION-OPTIONAL-001, TOPAL-TYPE-OPTIONAL-EQUALITY-001
+    let source = include_str!("../../../../../examples/language/optional-boolean-values.t");
+    let program = analyze_for_compiler(source).unwrap();
+    let CompilerType::Tuple(fields) = &program.main.result.value_type else {
+        panic!("expected all three observations and comparisons")
+    };
+    let reading = CompilerType::Optional(Box::new(CompilerType::Boolean));
+    assert_eq!(&fields[..3], &[reading.clone(), reading.clone(), reading]);
+    assert_eq!(&fields[3..6], &[CompilerType::String, CompilerType::String, CompilerType::String]);
+    assert_eq!(fields[6..], vec![CompilerType::Boolean; 6]);
+    let wrong = source.replace("yes = (Some true)", "yes = (Some 1)");
+    assert_eq!(analyze_for_compiler(&wrong).unwrap_err().code, "E-TYPE-MISMATCH");
+}
+
+#[test]
 fn models_optional_rational_values_and_equality() {
     // TOPAL-TYPE-OPTIONAL-CONSTRUCT-001, TOPAL-TYPE-OPTIONAL-CONTEXT-001,
     // TOPAL-TYPE-OPTIONAL-BOUNDARY-001, TOPAL-DECISION-OPTIONAL-001,
@@ -1188,6 +1205,40 @@ fn models_closed_string_character_foreach() {
             ..
         }) if characters.is_empty()
     ));
+}
+
+#[test]
+fn known_character_lists_keep_order_without_recursive_entry_expressions() {
+    // TOPAL-STRING-CHARACTERS-COLLECT-001, TOPAL-COMPILER-LIST-CHARACTER-CORE-001
+    let text = "a\u{301}👩‍🔬a\u{301}";
+    let source = format!(
+        "use language (version is v0.1)\n(collect (characters \"{text}\"), unicode-scalar-characters \"{text}\", collect (characters \"\"))\n"
+    );
+    let program = analyze_for_compiler(&source).unwrap();
+    let CompilerExpressionKind::Tuple(fields) = &program.main.result.kind else {
+        panic!("expected three character lists")
+    };
+    let expected = [
+        vec!["a\u{301}", "👩‍🔬", "a\u{301}"],
+        vec!["a", "\u{301}", "👩", "\u{200d}", "🔬", "a", "\u{301}"],
+        vec![],
+    ];
+    assert_eq!(fields.len(), expected.len());
+    for (field, entries) in fields.iter().zip(expected) {
+        let CompilerExpressionKind::KnownCharacterList { characters, .. } = &field.kind else {
+            panic!("expected a flat sequence of known characters")
+        };
+        assert_eq!(*characters, entries);
+    }
+
+    let long = "0123456789".repeat(200);
+    let source = format!("use language (version is v0.1)\ncollect (characters \"{long}\")\n");
+    let program = analyze_for_compiler(&source).unwrap();
+    let CompilerExpressionKind::KnownCharacterList { characters, .. } = &program.main.result.kind else {
+        panic!("expected a single character sequence")
+    };
+    assert_eq!(characters.len(), 2000);
+    assert_eq!(characters.concat(), long);
 }
 
 #[test]

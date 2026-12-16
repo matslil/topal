@@ -149,6 +149,7 @@ impl Session {
             return Ok(Value::Enum {
                 type_name: "Endian".into(),
                 alternative: name.into(),
+                declaration: None,
             });
         }
         if matches!(name, "ReadWrite" | "ReadOnly" | "WriteOnly" | "Reserved") {
@@ -160,6 +161,7 @@ impl Session {
             return Ok(Value::Enum {
                 type_name: "Access".into(),
                 alternative: name.into(),
+                declaration: None,
             });
         }
         if matches!(name, "MostSignificantFirst" | "LeastSignificantFirst") {
@@ -171,6 +173,7 @@ impl Session {
             return Ok(Value::Enum {
                 type_name: "BitOrder".into(),
                 alternative: name.into(),
+                declaration: None,
             });
         }
         if matches!(name, "Natural" | "Packed") {
@@ -182,6 +185,7 @@ impl Session {
             return Ok(Value::Enum {
                 type_name: "Packing".into(),
                 alternative: name.into(),
+                declaration: None,
             });
         }
         if name == "Declared" {
@@ -193,6 +197,7 @@ impl Session {
             return Ok(Value::Enum {
                 type_name: "FieldOrder".into(),
                 alternative: name.into(),
+                declaration: None,
             });
         }
         if matches!(name, "AfterTag" | "Overlay") {
@@ -204,6 +209,7 @@ impl Session {
             return Ok(Value::Enum {
                 type_name: "PayloadPlacement".into(),
                 alternative: name.into(),
+                declaration: None,
             });
         }
         if matches!(name, "NoLength" | "NoTerminator") {
@@ -215,6 +221,7 @@ impl Session {
             return Ok(Value::Enum {
                 type_name: "LayoutPolicy".into(),
                 alternative: name.into(),
+                declaration: None,
             });
         }
         if matches!(
@@ -242,6 +249,7 @@ impl Session {
             return Ok(Value::Enum {
                 type_name: "LayoutEncoding".into(),
                 alternative: name.into(),
+                declaration: None,
             });
         }
         if matches!(
@@ -549,8 +557,9 @@ impl Session {
             if matches!(self.bindings.get(source.slice(*alias)), Some(Value::Namespace(_))))
     }
 
-    fn evaluate_bound_namespace_application(
+    fn evaluate_namespace_application(
         &self,
+        caller: &Self,
         source: &SourceText,
         items: &[Expression],
         span: Span,
@@ -610,20 +619,7 @@ impl Session {
             rule: "TOPAL-NAMESPACE-ALIAS-001",
             detail: member_name,
         });
-        let mut qualified = self.clone();
-        qualified.bindings = namespace.bindings.clone();
-        *qualified.functions = namespace.functions.clone();
-        *qualified.generators = namespace.generators.clone();
-        if remainder.is_empty() {
-            return qualified.resolve_identifier(source, *member, trace);
-        }
-        let expression = Expression::Application {
-            items: std::iter::once(Expression::Identifier(*member))
-                .chain(remainder.iter().cloned())
-                .collect(),
-            span,
-        };
-        qualified.evaluate_expression(source, &expression, trace)
+        self.apply_namespace_member(caller, source, namespace, *member, remainder, span, trace)
     }
 
     fn evaluate_root_qualified_application(
@@ -669,20 +665,65 @@ impl Session {
             rule: "TOPAL-NAMESPACE-ROOT-001",
             detail: member_name,
         });
-        let mut qualified = self.clone();
+        self.apply_namespace_member(self, source, &namespace, *member, remainder, span, trace)
+    }
+
+    // TOPAL-NAMESPACE-OVERLOAD-001 and TOPAL-FUNCTION-STATIC-UNARY-001.
+    // The path selects the declarations. Its argument still belongs to the
+    // original caller, even after traversing several nested namespaces.
+    #[allow(clippy::too_many_arguments)]
+    fn apply_namespace_member(
+        &self,
+        caller: &Self,
+        source: &SourceText,
+        namespace: &NamespaceValue,
+        member: Span,
+        remainder: &[Expression],
+        span: Span,
+        trace: &mut impl TraceSink,
+    ) -> Result<Value, Diagnostic> {
+        let mut qualified = Box::new(self.clone());
         qualified.bindings = namespace.bindings.clone();
         *qualified.functions = namespace.functions.clone();
         *qualified.generators = namespace.generators.clone();
         if remainder.is_empty() {
-            return qualified.resolve_identifier(source, *member, trace);
+            return qualified.resolve_identifier(source, member, trace);
         }
-        let expression = Expression::Application {
-            items: std::iter::once(Expression::Identifier(*member))
-                .chain(remainder.iter().cloned())
-                .collect(),
-            span,
-        };
-        qualified.evaluate_expression(source, &expression, trace)
+        let name = source.slice(member);
+        if let [operand] = remainder {
+            let selected = match namespace.bindings.get(name) {
+                Some(Value::NamedFunction(function)) => {
+                    trace.record(TraceEvent {
+                        event: "function.value.called",
+                        rule: "TOPAL-FUNCTION-VALUE-001",
+                        detail: &function.name,
+                    });
+                    Some(&function.candidates)
+                }
+                None => namespace.functions.get(name),
+                _ => None,
+            };
+            if let Some(candidates) = selected {
+                let argument = caller.evaluate_expression(source, operand, trace)?;
+                return qualified.invoke_user_function_candidates(
+                    source,
+                    name,
+                    member,
+                    operand.span(),
+                    argument,
+                    span,
+                    candidates,
+                    trace,
+                );
+            }
+        }
+        let items: Vec<_> = std::iter::once(Expression::Identifier(member))
+            .chain(remainder.iter().cloned())
+            .collect();
+        if qualified.is_bound_namespace_application(source, &items) {
+            return qualified.evaluate_namespace_application(caller, source, &items, span, trace);
+        }
+        qualified.evaluate_expression(source, &Expression::Application { items, span }, trace)
     }
 
     fn evaluate_bound_named_function_call(
@@ -773,7 +814,7 @@ impl Session {
             .iter()
             .find(|function| {
                 (!self.static_context || function.is_static)
-                    && user_function_accepts(function, &argument)
+                    && user_function_accepts(function, &argument, self)
             })
             .cloned();
         let Some(function) = function else {
@@ -812,13 +853,16 @@ impl Session {
             });
         }
         let signature = function_signature(name, &function);
-        let recursion_rule = recursion_rule_for_call(&self.call_stack, name, &signature, &function);
-        if self
+        // TOPAL-FUNCTION-RECURSION-OVERLOAD-IDENTITY-001. A printed
+        // signature alone cannot identify a declaration across modules.
+        let cycle = self
             .call_stack
             .iter()
-            .any(|active| active.signature == signature)
-            && recursion_rule.is_none()
-        {
+            .position(|active| Rc::ptr_eq(&active.body, &function.body))
+            .map(|start| &self.call_stack[start..]);
+        let recursion_rule =
+            cycle.and_then(|calls| recursion_rule_for_call(calls, name, &function));
+        if cycle.is_some() && recursion_rule.is_none() {
             return Err(diagnostic(
                 source,
                 "E-UNPROVEN-RECURSION",
@@ -850,9 +894,10 @@ impl Session {
                 detail: &signature,
             });
         }
+        let module = function.metadata.module.as_deref();
         let mut function_scope = Box::new(Self {
             bindings: function.bindings.clone(),
-            functions: self.functions.clone(),
+            functions: Box::new(module.map_or(&*self.functions, |m| &m.functions).clone()),
             generators: self.generators.clone(),
             root_namespace: Some(self.effective_root_namespace()),
             defining_context: function_defining_context(&function),
@@ -861,11 +906,17 @@ impl Session {
             documentation: self.documentation.clone(),
             language_version: self.language_version,
             language_features: self.language_features.clone(),
-            declared_libraries: self.declared_libraries.clone(),
+            declared_libraries: module
+                .map_or(&self.declared_libraries, |m| &m.declared_libraries)
+                .clone(),
             consumed_names: BTreeSet::new(),
             local_function_names: BTreeSet::new(),
-            enum_types: self.enum_types.clone(),
-            union_types: self.union_types.clone(),
+            enum_types: module.map_or(&self.enum_types, |m| &m.enum_types).clone(),
+            union_types: Box::new(
+                module
+                    .map_or(&*self.union_types, |m| &m.union_types)
+                    .clone(),
+            ),
             generic_types: BTreeMap::new(),
             call_stack: self.call_stack.clone(),
             static_context: function.is_static,
@@ -875,7 +926,7 @@ impl Session {
         });
         function_scope.call_stack.push(ActiveCall {
             name: name.to_owned(),
-            signature: signature.clone(),
+            body: Rc::clone(&function.body),
             termination_rule: function.termination_rule,
             recursion_target: function.recursion_target.clone(),
         });

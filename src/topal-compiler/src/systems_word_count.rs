@@ -1,0 +1,296 @@
+//! Isolated count computation with a checked scalar result. TK-DEC-399.
+use super::{
+    K, NumericPolicy, Op, SystemsNumericAllocationBound, Value, predicate::check_word_source,
+};
+use crate::{CompileError, artifact::sha256};
+use num_bigint::BigInt;
+use serde::Serialize;
+use std::collections::BTreeMap;
+use topal_language::compiler::CompilerExpression;
+
+/// Allocation and LLVM evidence only. No library or kernel entry accepts this record.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct SystemsWordCountComponent {
+    pub schema: String,
+    pub qualification: String,
+    pub target: String,
+    pub source_export: String,
+    pub arity: usize,
+    pub source_sha256: String,
+    pub checked_client_sha256: String,
+    pub allocation: SystemsNumericAllocationBound,
+    pub llvm_sha256: String,
+    pub llvm: String,
+}
+
+/// Check a public count over one to four unrestricted `Int` arguments.
+/// Every input and the returned count must fit an unsigned 64-bit word.
+///
+/// # Errors
+///
+/// Rejects imports, mismatched signatures, unsupported source, excessive
+/// temporary storage or a result without a proof over all input words.
+pub fn emit_systems_word_count_component(
+    source: &str,
+    export: &str,
+    arity: usize,
+) -> Result<SystemsWordCountComponent, CompileError> {
+    let unit = check_word_source(source, export, NumericPolicy::WordCount(arity))?;
+    let llvm = crate::codegen::emit_numeric_kernel_library(&unit)?;
+    Ok(SystemsWordCountComponent {
+        schema: "topal.word-count-component.x86_64/1".into(),
+        qualification: "allocation and IR only, execution and publication unqualified".into(),
+        target: "x86_64-unknown-none".into(),
+        source_export: export.into(),
+        arity,
+        source_sha256: sha256(source.as_bytes()),
+        checked_client_sha256: sha256(unit.program.source.as_str().as_bytes()),
+        allocation: unit.allocation,
+        llvm_sha256: sha256(llvm.as_bytes()),
+        llvm,
+    })
+}
+
+// Only the true branch inherits this fact about one immutable storage
+// identity. Both branches are still checked, even if a test is constant.
+pub(super) fn positive_branch(
+    test: &CompilerExpression,
+    env: &BTreeMap<String, Value>,
+) -> Option<BTreeMap<String, Value>> {
+    let K::Binary {
+        operation,
+        left,
+        right,
+    } = &test.kind
+    else {
+        return None;
+    };
+    let (K::Local(name), K::Int(zero)) = (&left.kind, &right.kind) else {
+        return None;
+    };
+    if zero != &BigInt::from(0) {
+        return None;
+    }
+    let lower = match operation {
+        Op::Greater => BigInt::from(1),
+        Op::GreaterEqual => BigInt::from(0),
+        _ => return None,
+    };
+    let Value::Number(range) = env.get(name)? else {
+        return None;
+    };
+    if lower <= range.0 || lower > range.1 {
+        return None;
+    }
+    let mut branch = env.clone();
+    branch.insert(
+        name.clone(),
+        Value::Number(super::Range(lower, range.1.clone())),
+    );
+    Some(branch)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::systems_numeric_library::predicate::verify_word_ir;
+
+    const DIFFERENCE: &str = "use language (version is v0.1)\n\
+        pub amount is fn (size : Int, offset : Int) -> Int\n  remaining is size - offset\n  remaining > 0\n    true then remaining\n    false then 0\n";
+
+    fn compile(source: &str) -> Result<SystemsWordCountComponent, CompileError> {
+        emit_systems_word_count_component(source, "amount", 2)
+    }
+
+    #[test]
+    fn file_read_size_uses_the_complete_owner_source() {
+        // TK-VFS-READ-COUNT-001, TOPAL-SYSTEMS-NUMERIC-RUNTIME-001
+        let file = include_str!("../../../linux-kernel/kernel/vfs/immutable-file.t");
+        let checked = emit_systems_word_count_component(file, "file-read-size", 4).unwrap();
+        assert_eq!(checked.source_sha256, sha256(file.as_bytes()));
+        assert_eq!(checked.source_export, "file-read-size");
+        assert_eq!(checked.arity, 4);
+        assert_eq!(checked.target, "x86_64-unknown-none");
+        assert_eq!(checked.allocation.bridge_bytes, 96);
+        assert_eq!(checked.allocation.maximum_operand_bits, 64);
+        assert_eq!(checked.allocation.source_evaluation_bytes, 256);
+        assert_eq!(checked.allocation.header_bytes, 32);
+        assert_eq!(checked.allocation.maximum_bytes, 384);
+        let bridge = checked
+            .llvm
+            .split_once("define i64 @topal_word_count_component_v1(")
+            .unwrap()
+            .1;
+        for i in 0..4 {
+            assert!(bridge.contains(&format!(
+                "%value{i} = call ptr @topal.count.runtime.int.from.u64(i64 %word{i})"
+            )));
+        }
+        assert!(bridge.contains("(ptr %value0, ptr %value1, ptr %value2, ptr %value3)"));
+        verify_word_ir(&checked.llvm);
+    }
+
+    #[test]
+    fn exact_difference_and_checked_result() {
+        // TOPAL-SYSTEMS-NUMERIC-RUNTIME-001, TK-DEC-399
+        let result = compile(DIFFERENCE).unwrap();
+        assert_eq!(result.source_sha256, sha256(DIFFERENCE.as_bytes()));
+        assert_eq!(result.llvm_sha256, sha256(result.llvm.as_bytes()));
+        assert_eq!(
+            result.allocation.certificate,
+            "topal.word-count-allocation/1"
+        );
+        assert_eq!(result.allocation.maximum_operand_bits, 64);
+        assert_eq!(result.allocation.source_evaluation_bytes, 256);
+        assert_eq!(result.allocation.bridge_bytes, 48);
+        assert_eq!(result.allocation.maximum_bytes, 336);
+        assert!(
+            result
+                .qualification
+                .contains("execution and publication unqualified")
+        );
+        let llvm = &result.llvm;
+        verify_word_ir(llvm);
+        let bridge = llvm
+            .split_once("define i64 @topal_word_count_component_v1(")
+            .unwrap()
+            .1;
+        assert!(bridge.starts_with("i64 %word0, i64 %word1)"));
+        assert!(bridge.contains("call fastcc ptr @topal.measure."));
+        assert!(bridge.contains("(ptr %value0, ptr %value1)"));
+        assert!(bridge.contains("call i64 @topal.count.word(ptr %result)"));
+        let reader = bridge
+            .split_once("define internal i64 @topal.count.word(")
+            .unwrap()
+            .1;
+        let (zero, number) = reader.split_once("number:\n").unwrap();
+        assert!(zero.contains("br i1 %canonical, label %return.zero, label %invalid"));
+        assert!(zero.contains("ret i64 0"));
+        assert!(!zero.contains("load i32"));
+        assert!(number.contains("icmp eq i64 %count.sign, 0"));
+        assert!(number.contains("icmp ule i64 %count.length, 2"));
+        assert!(
+            number.contains("br i1 %count.high.nonzero, label %count.high.valid, label %invalid")
+        );
+        assert!(number.contains("icmp uge i64 %count.value, 1"));
+        assert!(number.contains("call void @topal_kernel_numeric_abort_v1()"));
+    }
+
+    #[test]
+    fn positive_fact_is_local_to_one_binding_and_branch() {
+        let equal = DIFFERENCE.replace("remaining > 0", "remaining >= 0");
+        let a = compile(DIFFERENCE).unwrap();
+        let b = compile(&equal).unwrap();
+        assert_ne!(a.checked_client_sha256, b.checked_client_sha256);
+        assert_ne!(a.llvm_sha256, b.llvm_sha256);
+        verify_word_ir(&b.llvm);
+        for source in [
+            DIFFERENCE.replace("false then 0", "false then remaining"),
+            DIFFERENCE.replace("remaining > 0", "offset > 0"),
+            DIFFERENCE.replace("remaining > 0", "remaining < 0"),
+            DIFFERENCE.replace("true then remaining", "true then remaining + 1"),
+            DIFFERENCE.replace("false then 0", "false then 18446744073709551616"),
+        ] {
+            let error = compile(&source).unwrap_err();
+            assert!(
+                error.to_string().contains("outside unsigned word range"),
+                "{error}"
+            );
+        }
+    }
+
+    #[test]
+    fn signed_paths_charge_each_operation_and_reject_unproven_lower_bounds() {
+        let strict = DIFFERENCE.replace("true then remaining", "true then remaining - 1");
+        let two = compile(&strict).unwrap();
+        assert_eq!(two.allocation.source_evaluation_bytes, 512);
+        assert_eq!(two.allocation.maximum_bytes, 592);
+        verify_word_ir(&two.llvm);
+        let inclusive = strict.replace("remaining > 0", "remaining >= 0");
+        assert!(
+            compile(&inclusive)
+                .unwrap_err()
+                .to_string()
+                .contains("outside unsigned word range")
+        );
+
+        // The extra carry exists even though the result is a single byte.
+        let wide = "use language (version is v0.1)\npub amount is fn (a : Int, b : Int) -> Int\n  (a + b) % 256\n";
+        let checked = compile(wide).unwrap();
+        assert_eq!(checked.allocation.maximum_operand_bits, 65);
+        verify_word_ir(&checked.llvm);
+        let expensive = ["(a % 256)"; 7].join(" + ");
+        let excessive = wide.replace("(a + b) % 256", &expensive);
+        assert!(
+            compile(&excessive)
+                .unwrap_err()
+                .to_string()
+                .contains("allocation exceeds")
+        );
+    }
+
+    #[test]
+    fn proof_budget_is_separate_from_runtime_storage() {
+        let unit = check_word_source(DIFFERENCE, "amount", NumericPolicy::WordCount(2)).unwrap();
+        let mut bounds = super::super::Bounds {
+            word_count: true,
+            visits: 65536,
+            ..Default::default()
+        };
+        let error = bounds
+            .expression(&unit.program.main.result, &BTreeMap::new())
+            .err()
+            .unwrap();
+        assert!(
+            error
+                .to_string()
+                .contains("word count allocation proof budget")
+        );
+    }
+
+    #[test]
+    fn rejects_wrong_inputs_and_retains_predicate_limits() {
+        for arity in [0, 1, 3, 5] {
+            assert!(emit_systems_word_count_component(DIFFERENCE, "amount", arity).is_err());
+        }
+        let restricted = DIFFERENCE.replace("size : Int", "size : Nat");
+        assert!(compile(&restricted).is_err());
+        let initializer = DIFFERENCE.replace("pub amount", "bound is 4\npub amount");
+        assert!(
+            compile(&initializer)
+                .unwrap_err()
+                .to_string()
+                .contains("initializers")
+        );
+        let source = DIFFERENCE.replace("pub amount", "amount");
+        assert!(
+            compile(&source)
+                .unwrap_err()
+                .to_string()
+                .contains("private export")
+        );
+        let imported = DIFFERENCE.replace(
+            "pub amount",
+            "use library support (version is v0.1)\npub amount",
+        );
+        assert!(
+            compile(&imported)
+                .unwrap_err()
+                .to_string()
+                .contains("without imports")
+        );
+        let boolean = "use language (version is v0.1)\npub amount is fn (a : Int, b : Int) -> Boolean\n  (a - b) > 0\n";
+        assert!(
+            compile(boolean)
+                .unwrap_err()
+                .to_string()
+                .contains("Int result")
+        );
+        let error =
+            super::super::emit_systems_word_predicate_component(boolean, "amount", 2).unwrap_err();
+        assert!(
+            error.to_string().contains("unqualified numeric operation"),
+            "{error}"
+        );
+    }
+}

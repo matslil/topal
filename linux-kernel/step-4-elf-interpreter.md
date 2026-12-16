@@ -1,0 +1,610 @@
+# Selecting an ELF interpreter from file metadata
+
+The [reference distribution](step-3-report.md) includes glibc. Before
+the kernel can start a program through its interpreter, it must work
+out whether to open one and which pathname to use. This increment
+implements that decision over retained file data in Topal. The existing
+[static launch](design/bounded-static-elf-load-plan.md) remains unchanged.
+
+## From ordered fields to a name
+
+[TK-DEC-402](design/elf-interpreter.md#tk-linux-elf-interpreter-001)
+applies the [Linux 7.2.9 selection and string rules](knowledge/x86_64/abi-and-entry.md#lk-x64-elf-001--selecting-an-elf-interpreter).
+The [portable policy](kernel/policy/elf-interpreter.t) keeps the first
+matching row. Size checking happens after selection so a later valid
+entry can never replace an invalid first entry. The final byte must be
+zero even if an earlier zero ended the spelling.
+
+The first directory and file interpreter comparisons agreed. At
+`-O0` the [compiler](../src/topal-language/src/compiler_model/analyzer_analyze_collection_application.rs)
+rejected folding a list of integer triples into a user-defined union.
+The policy now folds into an optional row, then produces the selection.
+That uses the [ordered fold](../spec/containers.md#topal-collection-fold-001--left-ordered-list-fold)
+without carrying the target limit through the loop. The original
+combination remains unsupported by the hosted compiler.
+
+[TK-DEC-403](design/elf-interpreter.md#tk-x64-elf-table-001) supplies
+the [x86-64 decoder](kernel/arch/x86_64/linux/elf64-programs.t). The
+independent [Python fixtures](tools/device-tree/test_elf_interpreter.py)
+use fixed-width records with distinct values in the unused fields.
+The decoder extracts 4, 8 and 8 bytes at three different offsets.
+A type of 259 must not match 3. A size of 2³² + 2 must fail the
+limit. A large offset survives selection without narrowing. Separate
+replies for the same interval verify that the phase also matters.
+
+## Reading through the owner
+
+[TK-DEC-404](design/elf-interpreter.md#tk-x64-elf-window-001) connects
+the decoder to the [immutable owner](kernel/vfs/immutable-file.t).
+A synthetic file uses filler instead of a program identity. Two aliases
+share a position of 120. The table below describes the three requests
+produced from the retained data.
+
+| Offset | Count | Observation | Next decision |
+| ---: | ---: | --- | --- |
+| 32 | 26 | Table at 64 with one 56-byte entry | Request exactly one entry |
+| 64 | 56 | Name at 120, size four | Request four bytes |
+| 120 | 4 | `abc` and a terminator | Supply `abc` with object 8 and description 41 |
+
+An ordinary read through the other alias still returns `ab` from 120.
+It respects the two-byte application limit. A missing window withholds
+the decision. A complete observation ending at EOF can instead supply
+a short table or name, with distinct handler errors. A closed reference
+loses its view even while the other alias remains live. The first
+window test called a binding `first`. The interpreter recognized
+`first ticket` as a [list projection](../src/topal-language/src/source/evaluate_rational_literal.rs).
+Using `observed` for the record fixed that test without changing
+language behavior.
+
+## Verification and limits
+
+All [seventeen cases](tools/device-tree/README.md#check-the-interpreter-name-in-program-metadata)
+passed in both interpreter modes and both hosted compiler profiles.
+They include a complete 4,096-byte name field with an earlier zero and
+a second case with the final zero removed. The lookup input preserves
+an empty prefix but remains absent after a stale reply or a read error.
+A request for 1,170 table entries succeeds. Decoding the maximum table
+and qualifying its costs remain open.
+
+Ten ordinary file, four snapshot file and four snapshot read controls
+passed. Hosted comparisons used 512 MiB. The three compiler checks
+that include the [file owner](kernel/vfs/immutable-file.t) passed under
+1,455 MiB. They cover the [isolated read count](../src/topal-compiler/src/systems_word_count.rs)
+and [position and extent predicates](../src/topal-compiler/src/systems_word_predicate.rs).
+Both budgets kept swap disabled.
+
+I self-reviewed file identity, error distinctions and field widths as
+high risk. All records and names are synthetic. Binding a name to the
+main file is only the input to resolution. The caller must still check
+the main file and its rights, resolve the name in the calling namespace,
+admit the interpreter and provide mappings and startup state for both.
+No live file, guest boot or dynamic program execution was checked here.
+The [private diagnostic](step-4-status.md#diagnostic-handoff) remains
+paused.
+
+## Resolving the interpreter name
+
+[TK-DEC-405](design/interpreter-lookup.md#tk-vfs-local-search-001)
+adds a local [file search](kernel/vfs/namespace.t) over the existing
+working directory. The caller supplies a closed set of symbolic names
+and directory search results. The [path comparisons](tools/device-tree/test_path_search.py)
+start in `/lib`. They distinguish a relative name from a path through
+two links.
+
+| Path | Result |
+| --- | --- |
+| `ld` | Object 6 under the current directory, 31 bytes |
+| `/lib64/alias` | Follow `lib64` to `usr/lib` and `alias` to `ld`, yielding object 5, 64 bytes |
+| `/lib64/alias/` | The trailing slash requires a directory |
+| `missing/../ld` | The missing component stops the walk before the parent step |
+
+An absent inventory, a duplicate key or a link under a delegated
+directory invalidates the view. A refused directory search takes
+priority over a missing or overlong name. The walk returns a delegated
+suffix intact with the remaining budget. The interpreter adapter cannot
+complete that handoff yet.
+
+[TK-DEC-406](design/interpreter-lookup.md#tk-x64-elf-search-001)
+connects the [three reads](#reading-through-the-owner) to this walk.
+The [integrated case](tools/device-tree/test_interpreter_lookup.py)
+keeps the original spelling `/lib64/alias` alongside main object 8
+and description 41. The selected file has object number 5, length 64
+and permission bits 365 in decimal. Only an execution answer for all
+six fields can finish the decision. A reported writer conflict returns
+`-26`. A stale answer leaves the result unknown.
+
+The [Linux baseline](knowledge/x86_64/abi-and-entry.md#lk-x64-elf-002--opening-the-selected-interpreter)
+allows 40 follows. Five links named `a` through `e` return to the same
+directory in 1, 3, 7, 15 and 31 follows respectively. The path
+`e/c/a/a/ld` reaches object 6. The equally long `e/c/b///ld` needs
+41 follows and returns `-40`. An empty interpreter spelling gives
+`-13` in the model. The interpretation of the empty case still needs
+comparison against Linux.
+
+### Review and limits
+
+All [seven path cases and seven interpreter lookup cases](tools/device-tree/README.md#check-local-paths-and-interpreter-lookup)
+passed as directory and file applications in the interpreter and at
+both hosted compiler levels. Three [namespace controls](tools/device-tree/test_namespace.py)
+covered components, delegation and errors. Eight [reader controls](tools/device-tree/test_elf_interpreter.py)
+covered the table, geometry, errors, request binding, evidence, lookup,
+alias reads and file windows. All eleven controls passed. Each batch
+used the bounded runner at 512 MiB with swap disabled.
+
+The interpreter required individually typed fields for a parameter
+containing the namespace. The name `root` selected the session root
+in a test, so the fixture uses `at-root` for the working directory.
+The compiler rejected an optional decision with nested tuples at
+`-O0`. The current request keeps all six fields in one flat tuple and
+carries the optional status separately. The first overlong component
+fixture supplied twelve bytes for an eleven-byte read. The reader
+correctly withheld the result. The fixture now checks its own length.
+
+I self-reviewed component order, directory search, link accounting
+and admission as high risk. The owner must retain the same tree,
+credentials and access observations throughout. Nothing here enforces
+that lifetime across live operations. Link expansion costs for large
+inputs, other filesystem owners, mount policy, writer exclusion,
+pinning the interpreter, file verification and dynamic loading remain
+open. All inputs were synthetic. The [private diagnostic](step-4-status.md#diagnostic-handoff)
+remains paused.
+
+## Holding the selected file
+
+[TK-DEC-407](design/interpreter-file.md#tk-vfs-retained-file-001)
+gives the [immutable owner](kernel/vfs/immutable-file.t) a separate
+private reference. It checks the original description and live serial,
+the selected object's ordinary file metadata and every byte of the
+new backing. If two opens refer to one object in the same immutable
+view, their metadata and contents must match, even for equal-length
+files. The descriptions must still differ.
+
+The [lifetime tests](tools/device-tree/test_retained_file.py) also
+exercise a closed reference with a surviving alias. Only the alias can
+acquire the second file. Releasing it leaves the original position at
+two. The original owner then returns `gh`. The released state has no
+selection or bytes. The old handoff variant already used the name
+`RetainedFile`. The new owner state is `FileRetention`.
+
+[TK-DEC-408](design/interpreter-file.md#tk-x64-elf-header-001)
+uses that reference for the [first read](knowledge/x86_64/abi-and-entry.md#lk-x64-elf-003--reading-the-interpreter-header).
+The [integrated example](tools/device-tree/test_interpreter_header.py)
+starts with the main file at offset 120. It reads all three metadata
+windows, follows both links and checks the execution decision.
+It then retains object 5 as description 42. The request names tag 4,
+object 5, description 42, offset zero and count 64.
+
+| Observation | Result |
+| --- | --- |
+| 64 bytes on the agreed reference | The exact 64 bytes and all seven selection fields survive |
+| 66 bytes available | Only the first 64 enter the result |
+| 63 bytes or confirmed EOF | Read failure `-5` |
+| Negative I/O error with a matching request and no data | The original error |
+| Missing, stale, contradictory or overlong answer | No decision |
+
+The first sample contains 64 consecutive byte values starting at 65.
+The check compares each one. An ordinary two-byte read through
+description 41 still returns `/l` from 120. The test releases the
+private file after its last observation. In the actual loader this
+reference has to remain live for later validation and use.
+
+### Comparing the file and header owners
+
+All [five lifetime and seven first-read comparisons](tools/device-tree/README.md#check-the-retained-interpreter-file)
+passed in both interpreter modes and both hosted compiler profiles.
+Four [ordinary file tests](tools/device-tree/test_immutable_file.py)
+checked open, positions, lifetime and transfer quantum. Five
+[metadata tests](tools/device-tree/test_elf_interpreter.py) covered
+the reader, windows, lifetime, truncation and lookup. Three
+[lookup tests](tools/device-tree/test_interpreter_lookup.py) checked
+the original reader, access decisions and terminal steps. All twelve
+controls passed. Hosted comparisons used 512 MiB with swap disabled.
+
+The three compiler tests that include the changed file owner also
+passed at 1,455 MiB with swap disabled. They check the isolated
+[read count](../src/topal-compiler/src/systems_word_count.rs) and
+[position and extent predicates](../src/topal-compiler/src/systems_word_predicate.rs).
+They provide no native execution evidence for the new file lifetime.
+
+I self-reviewed identity, read outcomes and release as high risk.
+The comparison uses synthetic contents throughout. It assumes
+serialized ownership, fresh identifiers and a consistent view of
+the files. Live writer exclusion, credentials, process policy, format
+and architecture validation, mapping and startup remain open.
+The [private diagnostic](step-4-status.md#diagnostic-handoff) remains
+paused.
+
+## Checking the interpreter table
+
+[TK-DEC-409 and 410](design/interpreter-file.md#tk-x64-elf-interpreter-table-001)
+connect the header to the [x86-64 reader](kernel/arch/x86_64/linux/elf64-programs.t).
+The [Linux 7.2.9 checks](knowledge/x86_64/abi-and-entry.md#lk-x64-elf-004--checking-the-interpreter-program-table)
+use the same table size rules for both files. The error and continuation
+depend on which file the owner is reading.
+
+| Observation | Result |
+| --- | --- |
+| Short interpreter header and later main file error | Preserve the first read error, `-5` |
+| Bad format and an intervening main file error | Preserve that main file error |
+| Bad format after main file success | `-80` |
+| Short or failed interpreter table read | `-80` |
+| Complete table on a different description | No decision |
+
+The [hosted examples](tools/device-tree/test_interpreter_table.py)
+use fixed metadata with no image type, code or loadable segments.
+The machine and width cases each set an extra high byte while keeping
+the expected low byte. The largest request covers 1,170 entries at an
+unsigned offset of 2⁶⁴ − 1. The file owner cannot serve that interval.
+The example checks the full request and absence of data. It does not
+read a maximum table.
+
+The successful comparison reads 112 bytes starting at 72, skipping
+eight bytes after the header and leaving four at the end. It checks
+the original header, both complete rows and the seven selection fields.
+A row of type 3 in the interpreter table produces no further pathname
+request. The caller must still keep the file while processing records.
+
+### Comparing the two table roles
+
+All [twelve interpreter table cases](tools/device-tree/README.md#check-the-interpreter-table)
+passed in both interpreter modes and both hosted compiler profiles.
+All seven [header cases](tools/device-tree/test_interpreter_header.py)
+passed after sharing their file preparation. The [main file controls](tools/device-tree/test_elf_interpreter.py)
+covered table selection, geometry, multiple entries, errors and
+truncation. All five passed. Each batch used 512 MiB with swap disabled.
+
+I self-reviewed identity checks, file extents and error order as high
+risk. The main file completion is an input to the comparison. Producing
+that result from live process state, processing architecture and
+property records, validating mappings and running a dynamic program
+remain open. The [private diagnostic](step-4-status.md#diagnostic-handoff)
+stays paused.
+
+## Retaining both program tables
+
+[TK-DEC-411](design/program-records.md#tk-x64-elf-main-records-001)
+keeps the complete main table alongside the result of the original
+window check. This lets name selection stop at its first matching
+entry while the stack decision still sees every entry.
+
+The first directory comparison passed the direct and named cases.
+The interpreter then reported a stack overflow before returning the
+answer for `test_windows`. Neither compiler profile ran for that case.
+Source review showed that a matched window rebuilt a reply with the
+same five fields and entered the general reply path again. The
+[reader](kernel/arch/x86_64/linux/elf64-programs.t) now takes the
+matched window directly to the shared length and byte checks. The
+one remaining comparison covers the phase, object, description,
+offset and count before it passes any bytes. The general interface
+still checks the entire reply, including error alternatives.
+
+The same three comparisons passed under the original limits. A
+separate case changes each of the five fields on the table and on
+the name request. All ten mismatches withhold a result. This supports
+the shorter call path for these cases. A general interpreter stack
+bound remains unverified.
+
+[TK-DEC-412](design/program-records.md#tk-x64-elf-main-check-001)
+derives the native main result from the confirmed name and owner.
+The [configuration review](knowledge/x86_64/abi-and-entry.md#lk-x64-elf-005--which-program-records-apply)
+found no property payload read for native x86-64. The main table's
+last stack declaration applies even after the name entry. A zero
+flag word stays distinct from a missing declaration. An explicit
+executable stack request remains unsupported.
+
+[TK-DEC-413](design/program-records.md#tk-x64-elf-tables-001)
+collects the two tables for later layout work. The [namespace case](tools/device-tree/test_program_records.py)
+starts from a 112-byte main table on description 41. The lookup
+follows `lib64` and `loader` to object 9. A separate affirmative
+execution decision and the supplied backing produce description 42.
+The result keeps the original spelling, both selection identities,
+the complete main table, 64 interpreter header bytes and 56
+interpreter table bytes. The interpreter's stack entry cannot
+replace the main file's default. Releasing the private reference
+before combining records prevents publication.
+
+### Checking the combined records
+
+All [fifteen record comparisons](tools/device-tree/README.md#check-the-main-and-interpreter-records-together)
+passed. The regression checks covered ten [main file cases](tools/device-tree/test_elf_interpreter.py),
+all seven [first reads](tools/device-tree/test_interpreter_header.py)
+and four [interpreter table cases](tools/device-tree/test_interpreter_table.py)
+for complete, short, failed and mismatched reads. All 36 passed with
+both interpreter entry points and the hosted compiler at `-O0` and
+`-O2` under a 512 MiB limit with swap disabled.
+
+I treated the identity checks and stack decisions as high risk and
+reviewed the changed call path against the original request fields.
+The tests supply synthetic files and access decisions. They leave main
+file selection, live credentials and reference lifetimes, executable
+type checks, mapping and dynamic guest startup open. The
+[private diagnostic](step-4-status.md#diagnostic-handoff) stays paused.
+
+## Checking the main prefix and file types
+
+[TK-DEC-414](design/elf-files.md#tk-x64-elf-prefix-001) takes a positional
+read on the main file. The [fixture](tools/device-tree/test_elf_files.py)
+has 257 bytes, two aliases, a position of three and an application
+quantum of two. The prefix contains exactly the first 256 bytes. The
+next ordinary read through the other alias still starts at three.
+An unavailable view, a reported error and a successful empty read
+remain distinct. Each of the five request fields is checked for both
+data and error replies.
+
+[TK-DEC-415](design/elf-files.md#tk-x64-elf-format-001) connects that
+observation to the policy check and native table request. An explicit
+refusal of `-8` ends the decision. A format decline leaves the other
+handlers open. With 57 bytes the low count byte is enough to identify
+one entry. The case then reaches the actual short table read. The
+same input with only 56 observed bytes yields a zero count and no
+request. The earlier fields-only entry point still requires a fully
+checked header and keeps its exact 26-byte contract.
+
+[TK-DEC-416](design/elf-files.md#tk-x64-elf-files-001) retains the
+original file offset through the main table and name decisions.
+Two identical rows at offsets 256 and 312 exercise that distinction
+beyond the end of the prefix. Only the requested one matches. In a
+second case eight bytes overlap the prefix. Changing just the eighth
+withholds the result. A different length with matching overlap also
+fails.
+
+For an interpreted choice, the [private reader](design/interpreter-file.md)
+and [paired record check](design/program-records.md) preserve two
+different entries, the original name and both tables. An unsupported
+interpreter type still gets the earlier table request. Its later
+failure is distinct from a missing report or unsupported mapping
+hooks. An unsupported class leaves the Topal profile unqualified.
+These decisions do not reproduce the Linux process transition.
+
+### Tool limitations and review
+
+The [initial formulations](design/topal-gap-analysis.md#hosted-elf-file-decisions)
+exposed two compiler rejections at `-O0` after the interpreter checks
+and one interpreter rejection before compilation. The corrected
+source compares two present requests, preserves the three observed
+fields in a flat product and binds named union fields individually.
+No language or compiler contract changed.
+
+All [18 file cases](tools/device-tree/README.md#check-the-main-prefix-and-file-types),
+[15 record cases](tools/device-tree/README.md#check-the-main-and-interpreter-records-together)
+and [12 interpreter table cases](tools/device-tree/test_interpreter_table.py)
+passed in both interpreter modes and at hosted `-O0` and `-O2`.
+The bounded runs used 512 MiB with swap disabled. Four file cases
+passed again after strengthening the controls. In particular, a
+policy reply for a prefix of the same length with one changed byte
+was withheld. Each inconsistent table was complete before the
+comparison that rejected it.
+
+I treated identity, refusal order and profile separation as high
+risk and reviewed the source and observations myself. The tests
+supply the policy replies, mapping support and file identities.
+The fixtures have no loadable segments. Live acquisition, access
+control, memory layout, deployment of either file and guest startup
+remain open. The [private diagnostic](step-4-status.md#diagnostic-handoff)
+stays paused.
+
+## Checking load intervals
+
+[TK-DEC-417](design/elf-loads.md#tk-x64-elf-load-input-001) takes
+the current object, description and size from the [main file owner](kernel/vfs/immutable-file.t).
+A closed reference supplies no record, even when a duplicate remains
+live. The [program reader](kernel/arch/x86_64/linux/elf64-programs.t)
+checks the private interpreter selection separately. In a four-record
+fixture only indices one and three describe loads. A distinct physical
+field has no effect on their offsets or virtual starts. A table with
+no loads still carries its file identity.
+
+[TK-DEC-418](design/elf-loads.md#tk-linux-elf-intervals-001) checks
+the declared fields with exact integers. A zero-byte file interval
+at the end of the file can describe one full page of memory. Starting
+one byte later fails. An end of 2⁶⁴ fails the corresponding file
+or memory check. Adjacent bytes sharing a page fail the local page
+rule. Any failure discards the partial layout and retains the original
+index. These are [profile decisions](knowledge/x86_64/abi-and-entry.md#lk-x64-elf-007--load-intervals-before-placement).
+
+[TK-DEC-419](design/elf-loads.md#tk-linux-elf-span-001) summarizes
+each accepted sequence. A gap between intervals has no
+entry coverage. With the table at offset 64 and five entries, 344
+bytes from offset zero suffice. When a later load covers just the
+first 343 bytes, the translation moves to that load and the complete
+flag becomes false. A load ending at offset 64 leaves both answers
+unchanged. A 16 KiB page example distinguishes a translation to
+zero from an absent translation.
+
+TK-DEC-420 connects the [interval policy](kernel/policy/elf-loads.t)
+to the file readers. Two non-executable synthetic tables yield
+distinct page starts of 0 and 8192, with table addresses 64 and
+8256. Release prevents a new observation using the closed reference.
+A separate arithmetic case uses only the [recorded BusyBox intervals](knowledge/x86_64/static-busybox-launch.md)
+and [auxiliary values](kernel/arch/x86_64/policy/exec-auxiliary.t).
+File keys and row numbers are invented. The result spans 503 pages
+from `0x400000` to `0x5f7000` with an exact memory end of `0x5f61c8`.
+It covers the entry and translates the complete table to `0x400040`.
+Reducing the ceiling by one page withholds the span.
+
+### Verification before placement
+
+All [17 load cases](tools/device-tree/README.md#check-file-and-memory-intervals),
+six [file controls](tools/device-tree/test_elf_files.py) and all five
+[retained-file cases](tools/device-tree/test_retained_file.py) passed
+both interpreter modes and hosted `-O0` and `-O2` under a 512 MiB limit.
+The [initial rejections](design/topal-gap-analysis.md#hosted-load-calculations)
+stopped at the first failing stage. Existing Topal supports the
+revised decisions. Three compiler unit tests using the complete
+file owner passed under the approved 1,455 MiB budget. Both budgets
+kept swap disabled.
+
+I reviewed file identity, bounds, rejection order and permission
+checks as high risk. The calculations assume the caller retains
+the original immutable versions. No span grants access or establishes
+that a mapping exists. Live file acquisition, final placement,
+relocation, storage, permissions, TLS, RELRO and startup remain open.
+The [private diagnostic](step-4-status.md#diagnostic-handoff) stays
+paused. The current kernel boot remains unverified.
+
+## Checking proposed positions
+
+[TK-DEC-421](design/elf-placement.md#tk-linux-elf-placement-001) keeps
+file offsets fixed while moving the declared memory intervals. In
+the [worked example](tools/device-tree/test_elf_placement.py) the
+first page moves from 4096 to 12288. The second load starts at
+20481. Its file still starts at 4097. Moving the first page to
+8192 would preserve page alignment but break the second load's
+8192-byte alignment. The policy rejects that proposal. A separate
+16 KiB case moves down one page and keeps the table incomplete.
+
+TK-DEC-422 checks final page coverage against supplied occupied
+ranges. In the first example the last byte of a zero tail lies at
+24576. Occupying just the page starting there prevents placement.
+The gap from 16384 to 20480 stays available. A malformed occupied
+interval withholds the result even if the remaining ranges fit.
+
+[TK-DEC-423](design/elf-placement.md#tk-linux-elf-program-001) uses
+the [selected file order](kernel/arch/x86_64/linux/elf64-programs.t)
+and live description observations. The interpreter can fit exactly
+in that gap. Its final pages must avoid every main page and the
+original occupied ranges. Reversing the key order, repeating a
+description or supplying only the main file for a paired selection
+withholds the layout. The [data-only readers](tools/device-tree/test_elf_loads.py)
+produce single and paired cases with no covered entry. Closing the
+main reference or releasing the interpreter prevents a new layout.
+
+TK-DEC-424 checks six values from the same layout. In one synthetic
+case the main entry is 20481 and the first table byte is at 12352.
+The initial entry is 28674 and the interpreter displacement is
+20480. The interpreter has no table translation and the main table
+has three entries. A different case moves the interpreter below its
+declared page and retains the signed displacement. No native word
+conversion follows from this arithmetic.
+
+The direct [recorded BusyBox example](knowledge/x86_64/static-busybox-launch.md)
+has the same main and initial entry. The separate [auxiliary policy](kernel/arch/x86_64/policy/exec-auxiliary.t)
+agrees on the page size, main entry, table address and count, and
+zero interpreter base. The tests use numbers from the existing
+record and synthetic file identities. They never open BusyBox.
+
+### Reviewing the layout decisions
+
+All [17 placement cases](tools/device-tree/README.md#check-elf-placement-and-startup-values)
+and all [17 interval cases](tools/device-tree/README.md#check-file-and-memory-intervals)
+passed through the directory and file interpreter entry points and
+the hosted compiler at `-O0` and `-O2`. Both batches used a 512 MiB
+limit with swap disabled.
+
+I reviewed the identity, alignment, bounds, overlap and file-role
+decisions as high risk. The [placement policy](design/elf-placement.md)
+assumes one immutable transaction and an accurate occupied range
+list. It leaves live rights, temporary reservations, address selection,
+allocation, mapping, relocation, TLS, RELRO and startup open.
+The [bounded static requirements](../spec/systems-profile.md#topal-systems-static-elf-plan-001--bounded-static-elf-load-plan)
+remain unchanged. The [private diagnostic](step-4-status.md#diagnostic-handoff)
+stays paused. This evidence does not establish a current boot.
+
+## Retaining the native auxiliary vector
+
+[TK-DEC-425](design/elf-auxiliary.md#tk-x64-elf-auxv-001) keeps
+the main program entry distinct from the initial entry. In the
+paired case the main entry is 20481 and the interpreter entry is
+28674. The first is the value of `AT_ENTRY`. The interpreter
+displacement supplies `AT_BASE`. A second example with a displacement
+of −4096 produces the native word 2⁶⁴ − 4096. The projection checks
+both the initial entry and the corresponding original value before
+converting that displacement.
+
+TK-DEC-426 supplies the [ordinary conditional entries](knowledge/x86_64/abi-and-entry.md#lk-x64-auxv-002--native-pair-order-and-conditions).
+With the vDSO, descriptor and restartable sequence entries absent,
+the vector occupies 320 bytes. With all present it occupies 384.
+The latter example preserves descriptor zero and reports 33 and
+64 for the feature size and alignment. The [existing encoder](kernel/arch/x86_64/policy/exec-auxiliary.t)
+agrees byte for byte with the [independent little-endian fixture](tools/device-tree/auxiliary_records.py).
+The fixed static profile still produces 304 bytes.
+
+[TK-DEC-427](design/elf-auxiliary.md#tk-linux-elf-auxv-image-001)
+requires the same ordered file observations in the placement and
+the accepted receipt. Substituting either description, changing a
+size or reversing the list withholds startup data. The owner of
+the three reports must name the same lifetime and generation before
+the encoder retains the bytes.
+
+TK-DEC-428 takes the saved result through the existing [procfs
+access decision](design/proc-directory.md#tk-linux-proc-auxv-001).
+The example withholds the file on denial, a changed description,
+a stale generation or an absent record. On success a 400-byte
+request offers 256 and 128 bytes at offsets zero and 256. Changing
+the file reference prevents the offer.
+
+### Method and qualification limits
+
+The initial hosted caller declared the policy library without
+naming its module. The directory application passed. The standalone
+interpreter stopped at the missing library before compilation.
+Naming the encoder explicitly in the caller follows the [selection
+rule](../spec/compiler.md#topal-compiler-library-module-selection-001--selective-source-graph).
+The [receipt classifier](design/topal-gap-analysis.md#retaining-placed-file-identities)
+also required a source change. Both decisions use existing Topal.
+
+All [18 ordinary vector cases](tools/device-tree/README.md#check-the-ordinary-x86-64-auxiliary-vector),
+five [procfs controls](tools/device-tree/test_proc_auxv.py) and seven
+[placement controls](tools/device-tree/test_elf_placement.py) passed
+in directory and standalone interpreter modes and at hosted `-O0`
+and `-O2`. The bounded runs used 512 MiB with swap disabled.
+
+I reviewed identity, word bounds, access and feature conditions as
+high risk. The initial fixture changed the argument flag and the
+secure indicator together. A separate control now changes each one
+independently. These comparisons assume accurate, serialized reports
+for the same transaction. The live checks, payload contents, stack
+installation, transfer, descriptor publication and guest startup
+remain open. The [private diagnostic](step-4-status.md#diagnostic-handoff)
+stays paused.
+
+## Planning the ordinary entry stack
+
+[TK-DEC-429 and TK-DEC-430](design/elf-auxiliary.md#tk-x64-elf-stack-001)
+connect the [ordinary auxiliary vector](#retaining-the-native-auxiliary-vector)
+to the [x86-64 entry layout](knowledge/x86_64/abi-and-entry.md#lk-x64-stack-001--ordinary-process-entry).
+The [Topal owner](kernel/arch/x86_64/linux/elf64-auxiliary.t) reads
+copied byte lists. Its first result gives the argument count, both
+vectors and their null slots. Its complete result adds the entry
+position, auxiliary bytes and five payloads. The procfs observation
+selects those same bytes from the completed record.
+
+### Worked positions
+
+The [fixed example](tools/device-tree/test_elf_stack.py) ends at 65536.
+The ten-byte filename, five environment bytes and four argument bytes
+start at 65526, 65521 and 65517 respectively. With no adjustment,
+rounding down gives 65504. The seven-byte terminated platform starts
+at 65497 and the sixteen supplied octets start at 65481.
+
+| Case | Words before auxiliary data | Auxiliary bytes | Unaligned start | Entry |
+| --- | ---: | ---: | ---: | ---: |
+| Two arguments, two environment strings | 7 | 320 | 65105 | 65104 |
+| Same strings, all conditional pairs | 7 | 384 | 65041 | 65040 |
+| Eight empty arguments and sixteen empty environment strings | 27 | 384 | 64865 | 64864 |
+
+The last case moves the arguments to 65502 and the sixteen octets to
+65465. Its 600 bytes of words and pairs exceed the fixed argument
+offset in the [static profile](design/runtime-environments.md#tk-x64-exec-auxiliary-001).
+That profile keeps its original offsets and nineteen pairs.
+
+### Evidence and limits
+
+I treated placement, image identity, exact bounds and publication as
+high risk. The controls include a one-byte shortage caused by alignment,
+an empty environment, high octets, missing terminators, an incomplete
+receipt and a denied procfs read. The interpreter page at 61440 fits
+without a reservation. Including the same page in the stack reservation
+rejects that placement and leaves no saved bytes.
+
+All [15 stack cases](tools/device-tree/README.md#check-the-ordinary-x86-64-entry-stack)
+and [18 auxiliary controls](tools/device-tree/README.md#check-the-ordinary-x86-64-auxiliary-vector)
+passed in directory and standalone interpreter modes and hosted
+`-O0` and `-O2`. Both bounded runs used 512 MiB with swap disabled.
+
+The window, bytes and reports are invented. The calculation relies
+on a consistent reservation and copy from the owner. It cannot
+establish actual permissions, address selection, copy provenance,
+randomness, stack initialization, erasure, delivery or execution.
+The [private diagnostic](step-4-status.md#diagnostic-handoff) stays
+paused.

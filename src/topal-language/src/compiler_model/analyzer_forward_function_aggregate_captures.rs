@@ -600,6 +600,7 @@ impl Analyzer {
                     .list_string_characters;
             }
             CompilerExpressionKind::StringCharactersCollect { characters, .. }
+            | CompilerExpressionKind::KnownCharacterList { characters, .. }
             | CompilerExpressionKind::StringProvenanceCharactersCollect { characters, .. } => {
                 facts.list_string_characters = Some(characters.clone());
             }

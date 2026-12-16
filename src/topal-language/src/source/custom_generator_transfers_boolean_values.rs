@@ -694,6 +694,125 @@ fn published_functions_capture_private_named_functions() {
 }
 
 #[test]
+fn published_functions_keep_private_forward_declarations() {
+    // TOPAL-FUNCTION-FORWARD-DECLARATION-001, TOPAL-FUNCTION-VALUE-001.
+    let mut session = Session::new();
+    let mut trace = Vec::new();
+    let module = "use language (version is v0.1)
+earlier is fn (value : Int) -> Int
+  later value
+pub answer is fn (value : Int) -> Int
+  earlier value
+later is fn (value : Boolean) -> Int
+  0
+later is fn (value : Int) -> Int
+  value + 1
+";
+    session.load_module("math", module, &mut trace).unwrap();
+    let direct = session.evaluate("math answer 41", &mut trace).unwrap();
+    assert_eq!(direct, Value::Int(BigInt::from(42)));
+    let entries = trace
+        .iter()
+        .filter(|event| event.contains("function.entry"))
+        .collect::<Vec<_>>();
+    assert_eq!(entries.len(), 3);
+    for (event, name) in entries.iter().zip(["answer", "earlier", "later"]) {
+        assert!(event.contains(name), "{event}");
+    }
+    let alias = "later is fn (value : Int) -> Int\n  0\ncall is math answer\ncall 41";
+    assert_eq!(session.evaluate(alias, &mut trace).unwrap(), direct);
+    let error = session.evaluate("math later 41", &mut trace).unwrap_err();
+    assert_eq!(error.code, "E-NAMESPACE-MEMBER-NOT-FOUND");
+}
+
+#[test]
+fn published_functions_keep_module_aliases_and_union_constructors() {
+    let mut session = Session::new();
+    let mut trace = Vec::new();
+    let module = "use language (version is v0.1)
+Choice is Union
+  NoValue
+  Taken : Int
+
+answer is fn (value : Int) -> Int
+  read-choice (Taken value)
+pub calculate is answer
+read-choice is fn (item : Choice) -> Int
+  item
+    NoValue then 0
+    Taken value then value + 1
+";
+    session.load_module("math", module, &mut trace).unwrap();
+    let caller = "Other is Union\n  Taken : Boolean\n\nmath calculate 41";
+    assert_eq!(
+        session.evaluate(caller, &mut trace).unwrap(),
+        Value::Int(BigInt::from(42))
+    );
+    let error = session.evaluate("math answer 41", &mut trace).unwrap_err();
+    assert_eq!(error.code, "E-NAMESPACE-MEMBER-NOT-FOUND");
+}
+
+#[test]
+fn published_functions_distinguish_same_named_module_unions() {
+    // TOPAL-TYPE-UNION-001. A second module can use the same local names.
+    let mut session = Session::new();
+    let mut trace = Vec::new();
+    let module = "use language (version is v0.1)
+pub Choice is Union
+  Absent
+  Kept : Int
+
+pub store is fn (value : Int) -> Choice
+  value > 0
+    true then Kept value
+    false then Absent
+
+pub read is fn (value : Choice) -> Int
+  value
+    Absent then 0
+    Kept n then n
+";
+    for name in ["one", "two"] {
+        session.load_module(name, module, &mut trace).unwrap();
+    }
+    let setup = "store is one store\nread is one read\nother is two store\nread (store 42)";
+    assert_eq!(
+        session.evaluate(setup, &mut trace).unwrap(),
+        Value::Int(BigInt::from(42))
+    );
+    for bad in ["read (other 42)", "read (other 0)"] {
+        let error = session.evaluate(bad, &mut trace).unwrap_err();
+        assert_eq!(error.code, "E-FUNCTION-ARGUMENT-TYPE");
+    }
+    assert!(
+        session
+            .evaluate("(store 1) = (other 1)", &mut trace)
+            .is_err()
+    );
+}
+
+#[test]
+fn published_functions_do_not_import_later_initializers_or_caller_functions() {
+    let mut session = Session::new();
+    let mut trace = Vec::new();
+    let module = "use language (version is v0.1)
+pub read-later is fn (value : Int) -> Int
+  value + offset
+offset is 1
+pub outside is fn (value : Int) -> Int
+  missing value
+";
+    session.load_module("math", module, &mut trace).unwrap();
+    let error = session
+        .evaluate("math read-later 41", &mut trace)
+        .unwrap_err();
+    assert_eq!(error.code, "E-UNBOUND-NAME");
+    let caller = "missing is fn (value : Int) -> Int\n  42\ncall is math outside\ncall 41";
+    let error = session.evaluate(caller, &mut trace).unwrap_err();
+    assert_eq!(error.code, "E-UNBOUND-NAME");
+}
+
+#[test]
 fn interface_implementations_require_exact_shapes() {
     let source = "Parser is Interface\n  parse is fn (source : String) -> Boolean\nParser\n  other is fn (source : String) -> Boolean\n    true\n()";
     let error = Session::new()

@@ -440,6 +440,7 @@ impl Generator<'_> {
                     },
                 ])
             }
+            row if row.is_boxed_optional_product() => self.emit_product_load(&value, row, body, span),
             _ => optional_payload_value(value, value_type),
         }
     }
@@ -669,6 +670,10 @@ impl Generator<'_> {
                         remaining_captures,
                     )
                 }
+                entry if compiler_int_triple(entry) => (
+                    self.emit_boxed_int_tuple(&list, 3, body, *first_span),
+                    Vec::new(),
+                ),
                 CompilerType::Tuple(fields)
                     if fields.as_slice() == [CompilerType::Int, CompilerType::Int] =>
                 {
@@ -761,9 +766,17 @@ impl Generator<'_> {
                         Vec::new(),
                     )
                 }
+                row if row.is_inline_list_product() => (
+                    self.emit_product_load(&list, row, body, *first_span),
+                    Vec::new(),
+                ),
                 _ => unreachable!("checked List decision has an admitted element type"),
             };
-            let rest_offset = if matches!(
+            let rest_offset = if element.is_inline_list_product() {
+                list_link_offset(&element)
+            } else if compiler_int_triple(&element) {
+                24
+            } else if matches!(
                 &element,
                 CompilerType::Tuple(fields)
                     if matches!(fields.as_slice(),

@@ -1,0 +1,91 @@
+# Holding the interpreter through the first read
+
+The [lookup result](interpreter-lookup.md#tk-x64-elf-search-001) tells
+the caller which file it may use. A matching execution decision alone
+cannot supply the bytes. The process owner must keep the original
+namespace, credentials and backing fixed until acquisition completes.
+The [Linux contract](../knowledge/x86_64/abi-and-entry.md#lk-x64-elf-003--reading-the-interpreter-header)
+requires a separate file lifetime. The following decisions use the
+[existing object boundary](topal-kernel-architecture.md#tk-kernel-object-001--kernel-objects-and-linux-handles).
+Numbers in hosted comparisons stand for identities assigned by the
+owner. They confer no access rights.
+
+## TK-VFS-RETAINED-FILE-001
+
+TK-DEC-407 adds an internal reference to a second immutable file.
+Carry the originating object, its description, the original name,
+the selected object, length and mode, and a fresh description for
+the selection. Check the original live reference and the exact
+metadata of the selected file. The owner supplies contents from that
+same snapshot. Size alone cannot establish that association.
+
+* Require two distinct positive description identities. The allocator
+  must prevent reuse across outstanding operations. A different live
+  alias of the original description can establish the same origin.
+* Require ordinary files. Reject generated snapshots even if their
+  reported size happens to be the requested size. If both choices name
+  one object, their complete metadata and bytes must agree.
+* Apply the [immutable file rules](immutable-file-description.md#tk-vfs-immutable-read-001)
+  to the second backing. Missing evidence yields no reference. Keep
+  the new reference private. The original owner keeps its aliases
+  and position. This operation creates no application descriptor.
+* Use [bounded windows](immutable-file-description.md#tk-vfs-immutable-window-001)
+  only while held. Echo the full selection so an answer from a
+  different acquisition cannot finish this request. Release the sole
+  private reference on failure or after the last consumer finishes.
+  The released state carries no file, key or bytes.
+
+The serialized owner must keep only the latest state. The model
+cannot establish live writer exclusion, allocator freshness, access
+policy or the absence of concurrent namespace changes. A real loader
+also has to apply the process policy for a file that cannot be read
+by the application. No application read permission follows from this
+internal operation.
+
+## TK-X64-ELF-HEADER-001
+
+TK-DEC-408 adds a request for the interpreter header. Generate the
+selection only after an affirmative execution decision. Compare all
+seven fields on acquisition. The x86-64 binding supplies tag 4, the
+selected object and its own description, offset zero and count 64.
+The VFS knows neither the tag's meaning nor the ABI width. A different
+process ABI can give its reader another width.
+
+Check the selection and exact request again on reply. Missing, stale,
+overlong, inconsistent and non-byte observations leave this stage
+unresolved. Preserve a matching read failure in the Linux error range.
+Report `-5` for a confirmed short read. A complete observation supplies
+the header for later checks. It does not establish that the file is
+a suitable interpreter. Keep the second file alive for those checks
+and release it on every exit. The caller retains the main file
+independently throughout.
+
+## TK-X64-ELF-INTERPRETER-TABLE-001
+
+TK-DEC-409 applies the [next checks](../knowledge/x86_64/abi-and-entry.md#lk-x64-elf-004--checking-the-interpreter-program-table)
+only to a complete first read. Preserve a header read error even if a
+later report also fails. Once the header is available, require the main
+file's intervening checks to report completion against the same object
+and description. Zero permits the next decision. Preserve a negative
+Linux error. A missing, unrelated or invalid result cannot advance.
+
+Check the identification bytes and native machine. Decode the fields
+at offsets 32, 54 and 56 using the [existing table geometry](elf-interpreter.md#tk-x64-elf-table-001).
+Use `-80` when the interpreter fails these checks. A successful result
+requests exactly the interpreter table with tag 5 on the held file.
+Keep the full unsigned offset. A representable field can still describe
+an interval that the owner cannot read.
+
+TK-DEC-410 consumes the [retained file window](#tk-vfs-retained-file-001).
+Require an exact selection, tag, object, description, offset and count.
+Keep missing evidence distinct from a failed read. A confirmed short
+read or a reported read failure gives `-80`. An answer with both data
+and an error, a non-byte, an oversized transfer or bytes beyond the
+retained extent is inconsistent. Leave the result unresolved.
+
+Return the original header and complete table with the selection.
+Do not start a recursive interpreter lookup. Later stages still need
+to check the property records, architecture policy, file type and
+mapping requirements. No result here can authorize a program launch.
+The [next decision](program-records.md) applies the native x86-64
+configuration and keeps both tables with the original name.

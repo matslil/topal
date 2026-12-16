@@ -1,6 +1,20 @@
 impl Analyzer {
-    #[allow(clippy::too_many_lines)] // Exhaustive expression admission keeps the subset boundary visible.
     fn analyze_expression(
+        &mut self,
+        expression: &Expression,
+        environment: &BTreeMap<String, BindingFacts>,
+    ) -> Result<CompilerExpression, Diagnostic> {
+        // Ordinary helper composition must not retain the other expression
+        // variants' analysis storage on every recursive application.
+        match expression {
+            Expression::Application { items, span } => {
+                self.analyze_application(items, *span, environment)
+            }
+            _ => self.analyze_expression_form(expression, environment),
+        }
+    }
+    #[allow(clippy::too_many_lines)] // Exhaustive expression admission keeps the subset boundary visible.
+    fn analyze_expression_form(
         &mut self,
         expression: &Expression,
         environment: &BTreeMap<String, BindingFacts>,
@@ -307,11 +321,13 @@ impl Analyzer {
             Expression::Identifier(name)
                 if !environment.contains_key(self.source.slice(*name))
                     && self
+                        .nominals_at(*name)
                         .enum_alternatives
                         .get(self.source.slice(*name))
                         .is_some_and(|(_, _, declaration)| declaration.end <= name.start) =>
             {
                 let (enumeration, value, _) = self
+                    .nominals_at(*name)
                     .enum_alternatives
                     .get(self.source.slice(*name))
                     .expect("checked enum alternative exists")
@@ -327,6 +343,7 @@ impl Analyzer {
             Expression::Identifier(name)
                 if !environment.contains_key(self.source.slice(*name))
                     && self
+                        .nominals_at(*name)
                         .sum_alternatives
                         .get(self.source.slice(*name))
                         .is_some_and(|(sum, value, declaration)| {
@@ -338,6 +355,7 @@ impl Analyzer {
                         }) =>
             {
                 let (sum, value, _) = self
+                    .nominals_at(*name)
                     .sum_alternatives
                     .get(self.source.slice(*name))
                     .expect("checked payload-free Union alternative exists")
@@ -508,8 +526,8 @@ impl Analyzer {
                     span,
                 })
             }
-            Expression::Application { items, .. } => {
-                self.analyze_application(items, span, environment)
+            Expression::Application { .. } => {
+                unreachable!("application dispatched before expression-form analysis")
             }
             Expression::DecisionTable { subject, rules, .. } => {
                 self.analyze_decision(subject, rules, span, environment)
@@ -1017,6 +1035,7 @@ impl Analyzer {
     ) -> Result<Option<CompilerExpression>, Diagnostic> {
         let selected = if let [Expression::Identifier(constructor), payload] = items {
             let Some((sum, value, declaration)) = self
+                .nominals_at(*constructor)
                 .sum_alternatives
                 .get(self.source.slice(*constructor))
                 .cloned()
@@ -1041,7 +1060,11 @@ impl Analyzer {
             payload,
         ] = items
             && self.source.slice(*at) == "at"
-            && let Some((sum, declaration)) = self.sums.get(self.source.slice(*type_name)).cloned()
+            && let Some((sum, declaration)) = self
+                .nominals_at(*type_name)
+                .sums
+                .get(self.source.slice(*type_name))
+                .cloned()
             && sum.positional
             && declaration.end <= type_name.start
         {
