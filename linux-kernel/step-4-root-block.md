@@ -1697,10 +1697,14 @@ was used.
 
 The [queue comparison](tools/device-tree/test_ext4_queue_search.py)
 continues the [four metadata reads](#following-one-queue-to-inode-2)
-on the same synthetic Q35 port. The loader selects the primary,
-then each decoder supplies the next selection. The inode bitmap
-now marks 2, 11 and 13 as allocated. The descriptor carries the
-new checksum.
+on the same synthetic Q35 port. The [complete loader](#selecting-every-read-on-one-queue)
+selects all four metadata reads. The first header sector leaves
+the reader waiting with no delivery. Each complete report advances
+the loader. After ticket 14, `RootReady` has no further request.
+`loaded-root` supplies inode 2 for the same volume. The inode bitmap
+marks 2, 11 and 13 as allocated. The descriptor carries the new
+checksum.
+
 The [exact search](design/root-block.md#tk-ext4-search-001) takes
 the verified root, including its map, and the requested name.
 
@@ -1783,12 +1787,48 @@ modes and at both compiler levels. These checks cover
 `TOPAL-COMPILER-ARTIFACT-001`. They do not measure peak memory or
 establish the cause of the earlier exit.
 
-With that change the caller using the [complete loader](#selecting-every-read-on-one-queue)
-and search still timed out during the `-O0` build after passing both
-interpreters. The revised caller uses each of the four decoders
-directly. It keeps the same queue, sectors, byte counts, checksums
-and expected answers. Compiling the complete loader and search
-together within the same limits remains open.
+With that change the caller using the complete loader and search
+still timed out during the `-O0` build after passing both interpreters.
+The first compiled comparisons used each of the four decoders directly
+with the same queue, sectors, byte counts, checksums and expected answers.
+
+The [hosted emitter](../src/topal-compiler/src/codegen/hosted_definitions.rs)
+can share a private definition across calls to the same module function.
+For example, reads of two different fields have different starting
+offsets. The frontend infers different integer bounds and assigns a
+fresh name to each computed pair passed to a helper. Neither affects
+the emitted operations. The comparison works on temporary copies,
+keeping the source spans, types, operands, checks and evaluation order.
+The generated name for a pair is compared by source location and
+lexical scope. Each call still supplies its own arguments.
+
+The [regressions](../src/topal-compiler/src/codegen/hosted_definitions_tests.rs)
+check different offsets, reversed projections, nested scopes and
+compound operands under `TOPAL-COMPILER-LIBRARY-SOURCE-001` and
+`TOPAL-COMPILER-O0-001`. If a use inside a renamed scope cannot be
+compared, the compiler keeps separate definitions. The freestanding
+emitter is unchanged.
+
+For the same `test_found` caller and seven modules, the compiler
+emitted the following LLVM text at Topal `-O0`. Both measurements
+checked the caller, dependency and LLVM digests in the fresh manifest.
+The definition count covers `topal.fn.` symbols. Removing the numeric
+instance suffix gave 492 names in both measurements.
+
+| Hosted compiler | LLVM bytes | Definitions | ext4 `little` | `root-load-return` | `reader-transfer` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Before (`7fb7d81a39da`) | 99,296,558 | 2,943 | 397 | 4 | 11 |
+| After (`e46c7341f6a3`) | 34,630,306 | 521 | 1 | 1 | 1 |
+
+These are sizes of the emitted text. They do not measure peak memory
+or the size of the linked executable.
+
+With the complete loader in the caller, all three search cases and
+both inode identity cases passed in both interpreter modes and on
+hosted x86-64 at `-O0` and `-O2`. Each artifact was checked before
+execution. The run kept the original 512 MiB limit, disabled swap
+and allowed 60 seconds per invocation. This completes the hosted
+comparison through transfer 22. Live device and mount checks remain open.
 
 ## Reading a short symbolic link
 

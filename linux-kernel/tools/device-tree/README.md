@@ -798,6 +798,13 @@ This uses the same seven Topal modules and a fresh workspace for
 each case. The provider supplies invented 512-byte sectors. No
 device, disk image, guest or mount is involved.
 
+Check that `root-load-request` selects tickets 11 through 14. The
+first sector alone must leave the header pending without a delivery.
+Feed the four complete reports to `root-load-return`. Expect
+`RootReady`, no further metadata request and the verified root from
+`loaded-root`. Continue on the same port with the allocation bitmap
+and directory block. Ticket 14 cannot be reused for the bitmap.
+
 Expect a fresh inode request only for `bin`. Changing the first byte
 to uppercase should give a definite miss. Changing the last checksum
 byte should make the lookup unavailable even though the name bytes

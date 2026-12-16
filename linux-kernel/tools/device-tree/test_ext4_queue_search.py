@@ -11,7 +11,7 @@ from test_ext4_directory import entries, sealed_leaf
 from test_ext4_extents import leaf
 from test_ext4_inode import GENERATION, changed, descriptor, inode
 from test_ext4_integrity import sealed
-from test_ext4_root_load import QUEUE, QUEUE_MAP, READ_SLOT, VIEW
+from test_ext4_root_load import QUEUE, SCHEDULED, SCHEDULED_SLOT, VIEW, request
 from test_virtio_message import expected as frame
 
 
@@ -19,7 +19,6 @@ from test_virtio_message import expected as frame
 # receipts identify queue submissions only. All positions, tickets and
 # byte counts in the frame assertions are independent expectations.
 SEARCH = """
-entry is filesystems ext4 allocated-root ((observed, 14, 1024), slot-report delivered)
 slot-port is ack (slot-done, slot)
 walk is filesystems ext4 root-search (entry, wanted)
 next-read is filesystems ext4 root-walk-read
@@ -78,7 +77,7 @@ class Ext4QueueSearch(HeaderComparison):
         # Share the fixed zero-filled middle with the sector provider.
         return (QUEUE + self.bind("desc", row) + self.bind("bits", bits)
                 + self.bind("item", inode(mapping=leaf((0, 1, 20))))
-                + QUEUE_MAP + READ_SLOT + ONES
+                + SCHEDULED + SCHEDULED_SLOT + ONES
                 + self.bind("wanted", name) + self.bind("prefix", allocation)
                 + self.bind("head-bytes", page[:64]) + self.bind("tail-bytes", page[-12:])
                 + SEARCH)
@@ -86,6 +85,14 @@ class Ext4QueueSearch(HeaderComparison):
     def search(self, name, found, *, bad_tail=False):
         setup = self.queue_source(name, bad_tail=bad_tail)
         self.compare_headers([
+            ("first-request", request(11, 1024, 1024)),
+            ("partial waiting", "true"),
+            ("partial delivered", "None"),
+            ("row", request(12, 4096, 64)),
+            ("bitmap", request(13, 12288, 8)),
+            ("slot", request(14, 33024, 256)),
+            ("filesystems ext4 root-load-phase finished", "RootReady"),
+            ("query finished", "None"),
             ("filesystems ext4 root-view entry", VIEW),
             ("next-read (walk, (14, 4096))", "None"),
             ("mask", selection(15, 8192)),
