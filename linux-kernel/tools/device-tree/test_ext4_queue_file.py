@@ -345,6 +345,48 @@ eof is publish (empty-read, decide (operation, outcome empty-read))
 """
 
 
+class SectorSelection(PublishedComparison):
+    """TOPAL-COMPILER-RANGE-SELECTION-001. A sector and its trailing status."""
+
+    show_stages = True
+
+    def test_ranges(self):
+        # Compare actual entries and their order even at exact block ends.
+        # The value filter skips a gap before accepting the second run.
+        wide = 1 << 100
+        data = bytes(range(256)) * 2
+        source = data + b"\x00"
+        body = f"""octets is collect (0 iterate ({{ i }} i + 1) take-while ({{ i }} i < 256))
+payload is octets concat octets
+reply is payload append 0
+frame is reply select-index (0 .. 512)
+large is {wide}
+prefixed is frame prepend (-1)
+extended is prefixed append large
+vacant : List Int is Empty
+(
+  frame select-index (0 .. 63),
+  frame select-index (0 .. 64),
+  frame select-index (0 .. 65),
+  frame select-index (62 <..= 191),
+  frame select (3 ..= 66),
+  frame select-index (511 ..= large),
+  extended select (large ..= large),
+  extended select-index ((-1) ..= 0),
+  reply select-index (512 ..= 512),
+  frame select-index (512 ..= large),
+  frame select-index (66 .. 3),
+  vacant select-index (0 .. 512),
+  frame,
+  reply
+)
+"""
+        expected = (data[:63], data[:64], data[:65], data[63:192],
+                    bytes(v for v in data if 3 <= v <= 66), data[511:],
+                    [wide], [-1], source[512:], [], [], [], data, source)
+        self.compare_text(body, "", [], display(expected), check_file=True)
+
+
 class MountDelegation(PublishedComparison):
     show_stages = True
 

@@ -137,6 +137,7 @@ fn emits_basic_int_list_operations_and_total_decision() {
     assert!(llvm.contains("call ptr @topal.runtime.optional.none"));
     assert!(!llvm.contains("topal.runtime.list.int.contains"));
     assert!(!llvm.contains("topal.runtime.list.int.remove"));
+    assert!(!llvm.contains("topal.runtime.list.int.select.range"));
 }
 
 #[test]
@@ -522,9 +523,26 @@ fn emits_int_list_range_selection_as_private_finite_loops() {
 
     assert!(llvm.contains("call ptr @topal.runtime.list.int.select.value.range"));
     assert!(llvm.contains("call ptr @topal.runtime.list.int.select.index.range"));
-    assert!(llvm.contains("define internal ptr @topal.runtime.list.int.select.range"));
-    assert!(llvm.contains("call i1 @topal.runtime.range.int.contains"));
-    assert!(llvm.contains("call ptr @topal.runtime.int.from.u64"));
+    let selection = llvm
+        .split_once("define internal ptr @topal.runtime.list.int.select.range(")
+        .unwrap()
+        .1
+        .split_once("\n}")
+        .unwrap()
+        .0;
+    assert!(selection.contains("call i1 @topal.runtime.range.int.contains"));
+    assert!(selection.contains("icmp ne i64 %index, 0"));
+    assert!(selection.contains("icmp ult i64 %index, 4294967296"));
+    assert!(selection.contains("br i1 %single, label %local.index, label %general.index"));
+    assert!(selection.contains("call ptr @topal.runtime.int.from.u64(i64 %index)"));
+    // The local index is only an operand of the membership comparison.
+    // The result stores the original immutable entry in a fresh node.
+    assert!(selection.contains("store ptr %value, ptr %node.value.address"));
+    assert!(!selection.contains("store ptr %small.index"));
+    assert_eq!(selection.matches("@topal.platform.allocate").count(), 1);
+    assert!(selection.contains("call ptr @topal.platform.allocate(i64 1024)"));
+    assert!(selection.contains("[ 64, %allocate ]"));
+    assert!(selection.contains("getelementptr %topal.ListStorage, ptr %node, i64 1"));
     assert!(llvm.contains("c\"\\6F\\70\\61\""));
     assert!(!llvm.contains("RangeSelectionOf"));
     assert!(!llvm.contains("SliceOf"));
