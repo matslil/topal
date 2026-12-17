@@ -893,6 +893,27 @@ impl<'a> Generator<'a> {
         LlValue::Record { fields, order }
     }
 
+    // TOPAL-COMPILER-SUM-001. A constructor has a literal tag and
+    // zero_machine_value in every inactive slot. Only use a zero base
+    // when it reproduces those slots exactly. In particular, records
+    // may require nonzero field selectors. A join has a dynamic tag.
+    fn alternative_for_zero_base(tag: &str, sum: &CompilerSumType) -> Option<usize> {
+        let active = tag.parse::<usize>().ok()?;
+        sum.alternatives.get(active)?;
+        let mut nested = false;
+        for (index, alternative) in sum.alternatives.iter().enumerate() {
+            if let Some(ty) = &alternative.payload
+                && index != active
+            {
+                if !zero_filled_slot(ty) {
+                    return None;
+                }
+                nested |= matches!(ty, CompilerType::Tuple(_) | CompilerType::Sum(_));
+            }
+        }
+        nested.then_some(active)
+    }
+
     fn emit_sum_aggregate(
         &mut self,
         value: &LlValue,
@@ -913,14 +934,28 @@ impl<'a> Generator<'a> {
         }
         let value_type = CompilerType::Sum(sum.clone());
         let aggregate_type = llvm_value_type(&value_type);
+        let active = if !self.kernel_library_mode && plain_library_value(&value_type) {
+            Self::alternative_for_zero_base(tag, sum)
+        } else {
+            None
+        };
+        let base = if active.is_some() {
+            "zeroinitializer"
+        } else {
+            "poison"
+        };
         let mut aggregate = body.instruction(
-            &format!("insertvalue {aggregate_type} poison, i32 {tag}, 0"),
+            &format!("insertvalue {aggregate_type} {base}, i32 {tag}, 0"),
             span,
             &mut self.debug,
         );
-        let mut field_index = 1;
-        for (alternative, payload) in sum.alternatives.iter().zip(payloads) {
+        let mut field_index = 0;
+        for (index, (alternative, payload)) in sum.alternatives.iter().zip(payloads).enumerate() {
             if let Some(payload_type) = &alternative.payload {
+                field_index += 1;
+                if active.is_some_and(|selected| selected != index) {
+                    continue;
+                }
                 let payload = payload
                     .as_deref()
                     .expect("every represented sum payload has a checked machine value");
@@ -930,7 +965,6 @@ impl<'a> Generator<'a> {
                     span,
                     &mut self.debug,
                 );
-                field_index += 1;
             }
         }
         aggregate
