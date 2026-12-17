@@ -323,8 +323,13 @@ the containing directory. The synthetic `/bin/sh` open selects
 [first read](step-4-root-block.md#reading-the-target-of-a-relative-link)
 rejects both earlier inode tickets and offers the five text bytes
 `hello`. The [remaining alias](step-4-root-block.md#reading-through-the-surviving-alias)
-reads `ell` at offset 1 after the original slot closes. No program
-was run from that file. A [pathname from the VFS](step-4-root-block.md#searching-from-a-delegated-pathname)
+reads `ell` at offset 1 after the original slot closes.
+With [one synthetic queue and inherited descriptors](step-4-root-block.md#following-a-relative-link-on-one-queue),
+the same `/bin/sh` request rechecks the directory for `busybox`.
+The 15-submission open rejects stale grants. The 19-submission read
+returns `hello` through descriptor 4 and reaches EOF. Both interpreter
+modes and the hosted x86-64 checks at `-O0` and `-O2` passed. No
+program was run from that file. A [pathname from the VFS](step-4-root-block.md#searching-from-a-delegated-pathname)
 now supplies successive names to the root and child directory search.
 The synthetic `/disk/bin//shell` comparison reaches the same descriptor
 through two directory grants and a final regular-file decision.

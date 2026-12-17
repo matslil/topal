@@ -1063,6 +1063,23 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4QueuePath.test_child_retry
 ```
 
+### Check a relative link on one queue
+
+Review the [two synthetic applications](test_ext4_queue_file.py),
+the [directory](test_ext4_follow.py) and [inline link](test_ext4_link.py)
+with the twelve hosted modules used above. Follow [the submission
+sequence](../../step-4-root-block.md#following-a-relative-link-on-one-queue)
+from the mount at `/bin` through the two searches. The inputs are
+byte lists. Keep actual paths, disks and applications out of the
+comparison. Check the stale grant, remaining link allowance and
+descriptor in the first case. In the second, check both intermediate
+file reports, the selected version, five bytes and EOF.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_file.py -f -v \
+  Ext4QueuePath.test_link_open Ext4QueuePath.test_link_read
+```
+
 ### Check range selection on a sector
 
 Review [`SectorSelection.test_ranges`](test_ext4_queue_file.py) and the
