@@ -14,8 +14,10 @@ from test_ext4_descent import directory
 from test_ext4_directory import entries, sealed_leaf
 from test_ext4_extents import leaf
 from test_ext4_file import plan
+from test_ext4_follow import DESTINATION, NAMES
 from test_ext4_inode import GENERATION, descriptor, inode
 from test_ext4_integrity import sealed
+from test_ext4_link import link_inode
 from test_ext4_lookup import MEMBERS
 from test_ext4_open import EXCHANGE, MOUNT_PROPOSAL, MOUNT_REQUEST
 from test_ext4_queue_search import LOAD_COMPONENT, QueueComparison
@@ -56,13 +58,18 @@ delegated is Some (7, Some suffix, 5, false, false, true, 0)
 
 
 DELEGATED = delegated_request(NAME)
-START_OPEN = """
-expected is (7, Some wanted, 5, false, false, true, 0)
+
+
+def start_open(allowance):
+    return f"""
+expected is (7, Some wanted, 5, false, false, true, {allowance})
 slot-port is ack (slot-done, slot)
 walk is filesystems ext4 open-root (entry, (delegated, Some (expected, root-id)))
 """
-INSTALL = """
-picked is filesystems ext4 component-open (loaded, Some (expected, file-id))
+
+
+START_OPEN = start_open(0)
+INSTALL_PICKED = """
 errors is vfs descriptor-arguments link-read-errors ()
 lookup-result is filesystems ext4 open-outcome (picked, (errors exhausted, errors not-directory))
 limits is vfs descriptor-arguments descriptor-read-open opening
@@ -80,6 +87,7 @@ retain-file is vfs immutable-file range-installed
 installed-reference is confirm-slot (proposal, installed)
 file is retain-file (opened, installed-reference)
 """
+INSTALL = "\npicked is filesystems ext4 component-open (loaded, Some (expected, file-id))" + INSTALL_PICKED
 
 READ_COMMAND = """
 fd is vfs descriptor-arguments read-descriptor arguments
@@ -128,7 +136,8 @@ backing is filesystems ext4 open-backing
 
 # TK-DEC-544. Only the access decision is new at the boundary. The
 # loader carries the original request, ticket interval and capacity.
-CHILD_OPEN = "\nlookup is filesystems ext4 component-load (walk, (15, 21, 1024))" + ROOT_PAGE + """
+FIRST_COMPONENT = "\nlookup is filesystems ext4 component-load (walk, (15, 21, 1024))" + ROOT_PAGE
+CHILD_OPEN = FIRST_COMPONENT + """
 folder is ask-component searched
 folder-start is begin (ack (page-done, page), folder)
 folder-done is transfer (folder-start, receipts (10, folder-bytes concat ones7))
@@ -168,6 +177,27 @@ child-done is transfer (child-start, receipts (15, record-bytes concat ones7))
 loaded is resume (in-slot, report (child-done, child))
 backing is filesystems ext4 open-backing
 """
+
+# TK-DEC-544. The relative link reuses the containing directory.
+# Only the queue supplies the second bitmap, page and inode.
+FOLLOW_LINK = FIRST_COMPONENT + """
+link-slot is ask-component searched
+link-start is begin (ack (page-done, page), link-slot)
+link-done is transfer (link-start, receipts (10, link-bytes concat ones7))
+linked is resume (searched, report (link-done, link-slot))
+permit is Some (expected, link-id)
+redirected is filesystems ext4 component-follow (linked, permit)
+second-mask is ask-component redirected
+map-start is begin (ack (link-done, link-slot), second-mask)
+map-half is transfer (map-start, receipts (11, first-mask))
+map-full is transfer (map-half, receipts (12, ones8))
+in-page is resume (redirected, report (map-full, second-mask))
+child-page is ask-component in-page
+list-start is begin (ack (map-full, second-mask), child-page)
+list-half is transfer (list-start, receipts (13, first-page))
+list-done is transfer (list-half, receipts (14, last-page))
+in-slot is resume (in-page, report (list-done, child-page))
+""" + CHILD_SLOT
 
 FILE_LOADER = """
 provider is vfs immutable-file range-provider-request
@@ -247,7 +277,7 @@ retry is invoke (current-file rejected, (command, Some 5))
 retry-load is next-load (first-step, provider retry)
 """
 
-PUBLISH_READ = REJECTED_COPY + """correct is confirm (ready, Some copied)
+ACCEPT_COPY = """correct is confirm (ready, Some copied)
 published is publish (correct, decide (operation, outcome correct))
 end is invoke (current-file published, (command, absent))
 eof-load is next-load (first-step, provider end)
@@ -255,6 +285,7 @@ no-copy : Optional List Int is None
 empty-read is confirm (end, no-copy)
 eof is publish (empty-read, decide (operation, outcome empty-read))
 """
+PUBLISH_READ = REJECTED_COPY + ACCEPT_COPY
 
 
 def following_block(first, *, retry=False):
@@ -440,13 +471,16 @@ retained is vfs descriptors slots-return-state unconfirmed
 discarded is retain-file (opened, confirm-slot (proposal, unconfirmed))
 """, fields={"header": sealed()}, board=True)
 
-    def bind_inode(self, name, data, *, root=None):
+    def bind_inode(self, name, data, *, root=None, inline=False):
         # Compare every shared slice against the independent record.
         # For a child walk, all three inodes have one initialized extent.
         # Keep mode, size, physical block and checksum fields distinct.
         self.assertEqual(len(data), 256)
         if root is None:
-            spans = ((0, 8), (26, 36), (40, 76), (100, 104), (124, 132), (255, 256))
+            # A short link fills the entire 60-byte inode field. Include
+            # even the contrasting suffix after the first terminator.
+            spans = ((0, 8), (26, 36), (40, 100 if inline else 76),
+                     (100, 104), (124, 132), (255, 256))
         else:
             self.assertEqual(len(root), 256)
             spans = ((0, 8), (60, 64), (124, 132), (255, 256))
@@ -466,19 +500,30 @@ discarded is retain-file (opened, confirm-slot (proposal, unconfirmed))
         bindings.append(f"{name} is " + " concat ".join(parts))
         return "\n".join(bindings) + "\n"
 
+    def root_records(self, page, suffix, blocks):
+        used = marked(USED.union(blocks))
+        row = descriptor(bitmap=3, allocation=4, bitmap_crc=crc32c(MEMBERS, SEED),
+                         block_crc=crc32c(used, SEED), width=32)
+        item = inode(mapping=leaf((0, 1, 25)), size=1024, sectors=2)
+        self.assertEqual(page[64:-12], bytes(1024 - 76))
+        # SCHEDULED takes 64 bytes for the front of the sector. The
+        # 32-byte descriptor ends before the contrasting padding.
+        setup = (QUEUE + self.bind("desc", row + bytes([255]) * 32)
+                 + self.bind("bits", MEMBERS) + self.bind_inode("item", item)
+                 + SCHEDULED + SCHEDULED_SLOT + ONES
+                 + self.bind("wanted", suffix) + self.bind("prefix", used)
+                 + self.bind("head-bytes", page[:64]) + self.bind("tail-bytes", page[-12:]))
+        return setup, item
+
     def small_records(self, *, two_blocks=False, suffix=NAME, child_block=None):
         file_blocks = {27, 30} if two_blocks else {30}
         directory_blocks = () if child_block is None else (child_block,)
         self.assertTrue(file_blocks.isdisjoint(directory_blocks))
-        used = marked(USED.union(file_blocks, directory_blocks))
-        row = descriptor(bitmap=3, allocation=4, bitmap_crc=crc32c(MEMBERS, SEED),
-                         block_crc=crc32c(used, SEED), width=32)
-        item = inode(mapping=leaf((0, 1, 25)), size=1024, sectors=2)
+        setup, item = self.root_records(sealed_leaf(entries()), suffix,
+                                        file_blocks.union(directory_blocks))
         length = 1029 if two_blocks else 5
         mapping = leaf((0, 1, 30), (1, 1, 27)) if two_blocks else leaf((0, 1, 30))
         data = inode(13, mode=0o100644, size=length, mapping=mapping, sectors=4 if two_blocks else 2)
-        page = sealed_leaf(entries())
-        self.assertEqual(page[64:-12], bytes(1024 - 76))
         root = (*REGION[:4], 2, GENERATION, 1024, 0o755, 2)
         version = (*REGION[:4], 13, GENERATION, length, 0o644, 2)
         if child_block is not None:
@@ -487,15 +532,8 @@ discarded is retain-file (opened, confirm-slot (proposal, unconfirmed))
                        + self.bind_inode("record-bytes", data, root=item))
         else:
             records = self.bind_inode("record-bytes", data)
-        # SCHEDULED takes 64 bytes for the front of the sector. The
-        # 32-byte descriptor ends before the contrasting padding.
-        setup = (QUEUE + self.bind("desc", row + bytes([255]) * 32)
-                 + self.bind("bits", MEMBERS) + self.bind_inode("item", item)
-                 + SCHEDULED + SCHEDULED_SLOT + ONES
-                 + self.bind("wanted", suffix) + self.bind("prefix", used)
-                 + self.bind("head-bytes", page[:64]) + self.bind("tail-bytes", page[-12:])
-                 + records + self.bind("lead", b"abcdeTAIL")
-                 + f"root-id is {display(root)}\nfile-id is {display(version)}\n")
+        setup += records + self.bind("lead", b"abcdeTAIL")
+        setup += f"root-id is {display(root)}\nfile-id is {display(version)}\n"
         return setup, version
 
     def child_setup(self, request, *, progress):
@@ -645,6 +683,82 @@ class Ext4QueuePath(Ext4QueueFile):
 
     def request(self, path=b"/disk/shell"):
         return self.bind("mount", b"disk") + self.bind("path", path) + MOUNT
+
+    def link_setup(self):
+        # All paths and contents are fixed data. The mount is /bin.
+        setup, _ = self.root_records(NAMES, b"sh", {30})
+        link = link_inode(b"busybox")
+        target = inode(11, mode=0o100755, size=5, links=1, sectors=2, mapping=leaf((0, 1, 30)))
+        root = (*REGION[:4], 2, GENERATION, 1024, 0o755, 2)
+        version = (*REGION[:4], 13, GENERATION, 7, 0o777, 1)
+        setup += self.bind_inode("link-bytes", link, inline=True)
+        setup += self.bind_inode("record-bytes", target)
+        setup += self.bind("mount", b"bin") + self.bind("path", b"/bin/sh")
+        setup += self.bind("destination", b"busybox")
+        setup += f"""root-id is {display(root)}
+link-id is {display(version)}
+file-id is {display(DESTINATION)}
+word is 0
+budget is 1
+""" + MOUNT_REQUEST + INHERIT + MOUNT_PROPOSAL
+        setup += start_open(1) + FOLLOW_LINK + """
+retained is filesystems ext4 component-delegation
+updated is (7, Some destination, 5, false, false, true, 0)
+picked is filesystems ext4 component-open (loaded, Some (updated, file-id))
+""" + INSTALL_PICKED
+        return setup
+
+    def test_link_open(self):
+        setup = self.link_setup() + """
+old is filesystems ext4 component-open (loaded, permit)
+unspent is (7, Some destination, 5, false, false, true, 1)
+wrong is filesystems ext4 component-open (loaded, Some (unspent, file-id))
+"""
+        initial = display(Some((7, Some(b"sh"), 5, False, False, True, 1)))
+        self.compare_headers([
+            ("delegated", initial),
+            ("retained linked", initial),
+            ("inspect-frame link-start", frame(2070, ticket=17)),
+            ("second-mask", plan(18, 3)),
+            ("inspect-frame map-start", frame(2054, ticket=18)),
+            ("child-page", plan(19, 25)),
+            ("inspect-frame list-start", frame(2098, ticket=19)),
+            ("inspect-frame child-start", frame(2069, ticket=20)),
+            ("retained loaded", display(Some((7, Some(b"busybox"), 5, False, False, True, 0)))),
+            ("backing old", "None"),
+            ("backing wrong", "None"),
+            ("backing picked", display(Some((5, DESTINATION, DESTINATION)))),
+            ("number installed", "Some 4"),
+            ("installed-reference", "Some (5, 1)"),
+            ("transport virtio-block port-phase (ack (child-done, child))", "Idle"),
+        ], setup, fields={"header": sealed(SMALL)}, board=True)
+
+    def test_link_read(self):
+        setup = self.link_setup() + self.bind("lead", b"helloTAIL") + self.bind("copied", b"hello")
+        setup += READ + FILE_LOADER + """
+requested is read-window ((picked, initial-window), (21, 23, 1024))
+""" + first_block(16) + """
+data-done is transfer (data-half, receipts (19, pad8))
+""" + CHILD_DELIVERY + COLLECT + ACCEPT_COPY
+        self.compare_headers([
+            ("delegated", display(Some((7, Some(b"sh"), 5, False, False, True, 1)))),
+            ("retained loaded", display(Some((7, Some(b"busybox"), 5, False, False, True, 0)))),
+            ("number installed", "Some 4"),
+            ("installed-reference", "Some (5, 1)"),
+            ("initial-window", display(Some((5, DESTINATION, 0, 5)))),
+            ("allocation", plan(21, 3)),
+            ("inspect-frame check-start", frame(2054, ticket=21)),
+            ("before-last file-map-pair", plan(21, 3)),
+            ("content", plan(22, 30)),
+            ("inspect-frame data-start", frame(2108, ticket=22)),
+            ("before-last data-pair", "None"),
+            ("piece received", display(Some((DESTINATION, 0, b"hello")))),
+            ("transport virtio-block port-phase final-port", "Idle"),
+            ("offered", display(Some(b"hello"))),
+            ("value published", "Some 5"),
+            ("provider end", "None"),
+            ("value eof", "Some 0"),
+        ], setup, fields={"header": sealed(SMALL)}, board=True)
 
     def test_series(self):
         setup, version = self.small_records()

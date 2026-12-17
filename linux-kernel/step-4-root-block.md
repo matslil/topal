@@ -3100,6 +3100,49 @@ deadline per invocation. The fixture supplies the two target
 decisions because this table starts empty. The [queue cases](#reading-twice-through-one-descriptor)
 exercise the x86-64 adapter with inherited descriptors.
 
+#### Following a relative link on one queue
+
+The [pathname comparisons](tools/device-tree/README.md#check-a-relative-link-on-one-queue)
+use the same [directory and file identity](tools/device-tree/test_ext4_follow.py)
+as the earlier linked read. Here the namespace starts with four
+inherited descriptors. It delegates `sh` on mount 7 with proposed
+description 5 and one expansion left. [The component loader](kernel/filesystems/ext4.t)
+retains that request through the first inode and uses
+[`component-follow`](design/root-block.md#tk-ext4-component-continue-001)
+to search the containing directory again. Both searches read the
+same checksummed page from block 25. Each consumes its own tickets
+and queue submissions.
+
+| Submissions | Tickets | Data supplied to the reader |
+| --- | --- | --- |
+| 1–5 | 11–14 | Primary, descriptor, inode bitmap and root inode |
+| 6–10 | 15–17 | Allocation bitmap, directory and inode 13 at sector 2070 |
+| 11–15 | 18–20 | Allocation bitmap, same directory and inode 11 at sector 2069 |
+| 16–19 | 21–22 | Allocation bitmap and file block 30 at sectors 2108–2109 |
+
+The [link inode](tools/device-tree/test_ext4_link.py) contains
+`busybox`, a zero and contrasting suffix bytes. The second request
+must carry just those seven name bytes and no remaining expansion.
+Neither the grant for the link nor a grant for the correct file
+with the old allowance can supply the backing. Check descriptor 4
+and reference (5, 1) only after the matching open.
+
+The [read](tools/device-tree/test_ext4_queue_file.py) asks for seven
+bytes. The version of inode 11 limits it to five. Check the bitmap
+selection between the two reports, no early data piece and then
+`hello` without the trailing `TAIL`. The caller confirms the five
+bytes, publishes the x86-64 result and checks EOF without another
+provider request. All data and receipts are invented. The paths
+name no host files and the selected file is never executed.
+
+The first directory comparison exposed a different name for the
+second page in the shared inode step. After correcting that binding,
+both cases passed the directory and file interpreters, hosted x86-64
+builds, manifests and application results at `-O0` and `-O2`. Together
+they took 268 seconds under 512 MiB with swap disabled and a 60-second
+deadline per invocation. This checks the decisions on synthetic
+records. Mounting a volume and executing a shell remain open.
+
 ## Searching from a delegated pathname
 
 [TK-DEC-503](design/root-block.md#tk-ext4-path-001) checks the
