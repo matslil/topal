@@ -1063,6 +1063,22 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4QueuePath.test_child_retry
 ```
 
+### Check range selection on a sector
+
+Review [`SectorSelection.test_ranges`](test_ext4_queue_file.py) and the
+[hosted comparison](published_directory.py). This case needs no kernel
+modules. It builds two runs of the integers 0 through 255 and appends
+a zero status. Compare the selected entries in order against the Python
+byte slices, including the 63, 64 and 65 entry prefixes and two runs
+of values 3 through 66 separated by skipped entries. Check the original
+reply, disjoint, empty and inverted ranges, both endpoint conventions
+and values outside a machine word. See the [allocation counts](../../step-4-root-block.md#selecting-bytes-from-a-sector).
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_file.py -f -v \
+  SectorSelection.test_ranges
+```
+
 ### Measure the child read LLVM text
 
 To compare [hosted compiler output sizes](../../step-4-root-block.md#keeping-only-the-field-reads-a-hosted-caller-uses),

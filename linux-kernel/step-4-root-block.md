@@ -2482,8 +2482,8 @@ the versioned piece before the first offer. It keeps both partial
 reports and all four frames on the retry. The full pathname test
 still uses partial reports on both calls.
 The delegated case again passed both interpreter checks and the
-`-O0` build and artifact checks, then stopped with 241. Neither
-compiled result is confirmed for either 23-submission case.
+`-O0` build and artifact checks, then stopped with 241. At that
+point neither 23-submission case had a confirmed compiled result.
 
 The [root file control](tools/device-tree/test_ext4_queue_file.py)
 uses the namespace to resolve `/disk/shell`. It starts the same
@@ -2492,6 +2492,17 @@ for the allocation check and 21 for the file data. The retry
 keeps both partial reports and checks all four frames. The first
 run confirmed the directory interpreter result. Its session ended
 without a report for the file interpreter or either compiler profile.
+
+With the [revised sector selection](#selecting-bytes-from-a-sector),
+the delegated 23-submission retry passed both interpreter checks and
+the hosted x86-64 build, artifact and result checks at `-O0` and
+`-O2`. The full pathname retry passed both interpreter checks and
+again ended with 241 before a confirmed `-O0` build. The group stopped
+there. The 18-submission root retry passed all eight checks separately
+in 140 seconds. Both completed cases therefore rechecked allocation,
+read the data again and returned five followed by EOF. The wrapper
+kept the 512 MiB limit, no swap and 60 seconds per invocation.
+The results do not explain the earlier exits.
 
 #### Hosted compiler resources
 
@@ -2745,6 +2756,38 @@ two successive reads and positional read passed both interpreter
 modes and the hosted x86-64 artifact and result checks at both
 levels in 436 seconds. The tests kept the 512 MiB wrapper, no swap
 and 60 seconds per invocation.
+
+#### Selecting bytes from a sector
+
+After checking the reported length and status, [the block reader](kernel/transport/virtio-block.t)
+uses `select-index (0 .. size)` to exclude the status byte. For one
+512-byte sector the [hosted loop](../src/topal-compiler/src/runtime/list_int_range_selection.ll)
+visits 513 entries. Previously it asked the allocator for 512 nonzero
+positions and 512 result nodes. The revised loop makes eight allocation
+calls for this selection. These are counts from the code for this input.
+They do not measure peak memory or include construction of the reply.
+
+Under `TOPAL-COMP-RANGE-SELECTION-001` and
+[`TOPAL-COMPILER-RANGE-SELECTION-001`](../spec/compiler.md#topal-compiler-range-selection-001--private-range-selection),
+the source remains immutable. The loop compares each positive position
+below 2³² using one local Int with a single limb. Only the read-only
+[membership check](../src/topal-compiler/src/runtime/value_core.ll)
+sees it. Zero and wider positions keep the exact general conversion.
+Value selection always compares the original entry.
+
+The loop acquires space for 64 two-pointer nodes at the first match
+and again on the first match after each full block. A skipped entry
+consumes no space. The loop writes the original value and a null next
+pointer before linking each fresh node. Neither the position scratch
+space nor an unused slot is reachable from the returned list.
+
+Both [compiler tests](../src/topal-compiler/src/codegen/tests/emits_target_platform_runtime_and_debug_metadata.rs)
+passed, including omission of the fragment for basic list operations.
+The [sector comparison](tools/device-tree/README.md#check-range-selection-on-a-sector)
+passed the file and directory interpreters and both hosted x86-64
+artifact and result checks at `-O0` and `-O2`. It covers a 101-bit
+endpoint and entry. The wider position branch was reviewed in the
+emitted loop without constructing a list of over 2³² entries.
 
 ## Reading a short symbolic link
 
