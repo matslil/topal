@@ -2789,6 +2789,50 @@ artifact and result checks at `-O0` and `-O2`. It covers a 101-bit
 endpoint and entry. The wider position branch was reviewed in the
 emitted loop without constructing a list of over 2³² entries.
 
+#### Initializing inactive union fields
+
+The [block port](kernel/transport/virtio-block.t) holds a cursor while
+idle and an order with progress while busy. Constructing one alternative
+used to build all the fields of the other one, including nested tuples
+and unions. [`TOPAL-COMPILER-SUM-001`](../spec/compiler.md#topal-compiler-sum-001--sealed-nominal-sum-lowering)
+requires the exact tag and active payload. `TOPAL-COMP-SUM-001` also
+requires every machine slot to be initialized.
+
+The [hosted emitter](../src/topal-compiler/src/codegen/generator_new.rs)
+can start a constructor with a typed zero when at least one inactive
+slot is a tuple or union and every inactive slot has exactly that
+neutral representation. It writes the actual tag, then the active
+payload if present. All alternatives count toward the tag. Only those
+with payloads count toward the field index. An inactive record may
+need a nonzero field selector, so the emitter keeps the existing
+construction in that case. The same applies to dynamic tags, function
+environments and freestanding lowering.
+
+Eleven exact compiler tests passed. The [constructor checks](../src/topal-compiler/src/codegen/hosted_definitions_tests.rs)
+include tag 3 with payload slot 2, a payload-free tag, an active pair
+and an inactive record with two order selectors. Three [reader cases](tools/device-tree/test_virtio_reader.py)
+passed both interpreters and hosted x86-64 at `-O0` and `-O2`. They
+check a complete two-sector read, failed status, wrong length, late
+completion and cancellation. The port retains the drain obligation.
+
+Both [measurements](tools/device-tree/README.md#measure-the-child-read-llvm-text)
+used the full 23-submission retry with input SHA-256
+`22a5be9454acd803bad8e1250a1a9e4b73192e7bbc9533f649c7a1750cc9fa06`.
+
+| Hosted compiler | LLVM bytes | Field insertions | Field extractions |
+| --- | ---: | ---: | ---: |
+| Before (`34d8c02c7fd8`) | 36,444,781 | 28,770 | 26,443 |
+| With typed zeros | 35,816,268 | 26,520 | 26,443 |
+
+Both modules had 1,160 private `fastcc` definitions and 13,747 joins.
+The top-level caller used 1,194,795 bytes with 245 private calls,
+140 joins and 1,205 insertions in both. The 1,972 integer definitions
+had 187 distinct initializers and used 230,393 bytes. These counts
+refer to the emitted text only. In the separate application comparison
+the full pathname retry passed both interpreter checks. It again ended
+with code 241 before a confirmed `-O0` build. Both compiled results
+remain open for this case.
+
 ## Reading a short symbolic link
 
 [TK-DEC-498 to 500](design/root-block.md#tk-ext4-link-001) connect

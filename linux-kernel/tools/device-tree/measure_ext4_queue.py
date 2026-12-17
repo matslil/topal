@@ -43,10 +43,28 @@ class Measurement:
         self.assertEqual(metadata["native_slices"], [{"kind": "llvm-ir", "sha256": digest}])
         self.stage = "instruction counts"
         definitions = projections = projection_bytes = joins = inserts = 0
+        main = False
+        main_bytes = main_calls = main_joins = main_inserts = 0
+        integers = integer_bytes = 0
+        constants = set()
         with result.open("rb") as stream:
             for line in stream:
+                if line.startswith(b"@.topal.int."):
+                    integers += 1
+                    integer_bytes += len(line)
+                    constants.add(line.split(b" = ", 1)[1])
                 if line.startswith(b"define internal fastcc "):
                     definitions += 1
+                if line.startswith(b"define internal void @topal.main()"):
+                    self.assertEqual(main_bytes, 0)
+                    main = True
+                if main:
+                    main_bytes += len(line)
+                    main_calls += b"call fastcc " in line
+                    main_joins += b" = phi " in line
+                    main_inserts += b" = insertvalue " in line
+                    if line.startswith(b"}"):
+                        main = False
                 if b" = phi " in line:
                     joins += 1
                 if b" = insertvalue " in line:
@@ -54,11 +72,16 @@ class Measurement:
                 if b" = extractvalue " in line:
                     projections += 1
                     projection_bytes += len(line)
+        self.assertFalse(main)
+        self.assertGreater(main_calls, 0)
         inputs = json.dumps([metadata["source_sha256"], dependencies], sort_keys=True).encode()
         print("Input SHA-256", hashlib.sha256(inputs).hexdigest())
         print("LLVM bytes", result.stat().st_size, "internal fastcc definitions", definitions,
               "phi lines", joins, "insertvalue lines", inserts,
               "extractvalue lines", projections, "extractvalue bytes", projection_bytes)
+        print("Main bytes", main_bytes, "fastcc calls", main_calls,
+              "phi lines", main_joins, "insertvalue lines", main_inserts)
+        print("Integer definitions", integers, "distinct", len(constants), "bytes", integer_bytes)
         self.measured = True
         self.stage = "cleanup"
 

@@ -1088,8 +1088,12 @@ review the twelve inputs and source builder above. The
 the manifest. With no arguments the measurement ends at the byte offer.
 Use `--publication` to include the copy outcomes and EOF or `--retry`
 for the 23-submission read. Compare the input digest across builds
-of the same case before comparing LLVM bytes,
-private definitions or counts of joins, field insertions and extractions.
+of the same case before comparing LLVM bytes, private definitions or
+counts of joins, field insertions and extractions. The `Main` line
+counts only the definition of `topal.main` through its closing brace.
+The integer counts cover private `.topal.int.` definitions in the
+module. Distinct definitions compare the complete right-hand side,
+including the sign, limb count, limb values and alignment.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/measure_ext4_queue.py

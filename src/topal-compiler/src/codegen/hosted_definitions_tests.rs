@@ -44,6 +44,68 @@ relay (Move (3, 5))
 }
 
 #[test]
+fn inactive_nested_sum_slots_start_at_zero_without_rebuilding_fields() {
+    // TOPAL-COMPILER-SUM-001. Tags count every alternative. Only
+    // payload-bearing alternatives occupy fields after the tag.
+    let program = topal_language::compiler::analyze_for_compiler(
+        "use language (version is v0.1)
+Message is Union
+  Stop
+  Move : (Int, Int)
+Envelope is Union
+  Blank
+  Packet : Message
+  Wait
+  Mark : Boolean
+  Point : (Int, Int)
+mark is fn (flag : Boolean) -> Envelope
+  Mark flag
+wait is fn (flag : Boolean) -> Envelope
+  Wait
+point is fn (value : Int) -> Envelope
+  Point (value, value)
+(mark true, wait false, point 7)
+",
+    )
+    .unwrap();
+    let llvm = compare_emission(&program, "construct.t");
+    let ty = "{ i32, { i32, { ptr, ptr } }, i1, { ptr, ptr } }";
+    let mark = private_body(&llvm, ty, "mark");
+    let wait = private_body(&llvm, ty, "wait");
+    let point = private_body(&llvm, ty, "point");
+    assert!(mark.contains(&format!("insertvalue {ty} zeroinitializer, i32 3, 0")));
+    assert_eq!(mark.matches("insertvalue").count(), 2);
+    assert!(mark.contains(", i1 %arg0, 2, !dbg"));
+    assert!(wait.contains(&format!("insertvalue {ty} zeroinitializer, i32 2, 0")));
+    assert_eq!(wait.matches("insertvalue").count(), 1);
+    assert!(point.contains(&format!("insertvalue {ty} zeroinitializer, i32 4, 0")));
+    assert_eq!(point.matches("insertvalue { ptr, ptr }").count(), 2);
+    assert!(point.contains(", 3, !dbg"));
+}
+
+#[test]
+fn inactive_record_keeps_its_order_selectors() {
+    // TOPAL-COMPILER-SUM-001, TOPAL-COMPILER-RECORD-BOUNDARY-001
+    let program = topal_language::compiler::analyze_for_compiler(
+        "use language (version is v0.1)
+Reply is Union
+  Missing
+  Pair : (Int, Int)
+  Named : Record (a : Int, b : Int)
+missing is fn (flag : Boolean) -> Reply
+  Missing
+missing false
+",
+    )
+    .unwrap();
+    let llvm = compare_emission(&program, "record.t");
+    let ty = "{ i32, { ptr, ptr }, { ptr, ptr, i32, i32 } }";
+    let missing = private_body(&llvm, ty, "missing");
+    assert!(missing.contains(&format!("insertvalue {ty} poison, i32 0, 0")));
+    assert!(missing.contains(", i32 1, 3, !dbg"));
+}
+
+#[test]
 fn nested_tags_follow_their_actual_uses() {
     // TOPAL-COMPILER-SUM-001, TOPAL-COMPILER-SUM-EQUALITY-001,
     // TOPAL-COMPILER-DEBUG-001. A match can bind the aggregate for
