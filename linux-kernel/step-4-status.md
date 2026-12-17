@@ -305,6 +305,11 @@ and offers `abcde`. With [whole union joins](step-4-root-block.md#joining-whole-
 the same application also checks the rejected copy, the next request
 at offset zero and the successful copy through EOF. Both interpreter
 modes and the hosted x86-64 results at `-O0` and `-O2` passed.
+The [longer retry](step-4-root-block.md#retrying-a-child-read-after-a-failed-copy)
+starts four more transfers on the same queue after rejecting the first
+receipt. Both interpreter modes passed. The full path stopped before
+a confirmed build. The separate delegated case reached the `-O0`
+artifact check. Neither has a confirmed compiled result yet.
 Live storage and a mounted root remain open.
 The [short link reader](step-4-root-block.md#reading-a-short-symbolic-link)
 keeps that path separate from the text in the inode. It checks the

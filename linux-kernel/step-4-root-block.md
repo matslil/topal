@@ -2457,6 +2457,42 @@ tags](#using-the-tag-of-a-projected-union) the same test again ended
 with 241 between the file result and the first confirmed build. The
 exits remain unexplained.
 
+The retry now uses one ordered fold per block as in the child
+directory walk. The map fold saves the request immediately before
+the second report. The data fold saves both the request and the
+piece at that point. The expected values are the original bitmap
+selection, the original data selection and no piece. The folds use
+the same returned port and the call and loader from the failed copy.
+Both interpreter modes passed this 23-submission pathname comparison.
+It still exited with 241 before a confirmed `-O0` build.
+
+The [ten-module comparison](tools/device-tree/test_ext4_queue_file.py)
+starts at the independently checked delegation of `bin//shell`
+for description 5. It reconstructs the inherited table without
+the namespace or x86-64 open flags. With the same partial reports
+on both calls, this case passed both interpreter checks and the
+`-O0` build and artifact checks. It stopped with code 241 before
+confirming an application result. The [mocked runner](tools/device-tree/test_hosted_comparison.py)
+checks for a failed application and for progress reporting both
+passed. The available record does not confirm an application launch.
+
+The current ten-module case uses the same complete-block reports
+as the earlier delegated read through submission 19 and checks
+the versioned piece before the first offer. It keeps both partial
+reports and all four frames on the retry. The full pathname test
+still uses partial reports on both calls.
+The delegated case again passed both interpreter checks and the
+`-O0` build and artifact checks, then stopped with 241. Neither
+compiled result is confirmed for either 23-submission case.
+
+The [root file control](tools/device-tree/test_ext4_queue_file.py)
+uses the namespace to resolve `/disk/shell`. It starts the same
+retry after submission 14. The shorter path leaves ticket 20
+for the allocation check and 21 for the file data. The retry
+keeps both partial reports and checks all four frames. The first
+run confirmed the directory interpreter result. Its session ended
+without a report for the file interpreter or either compiler profile.
+
 #### Hosted compiler resources
 
 The initial `bin` case passed both interpreter modes. The unoptimized
@@ -2704,6 +2740,11 @@ used `--retry` at `65e0cb95caab` with input SHA-256
 `9c7c2bbb5a4ed2ea228e51b9c4b8547faa43b5db846cb98124921dd8f7192e54`.
 Both verified 1,156 private `fastcc` definitions, 13,709 joins and
 28,730 field insertions. These counts describe the hosted `-O0` text.
+With the compiler at `c7bb71c7a02c`, the 19-submission child read,
+two successive reads and positional read passed both interpreter
+modes and the hosted x86-64 artifact and result checks at both
+levels in 436 seconds. The tests kept the 512 MiB wrapper, no swap
+and 60 seconds per invocation.
 
 ## Reading a short symbolic link
 
