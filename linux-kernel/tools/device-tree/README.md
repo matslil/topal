@@ -1029,13 +1029,34 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
 ```
 
 For the [retry on the same queue](../../step-4-root-block.md#retrying-a-child-read-after-a-failed-copy),
-review `REJECTED_COPY`, `RETRY_READ` and `following_block(20)` in
+review `REJECTED_COPY`, `retry_read` and `following_block` in
 [the test source](test_ext4_queue_file.py). Follow the rejected
-publication to a new call at offset zero. Submissions 20 and 21
+publication to a new call at offset zero. Start with `/disk/shell`.
+The 14th submission completes the first offer. Look for a new
+bitmap request on ticket 20 and a data request on ticket 21.
+The second offer must supply the five bytes before EOF.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_file.py -f -v \
+  Ext4QueuePath.test_retry
+```
+
+In the longer child comparison, submissions 20 and 21
 must recheck the allocation bitmap with ticket 23. Submissions
-22 and 23 must read the two data sectors with ticket 24. Check
-that the first sector cannot supply a piece. The matching receipt
+22 and 23 must read the two data sectors with ticket 24. Follow the
+two ordered folds. The observations before the second sector must
+show the original selection and no early piece. The matching receipt
 must use the second offer. Expect five bytes, an idle port and EOF.
+The ten-module case starts at the same fixed delegation as the
+shorter file test and supplies complete blocks for the first read.
+Verify the version, offset and piece. The twelve-module case obtains
+the delegation from the namespace and supplies partial reports on
+both reads. Keep results for those cases separate.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_file.py -f -v \
+  Ext4QueueFile.test_child_retry
+```
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_file.py -f -v \

@@ -257,24 +257,44 @@ eof is publish (empty-read, decide (operation, outcome empty-read))
 """
 
 
-def following_block(first):
+def following_block(first, *, retry=False):
     # Continue on the port returned after submission 14 or 19.
     # Only the loader selects the next allocation and data blocks.
+    if retry:
+        # As in the child walk, fold each pair of reports in order.
+        # Retain just the observations needed before the second sector.
+        load, call, sector = "retry-load", "retry", "first-sector"
+        map_half = "mask-early is report (map-prefix, another-map)"
+        map_done = """mask-late is report (another-full, another-map)
+retry-maps is empty-reports append (mask-early waiting, mask-early delivered) append (mask-late waiting, mask-late delivered)
+retry-map-pair is retry-maps fold (retry-load, another-map) { (state, selection), (busy, reply) } (file-return (state, (waiting is busy, delivered is reply)), file-request state)
+second-run is after-pair retry-map-pair"""
+        data_half = "bytes-early is report (next-half, another-block)"
+        data_done = """bytes-late is report (next-done, another-block)
+retry-blocks is empty-reports append (bytes-early waiting, bytes-early delivered) append (bytes-late waiting, bytes-late delivered)
+retry-data-pair is retry-blocks fold (second-run, (another-block, piece second-run)) { (state, previous), (busy, reply) } (file-return (state, (waiting is busy, delivered is reply)), (file-request state, piece state))
+last-part is after-pair retry-data-pair"""
+    else:
+        load, call, sector = "following-load", "following-call", "next-sector"
+        map_half = "map-wait is file-return (following-load, report (map-prefix, another-map))"
+        map_done = "second-run is file-return (map-wait, report (another-full, another-map))"
+        data_half = "next-wait is file-return (second-run, report (next-half, another-block))"
+        data_done = "last-part is file-return (next-wait, report (next-done, another-block))"
     return f"""
-another-map is file-request following-load
+another-map is file-request {load}
 another-start is begin (final-port, another-map)
 map-prefix is transfer (another-start, receipts ({first}, first-mask))
-map-wait is file-return (following-load, report (map-prefix, another-map))
+{map_half}
 another-full is transfer (map-prefix, receipts ({first + 1}, ones8))
-second-run is file-return (map-wait, report (another-full, another-map))
+{map_done}
 another-block is file-request second-run
 next-start is begin (ack (another-full, another-map), another-block)
-next-half is transfer (next-start, receipts ({first + 2}, next-sector))
-next-wait is file-return (second-run, report (next-half, another-block))
+next-half is transfer (next-start, receipts ({first + 2}, {sector}))
+{data_half}
 next-done is transfer (next-half, receipts ({first + 3}, pad8))
-last-part is file-return (next-wait, report (next-done, another-block))
+{data_done}
 returned-port is ack (next-done, another-block)
-joined is propose-range (following-call, piece last-part)
+joined is propose-range ({call}, piece last-part)
 answer is range-feedback joined
 last-step is collect-file (last-part, answer)
 finished-load is after-collect last-step
@@ -312,13 +332,11 @@ empty-read is confirm (end, no-copy)
 eof is publish (empty-read, decide (operation, outcome empty-read))
 """
 
-# TK-EXT4-FILE-SERIES-001. Resolve the first copy as a failure. The
-# retry must collect a fresh offer before a matching receipt can succeed.
-RETRY_READ = REJECTED_COPY + """
-following-call is retry
-following-load is retry-load
-next-sector is first-sector
-""" + following_block(20) + """
+
+def retry_read(first):
+    # TK-EXT4-FILE-SERIES-001. Resolve the first copy as a failure. The
+    # retry must collect a fresh offer before a matching receipt can succeed.
+    return REJECTED_COPY + following_block(first, retry=True) + """
 end is invoke (current-file published, (command, absent))
 eof-load is next-load (last-step, provider end)
 no-copy : Optional List Int is None
@@ -474,6 +492,52 @@ final-port is ack (data-done, content)
             *self.child_publication(version),
         ], setup + PUBLISH_READ, fields={"header": sealed(SMALL)}, board=True)
 
+    def test_child_retry(self):
+        # Match the first delivery in test_child_read. Only the retry
+        # needs both intermediate reports in this delegated comparison.
+        self.compare_child_retry(delegated_request(b"bin//shell"), progress=False)
+
+    def compare_child_retry(self, request, *, progress):
+        setup, version = self.child_setup(request, progress=progress)
+        delegation = Some((7, Some(b"bin//shell"), 5, False, False, True, 0))
+        observation = ("before-last data-pair", "None") if progress else (
+            "piece received", display(Some((version, 0, b"abcde"))))
+        self.compare_retry(setup + retry_read(20), version, delegation, observation, ticket=21)
+
+    def compare_retry(self, setup, version, delegation, observation, *, ticket):
+        # Both files use the same physical blocks. The extra child
+        # lookup consumes three more tickets before the first read.
+        bitmap, data = ticket + 2, ticket + 3
+        self.compare_headers([
+            ("delegated", display(delegation)),
+            ("number installed", "Some 4"),
+            ("installed-reference", "Some (5, 1)"),
+            ("initial-window", display(Some((5, version, 0, 5)))),
+            ("allocation", plan(ticket, 3)),
+            ("content", plan(ticket + 1, 30)),
+            observation,
+            ("offered", display(Some(b"abcde"))),
+            ("transport virtio-block port-phase final-port", "Idle"),
+            ("value rejected", "None"),
+            ("provider retry", display(Some((5, version, 0, 5)))),
+            ("another-map", plan(bitmap, 3)),
+            ("inspect-frame another-start", frame(2054, ticket=bitmap)),
+            ("inspect-frame map-prefix", frame(2055, ticket=bitmap)),
+            ("before-last retry-map-pair", plan(bitmap, 3)),
+            ("another-block", plan(data, 30)),
+            ("inspect-frame next-start", frame(2108, ticket=data)),
+            ("inspect-frame next-half", frame(2109, ticket=data)),
+            ("before-last retry-data-pair", f"({plan(data, 30)}, None)"),
+            ("answer", display((Some((5, 0, 5)), Some((version, 0, b"abcde")), None))),
+            ("filesystems ext4 file-load-phase finished-load", "FileLoadComplete"),
+            ("transport virtio-block port-phase returned-port", "Idle"),
+            ("combined", display(Some(b"abcde"))),
+            ("value published", "Some 5"),
+            ("provider end", "None"),
+            ("filesystems ext4 file-load-phase eof-load", "FileLoadUnavailable"),
+            ("value eof", "Some 0"),
+        ], setup, fields={"header": sealed(SMALL)}, board=True)
+
     @staticmethod
     def child_publication(version):
         return [
@@ -628,37 +692,13 @@ retained is filesystems ext4 component-delegation
         ], setup, fields={"header": sealed(SMALL)}, board=True)
 
     def test_child_retry(self):
-        setup, version = self.child_setup(self.request(b"/disk/bin//shell"), progress=True)
-        self.compare_headers([
-            ("delegated", display(Some((7, Some(b"bin//shell"), 5, False, False, True, 0)))),
-            ("number installed", "Some 4"),
-            ("installed-reference", "Some (5, 1)"),
-            ("initial-window", display(Some((5, version, 0, 5)))),
-            ("allocation", plan(21, 3)),
-            ("content", plan(22, 30)),
-            ("before-last data-pair", "None"),
-            ("offered", display(Some(b"abcde"))),
-            ("transport virtio-block port-phase final-port", "Idle"),
-            ("value rejected", "None"),
-            ("provider retry", display(Some((5, version, 0, 5)))),
-            ("another-map", plan(23, 3)),
-            ("inspect-frame another-start", frame(2054, ticket=23)),
-            ("inspect-frame map-prefix", frame(2055, ticket=23)),
-            ("file-request map-wait", plan(23, 3)),
-            ("another-block", plan(24, 30)),
-            ("inspect-frame next-start", frame(2108, ticket=24)),
-            ("inspect-frame next-half", frame(2109, ticket=24)),
-            ("file-request next-wait", plan(24, 30)),
-            ("piece next-wait", "None"),
-            ("answer", display((Some((5, 0, 5)), Some((version, 0, b"abcde")), None))),
-            ("filesystems ext4 file-load-phase finished-load", "FileLoadComplete"),
-            ("transport virtio-block port-phase returned-port", "Idle"),
-            ("combined", display(Some(b"abcde"))),
-            ("value published", "Some 5"),
-            ("provider end", "None"),
-            ("filesystems ext4 file-load-phase eof-load", "FileLoadUnavailable"),
-            ("value eof", "Some 0"),
-        ], setup + RETRY_READ, fields={"header": sealed(SMALL)}, board=True)
+        self.compare_child_retry(self.request(b"/disk/bin//shell"), progress=True)
+
+    def test_retry(self):
+        setup, version = self.small_records()
+        setup += self.request() + START_OPEN + SMALL_COMPONENT + INSTALL + READ + FILE_BLOCK
+        self.compare_retry(setup + retry_read(15), version, DELEGATION,
+                           ("piece waiting-content", "None"), ticket=18)
 
     def test_positional(self):
         setup, version = self.small_records(two_blocks=True)
