@@ -3450,7 +3450,7 @@ pub MemberOpen is Union
   MemberNotDirectory
   MemberLinkLimit
   MemberFile : (MemberTarget, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int))
-  MemberListing : (Int, List (Int, Int, Int, List Int))
+  MemberListing : (Int, List (Int, Int, Int, List Int), Int, Root)
   MemberRedirect : (WalkEntry, Int, List Int, (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), LinkStep)
   MemberAbsolute : (List Int, LinkStep)
 
@@ -3729,6 +3729,11 @@ root-stat-result is fn (attributes : Optional (Int, (Int, Int, Int, Int, Int, In
 
 root-stat-entry is fn (
   (observation : InodeMap, directory : Root), selection : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  directory-stat-fields (directory, selection)
+
+directory-stat-fields is fn (
+  directory : Root, selection : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
 ) -> Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
   absent : Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
   directory
@@ -4481,35 +4486,49 @@ pub open-miss is fn (
 
 # TK-DEC-510. Recheck the retained path and request against the
 # outstanding delegation before exposing either rows or a proposal.
+listing-owner is fn (
+  (owner : Int, path : Optional List Int, id : Int, write : Boolean, required : Boolean, follow : Boolean, budget : Int)
+) -> Int
+  owner
+
+listing-directory is fn (
+  (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), query : WalkQuery)
+) -> Root
+  directory
+
+listing-inode is fn (entry : WalkEntry) -> Root
+  entry
+    DirectoryAt fields then listing-directory fields
+
 listing-selection is fn (
-  (id : Optional Int, proposed : Optional Int),
+  (id : Optional Int, proposed : Optional Int, owner : Int, directory : Root),
   rows : List (Int, Int, Int, List Int)
 ) -> MemberOpen
   id
     None then NoMemberOpen
-    Some number then matched-listing (proposed = (Some number), (number, rows))
+    Some number then matched-listing (proposed = (Some number), (number, rows, owner, directory))
 
 matched-listing is fn (
-  same : Boolean, selection : (Int, List (Int, Int, Int, List Int))
+  same : Boolean, (id : Int, rows : List (Int, Int, Int, List Int), owner : Int, directory : Root)
 ) -> MemberOpen
   same
-    true then MemberListing selection
+    true then MemberListing (id, rows, owner, directory)
     false then NoMemberOpen
 
 confirm-listing is fn (
   (path : Optional List Int, expected : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)),
   (request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), proposed : Optional Int,
-   rows : List (Int, Int, Int, List Int))
+   rows : List (Int, Int, Int, List Int), directory : Root)
 ) -> MemberOpen
   selected is filesystems ext4-directory listing-id ((path, request), expected)
-  listing-selection ((selected, proposed), rows)
+  listing-selection ((selected, proposed, listing-owner expected, directory), rows)
 
 listing-query is fn (
-  (query : WalkQuery, rows : List (Int, Int, Int, List Int)),
+  (entry : WalkEntry, rows : List (Int, Int, Int, List Int)),
   (request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), proposed : Optional Int)
 ) -> MemberOpen
-  query
-    OpeningDirectory fields then confirm-listing (fields, (request, proposed, rows))
+  entry-query entry
+    OpeningDirectory fields then confirm-listing (fields, (request, proposed, rows, listing-inode entry))
     otherwise NoMemberOpen
 
 completed-listing is fn (
@@ -4517,7 +4536,7 @@ completed-listing is fn (
   pending : (Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), Optional Int)
 ) -> MemberOpen
   action
-    DirectoryReady then listing-query ((entry-query entry, rows), pending)
+    DirectoryReady then listing-query ((entry, rows), pending)
     otherwise NoMemberOpen
 
 pub listing-open is fn (
@@ -4527,11 +4546,11 @@ pub listing-open is fn (
     DirectoryWalk fields then completed-listing (fields, pending)
     otherwise NoMemberOpen
 
-listing-id is fn ((id : Int, rows : List (Int, Int, Int, List Int))) -> Optional Int
+listing-id is fn ((id : Int, rows : List (Int, Int, Int, List Int), owner : Int, directory : Root)) -> Optional Int
   Some id
 
 listing-rows is fn (
-  (id : Int, rows : List (Int, Int, Int, List Int))
+  (id : Int, rows : List (Int, Int, Int, List Int), owner : Int, directory : Root)
 ) -> Optional List (Int, Int, Int, List Int)
   Some rows
 
@@ -4539,4 +4558,43 @@ pub open-rows is fn (result : MemberOpen) -> Optional List (Int, Int, Int, List 
   absent : Optional List (Int, Int, Int, List Int) is None
   result
     MemberListing fields then listing-rows fields
+    otherwise absent
+
+# TK-DEC-562. The completed walk supplies both the directory inode
+# and its immutable listing. A row alone cannot identify the volume.
+listing-stat-bind is fn (
+  (id : Int, rows : List (Int, Int, Int, List Int)), observation : Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+) -> Optional (Int, List (Int, Int, Int, List Int), ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)))
+  absent : Optional (Int, List (Int, Int, Int, List Int), ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))) is None
+  observation
+    None then absent
+    Some fields then Some (id, rows, fields)
+
+listing-stat-view is fn (
+  (owner : Int, directory : Root),
+  view : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int)
+) -> Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  view
+    None then absent
+    Some version then directory-stat-fields (directory, (owner, version))
+
+listing-stat-inode is fn (
+  (id : Int, rows : List (Int, Int, Int, List Int), owner : Int, directory : Root)
+) -> Optional (Int, List (Int, Int, Int, List Int), ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)))
+  absent : Optional (Int, List (Int, Int, Int, List Int), ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))) is None
+  directory
+    DirectoryRoot fields then listing-stat-bind ((id, rows), listing-stat-view ((owner, directory), root-version fields))
+    otherwise absent
+
+pub listing-stat is fn (result : MemberOpen, stable : Boolean) -> Optional (Int, List (Int, Int, Int, List Int), ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)))
+  absent : Optional (Int, List (Int, Int, Int, List Int), ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))) is None
+  stable
+    false then absent
+    true then stable-listing-stat result
+
+stable-listing-stat is fn (result : MemberOpen) -> Optional (Int, List (Int, Int, Int, List Int), ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)))
+  absent : Optional (Int, List (Int, Int, Int, List Int), ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))) is None
+  result
+    MemberListing fields then listing-stat-inode fields
     otherwise absent

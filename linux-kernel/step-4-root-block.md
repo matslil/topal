@@ -1862,6 +1862,29 @@ cases passed both interpreter modes, both hosted x86-64 builds,
 artifact checks and results under the 512 MiB limit. Live mounts,
 credentials and changes during publication remain open.
 
+### Observing an open directory
+
+[TK-DEC-562](design/root-block.md#tk-ext4-listing-stat-001) keeps
+the checked inode and mount with the completed listing. The root
+and child cases use the same proposed description 9 on mount 7.
+They return distinct views of inodes 2 and 11, each with its own
+ordered rows. A pending walk, changed request, rejected proposal or
+withdrawn stability confirmation supplies no observation.
+
+The [directory owner](design/directory-description.md#tk-vfs-directory-stat-001)
+checks the selected live reference and all rows against that observation.
+Two references to description 5 give the same directory fields.
+Crossing their serials, changing a row from `bin` to `lib`, or dropping
+the last row from either side prevents publication. A second check
+requires the current mount, inode view and visible IDs to agree.
+The synthetic inode has three links, 4096 bytes and eight allocated
+sectors. Those values come from the inode, independently of the listing.
+
+The [three selection and four attribute cases](tools/device-tree/README.md#check-an-open-directory-observation)
+passed both interpreter modes and both hosted builds, artifact checks
+and result comparisons under the 512 MiB limit. Real directory
+lifetimes and live mount and permission changes remain unverified.
+
 ### Continuing a delegated component
 
 [TK-DEC-544](design/root-block.md#tk-ext4-component-continue-001)
@@ -2913,6 +2936,16 @@ hosted builds, artifact checks and result comparisons. The three
 stat controls covering the mount, a directory and an open file ran
 with the retry in 409 seconds under the 512 MiB limit. Only source
 identity was compared for the separate publication caller.
+
+The [open directory observation](#observing-an-open-directory)
+changes the filesystem and mount modules in both callers. The
+[source comparison](tools/device-tree/README.md#compare-the-child-read-inputs)
+includes each caller's twelve modules.
+
+| Caller | Input SHA-256 with open directory attributes |
+| --- | --- |
+| Publication | `f251f97086dce9528d3ff42f9edb2e08697dd51614b632f39291a5dd55d47616` |
+| Retry | `e6dc01cb8fb6ef1832920dd0421baf8fc1bd8be7f98acf48ffaa5a26dc841c1c` |
 
 #### Hosted compiler resources
 

@@ -237,6 +237,57 @@ absent : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int,
  by-mount (Some 0, (Some ((0, root-id), storage, times), Some (0, root-id, 256, 1000, 1001))))
 """, display(Some((fields, times))), *(["None"] * 10))
 
+    def test_listing_stat(self):
+        # TK-DEC-562. The last row differs only in the component bytes.
+        from test_dirent64 import CURSOR
+
+        folder = (*VIEW[:4], 11, 17, 4096, 0o755, 3)
+        times = (-1, 999999999, 13, 4, 5, 6)
+        fields = (256, 11, 0o40755, 3, 1000, 1001, 4096, 4096, 8)
+        expected = display(Some((fields, times)))
+        self.show_stages = True
+        self.compare_text(f"""
+confirm is vfs directory directory-stat-observation
+observe is vfs immutable-file range-directory-stat
+folder is {display(folder)}
+stale is {display((*folder[:5], 16, *folder[6:]))}
+rows : List (Int, Int, Int, List Int) is Empty
+dot : List Int is {display(b".")}
+bin-name : List Int is {display(b"bin")}
+lib-name : List Int is {display(b"lib")}
+parent is rows append (11, 12, 4, dot) append (2, 24, 4, dot concat dot)
+listing is parent append (15, 4096, 4, bin-name)
+other is parent append (15, 4096, 4, lib-name)
+storage is (1000, 1001, 4096, 8)
+times is {display(times)}
+facts is ((9, folder), storage, times)
+permission is Some (9, folder, 256, 1000, 1001)
+observation is Some (5, listing, facts)
+pair is Some (5, 1)
+checked is Some (5, 1, listing)
+bound is (pair, checked)
+current is confirm (bound, observation)
+alias is Some (5, 2, listing)
+none : Optional (Int, Int) is None
+missing : Optional (Int, Int, List (Int, Int, Int, List Int)) is None
+absent : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
+(observe (current, permission),
+ observe (confirm ((Some (5, 2), alias), observation), permission),
+ confirm ((pair, alias), observation),
+ confirm ((none, checked), observation),
+ confirm ((pair, missing), observation),
+ confirm ((pair, Some (5, 1, other)), observation),
+ confirm ((pair, Some (5, 1, parent)), observation),
+ confirm (bound, Some (5, parent, facts)),
+ confirm ((Some (5, 0), Some (5, 0, listing)), observation),
+ confirm ((Some (6, 1), Some (6, 1, listing)), observation),
+ observe (current, absent),
+ observe (current, Some (7, folder, 256, 1000, 1001)),
+ observe (current, Some (9, stale, 256, 1000, 1001)),
+ observe (current, Some (9, folder, 256, 1000, 1002)))
+""", VFS_LIBRARY, [CURSOR, FILE], replies(expected, expected, *(["None"] * 12)),
+                          check_file=True)
+
     def test_path_stat_invalid(self):
         self.compare_ranges("""
 by-name is vfs immutable-file range-path-stat

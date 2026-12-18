@@ -1037,6 +1037,24 @@ empty suffix for an absent selection. An incomplete root load, changed
 volume, missing grant or unsupported record supplies no reply. No
 additional read, listing or open is required.
 
+## TK-EXT4-LISTING-STAT-001
+
+TK-DEC-562 keeps the selected mount and checked directory inode
+with the rows and description of a [completed directory open](#tk-ext4-open-dir-001).
+Take the inode from the walk which produced the listing, including
+for a child. Do not recover it from a name, a new search, or the
+first row. Equal names and cookies cannot establish a volume or
+inode generation.
+
+With stable metadata, return the retained description and ordered
+rows with the mount, view and [directory attributes](#tk-ext4-stat-directory-001).
+Apply the same inode checks used for the [mount root](#tk-ext4-root-stat-001).
+A rejected proposal, unfinished listing, ordinary file or unsupported
+directory supplies no directory attributes. This projection requires
+no new read or ticket. It cannot establish that the descriptor is live.
+The [directory owner](directory-description.md#tk-vfs-directory-stat-001)
+must still confirm the reference, listing and grant before delivery.
+
 ## TK-EXT4-COMPONENT-CONTINUE-001
 
 TK-DEC-544 carries the [component loader](#tk-ext4-component-load-001)

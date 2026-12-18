@@ -335,6 +335,10 @@ selected mount. No directory listing or further read is needed.
 The [queue caller](step-4-root-block.md#from-a-mount-name-to-a-stat-record)
 checks the four selectors and the full `/disk/` record after five
 synthetic submissions. A child request cannot use that reply.
+An [opened directory](step-4-root-block.md#observing-an-open-directory)
+retains its own checked inode and listing. The directory owner
+compares the selected reference and all rows before the mount
+confirms the visible fields.
 The [initial storage request](step-4-source-descriptors.md#starting-a-read-on-the-right-open-description)
 identifies the live open description. The [retained file](step-4-root-block.md#retaining-the-opened-file-for-a-read)
 supplies the checked inode for that description. A different open

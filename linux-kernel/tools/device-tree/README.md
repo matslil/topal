@@ -902,6 +902,24 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   RangeFile.test_root_stat RangeFile.test_directory_stat RangeFile.test_path_stat RangeFile.test_path_stat_invalid
 ```
 
+### Check an open directory observation
+
+Review the [selection cases](test_ext4_open_directory.py), the
+[live reference and mount checks](test_range_file.py) and the
+[hosted comparison](#check-the-published-directory-modules).
+Compare the [two retained inodes and the alias cases](../../step-4-root-block.md#observing-an-open-directory).
+These callers use synthetic listings and permission decisions.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_open_directory.py -f -v \
+  DirectorySelection.test_request DirectorySelection.test_child DirectorySelection.test_independent
+```
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_range_file.py -f -v \
+  RangeFile.test_listing_stat RangeFile.test_root_stat RangeFile.test_directory_stat RangeFile.test_path_stat
+```
+
 ### Check the component loader
 
 Start with the [component contract](../../design/root-block.md#tk-ext4-component-load-001)
@@ -1280,7 +1298,7 @@ It refuses workspace creation and tool execution through the harness.
 rtk proxy python3 -B linux-kernel/tools/device-tree/ext4_queue_inputs.py
 ```
 
-Compare the two lines to the [inputs with mounted root attributes](../../step-4-root-block.md#retrying-a-child-read-after-a-failed-copy).
+Compare the two lines to the [inputs with open directory attributes](../../step-4-root-block.md#retrying-a-child-read-after-a-failed-copy).
 The earlier [publication](../../step-4-root-block.md#joining-whole-hosted-unions)
 and [retry](../../step-4-root-block.md#initializing-inactive-union-fields)
 measurements used a different version of the file owner. A missing
