@@ -432,6 +432,32 @@ Keep the report with the signed result for the [owner](#tk-vfs-range-extent-001)
 The adapter checks the bounds. Only the owner knows which intervals
 are data. Immediate errors and dense files retain their existing path.
 
+## TK-VFS-RANGE-STAT-001
+
+TK-DEC-555 joins the [open inode attributes](root-block.md#tk-ext4-file-stat-001)
+to a [live reference](#tk-vfs-range-descriptor-001). Use the same
+serial check as a read. Match the description and all nine retained
+view fields against both the observation and the mount's confirmation.
+The latter authorizes this observation and supplies the encoded
+filesystem device and the IDs visible to this caller. This first
+binding accepts identity mappings only. Require agreement with both
+inode IDs. Never use the storage owner number as a filesystem device.
+
+Return the regular file type with the retained permissions, object,
+links and byte size. Preserve the observed preferred block size,
+allocated sectors and three times. Any missing or mismatched input
+withholds the record. The table owner distinguishes a known bad
+descriptor from an incomplete observation. Neither observation nor
+delivery changes the position or descriptor flags. Keep the table,
+mount generation, credentials and attributes stable through delivery.
+Value equality alone cannot establish that ownership.
+
+Use the [mounted x86-64 encoder](boot-stat.md#tk-x64-mount-stat-001)
+for field widths, capacity and the exact receipt. The [native
+rule](../../spec/systems-profile.md#topal-systems-static-process-fd-metadata-001--description-derived-native-metadata)
+also requires a live writable destination and erasure of private
+staging. Other targets can supply their own layout for these fields.
+
 ## TK-VFS-RANGE-PROVIDER-001
 
 TK-DEC-545 binds the initial [storage window](#tk-vfs-range-read-001)

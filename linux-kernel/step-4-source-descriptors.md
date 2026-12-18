@@ -846,6 +846,31 @@ seconds. Each used the directory and file interpreters and hosted
 x86-64 at `-O0` and `-O2`, including both artifact checks. The 512 MiB
 limit and 60 seconds per invocation were unchanged.
 
+## Observing regular file attributes through an alias
+
+[TK-DEC-555](design/immutable-file-description.md#tk-vfs-range-stat-001)
+reuses the [same live reference check](kernel/vfs/immutable-file.t)
+for reads, the five local metadata fields and the full observation.
+In the [hosted cases](tools/device-tree/README.md#check-file-attributes-through-an-alias),
+slots 4 and 5 share description 5. Both report the same inode and
+three times after a seek to byte 3. A position query still gives 3.
+The storage owner is 7 and the encoded filesystem device is
+`0x12345678`. This nonempty file reports zero allocated sectors.
+
+Closing slot 4 disables its old serial while slot 5 still works.
+Final close withholds both. Even a matching pair of owner replies
+for an earlier generation or a separate description cannot describe
+this file. Missing replies, changed identity mappings and an invalid
+user also supply no record. These withheld results do not determine
+an application error.
+
+Three observation cases and two descriptor controls passed both
+interpreters, hosted x86-64 at `-O0` and `-O2` and the artifact checks
+under the 512 MiB wrapper. The first implementation compared two
+optional compound values. The interpreter accepted it and the
+compiler rejected it. Explicitly selecting the present pair and
+comparing identity and view separately works in both.
+
 ## Limits
 
 The examples start from explicit values. The caller supplies an admitted

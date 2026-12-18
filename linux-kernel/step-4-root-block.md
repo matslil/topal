@@ -2670,6 +2670,17 @@ both builds, artifact checks and results in 185 seconds with these
 dependencies and the same resource limits. Only source identity
 was checked for the separate publication caller at this revision.
 
+The [inode attributes](#observing-an-open-inode) and [descriptor
+binding](step-4-source-descriptors.md#observing-regular-file-attributes-through-an-alias)
+changed two of the twelve dependencies. The [source comparison](tools/device-tree/README.md#compare-the-child-read-inputs)
+now gives the following identities. Earlier compiler measurements
+remain attached to their own inputs.
+
+| Caller | Input SHA-256 with file attributes |
+| --- | --- |
+| Publication | `9d833d7129e780a0419fb38fdca816b879061e74d8d2c9ef4e14b9e04f4bfffc` |
+| Retry | `386ce9cee5302c7fc7745d558ff7ec694edb7c634e8534ff503036077da20eef` |
+
 #### Hosted compiler resources
 
 The initial `bin` case passed both interpreter modes. The unoptimized
