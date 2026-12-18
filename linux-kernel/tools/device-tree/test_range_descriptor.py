@@ -3,7 +3,7 @@
 import unittest
 
 from published_directory import PublishedComparison, VFS_LIBRARY
-from test_descriptor_arguments import HIGH
+from test_descriptor_arguments import HIGH, MAX as WORD
 from test_descriptor_handoff import MODULES
 from test_descriptor_read import ARGUMENTS, END
 from test_descriptor_seek import TABLE_ONLY
@@ -38,6 +38,15 @@ shared is duplicate (source, pair)
 both is table (commit (installed, (share, report (acquired shared))))
 file is owner shared
 alias is ref (both, 5)
+"""
+
+SEEK = ALIASES + """
+move is vfs immutable-file range-seek-slot
+position is vfs immutable-file range-seek-outcome
+primary is observe ((both, limit), (decode 4, observed (file, pair)))
+other is observe ((both, limit), (decode 5, observed (file, alias)))
+origin is (initial-owners, primary)
+peer is (initial-owners, other)
 """
 
 CLOSE = """
@@ -112,6 +121,86 @@ class RangeDescriptor(PublishedComparison):
         self.show_stages = True
         self.compare_text(TABLE_ONLY + RANGE + body, VFS_LIBRARY, MODULES,
                           replies(*expected), check_file=True)
+
+    def test_seek_alias(self):
+        # TK-VFS-RANGE-SEEK-001. Seek through 5, read through 4, then
+        # use the shared position reached by confirming that delivery.
+        self.compare_ranges(SEEK + CALL + PUBLISH + f"""
+back is prepare (peer, ({WORD - 1}, {HIGH + 2}))
+at-tail is move (file, request back)
+tail : List Int is {display(b"de")}
+pending is begin-read (owner at-tail, (command read, Some 2))
+delivered is confirm (accept (pending, Some (view, 3, tail)), Some tail)
+returned is publish (delivered, decide (read, outcome delivered))
+retreat is prepare (peer, ({WORD - 3}, 1))
+near is move (current-file returned, request retreat)
+first is begin-read (owner near, (command read, Some 4))
+cancelled is confirm (first, missing)
+kept is publish (cancelled, decide (read, outcome cancelled))
+absolute is prepare (origin, (2, 0))
+reset is move (current-file kept, request absolute)
+second-read is begin-read (owner reset, (command read, Some 3))
+(result (back, position at-tail), window pending, value returned,
+ result (retreat, position near), window first, value kept, result (absolute, position reset),
+ window second-read, describe (owner reset, alias))
+""", "Some 3", display(Some((VIEW, 3, 2))), "Some 2", "Some 1",
+                            display(Some((VIEW, 1, 4))), "None", "Some 2", display(Some((VIEW, 2, 3))),
+                            "Some (13, false, 5, 420, 2)")
+
+    def test_seek_limits(self):
+        # The maximum is a valid position. A nonempty read there
+        # overflows, while a read just beyond the end returns zero.
+        self.compare_ranges(SEEK + CALL + PUBLISH + f"""
+high is prepare (origin, (maximum, 0))
+past is prepare (peer, (1, 1))
+low is prepare (peer, ({MAX + 1}, 1))
+tell is prepare (origin, (0, 1))
+beyond is prepare (origin, (2, 2))
+zero is prepare (peer, ({WORD - 6}, 1))
+a is move (file, request high)
+b is move (owner a, request past)
+c is move (owner b, request low)
+d is move (owner c, request tell)
+overflow is begin-read (owner d, (command read, Some 5))
+failed is confirm (overflow, missing)
+rejected is publish (failed, decide (read, outcome failed))
+e is move (current-file rejected, request beyond)
+eof is begin-read (owner e, (command read, Some 5))
+ok is confirm (eof, missing)
+done-read is publish (ok, decide (read, outcome ok))
+f is move (current-file done-read, request zero)
+(result (high, position a), result (past, position b), result (low, position c),
+ result (tell, position d), window overflow, value rejected,
+ result (beyond, position e), window eof, value done-read,
+ result (zero, position f))
+""", f"Some {MAX}", "Some -22", "Some -22", f"Some {MAX}", "None", "Some -22",
+                            "Some 7", "None", "Some 0", "Some 0")
+
+    def test_seek_reference(self):
+        # Keep the second alias after closing 4. A stale plan cannot
+        # move it. Sparse extent discovery has no dense fallback.
+        self.compare_ranges(SEEK + CLOSE + """
+stale is prepare (origin, (4, 0))
+live-target is (initial-owners, observe ((kept, limit), (decode 5, observed (remaining, alias))))
+start is prepare (live-target, (2, 0))
+data is prepare (live-target, (1, 3))
+hole is prepare (live-target, (1, 4))
+tell is prepare (live-target, (0, 1))
+unknown is prepare (live-target, (1, 5))
+valid is request start
+a is move (remaining, valid)
+b is move (owner a, request stale)
+c is move (owner b, valid with (reference is Some (6, 2), offset is 4))
+d is move (owner c, valid with (current is true, offset is 1))
+e is move (owner d, request data)
+f is move (owner e, request hole)
+g is move (owner f, request unknown)
+h is move (owner g, request tell)
+(result (start, position a), result (stale, position b),
+ result (start, position c), result (start, position d),
+ result (data, position e), result (hole, position f),
+ result (unknown, position g), result (tell, position h))
+""", "Some 2", *(["None"] * 5), "Some -22", "Some 2")
 
     def test_slots(self):
         facts = display(Some((13, False, 5, 0o644, 2)))

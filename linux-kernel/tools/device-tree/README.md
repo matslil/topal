@@ -1111,9 +1111,11 @@ It refuses workspace creation and tool execution through the harness.
 rtk proxy python3 -B linux-kernel/tools/device-tree/ext4_queue_inputs.py
 ```
 
-Compare the two lines to [publication](../../step-4-root-block.md#joining-whole-hosted-unions)
+Compare the two lines to the [inputs with range seeks](../../step-4-root-block.md#retrying-a-child-read-after-a-failed-copy).
+The earlier [publication](../../step-4-root-block.md#joining-whole-hosted-unions)
 and [retry](../../step-4-root-block.md#initializing-inactive-union-fields)
-separately. A missing line or mismatch leaves that identity unconfirmed.
+measurements used a different version of the file owner. A missing
+line or mismatch leaves that identity unconfirmed.
 Stop here for a source question. Agreement covers neither the expected
 answers nor any compiler output or application result.
 
@@ -1560,6 +1562,25 @@ In the combined case look for description 5, serial 1, bytes `ab`,
 a return of 2 and a second two-byte request at offset 2. In the
 separate publication checks, an altered report must withhold the
 result and leave the next sequential request at zero.
+
+## Check seeks on a root member
+
+Review the [three cases](test_range_descriptor.py) and the [hosted
+module setup](#check-the-published-directory-modules). The callers
+use only the x86-64 argument adapter, descriptor table and immutable
+file owner. Their register values and file bytes are invented.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_range_descriptor.py -f -v \
+  RangeDescriptor.test_seek_alias RangeDescriptor.test_seek_limits RangeDescriptor.test_seek_reference
+```
+
+Compare the [positions and next windows](../../step-4-source-descriptors.md#seeking-in-a-file-supplied-on-demand).
+Check for position 1 after the confirmed read and backward move.
+Compare overflow at the signed maximum with an empty read at 7.
+Slot 5 must still report position 2 after rejection of the closed
+reference. The [dense controls](#check-descriptor-seeks) also cover
+the result conversion shared by both owners.
 
 ## Check a procfs root
 

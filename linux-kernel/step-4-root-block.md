@@ -2514,6 +2514,22 @@ block and the original source and dependency digest. It confirmed the
 second offer after four fresh submissions, the five-byte result and
 EOF. The earlier exits remain unexplained.
 
+Adding [arithmetic seeks](step-4-source-descriptors.md#seeking-in-a-file-supplied-on-demand)
+changed one of the twelve dependencies, `vfs immutable-file`.
+The [source comparison](tools/device-tree/README.md#compare-the-child-read-inputs)
+then reported the following SHA-256 values for the callers and their
+ordered dependencies. The earlier compiler measurements belong to
+the earlier inputs.
+
+| Caller | Input SHA-256 with range seeks |
+| --- | --- |
+| Publication | `1ec12c32ca6a1c572ac12928c751ab1477d11af15bfdd86baa5a473652952a9e` |
+| Retry | `9ab344506e48322fe786fc1edd9ef78af8af8e979fb72c8817f0498a6109ef03` |
+
+The 23-submission retry passed all eight checks with this new input
+in 178 seconds under the same limits. The publication row records
+source identity only for this revision.
+
 #### Hosted compiler resources
 
 The initial `bin` case passed both interpreter modes. The unoptimized
