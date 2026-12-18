@@ -978,20 +978,25 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4QueuePath.test_series
 ```
 
-For the [positional read](../../step-4-root-block.md#reading-across-two-blocks-on-one-queue),
+For [two reads across a block boundary](../../step-4-root-block.md#reading-across-two-blocks-on-one-queue),
 review the same twelve modules and the two extents in `small_records`.
 Starting at 1021 leaves three bytes in block 30. The VFS must
 acknowledge those bytes and request four more before the loader
 selects block 27. A partial assembly must give no new provider start.
 Check both half-block reports. Both proposals should retain (5, 1021, 7).
 Reusing the first reply for the second must give no transfer. Check
-the final `XYZHELL` and the unchanged starting position of a subsequent
-sequential read with the correct reply. Only the last collection can
-start that request with ticket 22.
+the final `XYZHELL` with the correct reply. Only the last collection
+can start another request with ticket 22.
+
+Compare [the following windows](../../step-4-root-block.md#seeking-before-the-two-block-read).
+The positional case supplies 1021 to the read. Its next window begins
+at zero. The seek case moves to eight bytes before the end of the
+file. The read supplies no position. Its next window should contain
+only the last byte, at offset 1028.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_file.py -f -v \
-  Ext4QueuePath.test_positional
+  Ext4QueuePath.test_seek Ext4QueuePath.test_positional
 ```
 
 For the [child directory case](../../step-4-root-block.md#reading-through-a-child-directory-on-one-queue),
