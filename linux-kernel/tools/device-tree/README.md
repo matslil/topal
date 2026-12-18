@@ -578,6 +578,27 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4RootLoad.test_scheduled Ext4RootLoad.test_scheduled_relocated Ext4RootLoad.test_scheduled_free
 ```
 
+## Check allocation and times on an open file
+
+Review the [inode builder](test_ext4_inode.py) and the [open file
+cases](test_ext4_open.py). These comparisons seal invented records
+before the directory walk. They use no disk image or guest.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_open.py -f -v \
+  Ext4Open.test_stat Ext4Open.test_stat_extension Ext4Open.test_stat_invalid Ext4Open.test_data_ranges
+```
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_inode.py -f -v \
+  Ext4Inode.test_counts Ext4Inode.test_wide
+```
+
+Compare [the three independent sizes](../../step-4-root-block.md#observing-an-open-inode)
+and both halves of each ID. The directory controls exercise the shared
+sector decoder with the huge-file feature off and on. A size or
+grant mismatch must supply no attributes.
+
 ## Check the data ranges of an open file
 
 Review the [inode leaf cases](test_ext4_extents.py) and the [open

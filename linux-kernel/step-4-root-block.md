@@ -2056,6 +2056,37 @@ took 544 seconds under 512 MiB with swap disabled and a 60-second
 deadline per invocation. Both compiled profiles verified the caller,
 module identities, source and executable digests before each run.
 
+#### Observing an open inode
+
+[TK-DEC-554](design/root-block.md#tk-ext4-file-stat-001) keeps
+three quantities separate in the [hosted comparison](tools/device-tree/README.md#check-allocation-and-times-on-an-open-file).
+The file is 2049 bytes long. Its first 1024 bytes have no mapping.
+An unwritten block follows, and one byte of the final initialized
+block is visible. The checked inode reports four 512-byte sectors
+and a preferred I/O size of 1024. Rounding the length up to five
+sectors would give a different answer.
+
+[Two grants](tools/device-tree/test_ext4_open.py) retain distinct
+description identities with equal attributes. Both IDs use nonzero
+upper halves. The access time is one nanosecond before the Unix
+epoch, the modification time uses a signed low word with one epoch
+bit, and the change time uses both bits. Refused grants, stale
+sizes and an absent stability confirmation yield no observation.
+
+The [extension cases](tools/device-tree/test_ext4_open.py) include
+zero allocated sectors on a nonempty sparse member, a count of two
+filesystem blocks converted to four sectors and a partially present
+timestamp extension. A large record with zero declared extra size
+keeps its original checksum width and uses all three time extensions.
+An all-ones user or group, or a nanosecond value of one billion,
+withholds the observation. These are checks on invented records.
+Live identity mapping and pending reservations remain open.
+
+The three file attribute cases, the existing sparse data comparison
+and both [directory controls](tools/device-tree/test_ext4_inode.py)
+passed the directory and file interpreters, hosted x86-64 at `-O0`
+and `-O2` and both artifact checks within the 512 MiB wrapper.
+
 #### Deriving logical data ranges
 
 [TK-DEC-552](design/root-block.md#tk-ext4-data-ranges-001) keeps

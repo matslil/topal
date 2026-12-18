@@ -303,6 +303,9 @@ position across aliases only on a matching decision. The [queue
 comparison](step-4-root-block.md#following-sparse-seeks-on-one-queue)
 follows an unwritten block and a gap to five bytes at 2048. Live
 cache tracking and native sparse seeks remain open.
+The [open inode comparison](step-4-root-block.md#observing-an-open-inode)
+distinguishes allocated sectors, byte length and preferred I/O size.
+It also checks ownership and all three file times on a stable view.
 The [initial storage request](step-4-source-descriptors.md#starting-a-read-on-the-right-open-description)
 identifies the live open description. The [retained file](step-4-root-block.md#retaining-the-opened-file-for-a-read)
 supplies the checked inode for that description. A different open
