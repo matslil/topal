@@ -290,6 +290,10 @@ uses the same descriptor for `abc`, the short read `de` and EOF.
 The [positional read](step-4-root-block.md#reading-across-two-blocks-on-one-queue)
 follows 18 transfers across two extents. It returns seven bytes
 at offset 1021 and leaves the next sequential request at zero.
+The [arithmetic seek checks](step-4-source-descriptors.md#seeking-in-a-file-supplied-on-demand)
+use the size at open and share position across aliases. They cover
+reads after a move, signed limits and stale references. Sparse
+extent searches remain open.
 The [initial storage request](step-4-source-descriptors.md#starting-a-read-on-the-right-open-description)
 identifies the live open description. The [retained file](step-4-root-block.md#retaining-the-opened-file-for-a-read)
 supplies the checked inode for that description. A different open

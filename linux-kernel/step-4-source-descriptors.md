@@ -752,6 +752,34 @@ and storage stability by a supplied grant and fixed input. Actual
 permission checks, writable destinations, live copies, erasure and
 publication in a running kernel remain open.
 
+## Seeking in a file supplied on demand
+
+[TK-DEC-551](design/immutable-file-description.md#tk-vfs-range-seek-001)
+uses the size stored at open, even when the file has several links
+or no bytes have been fetched. The [range owner](kernel/vfs/immutable-file.t)
+checks the selected live reference and reuses the dense owner's
+arithmetic and result conversion. The [x86-64 adapter](kernel/arch/x86_64/vfs/descriptor-arguments.t)
+handles the signed offset, selector and error numbers. The owner
+provides no extent search result for a file that could be sparse.
+
+The [three comparisons](tools/device-tree/README.md#check-seeks-on-a-root-member)
+start with description 5 in slots 4 and 5. The file has five bytes.
+
+| Case | Expected observations |
+| --- | --- |
+| Aliases | Seek to two bytes before EOF through 5. Read and confirm `de` through 4. A relative move by −4 through 5 must now return 1. Cancel a read, seek to 2 through 4 and observe a three-byte window. |
+| Bounds | Set the maximum signed position. Moves by +1 and by the minimum signed offset fail and leave that position intact. Reading there returns `EINVAL`. Seeking two bytes beyond EOF returns 7. A read returns zero and a move by −7 reaches zero. |
+| Reference | Close slot 4 and set position 2 through 5. The old serial, a different description, conflicting origins and both extent choices supply no result. A bad selector returns `EINVAL`. The surviving alias still reports 2. |
+
+All three cases passed the directory and file interpreters and the
+hosted x86-64 builds, artifact checks and results at `-O0` and `-O2`.
+All six [existing seek cases](tools/device-tree/test_descriptor_seek.py)
+passed the directory interpreter and both compiler profiles. Both
+groups used the 512 MiB limit, no swap and 60 seconds per invocation.
+The inputs are numbers and byte lists. These comparisons assume a
+serialized owner. They establish no live syscall, storage access or
+atomic publication in a running kernel.
+
 ## Limits
 
 The examples start from explicit values. The caller supplies an admitted

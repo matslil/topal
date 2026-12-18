@@ -372,6 +372,28 @@ assembly has neither. Keep the failed call so later input cannot
 restart it. A receipt acknowledges storage only. The copy and
 target decision below still govern publication and file position.
 
+## TK-VFS-RANGE-SEEK-001
+
+TK-DEC-551 applies the [three arithmetic origins](#tk-vfs-immutable-seek-001)
+to a [file supplied on demand](#tk-vfs-range-read-001). Use zero, the
+position shared by all live aliases or the size in the pinned view.
+An extent, a piece received from storage and the length of the last
+read cannot establish file size. Seeking needs no storage request.
+
+Use the [descriptor admission and result checks](#tk-x64-descriptor-seek-001).
+Require the exact live description and serial and one selected origin.
+Keep the signed limit supplied at open. Reject an unrepresentable
+result with the original state. A successful move changes only the
+shared position, even beyond EOF. The next sequential window starts
+there. A positional read still supplies its own offset.
+
+The serialized owner finishes any pending read and publication before
+seeking. Keep the proposed description private until the adapter
+confirms the result for this invocation. Withhold an owner result
+for an absent or stale reference, conflicting choices or an extent
+search. A range file may have holes. Applying the [dense rule](#tk-vfs-immutable-extent-001)
+would invent an answer. Sparse extent discovery remains open.
+
 ## TK-VFS-RANGE-PROVIDER-001
 
 TK-DEC-545 binds the initial [storage window](#tk-vfs-range-read-001)

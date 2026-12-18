@@ -576,13 +576,16 @@ pub file-seek-slot is fn (state : FileDescription, request : Record (reference :
     None then FileResult (state, NoFileReference)
     Some pair then apply-selected-seek (state, (pair, select-seek request))
 
-pub file-seek-outcome is fn (transition : FileTransition) -> Record (position : Optional Int, invalid : Boolean, no-extent : Boolean)
+seek-report is fn (reply : FileReply) -> Record (position : Optional Int, invalid : Boolean, no-extent : Boolean)
   missing : Optional Int is None
-  file-reply transition
+  reply
     FilePosition value then (position is Some value, invalid is false, no-extent is false)
     InvalidFileSeek then (position is missing, invalid is true, no-extent is false)
     NoFileExtent then (position is missing, invalid is false, no-extent is true)
     otherwise (position is missing, invalid is false, no-extent is false)
+
+pub file-seek-outcome is fn (transition : FileTransition) -> Record (position : Optional Int, invalid : Boolean, no-extent : Boolean)
+  seek-report (file-reply transition)
 
 # TK-VFS-IMMUTABLE-DELIVERY-001. A prepared transition is private to
 # one serialized call. Only file-finish-read returns its committed state.
@@ -1234,6 +1237,50 @@ selected-range is fn (
 
 range-reference? is fn ((id : Int, live : List Int), (owner : Int, serial : Int)) -> Boolean
   live-reference? (id, live, owner, serial)
+
+# TK-VFS-RANGE-SEEK-001. A seek changes only the shared position.
+# The owner serializes it with delivery and keeps the original until
+# the adapter confirms the result. The view alone cannot locate holes.
+move-range is fn (
+  (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), position : Int, next : Int, live : List Int, maximum : Int, quantum : Int),
+  (origin : Int, delta : Int)
+) -> RangeTransition
+  target is origin + delta
+  seek-fits? (origin, delta, maximum)
+    false then RangeResult (LiveRange (id, view, position, next, live, maximum, quantum), InvalidFileSeek)
+    true then RangeResult (LiveRange (id, view, target, next, live, maximum, quantum), FilePosition target)
+
+seek-range is fn (
+  (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), position : Int, next : Int, live : List Int, maximum : Int, quantum : Int),
+  action : FileAction
+) -> RangeTransition
+  row is (id, view, position, next, live, maximum, quantum)
+  action
+    SeekStart delta then move-range (row, (0, delta))
+    SeekCurrent delta then move-range (row, (position, delta))
+    SeekEnd delta then move-range (row, (range-size view, delta))
+    otherwise RangeResult (LiveRange row, NoFileReference)
+
+apply-range-seek is fn (state : RangeDescription, action : FileAction) -> RangeTransition
+  state
+    NoRangeFile then RangeResult (state, NoFileReference)
+    LiveRange fields then seek-range (fields, action)
+
+selected-range-seek is fn (state : RangeDescription, selected : SeekChoice) -> RangeTransition
+  selected
+    Chosen action then apply-range-seek (state, action)
+    otherwise RangeResult (state, NoFileReference)
+
+pub range-seek-slot is fn (
+  state : RangeDescription,
+  request : Record (reference : Optional (Int, Int), offset : Int, start : Boolean, current : Boolean, end : Boolean, data : Boolean, hole : Boolean)
+) -> RangeTransition
+  range-io-reference (state, request reference)
+    None then RangeResult (state, NoFileReference)
+    Some pair then selected-range-seek (state, select-seek request)
+
+pub range-seek-outcome is fn (transition : RangeTransition) -> Record (position : Optional Int, invalid : Boolean, no-extent : Boolean)
+  seek-report (range-reply transition)
 
 prepare-range is fn (
   state : RangeDescription, request : ((Int, Int), Optional Int, Int, Optional Int)
