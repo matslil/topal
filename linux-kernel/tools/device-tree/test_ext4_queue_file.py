@@ -936,6 +936,59 @@ retained is filesystems ext4 component-delegation
         self.compare_retry(setup + retry_read(15), version, DELEGATION,
                            ("piece waiting-content", "None"), ticket=18)
 
+    def test_stat(self):
+        # TK-DEC-555. The tenth submission delivers the retained inode.
+        # A stat needs neither the file data nor a second inode read.
+        from test_boot_stat import STAT
+        from test_mounted_stat import packed
+
+        self.vfs_modules = (*self.vfs_modules, STAT)
+        setup, _ = self.root_records(sealed_leaf(entries()), NAME, {27, 30})
+        item = inode(13, mode=0o100644, size=2049, sectors=4,
+                     mapping=leaf((1, 0x8001, 27), (2, 1, 30)),
+                     uid=0x11223344, gid=0xAABBCCDD,
+                     times=((-1, 3999999996), (-2147483648, 169), (7, 3)))
+        root = (*REGION[:4], 2, GENERATION, 1024, 0o755, 2)
+        version = (*REGION[:4], 13, GENERATION, 2049, 0o644, 2)
+        fields = (0x12345678, 13, 0o100644, 2, 0x11223344, 0xAABBCCDD, 2049, 1024, 4)
+        times = (-1, 999999999, 2147483648, 42, 12884901895, 0)
+        expected = packed(fields, times)
+        self.assertEqual(len(expected), 144)
+        setup += self.bind("record-bytes", item) + self.bind("expected-stat", expected)
+        setup += f"root-id is {display(root)}\nfile-id is {display(version)}\n"
+        setup += self.request() + START_OPEN + SMALL_COMPONENT + INSTALL
+        self.compare_headers([
+            ("delegated", display(DELEGATION)),
+            ("inspect-frame child-start", frame(2070, ticket=17)),
+            ("transport virtio-block port-phase (ack (child-done, child))", "Idle"),
+            ("number installed", "Some 4"),
+            ("stat-ref", "Some (5, 1)"),
+            ("stat-fields", display(Some((fields, times)))),
+            ("vfs stat boot-stat-transfer exact-stat", display(Some(expected))),
+            ("accepted-stat number", "Some 0"),
+            ("accepted-stat bytes", display(Some(expected))),
+            ("lost-stat number", "None"),
+            ("lost-stat bytes", "None"),
+            ("short-result number", "Some -14"),
+            ("short-result bytes", "None"),
+            ("vfs immutable-file range-call-request after-stat", display(Some((version, 0, 7)))),
+        ], setup + f"""
+stat-fd is vfs descriptor-arguments decode-descriptor 4
+stat-ref is vfs descriptors slots-base-reference (committed, stat-fd)
+stat-details is filesystems ext4 open-stat (picked, true)
+stat-access is Some (5, file-id, {fields[0]}, {fields[4]}, {fields[5]})
+stat-fields is vfs immutable-file range-slot-stat ((file, stat-ref), (stat-details, stat-access))
+stage-stat is vfs stat boot-prepare-mounted-stat
+finish-stat is vfs stat boot-finish-stat
+no-copy : Optional List Int is None
+exact-stat is stage-stat ((absent, stat-fields), Some 144)
+accepted-stat is finish-stat (exact-stat, Some expected-stat)
+lost-stat is finish-stat (exact-stat, no-copy)
+short-result is finish-stat (stage-stat ((absent, stat-fields), Some 143), no-copy)
+read-after-stat is (reference is stat-ref, offset is absent, count is 7)
+after-stat is vfs immutable-file range-call (file, (read-after-stat, Some 7))
+""", fields={"header": sealed(SMALL)}, board=True)
+
     def test_sparse_seek(self):
         # With no extra cached data the unwritten first block and
         # unmapped second block precede five bytes of initialized data.

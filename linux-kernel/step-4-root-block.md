@@ -2288,6 +2288,27 @@ interpreters, the artifact checks and the hosted x86-64 results at
 512 MiB limit, with swap disabled and 60 seconds per invocation.
 The earlier exits remain unexplained.
 
+#### From a pathname to a stat record
+
+The [hosted comparison](tools/device-tree/README.md#check-a-stat-record-after-the-queue-lookup)
+combines the [open inode](#observing-an-open-inode), [descriptor
+owner](step-4-source-descriptors.md#observing-regular-file-attributes-through-an-alias)
+and [x86-64 encoder](kernel/arch/x86_64/vfs/stat.t). It resolves
+`/disk/shell` after inheriting four slots. Submission ten on the
+synthetic queue delivers inode 13 with ticket 17. The queue is idle
+after acknowledgement. Slot 4 selects description 5 and serial 1.
+The observation needs no further disk request.
+
+The [independent layout](tools/device-tree/test_mounted_stat.py)
+matches all 144 offered bytes, including both negative and extended
+seconds, four sectors, the encoded mount device and zero reserved
+bytes. The exact receipt returns zero and the same record. Withholding
+the receipt supplies no result. A 143-byte destination gives `EFAULT`
+without any output. A seven-byte read would still begin at zero.
+Both interpreters and both hosted x86-64 profiles passed, including
+the two artifact checks. These are synthetic bytes and capacity
+values. No native syscall, user transfer or guest boot is established.
+
 #### Following sparse seeks on one queue
 
 The [paired callers](tools/device-tree/README.md#check-a-sparse-seek-before-a-read)

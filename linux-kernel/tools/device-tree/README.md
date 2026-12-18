@@ -1113,6 +1113,22 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4QueuePath.test_child_retry
 ```
 
+### Check a stat record after the queue lookup
+
+Review the [pathname caller](test_ext4_queue_file.py), its fixed
+[inode](test_ext4_inode.py) and the [independent record packer](test_mounted_stat.py).
+This case adds the x86-64 stat module only to this caller. The queue
+and every reply are ordinary Topal values.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_file.py -f -v \
+  Ext4QueuePath.test_stat
+```
+
+Check [the slot, byte record and three outcomes](../../step-4-root-block.md#from-a-pathname-to-a-stat-record)
+and the next read position. All bytes must agree with the independent
+layout before a receipt can yield zero.
+
 ### Check a sparse seek before a read
 
 Review the two callers in [the queue comparison](test_ext4_queue_file.py)
