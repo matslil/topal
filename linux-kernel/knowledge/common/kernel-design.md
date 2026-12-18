@@ -514,6 +514,24 @@ On a baseline refresh, recheck those additions, the timestamp fit
 rules and the [native conversion](https://github.com/gregkh/linux/blob/v7.2.9/fs/stat.c#L472-L502)
 before updating the [immutable owner](../../design/root-block.md#tk-ext4-file-stat-001).
 
+## LK-CORE-EXT4-016 — Directory attributes
+
+For [Linux 7.2.9](../../baseline.md#lk-baseline-001--pinned-upstream-release),
+the [directory operations](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/namei.c#L4224-L4239)
+select [ext4_getattr](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/inode.c#L6246-L6317).
+For an ordinary directory use the [inode attributes](https://github.com/gregkh/linux/blob/v7.2.9/fs/stat.c#L83-L108)
+including byte size, link count and allocated sectors. Counting names
+in a directory listing would not supply these values. Keep the
+[directory type bits](https://docs.kernel.org/filesystems/ext4/inodes.html)
+separate from permissions. The [regular file adjustments](#lk-core-ext4-015--regular-file-attributes)
+for pending allocation are specific to the file operation.
+
+After [trailing slashes](https://man7.org/linux/man-pages/man7/path_resolution.7.html)
+the [last component](https://github.com/gregkh/linux/blob/v7.2.9/fs/namei.c#L2779-L2789)
+requires [directory resolution](https://github.com/gregkh/linux/blob/v7.2.9/fs/namei.c#L2819-L2826).
+Recheck those rules and the selected inode operation on a baseline
+refresh. A remaining component, even a dot, requires further resolution.
+
 ## LK-CORE-VFS-002 — A relative link at open
 
 Reviewed for Linux 7.2.9. For an ordinary existing file, the

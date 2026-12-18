@@ -169,23 +169,43 @@ path : List Int is {display(b"bin//shell")}
 query is (9, path, true, 3)
 storage is (1000, 1001, 1024, 2)
 times is {display(times)}
-observation is Some (query, view, storage, times)
-permission is Some (query, view, 256, 1000, 1001)
+observation is Some (query, 8, view, storage, times)
+permission is Some (query, 8, view, 256, 1000, 1001)
 file-stat is Some (11, view, storage, times)
 file-access is Some (11, view, 256, 1000, 1001)
 named is by-name (observation, permission)
 held is by-slot ((state opened, Some (11, 1)), (file-stat, file-access))
 changed is {display((*VIEW[:5], 1, *VIEW[6:]))}
 shorter : List Int is {display(b"bin/shell")}
-absent : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
+absent : Optional ((Int, List Int, Boolean, Int), Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
 (named, held, by-name (observation, absent),
- by-name (observation, Some ((8, path, true, 3), view, 256, 1000, 1001)),
- by-name (observation, Some ((9, shorter, true, 3), view, 256, 1000, 1001)),
- by-name (observation, Some ((9, path, false, 3), view, 256, 1000, 1001)),
- by-name (observation, Some ((9, path, true, 2), view, 256, 1000, 1001)),
- by-name (observation, Some (query, changed, 256, 1000, 1001)),
- by-name (observation, Some (query, view, 256, 1000, 1002)))
-""", expected, expected, *(["None"] * 7))
+ by-name (observation, Some ((8, path, true, 3), 8, view, 256, 1000, 1001)),
+ by-name (observation, Some ((9, shorter, true, 3), 8, view, 256, 1000, 1001)),
+ by-name (observation, Some ((9, path, false, 3), 8, view, 256, 1000, 1001)),
+ by-name (observation, Some ((9, path, true, 2), 8, view, 256, 1000, 1001)),
+ by-name (observation, Some (query, 8, changed, 256, 1000, 1001)),
+ by-name (observation, Some (query, 8, view, 256, 1000, 1002)),
+ by-name (observation, Some (query, 4, view, 256, 1000, 1001)))
+""", expected, expected, *(["None"] * 8))
+
+    def test_directory_stat(self):
+        # TK-DEC-560. The mode includes setgid and the separate directory type.
+        times = (-1, 999999999, 13, 4, 5, 6)
+        expected = display(Some(((256, 11, 0o42755, 3, 1000, 1001, 1024, 1024, 2), times)))
+        self.compare_ranges(f"""
+by-name is vfs immutable-file range-path-stat
+path : List Int is {display(b"bin///")}
+q is (9, path, false, 3)
+folder is {display((*VIEW[:4], 11, 0, 1024, 0o2755, 3))}
+storage is (1000, 1001, 1024, 2)
+times is {display(times)}
+observation is Some (q, 4, folder, storage, times)
+permission is Some (q, 4, folder, 256, 1000, 1001)
+(by-name (observation, permission),
+ by-name (observation, Some (q, 8, folder, 256, 1000, 1001)),
+ by-name (Some (q, 10, folder, storage, times), Some (q, 10, folder, 256, 1000, 1001)),
+ by-name (observation, Some (q, 4, folder, 256, 1001, 1001)))
+""", expected, "None", "None", "None")
 
     def test_path_stat_invalid(self):
         self.compare_ranges("""
@@ -199,12 +219,12 @@ missing is (9, blank, true, 3)
 bad is (7, 3, 1048576, 2097152, 13, 0, 5, 4096, 2)
 storage is (1000, 1001, 1024, 2)
 times is (0, 0, 0, 0, 0, 0)
-absent : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
-(by-name (absent, Some (q, view, 256, 1000, 1001)),
- by-name (Some (zero, view, storage, times), Some (zero, view, 256, 1000, 1001)),
- by-name (Some (negative, view, storage, times), Some (negative, view, 256, 1000, 1001)),
- by-name (Some (missing, view, storage, times), Some (missing, view, 256, 1000, 1001)),
- by-name (Some (q, bad, storage, times), Some (q, bad, 256, 1000, 1001)))
+absent : Optional ((Int, List Int, Boolean, Int), Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+(by-name (absent, Some (q, 8, view, 256, 1000, 1001)),
+ by-name (Some (zero, 8, view, storage, times), Some (zero, 8, view, 256, 1000, 1001)),
+ by-name (Some (negative, 8, view, storage, times), Some (negative, 8, view, 256, 1000, 1001)),
+ by-name (Some (missing, 8, view, storage, times), Some (missing, 8, view, 256, 1000, 1001)),
+ by-name (Some (q, 8, bad, storage, times), Some (q, 8, bad, 256, 1000, 1001)))
 """, *(["None"] * 5))
 
     def test_metadata(self):

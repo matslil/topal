@@ -324,6 +324,9 @@ a descriptor.
 The [regular file observation](step-4-root-block.md#completing-a-stat-search)
 checks path and descriptor agreement, confirmed misses and a
 trailing separator on a regular file.
+The [directory member](step-4-root-block.md#observing-a-directory-member)
+keeps its type through the mount decision. A terminal separator
+needs no directory listing. A remaining component requires resolution.
 The [initial storage request](step-4-source-descriptors.md#starting-a-read-on-the-right-open-description)
 identifies the live open description. The [retained file](step-4-root-block.md#retaining-the-opened-file-for-a-read)
 supplies the checked inode for that description. A different open

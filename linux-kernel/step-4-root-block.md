@@ -1806,7 +1806,35 @@ The identity-mapping constraint and stable-view requirement still
 apply. All three component cases and four file owner cases passed in
 both interpreter modes and both hosted builds (`-O0` and `-O2`),
 including artifact checks, under the 512 MiB limit. Live credentials,
-mount changes, directory metadata and symbolic link handling remain open.
+mount changes and symbolic link handling remain open.
+
+### Observing a directory member
+
+[TK-DEC-560](design/root-block.md#tk-ext4-stat-directory-001) keeps
+the type separate from the permission and special bits through the
+[mount decision](design/immutable-file-description.md#tk-vfs-path-stat-001).
+The [component comparison](tools/device-tree/README.md#check-a-directory-stat-result)
+uses inode 11 in the last available read, ticket 17. Both `bin` and
+`bin///` select the same directory with length 1024, two links and
+two allocated sectors. Each reply retains its own request spelling.
+There is no ticket for reading the directory contents.
+
+A remaining name, including an unresolved dot, cannot give the
+directory's attributes. Zero sectors or flags outside this profile
+also withhold the result. A missing grant, another view, changed
+follow decision or withdrawn stability confirmation gives no fields.
+These cases provide no lookup error.
+
+The [mount comparison](tools/device-tree/test_range_file.py) uses a
+different directory with three links and the set-group-ID bit. Its
+visible mode must be `042755`. A regular-file grant on this directory
+or a directory grant on the regular file withholds the record. A
+matching unsupported type is also insufficient.
+
+All eight component cases and five mount and file cases passed in
+both interpreter modes, both hosted x86-64 builds, artifact checks
+and results under the 512 MiB limit. Observation of the mount root,
+directory descriptors and live access checks remain open.
 
 ### Continuing a delegated component
 
@@ -2789,6 +2817,15 @@ modes, with successful builds, artifact checks and results at both
 optimization levels. The two stat callers and this retry took 364
 seconds together under the same 512 MiB limit. The separate
 publication caller was compared by source only.
+
+The [directory observation](#observing-a-directory-member) changes the
+ext4 and file owners. The same source comparison gives the following
+identities for the two child reads.
+
+| Caller | Input SHA-256 with directory attributes |
+| --- | --- |
+| Publication | `fecda0f5b01accddd76eb22a58172915a35c0835a81dfddad52996a7d371c9ef` |
+| Retry | `9c15ab9b41c552517d3b61a83127cad7d9dc65bbd3179d872e14d1429b4ad208` |
 
 #### Hosted compiler resources
 

@@ -956,11 +956,14 @@ retained is filesystems ext4 component-delegation
 
     def test_named_stat(self):
         # TK-DEC-559. No descriptor table or opening request in this caller.
+        setup, _, fields, times, expected = self.stat_records()
+        self.compare_named_stat(setup, NAME, 2070, 8, fields, times, expected)
+
+    def compare_named_stat(self, setup, suffix, sector, kind, fields, times, expected):
         from test_boot_stat import STAT
 
         self.vfs_modules = (FILE, TREE, FLAGS, STAT)
-        setup, _, fields, times, expected = self.stat_records()
-        setup += self.bind("mount", b"disk") + self.bind("path", b"/disk/shell") + MOUNT_TREE
+        setup += self.bind("mount", b"disk") + self.bind("path", b"/disk/" + suffix) + MOUNT_TREE
         setup += """
 stat-base is vfs open-flags boot-openat-base 4294967295
 stat-options is vfs stat boot-linked-stat-at (stat-base, 2304)
@@ -978,8 +981,8 @@ walk is filesystems ext4 stat-root (entry, (delegated, Some (expected, root-id))
 """ + SMALL_LOOKUP
         self.compare_headers([
             ("stat-choice descriptor", "None"),
-            ("delegated", display(Some((7, NAME, False, 3)))),
-            ("inspect-frame child-start", frame(2070, ticket=17)),
+            ("delegated", display(Some((7, suffix, False, 3)))),
+            ("inspect-frame child-start", frame(sector, ticket=17)),
             ("transport virtio-block port-phase (ack (child-done, child))", "Idle"),
             ("filesystems ext4 component-delegation loaded", "None"),
             ("stat-error", "None"),
@@ -992,7 +995,7 @@ walk is filesystems ext4 stat-root (entry, (delegated, Some (expected, root-id))
         ], setup + f"""
 result-stat is filesystems ext4 component-stat ((loaded, delegated), (Some file-id, true))
 stat-details is filesystems ext4 path-stat-fields result-stat
-stat-access is Some (expected, file-id, {fields[0]}, {fields[4]}, {fields[5]})
+stat-access is Some (expected, {kind}, file-id, {fields[0]}, {fields[4]}, {fields[5]})
 stat-fields is vfs immutable-file range-path-stat (stat-details, stat-access)
 errors is vfs open-flags boot-open-errors (-9)
 stat-error is filesystems ext4 path-stat-error (result-stat, (errors missing, errors not-directory))

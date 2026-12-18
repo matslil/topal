@@ -1002,6 +1002,24 @@ regular file result. Missing permission evidence supplies no
 application error. The live owner must still enforce credentials,
 handle denials and keep the pending operation and reply together.
 
+## TK-EXT4-STAT-DIRECTORY-001
+
+TK-DEC-560 extends the [stat result](#tk-ext4-stat-result-001) to
+[ordinary directory members](../knowledge/common/kernel-design.md#lk-core-ext4-016--directory-attributes).
+Require the checked member, stable attribute grant and matching request
+used for a regular file. Accept a directory with only the extents flag,
+positive length and allocated sectors. Keep the verified type with
+the view, including when another type could have identical permissions.
+Preserve the inode link count, ownership, size, allocation and times.
+No directory listing, read of a child, cursor or descriptor is needed.
+
+An empty remainder or one consisting entirely of separators completes
+this lookup. Do not equate an unsupported next name with a terminal
+directory. A remaining ordinary component still requires a separate
+descent grant. Keep mount-root observations and symbolic links outside
+this decision. The [mount owner](immutable-file-description.md#tk-vfs-path-stat-001)
+checks the type before constructing the visible mode.
+
 ## TK-EXT4-COMPONENT-CONTINUE-001
 
 TK-DEC-544 carries the [component loader](#tk-ext4-component-load-001)

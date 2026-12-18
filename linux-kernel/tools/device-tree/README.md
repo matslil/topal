@@ -865,6 +865,26 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   RangeFile.test_path_stat RangeFile.test_path_stat_invalid RangeFile.test_grant RangeFile.test_metadata
 ```
 
+### Check a directory stat result
+
+Review the [inode cases](test_ext4_path_stat.py) and [mount grants](test_range_file.py).
+Compare the [selected type, end of the name and mode](../../step-4-root-block.md#observing-a-directory-member).
+The fixed directory and regular file cases share the same metadata
+decoder. They use synthetic read reports and no disk.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_path_stat.py -f -v \
+  Ext4PathStat.test_directory Ext4PathStat.test_directory_slashes Ext4PathStat.test_directory_dot \
+  Ext4PathStat.test_directory_unallocated Ext4PathStat.test_directory_flags Ext4PathStat.test_observe \
+  Ext4PathStat.test_not_directory Ext4PathStat.test_miss
+```
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_range_file.py -f -v \
+  RangeFile.test_directory_stat RangeFile.test_path_stat RangeFile.test_path_stat_invalid \
+  RangeFile.test_grant RangeFile.test_metadata
+```
+
 ### Check the component loader
 
 Start with the [component contract](../../design/root-block.md#tk-ext4-component-load-001)
@@ -1228,7 +1248,7 @@ It refuses workspace creation and tool execution through the harness.
 rtk proxy python3 -B linux-kernel/tools/device-tree/ext4_queue_inputs.py
 ```
 
-Compare the two lines to the [inputs with pathname attributes](../../step-4-root-block.md#retrying-a-child-read-after-a-failed-copy).
+Compare the two lines to the [inputs with directory attributes](../../step-4-root-block.md#retrying-a-child-read-after-a-failed-copy).
 The earlier [publication](../../step-4-root-block.md#joining-whole-hosted-unions)
 and [retry](../../step-4-root-block.md#initializing-inactive-union-fields)
 measurements used a different version of the file owner. A missing
