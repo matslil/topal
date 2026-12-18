@@ -1146,19 +1146,21 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
 
 ### Check a stat record after the queue lookup
 
-Review the [pathname caller](test_ext4_queue_file.py), its fixed
+Review the [two callers](test_ext4_queue_file.py), their fixed
 [inode](test_ext4_inode.py) and the [independent record packer](test_mounted_stat.py).
-This case adds the x86-64 stat module only to this caller. The queue
-and every reply are ordinary Topal values.
+Both add the x86-64 stat module. Only the second caller includes
+the descriptor table and adapter. The queue and every reply are
+ordinary Topal values.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_file.py -f -v \
-  Ext4QueuePath.test_stat
+  Ext4QueuePath.test_named_stat Ext4QueuePath.test_stat
 ```
 
-Check [the slot, byte record and three outcomes](../../step-4-root-block.md#from-a-pathname-to-a-stat-record)
-and the next read position. All bytes must agree with the independent
-layout before a receipt can yield zero.
+Compare [the three observations](../../step-4-root-block.md#from-a-pathname-to-a-stat-record).
+The pathname case must ignore the descriptor and retain the original
+delegation. The descriptor case must leave the next read position
+at zero. Every byte must agree with the independent layout.
 
 ### Check a sparse seek before a read
 
@@ -1226,7 +1228,7 @@ It refuses workspace creation and tool execution through the harness.
 rtk proxy python3 -B linux-kernel/tools/device-tree/ext4_queue_inputs.py
 ```
 
-Compare the two lines to the [inputs with file attributes](../../step-4-root-block.md#retrying-a-child-read-after-a-failed-copy).
+Compare the two lines to the [inputs with pathname attributes](../../step-4-root-block.md#retrying-a-child-read-after-a-failed-copy).
 The earlier [publication](../../step-4-root-block.md#joining-whole-hosted-unions)
 and [retry](../../step-4-root-block.md#initializing-inactive-union-fields)
 measurements used a different version of the file owner. A missing

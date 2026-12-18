@@ -207,7 +207,7 @@ invalid is bad-limit fold initial { seen, q } seen append (offered? (backing (se
 """)
 
 
-MOUNT_REQUEST = """
+MOUNT_TREE = """
 empty : List Int is Empty
 rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int) is Empty
 root-row is rows append (1, 1, empty, true, false, 0, 493)
@@ -216,7 +216,8 @@ tree is vfs namespace namespace-tree (entries, 255)
 no-link : Optional (Int, List Int, List Int, Int, List Int) is None
 mounted is vfs namespace namespace-link-view (tree, no-link)
 home is vfs namespace cwd-root tree
-flags is vfs open-flags boot-open-flags word
+"""
+MOUNT_REQUEST = MOUNT_TREE + """flags is vfs open-flags boot-open-flags word
 intent is vfs open-flags boot-linked-intent word
 status is vfs open-flags boot-open-status flags
 q is vfs namespace namespace-linked-request ((path append 0, 4096), intent)

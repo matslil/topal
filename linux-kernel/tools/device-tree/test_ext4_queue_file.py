@@ -19,7 +19,7 @@ from test_ext4_inode import GENERATION, descriptor, inode
 from test_ext4_integrity import sealed
 from test_ext4_link import link_inode
 from test_ext4_lookup import MEMBERS
-from test_ext4_open import EXCHANGE, MOUNT_PROPOSAL, MOUNT_REQUEST
+from test_ext4_open import EXCHANGE, MOUNT_PROPOSAL, MOUNT_REQUEST, MOUNT_TREE
 from test_ext4_queue_search import LOAD_COMPONENT, QueueComparison
 from test_ext4_root_load import QUEUE, SCHEDULED, SCHEDULED_SLOT
 from test_immutable_file import FILE
@@ -127,13 +127,13 @@ page-half is transfer (page-start, receipts (8, first-page))
 page-done is transfer (page-half, receipts (9, last-page))
 searched is resume (mapped, report (page-done, page))
 """
-SMALL_COMPONENT = "\nlookup is filesystems ext4 component-load (walk, (15, 18, 1024))" + ROOT_PAGE + """
+SMALL_LOOKUP = "\nlookup is filesystems ext4 component-load (walk, (15, 18, 1024))" + ROOT_PAGE + """
 child is ask-component searched
 child-start is begin (ack (page-done, page), child)
 child-done is transfer (child-start, receipts (10, record-bytes concat ones7))
 loaded is resume (searched, report (child-done, child))
-backing is filesystems ext4 open-backing
 """
+SMALL_COMPONENT = SMALL_LOOKUP + "backing is filesystems ext4 open-backing\n"
 
 # TK-DEC-544. Only the access decision is new at the boundary. The
 # loader carries the original request, ticket interval and capacity.
@@ -936,13 +936,9 @@ retained is filesystems ext4 component-delegation
         self.compare_retry(setup + retry_read(15), version, DELEGATION,
                            ("piece waiting-content", "None"), ticket=18)
 
-    def test_stat(self):
-        # TK-DEC-555. The tenth submission delivers the retained inode.
-        # A stat needs neither the file data nor a second inode read.
-        from test_boot_stat import STAT
+    def stat_records(self):
         from test_mounted_stat import packed
 
-        self.vfs_modules = (*self.vfs_modules, STAT)
         setup, _ = self.root_records(sealed_leaf(entries()), NAME, {27, 30})
         item = inode(13, mode=0o100644, size=2049, sectors=4,
                      mapping=leaf((1, 0x8001, 27), (2, 1, 30)),
@@ -956,6 +952,65 @@ retained is filesystems ext4 component-delegation
         self.assertEqual(len(expected), 144)
         setup += self.bind("record-bytes", item) + self.bind("expected-stat", expected)
         setup += f"root-id is {display(root)}\nfile-id is {display(version)}\n"
+        return setup, version, fields, times, expected
+
+    def test_named_stat(self):
+        # TK-DEC-559. No descriptor table or opening request in this caller.
+        from test_boot_stat import STAT
+
+        self.vfs_modules = (FILE, TREE, FLAGS, STAT)
+        setup, _, fields, times, expected = self.stat_records()
+        setup += self.bind("mount", b"disk") + self.bind("path", b"/disk/shell") + MOUNT_TREE
+        setup += """
+stat-base is vfs open-flags boot-openat-base 4294967295
+stat-options is vfs stat boot-linked-stat-at (stat-base, 2304)
+stat-begin is vfs namespace namespace-begin-linked-stat ((home, Some (path append 0), 4096), stat-options)
+stat-choice is vfs namespace namespace-linked-stat-selection stat-begin
+absent : Optional Int is None
+ignored is (descriptor is absent, object is absent)
+no-file : Optional (Int, Boolean, Int, Int, Int) is None
+stat-plan is vfs namespace namespace-prepare-linked-stat (stat-begin, (ignored, no-file, mounted))
+resolved is vfs namespace namespace-finish-linked-stat (stat-plan, 3)
+delegated is vfs namespace namespace-stat-delegation resolved
+expected is (7, wanted, false, 3)
+slot-port is ack (slot-done, slot)
+walk is filesystems ext4 stat-root (entry, (delegated, Some (expected, root-id)))
+""" + SMALL_LOOKUP
+        self.compare_headers([
+            ("stat-choice descriptor", "None"),
+            ("delegated", display(Some((7, NAME, False, 3)))),
+            ("inspect-frame child-start", frame(2070, ticket=17)),
+            ("transport virtio-block port-phase (ack (child-done, child))", "Idle"),
+            ("filesystems ext4 component-delegation loaded", "None"),
+            ("stat-error", "None"),
+            ("stat-fields", display(Some((fields, times)))),
+            ("vfs stat boot-stat-transfer exact-stat", display(Some(expected))),
+            ("accepted-stat number", "Some 0"),
+            ("accepted-stat bytes", display(Some(expected))),
+            ("short-result number", "Some -14"),
+            ("short-result bytes", "None"),
+        ], setup + f"""
+result-stat is filesystems ext4 component-stat ((loaded, delegated), (Some file-id, true))
+stat-details is filesystems ext4 path-stat-fields result-stat
+stat-access is Some (expected, file-id, {fields[0]}, {fields[4]}, {fields[5]})
+stat-fields is vfs immutable-file range-path-stat (stat-details, stat-access)
+errors is vfs open-flags boot-open-errors (-9)
+stat-error is filesystems ext4 path-stat-error (result-stat, (errors missing, errors not-directory))
+stage-stat is vfs stat boot-prepare-mounted-stat
+finish-stat is vfs stat boot-finish-stat
+no-copy : Optional List Int is None
+exact-stat is stage-stat ((stat-error, stat-fields), Some 144)
+accepted-stat is finish-stat (exact-stat, Some expected-stat)
+short-result is finish-stat (stage-stat ((stat-error, stat-fields), Some 143), no-copy)
+""", fields={"header": sealed(SMALL)}, board=True)
+
+    def test_stat(self):
+        # TK-DEC-555. The tenth submission delivers the retained inode.
+        # A stat needs neither the file data nor a second inode read.
+        from test_boot_stat import STAT
+
+        self.vfs_modules = (*self.vfs_modules, STAT)
+        setup, version, fields, times, expected = self.stat_records()
         setup += self.request() + START_OPEN + SMALL_COMPONENT + INSTALL
         self.compare_headers([
             ("delegated", display(DELEGATION)),
@@ -967,6 +1022,8 @@ retained is filesystems ext4 component-delegation
             ("vfs stat boot-stat-transfer exact-stat", display(Some(expected))),
             ("accepted-stat number", "Some 0"),
             ("accepted-stat bytes", display(Some(expected))),
+            ("empty-result number", "Some 0"),
+            ("empty-result bytes", display(Some(expected))),
             ("lost-stat number", "None"),
             ("lost-stat bytes", "None"),
             ("short-result number", "Some -14"),
@@ -988,6 +1045,14 @@ exact-stat is stage-stat ((stat-source, stat-fields), Some 144)
 accepted-stat is finish-stat (exact-stat, Some expected-stat)
 lost-stat is finish-stat (exact-stat, no-copy)
 short-result is finish-stat (stage-stat ((stat-source, stat-fields), Some 143), no-copy)
+stat-base is vfs open-flags boot-openat-base 4
+stat-options is vfs stat boot-linked-stat-at (stat-base, 4096)
+empty-start is vfs namespace namespace-begin-linked-stat ((home, Some zero, 4096), stat-options)
+empty-choice is vfs namespace namespace-linked-stat-selection empty-start
+empty-source is vfs descriptors slots-io-source ((committed, limit), (empty-choice descriptor, stat-live))
+empty-fields is vfs immutable-file range-slot-stat ((file, empty-source reference), (stat-details, stat-access))
+empty-stat is vfs stat boot-prepare-range-stat-at ((empty-choice, empty-source), (empty-fields, Some 144))
+empty-result is finish-stat (empty-stat, Some expected-stat)
 read-after-stat is (reference is stat-ref, offset is absent, count is 7)
 after-stat is vfs immutable-file range-call (file, (read-after-stat, Some 7))
 """, fields={"header": sealed(SMALL)}, board=True)

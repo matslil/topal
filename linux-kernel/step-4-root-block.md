@@ -2342,26 +2342,38 @@ The earlier exits remain unexplained.
 
 #### From a pathname to a stat record
 
-The [hosted comparison](tools/device-tree/README.md#check-a-stat-record-after-the-queue-lookup)
-combines the [open inode](#observing-an-open-inode), [descriptor
-owner](step-4-source-descriptors.md#observing-regular-file-attributes-through-an-alias)
-and [x86-64 encoder](kernel/arch/x86_64/vfs/stat.t). The
-[slot check](design/boot-stat.md#tk-x64-range-stat-001) confirms
-the same serial with both the table and file owner. The caller resolves
-`/disk/shell` after inheriting four slots. Submission ten on the
-synthetic queue delivers inode 13 with ticket 17. The queue is idle
-after acknowledgement. Slot 4 selects description 5 and serial 1.
-The observation needs no further disk request.
+The [two hosted callers](tools/device-tree/README.md#check-a-stat-record-after-the-queue-lookup)
+resolve `/disk/shell` and use the same [x86-64 encoder](kernel/arch/x86_64/vfs/stat.t).
+For each caller, submission ten on the synthetic queue delivers
+inode 13 with ticket 17. The queue is idle after acknowledgement.
+Neither caller needs another disk request for the attributes.
 
-The [independent layout](tools/device-tree/test_mounted_stat.py)
-matches all 144 offered bytes, including both negative and extended
-seconds, four sectors, the encoded mount device and zero reserved
-bytes. The exact receipt returns zero and the same record. Withholding
-the receipt supplies no result. A 143-byte destination gives `EFAULT`
-without any output. A seven-byte read would still begin at zero.
-Both interpreters and both hosted x86-64 profiles passed, including
-the two artifact checks. These are synthetic bytes and capacity
-values. No native syscall, user transfer or guest boot is established.
+* The pathname caller uses `newfstatat` with `AT_SYMLINK_NOFOLLOW`
+  and `AT_NO_AUTOMOUNT`. The absolute path ignores descriptor −1.
+  Mount 7 receives the name `shell`, a final no-follow decision and
+  an allowance of three links. The [retained search](#completing-a-stat-search)
+  supplies the file view without opening a descriptor. This caller
+  does not include the descriptor table.
+* The second caller opens the file after inheriting four slots.
+  The [slot check](design/boot-stat.md#tk-x64-range-stat-001) confirms
+  that slot 4 selects description 5 and serial 1 with both the table
+  and [file owner](step-4-source-descriptors.md#observing-regular-file-attributes-through-an-alias).
+  Both `fstat` and [empty-name `newfstatat`](step-4-source-descriptors.md#observing-a-regular-file-with-an-empty-name)
+  with `AT_EMPTY_PATH` use the [open inode](#observing-an-open-inode).
+
+All three routes must match the [independent layout](tools/device-tree/test_mounted_stat.py)
+in all 144 bytes, including negative and extended seconds, four
+allocated sectors, the encoded mount device and zero reserved bytes.
+An exact receipt returns zero and the same record. Both callers
+check that a 143-byte destination gives `EFAULT` without any output.
+The descriptor caller also checks that a withheld receipt gives
+no result and that a seven-byte read would still begin at zero.
+
+Both callers passed in the directory and file interpreters and in
+the hosted x86-64 builds at `-O0` and `-O2`, including artifact
+checks, under the 512 MiB limit. These are synthetic bytes and
+capacity values. Native syscall delivery, user transfer and a guest
+boot remain unverified.
 
 #### Following sparse seeks on one queue
 
@@ -2761,6 +2773,22 @@ artifact checks and results at both optimization levels. The separate
 publication caller was compared by source only. The new
 [stat comparison](#from-a-pathname-to-a-stat-record) adds a thirteenth
 module for that case alone.
+
+The [retained stat search](#looking-up-a-stat-request-without-opening-the-file)
+and [file observation](#completing-a-stat-search) changed the directory
+decoder, ext4 owner and file owner. The [input comparison](tools/device-tree/README.md#compare-the-child-read-inputs)
+still covers the twelve modules of each child read caller.
+
+| Caller | Input SHA-256 with pathname attributes |
+| --- | --- |
+| Publication | `49677915ad19974bd0ecfdede0bb0abb17e536f70d7bb5c0e5076855d541db4d` |
+| Retry | `86bf819ca4f9dbc9d1c161a96efc29884abd45ea922f31c8c8df049f4846da97` |
+
+With these inputs the 23-submission retry passed in both interpreter
+modes, with successful builds, artifact checks and results at both
+optimization levels. The two stat callers and this retry took 364
+seconds together under the same 512 MiB limit. The separate
+publication caller was compared by source only.
 
 #### Hosted compiler resources
 

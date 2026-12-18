@@ -308,9 +308,10 @@ distinguishes allocated sectors, byte length and preferred I/O size.
 It also checks ownership and all three file times on a stable view.
 The [descriptor owner](step-4-source-descriptors.md#observing-regular-file-attributes-through-an-alias)
 checks the live alias, inode view and mount confirmation together.
-The [pathname comparison](step-4-root-block.md#from-a-pathname-to-a-stat-record)
-checks all 144 bytes after ten synthetic queue submissions and
-leaves the read position at zero.
+The [queue comparisons](step-4-root-block.md#from-a-pathname-to-a-stat-record)
+match all 144 bytes for pathname `newfstatat`, empty-name `newfstatat`
+and `fstat` after ten synthetic submissions per caller. The pathname
+case needs no descriptor table. The other caller retains offset zero.
 The [slot decision](step-4-source-descriptors.md#checking-a-missing-slot-before-stat-delivery)
 distinguishes a confirmed `EBADF` from a stale response and checks
 capacity only for a complete live record.
