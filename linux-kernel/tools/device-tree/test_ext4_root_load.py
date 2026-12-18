@@ -64,6 +64,15 @@ done is records fold initial { state, (ticket, offset, count, bytes) } accept (s
 """
 VIEW = display(Some((*REGION[:4], 2, GENERATION, 4096, 0o755, 2)))
 
+ROOT_VIEW = (*REGION[:4], 2, GENERATION, 4096, 0o755, 3)
+ROOT_STAT = f"""
+observe is filesystems ext4 mounted-root-stat
+entry is loaded (done, volume)
+root-id is {display(ROOT_VIEW)}
+root-grant is Some (9, root-id)
+answer is observe ((entry, Some 9), (root-grant, true))
+"""
+
 QUEUE = SECTOR_RECEIPTS + """
 open is transport virtio-block open-port
 begin is transport virtio-block selected-reader
@@ -190,6 +199,49 @@ absent : Optional (Int, Int, Int, Int, Int, Int) is None
 changed is Some (7, 3, 1048576, 2097152, 512, 1024)
 newer is Some (7, 4, 1048576, 2097152, 512, 512)
 """, fields={"header": sealed()})
+
+    def test_root_stat(self):
+        # TK-DEC-561. Mount 9 is independent of the volume's storage ID.
+        item = inode(links=3, mapping=leaf((0, 1, 20)), uid=0x11223344, gid=0xAABBCCDD,
+                     times=((-1, 3999999996), (13, 16), (5, 24)))
+        storage = (0x11223344, 0xAABBCCDD, 4096, 8)
+        stamps = (-1, 999999999, 13, 4, 5, 6)
+        self.compare_headers([
+            ("phase done", "RootReady"),
+            ("ask done", "None"),
+            ("answer", display(Some(((9, ROOT_VIEW), storage, stamps)))),
+            ("observe ((entry, absent), (root-grant, true))", "None"),
+            ("observe ((entry, Some 7), (root-grant, true))", "None"),
+            ("observe ((entry, Some 0), (Some (0, root-id), true))", "None"),
+            ("observe ((entry, Some 9), (no-grant, true))", "None"),
+            ("observe ((entry, Some 9), (root-grant, false))", "None"),
+            ("observe ((entry, Some 9), (Some (9, prior), true))", "None"),
+            ("observe ((entry, Some 9), (Some (9, other), true))", "None"),
+            ("observe ((loaded (initial, volume), Some 9), (root-grant, true))", "None"),
+            ("observe ((loaded (done, newer), Some 9), (root-grant, true))", "None"),
+        ], self.records(item=item) + ROOT_STAT + f"""
+absent : Optional Int is None
+no-grant : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)) is None
+prior is {display((*ROOT_VIEW[:5], GENERATION - 1, *ROOT_VIEW[6:]))}
+other is {display((*ROOT_VIEW[:4], 11, *ROOT_VIEW[5:]))}
+newer is Some (7, 4, 1048576, 2097152, 512, 512)
+""", fields={"header": sealed()})
+
+    def test_root_stat_flags(self):
+        self.compare_headers([
+            ("phase done", "RootReady"),
+            ("view entry", display(Some(ROOT_VIEW))),
+            ("answer", "None"),
+        ], self.records(item=inode(links=3, flags=0x81000)) + ROOT_STAT,
+           fields={"header": sealed()})
+
+    def test_root_stat_time(self):
+        item = inode(links=3, times=((1, 4000000000), (0, 0), (0, 0)))
+        self.compare_headers([
+            ("phase done", "RootReady"),
+            ("view entry", display(Some(ROOT_VIEW))),
+            ("answer", "None"),
+        ], self.records(item=item) + ROOT_STAT, fields={"header": sealed()})
 
     def test_board(self):
         # A checksummed primary crosses two queue submissions. Only

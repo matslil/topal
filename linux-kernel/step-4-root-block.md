@@ -1833,8 +1833,34 @@ matching unsupported type is also insufficient.
 
 All eight component cases and five mount and file cases passed in
 both interpreter modes, both hosted x86-64 builds, artifact checks
-and results under the 512 MiB limit. Observation of the mount root,
-directory descriptors and live access checks remain open.
+and results under the 512 MiB limit. The terminal mount has its own
+selection below.
+
+### Observing the mounted root
+
+[TK-DEC-561](design/root-block.md#tk-ext4-root-stat-001) takes the
+mount selected by the namespace and the [allocated root](#loading-the-allocated-root)
+from the same volume. It uses no relative name, listing or additional
+read. The [mount owner](design/immutable-file-description.md#tk-vfs-root-stat-001)
+requires the selected mount, the reported mount and the current
+permission to agree on the same operation.
+
+The [fixed root cases](tools/device-tree/README.md#check-mounted-root-attributes)
+use mount 9 on storage device 7. The checked inode 2 has three links,
+4096 bytes, eight allocated sectors and a preferred I/O size of 4096.
+The filesystem comparison checks both halves of the user and group
+IDs and an access time one nanosecond before the epoch. An incomplete
+load, changed volume, different generation or another inode withholds
+the observation. An unsupported flag or invalid nanoseconds can still
+leave a loaded root, but cannot supply attributes.
+
+The mount cases compare the resulting mode `040755`, caller IDs,
+device 256, link count, size, allocation and times. They also cover
+missing and crossed replies, a changed view, invalid mode bits and
+an absent grant. The four filesystem cases and four mount and file
+cases passed both interpreter modes, both hosted x86-64 builds,
+artifact checks and results under the 512 MiB limit. Live mounts,
+credentials and changes during publication remain open.
 
 ### Continuing a delegated component
 
@@ -2852,6 +2878,15 @@ hosted builds, artifact checks and results. The three stat cases
 and this retry ran together in 437 seconds under the 512 MiB limit.
 Only the source identity of the separate publication caller was
 checked with these dependencies.
+
+The [root observation](#observing-the-mounted-root) changes the two
+owners used by these read comparisons. The same source comparison
+identifies each caller and its twelve modules.
+
+| Caller | Input SHA-256 with mounted root attributes |
+| --- | --- |
+| Publication | `4a40fa284e00fa5569b9bdffba048cb848225ef12652fff0ad855ec4c9c636ba` |
+| Retry | `b6bc7b0d885523f19a04249a0d311484cf26def72049058662d53a1c7195e67a` |
 
 #### Hosted compiler resources
 

@@ -484,6 +484,21 @@ low twelve permission and special bits just once. The existing
 regular description always supplies type 8. Directory observations
 cannot open a regular description or change a directory position.
 
+## TK-VFS-ROOT-STAT-001
+
+TK-DEC-561 consumes a [mounted root observation](root-block.md#tk-ext4-root-stat-001).
+Require the positive mount selected by the pending namespace operation
+to match both the reply and the current mount confirmation. Match the
+entire view including volume, generation, size and permission bits.
+Apply the [same ownership rules](#tk-vfs-path-stat-001) with the
+confirmed device and caller IDs. Present the root as a directory.
+The filesystem owner determines its inode number.
+
+A missing or contradictory observation cannot supply fields or a
+lookup error. A delegated child, an unresolved link and a local
+directory cannot consume a root reply. Keep the mount, media and
+access decision stable through the [complete transfer](boot-stat.md#tk-x64-stat-delivery-001).
+
 ## TK-VFS-RANGE-PROVIDER-001
 
 TK-DEC-545 binds the initial [storage window](#tk-vfs-range-read-001)

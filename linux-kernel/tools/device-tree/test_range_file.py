@@ -207,6 +207,36 @@ permission is Some (q, 4, folder, 256, 1000, 1001)
  by-name (observation, Some (q, 4, folder, 256, 1001, 1001)))
 """, expected, "None", "None", "None")
 
+    def test_root_stat(self):
+        # TK-DEC-561. The selector, observation and grant are independent.
+        root = (*VIEW[:4], 2, 17, 4096, 0o755, 3)
+        times = (-1, 999999999, 13, 4, 5, 6)
+        fields = (256, 2, 0o40755, 3, 1000, 1001, 4096, 4096, 8)
+        self.compare_ranges(f"""
+by-mount is vfs immutable-file range-root-stat
+root-id is {display(root)}
+stale is {display((*root[:5], 16, *root[6:]))}
+bad is {display((*root[:7], 4096, 3))}
+storage is (1000, 1001, 4096, 8)
+times is {display(times)}
+observation is Some ((9, root-id), storage, times)
+permission is Some (9, root-id, 256, 1000, 1001)
+none : Optional Int is None
+missing : Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+absent : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
+(by-mount (Some 9, (observation, permission)),
+ by-mount (none, (observation, permission)),
+ by-mount (Some 7, (observation, permission)),
+ by-mount (Some 9, (missing, permission)),
+ by-mount (Some 9, (observation, absent)),
+ by-mount (Some 9, (Some ((7, root-id), storage, times), permission)),
+ by-mount (Some 9, (observation, Some (7, root-id, 256, 1000, 1001))),
+ by-mount (Some 9, (observation, Some (9, stale, 256, 1000, 1001))),
+ by-mount (Some 9, (observation, Some (9, root-id, 256, 1000, 1002))),
+ by-mount (Some 9, (Some ((9, bad), storage, times), Some (9, bad, 256, 1000, 1001))),
+ by-mount (Some 0, (Some ((0, root-id), storage, times), Some (0, root-id, 256, 1000, 1001))))
+""", display(Some((fields, times))), *(["None"] * 10))
+
     def test_path_stat_invalid(self):
         self.compare_ranges("""
 by-name is vfs immutable-file range-path-stat
