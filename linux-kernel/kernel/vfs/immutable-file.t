@@ -1803,3 +1803,180 @@ pub range-publish is fn (
   accepted is checked-range? (range-outcome pending, checked)
   pending
     CheckedRange fields then publish-call (fields, (accepted, checked value))
+
+# TK-VFS-RANGE-EXTENT-001. A missing reference means the owner cannot
+# decide. A live reference without a position means the search missed.
+pub RangeExtent is Union
+  NoRangeExtent : RangeDescription
+  SearchedRange : (RangeDescription, ((Int, Int), Int, Boolean, Int, Optional Int))
+
+# Start the hole candidate at the requested byte and the data candidate
+# at EOF. Touching data intervals extend the same hole search.
+next-hole is fn ((candidate : Int, start : Int, stop : Int)) -> Int
+  (start <= candidate) and (candidate < stop)
+    true then stop
+    false then candidate
+
+later-byte is fn (offset : Int, start : Int) -> Int
+  offset < start
+    true then start
+    false then offset
+
+next-data is fn ((offset : Int, start : Int, stop : Int, candidate : Int)) -> Int
+  offset < stop
+    false then candidate
+    true then smaller (candidate, later-byte (offset, start))
+
+scan-extent is fn (
+  (valid : Boolean, previous : Int, candidate : Int),
+  (offset : Int, hole : Boolean, size : Int, start : Int, stop : Int)
+) -> (Boolean, Int, Int)
+  ordered is (previous <= start) and ((start < stop) and (stop <= size))
+  hole
+    true then (valid and ordered, stop, next-hole (candidate, start, stop))
+    false then (valid and ordered, stop, next-data (offset, start, stop, candidate))
+
+extent-position is fn ((offset : Int, hole : Boolean, size : Int, candidate : Int)) -> Optional Int
+  absent : Optional Int is None
+  (file-extent-present? (offset, size)) and (hole or (candidate < size))
+    true then Some candidate
+    false then absent
+
+finish-search is fn (
+  (state : RangeDescription, reference : (Int, Int), offset : Int, hole : Boolean, size : Int),
+  (valid : Boolean, previous : Int, candidate : Int)
+) -> RangeExtent
+  valid
+    false then NoRangeExtent state
+    true then SearchedRange (state, (reference, offset, hole, size, extent-position (offset, hole, size, candidate)))
+
+initial-candidate is fn ((offset : Int, hole : Boolean, size : Int)) -> Int
+  hole
+    true then offset
+    false then size
+
+search-intervals is fn (
+  (state : RangeDescription, reference : (Int, Int), offset : Int, hole : Boolean),
+  (size : Int, rows : List (Int, Int))
+) -> RangeExtent
+  first is initial-candidate (offset, hole, size)
+  result is rows fold (true, 0, first) { prior, (start, stop) } scan-extent (prior, (offset, hole, size, start, stop))
+  finish-search ((state, reference, offset, hole, size), result)
+
+select-extent is fn (
+  (state : RangeDescription, reference : (Int, Int), action : FileAction),
+  (size : Int, rows : List (Int, Int))
+) -> RangeExtent
+  action
+    SeekData offset then search-intervals ((state, reference, offset, false), (size, rows))
+    SeekHole offset then search-intervals ((state, reference, offset, true), (size, rows))
+    otherwise NoRangeExtent state
+
+match-extent-map is fn (
+  (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), position : Int, next : Int, live : List Int, maximum : Int, quantum : Int),
+  (reference : (Int, Int), action : FileAction, owner : Int, supplied : (Int, Int, Int, Int, Int, Int, Int, Int, Int), rows : List (Int, Int))
+) -> RangeExtent
+  state is LiveRange (id, view, position, next, live, maximum, quantum)
+  same is (owner = id) and (view = supplied)
+  same and (range-reference? ((id, live), reference))
+    false then NoRangeExtent state
+    true then select-extent ((state, reference, action), (range-size view, rows))
+
+live-extent is fn (
+  (state : RangeDescription, reference : (Int, Int), action : FileAction),
+  (owner : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), rows : List (Int, Int))
+) -> RangeExtent
+  state
+    NoRangeFile then NoRangeExtent state
+    LiveRange fields then match-extent-map (fields, (reference, action, owner, view, rows))
+
+checked-extent is fn (
+  (state : RangeDescription, reference : (Int, Int), selected : SeekChoice),
+  supplied : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int))
+) -> RangeExtent
+  selected
+    Chosen action then live-extent ((state, reference, action), supplied)
+    otherwise NoRangeExtent state
+
+extent-owner is fn (
+  (state : RangeDescription, reference : Optional (Int, Int), selected : SeekChoice),
+  supplied : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int))
+) -> RangeExtent
+  reference
+    None then NoRangeExtent state
+    Some pair then checked-extent ((state, pair, selected), supplied)
+
+pub range-extent-slot is fn (
+  state : RangeDescription,
+  (request : Record (reference : Optional (Int, Int), offset : Int, start : Boolean, current : Boolean, end : Boolean, data : Boolean, hole : Boolean),
+   supplied : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int)))
+) -> RangeExtent
+  supplied
+    None then NoRangeExtent state
+    Some ranges then extent-owner ((state, request reference, select-seek request), ranges)
+
+extent-fields is fn (
+  (reference : (Int, Int), offset : Int, hole : Boolean, size : Int, position : Optional Int)
+) -> Record (reference : Optional (Int, Int), offset : Int, hole : Boolean, size : Int, position : Optional Int)
+  (reference is Some reference, offset is offset, hole is hole, size is size, position is position)
+
+extent-report is fn (
+  (state : RangeDescription, result : ((Int, Int), Int, Boolean, Int, Optional Int))
+) -> Record (reference : Optional (Int, Int), offset : Int, hole : Boolean, size : Int, position : Optional Int)
+  extent-fields result
+
+pub range-extent-report is fn (
+  pending : RangeExtent
+) -> Record (reference : Optional (Int, Int), offset : Int, hole : Boolean, size : Int, position : Optional Int)
+  absent : Optional (Int, Int) is None
+  missing : Optional Int is None
+  pending
+    NoRangeExtent state then (reference is absent, offset is 0, hole is false, size is 0, position is missing)
+    SearchedRange fields then extent-report fields
+
+withheld-extent is fn (state : RangeDescription) -> RangePublication
+  absent : Optional Int is None
+  PublishedRange (state, absent)
+
+publish-extent is fn (
+  (state : RangeDescription, value : Int),
+  (reference : (Int, Int), offset : Int, hole : Boolean, size : Int, position : Optional Int)
+) -> RangePublication
+  (position = (Some value)) and (value >= 0)
+    true then PublishedRange (range-state (apply-range-seek (state, SeekStart value)), Some value)
+    false then publish-miss (state, (position, value))
+
+publish-miss is fn (state : RangeDescription, (position : Optional Int, value : Int)) -> RangePublication
+  absent : Optional Int is None
+  (position = absent) and (value < 0)
+    true then PublishedRange (state, Some value)
+    false then withheld-extent state
+
+confirm-extent is fn (
+  (state : RangeDescription, result : ((Int, Int), Int, Boolean, Int, Optional Int)),
+  (matches : Boolean, value : Optional Int)
+) -> RangePublication
+  value
+    None then withheld-extent state
+    Some number then publish-matched-extent ((state, result), (matches, number))
+
+publish-matched-extent is fn (
+  (state : RangeDescription, result : ((Int, Int), Int, Boolean, Int, Optional Int)),
+  (matches : Boolean, value : Int)
+) -> RangePublication
+  matches
+    true then publish-extent ((state, value), result)
+    false then withheld-extent state
+
+pub range-extent-publish is fn (
+  pending : RangeExtent,
+  checked : Record (reference : Optional (Int, Int), offset : Int, hole : Boolean, size : Int, position : Optional Int, value : Optional Int)
+) -> RangePublication
+  expected is range-extent-report pending
+  owner is same-read-reference? (expected reference, checked reference)
+  request is ((expected offset) = (checked offset)) and ((expected hole) = (checked hole))
+  answer is ((expected size) = (checked size)) and ((expected position) = (checked position))
+  matches is owner and (request and answer)
+  pending
+    NoRangeExtent state then withheld-extent state
+    SearchedRange fields then confirm-extent (fields, (matches, checked value))
