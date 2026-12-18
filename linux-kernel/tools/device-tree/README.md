@@ -1166,21 +1166,23 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
 
 ### Check a stat record after the queue lookup
 
-Review the [two callers](test_ext4_queue_file.py), their fixed
-[inode](test_ext4_inode.py) and the [independent record packer](test_mounted_stat.py).
-Both add the x86-64 stat module. Only the second caller includes
+Review the [three cases](test_ext4_queue_file.py), their fixed
+[inodes](test_ext4_inode.py) and the [independent record packer](test_mounted_stat.py).
+All add the x86-64 stat module. Only the second caller includes
 the descriptor table and adapter. The queue and every reply are
 ordinary Topal values.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_file.py -f -v \
-  Ext4QueuePath.test_named_stat Ext4QueuePath.test_stat
+  Ext4QueuePath.test_named_stat Ext4QueuePath.test_stat Ext4QueuePath.test_directory_stat
 ```
 
-Compare [the three observations](../../step-4-root-block.md#from-a-pathname-to-a-stat-record).
-The pathname case must ignore the descriptor and retain the original
-delegation. The descriptor case must leave the next read position
-at zero. Every byte must agree with the independent layout.
+Compare [the regular file observations](../../step-4-root-block.md#from-a-pathname-to-a-stat-record)
+and [the directory record](../../step-4-root-block.md#from-a-directory-name-to-a-stat-record).
+The pathname cases must ignore the descriptor and retain the original
+delegation, including trailing slashes. The descriptor case must leave
+the next read position at zero. Every byte must agree with the
+independent layout.
 
 ### Check a sparse seek before a read
 
