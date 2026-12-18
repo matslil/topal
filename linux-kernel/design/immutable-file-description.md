@@ -484,6 +484,13 @@ low twelve permission and special bits just once. The existing
 regular description always supplies type 8. Directory observations
 cannot open a regular description or change a directory position.
 
+TK-DEC-564 admits type 10 for the [short link itself](root-block.md#tk-ext4-stat-link-001).
+Confirm the same no-follow request, type and view, with a final name
+ending in a non-separator, one through 59 target bytes and zero
+allocated sectors. Keep the remaining traversal allowance unchanged.
+The filesystem owner verifies the complete search and stored text.
+The mount decision cannot establish those facts from a size alone.
+
 ## TK-VFS-ROOT-STAT-001
 
 TK-DEC-561 consumes a [mounted root observation](root-block.md#tk-ext4-root-stat-001).

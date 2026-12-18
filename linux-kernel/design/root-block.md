@@ -1020,6 +1020,26 @@ descent grant. Keep mount-root observations and symbolic links outside
 this decision. The [mount owner](immutable-file-description.md#tk-vfs-path-stat-001)
 checks the type before constructing the visible mode.
 
+## TK-EXT4-STAT-LINK-001
+
+TK-DEC-564 extends the [retained search](#tk-ext4-stat-result-001)
+to the [final symbolic link itself](../knowledge/common/kernel-design.md#lk-core-ext4-017--metadata-of-a-short-symbolic-link).
+Require the exact pending request, stable grant and view, no remaining
+bytes after the selected component, and a final no-follow choice.
+Keep the allowance unchanged, even when it is zero. A separator after
+the link, another component or a follow request requires a separate
+resolution step. None can use the link's own fields or establish
+`ENOTDIR` from its type alone.
+
+Use the [short link decoder](#tk-ext4-link-001) on the same verified
+inode. A type hint or inode mode alone cannot establish that its text
+and storage are supported. Match the retained view and report type
+10 with the link's own size, zero sectors and the [inode fields](#tk-ext4-file-stat-001).
+No target lookup, new ticket, descriptor or text transfer is involved.
+Keep unavailable evidence separate from a confirmed miss. The
+[mount](immutable-file-description.md#tk-vfs-path-stat-001) must
+confirm the selected object and caller-visible identity.
+
 ## TK-EXT4-ROOT-STAT-001
 
 TK-DEC-561 observes the [allocated root](#tk-ext4-root-load-001) when

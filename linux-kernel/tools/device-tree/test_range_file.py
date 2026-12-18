@@ -207,6 +207,38 @@ permission is Some (q, 4, folder, 256, 1000, 1001)
  by-name (observation, Some (q, 4, folder, 256, 1001, 1001)))
 """, expected, "None", "None", "None")
 
+    def test_link_stat(self):
+        # TK-DEC-564. Both grants can agree and still be inapplicable.
+        times = (-1, 999999999, 13, 4, 5, 6)
+        fields = (256, 13, 0o120777, 1, 1000, 1001, 7, 1024, 0)
+        expected = display(Some((fields, times)))
+        link = (*VIEW[:6], 7, 0o777, 1)
+        self.compare_ranges(f"""
+by-name is vfs immutable-file range-path-stat
+path : List Int is {display(b"bin//sh")}
+q is (9, path, false, 0)
+follow is (9, path, true, 0)
+trailing is (9, path append 47, false, 0)
+bad is (9, path append 0 append 120, false, 0)
+link is {display(link)}
+long is {display((*link[:6], 60, *link[7:]))}
+zero is {display((*link[:6], 0, *link[7:]))}
+storage is (1000, 1001, 1024, 0)
+times is {display(times)}
+observation is Some (q, 10, link, storage, times)
+permission is Some (q, 10, link, 256, 1000, 1001)
+(by-name (observation, permission),
+ by-name (observation, Some (q, 8, link, 256, 1000, 1001)),
+ by-name (observation, Some (q, 10, link, 256, 1001, 1001)),
+ by-name (observation, Some ((9, path, false, 1), 10, link, 256, 1000, 1001)),
+ by-name (Some (follow, 10, link, storage, times), Some (follow, 10, link, 256, 1000, 1001)),
+ by-name (Some (trailing, 10, link, storage, times), Some (trailing, 10, link, 256, 1000, 1001)),
+ by-name (Some (bad, 10, link, storage, times), Some (bad, 10, link, 256, 1000, 1001)),
+ by-name (Some (q, 10, long, storage, times), Some (q, 10, long, 256, 1000, 1001)),
+ by-name (Some (q, 10, zero, storage, times), Some (q, 10, zero, 256, 1000, 1001)),
+ by-name (Some (q, 10, link, (1000, 1001, 1024, 1), times), permission))
+""", expected, *(["None"] * 9))
+
     def test_root_stat(self):
         # TK-DEC-561. The selector, observation and grant are independent.
         root = (*VIEW[:4], 2, 17, 4096, 0o755, 3)

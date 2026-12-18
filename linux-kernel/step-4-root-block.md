@@ -1806,7 +1806,7 @@ The identity-mapping constraint and stable-view requirement still
 apply. All three component cases and four file owner cases passed in
 both interpreter modes and both hosted builds (`-O0` and `-O2`),
 including artifact checks, under the 512 MiB limit. Live credentials,
-mount changes and symbolic link handling remain open.
+mount changes and following symbolic links remain open.
 
 ### Observing a directory member
 
@@ -1829,12 +1829,40 @@ The [mount comparison](tools/device-tree/test_range_file.py) uses a
 different directory with three links and the set-group-ID bit. Its
 visible mode must be `042755`. A regular-file grant on this directory
 or a directory grant on the regular file withholds the record. A
-matching unsupported type is also insufficient.
+pair of type 10 claims cannot turn these directory fields into
+[short link attributes](#observing-a-short-link).
 
 All eight component cases and five mount and file cases passed in
 both interpreter modes, both hosted x86-64 builds, artifact checks
 and results under the 512 MiB limit. The terminal mount has its own
 selection below.
+
+### Observing a short link
+
+[TK-DEC-564](design/root-block.md#tk-ext4-stat-link-001) keeps
+the [short link](knowledge/common/kernel-design.md#lk-core-ext4-017--metadata-of-a-short-symbolic-link)
+separate from its target. The [component cases](tools/device-tree/README.md#check-a-short-link-stat-result)
+use a directory containing `sh` and `busybox`. The selection of
+`sh` ends at ticket 17, the last permitted read. With zero
+expansions left and final following disabled, its seven target bytes
+give size 7 and inode 13. A second link gives size 59 with the same
+read budget even though its target name is absent from the directory.
+
+The [mount comparison](design/immutable-file-description.md#tk-vfs-path-stat-001)
+uses a synthetic reply for `bin//sh`. It expects mode `0120777`,
+one link, zero allocated sectors and a preferred I/O size of 1024.
+Even matching declarations of type 10 cannot publish a link for a
+follow request, a terminal separator, a name with an embedded zero,
+a size outside 1 through 59 or nonzero allocation. A different
+allowance, type or visible user also prevents publication.
+
+Following the last name, adding a separator or leaving a child name
+all withheld the link record. So did an early zero in the stored text,
+a stale generation, a changed request and missing stability or grant.
+The six link cases and five controls passed in 609 seconds. The
+four mount and file cases also passed. All fifteen passed both
+interpreters, hosted x86-64 builds, artifact checks and results under
+the 512 MiB limit. These checks cover no live media or permissions.
 
 ### Observing the mounted root
 
@@ -2951,6 +2979,18 @@ The 23-submission retry and the mount and regular file stat cases
 passed both interpreter modes, the two hosted builds, artifact checks
 and result comparisons in 333 seconds under the 512 MiB limit.
 Only the input digest was checked for the separate publication caller.
+
+The [short link observation](#observing-a-short-link) changes the two
+owners used by the same twelve-module comparisons. The following
+[source identities](tools/device-tree/README.md#compare-the-child-read-inputs)
+distinguish their inputs from earlier timed runs.
+
+| Caller | Input SHA-256 with short link attributes |
+| --- | --- |
+| Publication | `aea39b39a136bb9228d7de70466bc94b0c90a26db6b8d11afcc98cd0d321b79b` |
+| Retry | `428a9d68f4cb3479df30b62c32297fddd17b5d0e88b9b12dd22e810656e275e8` |
+
+Only the two source identities were checked at this revision.
 
 #### Hosted compiler resources
 

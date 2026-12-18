@@ -532,6 +532,27 @@ requires [directory resolution](https://github.com/gregkh/linux/blob/v7.2.9/fs/n
 Recheck those rules and the selected inode operation on a baseline
 refresh. A remaining component, even a dot, requires further resolution.
 
+## LK-CORE-EXT4-017 — Metadata of a short symbolic link
+
+Reviewed for [Linux 7.2.9](../../baseline.md#lk-baseline-001--pinned-upstream-release).
+For an ordinary unencrypted [short link](#lk-core-ext4-013--short-symbolic-links)
+[inode loading](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/inode.c#L5597-L5621)
+selects the [fast symlink operations](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/symlink.c#L131-L136).
+Their [attribute operation](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/inode.c#L6246-L6317)
+uses the [inode fields](https://github.com/gregkh/linux/blob/v7.2.9/fs/stat.c#L83-L108).
+The size counts the target bytes without the terminator. In the
+supported form with no external attributes the allocation is zero.
+Keep the inode's own type, mode, link count, ownership, block size
+and timestamps even if the target is missing.
+
+The [choice of final object](../x86_64/abi-and-entry.md#lk-x64-stat-link-001--link-and-target-observations)
+distinguishes [`lstat` and `AT_SYMLINK_NOFOLLOW`](https://man7.org/linux/man-pages/man2/stat.2.html)
+from following the target. An intermediate link or a [trailing
+slash](https://github.com/gregkh/linux/blob/v7.2.9/fs/namei.c#L2779-L2789)
+still requires traversal. Recheck the operation and allocation rules
+before widening the [Topal observation](../../design/root-block.md#tk-ext4-stat-link-001)
+to encrypted, block-backed or external-attribute cases.
+
 ## LK-CORE-VFS-002 — A relative link at open
 
 Reviewed for Linux 7.2.9. For an ordinary existing file, the

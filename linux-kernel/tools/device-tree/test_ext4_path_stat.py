@@ -9,8 +9,10 @@ from test_ext4_component_continue import CHILD, FILE, FOLDER, ROOT
 from test_ext4_component_load import LOAD, PAGE, RECORD
 from test_ext4_descent import directory
 from test_ext4_extents import leaf
-from test_ext4_inode import inode
+from test_ext4_follow import NAMES
+from test_ext4_inode import GENERATION, inode
 from test_ext4_iteration import plan
+from test_ext4_link import link_inode
 from test_ext4_lookup import MEMBERS, ONE, LookupComparison
 
 
@@ -39,10 +41,11 @@ other is (7, path, true, 3)
 class Ext4PathStat(LookupComparison):
     show_stages = True
 
-    def compare_path(self, cases, extra="", *, path=b"bin//shell", stop=21):
-        setup = self.bind("path", path) + self.bind_block("first", ONE)
+    def compare_path(self, cases, extra="", *, path=b"bin//shell", stop=21,
+                     block=ONE, follow=False, allowance=3):
+        setup = self.bind("path", path) + self.bind_block("first", block)
         setup += LOAD + f"""
-q is (7, path, false, 3)
+q is (7, path, {display(follow)}, {allowance})
 budget is (15, {stop}, 1024)
 root-id is {display(ROOT)}
 folder-id is {display(FOLDER)}
@@ -165,6 +168,50 @@ received is inspect-stat ((done, Some q), (Some folder-id, true))
 
     def test_directory_flags(self):
         self.compare_directory(b"bin", flags=0x81000, supported=False)
+
+    def compare_link(self, path, *, follow=False, allowance=0, text=b"busybox", selected=False):
+        # TK-DEC-564. Ticket 17 is the link inode. There is no ticket
+        # for the target, even when the name is present in the same block.
+        request = (7, path, follow, allowance)
+        link = (*REGION[:4], 13, GENERATION, len(text), 0o777, 1)
+        details = (request, 10, link, (0, 0, 1024, 0), (0,) * 6)
+        stale = (*link[:5], GENERATION + 1, *link[6:])
+        self.compare_path([
+            ("phase done", "ComponentReady"),
+            ("request done", display(Some(request))),
+            ("query done", "None"),
+            ("opening done", "None"),
+            ("stat-fields received", display(Some(details)) if selected else "None"),
+            ("stat-error (received, stat-codes)", "None"),
+            ("inspect-stat ((done, Some q), (Some stale-id, true))", "UnavailablePathStat"),
+            ("inspect-stat ((done, Some q), (Some link-id, false))", "UnavailablePathStat"),
+            ("inspect-stat ((done, Some q), (no-grant, true))", "UnavailablePathStat"),
+            ("inspect-stat ((done, Some changed), (Some link-id, true))", "UnavailablePathStat"),
+        ], self.bind("link-data", link_inode(text, flags=0xC0)) + OBSERVE + f"""
+link-id is {display(link)}
+stale-id is {display(stale)}
+changed is (7, path, {display(not follow)}, {allowance})
+done is accept (searched, (waiting is false, delivered is Some (facts, 17, 11264, 256, link-data)))
+received is inspect-stat ((done, Some q), (Some link-id, true))
+""", path=path, stop=18, block=NAMES, follow=follow, allowance=allowance)
+
+    def test_link(self):
+        self.compare_link(b"sh", selected=True)
+
+    def test_link_missing_target(self):
+        self.compare_link(b"sh", text=b"x" * 59, selected=True)
+
+    def test_link_follow(self):
+        self.compare_link(b"sh", follow=True, allowance=1)
+
+    def test_link_slash(self):
+        self.compare_link(b"sh/", allowance=1)
+
+    def test_link_middle(self):
+        self.compare_link(b"sh/other", allowance=1)
+
+    def test_link_text(self):
+        self.compare_link(b"sh", text=b"bad\0end")
 
     def test_not_directory(self):
         data = inode(13, mode=0o100644, size=5, sectors=2, mapping=leaf((0, 1, 30)))

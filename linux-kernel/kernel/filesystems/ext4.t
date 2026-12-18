@@ -4163,7 +4163,7 @@ named-stat is fn (
   (request : (Int, List Int, Boolean, Int), kind : Int),
   (owner : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), storage : (Int, Int, Int, Int), times : (Int, Int, Int, Int, Int, Int))
 ) -> PathStat
-  (kind = 8) or ((kind = 4) and (allocated-directory? storage))
+  ((kind = 8) or (kind = 10)) or ((kind = 4) and (allocated-directory? storage))
     false then UnavailablePathStat
     true then NamedStatMember (request, kind, view, storage, times)
 
@@ -4214,13 +4214,45 @@ stat-directory-facts? is fn ((lookup : RootLookup, inode : Inode, facts : (Int, 
 stat-directory-profile? is fn ((kind : Int, mode : Int, links : Int, length : Int, flags : Int, generation : Int)) -> Boolean
   (kind = 4) and ((length > 0) and (flags = 524288))
 
-stat-directory is fn (
+# TK-DEC-564. Only a terminal no-follow request can observe a link.
+# The checked member supplies the name, version and complete short text.
+stat-link-match? is fn (
+  (suffix : List Int, version : (Int, Int, Int, Int, Int, Int, Int, Int, Int), text : List Int),
+  allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int)
+) -> Boolean
+  version = allowed
+
+stat-link-end? is fn (
+  (link : MemberLink, allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  (owner : Int, path : List Int, follow : Boolean, remaining : Int)
+) -> Boolean
+  link
+    NoMemberLink then false
+    ShortLink fields then (not follow) and (stat-link-match? (fields, allowed))
+
+stat-nonfile is fn (
   (target : MemberTarget, request : (Int, List Int, Boolean, Int), tail : List Int),
   grant : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int)
 ) -> PathStat
   grant
     None then UnavailablePathStat
-    Some allowed then stat-directory-end ((target, request, tail), allowed)
+    Some allowed then stat-nonfile-end ((target, request, tail), allowed)
+
+stat-nonfile-end is fn (
+  (target : MemberTarget, request : (Int, List Int, Boolean, Int), tail : List Int),
+  allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int)
+) -> PathStat
+  stat-directory-inode? target
+    true then stat-directory-end ((target, request, tail), allowed)
+    false then stat-link-end ((target, request, tail), allowed)
+
+stat-link-end is fn (
+  (target : MemberTarget, request : (Int, List Int, Boolean, Int), tail : List Int),
+  allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int)
+) -> PathStat
+  (empty? tail) and (stat-link-end? ((member-link target, allowed), request))
+    false then UnavailablePathStat
+    true then stat-member ((target, 10, allowed), request)
 
 stat-directory-end is fn (
   (target : MemberTarget, request : (Int, List Int, Boolean, Int), tail : List Int),
@@ -4228,7 +4260,7 @@ stat-directory-end is fn (
 ) -> PathStat
   finished is tail fold true { accepted, byte } accepted and (byte = 47)
   same is matching-view? (directory-view target, allowed)
-  finished and (same and (stat-directory-inode? target))
+  finished and same
     false then UnavailablePathStat
     true then stat-member ((target, 4, allowed), request)
 
@@ -4237,7 +4269,7 @@ stat-kind is fn (
   view : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int)
 ) -> PathStat
   view
-    None then stat-directory ((target, request, tail), grant)
+    None then stat-nonfile ((target, request, tail), grant)
     Some fields then stat-terminal ((target, request, fields), (tail, grant))
 
 stat-resolved is fn (

@@ -885,6 +885,27 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   RangeFile.test_grant RangeFile.test_metadata
 ```
 
+### Check a short link stat result
+
+Review the [inode builder](test_ext4_link.py), the [fixed component
+reports](test_ext4_path_stat.py), the [mount checks](test_range_file.py)
+and the [hosted harness](#check-the-published-directory-modules).
+Compare the [selected inode, length and allocation](../../step-4-root-block.md#observing-a-short-link).
+Names, targets, timestamps and disk blocks are values in memory.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_path_stat.py -f -v \
+  Ext4PathStat.test_link Ext4PathStat.test_link_missing_target Ext4PathStat.test_link_follow \
+  Ext4PathStat.test_link_slash Ext4PathStat.test_link_middle Ext4PathStat.test_link_text \
+  Ext4PathStat.test_directory_slashes Ext4PathStat.test_directory_flags Ext4PathStat.test_observe \
+  Ext4PathStat.test_not_directory Ext4PathStat.test_miss
+```
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_range_file.py -f -v \
+  RangeFile.test_link_stat RangeFile.test_directory_stat RangeFile.test_path_stat RangeFile.test_path_stat_invalid
+```
+
 ### Check mounted root attributes
 
 Review the [fixed records](test_ext4_root_load.py) and [mount
@@ -1298,7 +1319,7 @@ It refuses workspace creation and tool execution through the harness.
 rtk proxy python3 -B linux-kernel/tools/device-tree/ext4_queue_inputs.py
 ```
 
-Compare the two lines to the [inputs with open directory attributes](../../step-4-root-block.md#retrying-a-child-read-after-a-failed-copy).
+Compare the two lines to the [inputs with short link attributes](../../step-4-root-block.md#retrying-a-child-read-after-a-failed-copy).
 The earlier [publication](../../step-4-root-block.md#joining-whole-hosted-unions)
 and [retry](../../step-4-root-block.md#initializing-inactive-union-fields)
 measurements used a different version of the file owner. A missing

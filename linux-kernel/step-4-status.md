@@ -329,6 +329,9 @@ keeps its type through the mount decision. A terminal separator
 needs no directory listing. A remaining component requires resolution.
 The [directory record](step-4-root-block.md#from-a-directory-name-to-a-stat-record)
 matches all 144 bytes for `/disk/bin///` after ten synthetic submissions.
+The [final no-follow selection](step-4-root-block.md#observing-a-short-link)
+reports the link's own inode and byte length even if its target
+is missing or the expansion allowance is zero.
 The [mounted root](step-4-root-block.md#observing-the-mounted-root)
 uses the retained inode 2 with a separate confirmation of the
 selected mount. No directory listing or further read is needed.

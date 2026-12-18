@@ -1587,6 +1587,29 @@ same-stat-path? is fn (
   policy is (follow = choice) and (remaining = budget)
   (valid and policy) and ((owner = mount) and (path = expected))
 
+# TK-DEC-564. The retained search checked the inode-resident text.
+# Only a terminal no-follow selection can expose that link's fields.
+link-path-byte is fn ((valid : Boolean, terminal : Boolean), byte : Int) -> (Boolean, Boolean)
+  (valid and ((byte > 0) and (byte < 256)), not (byte = 47))
+
+stat-link-request? is fn (
+  (owner : Int, path : List Int, follow : Boolean, remaining : Int),
+  (length : Int, storage : (Int, Int, Int, Int))
+) -> Boolean
+  name is path fold (true, false) { state, byte } link-path-byte (state, byte)
+  short is (length > 0) and (length < 60)
+  ((not follow) and (name = (true, true))) and (short and (stat-link-storage? storage))
+
+stat-link-storage? is fn ((uid : Int, gid : Int, preferred : Int, blocks : Int)) -> Boolean
+  blocks = 0
+
+stat-path-kind? is fn (
+  (kind : Int, query : (Int, List Int, Boolean, Int)), (length : Int, storage : (Int, Int, Int, Int))
+) -> Boolean
+  kind = 10
+    true then stat-link-request? (query, (length, storage))
+    false then (kind = 8) or (kind = 4)
+
 # TK-DEC-560. The inode and grant must agree on the file type
 # independently of the twelve permission and special bits in the view.
 stat-path-fields is fn (
@@ -1595,7 +1618,7 @@ stat-path-fields is fn (
 ) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
   absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
   same is (view = allowed) and (same-stat-path? (query, expected))
-  supported is (kind = required) and ((kind = 8) or (kind = 4))
+  supported is (kind = required) and (stat-path-kind? ((kind, query), (range-size view, storage)))
   supported and (same and (valid-member-view? view))
     false then absent
     true then stat-ownership ((kind, device, user, group, view, times), storage)
