@@ -1779,6 +1779,35 @@ All four cases passed both interpreter entry points, both hosted
 x86-64 builds, artifact checks and results in 252 seconds under
 the 512 MiB wrapper.
 
+### Completing a stat search
+
+[TK-DEC-559](design/root-block.md#tk-ext4-stat-result-001) keeps
+three decisions separate. The [directory search](#looking-up-a-stat-request-without-opening-the-file)
+establishes the name, the inode owner supplies a stable file view and
+the [mount owner](design/immutable-file-description.md#tk-vfs-path-stat-001)
+confirms which fields are visible. A new request cannot consume the
+old observation merely by selecting the same inode.
+
+The [component cases](tools/device-tree/README.md#check-a-stat-result-by-name)
+use a five-byte file with two allocated sectors. They compare the
+original spelling, complete view and attributes, and withhold the
+result for a changed follow decision, stale view, unfinished read or
+absent confirmation. The regular file `shell/` requires a directory.
+The first missing component in `lost/child` terminates the search
+before an inode read. These two outcomes give `ENOTDIR` and `ENOENT`
+respectively, with no fields.
+
+The [file owner comparison](tools/device-tree/test_range_file.py)
+uses mount 9, storage owner 7, description 11 and encoded device 256.
+It obtains identical attributes by name and by descriptor, including
+timestamps and allocated sectors. A different owner, spelling, follow
+choice, allowance, inode generation or group prevents publication.
+The identity-mapping constraint and stable-view requirement still
+apply. All three component cases and four file owner cases passed in
+both interpreter modes and both hosted builds (`-O0` and `-O2`),
+including artifact checks, under the 512 MiB limit. Live credentials,
+mount changes, directory metadata and symbolic link handling remain open.
+
 ### Continuing a delegated component
 
 [TK-DEC-544](design/root-block.md#tk-ext4-component-continue-001)

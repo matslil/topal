@@ -979,6 +979,29 @@ still a different request. Preserve the visited directories, extent
 exclusions and remaining ticket interval. Do not follow a link or
 turn a missing next component into a listing.
 
+## TK-EXT4-STAT-RESULT-001
+
+TK-DEC-559 completes a [retained stat search](#tk-ext4-stat-path-001).
+Compare the pending namespace request with the delegation in the
+completed search. Require stable media and metadata through the
+decision. A cancelled or failed read, an open or independent lookup,
+a changed request and an incomplete search all withhold the result.
+
+* At an ordinary regular file with no suffix, require the granted
+  view to match the verified target. Use [the same inode fields](#tk-ext4-file-stat-001)
+  as the descriptor route. Retain the full request and view for the
+  [mount confirmation](immutable-file-description.md#tk-vfs-path-stat-001).
+* A verified regular file followed by any separator requires a
+  directory and gives `ENOTDIR`. A confirmed missing component gives
+  `ENOENT`. Require no attribute grant for either lookup failure.
+  An unexpected grant contradicts those outcomes. Use the caller's
+  error codes and supply no attributes.
+
+An unhandled representation, link or directory cannot produce a
+regular file result. Missing permission evidence supplies no
+application error. The live owner must still enforce credentials,
+handle denials and keep the pending operation and reply together.
+
 ## TK-EXT4-COMPONENT-CONTINUE-001
 
 TK-DEC-544 carries the [component loader](#tk-ext4-component-load-001)
