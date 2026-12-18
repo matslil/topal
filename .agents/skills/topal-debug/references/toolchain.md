@@ -172,6 +172,15 @@ For a question about compiler output size, start with the
 The same fixed input and two compiler revisions can show how many bytes
 one lowering change saves. A different input needs a new baseline.
 
+If the question is whether a fixture change preserved the two measured
+inputs, use the [source comparison](../../../../linux-kernel/tools/device-tree/README.md#compare-the-child-read-inputs).
+Check its imports, fixed module paths and both caller builders through
+the overridden `compare_text`. They must still use only invented data
+and arithmetic. The source comparison reads the modules and prints the
+two digests without staging files or starting a Topal tool. Compare each
+digest to its own record and stop there. A match says nothing about
+expected answers, compiler output or a missing execution result.
+
 If a fresh comparison is necessary, review the [child read fixture](../../../../linux-kernel/tools/device-tree/test_ext4_queue_file.py),
 [selected modules](#review-the-selected-source-files) and
 [measurement path](../../../../linux-kernel/tools/device-tree/README.md#measure-the-child-read-llvm-text).
