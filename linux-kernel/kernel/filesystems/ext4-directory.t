@@ -500,6 +500,34 @@ pub relative-name is fn (bytes : List Int) -> Optional List Int
     false then absent
     true then next-name bytes
 
+# TK-DEC-558. A metadata query has no proposed description or
+# access mode. Compare the original spelling before consuming a prefix.
+stat-suffix is fn (
+  (owner : Int, path : List Int, follow : Boolean, remaining : Int),
+  (expected : Int, suffix : List Int, choice : Boolean, budget : Int, selected : List Int)
+) -> Optional List Int
+  absent : Optional List Int is None
+  same is (owner = expected) and (path = suffix)
+  policy is (follow = choice) and (remaining = budget)
+  (same and policy) and ((owner > 0) and (remaining >= 0))
+    false then absent
+    true then after-path (path, selected)
+
+stat-prefix is fn (
+  (selected : List Int, request : (Int, List Int, Boolean, Int)),
+  (owner : Int, suffix : List Int, follow : Boolean, budget : Int)
+) -> Optional List Int
+  stat-suffix (request, (owner, suffix, follow, budget, selected))
+
+pub stat-tail is fn (
+  (selected : List Int, request : Optional (Int, List Int, Boolean, Int)),
+  expected : (Int, List Int, Boolean, Int)
+) -> Optional List Int
+  absent : Optional List Int is None
+  request
+    None then absent
+    Some fields then stat-prefix ((selected, fields), expected)
+
 same-suffix? is fn (expected : Optional List Int, path : List Int) -> Boolean
   expected
     None then false

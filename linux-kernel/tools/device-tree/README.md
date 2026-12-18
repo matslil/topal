@@ -834,6 +834,20 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4Search.test_child Ext4Search.test_grant Ext4Search.test_target Ext4Search.test_alias
 ```
 
+### Check a stat lookup without an open
+
+Review the [fixed component reports](test_ext4_path_stat.py) and
+[inode and directory builders](test_ext4_component_continue.py).
+Compare [the retained request](../../step-4-root-block.md#looking-up-a-stat-request-without-opening-the-file)
+to the checked relative path. The earlier component and the final
+inode both retain the same request. The negative cases include
+the same inode reached by an unrelated search.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_path_stat.py -f -v \
+  Ext4PathStat.test_child Ext4PathStat.test_admission Ext4PathStat.test_exhaustion Ext4PathStat.test_miss
+```
+
 ### Check the component loader
 
 Start with the [component contract](../../design/root-block.md#tk-ext4-component-load-001)
