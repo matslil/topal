@@ -3143,6 +3143,13 @@ they took 268 seconds under 512 MiB with swap disabled and a 60-second
 deadline per invocation. This checks the decisions on synthetic
 records. Mounting a volume and executing a shell remain open.
 
+After sharing the fixture code for these link cases, the
+[source comparison](tools/device-tree/README.md#compare-the-child-read-inputs)
+matched the recorded [publication](#joining-whole-hosted-unions)
+and [retry](#initializing-inactive-union-fields) digests separately.
+This confirms the two existing compiler inputs, including their
+twelve dependencies. It leaves the missing retry results open.
+
 ## Searching from a delegated pathname
 
 [TK-DEC-503](design/root-block.md#tk-ext4-path-001) checks the

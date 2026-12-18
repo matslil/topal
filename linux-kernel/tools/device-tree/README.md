@@ -1096,6 +1096,27 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   SectorSelection.test_ranges
 ```
 
+### Compare the child read inputs
+
+For a source change, first check whether the two measured callers and
+their twelve modules still have the recorded input digests. Review
+[the input comparison](ext4_queue_inputs.py) and the two methods it
+uses in [the fixture](test_ext4_queue_file.py). Both must reach
+`compare_text` using only fixed bytes and arithmetic. The comparison
+checks the module paths before reading them, builds the caller text
+in memory and hashes it with the ordered module identities and digests.
+It refuses workspace creation and tool execution through the harness.
+
+```sh
+rtk proxy python3 -B linux-kernel/tools/device-tree/ext4_queue_inputs.py
+```
+
+Compare the two lines to [publication](../../step-4-root-block.md#joining-whole-hosted-unions)
+and [retry](../../step-4-root-block.md#initializing-inactive-union-fields)
+separately. A missing line or mismatch leaves that identity unconfirmed.
+Stop here for a source question. Agreement covers neither the expected
+answers nor any compiler output or application result.
+
 ### Measure the child read LLVM text
 
 To compare [hosted compiler output sizes](../../step-4-root-block.md#keeping-only-the-field-reads-a-hosted-caller-uses),

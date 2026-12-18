@@ -5,6 +5,7 @@ import json
 import sys
 import unittest
 
+from ext4_queue_inputs import input_digest
 from published_directory import PREAMBLE, TARGET, TOPALC, VFS_LIBRARY
 from test_ext4 import BLOCK, BOARD, CRC, DIRECTORY, EXT4, EXTENTS, VIRTIO
 import test_ext4_queue_file as queue
@@ -74,8 +75,7 @@ class Measurement:
                     projection_bytes += len(line)
         self.assertFalse(main)
         self.assertGreater(main_calls, 0)
-        inputs = json.dumps([metadata["source_sha256"], dependencies], sort_keys=True).encode()
-        print("Input SHA-256", hashlib.sha256(inputs).hexdigest())
+        print("Input SHA-256", input_digest(metadata["source_sha256"], dependencies))
         print("LLVM bytes", result.stat().st_size, "internal fastcc definitions", definitions,
               "phi lines", joins, "insertvalue lines", inserts,
               "extractvalue lines", projections, "extractvalue bytes", projection_bytes)
