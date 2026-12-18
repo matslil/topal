@@ -308,6 +308,9 @@ distinguishes allocated sectors, byte length and preferred I/O size.
 It also checks ownership and all three file times on a stable view.
 The [descriptor owner](step-4-source-descriptors.md#observing-regular-file-attributes-through-an-alias)
 checks the live alias, inode view and mount confirmation together.
+The [pathname comparison](step-4-root-block.md#from-a-pathname-to-a-stat-record)
+checks all 144 bytes after ten synthetic queue submissions and
+leaves the read position at zero.
 The [initial storage request](step-4-source-descriptors.md#starting-a-read-on-the-right-open-description)
 identifies the live open description. The [retained file](step-4-root-block.md#retaining-the-opened-file-for-a-read)
 supplies the checked inode for that description. A different open
