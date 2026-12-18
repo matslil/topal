@@ -476,6 +476,14 @@ mount, suffix, final follow decision or remaining allowance cannot
 use a saved reply, even for an identical inode. Keep this request,
 the mount and the immutable object stable through delivery.
 
+TK-DEC-560 includes the [verified member type](root-block.md#tk-ext4-stat-directory-001)
+in both the pathname observation and mount grant. Accept type 4 for
+a directory and 8 for a regular file, using the Linux mode's high
+four bits. Require an exact match and combine the type with the
+low twelve permission and special bits just once. The existing
+regular description always supplies type 8. Directory observations
+cannot open a regular description or change a directory position.
+
 ## TK-VFS-RANGE-PROVIDER-001
 
 TK-DEC-545 binds the initial [storage window](#tk-vfs-range-read-001)

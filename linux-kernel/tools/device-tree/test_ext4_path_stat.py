@@ -50,8 +50,8 @@ file-id is {display(FILE)}
 """ + START + PAGE
         self.root_entry(cases, bits=MEMBERS, prefix=marked(USED | {27, 30}), extra=setup + extra)
 
-    def folder(self):
-        item = inode(11, size=1024, sectors=2, mapping=leaf((0, 1, 27)))
+    def folder(self, *, sectors=2, flags=0x80000):
+        item = inode(11, size=1024, sectors=sectors, flags=flags, mapping=leaf((0, 1, 27)))
         return self.bind("directory", item) + RECORD
 
     def child(self):
@@ -120,7 +120,7 @@ independent is accept (accept (accept (plain, mask), page), receipt)
 
     def test_observe(self):
         request = (7, b"bin//shell", False, 3)
-        details = (request, FILE, (0, 0, 1024, 2), (0, 0, 0, 0, 0, 0))
+        details = (request, 8, FILE, (0, 0, 1024, 2), (0, 0, 0, 0, 0, 0))
         self.compare_path([
             ("stat-fields received", display(Some(details))),
             ("stat-error (received, stat-codes)", "None"),
@@ -133,6 +133,38 @@ independent is accept (accept (accept (plain, mask), page), receipt)
         ], self.child() + OBSERVE + """
 received is inspect-stat ((complete, Some q), (Some file-id, true))
 """)
+
+    def compare_directory(self, path, *, supported=True, **options):
+        # TK-DEC-560. The inode is the last available ticket.
+        request = (7, path, False, 3)
+        details = (request, 4, FOLDER, (0, 0, 1024, 2), (0, 0, 0, 0, 0, 0))
+        self.compare_path([
+            ("phase done", "ComponentReady"),
+            ("request done", display(Some(request))),
+            ("stat-fields received", display(Some(details)) if supported else "None"),
+            ("stat-error (received, stat-codes)", "None"),
+            ("inspect-stat ((done, Some q), (Some file-id, true))", "UnavailablePathStat"),
+            ("inspect-stat ((done, Some q), (no-grant, true))", "UnavailablePathStat"),
+            ("inspect-stat ((done, Some q), (Some folder-id, false))", "UnavailablePathStat"),
+            ("inspect-stat ((done, Some other), (Some folder-id, true))", "UnavailablePathStat"),
+        ], self.folder(**options) + OBSERVE + """
+received is inspect-stat ((done, Some q), (Some folder-id, true))
+""", path=path, stop=18)
+
+    def test_directory(self):
+        self.compare_directory(b"bin")
+
+    def test_directory_slashes(self):
+        self.compare_directory(b"bin///")
+
+    def test_directory_dot(self):
+        self.compare_directory(b"bin//.", supported=False)
+
+    def test_directory_unallocated(self):
+        self.compare_directory(b"bin", sectors=0, supported=False)
+
+    def test_directory_flags(self):
+        self.compare_directory(b"bin", flags=0x81000, supported=False)
 
     def test_not_directory(self):
         data = inode(13, mode=0o100644, size=5, sectors=2, mapping=leaf((0, 1, 30)))

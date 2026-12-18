@@ -1105,7 +1105,7 @@ pub range-reply is fn (result : RangeTransition) -> FileReply
   result
     RangeResult fields then range-result fields
 
-regular-view? is fn (
+valid-member-view? is fn (
   (device : Int, media : Int, base : Int, span : Int, object : Int, generation : Int, size : Int, mode : Int, links : Int)
 ) -> Boolean
   partition is ((device > 0) and (media > 0)) and ((base >= 0) and (span > 0))
@@ -1117,7 +1117,7 @@ start-range is fn (
   view : (Int, Int, Int, Int, Int, Int, Int, Int, Int)
 ) -> RangeTransition
   live : List Int is Empty
-  fits is (regular-view? view) and ((range-size view) <= maximum)
+  fits is (valid-member-view? view) and ((range-size view) <= maximum)
   ((id > 0) and (quantum > 0)) and fits
     false then RangeResult (NoRangeFile, InvalidBacking)
     true then RangeResult (LiveRange (id, view, 0, 2, live append 1, maximum, quantum), FileReference (id, 1))
@@ -1511,12 +1511,12 @@ pub range-io-reference is fn (state : RangeDescription, selected : Optional (Int
 # storage number belongs to the provider and stays private.
 stat-attributes is fn (
   (storage : Int, media : Int, base : Int, span : Int, object : Int, generation : Int, size : Int, mode : Int, links : Int),
-  (device : Int, uid : Int, gid : Int, preferred : Int, blocks : Int, times : (Int, Int, Int, Int, Int, Int))
+  (kind : Int, device : Int, uid : Int, gid : Int, preferred : Int, blocks : Int, times : (Int, Int, Int, Int, Int, Int))
 ) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
-  Some ((device, object, 32768 + mode, links, uid, gid, size, preferred, blocks), times)
+  Some ((device, object, (kind * 4096) + mode, links, uid, gid, size, preferred, blocks), times)
 
 stat-ownership is fn (
-  (device : Int, user : Int, group : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), times : (Int, Int, Int, Int, Int, Int)),
+  (kind : Int, device : Int, user : Int, group : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), times : (Int, Int, Int, Int, Int, Int)),
   (uid : Int, gid : Int, preferred : Int, blocks : Int)
 ) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
   absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
@@ -1524,7 +1524,7 @@ stat-ownership is fn (
   ids is ((uid >= 0) and (uid < 4294967295)) and ((gid >= 0) and (gid < 4294967295))
   same and ids
     false then absent
-    true then stat-attributes (view, (device, uid, gid, preferred, blocks, times))
+    true then stat-attributes (view, (kind, device, uid, gid, preferred, blocks, times))
 
 stat-mount is fn (
   (owner : Int, expected : (Int, Int, Int, Int, Int, Int, Int, Int, Int), device : Int, user : Int, group : Int),
@@ -1533,7 +1533,7 @@ stat-mount is fn (
   absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
   stat-matches? ((owner, expected), (id, view))
     false then absent
-    true then stat-ownership ((device, user, group, view, times), storage)
+    true then stat-ownership ((8, device, user, group, view, times), storage)
 
 stat-matches? is fn (
   (owner : Int, expected : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
@@ -1587,19 +1587,22 @@ same-stat-path? is fn (
   policy is (follow = choice) and (remaining = budget)
   (valid and policy) and ((owner = mount) and (path = expected))
 
+# TK-DEC-560. The inode and grant must agree on the file type
+# independently of the twelve permission and special bits in the view.
 stat-path-fields is fn (
-  (query : (Int, List Int, Boolean, Int), view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), storage : (Int, Int, Int, Int), times : (Int, Int, Int, Int, Int, Int)),
-  (expected : (Int, List Int, Boolean, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int), device : Int, user : Int, group : Int)
+  (query : (Int, List Int, Boolean, Int), kind : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), storage : (Int, Int, Int, Int), times : (Int, Int, Int, Int, Int, Int)),
+  (expected : (Int, List Int, Boolean, Int), required : Int, allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int), device : Int, user : Int, group : Int)
 ) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
   absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
   same is (view = allowed) and (same-stat-path? (query, expected))
-  same and (regular-view? view)
+  supported is (kind = required) and ((kind = 8) or (kind = 4))
+  supported and (same and (valid-member-view? view))
     false then absent
-    true then stat-ownership ((device, user, group, view, times), storage)
+    true then stat-ownership ((kind, device, user, group, view, times), storage)
 
 stat-path-confirmed is fn (
-  observation : ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)),
-  grant : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int)
+  observation : ((Int, List Int, Boolean, Int), Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)),
+  grant : Optional ((Int, List Int, Boolean, Int), Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int)
 ) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
   absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
   grant
@@ -1607,8 +1610,8 @@ stat-path-confirmed is fn (
     Some permission then stat-path-fields (observation, permission)
 
 pub range-path-stat is fn (
-  observation : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)),
-  grant : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int)
+  observation : Optional ((Int, List Int, Boolean, Int), Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)),
+  grant : Optional ((Int, List Int, Boolean, Int), Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int)
 ) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
   absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
   observation

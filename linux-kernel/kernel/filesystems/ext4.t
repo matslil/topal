@@ -4079,28 +4079,34 @@ pub PathStat is Union
   UnavailablePathStat
   MissingStatMember
   StatBaseFile
-  NamedStatFile : ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  NamedStatMember : ((Int, List Int, Boolean, Int), Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+
+# TK-DEC-560. The view holds only the low twelve mode bits.
+allocated-directory? is fn ((uid : Int, gid : Int, preferred : Int, sectors : Int)) -> Boolean
+  sectors > 0
 
 named-stat is fn (
-  request : (Int, List Int, Boolean, Int),
+  (request : (Int, List Int, Boolean, Int), kind : Int),
   (owner : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), storage : (Int, Int, Int, Int), times : (Int, Int, Int, Int, Int, Int))
 ) -> PathStat
-  NamedStatFile (request, view, storage, times)
+  (kind = 8) or ((kind = 4) and (allocated-directory? storage))
+    false then UnavailablePathStat
+    true then NamedStatMember (request, kind, view, storage, times)
 
-stat-file-fields is fn (
-  request : (Int, List Int, Boolean, Int),
+stat-member-fields is fn (
+  identity : ((Int, List Int, Boolean, Int), Int),
   result : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
 ) -> PathStat
   result
     None then UnavailablePathStat
-    Some fields then named-stat (request, fields)
+    Some fields then named-stat (identity, fields)
 
-stat-regular is fn (
-  (target : MemberTarget, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+stat-member is fn (
+  (target : MemberTarget, kind : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
   (owner : Int, path : List Int, follow : Boolean, remaining : Int)
 ) -> PathStat
   request is (owner, path, follow, remaining)
-  stat-file-fields (request, selected-stat (target, (owner, view)))
+  stat-member-fields ((request, kind), selected-stat (target, (owner, view)))
 
 stat-terminal is fn (
   (target : MemberTarget, request : (Int, List Int, Boolean, Int), view : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
@@ -4121,14 +4127,43 @@ stat-final is fn (
 ) -> PathStat
   allowed
     false then UnavailablePathStat
-    true then stat-regular ((target, view), request)
+    true then stat-member ((target, 8, view), request)
+
+stat-directory-inode? is fn (target : MemberTarget) -> Boolean
+  target
+    UnavailableTarget then false
+    VerifiedTarget fields then stat-directory-facts? fields
+
+stat-directory-facts? is fn ((lookup : RootLookup, inode : Inode, facts : (Int, Int, Int, Int, Int, Int))) -> Boolean
+  stat-directory-profile? facts
+
+stat-directory-profile? is fn ((kind : Int, mode : Int, links : Int, length : Int, flags : Int, generation : Int)) -> Boolean
+  (kind = 4) and ((length > 0) and (flags = 524288))
+
+stat-directory is fn (
+  (target : MemberTarget, request : (Int, List Int, Boolean, Int), tail : List Int),
+  grant : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int)
+) -> PathStat
+  grant
+    None then UnavailablePathStat
+    Some allowed then stat-directory-end ((target, request, tail), allowed)
+
+stat-directory-end is fn (
+  (target : MemberTarget, request : (Int, List Int, Boolean, Int), tail : List Int),
+  allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int)
+) -> PathStat
+  finished is tail fold true { accepted, byte } accepted and (byte = 47)
+  same is matching-view? (directory-view target, allowed)
+  finished and (same and (stat-directory-inode? target))
+    false then UnavailablePathStat
+    true then stat-member ((target, 4, allowed), request)
 
 stat-kind is fn (
   (target : MemberTarget, request : (Int, List Int, Boolean, Int), tail : List Int, grant : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
   view : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int)
 ) -> PathStat
   view
-    None then UnavailablePathStat
+    None then stat-directory ((target, request, tail), grant)
     Some fields then stat-terminal ((target, request, fields), (tail, grant))
 
 stat-resolved is fn (
@@ -4180,10 +4215,10 @@ pub component-stat is fn (
 
 pub path-stat-fields is fn (
   result : PathStat
-) -> Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
-  absent : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+) -> Optional ((Int, List Int, Boolean, Int), Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, List Int, Boolean, Int), Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
   result
-    NamedStatFile fields then Some fields
+    NamedStatMember fields then Some fields
     otherwise absent
 
 pub path-stat-error is fn (result : PathStat, (missing : Int, not-directory : Int)) -> Optional Int
