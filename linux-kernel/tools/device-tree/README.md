@@ -1631,7 +1631,7 @@ the result conversion shared by both owners.
 
 ## Check searches for data and holes
 
-Review the [five comparisons](test_range_descriptor.py) with the same
+Review the [seven comparisons](test_range_descriptor.py) with the same
 three modules as the [arithmetic checks](#check-seeks-on-a-root-member).
 The expected [positions](../../step-4-source-descriptors.md#searching-for-data-and-holes)
 are fixed independently of the search. Check adjacent intervals,
@@ -1641,13 +1641,20 @@ another alias. The caller never accesses a disk or a host descriptor.
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_range_descriptor.py -f -v \
   RangeDescriptor.test_extent_alias RangeDescriptor.test_extent_miss \
-  RangeDescriptor.test_extent_map RangeDescriptor.test_extent_publication RangeDescriptor.test_extent_bounds
+  RangeDescriptor.test_extent_map RangeDescriptor.test_extent_publication RangeDescriptor.test_extent_bounds \
+  RangeDescriptor.test_extent_empty RangeDescriptor.test_extent_large_gap
 ```
 
 In the bounds comparison, a hole may start at the supplied offset
 or at EOF. A data byte must lie strictly before EOF. A start at
 EOF is invalid for either search. The [dense controls](#check-descriptor-seeks)
 retain their stricter result checks.
+
+The empty file has a valid position at 3 but no searchable byte.
+Both searches must leave the position unchanged. The large gap uses
+one interval at the upper signed offset limit. Check the first byte
+of that interval and a start strictly inside it. Only the endpoints
+and size are supplied. No allocation depends on the size of the gap.
 
 ## Check a procfs root
 

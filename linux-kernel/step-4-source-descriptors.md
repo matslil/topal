@@ -825,6 +825,27 @@ A later one rejected an anonymous test function that captured the
 name of a field. Direct projections in the caller preserve the
 individual observations. No core language or compiler change was made.
 
+### File size boundaries for sparse seeks
+
+The [boundary callers](tools/device-tree/README.md#check-searches-for-data-and-holes)
+vary the size in the view supplied at open. An empty file has no
+searchable position, including zero. After a successful absolute move
+to 3, data and hole searches from zero must both return `ENXIO`.
+The shared position must remain 3.
+
+For the second file let `M = 2^63 − 1`. Its entire data map is
+[M − 4096, M). A search from zero must find M − 4096. Starting a
+data search inside the run at M − 13 must return that exact offset.
+Searching for a hole at M − 1 must install M. A subsequent data
+search from M must return `ENXIO` and preserve M. These are VFS
+limits. The comparison supplies no ext4 geometry and creates no
+file of this size.
+
+Both boundaries and the five preceding sparse cases passed in 40
+seconds. Each used the directory and file interpreters and hosted
+x86-64 at `-O0` and `-O2`, including both artifact checks. The 512 MiB
+limit and 60 seconds per invocation were unchanged.
+
 ## Limits
 
 The examples start from explicit values. The caller supplies an admitted
