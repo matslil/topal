@@ -339,6 +339,9 @@ An [opened directory](step-4-root-block.md#observing-an-open-directory)
 retains its own checked inode and listing. The directory owner
 compares the selected reference and all rows before the mount
 confirms the visible fields.
+The [directory descriptor](step-4-root-block.md#metadata-through-a-directory-descriptor)
+uses those fields for `fstat` and empty-name `newfstatat`. The
+child case keeps the next directory entry after the first page.
 The [initial storage request](step-4-source-descriptors.md#starting-a-read-on-the-right-open-description)
 identifies the live open description. The [retained file](step-4-root-block.md#retaining-the-opened-file-for-a-read)
 supplies the checked inode for that description. A different open

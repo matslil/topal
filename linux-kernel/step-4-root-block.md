@@ -2947,6 +2947,11 @@ includes each caller's twelve modules.
 | Publication | `f251f97086dce9528d3ff42f9edb2e08697dd51614b632f39291a5dd55d47616` |
 | Retry | `e6dc01cb8fb6ef1832920dd0421baf8fc1bd8be7f98acf48ffaa5a26dc841c1c` |
 
+The 23-submission retry and the mount and regular file stat cases
+passed both interpreter modes, the two hosted builds, artifact checks
+and result comparisons in 333 seconds under the 512 MiB limit.
+Only the input digest was checked for the separate publication caller.
+
 #### Hosted compiler resources
 
 The initial `bin` case passed both interpreter modes. The unoptimized
@@ -3863,6 +3868,40 @@ three pathname checks, an ordinary file open, a missing-name
 return and the independent two-block listing. Directory and file
 interpreter results matched the expected values. The x86-64
 builds, artifact checks and results passed at `-O0` and `-O2`.
+
+### Metadata through a directory descriptor
+
+[TK-DEC-563](design/boot-stat.md#tk-x64-directory-stat-001) uses
+the [open directory observation](#observing-an-open-directory)
+for `fstat` and an empty name with `newfstatat` and `AT_EMPTY_PATH`.
+The [two callers](tools/device-tree/README.md#check-metadata-through-an-open-directory)
+use the [directory descriptors](#directory-descriptors) above.
+Each compares all 144 bytes with the [independently packed fields](tools/device-tree/test_mounted_stat.py).
+
+| Opened path | Inode | Reference | Point of observation | Next record |
+| --- | ---: | --- | --- | --- |
+| `/disk` | 2 | (5, 1) | After installation | No read in this case |
+| `/disk/bin//` | 11 | (5, 1) | After receiving 48 bytes for `.` and `..` | 32 bytes for `shell` |
+
+These are separate opens on separate tables. In each, slot 4 gives
+mode `040755`, two links, 1024 bytes, preferred size 1024 and two
+sectors. The synthetic mount supplies device `0x12345678`. The user,
+group and times are zero. The same directory cursor feeds the stat
+observation and the next page. There is no position update in stat.
+
+An unoccupied slot 5 gives `EBADF` even with no destination space.
+A 143-byte destination gives `EFAULT` for the live slot. A lost
+receipt gives neither a result nor bytes. A crossed slot, a relative
+child request and either mismatch between directory and regular
+file fields withhold the record before the capacity decision.
+
+Both directory comparisons passed in 127 seconds. The five
+[regular file controls](tools/device-tree/README.md#check-empty-names-on-a-mounted-file)
+also passed, including alias selection, error ordering and
+contradictory replies. All seven passed both interpreter modes,
+both hosted x86-64 builds, artifact checks and result comparisons
+under the 512 MiB limit. Live descriptor changes, credential checks,
+native user copies and staging erasure remain unverified.
 
 ## Resuming at the process root
 
