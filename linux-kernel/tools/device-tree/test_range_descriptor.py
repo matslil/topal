@@ -12,7 +12,9 @@ from test_immutable_file import MAX, replies
 from test_range_file import VIEW
 
 
-RANGE = f"""
+def range_source(length):
+    view = (*VIEW[:6], length, *VIEW[7:])
+    return f"""
 configure is vfs descriptor-arguments descriptor-read-open
 open-file is vfs immutable-file range-open-slot
 duplicate is vfs immutable-file range-copy-slot
@@ -23,7 +25,7 @@ released is vfs immutable-file range-released
 describe is vfs immutable-file range-slot-metadata
 observed is vfs immutable-file range-io-reference
 maximum is {MAX}
-view is {display(VIEW)}
+view is {display(view)}
 grant is Some view
 fresh is allocate (live, (false, 32768))
 opened is open-file (configure (opening fresh), (grant, grant))
@@ -31,6 +33,7 @@ installed is table (commit (live, (fresh, report (acquired opened))))
 pair is ref (installed, 4)
 source is owner opened
 """
+
 
 ALIASES = """
 share is copy (installed, (4, 0, true))
@@ -133,9 +136,9 @@ copied is first-bytes concat more-bytes
 
 
 class RangeDescriptor(PublishedComparison):
-    def compare_ranges(self, body, *expected):
+    def compare_ranges(self, body, *expected, length=VIEW[6]):
         self.show_stages = True
-        self.compare_text(TABLE_ONLY + RANGE + body, VFS_LIBRARY, MODULES,
+        self.compare_text(TABLE_ONLY + range_source(length) + body, VFS_LIBRARY, MODULES,
                           replies(*expected), check_file=True)
 
     def test_seek_alias(self):
@@ -297,6 +300,49 @@ reported is fn (row : Record (reference : Optional (Int, Int), offset : Int, hol
  reported (feedback e), reported (feedback f), reported (feedback g), reported (feedback h),
  reported (feedback i), reported (feedback j), value lost, result (tell, position last))
 """, *(["None"] * 11), "Some 0")
+
+    def test_extent_empty(self):
+        # A zero-length file has no searchable byte. Both misses
+        # preserve a valid shared position previously set beyond EOF.
+        self.compare_ranges(SEEK + EXTENT_OPERATIONS + PUBLISH + """
+blank : List (Int, Int) is Empty
+empty-map is Some (5, view, blank)
+start is prepare (origin, (3, 0))
+moved is move (file, request start)
+data is prepare (origin, (0, 3))
+hole is prepare (peer, (0, 4))
+a is search (owner moved, (request data, empty-map))
+x is release-search (a, checked (data, feedback a))
+b is search (current-file x, (request hole, empty-map))
+y is release-search (b, checked (hole, feedback b))
+tell is prepare (origin, (0, 1))
+last is move (current-file y, request tell)
+(result (start, position moved), value x, value y, result (tell, position last))
+""", "Some 3", "Some -6", "Some -6", "Some 3", length=0)
+
+    def test_extent_large_gap(self):
+        # One interval at the upper VFS limit. The file is represented
+        # by its size and endpoints only, independent of ext4 geometry.
+        self.compare_ranges(SEEK + EXTENT_OPERATIONS + PUBLISH + f"""
+blank : List (Int, Int) is Empty
+ranges is Some (5, view, blank append ({MAX - 4096}, maximum))
+first is prepare (origin, (0, 3))
+inside is prepare (peer, ({MAX - 13}, 3))
+hole is prepare (origin, ({MAX - 1}, 4))
+end is prepare (peer, (maximum, 3))
+a is search (file, (request first, ranges))
+x is release-search (a, checked (first, feedback a))
+b is search (current-file x, (request inside, ranges))
+y is release-search (b, checked (inside, feedback b))
+c is search (current-file y, (request hole, ranges))
+z is release-search (c, checked (hole, feedback c))
+d is search (current-file z, (request end, ranges))
+w is release-search (d, checked (end, feedback d))
+tell is prepare (origin, (0, 1))
+last is move (current-file w, request tell)
+(value x, value y, value z, value w, result (tell, position last))
+""", f"Some {MAX - 4096}", f"Some {MAX - 13}", f"Some {MAX}",
+                            "Some -6", f"Some {MAX}", length=MAX)
 
     def test_extent_bounds(self):
         # TK-X64-RANGE-EXTENT-001. A data byte must be inside the
