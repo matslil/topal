@@ -1201,6 +1201,19 @@ delegation, including trailing slashes. The descriptor case must leave
 the next read position at zero. Every byte must agree with the
 independent layout.
 
+### Check a mounted root record after the queue load
+
+Review the [mount caller](test_ext4_queue_file.py), [root schedule](test_ext4_root_load.py)
+and [independent layout](test_mounted_stat.py). All inputs are fixed
+values. Compare [the four mount selections and the record for the
+trailing slash](../../step-4-root-block.md#from-a-mount-name-to-a-stat-record).
+The directory and file controls use the same inode decoder.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_file.py -f -v \
+  Ext4QueuePath.test_mount_stat Ext4QueuePath.test_directory_stat Ext4QueuePath.test_stat
+```
+
 ### Check a sparse seek before a read
 
 Review the two callers in [the queue comparison](test_ext4_queue_file.py)

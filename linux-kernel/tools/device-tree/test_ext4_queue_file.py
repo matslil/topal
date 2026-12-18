@@ -1026,6 +1026,91 @@ accepted-stat is finish-stat (exact-stat, Some expected-stat)
 short-result is finish-stat (stage-stat ((stat-error, stat-fields), Some 143), no-copy)
 """, fields={"header": sealed(SMALL)}, board=True)
 
+    def test_mount_stat(self):
+        # TK-DEC-561. The mount itself needs only the root load.
+        from test_boot_stat import STAT
+        from test_ext4_blocks import FULL_CRC
+        from test_ext4_root_load import ROOT_VIEW, request
+        from test_mounted_stat import packed
+
+        self.vfs_modules = (ADAPTER, FILE, TREE, FLAGS, STAT)
+        row = descriptor(bitmap_crc=crc32c(MEMBERS, SEED), block_crc=FULL_CRC)
+        item = inode(links=3, mapping=leaf((0, 1, 20)), uid=1000, gid=1001,
+                     times=((-1, 3999999996), (13, 16), (5, 24)))
+        fields = (0x12345678, 2, 0o40755, 3, 1000, 1001, 4096, 4096, 8)
+        times = (-1, 999999999, 13, 4, 5, 6)
+        expected = packed(fields, times)
+        self.assertEqual(len(expected), 144)
+        setup = (QUEUE + self.bind("desc", row) + self.bind("bits", MEMBERS)
+                 + self.bind("item", item) + SCHEDULED + SCHEDULED_SLOT
+                 + self.bind("mount", b"disk") + MOUNT_TREE
+                 + self.bind("path", b"/disk") + self.bind("child-path", b"/disk/bin")
+                 + self.bind("expected-stat", expected))
+        self.compare_headers([
+            ("slot", request(14, 33024, 256)),
+            ("inspect-frame reading-slot", frame(2112, ticket=14)),
+            ("transport virtio-block port-phase (ack (slot-done, slot))", "Idle"),
+            ("query finished", "None"),
+            ("selected", "Some 7"),
+            ("mount-of (observation plain)", "Some 7"),
+            ("mount-of (observation no-follow)", "Some 7"),
+            ("mount-of (observation cwd-stat)", "Some 7"),
+            ("vfs namespace namespace-stat-delegation terminal", "None"),
+            ("vfs namespace namespace-stat-delegation child", display(Some((7, b"bin", True, 3)))),
+            ("mount-of (observation child)", "None"),
+            ("attributes", display(Some((fields, times)))),
+            ("vfs stat boot-stat-transfer staged", display(Some(expected))),
+            ("accepted-stat number", "Some 0"),
+            ("accepted-stat bytes", display(Some(expected))),
+            ("short-result number", "Some -14"),
+            ("short-result bytes", "None"),
+            ("stale", "None"),
+            ("lost number", "None"),
+            ("lost bytes", "None"),
+        ], setup + f"""
+start-stat is vfs namespace namespace-begin-linked-stat
+prepare-stat is vfs namespace namespace-prepare-linked-stat
+resolve is vfs namespace namespace-finish-linked-stat
+observation is vfs namespace namespace-stat-observation
+mount-of is vfs namespace namespace-stat-mount
+at is vfs open-flags boot-openat-base
+stat-at is vfs stat boot-linked-stat-at
+normal is vfs stat boot-stat-name ()
+link-options is vfs stat boot-lstat-name ()
+absent : Optional Int is None
+ignored is (descriptor is absent, object is absent)
+no-file : Optional (Int, Boolean, Int, Int, Int) is None
+local is (ignored, no-file, mounted)
+named is (home, Some (path append 0), 4096)
+with-slash is (home, Some (path append 47 append 0), 4096)
+below is (home, Some (child-path append 0), 4096)
+here is vfs namespace cwd-state (vfs namespace cwd-change (home, path))
+plain is resolve (prepare-stat (start-stat (named, normal), local), 3)
+no-follow is resolve (prepare-stat (start-stat (named, link-options), local), 3)
+child is resolve (prepare-stat (start-stat (below, normal), local), 3)
+cwd-start is start-stat ((here, Some zero, 4096), stat-at (at 4294967196, 4096))
+cwd-stat is resolve (prepare-stat (cwd-start, local), 3)
+mount-start is start-stat (with-slash, stat-at (at 4294967295, 2304))
+terminal is resolve (prepare-stat (mount-start, local), 3)
+selected is mount-of (observation terminal)
+root-id is {display(ROOT_VIEW)}
+details is filesystems ext4 mounted-root-stat ((entry, selected), (Some (7, root-id), true))
+permission is Some (7, root-id, {fields[0]}, 1000, 1001)
+confirm is vfs immutable-file range-root-stat
+attributes is confirm (selected, (details, permission))
+stale is confirm (mount-of (observation child), (details, permission))
+codes is vfs descriptor-arguments descriptor-results ()
+errors is vfs open-flags boot-open-errors (codes bad-descriptor)
+failure is vfs namespace namespace-linked-stat-error (observation terminal, (errors, codes bad-argument, vfs descriptor-arguments link-loop-error ()))
+stage is vfs stat boot-prepare-mounted-stat
+finish-stat is vfs stat boot-finish-stat
+no-copy : Optional List Int is None
+staged is stage ((failure, attributes), Some 144)
+accepted-stat is finish-stat (staged, Some expected-stat)
+short-result is finish-stat (stage ((failure, attributes), Some 143), no-copy)
+lost is finish-stat (staged, no-copy)
+""", fields={"header": sealed()}, board=True)
+
     def test_stat(self):
         # TK-DEC-555. The tenth submission delivers the retained inode.
         # A stat needs neither the file data nor a second inode read.

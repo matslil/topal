@@ -332,6 +332,9 @@ matches all 144 bytes for `/disk/bin///` after ten synthetic submissions.
 The [mounted root](step-4-root-block.md#observing-the-mounted-root)
 uses the retained inode 2 with a separate confirmation of the
 selected mount. No directory listing or further read is needed.
+The [queue caller](step-4-root-block.md#from-a-mount-name-to-a-stat-record)
+checks the four selectors and the full `/disk/` record after five
+synthetic submissions. A child request cannot use that reply.
 The [initial storage request](step-4-source-descriptors.md#starting-a-read-on-the-right-open-description)
 identifies the live open description. The [retained file](step-4-root-block.md#retaining-the-opened-file-for-a-read)
 supplies the checked inode for that description. A different open
