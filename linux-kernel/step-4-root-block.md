@@ -2257,6 +2257,37 @@ interpreters, the artifact checks and the hosted x86-64 results at
 512 MiB limit, with swap disabled and 60 seconds per invocation.
 The earlier exits remain unexplained.
 
+#### Following sparse seeks on one queue
+
+The [paired callers](tools/device-tree/README.md#check-a-sparse-seek-before-a-read)
+both open `/disk/shell` through the inherited descriptor table.
+The [ordinary read](#reading-through-the-installed-descriptor)
+begins at zero. The sparse file has a different inode record on
+the tenth submission. The first logical block is unwritten on
+block 27, the second is absent and the third uses block 30.
+The file ends five bytes into that last block. The synthetic owner
+confirms that no cached data augments the inode's initialized runs.
+
+The [map from this open](#deriving-logical-data-ranges) contains
+only [2048, 2053). The [descriptor operation](step-4-source-descriptors.md#searching-for-data-and-holes)
+uses descriptor 4, description 5 and serial 1. Both searches start
+at byte 1. `SEEK_HOLE` returns 1. `SEEK_DATA` returns 2048.
+The caller observes the owner again after each decision. A
+seven-byte sequential read must now request five bytes at 2048.
+
+Both files need the same four final submissions. Ticket 18 checks
+allocation and ticket 19 selects block 30. Neither search needs a
+sector transfer. The offer is `abcde` in both cases. Rejecting a
+copy leaves that file's own start available with ticket 20 for a
+new allocation check. Accepting instead returns five and reaches
+EOF. The two outcomes start from the same private offer.
+
+Both 14-submission applications passed both interpreter modes and
+the hosted x86-64 build, artifact and result checks at `-O0` and
+`-O2` in 249 seconds. The 512 MiB limit, disabled swap and 60 seconds
+per invocation were unchanged. Sharing the inode setup preserved
+the two [recorded child caller digests](#retrying-a-child-read-after-a-failed-copy).
+
 #### Reading twice through one descriptor
 
 The [successive read case](tools/device-tree/test_ext4_queue_file.py)

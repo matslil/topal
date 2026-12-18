@@ -393,6 +393,38 @@ arguments is vfs descriptor-arguments decode-read (4, 0, 7, Some 1021)
 planned is invoke (file, (command, Some 7))
 """
 
+# TK-DEC-552 and TK-DEC-553. Use the inode from the queue for both
+# searches. Observe the live description again after each publication.
+SPARSE_READ = """
+seek-fd is vfs descriptor-arguments decode-descriptor 4
+seek-slot is vfs descriptors slots-base-reference (committed, seek-fd)
+live-pair is vfs immutable-file range-io-reference
+seek-source is vfs descriptors slots-seek-source
+choose is vfs descriptor-arguments descriptor-seek
+seek-command is vfs descriptor-arguments descriptor-seek-request
+intervals is filesystems ext4 open-data-ranges (picked, true)
+search is vfs immutable-file range-extent-slot
+search-report is vfs immutable-file range-extent-report
+decision is vfs descriptor-arguments descriptor-extent-return
+release-search is vfs immutable-file range-extent-publish
+after-search is vfs immutable-file range-published-state
+first-source is seek-source ((committed, limit), (seek-fd, live-pair (file, seek-slot)))
+find-hole is choose ((origins, first-source), (1, 4))
+hole-search is search (file, (seek-command find-hole, intervals))
+hole-answer is release-search (hole-search, decision (find-hole, search-report hole-search))
+in-hole is after-search hole-answer
+second-source is seek-source ((committed, limit), (seek-fd, live-pair (in-hole, seek-slot)))
+find-data is choose ((origins, second-source), (1, 3))
+data-search is search (in-hole, (seek-command find-data, intervals))
+data-answer is release-search (data-search, decision (find-data, search-report data-search))
+in-data is after-search data-answer
+arguments is vfs descriptor-arguments decode-read (4, 0, 7, absent)
+fd is vfs descriptor-arguments read-descriptor arguments
+current is vfs descriptors slots-base-reference (committed, fd)
+observed is live-pair (in-data, current)""" + READ_DISPATCH + """
+planned is invoke (in-data, (command, Some 5))
+"""
+
 # TK-DEC-550. Publish the first three bytes, then repeat the same
 # descriptor request. Only two bytes remain in the file.
 SECOND_READ = """
@@ -562,13 +594,16 @@ discarded is retain-file (opened, confirm-slot (proposal, unconfirmed))
 
     def small_records(self, *, two_blocks=False, suffix=NAME, child_block=None):
         file_blocks = {27, 30} if two_blocks else {30}
+        length = 1029 if two_blocks else 5
+        mapping = leaf((0, 1, 30), (1, 1, 27)) if two_blocks else leaf((0, 1, 30))
+        return self.file_records(length, mapping, file_blocks, suffix, child_block)
+
+    def file_records(self, length, mapping, file_blocks, suffix, child_block):
         directory_blocks = () if child_block is None else (child_block,)
         self.assertTrue(file_blocks.isdisjoint(directory_blocks))
         setup, item = self.root_records(sealed_leaf(entries()), suffix,
                                         file_blocks.union(directory_blocks))
-        length = 1029 if two_blocks else 5
-        mapping = leaf((0, 1, 30), (1, 1, 27)) if two_blocks else leaf((0, 1, 30))
-        data = inode(13, mode=0o100644, size=length, mapping=mapping, sectors=4 if two_blocks else 2)
+        data = inode(13, mode=0o100644, size=length, mapping=mapping, sectors=2 * len(file_blocks))
         root = (*REGION[:4], 2, GENERATION, 1024, 0o755, 2)
         version = (*REGION[:4], 13, GENERATION, length, 0o644, 2)
         if child_block is not None:
@@ -900,6 +935,40 @@ retained is filesystems ext4 component-delegation
         setup += self.request() + START_OPEN + SMALL_COMPONENT + INSTALL + READ + FILE_BLOCK
         self.compare_retry(setup + retry_read(15), version, DELEGATION,
                            ("piece waiting-content", "None"), ticket=18)
+
+    def test_sparse_seek(self):
+        # With no extra cached data the unwritten first block and
+        # unmapped second block precede five bytes of initialized data.
+        mapping = leaf((0, 0x8001, 27), (2, 1, 30))
+        setup, version = self.file_records(2053, mapping, {27, 30}, NAME, None)
+        setup += self.request() + START_OPEN + SMALL_COMPONENT + INSTALL + SPARSE_READ
+        self.compare_headers([
+            ("delegated", display(DELEGATION)),
+            ("inspect-frame child-start", frame(2070, ticket=17)),
+            ("number installed", "Some 4"),
+            ("installed-reference", "Some (5, 1)"),
+            ("intervals", display(Some((5, version, [(2048, 2053)])))),
+            ("value hole-answer", "Some 1"),
+            ("value data-answer", "Some 2048"),
+            ("observed", "Some (5, 1)"),
+            ("initial-window", display(Some((5, version, 2048, 5)))),
+            ("allocation", plan(18, 3)),
+            ("inspect-frame check-start", frame(2054, ticket=18)),
+            ("before-last file-map-pair", plan(18, 3)),
+            ("content", plan(19, 30)),
+            ("inspect-frame data-start", frame(2108, ticket=19)),
+            ("inspect-frame data-half", frame(2109, ticket=19)),
+            ("piece waiting-content", "None"),
+            ("transport virtio-block port-phase final-port", "Idle"),
+            ("feedback", display((Some((5, 2048, 5)), Some((version, 2048, b"abcde")), None))),
+            ("offered", display(Some(b"abcde"))),
+            ("value rejected", "None"),
+            ("provider retry", display(Some((5, version, 2048, 5)))),
+            ("file-request retry-load", plan(20, 3)),
+            ("value published", "Some 5"),
+            ("provider end", "None"),
+            ("value eof", "Some 0"),
+        ], setup + FILE_BLOCK + PUBLISH_READ, fields={"header": sealed(SMALL)}, board=True)
 
     def test_positional(self):
         self.compare_two_blocks(seek=False)
