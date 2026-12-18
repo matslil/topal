@@ -2504,6 +2504,16 @@ read the data again and returned five followed by EOF. The wrapper
 kept the 512 MiB limit, no swap and 60 seconds per invocation.
 The results do not explain the earlier exits.
 
+After [reducing the inline size of checked expressions](#storing-custom-generator-metadata-with-its-traversal),
+the full `Ext4QueuePath.test_child_retry` passed all eight checks
+in 174 seconds with the same limits. The directory and file interpreters
+agreed with the expected values. Both hosted x86-64 profiles (`-O0`
+and `-O2`) built, passed the artifact checks and returned the expected
+values. The test kept the full pathname, both partial reports per
+block and the original source and dependency digest. It confirmed the
+second offer after four fresh submissions, the five-byte result and
+EOF. The earlier exits remain unexplained.
+
 #### Hosted compiler resources
 
 The initial `bin` case passed both interpreter modes. The unoptimized
@@ -2619,6 +2629,45 @@ selected by exact name passed, including the [ordered calls](../src/topal-compil
 and debug information required by
 [TOPAL-COMPILER-EXTERNAL-LOCATION-001](../spec/compiler.md#topal-compiler-external-location-001--closed-checked-external-location).
 The call-order check reads emitted LLVM text.
+
+#### Storing custom generator metadata with its traversal
+
+The [pathname retry](#retrying-a-child-read-after-a-failed-copy)
+uses no custom generator. Every checked expression still reserved
+inline space for a custom traversal parameter or a complete close
+handler. The [compiler model](../src/topal-language/src/compiler_model/model.rs)
+now stores the parameter of `CustomCharacterForeach` and
+`CustomValueForeach` in a `Box<CompilerParameter>`. The analyzer
+[binds local calls](../src/topal-language/src/compiler_model/analyzer_adapt_structural_equality.rs)
+before sharing one `Arc<CompilerGeneratorCloseHandler>` between
+`CustomCharacterGenerator` and `CustomCharacterHandledClose`.
+Rust clients constructing these four variants directly must supply
+the new field types. Other traversal parameters remain unchanged.
+
+| Rust type on the x86-64 build host | Before (`2b54ba5e05a4`) | After |
+| --- | ---: | ---: |
+| `CompilerExpressionKind` | 376 bytes | 256 bytes |
+| `CompilerExpression` | 616 bytes | 496 bytes |
+| `CompilerParameter` | 208 bytes | 208 bytes |
+| `CompilerGeneratorCloseHandler` | 224 bytes | 224 bytes |
+
+These are `std::mem::size_of` observations in the compiler model test.
+They exclude referenced allocations. Each checked custom traversal
+now owns a separate parameter allocation. The numbers do not measure
+process memory or a generated program's layout.
+
+Nine model checks and eight compiler checks passed. The [close
+tests](../src/topal-language/src/compiler_model/tests/models_custom_generator_local_character_alias.rs)
+require the same handler allocation at construction and abandonment,
+including the resolved local cleanup symbol. Two instances have
+distinct cleanup symbols. Both branches of each handler select that
+instance's cleanup. The [emission checks](../src/topal-compiler/src/codegen/tests/emits_recursive_nominal_values_across_custom_generator_directions.rs)
+cover the selected close action, nominal values and lexical debug
+bindings under `TOPAL-COMPILER-GENERATOR-CLOSE-HANDLER-001`,
+`TOPAL-COMPILER-GENERATOR-LOCAL-CLOSE-001` and
+`TOPAL-COMPILER-GENERATOR-LOCAL-BINDING-001`.
+The [source comparison](tools/device-tree/README.md#compare-the-child-read-inputs)
+matched the two recorded caller and dependency digests.
 
 #### Passing an unchanged union between functions
 
@@ -2830,8 +2879,8 @@ The top-level caller used 1,194,795 bytes with 245 private calls,
 had 187 distinct initializers and used 230,393 bytes. These counts
 refer to the emitted text only. In the separate application comparison
 the full pathname retry passed both interpreter checks. It again ended
-with code 241 before a confirmed `-O0` build. Both compiled results
-remain open for this case.
+with code 241 before a confirmed `-O0` build. A [later run](#retrying-a-child-read-after-a-failed-copy)
+confirmed both compiled results.
 
 ## Reading a short symbolic link
 

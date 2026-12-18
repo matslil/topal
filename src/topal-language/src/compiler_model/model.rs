@@ -781,7 +781,8 @@ pub enum CompilerExpressionKind {
         prefix: Box<CompilerBlock>,
         characters: Vec<String>,
         locals: Vec<CompilerGeneratorLocal>,
-        close_handler: Option<CompilerGeneratorCloseHandler>,
+        // Construction and abandonment refer to one checked handler.
+        close_handler: Option<std::sync::Arc<CompilerGeneratorCloseHandler>>,
         result: Box<CompilerExpression>,
     },
     CustomValueGenerator {
@@ -805,14 +806,16 @@ pub enum CompilerExpressionKind {
     },
     CustomCharacterHandledClose {
         generator: Box<CompilerExpression>,
-        handler: CompilerGeneratorCloseHandler,
+        handler: std::sync::Arc<CompilerGeneratorCloseHandler>,
     },
+    // Keep the large checked parameter with its custom traversal, out
+    // of the inline storage shared by every expression (even literals).
     CustomCharacterForeach {
         source: Box<CompilerExpression>,
         declaration_span: Span,
         characters: Vec<String>,
         locals: Vec<CompilerGeneratorLocal>,
-        parameter: CompilerParameter,
+        parameter: Box<CompilerParameter>,
         body: Box<CompilerBlock>,
         result: Box<CompilerExpression>,
     },
@@ -826,7 +829,7 @@ pub enum CompilerExpressionKind {
         yields: Vec<CompilerGeneratorYield>,
         continuations: Vec<CompilerGeneratorContinuation>,
         explicit_return: Option<Span>,
-        parameter: CompilerParameter,
+        parameter: Box<CompilerParameter>,
         body: Box<CompilerBlock>,
         result: Box<CompilerExpression>,
     },
