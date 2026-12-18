@@ -4,7 +4,7 @@ import unittest
 
 from published_directory import PublishedComparison, VFS_LIBRARY
 from test_crc32c import crc32c
-from test_descriptor_arguments import ADAPTER
+from test_descriptor_arguments import ADAPTER, MAX as WORD
 from test_descriptors import TABLE
 from test_device_tree import Some, display
 from test_ext4 import REGION
@@ -89,16 +89,17 @@ file is retain-file (opened, installed-reference)
 """
 INSTALL = "\npicked is filesystems ext4 component-open (loaded, Some (expected, file-id))" + INSTALL_PICKED
 
-READ_COMMAND = """
-fd is vfs descriptor-arguments read-descriptor arguments
-current is vfs descriptors slots-base-reference (committed, fd)
-observed is vfs immutable-file range-io-reference (file, current)
+READ_DISPATCH = """
 io-source is vfs descriptors slots-io-source ((committed, limit), (fd, observed))
 operation is vfs descriptor-arguments descriptor-read (arguments, (origins, io-source))
 command is vfs descriptor-arguments descriptor-read-request operation
 invoke is vfs immutable-file range-call
 needed is vfs immutable-file range-call-request
 """
+READ_COMMAND = """
+fd is vfs descriptor-arguments read-descriptor arguments
+current is vfs descriptors slots-base-reference (committed, fd)
+observed is vfs immutable-file range-io-reference (file, current)""" + READ_DISPATCH
 READ = (
     "\narguments is vfs descriptor-arguments decode-read (4, 0, 7, absent)"
     + READ_COMMAND
@@ -346,6 +347,50 @@ sequential is vfs descriptor-arguments decode-read (4, 0, 7, absent)
 ordinary is vfs descriptor-arguments descriptor-read (sequential, (origins, io-source))
 following is vfs descriptor-arguments descriptor-read-request ordinary
 again is invoke (current-file published, (following, Some 7))
+"""
+
+# TK-DEC-551. The file size comes from the inode. Admit a new read
+# only after the adapter confirms the proposed position. The read
+# itself supplies no offset and observes the owner again.
+SEEK_READ = f"""
+seek-fd is vfs descriptor-arguments decode-descriptor 4
+seek-slot is vfs descriptors slots-base-reference (committed, seek-fd)
+seek-pair is vfs immutable-file range-io-reference (file, seek-slot)
+seek-source is vfs descriptors slots-seek-source ((committed, limit), (seek-fd, seek-pair))
+seek is vfs descriptor-arguments descriptor-seek ((origins, seek-source), ({WORD - 7}, 2))
+seek-command is vfs descriptor-arguments descriptor-seek-request seek
+proposal-seek is vfs immutable-file range-seek-slot (file, seek-command)
+seek-report is vfs immutable-file range-seek-outcome proposal-seek
+seek-value is vfs descriptor-arguments descriptor-seek-result (seek, seek-report)
+moved is vfs immutable-file range-state proposal-seek
+same-position? is fn (expected-offset : Int, actual : Optional Int) -> Boolean
+  actual
+    None then false
+    Some offset then expected-offset = offset
+
+confirmed-seek? is fn (proposed : Optional Int, actual : Optional Int) -> Boolean
+  proposed
+    None then false
+    Some offset then same-position? (offset, actual)
+
+confirmed-fd is fn (ok : Boolean, descriptor : Optional Int) -> Optional Int
+  absent-fd : Optional Int is None
+  ok
+    false then absent-fd
+    true then descriptor
+
+confirmed is confirmed-seek? (seek-report position, seek-value)
+arguments is vfs descriptor-arguments decode-read (4, 0, 7, absent)
+fd is confirmed-fd (confirmed, vfs descriptor-arguments read-descriptor arguments)
+current is vfs descriptors slots-base-reference (committed, fd)
+observed is vfs immutable-file range-io-reference (moved, current)""" + READ_DISPATCH + """
+planned is invoke (moved, (command, Some 7))
+"""
+
+POSITIONAL_READ = """
+arguments is vfs descriptor-arguments decode-read (4, 0, 7, Some 1021)
+""" + READ_COMMAND + """
+planned is invoke (file, (command, Some 7))
 """
 
 # TK-DEC-550. Publish the first three bytes, then repeat the same
@@ -857,23 +902,32 @@ retained is filesystems ext4 component-delegation
                            ("piece waiting-content", "None"), ticket=18)
 
     def test_positional(self):
+        self.compare_two_blocks(seek=False)
+
+    def test_seek(self):
+        self.compare_two_blocks(seek=True)
+
+    def compare_two_blocks(self, *, seek):
         setup, version = self.small_records(two_blocks=True)
         setup += self.request() + START_OPEN + SMALL_COMPONENT + INSTALL
         setup += self.bind("edge", b"XYZ") + self.bind("greeting", b"HELLO")
-        setup += self.bind("copied", b"XYZHELL") + """
-arguments is vfs descriptor-arguments decode-read (4, 0, 7, Some 1021)
-""" + READ_COMMAND + """
-planned is invoke (file, (command, Some 7))
-""" + FILE_LOADER + """
+        setup += self.bind("copied", b"XYZHELL")
+        setup += SEEK_READ if seek else POSITIONAL_READ
+        setup += FILE_LOADER + """
 requested is read-window ((picked, initial-window), (18, 24, 1024))
 """ + first_block(11) + """
 edge-sector is (pad8 select-index (0 .. 509)) concat edge
 data-done is transfer (data-half, receipts (14, edge-sector))
 """ + FIRST_DELIVERY + COLLECT + SECOND_BLOCK
+        # A sequential transfer leaves just the final O. A positional
+        # transfer leaves the whole file available from the beginning.
+        start, length = (1028, 1) if seek else (0, 7)
+        position = [("seek-value", "Some 1021"), ("observed", "Some (5, 1)")] if seek else []
         self.compare_headers([
             ("delegated", display(DELEGATION)),
             ("number installed", "Some 4"),
             ("installed-reference", "Some (5, 1)"),
+            *position,
             ("needed planned", display(Some((version, 1021, 7)))),
             ("initial-window", display(Some((5, version, 1021, 7)))),
             ("allocation", plan(18, 3)),
@@ -897,8 +951,8 @@ data-done is transfer (data-half, receipts (14, edge-sector))
             ("transport virtio-block port-phase returned-port", "Idle"),
             ("combined", display(Some(b"XYZHELL"))),
             ("value published", "Some 7"),
-            ("needed again", display(Some((version, 0, 7)))),
-            ("provider again", display(Some((5, version, 0, 7)))),
+            ("needed again", display(Some((version, start, length)))),
+            ("provider again", display(Some((5, version, start, length)))),
             ("file-request (next-load (first-step, provider again))", "None"),
             ("file-request (next-load (last-step, provider again))", plan(22, 3)),
         ], setup, fields={"header": sealed(SMALL)}, board=True)

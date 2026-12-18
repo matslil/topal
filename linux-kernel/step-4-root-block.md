@@ -2288,6 +2288,35 @@ checks at `-O0` and `-O2`. It took 140 seconds under 512 MiB with
 swap disabled and 60 seconds per invocation. All sectors, grants
 and copy receipts are invented. The test stops at the next request.
 
+#### Seeking before the two-block read
+
+The [paired comparison](tools/device-tree/README.md#check-descriptor-installation-after-the-queue-lookup)
+uses the same 1029-byte inode and 18 submissions in each application.
+The [seek case](tools/device-tree/test_ext4_queue_file.py) asks the
+x86-64 adapter for an end-relative move of −8 on descriptor 4.
+The [range owner](design/immutable-file-description.md#tk-vfs-range-seek-001)
+gets the file length from the view accepted at open. The caller
+checks the adapter's result against the owner's proposed position
+before looking up the descriptor for an ordinary read. The new
+observation must still select description 5 and serial 1.
+
+| How the read starts | Receipt | Next sequential request |
+| --- | --- | --- |
+| Seek to 1021, then read seven bytes | `XYZHELL` | One byte at 1028 |
+| Read seven bytes with positional offset 1021 | `XYZHELL` | Seven bytes at zero |
+
+Both use blocks 30 and 27 in that order. Neither seek nor positional
+selection consumes a storage ticket. Only the second collection
+can start the next allocation check with ticket 22. The comparison
+stops there, before fetching any more sectors.
+
+Both cases passed the directory and file interpreters, hosted x86-64
+builds, artifact checks and results at `-O0` and `-O2` in 275 seconds.
+The wrapper kept the 512 MiB limit with swap disabled and each
+invocation had 60 seconds. Sharing the dispatch setup preserved
+the recorded publication and retry input digests. Both cases use
+synthetic sectors, grants and receipts throughout.
+
 #### Reading through a child directory on one queue
 
 The [child read](tools/device-tree/test_ext4_queue_file.py) starts at
