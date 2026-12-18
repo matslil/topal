@@ -900,6 +900,29 @@ comparison took 86 seconds with the descriptor decision included.
 The wrapper retained its 512 MiB limit and each tool invocation had
 a 60-second timeout.
 
+## Observing a regular file with an empty name
+
+[TK-DEC-557](design/boot-stat.md#tk-x64-range-stat-at-001) keeps
+the number chosen by the namespace through the table check. In
+the [hosted comparison](tools/device-tree/README.md#check-empty-names-on-a-mounted-file)
+an empty name on slot 4 and a null name on its surviving alias 5
+both select the same 144 bytes with `AT_EMPTY_PATH`. High register
+bits and an extra unknown flag on the admitted null case do not
+change the result. Swapping the two table replies withholds both
+records, even though the underlying file is the same.
+
+A nonempty relative name on the regular slot gives `ENOTDIR`
+without a capacity check. A confirmed missing slot gives `EBADF`
+for either selection. A stale report and contradictory attributes
+on the relative branch yield no record. Absolute names, cwd,
+rejected flags, unreadable names and an empty name without permission
+request no regular slot. Their results stay with the namespace.
+
+The three new cases and two direct descriptor controls passed the
+directory and file interpreters, both hosted x86-64 builds, artifact
+checks and results. Three existing namespace controls passed their
+directory and hosted comparisons. All used the 512 MiB wrapper.
+
 ## Limits
 
 The examples start from explicit values. The caller supplies an admitted

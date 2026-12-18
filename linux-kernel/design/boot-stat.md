@@ -192,6 +192,24 @@ The [owner's grant and exact view check](immutable-file-description.md#tk-vfs-ra
 must precede it. Neither a status word nor a record identifies its
 origin independently.
 
+## TK-X64-RANGE-STAT-AT-001
+
+TK-DEC-557 extends the [regular descriptor route](#tk-x64-range-stat-001)
+to a [slot selected by the namespace](#tk-vfs-stat-at-001). Keep
+the normalized descriptor number with the table response. Require
+that exact number even for two aliases of one open description. A
+copy error, rejected flags, cwd selection or absolute name supplies
+no slot to this route. Leave those requests with their original owner.
+
+An admitted [empty or null name](https://man7.org/linux/man-pages/man2/stat.2.html)
+uses the same fields, capacity and receipt as `fstat`. For a nonempty
+relative name the [pinned base check](https://github.com/gregkh/linux/blob/v7.2.9/fs/namei.c#L2745-L2760)
+selects `EBADF` for an absent slot or `ENOTDIR` for a regular file
+before stat delivery. Require no file attributes on this branch.
+Withhold contradictory evidence. Use the same checked descriptor
+table and the regular owner's live reference through the decision.
+Other descriptor types and other mount owners retain their own routes.
+
 ## TK-X64-NAME-ACQUISITION-001
 
 TK-DEC-356 applies the [pinned ordering](#tk-x64-stat-at-001) to
