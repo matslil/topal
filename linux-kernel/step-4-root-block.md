@@ -2403,6 +2403,26 @@ checks, under the 512 MiB limit. These are synthetic bytes and
 capacity values. Native syscall delivery, user transfer and a guest
 boot remain unverified.
 
+#### From a directory name to a stat record
+
+The [directory caller](tools/device-tree/README.md#check-a-stat-record-after-the-queue-lookup)
+uses the same pathname operation and [mount decision](#observing-a-directory-member)
+for `/disk/bin///`. Mount 7 receives the exact suffix `bin///`.
+Submission ten selects sector 2069 and delivers inode 11 with ticket
+17. The last three separators require a directory. No listing or
+descriptor is needed to read the attributes.
+
+The independent record specifies mode `042755`, three links, user
+1000, group 1001, length 1024, preferred I/O size 1024 and two
+allocated sectors. The access time is one nanosecond before the
+epoch. Both the proposed and accepted records must match all 144
+bytes. A 143-byte destination must return `EFAULT` without any bytes.
+
+The directory caller and both regular file cases passed in both
+interpreter modes and both hosted x86-64 profiles, including the
+artifact checks. The caller uses invented inode records and copy
+receipts. No native directory operation was exercised.
+
 #### Following sparse seeks on one queue
 
 The [paired callers](tools/device-tree/README.md#check-a-sparse-seek-before-a-read)
@@ -2826,6 +2846,12 @@ identities for the two child reads.
 | --- | --- |
 | Publication | `fecda0f5b01accddd76eb22a58172915a35c0835a81dfddad52996a7d371c9ef` |
 | Retry | `9c15ab9b41c552517d3b61a83127cad7d9dc65bbd3179d872e14d1429b4ad208` |
+
+The 23-submission retry passed both interpreter checks and both
+hosted builds, artifact checks and results. The three stat cases
+and this retry ran together in 437 seconds under the 512 MiB limit.
+Only the source identity of the separate publication caller was
+checked with these dependencies.
 
 #### Hosted compiler resources
 

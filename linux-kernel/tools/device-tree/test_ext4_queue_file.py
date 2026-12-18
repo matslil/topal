@@ -959,6 +959,25 @@ retained is filesystems ext4 component-delegation
         setup, _, fields, times, expected = self.stat_records()
         self.compare_named_stat(setup, NAME, 2070, 8, fields, times, expected)
 
+    def test_directory_stat(self):
+        # TK-DEC-560. The tenth submission is the directory inode itself.
+        from test_mounted_stat import packed
+
+        suffix = b"bin///"
+        setup, _ = self.root_records(sealed_leaf(entries()), suffix, {27})
+        item = inode(11, mode=0o42755, size=1024, sectors=2, links=3,
+                     mapping=leaf((0, 1, 27)), uid=1000, gid=1001,
+                     times=((-1, 3999999996), (13, 16), (5, 24)))
+        root = (*REGION[:4], 2, GENERATION, 1024, 0o755, 2)
+        version = (*REGION[:4], 11, GENERATION, 1024, 0o2755, 3)
+        fields = (0x12345678, 11, 0o42755, 3, 1000, 1001, 1024, 1024, 2)
+        times = (-1, 999999999, 13, 4, 5, 6)
+        expected = packed(fields, times)
+        self.assertEqual(len(expected), 144)
+        setup += self.bind("record-bytes", item) + self.bind("expected-stat", expected)
+        setup += f"root-id is {display(root)}\nfile-id is {display(version)}\n"
+        self.compare_named_stat(setup, suffix, 2069, 4, fields, times, expected)
+
     def compare_named_stat(self, setup, suffix, sector, kind, fields, times, expected):
         from test_boot_stat import STAT
 
