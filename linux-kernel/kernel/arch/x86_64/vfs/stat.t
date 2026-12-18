@@ -212,6 +212,56 @@ pub boot-prepare-mounted-stat is fn ((failure : Optional Int, attributes : Optio
     None then mount-failure failure
     Some data then mount-selection ((failure, writable), data)
 
+# TK-DEC-556. Only a table-confirmed absence can precede the
+# destination check with EBADF. A stale serial gives no decision.
+range-absent is fn (
+  source : Record (missing : Boolean, owner : Optional (Int, Int), reference : Optional (Int, Int))
+) -> StatPreparation
+  clear is (absent-pair? (source owner)) and (absent-pair? (source reference))
+  (source missing) and clear
+    true then StatFailure (-9)
+    false then NoStatRecord
+
+absent-pair? is fn (value : Optional (Int, Int)) -> Boolean
+  value
+    None then true
+    Some pair then false
+
+range-owner? is fn ((owner : Int, status : Int), (id : Int, serial : Int)) -> Boolean
+  ((owner = id) and (id > 0)) and ((serial > 0) and (unsigned-narrow? status))
+
+range-reference? is fn (owner : (Int, Int), reference : Optional (Int, Int)) -> Boolean
+  reference
+    None then false
+    Some pair then range-owner? (owner, pair)
+
+range-source? is fn (
+  source : Record (missing : Boolean, owner : Optional (Int, Int), reference : Optional (Int, Int))
+) -> Boolean
+  source owner
+    None then false
+    Some owner then (not (source missing)) and (range-reference? (owner, source reference))
+
+regular-stat? is fn ((device : Int, inode : Int, mode : Int, links : Int, uid : Int, gid : Int, size : Int, preferred : Int, blocks : Int)) -> Boolean
+  (mode >= 32768) and (mode < 36864)
+
+range-candidate is fn (
+  (live : Boolean, writable : Optional Int),
+  (fields : (Int, Int, Int, Int, Int, Int, Int, Int, Int), times : (Int, Int, Int, Int, Int, Int))
+) -> StatPreparation
+  live and (regular-stat? fields)
+    false then NoStatRecord
+    true then prepare-mounted ((fields, times), writable)
+
+pub boot-prepare-range-stat is fn (
+  (source : Record (missing : Boolean, owner : Optional (Int, Int), reference : Optional (Int, Int)),
+   attributes : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))),
+  writable : Optional Int
+) -> StatPreparation
+  attributes
+    None then range-absent source
+    Some observation then range-candidate ((range-source? source, writable), observation)
+
 # TK-X64-CONSOLE-STAT-001, LK-X64-STAT-DEVICE-001. ttyS0 is 4:64.
 console-capacity is fn (writable : Optional Int) -> StatPreparation
   fields is (0, 1, 8576, 1, 0, 0, 0, 4096, 0)

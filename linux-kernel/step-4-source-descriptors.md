@@ -871,6 +871,35 @@ optional compound values. The interpreter accepted it and the
 compiler rejected it. Explicitly selecting the present pair and
 comparing identity and view separately works in both.
 
+## Checking a missing slot before stat delivery
+
+[TK-DEC-556](design/boot-stat.md#tk-x64-range-stat-001) sends the
+confirmed reference from the table to the file owner. Only a
+confirmed missing slot gives `EBADF`. The [dispatch case](tools/device-tree/README.md#check-stat-error-ordering)
+closes slot 4, then checks the following results with the same table.
+
+| Input | Result |
+| --- | --- |
+| Closed 4 with no owner and zero capacity | `EBADF` |
+| Closed 4 with a stale serial or a mismatched table limit | Withheld |
+| Register outside the model's unsigned domain | Withheld |
+| All register bits set and no capacity information | `EBADF` |
+| Live alias 5 with high register bits set and 143 writable bytes | `EFAULT`, no bytes |
+| Same alias with 144 writable bytes and matching receipt | Zero and the full record |
+
+Slot 5 retains its close-on-exec flag and status. The second case
+withholds nine incomplete or contradictory combinations, including
+an unrelated description, zero serial, oversized status and directory
+attributes on the regular route. It returns no record even when a
+short capacity could otherwise trigger an application error.
+
+Both cases, the three mounted delivery controls and the complete
+queue comparison passed the directory and file interpreters, hosted
+x86-64 at `-O0` and `-O2` and both artifact checks. The queue
+comparison took 86 seconds with the descriptor decision included.
+The wrapper retained its 512 MiB limit and each tool invocation had
+a 60-second timeout.
+
 ## Limits
 
 The examples start from explicit values. The caller supplies an admitted

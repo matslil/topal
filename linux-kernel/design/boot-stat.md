@@ -167,6 +167,31 @@ Use the existing capacity and exact receipt rules. A recognized lookup
 error, including exhausted traversals, precludes a record. Retain the
 original boot and console contracts.
 
+## TK-X64-RANGE-STAT-001
+
+TK-DEC-556 handles the [regular file observation](immutable-file-description.md#tk-vfs-range-stat-001)
+for an already selected `fstat` slot. Normalize the register with
+the [descriptor adapter](../kernel/arch/x86_64/vfs/descriptor-arguments.t).
+Use the [table's checked selection](../kernel/vfs/descriptors.t)
+for both the reference sent to the file owner and the decision about
+absence. The caller must keep these observations together for one
+serialized request. Console and boot providers retain their own routes.
+
+* A confirmed missing slot with neither owner, reference nor fields
+  gives `EBADF` before any destination check. An invalid model input,
+  a different live serial or a mismatched table profile cannot
+  establish absence.
+* For a present slot require matching positive description identities,
+  a positive serial, a representable status and complete regular file
+  fields. Use [mounted delivery](#tk-x64-mount-stat-001) for the
+  writable prefix and copy receipt. Withhold an incomplete or
+  contradictory observation even when capacity is zero.
+
+The adapter consumes the field values returned for this selection.
+The [owner's grant and exact view check](immutable-file-description.md#tk-vfs-range-stat-001)
+must precede it. Neither a status word nor a record identifies its
+origin independently.
+
 ## TK-X64-NAME-ACQUISITION-001
 
 TK-DEC-356 applies the [pinned ordering](#tk-x64-stat-at-001) to
