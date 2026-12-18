@@ -2293,7 +2293,9 @@ The earlier exits remain unexplained.
 The [hosted comparison](tools/device-tree/README.md#check-a-stat-record-after-the-queue-lookup)
 combines the [open inode](#observing-an-open-inode), [descriptor
 owner](step-4-source-descriptors.md#observing-regular-file-attributes-through-an-alias)
-and [x86-64 encoder](kernel/arch/x86_64/vfs/stat.t). It resolves
+and [x86-64 encoder](kernel/arch/x86_64/vfs/stat.t). The
+[slot check](design/boot-stat.md#tk-x64-range-stat-001) confirms
+the same serial with both the table and file owner. The caller resolves
 `/disk/shell` after inheriting four slots. Submission ten on the
 synthetic queue delivers inode 13 with ticket 17. The queue is idle
 after acknowledgement. Slot 4 selects description 5 and serial 1.
@@ -2701,6 +2703,12 @@ remain attached to their own inputs.
 | --- | --- |
 | Publication | `9d833d7129e780a0419fb38fdca816b879061e74d8d2c9ef4e14b9e04f4bfffc` |
 | Retry | `386ce9cee5302c7fc7745d558ff7ec694edb7c634e8534ff503036077da20eef` |
+
+The 23-submission retry passed both interpreter checks and the builds,
+artifact checks and results at both optimization levels. The separate
+publication caller was compared by source only. The new
+[stat comparison](#from-a-pathname-to-a-stat-record) adds a thirteenth
+module for that case alone.
 
 #### Hosted compiler resources
 

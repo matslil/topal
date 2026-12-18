@@ -462,6 +462,72 @@ unmapped is Some (5, view, 305419896, 4294967295, 1001)
  attributes (selected, (invalid, unmapped)))
 """, *(["None"] * 5))
 
+    def compare_stat(self, body, expected):
+        from test_boot_stat import STAT
+
+        self.show_stages = True
+        setup = TABLE_ONLY + range_source(5) + ALIASES + CLOSE + STAT_OBSERVATION + """
+stage-stat is vfs stat boot-prepare-range-stat
+finish-stat is vfs stat boot-finish-stat
+offer-stat is vfs stat boot-stat-transfer
+no-copy : Optional List Int is None
+requested is observe ((both, limit), (decode 4, pair))
+matched is attributes ((file, requested reference), (inode, permission))
+"""
+        self.compare_text(setup + body, VFS_LIBRARY, [*MODULES, STAT],
+                          expected, check_file=True)
+
+    def test_stat_dispatch(self):
+        # TK-DEC-556. The same absent slot and stale reply differ
+        # even with an unusable destination. The alias stays live.
+        from test_mounted_stat import packed
+
+        record = packed(STAT_FACTS, STAT_TIMES)
+        self.compare_stat(f"""
+empty-slot is observe ((kept, limit), (decode 4, ref (kept, 4)))
+stale is observe ((kept, limit), (decode 4, pair))
+invalid is observe ((kept, limit), (decode (-1), no-ref))
+outside is observe ((kept, limit), (decode {WORD}, no-ref))
+wrong-limit is observe ((kept, 1), (decode 4, no-ref))
+other is observe ((kept, limit), (decode {HIGH + 5}, alias))
+retained is attributes ((remaining, other reference), (inode, permission))
+absent-fields is attributes ((remaining, empty-slot reference), (inode, permission))
+bad is finish-stat (stage-stat ((empty-slot, absent-fields), Some 0), no-copy)
+old is finish-stat (stage-stat ((stale, absent-fields), Some 0), no-copy)
+unknown is finish-stat (stage-stat ((invalid, absent-fields), Some 0), no-copy)
+large is finish-stat (stage-stat ((outside, absent-fields), nothing), no-copy)
+wrong is finish-stat (stage-stat ((wrong-limit, absent-fields), Some 0), no-copy)
+short is finish-stat (stage-stat ((other, retained), Some 143), no-copy)
+exact is stage-stat ((other, retained), Some 144)
+accepted is finish-stat (exact, offer-stat exact)
+(bad number, bad bytes, old number, unknown number, large number, wrong number,
+ short number, short bytes, accepted number, accepted bytes, flag-of (kept, 5), status-of (kept, 5))
+""", display((Some(-9), None, None, None, Some(-9), None, Some(-14), None,
+              Some(0), Some(record), Some(True), Some(32768))))
+
+    def test_stat_conflict(self):
+        # No missing-slot or capacity error can validate contradictory fields.
+        directory = (*STAT_FACTS[:2], 0o40755, *STAT_FACTS[3:])
+        self.compare_stat(f"""
+lost-slot is observe ((kept, limit), (decode 4, no-ref))
+unavailable is attributes ((remaining, pair), (inode, permission))
+conflict is (missing is true, owner is requested owner, reference is pair)
+crossed is (missing is false, owner is Some (6, 32768), reference is pair)
+unset is (missing is false, owner is requested owner, reference is no-ref)
+invalid is (missing is false, owner is Some (5, 4294967296), reference is pair)
+zero is (missing is false, owner is requested owner, reference is Some (5, 0))
+folder is Some ({display(directory)}, times)
+(stage-stat ((lost-slot, matched), Some 0),
+ stage-stat ((requested, unavailable), Some 0),
+ stage-stat ((conflict, unavailable), Some 0),
+ stage-stat ((conflict, matched), Some 0),
+ stage-stat ((crossed, matched), Some 0),
+ stage-stat ((unset, matched), Some 0),
+ stage-stat ((invalid, matched), Some 0),
+ stage-stat ((zero, matched), Some 0),
+ stage-stat ((requested, folder), Some 0))
+""", replies(*(["NoStatRecord"] * 9)))
+
     def test_slots(self):
         facts = display(Some((13, False, 5, 0o644, 2)))
         self.compare_ranges(ALIASES + CLOSE + """

@@ -1679,6 +1679,24 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   RangeDescriptor.test_slots RangeDescriptor.test_reuse
 ```
 
+## Check stat error ordering
+
+Review the [descriptor cases](test_range_descriptor.py) and the
+[mounted record controls](test_mounted_stat.py). All destinations
+are integer capacities. The expected records contain only invented
+values. Compare [the outcomes](../../step-4-source-descriptors.md#checking-a-missing-slot-before-stat-delivery)
+and the [full queue case](#check-a-stat-record-after-the-queue-lookup).
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_range_descriptor.py -f -v \
+  RangeDescriptor.test_stat_dispatch RangeDescriptor.test_stat_conflict
+```
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_mounted_stat.py -f -v \
+  MountedStat.test_times MountedStat.test_invalid_fields MountedStat.test_delivery
+```
+
 ## Check searches for data and holes
 
 Review the [seven comparisons](test_range_descriptor.py) with the same

@@ -974,17 +974,20 @@ retained is filesystems ext4 component-delegation
             ("vfs immutable-file range-call-request after-stat", display(Some((version, 0, 7)))),
         ], setup + f"""
 stat-fd is vfs descriptor-arguments decode-descriptor 4
-stat-ref is vfs descriptors slots-base-reference (committed, stat-fd)
+stat-slot is vfs descriptors slots-base-reference (committed, stat-fd)
+stat-live is vfs immutable-file range-io-reference (file, stat-slot)
+stat-source is vfs descriptors slots-seek-source ((committed, limit), (stat-fd, stat-live))
+stat-ref is stat-source reference
 stat-details is filesystems ext4 open-stat (picked, true)
 stat-access is Some (5, file-id, {fields[0]}, {fields[4]}, {fields[5]})
 stat-fields is vfs immutable-file range-slot-stat ((file, stat-ref), (stat-details, stat-access))
-stage-stat is vfs stat boot-prepare-mounted-stat
+stage-stat is vfs stat boot-prepare-range-stat
 finish-stat is vfs stat boot-finish-stat
 no-copy : Optional List Int is None
-exact-stat is stage-stat ((absent, stat-fields), Some 144)
+exact-stat is stage-stat ((stat-source, stat-fields), Some 144)
 accepted-stat is finish-stat (exact-stat, Some expected-stat)
 lost-stat is finish-stat (exact-stat, no-copy)
-short-result is finish-stat (stage-stat ((absent, stat-fields), Some 143), no-copy)
+short-result is finish-stat (stage-stat ((stat-source, stat-fields), Some 143), no-copy)
 read-after-stat is (reference is stat-ref, offset is absent, count is 7)
 after-stat is vfs immutable-file range-call (file, (read-after-stat, Some 7))
 """, fields={"header": sealed(SMALL)}, board=True)
