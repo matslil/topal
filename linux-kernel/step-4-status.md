@@ -332,6 +332,9 @@ matches all 144 bytes for `/disk/bin///` after ten synthetic submissions.
 The [final no-follow selection](step-4-root-block.md#observing-a-short-link)
 reports the link's own inode and byte length even if its target
 is missing or the expansion allowance is zero.
+The [queue comparison](step-4-root-block.md#from-a-short-link-to-a-stat-record)
+checks the 144-byte record for `/bin/sh` with both `lstat` and
+`newfstatat`. The target inode is absent from the deliveries.
 The [mounted root](step-4-root-block.md#observing-the-mounted-root)
 uses the retained inode 2 with a separate confirmation of the
 selected mount. No directory listing or further read is needed.

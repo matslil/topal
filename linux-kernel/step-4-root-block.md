@@ -2500,6 +2500,31 @@ interpreter modes and both hosted x86-64 profiles, including the
 artifact checks. The caller uses invented inode records and copy
 receipts. No native directory operation was exercised.
 
+#### From a short link to a stat record
+
+The [synthetic queue case](tools/device-tree/README.md#check-a-short-link-record-after-the-queue-lookup)
+uses a mount at `/bin`. The two entries are `sh` (link inode 13)
+and `busybox` (regular inode 11). The namespace passes `sh` with
+final following disabled and three expansions left for both
+`lstat` and `newfstatat` with `AT_SYMLINK_NOFOLLOW` and
+`AT_NO_AUTOMOUNT`. The [retained observation](#observing-a-short-link)
+ends at sector 2070, ticket 17, on the tenth submission. The caller
+supplies no target inode. A `stat` request for the same name requires
+following and cannot reuse that observation.
+
+The independent x86-64 layout specifies device `0x12345678`, mode
+`0120777`, one link, user 1000, group 1001, length 7, preferred I/O
+size 1024 and zero sectors. The access time is one nanosecond before
+the epoch. Compare both 144-byte records including reserved bytes.
+A 143-byte destination must give `EFAULT` without bytes. A lost
+receipt must leave both the result and the transfer unconfirmed.
+
+The short link, named regular file and directory cases passed in
+252 seconds under the 512 MiB limit. Both interpreter modes, the
+hosted x86-64 builds at `-O0` and `-O2`, artifact checks and results
+passed. The receipts are fixed values. Native memory transfer and
+live access decisions remain open.
+
 #### From a mount name to a stat record
 
 The [mount caller](tools/device-tree/README.md#check-a-mounted-root-record-after-the-queue-load)

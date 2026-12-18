@@ -978,11 +978,60 @@ retained is filesystems ext4 component-delegation
         setup += f"root-id is {display(root)}\nfile-id is {display(version)}\n"
         self.compare_named_stat(setup, suffix, 2069, 4, fields, times, expected)
 
-    def compare_named_stat(self, setup, suffix, sector, kind, fields, times, expected):
+    def test_link_stat(self):
+        # TK-DEC-564. /bin/sh and its target have different inode numbers.
+        # Only the link slot is delivered. No target inode is supplied.
+        from test_mounted_stat import packed
+
+        setup, _ = self.root_records(NAMES, b"sh", {30})
+        item = inode(13, mode=0o120777, size=7, sectors=0, flags=0, links=1,
+                     mapping=b"busybox\0".ljust(60, b"!"), uid=1000, gid=1001,
+                     times=((-1, 3999999996), (13, 16), (5, 24)))
+        root = (*REGION[:4], 2, GENERATION, 1024, 0o755, 2)
+        version = (*REGION[:4], 13, GENERATION, 7, 0o777, 1)
+        fields = (0x12345678, 13, 0o120777, 1, 1000, 1001, 7, 1024, 0)
+        times = (-1, 999999999, 13, 4, 5, 6)
+        expected = packed(fields, times)
+        self.assertEqual(len(expected), 144)
+        setup += self.bind("record-bytes", item) + self.bind("expected-stat", expected)
+        setup += f"root-id is {display(root)}\nfile-id is {display(version)}\n"
+        self.compare_named_stat(setup, b"sh", 2070, 10, fields, times, expected, mount=b"bin",
+                                checks=[
+            ("link-query", display(Some((7, b"sh", False, 3)))),
+            ("follow-query", display(Some((7, b"sh", True, 3)))),
+            ("filesystems ext4 component-request loaded", "None"),
+            ("link-delivery number", "Some 0"),
+            ("link-delivery bytes", display(Some(expected))),
+            ("filesystems ext4 path-stat-fields wrong-query", "None"),
+            ("lost number", "None"),
+            ("lost bytes", "None"),
+        ], extra="""
+named is (home, Some (path append 0), 4096)
+start-stat is vfs namespace namespace-begin-linked-stat
+prepare-stat is vfs namespace namespace-prepare-linked-stat
+resolve is vfs namespace namespace-finish-linked-stat
+delegate is vfs namespace namespace-stat-delegation
+local is (ignored, no-file, mounted)
+link-call is start-stat (named, vfs stat boot-lstat-name ())
+follow-call is start-stat (named, vfs stat boot-stat-name ())
+link-query is delegate (resolve (prepare-stat (link-call, local), 3))
+follow-query is delegate (resolve (prepare-stat (follow-call, local), 3))
+inspect-stat is filesystems ext4 component-stat
+by-link is inspect-stat ((loaded, link-query), (Some file-id, true))
+wrong-query is inspect-stat ((loaded, follow-query), (Some file-id, true))
+link-data is vfs immutable-file range-path-stat (filesystems ext4 path-stat-fields by-link, stat-access)
+link-error is filesystems ext4 path-stat-error (by-link, (errors missing, errors not-directory))
+link-record is stage-stat ((link-error, link-data), Some 144)
+link-delivery is finish-stat (link-record, vfs stat boot-stat-transfer link-record)
+lost is finish-stat (link-record, no-copy)
+""")
+
+    def compare_named_stat(self, setup, suffix, sector, kind, fields, times, expected, *,
+                           mount=b"disk", checks=(), extra=""):
         from test_boot_stat import STAT
 
         self.vfs_modules = (FILE, TREE, FLAGS, STAT)
-        setup += self.bind("mount", b"disk") + self.bind("path", b"/disk/" + suffix) + MOUNT_TREE
+        setup += self.bind("mount", mount) + self.bind("path", b"/" + mount + b"/" + suffix) + MOUNT_TREE
         setup += """
 stat-base is vfs open-flags boot-openat-base 4294967295
 stat-options is vfs stat boot-linked-stat-at (stat-base, 2304)
@@ -1011,6 +1060,7 @@ walk is filesystems ext4 stat-root (entry, (delegated, Some (expected, root-id))
             ("accepted-stat bytes", display(Some(expected))),
             ("short-result number", "Some -14"),
             ("short-result bytes", "None"),
+            *checks,
         ], setup + f"""
 result-stat is filesystems ext4 component-stat ((loaded, delegated), (Some file-id, true))
 stat-details is filesystems ext4 path-stat-fields result-stat
@@ -1024,7 +1074,7 @@ no-copy : Optional List Int is None
 exact-stat is stage-stat ((stat-error, stat-fields), Some 144)
 accepted-stat is finish-stat (exact-stat, Some expected-stat)
 short-result is finish-stat (stage-stat ((stat-error, stat-fields), Some 143), no-copy)
-""", fields={"header": sealed(SMALL)}, board=True)
+""" + extra, fields={"header": sealed(SMALL)}, board=True)
 
     def test_mount_stat(self):
         # TK-DEC-561. The mount itself needs only the root load.

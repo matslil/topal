@@ -1240,6 +1240,20 @@ delegation, including trailing slashes. The descriptor case must leave
 the next read position at zero. Every byte must agree with the
 independent layout.
 
+### Check a short link record after the queue lookup
+
+Review the [three callers](test_ext4_queue_file.py), the [two names](test_ext4_follow.py),
+[inode builder](test_ext4_inode.py) and [independent layout](test_mounted_stat.py).
+Compare the [selected name, link fields and receipts](../../step-4-root-block.md#from-a-short-link-to-a-stat-record).
+The sample names are byte lists, never paths opened by the harness.
+These [hosted comparisons](#check-the-published-directory-modules)
+need no image, real device or guest.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_file.py -f -v \
+  Ext4QueuePath.test_link_stat Ext4QueuePath.test_named_stat Ext4QueuePath.test_directory_stat
+```
+
 ### Check a mounted root record after the queue load
 
 Review the [mount caller](test_ext4_queue_file.py), [root schedule](test_ext4_root_load.py)
