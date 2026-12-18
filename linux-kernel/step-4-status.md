@@ -310,8 +310,11 @@ starts four more transfers on the same queue after rejecting the first
 receipt. With the [revised sector selection](step-4-root-block.md#selecting-bytes-from-a-sector),
 the 23-submission delegated retry and 18-submission root retry both
 passed both interpreter modes and the hosted x86-64 checks at `-O0`
-and `-O2`. The 23-submission full pathname retry passed both
-interpreter modes and stopped before a confirmed `-O0` build.
+and `-O2`. With [smaller checked expressions](step-4-root-block.md#storing-custom-generator-metadata-with-its-traversal),
+the 23-submission full pathname retry also passed both interpreter
+modes, both hosted builds, the artifact checks and both results.
+The same description retries at offset zero, rechecks allocation,
+reads `abcde` again, accepts the matching receipt and reaches EOF.
 Live storage and a mounted root remain open.
 The [short link reader](step-4-root-block.md#reading-a-short-symbolic-link)
 keeps that path separate from the text in the inode. It checks the

@@ -297,6 +297,7 @@ fn models_function_local_custom_generator_close_handler() {
         panic!("function retains one handled custom close after construction")
     };
     assert_eq!(construction_handler, close_handler);
+    assert!(std::sync::Arc::ptr_eq(construction_handler, close_handler));
     assert_eq!(close_handler.result_binding, "resume-result");
     assert!(close_handler.error_codes.is_empty());
     assert_eq!(close_handler.error_binding, "problem");
@@ -482,6 +483,7 @@ fn models_generator_local_declarations_during_custom_close() {
         panic!("function retains one locally handled custom close")
     };
     assert_eq!(construction_handler, close_handler);
+    assert!(std::sync::Arc::ptr_eq(construction_handler, close_handler));
     let [closed_rule] = close_handler.error_codes.as_slice() else {
         panic!("local close handler retains its qualified close branch")
     };
@@ -540,6 +542,60 @@ fn models_generator_local_declarations_during_custom_close() {
             "E-COMPILER-UNSUPPORTED"
         );
     }
+}
+
+#[test]
+fn custom_close_shares_the_handler_only_with_its_own_instance() {
+    // TOPAL-COMPILER-GENERATOR-LOCAL-CLOSE-001. Each instantiation
+    // resolves both branches to its own generator-local declaration.
+    let source =
+        include_str!("../../../../../examples/language/custom-generator-local-close-handler.t")
+            .replace("abandon \"T\"", "_ is abandon \"T\"\nabandon \"U\"");
+    let program = analyze_for_compiler(&source).unwrap();
+    let mut calls = Vec::new();
+    for function in program
+        .functions
+        .iter()
+        .filter(|f| f.source_name == "abandon")
+    {
+        let [
+            CompilerStatement::Binding(binding),
+            CompilerStatement::Discard(close),
+        ] = function.body.statements.as_slice()
+        else {
+            panic!("expected construction followed by close")
+        };
+        let CompilerExpressionKind::CustomCharacterGenerator {
+            close_handler: Some(bound),
+            ..
+        } = &binding.value.kind
+        else {
+            panic!("missing bound handler")
+        };
+        let CompilerExpressionKind::CustomCharacterHandledClose { handler, .. } = &close.kind
+        else {
+            panic!("missing close handler")
+        };
+        assert!(std::sync::Arc::ptr_eq(bound, handler));
+        let CompilerExpressionKind::Call { symbol, .. } = &handler.error_codes[0].action.kind
+        else {
+            panic!("missing cleanup on close")
+        };
+        assert!(matches!(
+            &handler.ok_action.kind,
+            CompilerExpressionKind::Call { symbol: ok, .. } if ok == symbol
+        ));
+        calls.push(symbol);
+    }
+    let cleanups = program
+        .functions
+        .iter()
+        .filter(|f| f.source_name == "cleanup")
+        .map(|f| &f.symbol)
+        .collect::<Vec<_>>();
+    assert_eq!(calls.len(), 2);
+    assert_ne!(calls[0], calls[1]);
+    assert_eq!(calls, cleanups);
 }
 
 #[test]
