@@ -455,6 +455,35 @@ observe the final link itself. Keep relative names, slashes and arbitrary
 nonzero bytes. Return at most the requested prefix without a terminator.
 Following the text for another operation requires a separate path walk.
 
+## LK-CORE-EXT4-014 — Sparse file positions
+
+Reviewed for [Linux 7.2.9](../../baseline.md#lk-baseline-001--pinned-upstream-release)
+on extent-mapped regular files. After [descriptor and selector
+admission](../x86_64/abi-and-entry.md#lk-x64-lseek-001--dense-file-positions),
+[ext4](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/file.c#L953-L979)
+uses an absolute signed start for [both searches](https://man7.org/linux/man-pages/man2/lseek.2.html).
+On success the file description retains the returned position. A
+failure preserves the old position.
+
+| Start | [Data](https://github.com/gregkh/linux/blob/v7.2.9/fs/iomap/seek.c#L55-L100) | [Hole](https://github.com/gregkh/linux/blob/v7.2.9/fs/iomap/seek.c#L9-L53) |
+| --- | --- | --- |
+| Negative, at EOF or beyond | `ENXIO` | `ENXIO` |
+| In data | Start itself | First following hole, or EOF |
+| In a hole | First following data, or `ENXIO` | Start itself |
+
+Use the [mapping class](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/inode.c#L3529-L3545).
+Stored zeros can be data. Physical discontinuity between logically
+adjacent data runs creates no hole. For an unwritten mapping the
+[iomap rules](https://docs.kernel.org/filesystems/iomap/operations.html#seek-data)
+also consult cached file blocks. An up-to-date cached block can
+count as data there. A read-only descriptor alone cannot settle this.
+
+The [Topal provider](../../design/root-block.md#tk-ext4-data-ranges-001)
+requires stable metadata and confirmation that no cached data needs
+to augment the initialized runs. Recheck cache classification, EOF
+and error behavior on a baseline update. This is separate from the
+[byte values returned by a read](#lk-core-ext4-010--regular-file-contents).
+
 ## LK-CORE-VFS-002 — A relative link at open
 
 Reviewed for Linux 7.2.9. For an ordinary existing file, the

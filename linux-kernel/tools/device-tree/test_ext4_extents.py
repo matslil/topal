@@ -4,7 +4,7 @@ import struct
 import unittest
 
 from published_directory import PublishedComparison
-from test_device_tree import display
+from test_device_tree import Some, display
 from test_ext4 import EXTENTS, FILESYSTEMS
 
 
@@ -157,6 +157,34 @@ class Ext4Extents(PublishedComparison):
                 logical, skip, count, run = result
                 answer = (logical, skip, count, run is not None, *(run or (0, 0, 0)))
                 expected.append("Some " + display(answer))
+        body = "\n".join(bindings) + "\n(" + ",\n".join(calls) + ")\n"
+        self.compare_text(body, FILESYSTEMS, [EXTENTS],
+                          "(" + ", ".join(expected) + ")", check_file=True)
+
+    def test_data_ranges(self):
+        # TK-EXT4-DATA-RANGES-001. A valid empty map differs from an
+        # unavailable one. Check the whole leaf, even past the last byte.
+        self.show_stages = True
+        bindings = ["intervals is filesystems ext4-extents member-data",
+                    "reserved : List (Int, Int) is Empty",
+                    "chain is reserved append (29, 30)"]
+        rows = [
+            (leaf(), 0, []),
+            (leaf((0, 1, 30)), 0, []),
+            (leaf((1, 0x8001, 30)), 2050, []),
+            (leaf((1, 1, 33), (2, 1, 31)), 2050, [(1024, 2048), (2048, 2050)]),
+            (leaf((0, 1, 30), (3, 1, 33)), 3072, [(0, 1024)]),
+            (leaf((0, 1, 30), (4, 0, 32)), 1024, None),
+            (leaf((0, 1, 30), (4, 1, 25)), 1024, None),
+            (leaf((0, 1, 29)), 1024, None),
+            (leaf((0, 1, 30), depth=1), 1024, None),
+        ]
+        root = self.bind_bytes("root", leaf((0, 1, 25)), bindings)
+        calls, expected = [], []
+        for i, (mapping, length, ranges) in enumerate(rows):
+            data = self.bind_bytes(i, mapping, bindings)
+            calls.append(f"intervals (((1, 512), (1024, 8, {length}, 524288)), ({data}, {root}, chain))")
+            expected.append("None" if ranges is None else display(Some(ranges)))
         body = "\n".join(bindings) + "\n(" + ",\n".join(calls) + ")\n"
         self.compare_text(body, FILESYSTEMS, [EXTENTS],
                           "(" + ", ".join(expected) + ")", check_file=True)

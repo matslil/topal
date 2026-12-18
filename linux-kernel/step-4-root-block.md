@@ -2056,6 +2056,39 @@ took 544 seconds under 512 MiB with swap disabled and a 60-second
 deadline per invocation. Both compiled profiles verified the caller,
 module identities, source and executable digests before each run.
 
+#### Deriving logical data ranges
+
+[TK-DEC-552](design/root-block.md#tk-ext4-data-ranges-001) keeps
+the [file layout](kernel/filesystems/ext4.t) private. The [extent
+decoder](kernel/filesystems/ext4-extents.t) checks the complete leaf,
+directory exclusions and representation as it does for a read. It
+then converts only initialized runs to logical byte intervals.
+
+The [open example](tools/device-tree/README.md#check-the-data-ranges-of-an-open-file)
+uses a 4099-byte file on 1024-byte blocks.
+
+| Logical bytes | Backing | Reported data |
+| --- | --- | --- |
+| 0–1023 | Block 30 | [0, 1024) |
+| 1024–2047 | Block 27 | [1024, 2048) |
+| 2048–3071 | Unwritten block 32, no additional cached data | None |
+| 3072–4095 | No mapping | None |
+| 4096–4098 | Two-block run beginning at 34 | [4096, 4099) |
+
+Two opens return the same intervals with identities 1 and 2.
+Withholding the cache confirmation, repeating the first grant on
+the second open or changing the granted size withholds the map.
+The [leaf comparison](tools/device-tree/test_ext4_extents.py) also
+checks empty files and an uninitialized mapping. A zero-length run
+or a directory overlap past EOF still invalidates the whole leaf.
+This operation makes no allocation claim and supplies no file bytes.
+
+Five extent comparisons and two open comparisons passed the directory
+and file interpreters, hosted x86-64 builds, artifact checks and results
+at `-O0` and `-O2`. They used 512 MiB with no swap and a 60-second
+deadline per invocation. The read controls cover the shared bounds,
+representation checks, directory exclusions and ordinary loader.
+
 #### Opening the same sparse inode twice
 
 The [sparse comparison](tools/device-tree/test_ext4_open.py) opens

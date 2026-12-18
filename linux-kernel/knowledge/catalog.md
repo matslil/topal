@@ -43,6 +43,7 @@ in the linked record has been examined. None means implemented or qualified.
 | `LK-CORE-EXT4-011` | child directory identities and ordinary descent | common | reviewed | [children](common/kernel-design.md#lk-core-ext4-011--child-directories) |
 | `LK-CORE-EXT4-012` | exact name lookup and hash iteration on a plain directory | common | reviewed | [lookup selection](common/kernel-design.md#lk-core-ext4-012--lookup-and-iteration) |
 | `LK-CORE-EXT4-013` | unencrypted symbolic link text stored in the inode | common | reviewed | [short links](common/kernel-design.md#lk-core-ext4-013--short-symbolic-links) |
+| `LK-CORE-EXT4-014` | data and hole searches on regular ext4 files | common | reviewed | [sparse positions](common/kernel-design.md#lk-core-ext4-014--sparse-file-positions) |
 | `LK-DRIVER-CORE-001` | device/driver/bus/class model | common | reviewed | [drivers](common/driver-frameworks.md) |
 | `LK-DRIVER-LIFECYCLE-001` | discovery, binding, removal, PM | common | reviewed | [drivers](common/driver-frameworks.md) |
 | `LK-DRIVER-RESOURCE-001` | IRQ/MMIO/DMA/clock/resource services | common | reviewed | [drivers](common/driver-frameworks.md) |

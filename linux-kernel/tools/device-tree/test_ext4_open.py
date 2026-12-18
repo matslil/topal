@@ -29,6 +29,31 @@ picked is select-member (member, (Some intent, grant))
 
 
 class Ext4Open(LookupComparison):
+    def test_data_ranges(self):
+        # TK-DEC-552. Nonadjacent physical blocks, an unwritten run,
+        # a gap and a final initialized run cut short by EOF.
+        item = inode(13, mode=0o100644, size=4099, sectors=10,
+                     mapping=leaf((0, 1, 30), (1, 1, 27), (2, 0x8001, 32), (4, 2, 34)))
+        view = version(4099)
+        ranges = [(0, 1024), (1024, 2048), (4096, 4099)]
+        self.selected([
+            ("intervals (picked, true)", display(Some((1, view, ranges)))),
+            ("intervals (second, true)", display(Some((2, view, ranges)))),
+            ("intervals (picked, false)", "None"),
+            ("intervals (refused, true)", "None"),
+            ("intervals (stale, true)", "None"),
+        ], self.bind("object", item) + READ + OPEN + f"""
+intervals is filesystems ext4 open-data-ranges
+version is {display(view)}
+intent is (7, Some shell, 1, false, false, true, 0)
+grant is Some (intent, version)
+picked is select-member (member, (Some intent, grant))
+another is (7, Some shell, 2, false, false, true, 0)
+second is select-member (member, (Some another, Some (another, version)))
+refused is select-member (member, (Some another, grant))
+stale is select-member (member, (Some intent, Some (intent, {display(version(4098))})))
+""", blocks=(27, 30, 32, 34, 35))
+
     def regular(self, cases, extra=""):
         item = inode(13, mode=0o100644, size=5, mapping=leaf((0, 1, 30)))
         self.selected(cases, self.bind("object", item) + REGULAR + extra, blocks=(30,))
