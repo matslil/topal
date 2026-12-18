@@ -1620,12 +1620,12 @@ pub range-path-stat is fn (
 
 # TK-DEC-561. Only an observed external directory can select the
 # mount itself. Its inode belongs to the filesystem owner.
-root-stat-visible is fn (
+directory-stat-visible is fn (
   (key : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), storage : (Int, Int, Int, Int), times : (Int, Int, Int, Int, Int, Int)),
   (expected : Int, allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int), device : Int, user : Int, group : Int)
 ) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
   absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
-  same is stat-matches? ((expected, allowed), key)
+  same is (expected > 0) and (stat-matches? ((expected, allowed), key))
   same and (valid-member-view? allowed)
     false then absent
     true then stat-ownership ((4, device, user, group, allowed, times), storage)
@@ -1635,9 +1635,9 @@ root-stat-confirmed is fn (
   (owner : Int, allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int), device : Int, user : Int, group : Int)
 ) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
   absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
-  (owner > 0) and (pending = (Some owner))
+  pending = (Some owner)
     false then absent
-    true then root-stat-visible (observation, (owner, allowed, device, user, group))
+    true then directory-stat-visible (observation, (owner, allowed, device, user, group))
 
 root-stat-mount is fn (
   selection : (Optional Int, ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))), grant : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int)
@@ -1655,6 +1655,24 @@ pub range-root-stat is fn (
   observation
     None then absent
     Some fields then root-stat-mount ((pending, fields), grant)
+
+# TK-DEC-562. The directory owner has already checked the live
+# pair and listing. The same view still needs a mount confirmation.
+listed-stat-mount is fn (
+  facts : ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)), grant : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  grant
+    None then absent
+    Some permission then directory-stat-visible (facts, permission)
+
+pub range-directory-stat is fn (
+  observation : Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)), grant : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  observation
+    None then absent
+    Some fields then listed-stat-mount (fields, grant)
 
 # TK-DEC-547. Keep the candidate only after both owners have confirmed
 # the same first reference. Duplicates and closes have their own rules.
