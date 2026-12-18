@@ -458,6 +458,24 @@ rule](../../spec/systems-profile.md#topal-systems-static-process-fd-metadata-001
 also requires a live writable destination and erasure of private
 staging. Other targets can supply their own layout for these fields.
 
+## TK-VFS-PATH-STAT-001
+
+TK-DEC-559 checks the [delegated stat request](root-block.md#tk-ext4-stat-path-001)
+and complete regular view against the mount confirmation. The
+confirmation binds the visible filesystem device and caller IDs to
+that same request and view. Apply the [descriptor ownership rule](#tk-vfs-range-stat-001)
+and use the same attribute assembly for this file. No descriptor,
+slot reservation or read cursor participates in pathname observation.
+Only the selected file's verified attributes may reach the mounted
+encoder. An absent observation or failed confirmation supplies no
+fields. The filesystem owner retains any confirmed lookup error.
+
+The [path and descriptor rule](../../spec/systems-profile.md#topal-systems-static-process-path-metadata-001--coherent-object-observation)
+requires identical results for the same stable object. A different
+mount, suffix, final follow decision or remaining allowance cannot
+use a saved reply, even for an identical inode. Keep this request,
+the mount and the immutable object stable through delivery.
+
 ## TK-VFS-RANGE-PROVIDER-001
 
 TK-DEC-545 binds the initial [storage window](#tk-vfs-range-read-001)

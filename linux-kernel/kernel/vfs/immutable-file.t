@@ -1106,20 +1106,19 @@ pub range-reply is fn (result : RangeTransition) -> FileReply
     RangeResult fields then range-result fields
 
 regular-view? is fn (
-  (device : Int, media : Int, base : Int, span : Int, object : Int, generation : Int, size : Int, mode : Int, links : Int),
-  maximum : Int
+  (device : Int, media : Int, base : Int, span : Int, object : Int, generation : Int, size : Int, mode : Int, links : Int)
 ) -> Boolean
   partition is ((device > 0) and (media > 0)) and ((base >= 0) and (span > 0))
   member is ((object > 0) and (generation >= 0)) and (links > 0)
-  length is (size >= 0) and (size <= maximum)
-  (partition and member) and (length and ((mode >= 0) and (mode < 4096)))
+  (partition and member) and ((size >= 0) and ((mode >= 0) and (mode < 4096)))
 
 start-range is fn (
   (id : Int, maximum : Int, quantum : Int),
   view : (Int, Int, Int, Int, Int, Int, Int, Int, Int)
 ) -> RangeTransition
   live : List Int is Empty
-  ((id > 0) and (quantum > 0)) and (regular-view? (view, maximum))
+  fits is (regular-view? view) and ((range-size view) <= maximum)
+  ((id > 0) and (quantum > 0)) and fits
     false then RangeResult (NoRangeFile, InvalidBacking)
     true then RangeResult (LiveRange (id, view, 0, 2, live append 1, maximum, quantum), FileReference (id, 1))
 
@@ -1577,6 +1576,44 @@ pub range-slot-stat is fn (
   observation
     None then absent
     Some facts then stat-owner ((range-slot-view (state, reference), mount), facts)
+
+# TK-DEC-559. The complete delegation replaces the description key
+# for a pathname. Both routes use the same visible IDs and fields.
+same-stat-path? is fn (
+  (owner : Int, path : List Int, follow : Boolean, remaining : Int),
+  (mount : Int, expected : List Int, choice : Boolean, budget : Int)
+) -> Boolean
+  valid is (owner > 0) and ((remaining >= 0) and (not (empty? path)))
+  policy is (follow = choice) and (remaining = budget)
+  (valid and policy) and ((owner = mount) and (path = expected))
+
+stat-path-fields is fn (
+  (query : (Int, List Int, Boolean, Int), view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), storage : (Int, Int, Int, Int), times : (Int, Int, Int, Int, Int, Int)),
+  (expected : (Int, List Int, Boolean, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int), device : Int, user : Int, group : Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  same is (view = allowed) and (same-stat-path? (query, expected))
+  same and (regular-view? view)
+    false then absent
+    true then stat-ownership ((device, user, group, view, times), storage)
+
+stat-path-confirmed is fn (
+  observation : ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)),
+  grant : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  grant
+    None then absent
+    Some permission then stat-path-fields (observation, permission)
+
+pub range-path-stat is fn (
+  observation : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)),
+  grant : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  observation
+    None then absent
+    Some supplied then stat-path-confirmed (supplied, grant)
 
 # TK-DEC-547. Keep the candidate only after both owners have confirmed
 # the same first reference. Duplicates and closes have their own rules.

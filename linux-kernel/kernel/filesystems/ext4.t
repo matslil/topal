@@ -4073,6 +4073,126 @@ pub component-stat-descend is fn (
     None then UnusableComponent
     Some permission then stat-descent (load, permission)
 
+# TK-DEC-559. Only the matching retained request can supply an
+# application error. Keep it with the inode facts on success.
+pub PathStat is Union
+  UnavailablePathStat
+  MissingStatMember
+  StatBaseFile
+  NamedStatFile : ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+
+named-stat is fn (
+  request : (Int, List Int, Boolean, Int),
+  (owner : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), storage : (Int, Int, Int, Int), times : (Int, Int, Int, Int, Int, Int))
+) -> PathStat
+  NamedStatFile (request, view, storage, times)
+
+stat-file-fields is fn (
+  request : (Int, List Int, Boolean, Int),
+  result : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+) -> PathStat
+  result
+    None then UnavailablePathStat
+    Some fields then named-stat (request, fields)
+
+stat-regular is fn (
+  (target : MemberTarget, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  (owner : Int, path : List Int, follow : Boolean, remaining : Int)
+) -> PathStat
+  request is (owner, path, follow, remaining)
+  stat-file-fields (request, selected-stat (target, (owner, view)))
+
+stat-terminal is fn (
+  (target : MemberTarget, request : (Int, List Int, Boolean, Int), view : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  (tail : List Int, grant : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> PathStat
+  grant
+    None then stat-trailing tail
+    Some allowed then stat-final ((target, request, view), (empty? tail) and (view = allowed))
+
+stat-trailing is fn (tail : List Int) -> PathStat
+  tail
+    Empty then UnavailablePathStat
+    otherwise StatBaseFile
+
+stat-final is fn (
+  (target : MemberTarget, request : (Int, List Int, Boolean, Int), view : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  allowed : Boolean
+) -> PathStat
+  allowed
+    false then UnavailablePathStat
+    true then stat-regular ((target, view), request)
+
+stat-kind is fn (
+  (target : MemberTarget, request : (Int, List Int, Boolean, Int), tail : List Int, grant : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  view : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int)
+) -> PathStat
+  view
+    None then UnavailablePathStat
+    Some fields then stat-terminal ((target, request, fields), (tail, grant))
+
+stat-resolved is fn (
+  (target : MemberTarget, request : (Int, List Int, Boolean, Int), grant : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  tail : Optional List Int
+) -> PathStat
+  tail
+    None then UnavailablePathStat
+    Some suffix then stat-kind ((target, request, suffix, grant), member-view target)
+
+stat-missed is fn (
+  query : Optional List Int, grant : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int)
+) -> PathStat
+  grant
+    Some fields then UnavailablePathStat
+    None then stat-matched-miss query
+
+stat-matched-miss is fn (query : Optional List Int) -> PathStat
+  query
+    None then UnavailablePathStat
+    Some path then MissingStatMember
+
+stat-result is fn (
+  (load : ComponentLoad, request : (Int, List Int, Boolean, Int)),
+  grant : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int)
+) -> PathStat
+  empty : List Int is Empty
+  target is component-target load
+  component-phase load
+    ComponentMissing then stat-missed (stat-remaining ((load, request), Some empty), grant)
+    ComponentReady then stat-resolved ((target, request, grant), stat-remaining ((load, request), target-path target))
+    otherwise UnavailablePathStat
+
+stat-stable is fn (
+  (load : ComponentLoad, request : (Int, List Int, Boolean, Int)),
+  (grant : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int), stable : Boolean)
+) -> PathStat
+  stable
+    false then UnavailablePathStat
+    true then stat-result ((load, request), grant)
+
+pub component-stat is fn (
+  (load : ComponentLoad, pending : Optional (Int, List Int, Boolean, Int)),
+  confirmation : (Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int), Boolean)
+) -> PathStat
+  pending
+    None then UnavailablePathStat
+    Some request then stat-stable ((load, request), confirmation)
+
+pub path-stat-fields is fn (
+  result : PathStat
+) -> Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  result
+    NamedStatFile fields then Some fields
+    otherwise absent
+
+pub path-stat-error is fn (result : PathStat, (missing : Int, not-directory : Int)) -> Optional Int
+  absent : Optional Int is None
+  result
+    MissingStatMember then Some missing
+    StatBaseFile then Some not-directory
+    otherwise absent
+
 pub component-descend is fn (
   load : ComponentLoad,
   grant : Optional ((Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int))

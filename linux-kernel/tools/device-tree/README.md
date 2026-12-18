@@ -848,6 +848,23 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4PathStat.test_child Ext4PathStat.test_admission Ext4PathStat.test_exhaustion Ext4PathStat.test_miss
 ```
 
+### Check a stat result by name
+
+Review the [component cases](test_ext4_path_stat.py) and [file
+views](test_range_file.py). Compare the [expected attributes and
+errors](../../step-4-root-block.md#completing-a-stat-search).
+These calls use invented inode records and observations only.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_path_stat.py -f -v \
+  Ext4PathStat.test_observe Ext4PathStat.test_not_directory Ext4PathStat.test_miss
+```
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_range_file.py -f -v \
+  RangeFile.test_path_stat RangeFile.test_path_stat_invalid RangeFile.test_grant RangeFile.test_metadata
+```
+
 ### Check the component loader
 
 Start with the [component contract](../../design/root-block.md#tk-ext4-component-load-001)

@@ -26,6 +26,14 @@ initial is begin (walk, budget)
 END = """
 complete is accept (found, (waiting is false, delivered is Some (facts, 20, 11264, 256, file-data)))
 """
+OBSERVE = """
+inspect-stat is filesystems ext4 component-stat
+stat-fields is filesystems ext4 path-stat-fields
+stat-error is filesystems ext4 path-stat-error
+no-grant : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int) is None
+stat-codes is (-2, -20)
+other is (7, path, true, 3)
+"""
 
 
 class Ext4PathStat(LookupComparison):
@@ -110,6 +118,35 @@ independent is accept (accept (accept (plain, mask), page), receipt)
             ("phase (descend (done, Some (q, folder-id)))", "ComponentUnavailable"),
         ], self.folder(), stop=18)
 
+    def test_observe(self):
+        request = (7, b"bin//shell", False, 3)
+        details = (request, FILE, (0, 0, 1024, 2), (0, 0, 0, 0, 0, 0))
+        self.compare_path([
+            ("stat-fields received", display(Some(details))),
+            ("stat-error (received, stat-codes)", "None"),
+            ("inspect-stat ((complete, Some other), (Some file-id, true))", "UnavailablePathStat"),
+            ("inspect-stat ((complete, Some q), (Some folder-id, true))", "UnavailablePathStat"),
+            ("inspect-stat ((complete, Some q), (no-grant, true))", "UnavailablePathStat"),
+            ("inspect-stat ((complete, Some q), (Some file-id, false))", "UnavailablePathStat"),
+            ("inspect-stat ((done, Some q), (Some folder-id, true))", "UnavailablePathStat"),
+            ("inspect-stat ((found, Some q), (Some file-id, true))", "UnavailablePathStat"),
+        ], self.child() + OBSERVE + """
+received is inspect-stat ((complete, Some q), (Some file-id, true))
+""")
+
+    def test_not_directory(self):
+        data = inode(13, mode=0o100644, size=5, sectors=2, mapping=leaf((0, 1, 30)))
+        self.compare_path([
+            ("base-error", "StatBaseFile"),
+            ("stat-fields base-error", "None"),
+            ("stat-error (base-error, stat-codes)", "Some -20"),
+            ("inspect-stat ((done, Some q), (Some file-id, true))", "UnavailablePathStat"),
+            ("inspect-stat ((done, Some other), (no-grant, true))", "UnavailablePathStat"),
+        ], self.bind("file-data", data) + OBSERVE + """
+done is accept (searched, (waiting is false, delivered is Some (facts, 17, 11264, 256, file-data)))
+base-error is inspect-stat ((done, Some q), (no-grant, true))
+""", path=b"shell/")
+
     def test_miss(self):
         self.compare_path([
             ("phase searched", "ComponentMissing"),
@@ -120,7 +157,15 @@ independent is accept (accept (accept (plain, mask), page), receipt)
             ("request (accept (mapped, failure))", "None"),
             ("request (cancel mapped)", "None"),
             ("query searched", "None"),
-        ], path=b"lost/child")
+            ("stat-error (absent-file, stat-codes)", "Some -2"),
+            ("stat-fields absent-file", "None"),
+            ("inspect-stat ((searched, Some other), (no-grant, true))", "UnavailablePathStat"),
+            ("inspect-stat ((searched, Some q), (Some file-id, true))", "UnavailablePathStat"),
+            ("inspect-stat ((mapped, Some q), (no-grant, true))", "UnavailablePathStat"),
+            ("inspect-stat ((cancel mapped, Some q), (no-grant, true))", "UnavailablePathStat"),
+        ], OBSERVE + """
+absent-file is inspect-stat ((searched, Some q), (no-grant, true))
+""", path=b"lost/child")
 
 
 if __name__ == "__main__":

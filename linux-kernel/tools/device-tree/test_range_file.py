@@ -157,6 +157,56 @@ zero is prepare (current, ((11, 2), sequential, 0, sequential))
                             "InvalidFileInterval", "None", "TransferRefused", "UnconfirmedFileRead",
                             data(MAX, b"", 0), "None", data(0, b"", 0), "UnconfirmedFileRead")
 
+    def test_path_stat(self):
+        # TK-DEC-559. The mount number, storage owner, device number
+        # and open description are independent.
+        times = (-1, 999999999, 13, 4, 5, 6)
+        expected = display(Some(((256, 13, 0o100644, 2, 1000, 1001, 5, 1024, 2), times)))
+        self.compare_ranges(f"""
+by-name is vfs immutable-file range-path-stat
+by-slot is vfs immutable-file range-slot-stat
+path : List Int is {display(b"bin//shell")}
+query is (9, path, true, 3)
+storage is (1000, 1001, 1024, 2)
+times is {display(times)}
+observation is Some (query, view, storage, times)
+permission is Some (query, view, 256, 1000, 1001)
+file-stat is Some (11, view, storage, times)
+file-access is Some (11, view, 256, 1000, 1001)
+named is by-name (observation, permission)
+held is by-slot ((state opened, Some (11, 1)), (file-stat, file-access))
+changed is {display((*VIEW[:5], 1, *VIEW[6:]))}
+shorter : List Int is {display(b"bin/shell")}
+absent : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
+(named, held, by-name (observation, absent),
+ by-name (observation, Some ((8, path, true, 3), view, 256, 1000, 1001)),
+ by-name (observation, Some ((9, shorter, true, 3), view, 256, 1000, 1001)),
+ by-name (observation, Some ((9, path, false, 3), view, 256, 1000, 1001)),
+ by-name (observation, Some ((9, path, true, 2), view, 256, 1000, 1001)),
+ by-name (observation, Some (query, changed, 256, 1000, 1001)),
+ by-name (observation, Some (query, view, 256, 1000, 1002)))
+""", expected, expected, *(["None"] * 7))
+
+    def test_path_stat_invalid(self):
+        self.compare_ranges("""
+by-name is vfs immutable-file range-path-stat
+path : List Int is Entry (120, Empty)
+blank : List Int is Empty
+q is (9, path, true, 3)
+zero is (0, path, true, 3)
+negative is (9, path, true, -1)
+missing is (9, blank, true, 3)
+bad is (7, 3, 1048576, 2097152, 13, 0, 5, 4096, 2)
+storage is (1000, 1001, 1024, 2)
+times is (0, 0, 0, 0, 0, 0)
+absent : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+(by-name (absent, Some (q, view, 256, 1000, 1001)),
+ by-name (Some (zero, view, storage, times), Some (zero, view, 256, 1000, 1001)),
+ by-name (Some (negative, view, storage, times), Some (negative, view, 256, 1000, 1001)),
+ by-name (Some (missing, view, storage, times), Some (missing, view, 256, 1000, 1001)),
+ by-name (Some (q, bad, storage, times), Some (q, bad, 256, 1000, 1001)))
+""", *(["None"] * 5))
+
     def test_metadata(self):
         invalid = []
         for i, value in enumerate((0, 0, -1, 0, 0, -1, -1, 4096, 0)):
