@@ -853,6 +853,7 @@ pub RootEntry is Union
 WalkQuery is Union
   ListingNames
   ExactName : List Int
+  StatName : (List Int, (Int, List Int, Boolean, Int))
   OpeningName : (List Int, (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int))
   OpeningDirectory : (Optional List Int, (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int))
 
@@ -870,6 +871,9 @@ directory-path is fn (
 ) -> (Int, Int, List Int, List (Int, Int), List Int)
   path
 
+stat-name is fn ((name : List Int, request : (Int, List Int, Boolean, Int))) -> Optional List Int
+  Some name
+
 opening-name is fn (
   (name : List Int, request : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int))
 ) -> Optional List Int
@@ -881,6 +885,7 @@ query-name is fn (query : WalkQuery) -> Optional List Int
     ListingNames then absent
     OpeningDirectory fields then absent
     ExactName name then Some name
+    StatName fields then stat-name fields
     OpeningName fields then opening-name fields
 
 directory-query is fn (
@@ -3960,6 +3965,113 @@ resume-component is fn (load : ComponentLoad, next : RootWalk) -> ComponentLoad
   load
     TrackedComponent fields then continue-component (fields, next)
     otherwise UnusableComponent
+
+# TK-DEC-558. Keep metadata requests separate from opens. The
+# directory owner grants a traversal, never a descriptor proposal.
+stat-next is fn (tail : Optional List Int) -> Optional List Int
+  absent : Optional List Int is None
+  tail
+    None then absent
+    Some bytes then filesystems ext4-directory next-name bytes
+
+stat-start is fn (
+  (entry : RootEntry, expected : (Int, List Int, Boolean, Int)), name : Optional List Int
+) -> RootWalk
+  name
+    None then UnavailableWalk
+    Some component then query-root (entry, StatName (component, expected))
+
+stat-granted-root is fn (
+  (entry : RootEntry, request : Optional (Int, List Int, Boolean, Int)),
+  (expected : (Int, List Int, Boolean, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> RootWalk
+  empty : List Int is Empty
+  tail is filesystems ext4-directory stat-tail ((empty, request), expected)
+  matching-view? (root-view entry, allowed)
+    false then UnavailableWalk
+    true then stat-start ((entry, expected), stat-next tail)
+
+pub stat-root is fn (
+  entry : RootEntry,
+  (request : Optional (Int, List Int, Boolean, Int),
+   grant : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)))
+) -> RootWalk
+  grant
+    None then UnavailableWalk
+    Some permission then stat-granted-root ((entry, request), permission)
+
+stat-searched is fn (
+  (name : List Int, request : (Int, List Int, Boolean, Int)),
+  (searched : List Int, found : (Boolean, Int, Int))
+) -> Optional (Int, List Int, Boolean, Int)
+  absent : Optional (Int, List Int, Boolean, Int) is None
+  name = searched
+    true then Some request
+    false then absent
+
+stat-query is fn (query : WalkQuery, result : (List Int, (Boolean, Int, Int))) -> Optional (Int, List Int, Boolean, Int)
+  absent : Optional (Int, List Int, Boolean, Int) is None
+  query
+    StatName fields then stat-searched (fields, result)
+    otherwise absent
+
+stat-walk-request is fn (
+  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, rows : List (Int, Int, Int, List Int), action : WalkRead)
+) -> Optional (Int, List Int, Boolean, Int)
+  absent : Optional (Int, List Int, Boolean, Int) is None
+  action
+    Searched result then stat-query (entry-query entry, result)
+    otherwise absent
+
+stat-search is fn (walk : RootWalk) -> Optional (Int, List Int, Boolean, Int)
+  absent : Optional (Int, List Int, Boolean, Int) is None
+  walk
+    DirectoryWalk fields then stat-walk-request fields
+    otherwise absent
+
+stat-finished is fn ((walk : RootWalk, action : ComponentAction)) -> Optional (Int, List Int, Boolean, Int)
+  absent : Optional (Int, List Int, Boolean, Int) is None
+  action
+    PendingComponent fields then absent
+    otherwise stat-search walk
+
+pub component-stat-request is fn (load : ComponentLoad) -> Optional (Int, List Int, Boolean, Int)
+  absent : Optional (Int, List Int, Boolean, Int) is None
+  load
+    TrackedComponent fields then stat-finished fields
+    otherwise absent
+
+stat-remaining is fn (
+  (load : ComponentLoad, expected : (Int, List Int, Boolean, Int)), path : Optional List Int
+) -> Optional List Int
+  absent : Optional List Int is None
+  path
+    None then absent
+    Some prefix then filesystems ext4-directory stat-tail ((prefix, component-stat-request load), expected)
+
+stat-child is fn (
+  (target : MemberTarget, expected : (Int, List Int, Boolean, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  name : Optional List Int
+) -> RootWalk
+  name
+    None then UnavailableWalk
+    Some component then begin-child (target, (Some allowed, StatName (component, expected)))
+
+stat-descent is fn (
+  load : ComponentLoad,
+  (expected : (Int, List Int, Boolean, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> ComponentLoad
+  target is component-target load
+  tail is stat-remaining ((load, expected), target-path target)
+  resume-component (load, stat-child ((target, expected, allowed), stat-next tail))
+
+pub component-stat-descend is fn (
+  load : ComponentLoad,
+  grant : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> ComponentLoad
+  grant
+    None then UnusableComponent
+    Some permission then stat-descent (load, permission)
 
 pub component-descend is fn (
   load : ComponentLoad,

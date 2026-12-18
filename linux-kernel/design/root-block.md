@@ -960,6 +960,25 @@ outcome grants access, spends a descriptor or authorizes another
 component. This protocol operates on byte selections on either board.
 Queue operation and stable media remain provider obligations.
 
+## TK-EXT4-STAT-PATH-001
+
+TK-DEC-558 carries the [namespace stat delegation](boot-stat.md#tk-vfs-stat-link-001)
+through the [component loader](#tk-ext4-component-load-001) without
+reserving a descriptor. Retain the positive mount owner, exact relative
+suffix, final follow choice and nonnegative link budget in a separate
+query. The root grant must match both that request and the allocated
+root view. Independent searches, listings and open requests cannot
+establish a stat result, even if they find the same inode.
+
+Expose the retained request only for a completed selection or a
+confirmed miss on the same component. For descent require a fresh
+matching grant for the directory, consume the checked prefix and use
+the next ordinary component. Repeated separators between components
+are equivalent during traversal. A changed spelling in the grant is
+still a different request. Preserve the visited directories, extent
+exclusions and remaining ticket interval. Do not follow a link or
+turn a missing next component into a listing.
+
 ## TK-EXT4-COMPONENT-CONTINUE-001
 
 TK-DEC-544 carries the [component loader](#tk-ext4-component-load-001)

@@ -1,0 +1,127 @@
+"""TK-EXT4-STAT-PATH-001. Observe invented ext4 members without an open."""
+
+import unittest
+
+from test_device_tree import Some, display
+from test_ext4 import REGION
+from test_ext4_blocks import USED, marked
+from test_ext4_component_continue import CHILD, FILE, FOLDER, ROOT
+from test_ext4_component_load import LOAD, PAGE, RECORD
+from test_ext4_descent import directory
+from test_ext4_extents import leaf
+from test_ext4_inode import inode
+from test_ext4_iteration import plan
+from test_ext4_lookup import MEMBERS, ONE, LookupComparison
+
+
+START = """
+start-stat is filesystems ext4 stat-root
+request is filesystems ext4 component-stat-request
+descend is filesystems ext4 component-stat-descend
+opening is filesystems ext4 component-delegation
+root-grant is Some (q, root-id)
+walk is start-stat (entry, (Some q, root-grant))
+initial is begin (walk, budget)
+"""
+END = """
+complete is accept (found, (waiting is false, delivered is Some (facts, 20, 11264, 256, file-data)))
+"""
+
+
+class Ext4PathStat(LookupComparison):
+    show_stages = True
+
+    def compare_path(self, cases, extra="", *, path=b"bin//shell", stop=21):
+        setup = self.bind("path", path) + self.bind_block("first", ONE)
+        setup += LOAD + f"""
+q is (7, path, false, 3)
+budget is (15, {stop}, 1024)
+root-id is {display(ROOT)}
+folder-id is {display(FOLDER)}
+file-id is {display(FILE)}
+""" + START + PAGE
+        self.root_entry(cases, bits=MEMBERS, prefix=marked(USED | {27, 30}), extra=setup + extra)
+
+    def folder(self):
+        item = inode(11, size=1024, sectors=2, mapping=leaf((0, 1, 27)))
+        return self.bind("directory", item) + RECORD
+
+    def child(self):
+        item = inode(13, mode=0o100644, size=5, sectors=2, mapping=leaf((0, 1, 30)))
+        return (self.folder() + self.bind_block("second", directory())
+                + self.bind("file-data", item) + CHILD + END)
+
+    def test_child(self):
+        request = display(Some((7, b"bin//shell", False, 3)))
+        self.compare_path([
+            ("query initial", plan(15, 3)),
+            ("request searched", "None"),
+            ("request done", request),
+            ("opening done", "None"),
+            ("query child", plan(18, 3)),
+            ("query checked", plan(19, 27)),
+            ("query found", display(Some((REGION, (20, 11264, 256, 1024))))),
+            ("phase complete", "ComponentReady"),
+            ("request complete", request),
+            ("opening complete", "None"),
+            ("filesystems ext4 target-path (target complete)", display(Some(b"bin/shell"))),
+            ("filesystems ext4 member-view (target complete)", display(Some(FILE))),
+            ("query (descend (complete, Some (q, file-id)))", "None"),
+        ], self.child())
+
+    def test_admission(self):
+        unavailable = "ComponentUnavailable"
+        self.compare_path([
+            ("phase (begin (wrong-root, budget))", unavailable),
+            ("phase (begin (changed, budget))", unavailable),
+            ("phase (begin (invalid, budget))", unavailable),
+            ("phase (begin (negative, budget))", unavailable),
+            ("phase (begin (ungranted, budget))", unavailable),
+            ("phase (descend (done, Some (q, root-id)))", unavailable),
+            ("phase (descend (done, Some (renamed, folder-id)))", unavailable),
+            ("phase (descend (done, Some (policy, folder-id)))", unavailable),
+            ("phase (descend (done, Some (allowance, folder-id)))", unavailable),
+            ("phase (descend (cancel searched, Some (q, folder-id)))", unavailable),
+            ("phase (descend (independent, Some (q, folder-id)))", unavailable),
+            ("request independent", "None"),
+            ("request done", display(Some((7, b"bin//shell", False, 3)))),
+            ("query (descend (done, Some (q, folder-id)))", plan(18, 3)),
+        ], self.folder() + self.bind("shorter", b"bin/shell") + self.bind("name", b"bin") + """
+other is (8, path, false, 3)
+renamed is (7, shorter, false, 3)
+policy is (7, path, true, 3)
+allowance is (7, path, false, 2)
+no-owner is (0, path, false, 3)
+bad is (7, path, false, -1)
+absent : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)) is None
+wrong-root is start-stat (entry, (Some q, Some (q, folder-id)))
+changed is start-stat (entry, (Some other, root-grant))
+invalid is start-stat (entry, (Some no-owner, Some (no-owner, root-id)))
+negative is start-stat (entry, (Some bad, Some (bad, root-id)))
+ungranted is start-stat (entry, (Some q, absent))
+plain is begin (filesystems ext4 root-search (entry, name), budget)
+independent is accept (accept (accept (plain, mask), page), receipt)
+""")
+
+    def test_exhaustion(self):
+        self.compare_path([
+            ("phase done", "ComponentReady"),
+            ("request done", display(Some((7, b"bin//shell", False, 3)))),
+            ("phase (descend (done, Some (q, folder-id)))", "ComponentUnavailable"),
+        ], self.folder(), stop=18)
+
+    def test_miss(self):
+        self.compare_path([
+            ("phase searched", "ComponentMissing"),
+            ("request mapped", "None"),
+            ("request searched", display(Some((7, b"lost/child", False, 3)))),
+            ("opening searched", "None"),
+            ("filesystems ext4 missed-open (miss searched)", "None"),
+            ("request (accept (mapped, failure))", "None"),
+            ("request (cancel mapped)", "None"),
+            ("query searched", "None"),
+        ], path=b"lost/child")
+
+
+if __name__ == "__main__":
+    unittest.main()

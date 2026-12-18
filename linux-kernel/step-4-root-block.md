@@ -1756,6 +1756,29 @@ Each run checked the source, dependencies and fresh executable before
 execution under the 512 MiB limit with swap disabled and 60 seconds
 per invocation.
 
+### Looking up a stat request without opening the file
+
+[TK-DEC-558](design/root-block.md#tk-ext4-stat-path-001) distinguishes
+a [stat query](kernel/filesystems/ext4.t) from an open and from an
+independent search. In the [child comparison](tools/device-tree/README.md#check-a-stat-lookup-without-an-open)
+the namespace delegates `bin//shell` to owner 7 with no final follow
+and a budget of three links. The allocated root and its search grant
+select `bin`. Tickets 15 through 17 verify the directory and inode 11.
+The next grant selects `shell` with tickets 18 through 20. The checked
+path is `bin/shell`. The original spelling survives both selections.
+Neither supplies an open request or allocates a descriptor.
+
+The [admission cases](tools/device-tree/test_ext4_path_stat.py)
+change the owner, path spelling, final follow decision, budget or
+view. Each change prevents traversal. Ending the ticket interval at
+18 permits verification of the parent only. A complete miss retains
+the stat request. Neither cancellation nor a failed read confirms
+the miss.
+
+All four cases passed both interpreter entry points, both hosted
+x86-64 builds, artifact checks and results in 252 seconds under
+the 512 MiB wrapper.
+
 ### Continuing a delegated component
 
 [TK-DEC-544](design/root-block.md#tk-ext4-component-continue-001)
