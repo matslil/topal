@@ -885,6 +885,23 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   RangeFile.test_grant RangeFile.test_metadata
 ```
 
+### Check mounted root attributes
+
+Review the [fixed records](test_ext4_root_load.py) and [mount
+confirmations](test_range_file.py). Compare [the selected volume,
+inode, visible fields and refusals](../../step-4-root-block.md#observing-the-mounted-root).
+Only invented bytes and mount values are used here.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_root_load.py -f -v \
+  Ext4RootLoad.test_root_stat Ext4RootLoad.test_root_stat_flags Ext4RootLoad.test_root_stat_time Ext4RootLoad.test_root
+```
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_range_file.py -f -v \
+  RangeFile.test_root_stat RangeFile.test_directory_stat RangeFile.test_path_stat RangeFile.test_path_stat_invalid
+```
+
 ### Check the component loader
 
 Start with the [component contract](../../design/root-block.md#tk-ext4-component-load-001)
@@ -1250,7 +1267,7 @@ It refuses workspace creation and tool execution through the harness.
 rtk proxy python3 -B linux-kernel/tools/device-tree/ext4_queue_inputs.py
 ```
 
-Compare the two lines to the [inputs with directory attributes](../../step-4-root-block.md#retrying-a-child-read-after-a-failed-copy).
+Compare the two lines to the [inputs with mounted root attributes](../../step-4-root-block.md#retrying-a-child-read-after-a-failed-copy).
 The earlier [publication](../../step-4-root-block.md#joining-whole-hosted-unions)
 and [retry](../../step-4-root-block.md#initializing-inactive-union-fields)
 measurements used a different version of the file owner. A missing

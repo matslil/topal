@@ -3695,10 +3695,79 @@ stat-target is fn (
   (lookup : RootLookup, inode : Inode, facts : (Int, Int, Int, Int, Int, Int)),
   selection : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
 ) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  stat-checked-inode (inode, selection)
+
+stat-checked-inode is fn (
+  inode : Inode, selection : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
   absent : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
   inode
     ChecksummedInode fields then stat-record (fields, selection)
     otherwise absent
+
+# TK-DEC-561. A terminal mount has no relative component. Keep its
+# identity separate from both a description and a named member.
+root-stat-reply is fn (
+  (owner : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), storage : (Int, Int, Int, Int), times : (Int, Int, Int, Int, Int, Int))
+) -> Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  Some ((owner, view), storage, times)
+
+root-stat-fields is fn (
+  (inode : Inode, mode : Int, links : Int, length : Int, sectors : Int, flags : Int, generation : Int),
+  selection : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  flags = 524288
+    false then absent
+    true then root-stat-result (stat-checked-inode (inode, selection))
+
+root-stat-result is fn (attributes : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))) -> Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  attributes
+    None then absent
+    Some fields then root-stat-reply fields
+
+root-stat-entry is fn (
+  (observation : InodeMap, directory : Root), selection : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  directory
+    DirectoryRoot fields then root-stat-fields (fields, selection)
+    otherwise absent
+
+root-stat-granted is fn (
+  (entry : RootEntry, pending : Optional Int), (owner : Int, allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  same is (owner > 0) and (pending = (Some owner))
+  same and (matching-view? (root-view entry, allowed))
+    false then absent
+    true then root-stat-selected (entry, (owner, allowed))
+
+root-stat-selected is fn (
+  entry : RootEntry, selection : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  entry
+    AllocatedDirectory fields then root-stat-entry (fields, selection)
+    otherwise absent
+
+pub mounted-root-stat is fn (
+  (entry : RootEntry, pending : Optional Int),
+  (grant : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), stable : Boolean)
+) -> Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  stable
+    false then absent
+    true then root-stat-permission ((entry, pending), grant)
+
+root-stat-permission is fn (
+  (entry : RootEntry, pending : Optional Int), grant : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  grant
+    None then absent
+    Some allowed then root-stat-granted ((entry, pending), allowed)
 
 file-stat is fn (
   (target : MemberTarget, id : Int, observed : (Int, Int, Int, Int, Int, Int, Int, Int, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),

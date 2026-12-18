@@ -1020,6 +1020,23 @@ descent grant. Keep mount-root observations and symbolic links outside
 this decision. The [mount owner](immutable-file-description.md#tk-vfs-path-stat-001)
 checks the type before constructing the visible mode.
 
+## TK-EXT4-ROOT-STAT-001
+
+TK-DEC-561 observes the [allocated root](#tk-ext4-root-load-001) when
+the [namespace](boot-stat.md#tk-vfs-stat-link-001) selects a terminal
+external directory. Require the selected positive mount number, the
+same number and exact root view in the permission, and stable metadata.
+Use the retained checked directory inode with only the extents flag,
+as for [ordinary directory members](#tk-ext4-stat-directory-001).
+Use the same ownership, sector and time checks as [other inodes](#tk-ext4-file-stat-001).
+
+Keep the mount number and root view together in the reply to the
+[mount owner](immutable-file-description.md#tk-vfs-root-stat-001).
+The mount itself has no relative name to search. Never substitute an
+empty suffix for an absent selection. An incomplete root load, changed
+volume, missing grant or unsupported record supplies no reply. No
+additional read, listing or open is required.
+
 ## TK-EXT4-COMPONENT-CONTINUE-001
 
 TK-DEC-544 carries the [component loader](#tk-ext4-component-load-001)
