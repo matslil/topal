@@ -3565,6 +3565,51 @@ requested-open-load is fn (
     MemberFile fields then load-open-window (fields, (owner, view, offset, amount, grant))
     otherwise NoFileLoad
 
+# TK-EXT4-DATA-RANGES-001. Reuse the read path's verified layout and
+# containing directory. The VFS sees only logical byte intervals.
+data-leaf is fn (
+  (limits : (Int, Int), bounds : (Int, Int, Int, Int), bytes : List Int),
+  (directory-map : List Int, ancestors : List (Int, Int))
+) -> Optional List (Int, Int)
+  filesystems ext4-extents member-data ((limits, bounds), (bytes, directory-map, ancestors))
+
+data-window is fn (
+  (context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), limits : (Int, Int), bounds : (Int, Int, Int, Int), bytes : List Int, containing : (List Int, List (Int, Int)), tickets : List Int)
+) -> Optional List (Int, Int)
+  data-leaf ((limits, bounds, bytes), containing)
+
+data-map is fn (window : FileWindow) -> Optional List (Int, Int)
+  absent : Optional List (Int, Int) is None
+  window
+    NoWindow then absent
+    PreparedWindow fields then data-window fields
+
+bind-data is fn (
+  (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int)), ranges : Optional List (Int, Int)
+) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int))
+  absent : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int)) is None
+  ranges
+    None then absent
+    Some rows then Some (id, view, rows)
+
+file-data is fn (
+  (target : MemberTarget, id : Int, observed : (Int, Int, Int, Int, Int, Int, Int, Int, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  cache-clear : Boolean
+) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int))
+  absent : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int)) is None
+  same is (observed = allowed) and (matching-view? (member-view target, observed))
+  (cache-clear and (id > 0)) and same
+    false then absent
+    true then bind-data ((id, observed), data-map (prepare-file (file-source target)))
+
+pub open-data-ranges is fn (
+  result : MemberOpen, cache-clear : Boolean
+) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int))
+  absent : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int)) is None
+  result
+    MemberFile fields then file-data (fields, cache-clear)
+    otherwise absent
+
 pub open-file-load is fn (
   (result : MemberOpen, request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)),
   grant : (Int, Int, Int)

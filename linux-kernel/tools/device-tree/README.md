@@ -578,6 +578,30 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4RootLoad.test_scheduled Ext4RootLoad.test_scheduled_relocated Ext4RootLoad.test_scheduled_free
 ```
 
+## Check the data ranges of an open file
+
+Review the [inode leaf cases](test_ext4_extents.py) and the [open
+cases](test_ext4_open.py). The first caller needs only the extents
+module. The second adds CRC32C, ext4 and the directory module to the
+[hosted comparison](#check-the-published-directory-modules). All
+inodes, grants and block numbers are invented.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_extents.py -f -v \
+  Ext4Extents.test_data_ranges Ext4Extents.test_windows Ext4Extents.test_format \
+  Ext4Extents.test_exclusions Ext4Extents.test_intervals
+```
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_open.py -f -v \
+  Ext4Open.test_data_ranges Ext4Open.test_open_load
+```
+
+Check the [three logical intervals](../../step-4-root-block.md#deriving-logical-data-ranges)
+under both description identities. A missing cache confirmation or
+stale grant must withhold the entire map. A hole-only file should
+supply an empty list. A malformed leaf should supply no list.
+
 ## Check a root data block
 
 Start with the [extent cases](test_ext4_extents.py) and the

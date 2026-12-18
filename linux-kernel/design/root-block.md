@@ -715,6 +715,30 @@ failed read has no piece to deliver. Provider acceptance and application
 delivery are separate observations. Neither confers authority to open
 a file or mount a volume.
 
+## TK-EXT4-DATA-RANGES-001
+
+TK-DEC-552 supplies [sparse seek information](../knowledge/common/kernel-design.md#lk-core-ext4-014--sparse-file-positions)
+from the same immutable target used for [file reads](#tk-ext4-file-001).
+Require the positive description identity, exact observed and granted
+view, matching regular target and a stable owner confirmation that no
+additional cached data contributes to the map. Withhold the entire
+map if any of these is unavailable.
+
+Validate the file representation and complete inode leaf with the
+same directory exclusions as a read. Return the description, view
+and ordered half-open logical byte intervals of initialized storage.
+Clip each interval to file size and omit empty intervals. Keep
+adjacent intervals in logical order even if the physical addresses
+decrease. Gaps and unwritten runs contribute no data in this profile.
+A valid empty list describes no data. A missing map means the search
+cannot proceed. Never report a malformed leaf as a sparse file.
+
+The map gives no physical addresses, read grants or allocation
+receipts. Seeking consumes no storage tickets. A subsequent read still
+checks the selected block's allocation before using any stored bytes.
+The owner must keep the file and cache observation stable for the call.
+Live cache tracking and external extent nodes remain open.
+
 ## TK-EXT4-FILE-LOAD-001
 
 TK-DEC-542 schedules one [range request](#tk-ext4-range-001) from

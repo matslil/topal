@@ -257,16 +257,48 @@ clip is fn (
     true then unmapped (0, 0, 0)
     false then split-position ((position, size, left), runs)
 
+file-bounds? is fn ((size : Int, kind : Int, length : Int, flags : Int)) -> Boolean
+  fits is (length >= 0) and (length <= (size * 4294967295))
+  ((file-block-size? size) and fits) and (plain-file? (kind, flags))
+
+# TK-EXT4-DATA-RANGES-001. Preserve logical order and discard physical
+# positions. A run can start beyond EOF, including in an empty file.
+add-data is fn (
+  (prior : List (Int, Int), size : Int, length : Int),
+  (logical : Int, first : Int, stop : Int)
+) -> List (Int, Int)
+  start is logical * size
+  limit is minimum (length, start + ((stop - first) * size))
+  start < limit
+    true then prior append (start, limit)
+    false then prior
+
+data-ranges is fn (
+  (size : Int, kind : Int, length : Int, flags : Int), runs : Optional List (Int, Int, Int)
+) -> Optional List (Int, Int)
+  absent : Optional List (Int, Int) is None
+  empty : List (Int, Int) is Empty
+  runs
+    None then absent
+    Some rows then Some (rows fold empty { result, row } add-data ((result, size, length), row))
+
+pub member-data is fn (
+  (limits : (Int, Int), bounds : (Int, Int, Int, Int)),
+  input : (List Int, List Int, List (Int, Int))
+) -> Optional List (Int, Int)
+  absent : Optional List (Int, Int) is None
+  file-bounds? bounds
+    false then absent
+    true then data-ranges (bounds, member-runs (limits, input))
+
 # The file owner supplies only the table retained from file-runs.
 pub file-window is fn (
   (size : Int, kind : Int, length : Int, flags : Int),
   (position : Int, count : Int, table : Optional List (Int, Int, Int))
 ) -> Optional (Int, Int, Int, Boolean, Int, Int, Int)
   absent : Optional (Int, Int, Int, Boolean, Int, Int, Int) is None
-  valid is file-block-size? size
-  fits is (length >= 0) and (length <= (size * 4294967295))
   request is ((position >= 0) and (position < 9223372036854775808)) and (count >= 0)
-  ready is (valid and fits) and (request and (plain-file? (kind, flags)))
+  ready is request and (file-bounds? (size, kind, length, flags))
   table
     None then absent
     Some runs then checked-window ((ready, position, size, minimum (count, length - position)), runs)
