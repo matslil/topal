@@ -2449,6 +2449,26 @@ interpreter modes and both hosted x86-64 profiles, including the
 artifact checks. The caller uses invented inode records and copy
 receipts. No native directory operation was exercised.
 
+#### From a mount name to a stat record
+
+The [mount caller](tools/device-tree/README.md#check-a-mounted-root-record-after-the-queue-load)
+checks that `stat` and `lstat` on `/disk`, an empty name relative to
+that working directory with `AT_EMPTY_PATH`, and `newfstatat` on
+`/disk/` all select mount 7. Only the last route goes through the
+complete record comparison. The namespace supplies no relative suffix
+for it. In contrast, `/disk/bin` delegates `bin` and cannot consume
+the saved root reply.
+
+The [root load](#selecting-every-read-on-one-queue) ends on submission
+five with ticket 14 at sector 2112. The [root observation](#observing-the-mounted-root)
+reports inode 2, mode `040755`, three links, user 1000, group 1001,
+4096 bytes, eight sectors and a preferred I/O size of 4096. All
+144 bytes offered and returned agree with the independent record.
+A 143-byte destination gives `EFAULT` without output. Withholding
+the copy receipt yields no result. Both interpreter modes and both
+hosted profiles passed, including the artifact checks. All queue and
+copy reports were synthetic.
+
 #### Following sparse seeks on one queue
 
 The [paired callers](tools/device-tree/README.md#check-a-sparse-seek-before-a-read)
@@ -2887,6 +2907,12 @@ identifies each caller and its twelve modules.
 | --- | --- |
 | Publication | `4a40fa284e00fa5569b9bdffba048cb848225ef12652fff0ad855ec4c9c636ba` |
 | Retry | `b6bc7b0d885523f19a04249a0d311484cf26def72049058662d53a1c7195e67a` |
+
+The 23-submission retry passed both interpreter checks and both
+hosted builds, artifact checks and result comparisons. The three
+stat controls covering the mount, a directory and an open file ran
+with the retry in 409 seconds under the 512 MiB limit. Only source
+identity was compared for the separate publication caller.
 
 #### Hosted compiler resources
 
