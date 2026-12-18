@@ -245,14 +245,146 @@ synthetic `bin/shell` example reaches the second component's inode request.
 An [exact search](step-4-root-block.md#searching-for-one-name) can
 select one component in a plain directory even when listing it would
 require hash cookies. A search result supplies no listing or second lookup.
+The [component loader](step-4-root-block.md#scheduling-one-pathname-component)
+selects each bitmap, directory block and inode slot within the owner's
+ticket and capacity limits. Only a completed miss can retain a missing
+open request. A granted child search continues with the parent's ticket
+history and supplies a checked target for `bin/shell`.
+The [delegated continuation](step-4-root-block.md#continuing-a-delegated-component)
+keeps the original request and remaining read grant across a directory.
+A relative link changes the request and consumes one expansion.
+Only a matching grant for that new request can authorize descent.
+An absolute link hands the text and unconsumed suffix to the namespace.
+The [single queue comparison](step-4-root-block.md#following-the-queue-to-a-name)
+uses the [full loader and search together](step-4-root-block.md#hosted-compiler-resources)
+and follows 21 synthetic transfers to the inode request for `bin`.
+A missing name and an invalid directory checksum give separate answers.
+The [22nd transfer](step-4-root-block.md#reading-the-selected-inode)
+supplies the selected inode. The reader rejects a record checksummed
+for another allocated slot. [Moving the table](step-4-root-block.md#moving-the-inode-table)
+changes both inode requests. The same bytes at the old offset no
+longer supply a target. These hosted checks use invented sectors.
+The [regular file comparison](step-4-root-block.md#following-a-regular-file-open-on-the-same-queue)
+follows the same port to a verified `shell` inode. Offering a backing
+for the open requires the separate grant for that file.
+The [descriptor check](step-4-root-block.md#installing-a-descriptor-after-the-queue-lookup)
+first checks the mount request separately. The combined caller
+resolves `/disk/shell`, installs descriptor 4 and selects five bytes
+in both interpreter modes and both hosted compiler profiles.
+The [1 KiB block case](step-4-root-block.md#reading-through-the-installed-descriptor)
+follows 14 transfers through a five-byte read and EOF, including
+in the combined pathname comparison. A mismatched copy receipt leaves
+the first five bytes available at offset zero.
+The [ext4 file loader](step-4-root-block.md#scheduling-a-file-window)
+retains the selection through partial reports and checks the accepted
+piece and remaining VFS window before reading a second block.
+The [VFS proposal](step-4-source-descriptors.md#waiting-for-the-storage-provider)
+keeps the original description and window with the accepted bytes.
+An [ext4 confirmation](step-4-root-block.md#confirming-a-piece-on-the-same-open)
+is required before the VFS continues the read or offers a transfer.
+The [next request on the same open](step-4-root-block.md#starting-the-next-read-on-the-same-open)
+uses the unused tickets from the completed load and checks allocation
+again even for the same block.
+The [two-read queue case](step-4-root-block.md#reading-twice-through-one-descriptor)
+uses the same descriptor for `abc`, the short read `de` and EOF.
+The [positional read](step-4-root-block.md#reading-across-two-blocks-on-one-queue)
+follows 18 transfers across two extents. It returns seven bytes
+at offset 1021 and leaves the next sequential request at zero.
+The [arithmetic seek checks](step-4-source-descriptors.md#seeking-in-a-file-supplied-on-demand)
+use the size at open and share position across aliases. They cover
+reads after a move, signed limits and stale references. An [end-relative
+seek on the same queue](step-4-root-block.md#seeking-before-the-two-block-read)
+selects offset 1021. An ordinary seven-byte read then leaves just the
+last byte at 1028. The [data map](step-4-root-block.md#deriving-logical-data-ranges)
+uses the open inode, checks the grant and clips initialized runs at EOF.
+The [descriptor searches](step-4-source-descriptors.md#searching-for-data-and-holes)
+distinguish a missing map from a confirmed `ENXIO` and publish the
+position across aliases only on a matching decision. The [queue
+comparison](step-4-root-block.md#following-sparse-seeks-on-one-queue)
+follows an unwritten block and a gap to five bytes at 2048. Live
+cache tracking and native sparse seeks remain open.
+The [open inode comparison](step-4-root-block.md#observing-an-open-inode)
+distinguishes allocated sectors, byte length and preferred I/O size.
+It also checks ownership and all three file times on a stable view.
+The [descriptor owner](step-4-source-descriptors.md#observing-regular-file-attributes-through-an-alias)
+checks the live alias, inode view and mount confirmation together.
+The [queue comparisons](step-4-root-block.md#from-a-pathname-to-a-stat-record)
+match all 144 bytes for pathname `newfstatat`, empty-name `newfstatat`
+and `fstat` after ten synthetic submissions per caller. The pathname
+case needs no descriptor table. The other caller retains offset zero.
+The [slot decision](step-4-source-descriptors.md#checking-a-missing-slot-before-stat-delivery)
+distinguishes a confirmed `EBADF` from a stale response and checks
+capacity only for a complete live record.
+The [empty-name comparison](step-4-source-descriptors.md#observing-a-regular-file-with-an-empty-name)
+checks mounted regular files through `newfstatat` and refuses
+crossed alias replies. A regular file cannot be a relative base.
+An [independent stat lookup](step-4-root-block.md#looking-up-a-stat-request-without-opening-the-file)
+retains the request through two directory searches without proposing
+a descriptor.
+The [regular file observation](step-4-root-block.md#completing-a-stat-search)
+checks path and descriptor agreement, confirmed misses and a
+trailing separator on a regular file.
+The [directory member](step-4-root-block.md#observing-a-directory-member)
+keeps its type through the mount decision. A terminal separator
+needs no directory listing. A remaining component requires resolution.
+The [directory record](step-4-root-block.md#from-a-directory-name-to-a-stat-record)
+matches all 144 bytes for `/disk/bin///` after ten synthetic submissions.
+The [mounted root](step-4-root-block.md#observing-the-mounted-root)
+uses the retained inode 2 with a separate confirmation of the
+selected mount. No directory listing or further read is needed.
+The [queue caller](step-4-root-block.md#from-a-mount-name-to-a-stat-record)
+checks the four selectors and the full `/disk/` record after five
+synthetic submissions. A child request cannot use that reply.
+An [opened directory](step-4-root-block.md#observing-an-open-directory)
+retains its own checked inode and listing. The directory owner
+compares the selected reference and all rows before the mount
+confirms the visible fields.
+The [directory descriptor](step-4-root-block.md#metadata-through-a-directory-descriptor)
+uses those fields for `fstat` and empty-name `newfstatat`. The
+child case keeps the next directory entry after the first page.
+The [initial storage request](step-4-source-descriptors.md#starting-a-read-on-the-right-open-description)
+identifies the live open description. The [retained file](step-4-root-block.md#retaining-the-opened-file-for-a-read)
+supplies the checked inode for that description. A different open
+of the same file cannot start its loader.
+The [installation check](step-4-source-descriptors.md#confirming-a-new-file-description)
+requires the full proposed table and matching first acquisition.
+With [two opens of the same sparse inode](step-4-root-block.md#opening-the-same-sparse-inode-twice),
+the second description assembled a five-byte offer across a hole
+and an unwritten extent without a storage request.
+The [child directory read](step-4-root-block.md#reading-through-a-child-directory-on-one-queue)
+follows 19 transfers for `/disk/bin//shell`, installs descriptor 4
+and offers `abcde`. With [whole union joins](step-4-root-block.md#joining-whole-hosted-unions),
+the same application also checks the rejected copy, the next request
+at offset zero and the successful copy through EOF. Both interpreter
+modes and the hosted x86-64 results at `-O0` and `-O2` passed.
+The [longer retry](step-4-root-block.md#retrying-a-child-read-after-a-failed-copy)
+starts four more transfers on the same queue after rejecting the first
+receipt. With the [revised sector selection](step-4-root-block.md#selecting-bytes-from-a-sector),
+the 23-submission delegated retry and 18-submission root retry both
+passed both interpreter modes and the hosted x86-64 checks at `-O0`
+and `-O2`. With [smaller checked expressions](step-4-root-block.md#storing-custom-generator-metadata-with-its-traversal),
+the 23-submission full pathname retry also passed both interpreter
+modes, both hosted builds, the artifact checks and both results.
+The same description retries at offset zero, rechecks allocation,
+reads `abcde` again, accepts the matching receipt and reaches EOF.
+Live storage and a mounted root remain open.
 The [short link reader](step-4-root-block.md#reading-a-short-symbolic-link)
 keeps that path separate from the text in the inode. It checks the
 mount, suffix and inode grant before replying to a delegated link read.
 The [delegated open](step-4-root-block.md#opening-an-ext4-member)
 can use one ordinary name from a final relative link to continue in
 the containing directory. The synthetic `/bin/sh` open selects
-`busybox` under a separate grant and returns descriptor 0. No program
-was run from that file. A [pathname from the VFS](step-4-root-block.md#searching-from-a-delegated-pathname)
+`busybox` under a separate grant and returns descriptor 0. The
+[first read](step-4-root-block.md#reading-the-target-of-a-relative-link)
+rejects both earlier inode tickets and offers the five text bytes
+`hello`. The [remaining alias](step-4-root-block.md#reading-through-the-surviving-alias)
+reads `ell` at offset 1 after the original slot closes.
+With [one synthetic queue and inherited descriptors](step-4-root-block.md#following-a-relative-link-on-one-queue),
+the same `/bin/sh` request rechecks the directory for `busybox`.
+The 15-submission open rejects stale grants. The 19-submission read
+returns `hello` through descriptor 4 and reaches EOF. Both interpreter
+modes and the hosted x86-64 checks at `-O0` and `-O2` passed. No
+program was run from that file. A [pathname from the VFS](step-4-root-block.md#searching-from-a-delegated-pathname)
 now supplies successive names to the root and child directory search.
 The synthetic `/disk/bin//shell` comparison reaches the same descriptor
 through two directory grants and a final regular-file decision.
@@ -1396,8 +1528,11 @@ merely because a PR is open.
 
 ## Review packaging
 
-The open Step 4 work is consolidated into one PR against the repository default
-branch. Definition, specification, implementation and qualification stages remain
-separate commits. Further Step 4 increments update that PR. Previously published
-increment PRs retain their historical review/evidence references and are
-superseded by the consolidated PR. No automatic merge is authorized.
+[PR #1027](https://github.com/matslil/topal/pull/1027) consolidates the earlier
+Step 4 work against the default branch and is ready for human review.
+The [follow-up PR #1041](https://github.com/matslil/topal/pull/1041) starts
+from that branch so its diff shows the root lookup work separately.
+Review and merge the base first. Check GitHub for the current bases,
+heads and review state before updating either PR. Keep each further
+stage in its own commit on the active follow-up. Earlier increment PRs
+retain their historical evidence. No automatic merge is authorized.

@@ -649,6 +649,7 @@ impl Generator<'_> {
                     tag: value.to_string(),
                     payloads,
                     sum: sum.clone(),
+                    original: None,
                 }
             }
             CompilerExpressionKind::Tuple(values) => LlValue::Tuple(

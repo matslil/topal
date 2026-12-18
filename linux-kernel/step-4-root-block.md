@@ -697,6 +697,15 @@ on x86-64. It does not publish or execute a freestanding reader.
 
 ## Primary ext4 record
 
+The layout decoder shares a 340-byte prefix for its field reads.
+The last field it needs is the high block count at offsets 336
+through 339. An otherwise ordinary header with only byte 339 set
+to one exceeds the partition. Losing that last byte would turn the
+rejection into an apparent fit. The [wide count case](tools/device-tree/test_ext4.py)
+checks this boundary and a valid high count on a larger partition.
+The complete 1024-byte record still supplies octet validation,
+the algorithm, checksum, seed and reserved inode numbers.
+
 The [filesystem comparison](tools/device-tree/test_ext4.py) sends the
 [primary read](kernel/filesystems/ext4.t) through the board, partition
 and transfer modules. With 512-byte logical blocks the two reads start
@@ -1684,6 +1693,1633 @@ uses fixed byte lists. Indexed inodes, hash cookies, live permission
 decisions and storage remain open. No image, VM or paused diagnostic
 was used.
 
+### Scheduling one pathname component
+
+[TK-DEC-541](design/root-block.md#tk-ext4-component-load-001) gives
+the [filesystem](kernel/filesystems/ext4.t) responsibility for the
+next read after an exact search begins. The owner starts a
+`component-load` with that walk, a ticket interval and reusable
+capacity. It asks for `component-request` and passes the reader
+report to `component-return`. The loader keeps the selected region,
+request and checked predecessor. It accepts a waiting report without
+data and checks each completed delivery before decoding it.
+
+The [small cases](tools/device-tree/test_ext4_component_load.py)
+start with an allocated root. Tickets 11 through 14 have already
+been used. For a single block the new requests are as follows.
+
+| Ticket | Byte offset | Count | Purpose |
+| ---: | ---: | ---: | --- |
+| 15 | 3072 | 1024 | Check allocation of block 25 |
+| 16 | 25600 | 1024 | Search the complete directory |
+| 17 | 10752 | 256 | Verify inode 11 for `bin` |
+
+With 17 as the exclusive end, the miss for `Bin` was complete.
+Only the delegated search retained the original `Bin/shell` request
+for `missed-open`. The hit for `bin` needed another ticket. Exhaustion
+gave neither a target nor a miss. With 18 as the end, the reader
+returned the directory after verifying the selected slot. It retained
+1024 bytes of capacity throughout.
+
+For two blocks, finding the name in the first block left the search
+pending. Tickets 17 and 18 selected another bitmap read and block
+29. The slot request moved to ticket 19. Changing the final checksum
+byte prevented the request. A listing, an earlier ticket, insufficient
+capacity and an empty interval all failed admission. A changed
+generation, ticket, offset, count or length prevented advancement.
+Cancellation survived a late reply. A contradictory report and
+completion without data both produced a read failure.
+
+A second [granted search](design/root-block.md#tk-ext4-descent-001)
+starts from the verified directory. It cannot reuse ticket 17.
+Tickets 18 through 20 read the bitmap, child directory at block 27
+and inode 13 at offset 11264. The final target retained `bin/shell`,
+the regular file mode and the five-byte length. This verifies
+metadata only. No file data or process image was loaded.
+
+The first representation kept a directory in each of several
+alternatives. The [hosted compiler](../src/topal-compiler/src/codegen/llvm_types_and_runtime.rs)
+gives each payload its own fields. The child comparison and the
+combined queue comparison both ended with code 241 after the file
+interpreter result and before a confirmed `-O0` build. The reports
+do not establish a cause. The revised loader keeps one walk and a
+separate pending selection, miss or checked inode. Projecting the
+target reuses the exact search on the retained walk. It accepts no
+new name, inode number or delivery.
+
+All eight [component comparisons](tools/device-tree/README.md#check-the-component-loader)
+passed with the revised loader in both interpreter modes and on
+hosted x86-64 at `-O0` and `-O2`. A record sealed for inode 13
+at the location selected for inode 11 produced neither a target nor
+a miss. A completed target survived a late contradictory report.
+Each run checked the source, dependencies and fresh executable before
+execution under the 512 MiB limit with swap disabled and 60 seconds
+per invocation.
+
+### Looking up a stat request without opening the file
+
+[TK-DEC-558](design/root-block.md#tk-ext4-stat-path-001) distinguishes
+a [stat query](kernel/filesystems/ext4.t) from an open and from an
+independent search. In the [child comparison](tools/device-tree/README.md#check-a-stat-lookup-without-an-open)
+the namespace delegates `bin//shell` to owner 7 with no final follow
+and a budget of three links. The allocated root and its search grant
+select `bin`. Tickets 15 through 17 verify the directory and inode 11.
+The next grant selects `shell` with tickets 18 through 20. The checked
+path is `bin/shell`. The original spelling survives both selections.
+Neither supplies an open request or allocates a descriptor.
+
+The [admission cases](tools/device-tree/test_ext4_path_stat.py)
+change the owner, path spelling, final follow decision, budget or
+view. Each change prevents traversal. Ending the ticket interval at
+18 permits verification of the parent only. A complete miss retains
+the stat request. Neither cancellation nor a failed read confirms
+the miss.
+
+All four cases passed both interpreter entry points, both hosted
+x86-64 builds, artifact checks and results in 252 seconds under
+the 512 MiB wrapper.
+
+### Completing a stat search
+
+[TK-DEC-559](design/root-block.md#tk-ext4-stat-result-001) keeps
+three decisions separate. The [directory search](#looking-up-a-stat-request-without-opening-the-file)
+establishes the name, the inode owner supplies a stable file view and
+the [mount owner](design/immutable-file-description.md#tk-vfs-path-stat-001)
+confirms which fields are visible. A new request cannot consume the
+old observation merely by selecting the same inode.
+
+The [component cases](tools/device-tree/README.md#check-a-stat-result-by-name)
+use a five-byte file with two allocated sectors. They compare the
+original spelling, complete view and attributes, and withhold the
+result for a changed follow decision, stale view, unfinished read or
+absent confirmation. The regular file `shell/` requires a directory.
+The first missing component in `lost/child` terminates the search
+before an inode read. These two outcomes give `ENOTDIR` and `ENOENT`
+respectively, with no fields.
+
+The [file owner comparison](tools/device-tree/test_range_file.py)
+uses mount 9, storage owner 7, description 11 and encoded device 256.
+It obtains identical attributes by name and by descriptor, including
+timestamps and allocated sectors. A different owner, spelling, follow
+choice, allowance, inode generation or group prevents publication.
+The identity-mapping constraint and stable-view requirement still
+apply. All three component cases and four file owner cases passed in
+both interpreter modes and both hosted builds (`-O0` and `-O2`),
+including artifact checks, under the 512 MiB limit. Live credentials,
+mount changes and symbolic link handling remain open.
+
+### Observing a directory member
+
+[TK-DEC-560](design/root-block.md#tk-ext4-stat-directory-001) keeps
+the type separate from the permission and special bits through the
+[mount decision](design/immutable-file-description.md#tk-vfs-path-stat-001).
+The [component comparison](tools/device-tree/README.md#check-a-directory-stat-result)
+uses inode 11 in the last available read, ticket 17. Both `bin` and
+`bin///` select the same directory with length 1024, two links and
+two allocated sectors. Each reply retains its own request spelling.
+There is no ticket for reading the directory contents.
+
+A remaining name, including an unresolved dot, cannot give the
+directory's attributes. Zero sectors or flags outside this profile
+also withhold the result. A missing grant, another view, changed
+follow decision or withdrawn stability confirmation gives no fields.
+These cases provide no lookup error.
+
+The [mount comparison](tools/device-tree/test_range_file.py) uses a
+different directory with three links and the set-group-ID bit. Its
+visible mode must be `042755`. A regular-file grant on this directory
+or a directory grant on the regular file withholds the record. A
+matching unsupported type is also insufficient.
+
+All eight component cases and five mount and file cases passed in
+both interpreter modes, both hosted x86-64 builds, artifact checks
+and results under the 512 MiB limit. The terminal mount has its own
+selection below.
+
+### Observing the mounted root
+
+[TK-DEC-561](design/root-block.md#tk-ext4-root-stat-001) takes the
+mount selected by the namespace and the [allocated root](#loading-the-allocated-root)
+from the same volume. It uses no relative name, listing or additional
+read. The [mount owner](design/immutable-file-description.md#tk-vfs-root-stat-001)
+requires the selected mount, the reported mount and the current
+permission to agree on the same operation.
+
+The [fixed root cases](tools/device-tree/README.md#check-mounted-root-attributes)
+use mount 9 on storage device 7. The checked inode 2 has three links,
+4096 bytes, eight allocated sectors and a preferred I/O size of 4096.
+The filesystem comparison checks both halves of the user and group
+IDs and an access time one nanosecond before the epoch. An incomplete
+load, changed volume, different generation or another inode withholds
+the observation. An unsupported flag or invalid nanoseconds can still
+leave a loaded root, but cannot supply attributes.
+
+The mount cases compare the resulting mode `040755`, caller IDs,
+device 256, link count, size, allocation and times. They also cover
+missing and crossed replies, a changed view, invalid mode bits and
+an absent grant. The four filesystem cases and four mount and file
+cases passed both interpreter modes, both hosted x86-64 builds,
+artifact checks and results under the 512 MiB limit. Live mounts,
+credentials and changes during publication remain open.
+
+### Observing an open directory
+
+[TK-DEC-562](design/root-block.md#tk-ext4-listing-stat-001) keeps
+the checked inode and mount with the completed listing. The root
+and child cases use the same proposed description 9 on mount 7.
+They return distinct views of inodes 2 and 11, each with its own
+ordered rows. A pending walk, changed request, rejected proposal or
+withdrawn stability confirmation supplies no observation.
+
+The [directory owner](design/directory-description.md#tk-vfs-directory-stat-001)
+checks the selected live reference and all rows against that observation.
+Two references to description 5 give the same directory fields.
+Crossing their serials, changing a row from `bin` to `lib`, or dropping
+the last row from either side prevents publication. A second check
+requires the current mount, inode view and visible IDs to agree.
+The synthetic inode has three links, 4096 bytes and eight allocated
+sectors. Those values come from the inode, independently of the listing.
+
+The [three selection and four attribute cases](tools/device-tree/README.md#check-an-open-directory-observation)
+passed both interpreter modes and both hosted builds, artifact checks
+and result comparisons under the 512 MiB limit. Real directory
+lifetimes and live mount and permission changes remain unverified.
+
+### Continuing a delegated component
+
+[TK-DEC-544](design/root-block.md#tk-ext4-component-continue-001)
+keeps the unused ticket interval with a completed inode. The
+[component loader](kernel/filesystems/ext4.t) derives the opening
+request from the checked selection. `component-descend` takes the
+load and an independent search grant. `component-open` checks the
+final grant. `component-follow` uses the relative link decision to
+start another component in the containing directory. None takes a
+replacement request, walk, ticket or capacity.
+
+Each open or descent resolves its target once. The request comparison
+and access decision use that same target. Computing the selection
+again would repeat the check of the completed directory search and
+its allocation map.
+
+The [comparisons](tools/device-tree/test_ext4_component_continue.py)
+start with a request for `bin//shell`. The directory search selects
+inode 11 on ticket 17. Its grant covers the full original spelling.
+Ticket 18 checks the allocation of block 27. Ticket 19 supplies that
+directory and ticket 20 selects inode 13 at byte 11264. The checked
+path is `bin/shell`. A file grant with this shortened spelling must
+fail because the pending request still has both separators.
+
+The independent search control ends at the same inode 11 and has no
+opening request. A mismatched proposal, prior directory grant, absent
+decision, pending inode or cancellation cannot authorize descent.
+An exhausted interval still leaves the checked directory visible.
+Only a completed search can report a missing child. For a relative
+link from `shell//sh` to `missing`, the miss belongs to `missing//sh`
+with zero remaining expansions.
+
+All five [continuation cases](tools/device-tree/README.md#check-a-delegated-continuation)
+passed the directory and file interpreter modes and both x86-64
+artifact and result comparisons at `-O0` and `-O2`. Together they took
+362 seconds with a 512 MiB limit, swap disabled and 60 seconds per
+invocation. These are arithmetic checks on invented records. The
+owner still supplies independent access decisions and stable media.
+
+Two [link comparisons](tools/device-tree/README.md#check-a-delegated-continuation)
+also passed in all four modes. The link text `bin` replaces
+`shell//sh` with `bin//sh`. After selecting inode 11 on ticket 20,
+neither the original grant nor one with an unspent allowance can
+start another read. The new grant with zero expansions remaining
+can ask for the bitmap on ticket 21. With `/bin` as the link text,
+the namespace gets the original request, absolute text and `//sh`
+separately. There is no local selection, file backing or miss.
+
+### Following the queue to a name
+
+The [queue comparison](tools/device-tree/test_ext4_queue_search.py)
+continues the [four metadata reads](#following-one-queue-to-inode-2)
+on the same synthetic Q35 port. The [complete loader](#selecting-every-read-on-one-queue)
+selects all four metadata reads. The first header sector leaves
+the reader waiting with no delivery. Each complete report advances
+the loader. After ticket 14, `RootReady` has no further request.
+`loaded-root` supplies inode 2 for the same volume. The inode bitmap
+marks 2, 11 and 13 as allocated. The descriptor carries the new
+checksum.
+
+The [exact search](design/root-block.md#tk-ext4-search-001) takes
+the verified root, including its map, and the requested name.
+
+| Submissions | Ticket | Sector range | Purpose |
+| ---: | ---: | ---: | --- |
+| 1 through 5 | 11 through 14 | [Metadata sectors](#following-one-queue-to-inode-2) | Load inode 2 |
+| 6 through 13 | 15 | 2064 through 2071 | Check allocation of block 20 |
+| 14 through 21 | 16 | 2208 through 2215 | Validate the entire directory block |
+
+The comparison checks the first and last frame of each eight-sector
+read. At seven sectors the reader must still be waiting without a
+delivery. The directory begins with the two anchors and contains
+`bin` in the first sector. Its checksum ends in the last sector.
+An exact match needs both. The search supplies no directory listing.
+
+Inode 11 is ten 256-byte slots into the table at block 8. Its byte
+offset is `8 × 4096 + 10 × 256 = 35328`. The partition begins at
+sector 2048, so ticket 17 selects sector `2048 + 35328 / 512 = 2117`.
+Ticket 16 already belongs to the directory read.
+
+All three [hosted cases](tools/device-tree/README.md#check-one-queue-through-directory-search)
+passed both interpreter modes and compiled x86-64 at `-O0` and `-O2`
+under 512 MiB with swap disabled. The comparison checked each fresh
+artifact before execution. The name `bin` selected the slot above.
+`Bin` yielded a definite miss. Changing only the final checksum byte
+made the search unavailable. In both negative cases the port was idle
+and no inode frame was available. This comparison stops at the frame
+for inode 11. It does not establish a mount or live I/O.
+
+#### Reading the selected inode
+
+The [next two cases](tools/device-tree/test_ext4_queue_search.py)
+add a 22nd transfer on that port. The group bitmap also marks block
+21, which the new directory inode names. Both cases select inode 11
+with ticket 17. The transport delivers the first 256 bytes of sector
+2117 and returns to idle. The comparison checks the full delivery,
+including partition, position and every byte. The second half of the
+sector contains only padding.
+
+The [member reader](design/root-block.md#tk-ext4-lookup-001) retained
+`bin`, inode 11, type hint 4 and the verified directory metadata.
+The directory had mode `040755`, two links, size 4096, extent flag
+`0x80000` and generation `0x1234ABCE`. Recomputing the checksum for
+inode 13 left the target unavailable even though both slots were
+allocated. No traversal grant or child block read follows.
+
+An earlier comparison ended with code 241 after the `-O0` artifact
+check and before a confirmed result. Its cause is unknown. The
+[geometry prefix](#primary-ext4-record) avoids repeated field scans
+over the entire header. The wide count, legacy format, primary read,
+last covered octet, explicit seed and check ordering cases all passed
+after this change. Both member cases passed in both interpreter modes
+and compiled x86-64 at `-O0` and `-O2` under the original 512 MiB limit
+with swap disabled and a 60-second deadline for each invocation.
+
+#### Moving the inode table
+
+The [relocation case](tools/device-tree/test_ext4_queue_search.py)
+moves the four table blocks from 8 through 11 to 16 through 19.
+The descriptor gives the new location and the checksum of the revised
+block bitmap. The bitmap locations and directory block stay fixed.
+The relocation adds `8 × 4096 = 32768` bytes, or 64 sectors, to both
+inode positions.
+
+| Request | Ticket | Partition byte offset | Sector | Start within sector |
+| --- | ---: | ---: | ---: | ---: |
+| Root inode 2 | 14 | 65792 | 2176 | 256 |
+| Selected inode 11 | 17 | 68096 | 2181 | 0 |
+
+The provider still supplies exactly 22 transfers. A separate call to
+`member-target` presents the same inode bytes, partition, ticket and
+length with the previous offset 35328. Only the offset changes.
+Both interpreter modes and compiled x86-64 at `-O0` and `-O2`
+accepted the directory at 68096 and rejected the old position.
+The port returned to idle. The same 512 MiB limit, disabled swap,
+60-second deadlines and artifact checks applied.
+
+#### Following a regular file open on the same queue
+
+The [regular file case](tools/device-tree/test_ext4_queue_search.py)
+starts with a delegated request for `shell` and a search decision
+for the root. The [component loader](#scheduling-one-pathname-component)
+selects all three reads after the root metadata. Its ticket interval
+is 15 through 17 and it retains 4096 bytes of capacity. The reader
+reports waiting after the seventh sector of each full block. Both
+reports leave the exact selection unchanged. The eighth sector
+completes each read.
+
+The directory names inode 13. Ticket 17 therefore selects
+`8 × 4096 + 12 × 256 = 35840` bytes from the partition start.
+Transfer 22 supplies sector `2048 + 35840 / 512 = 2118`. The reader
+returns exactly 256 bytes and releases the port. No further read
+is pending. The [open decision](design/root-block.md#tk-ext4-open-001)
+rejects the root search grant for this file. With a matching file
+grant it offers description 9 and both copies of the five-byte file's
+version. The comparison stops before installing a descriptor or
+reading file data.
+
+Both interpreter modes and both hosted x86-64 profiles passed with
+the single retained walk. The 512 MiB limit, disabled swap, 60-second
+deadlines and source, dependency and executable checks were unchanged.
+The [earlier directory case](#reading-the-selected-inode) passed
+again with the shared transfer fixture and the updated filesystem.
+
+#### Installing a descriptor after the queue lookup
+
+The [mount and file comparisons](tools/device-tree/test_ext4_queue_file.py)
+start with the same four inherited references. The namespace resolves
+`/disk/shell` with flag word zero and a zero link budget. It proposes
+description 5. The mount contract includes status 32768, a successful
+pathname copy, a clear close-on-exec bit and the delegation
+`(7, Some "shell", 5, false, false, true, 0)`. The suffix is a byte list.
+
+The queue caller takes those fixed observations as input. It obtains a
+fresh proposal from the table and supplies independent root and file
+grants. After the same 22 transfers, the [file owner](design/immutable-file-description.md#tk-vfs-range-descriptor-001)
+must acquire a reference for that proposal. Reusing the root grant
+produces no receipt. Even with the successful lookup outcome, the
+table then retains descriptor 3 and leaves descriptor 4 free.
+
+With the file grant, descriptor 4 refers to description 5, serial 1.
+The [x86-64 adapter](kernel/arch/x86_64/vfs/descriptor-arguments.t)
+routes a sequential request for seven bytes. The file has five bytes
+and the caller supplies capacity for five. The resulting window carries
+the verified inode version, offset zero and length five.
+
+All [queue callers](tools/device-tree/test_ext4_queue_file.py) use
+`component-open` to take the request and target from the same
+completed component. The caller supplies only the file grant.
+The [installation check](step-4-source-descriptors.md#confirming-a-new-file-description)
+must return (5, 1) before the file owner can retain the candidate.
+The two 22-transfer cases also try the withheld result with that
+same candidate. Even the reference from the successful table cannot
+select it for I/O.
+
+Both sides of the contract passed in the directory and file interpreters
+and on hosted x86-64 at `-O0` and `-O2`. The two callers compare against
+the same values independently. An earlier single caller with all twelve
+modules passed both interpreters and exited with code 241 before a
+confirmed compiler build. The cause remains unknown.
+
+After [early release of shared bodies](#releasing-duplicate-checked-bodies-before-emission)
+the combined caller passed all four modes. It obtains the proposal and
+delegation directly from the namespace and inherited table, then uses
+the same selection and grant checks as the separate queue case. These
+comparisons kept the 512 MiB limit, disabled swap and the 60-second
+deadline for each invocation.
+
+After adding open confirmation, all six queue cases passed again
+in the two interpreters and hosted x86-64 at `-O0` and `-O2`. These
+included both 22-transfer opens, both 14-transfer sequential reads,
+the 18-transfer positional read and the 19-transfer child read.
+The run took 860 seconds under the same limits and checked source,
+dependency and executable digests for each compiled result. These
+are synthetic queue reports. Live I/O and atomic publication of
+the table and file remain unverified.
+
+#### Scheduling a file window
+
+[TK-DEC-542](design/root-block.md#tk-ext4-file-load-001) gives the
+[ext4 provider](kernel/filesystems/ext4.t) a verified inode, an exact
+VFS window, a ticket interval and reusable block capacity. The owner
+submits the selection from `file-load-request` and passes the reader
+report to `file-load-return`. A partial report preserves the same
+selection. A completed block consumes one ticket. A failed transfer
+and an invalid selection remain distinguishable.
+
+The [two-block example](tools/device-tree/test_ext4_file_load.py)
+reads seven bytes from offset 1021 in a 1029-byte file. Tickets 18
+and 19 select the allocation bitmap and block 30. The provider offers
+`XYZ` from the last three bytes of that block. It needs confirmation
+of those bytes and a remaining request for four bytes at 1024 before
+issuing another read. Tickets 20 and 21 then select a fresh bitmap
+and block 27. The second piece is `HELL`. Only confirmation of that
+piece with no remaining window ends the operation.
+
+The sparse example covers offsets 1022 through 1026. A hole and an
+unwritten extent supply two and three zero-valued bytes respectively
+with no block capacity or tickets. A separate example uses an initialized
+second block. The preceding hole leaves ticket 18 available for its
+bitmap. A different file version, changed bytes, a shifted start or
+a shorter remaining request prevents that selection.
+
+All seven [hosted cases](tools/device-tree/README.md#check-the-ext4-file-loader)
+passed the directory and file interpreters and x86-64 at `-O0` and
+`-O2`. They include exhaustion between bitmap and data, a free block
+in a valid bitmap, stale or incomplete reports and cancellation during
+both reading and assembly. The first interpreter run rejected a named
+tuple containing a file cursor. Binding its fields individually kept
+the same values within the supported parameter forms. All seven passed
+again in 372 seconds with the single retained cursor and the
+[updated hosted compiler](#passing-an-unchanged-union-between-functions).
+
+#### Retaining the opened file for a read
+
+[TK-DEC-546](design/root-block.md#tk-ext4-open-load-001) keeps the
+verified target inside the regular file alternative of `MemberOpen`.
+The VFS still receives the proposal and the two views from
+`open-backing`. A read now passes that retained open and the
+[initial provider request](step-4-source-descriptors.md#starting-a-read-on-the-right-open-description)
+to `open-file-load`. The caller cannot select a different inode
+between opening and starting the loader. The existing `file-load`
+operation remains available for an independent verified target.
+
+The [open comparison](tools/device-tree/test_ext4_open.py) opens
+inode 13 twice. The views and windows are identical. Pairing either
+open with the other's request supplies no block selection. Each
+matching request can ask for block 3 with ticket 18. An old generation,
+absent request, mismatched grant, reused inode ticket, 1023 bytes of
+space or a window past EOF also supplies no selection. In the control,
+ticket 19 selects block 30 and the loader offers exactly `abcde`.
+
+The first directory comparison rejected a named tuple parameter
+containing `MemberTarget` with `E-UNSUPPORTED-PARAMETER-CLASSIFIER`.
+Passing the target directly and binding the remaining fields individually
+kept the same values. This [case and the previous regular open](tools/device-tree/README.md#check-a-delegated-ext4-open)
+then passed both interpreter modes and hosted x86-64 at `-O0` and
+`-O2` under 512 MiB. The checks use synthetic records. Live association,
+stable storage and release on last close remain owner obligations.
+
+The [queue callers](tools/device-tree/test_ext4_queue_file.py) now
+start the file loader from the same `picked` value that supplied the
+backing at open. The file target is no longer a separate read input.
+The [child read](#reading-through-a-child-directory-on-one-queue)
+requests five bytes for description 5. A mismatched copy leaves
+that same initial request available. After a successful sequential
+read, EOF produces no provider request.
+
+The [positional read](#reading-across-two-blocks-on-one-queue) starts
+at offset 1021 on the same description. After accepting `XYZ`, the
+VFS has a four-byte continuation but no new provider start. Only the
+existing cursor can consume that acknowledgement and select the next
+bitmap. A subsequent sequential call starts at zero.
+
+The two 14-submission controls and both longer reads passed in both
+interpreter modes and both hosted compiler profiles. The four checks
+took 544 seconds under 512 MiB with swap disabled and a 60-second
+deadline per invocation. Both compiled profiles verified the caller,
+module identities, source and executable digests before each run.
+
+#### Observing an open inode
+
+[TK-DEC-554](design/root-block.md#tk-ext4-file-stat-001) keeps
+three quantities separate in the [hosted comparison](tools/device-tree/README.md#check-allocation-and-times-on-an-open-file).
+The file is 2049 bytes long. Its first 1024 bytes have no mapping.
+An unwritten block follows, and one byte of the final initialized
+block is visible. The checked inode reports four 512-byte sectors
+and a preferred I/O size of 1024. Rounding the length up to five
+sectors would give a different answer.
+
+[Two grants](tools/device-tree/test_ext4_open.py) retain distinct
+description identities with equal attributes. Both IDs use nonzero
+upper halves. The access time is one nanosecond before the Unix
+epoch, the modification time uses a signed low word with one epoch
+bit, and the change time uses both bits. Refused grants, stale
+sizes and an absent stability confirmation yield no observation.
+
+The [extension cases](tools/device-tree/test_ext4_open.py) include
+zero allocated sectors on a nonempty sparse member, a count of two
+filesystem blocks converted to four sectors and a partially present
+timestamp extension. A large record with zero declared extra size
+keeps its original checksum width and uses all three time extensions.
+An all-ones user or group, or a nanosecond value of one billion,
+withholds the observation. These are checks on invented records.
+Live identity mapping and pending reservations remain open.
+
+The three file attribute cases, the existing sparse data comparison
+and both [directory controls](tools/device-tree/test_ext4_inode.py)
+passed the directory and file interpreters, hosted x86-64 at `-O0`
+and `-O2` and both artifact checks within the 512 MiB wrapper.
+
+#### Deriving logical data ranges
+
+[TK-DEC-552](design/root-block.md#tk-ext4-data-ranges-001) keeps
+the [file layout](kernel/filesystems/ext4.t) private. The [extent
+decoder](kernel/filesystems/ext4-extents.t) checks the complete leaf,
+directory exclusions and representation as it does for a read. It
+then converts only initialized runs to logical byte intervals.
+
+The [open example](tools/device-tree/README.md#check-the-data-ranges-of-an-open-file)
+uses a 4099-byte file on 1024-byte blocks.
+
+| Logical bytes | Backing | Reported data |
+| --- | --- | --- |
+| 0–1023 | Block 30 | [0, 1024) |
+| 1024–2047 | Block 27 | [1024, 2048) |
+| 2048–3071 | Unwritten block 32, no additional cached data | None |
+| 3072–4095 | No mapping | None |
+| 4096–4098 | Two-block run beginning at 34 | [4096, 4099) |
+
+Two opens return the same intervals with identities 1 and 2.
+Withholding the cache confirmation, repeating the first grant on
+the second open or changing the granted size withholds the map.
+The [leaf comparison](tools/device-tree/test_ext4_extents.py) also
+checks empty files and an uninitialized mapping. A zero-length run
+or a directory overlap past EOF still invalidates the whole leaf.
+This operation makes no allocation claim and supplies no file bytes.
+
+Five extent comparisons and two open comparisons passed the directory
+and file interpreters, hosted x86-64 builds, artifact checks and results
+at `-O0` and `-O2`. They used 512 MiB with no swap and a 60-second
+deadline per invocation. The read controls cover the shared bounds,
+representation checks, directory exclusions and ordinary loader.
+
+#### Opening the same sparse inode twice
+
+The [sparse comparison](tools/device-tree/test_ext4_open.py) opens
+`/disk/shell` twice on the same table. Both grants name inode 13.
+Slots 0 and 1 return distinct [first references](step-4-source-descriptors.md#confirming-a-new-file-description)
+for descriptions 1 and 2. The second completion cannot confirm the
+first proposal. Offering the second reference to the first file
+owner leaves no provider request.
+
+Both positional reads ask for five bytes at offset 1022. Neither
+open can supply a piece for the other description. With the matching
+request the loader offers two zero bytes from the hole. For the
+second open the VFS accepts this prefix and confirms the remaining
+window. The same loader supplies the final three zeros from the
+unwritten extent. Neither piece requests storage, even with no
+available tickets or block buffer. The comparison ends at the
+five-byte VFS offer, before application delivery.
+
+Both this case and the [single-open delivery](tools/device-tree/README.md#check-a-delegated-ext4-open)
+passed the directory and file interpreters and hosted x86-64 at
+`-O0` and `-O2` under 512 MiB. The delivery case also checked that
+withholding installation discarded the candidate even when the
+successful control supplied its reference.
+
+#### Confirming a piece on the same open
+
+[TK-DEC-549](design/root-block.md#tk-ext4-file-collection-001) keeps
+the original description, start and amount with the [loader](kernel/filesystems/ext4.t).
+The VFS [proposes a piece](step-4-source-descriptors.md#waiting-for-the-storage-provider).
+`file-load-collect` compares the original window, checks the offered
+bytes and attempts the transition. It returns the next load and the
+reply together. `file-collected-load` selects that load.
+`file-collection-reply` supplies the confirmation to the VFS.
+
+The [two-open case](#opening-the-same-sparse-inode-twice) also
+crossed a receipt after the initial requests. Both calls expect two
+zero bytes from the same inode at offset 1022. A proposal from
+description 1 failed against the loader for description 2. Its
+reply carried no confirmation and the VFS could not continue.
+
+The two correct receipts kept (2, 1022, 5) throughout. The final
+receipt described three bytes at 1024. The VFS withheld delivery
+when given the first reply again. Returning the last receipt to the
+completed loader produced no second confirmation. The matching
+control offered five bytes. This comparison and the independent
+regular open passed both interpreters and hosted x86-64 at `-O0`
+and `-O2` under 512 MiB.
+
+The [loader comparisons](tools/device-tree/test_ext4_file_load.py)
+also used a hole followed by an initialized extent. A direct inode
+load offered the same two bytes but could not confirm a description.
+The matching open confirmed them and selected the next bitmap with
+ticket 18. Without that ticket the first two bytes received no
+confirmation. Cancellation, a failed read and an early receipt
+produced no reply. All eight loader comparisons passed in the same
+four modes in 438 seconds with swap disabled and a 60-second
+deadline per invocation.
+
+The shorter `file-load-accept` receipt carries no open identity.
+Supplying the same bytes and remainder to both active loads confirmed
+that only a direct inode read could advance that way. The descriptor
+read became unavailable. Both the paired comparison and the direct
+two-block read passed the four modes after separating the interfaces.
+
+#### Starting the next read on the same open
+
+[TK-DEC-550](design/root-block.md#tk-ext4-file-series-001) keeps
+the target and unused tickets together after a successful collection.
+The [loader](kernel/filesystems/ext4.t) accepts the final collection
+and a fresh VFS request through `file-collection-next`. It uses the
+offset chosen by the VFS. The previous call may have been positional
+or its application copy may have failed.
+
+The final collection holds the original identity, target and unused
+grant. Projecting its loader returns the ordinary completed state,
+which carries no target or grant. A continuing or unconfirmed step
+shares one loader field. Its reply is empty on failure. Only the
+final collection can supply a file for a fresh call.
+
+The [two-request comparison](tools/device-tree/test_ext4_file_load.py)
+read `ab` with tickets 18 and 19. The next request for `cde` checked
+the same bitmap and block with tickets 20 and 21. Replaying either
+earlier delivery failed. Retrying offset zero also began at ticket
+20. After the second call the exclusive stop at 22 prevented another
+block selection. A different description, stale view, oversized
+range, cancellation and repeated terminal receipt supplied no load.
+Both interpreters and hosted x86-64 at `-O0` and `-O2` agreed.
+
+With the [two sparse opens](#opening-the-same-sparse-inode-twice)
+the final collection could offer two zero bytes again with an empty
+ticket interval and zero block capacity. The first collection, a
+repeated terminal receipt and the other open all failed to start
+another read. This case and four loader cases passed in all four
+modes under 512 MiB with swap disabled and 60 seconds per invocation.
+
+The fixture tries alternative outcomes independently. A real owner
+must retire the previous request and use each collection once. It
+must still manage the lifetime of the description and its backing.
+
+#### Reading through the installed descriptor
+
+The [read comparison](tools/device-tree/test_ext4_queue_file.py) uses the
+same delegated request, a fresh queue and the [1 KiB geometry](tools/device-tree/test_ext4_blocks.py).
+This invented filesystem has a 32-byte group descriptor followed by
+contrasting padding. The inode table starts at block 8. The partition
+starts at sector 2048. Each block spans two 512-byte sectors.
+
+| Submissions | Ticket | Sectors | Reader selection |
+| --- | --- | --- | --- |
+| 1–2 | 11 | 2050–2051 | Primary |
+| 3 | 12 | 2052 | First 32 bytes of the descriptor sector |
+| 4 | 13 | 2056 | Inode bitmap |
+| 5 | 14 | 2064 | Second half, inode 2 |
+| 6–7 | 15 | 2054–2055 | Allocation of directory block 25 |
+| 8–9 | 16 | 2098–2099 | Directory containing `shell` |
+| 10 | 17 | 2070 | First half, inode 13 |
+| 11–12 | 18 | 2054–2055 | Fresh allocation check for file block 30 |
+| 13–14 | 19 | 2108–2109 | File contents |
+
+The [loader](design/root-block.md#tk-ext4-file-load-001) receives
+the VFS window and the half-open ticket interval [18, 22). Starting
+at 17 would reuse the inode ticket and yields no selection. One
+cursor retains the verified target and ticket history. Its next
+action either requests a block or offers bytes. The queue supplies
+a report after each of submissions 11 to 14. After the first sector
+of each block the same selection remains pending. Completing the
+bitmap supplies no file bytes.
+
+Sector 2108 starts with `abcdeTAIL`. Although the first five bytes
+are already present, the queue withholds delivery until sector 2109
+arrives. The [range owner](design/immutable-file-description.md#tk-vfs-range-descriptor-001)
+gets only `abcde` with inode 13's version and offset zero. It returns
+[the accepted piece](step-4-source-descriptors.md#confirming-a-piece-for-the-storage-provider)
+and no remaining window from that same call. The loader finishes with
+no outstanding selection or piece. The port returns to idle.
+
+The two receipts exercise independent outcomes of that same offer.
+With `abcdX` the adapter publishes no result and the original five
+bytes remain pending at offset zero. A retry through the final
+collection requests the bitmap with ticket 20. With `abcde` the
+adapter publishes five. A subsequent sequential read from the updated
+description returns zero without requesting storage or copy capacity.
+
+Both interpreters passed before an initial exit of 241 with no
+confirmed build. After [early release of shared bodies](#releasing-duplicate-checked-bodies-before-emission)
+the same caller passed both interpreters and hosted x86-64 at `-O0`
+and `-O2` under the same limits. The earlier exit remains unexplained.
+
+The [combined cases](tools/device-tree/README.md#check-descriptor-installation-after-the-queue-lookup)
+add the namespace and target open flags to the ten queue and file
+modules. The application resolves `/disk/shell` and passes the resulting
+delegation directly to the root and file decisions. The test checks
+the delegation against the independent expectation. The 1 KiB case
+then completes the same 14 submissions and both receipt outcomes in
+one application. It passed in both interpreter modes and both compiler
+profiles. The receipts are invented values. Live device access,
+application memory transfers and mount lifetime are still unverified.
+
+After connecting the loader and the VFS report, the twelve-module
+caller stopped with code 241 after both interpreter checks. Storing
+the cursor once and [sharing checked metadata](#sharing-checked-location-metadata)
+each left the first build unconfirmed. With [union forwarding](#passing-an-unchanged-union-between-functions)
+both the full pathname and the separate descriptor case passed both
+interpreters, the artifact checks and the hosted x86-64 results at
+`-O0` and `-O2`. The two cases took 234 seconds together under the same
+512 MiB limit, with swap disabled and 60 seconds per invocation.
+The earlier exits remain unexplained.
+
+#### From a pathname to a stat record
+
+The [two hosted callers](tools/device-tree/README.md#check-a-stat-record-after-the-queue-lookup)
+resolve `/disk/shell` and use the same [x86-64 encoder](kernel/arch/x86_64/vfs/stat.t).
+For each caller, submission ten on the synthetic queue delivers
+inode 13 with ticket 17. The queue is idle after acknowledgement.
+Neither caller needs another disk request for the attributes.
+
+* The pathname caller uses `newfstatat` with `AT_SYMLINK_NOFOLLOW`
+  and `AT_NO_AUTOMOUNT`. The absolute path ignores descriptor −1.
+  Mount 7 receives the name `shell`, a final no-follow decision and
+  an allowance of three links. The [retained search](#completing-a-stat-search)
+  supplies the file view without opening a descriptor. This caller
+  does not include the descriptor table.
+* The second caller opens the file after inheriting four slots.
+  The [slot check](design/boot-stat.md#tk-x64-range-stat-001) confirms
+  that slot 4 selects description 5 and serial 1 with both the table
+  and [file owner](step-4-source-descriptors.md#observing-regular-file-attributes-through-an-alias).
+  Both `fstat` and [empty-name `newfstatat`](step-4-source-descriptors.md#observing-a-regular-file-with-an-empty-name)
+  with `AT_EMPTY_PATH` use the [open inode](#observing-an-open-inode).
+
+All three routes must match the [independent layout](tools/device-tree/test_mounted_stat.py)
+in all 144 bytes, including negative and extended seconds, four
+allocated sectors, the encoded mount device and zero reserved bytes.
+An exact receipt returns zero and the same record. Both callers
+check that a 143-byte destination gives `EFAULT` without any output.
+The descriptor caller also checks that a withheld receipt gives
+no result and that a seven-byte read would still begin at zero.
+
+Both callers passed in the directory and file interpreters and in
+the hosted x86-64 builds at `-O0` and `-O2`, including artifact
+checks, under the 512 MiB limit. These are synthetic bytes and
+capacity values. Native syscall delivery, user transfer and a guest
+boot remain unverified.
+
+#### From a directory name to a stat record
+
+The [directory caller](tools/device-tree/README.md#check-a-stat-record-after-the-queue-lookup)
+uses the same pathname operation and [mount decision](#observing-a-directory-member)
+for `/disk/bin///`. Mount 7 receives the exact suffix `bin///`.
+Submission ten selects sector 2069 and delivers inode 11 with ticket
+17. The last three separators require a directory. No listing or
+descriptor is needed to read the attributes.
+
+The independent record specifies mode `042755`, three links, user
+1000, group 1001, length 1024, preferred I/O size 1024 and two
+allocated sectors. The access time is one nanosecond before the
+epoch. Both the proposed and accepted records must match all 144
+bytes. A 143-byte destination must return `EFAULT` without any bytes.
+
+The directory caller and both regular file cases passed in both
+interpreter modes and both hosted x86-64 profiles, including the
+artifact checks. The caller uses invented inode records and copy
+receipts. No native directory operation was exercised.
+
+#### From a mount name to a stat record
+
+The [mount caller](tools/device-tree/README.md#check-a-mounted-root-record-after-the-queue-load)
+checks that `stat` and `lstat` on `/disk`, an empty name relative to
+that working directory with `AT_EMPTY_PATH`, and `newfstatat` on
+`/disk/` all select mount 7. Only the last route goes through the
+complete record comparison. The namespace supplies no relative suffix
+for it. In contrast, `/disk/bin` delegates `bin` and cannot consume
+the saved root reply.
+
+The [root load](#selecting-every-read-on-one-queue) ends on submission
+five with ticket 14 at sector 2112. The [root observation](#observing-the-mounted-root)
+reports inode 2, mode `040755`, three links, user 1000, group 1001,
+4096 bytes, eight sectors and a preferred I/O size of 4096. All
+144 bytes offered and returned agree with the independent record.
+A 143-byte destination gives `EFAULT` without output. Withholding
+the copy receipt yields no result. Both interpreter modes and both
+hosted profiles passed, including the artifact checks. All queue and
+copy reports were synthetic.
+
+#### Following sparse seeks on one queue
+
+The [paired callers](tools/device-tree/README.md#check-a-sparse-seek-before-a-read)
+both open `/disk/shell` through the inherited descriptor table.
+The [ordinary read](#reading-through-the-installed-descriptor)
+begins at zero. The sparse file has a different inode record on
+the tenth submission. The first logical block is unwritten on
+block 27, the second is absent and the third uses block 30.
+The file ends five bytes into that last block. The synthetic owner
+confirms that no cached data augments the inode's initialized runs.
+
+The [map from this open](#deriving-logical-data-ranges) contains
+only [2048, 2053). The [descriptor operation](step-4-source-descriptors.md#searching-for-data-and-holes)
+uses descriptor 4, description 5 and serial 1. Both searches start
+at byte 1. `SEEK_HOLE` returns 1. `SEEK_DATA` returns 2048.
+The caller observes the owner again after each decision. A
+seven-byte sequential read must now request five bytes at 2048.
+
+Both files need the same four final submissions. Ticket 18 checks
+allocation and ticket 19 selects block 30. Neither search needs a
+sector transfer. The offer is `abcde` in both cases. Rejecting a
+copy leaves that file's own start available with ticket 20 for a
+new allocation check. Accepting instead returns five and reaches
+EOF. The two outcomes start from the same private offer.
+
+Both 14-submission applications passed both interpreter modes and
+the hosted x86-64 build, artifact and result checks at `-O0` and
+`-O2` in 249 seconds. The 512 MiB limit, disabled swap and 60 seconds
+per invocation were unchanged. Sharing the inode setup preserved
+the two [recorded child caller digests](#retrying-a-child-read-after-a-failed-copy).
+
+#### Reading twice through one descriptor
+
+The [successive read case](tools/device-tree/test_ext4_queue_file.py)
+uses the same five-byte file and one open of `/disk/shell`. It
+repeats a three-byte read on descriptor 4. The first 14 submissions
+follow the [same route](#reading-through-the-installed-descriptor).
+The VFS checks the receipt for `abc` and publishes three. Its next
+request identifies description 5 at offset 3 with just two bytes left.
+
+The [completed collection](#starting-the-next-read-on-the-same-open)
+supplies the file and ticket bounds. The idle port after submission
+14 carries the next bitmap check on sectors 2054 and 2055 with ticket
+20. Submissions 17 and 18 fetch sectors 2108 and 2109 again with
+ticket 21. A partial data report supplies no piece.
+
+The second proposal identifies (5, 3, 2). The first confirmation
+cannot release its bytes. The matching confirmation permits `de`,
+the copy receipt yields two and the next call returns zero. The
+fixture checks the port is idle after both calls. No application
+memory or live storage participates in the comparison.
+
+The two-read case, positional case and both single-read controls
+passed both interpreters and hosted x86-64 at `-O0` and `-O2`,
+including source, dependency and executable digest checks. The
+comparisons retained 512 MiB with swap disabled and a 60-second
+deadline per invocation.
+
+#### Reading across two blocks on one queue
+
+The [positional case](tools/device-tree/test_ext4_queue_file.py) asks
+for seven bytes at offset 1021 in a 1029-byte file. It uses the same
+pathname and descriptor as the sequential read. Its checksummed inode
+maps logical blocks 0 and 1 to physical blocks 30 and 27 respectively.
+The first fourteen submissions use the sector positions above. The
+last three bytes of sector 2109 are `XYZ`.
+
+The [VFS proposal](step-4-source-descriptors.md#waiting-for-the-storage-provider)
+returns that piece and a four-byte window at 1024. It retains
+description 5, original start 1021 and length 7. The loader must
+[confirm the transition](#confirming-a-piece-on-the-same-open)
+before the VFS can advance. The VFS has no transfer for the caller
+yet. The same port then carries four more submissions.
+
+| Submissions | Ticket | Sectors | Reader selection |
+| --- | --- | --- | --- |
+| 15–16 | 20 | 2054–2055 | Fresh allocation check for block 27 |
+| 17–18 | 21 | 2102–2103 | Second logical block |
+
+Sector 2102 starts with `HELLO`. Completing the block supplied only
+`HELL` to the VFS because the request ended one byte before EOF.
+The second proposal still identifies (5, 1021, 7). It describes a
+different piece with no remaining window. Returning the first reply
+here must withhold the entire transfer. With the second reply, the
+exact copy receipt `XYZHELL` yielded seven. The next ordinary
+read on the published description requested seven bytes at offset
+zero. The loader finished and the port returned to idle. Only the
+last collection can start this sequential read with ticket 22.
+
+The [hosted comparison](tools/device-tree/README.md#check-descriptor-installation-after-the-queue-lookup)
+passed both interpreter modes and the x86-64 artifact and result
+checks at `-O0` and `-O2`. It took 140 seconds under 512 MiB with
+swap disabled and 60 seconds per invocation. All sectors, grants
+and copy receipts are invented. The test stops at the next request.
+
+#### Seeking before the two-block read
+
+The [paired comparison](tools/device-tree/README.md#check-descriptor-installation-after-the-queue-lookup)
+uses the same 1029-byte inode and 18 submissions in each application.
+The [seek case](tools/device-tree/test_ext4_queue_file.py) asks the
+x86-64 adapter for an end-relative move of −8 on descriptor 4.
+The [range owner](design/immutable-file-description.md#tk-vfs-range-seek-001)
+gets the file length from the view accepted at open. The caller
+checks the adapter's result against the owner's proposed position
+before looking up the descriptor for an ordinary read. The new
+observation must still select description 5 and serial 1.
+
+| How the read starts | Receipt | Next sequential request |
+| --- | --- | --- |
+| Seek to 1021, then read seven bytes | `XYZHELL` | One byte at 1028 |
+| Read seven bytes with positional offset 1021 | `XYZHELL` | Seven bytes at zero |
+
+Both use blocks 30 and 27 in that order. Neither seek nor positional
+selection consumes a storage ticket. Only the second collection
+can start the next allocation check with ticket 22. The comparison
+stops there, before fetching any more sectors.
+
+Both cases passed the directory and file interpreters, hosted x86-64
+builds, artifact checks and results at `-O0` and `-O2` in 275 seconds.
+The wrapper kept the 512 MiB limit with swap disabled and each
+invocation had 60 seconds. Sharing the dispatch setup preserved
+the recorded publication and retry input digests. Both cases use
+synthetic sectors, grants and receipts throughout.
+
+#### Reading through a child directory on one queue
+
+The [child read](tools/device-tree/test_ext4_queue_file.py) starts at
+`/disk/bin//shell`. The namespace delegates `bin//shell` for proposed
+description 5. The first nine submissions use the same positions as
+the [root file case](#reading-through-the-installed-descriptor).
+The component grant allows tickets 15 through 20. The independent
+directory decision authorizes the step from the verified `bin` to
+the next search. It carries no new read tickets.
+
+| Submissions | Ticket | Sectors | Reader selection |
+| --- | --- | --- | --- |
+| 10 | 17 | 2069 | First half, directory inode 11 |
+| 11–12 | 18 | 2054–2055 | Allocation of directory block 27 |
+| 13–14 | 19 | 2102–2103 | Directory under `bin` |
+| 15 | 20 | 2070 | First half, file inode 13 |
+| 16–17 | 21 | 2054–2055 | Allocation of file block 30 |
+| 18–19 | 22 | 2108–2109 | File contents |
+
+Both searches retain the original spelling, including both separators.
+The [loader](#continuing-a-delegated-component) checks the file grant
+against that spelling even though the verified path is `bin/shell`.
+The descriptor owner checks the resulting backing before installing
+slot 4. A separate read grant covers tickets 21 through 24. A
+rejected copy leaves the offset at zero while the next selection
+uses ticket 23. EOF after a matching copy starts no load.
+
+The original caller passed both interpreter checks. Its two validation
+runs ended with code 241 before confirming either hosted build, including
+after [reducing the LLVM text](#keeping-only-the-field-reads-a-hosted-caller-uses).
+The code alone cannot explain the exits.
+
+With the same compiler, the 14- and 18-submission controls passed
+in both interpreter modes and at both compiler levels in 261 seconds.
+The [next caller](tools/device-tree/test_ext4_queue_file.py) builds
+the same 256-byte inodes using the existing zero buffer. The fixture
+compares every omitted interval with zeros before staging. It keeps
+the mode, size, links, sector count, flags, extent records, generation,
+both checksum halves, extra size and final sentinel as literal bytes.
+All three cases still depend on the complete record checksum.
+
+With shared padding and a single target lookup per access decision,
+the child run again ended at 241 after the file interpreter result.
+The final caller uses one Topal `fold` per two-sector child block.
+Each iteration passes the actual report to `component-return` and
+remembers the selection from before that report. In each pair the
+first report must say waiting with no bytes. The last remembered
+selection must still name the same bitmap or directory block. The
+final loader state supplies the next request.
+
+All 19 submissions passed together in both interpreter modes and in
+hosted x86-64 executables at `-O0` and `-O2`. Both manifests, including
+the application, twelve dependencies and executable digests, matched
+before execution. The queue returned to idle. A copy of `abcdX` left
+the five bytes available at offset zero. Confirming `abcde` returned
+five and the next read returned zero. The run took 159 seconds under
+512 MiB with swap disabled and 60 seconds per invocation. It used
+invented sectors and receipts throughout.
+
+The two 14-submission controls and the 18-submission positional read
+also passed with the revised inode construction in all four modes.
+Together those three checks took 345 seconds under the same limits.
+
+With the [new confirmation step](#confirming-a-piece-on-the-same-open),
+the child caller initially passed both interpreters and the `-O0`
+artifact and result comparisons. The bounded run then exited with
+code 241 before a confirmed `-O2` build. The cause remains unknown.
+
+The [queue comparison](tools/device-tree/test_ext4_queue_file.py)
+now applies the two file bitmap reports in order with one Topal
+`fold`, as for the child directory bitmap. The first report must
+be waiting with no bytes. The remembered selection immediately
+before the second report must still be ticket 21 for block 3. The
+second report must make data ticket 22 available. The file owner
+obtains its next call from the reply of the same loader step.
+All 19 submissions passed both interpreter modes, the two hosted
+x86-64 builds, the artifact checks and both results under 512 MiB
+with swap disabled and 60 seconds per invocation.
+
+Both 14-submission controls and the 18-submission positional read
+also passed with the same confirmation step. In the positional case,
+the first reply could not release the second proposal. The four
+queue reads took 552 seconds together. The fixtures used only
+invented reports. Live device transfers, stable mounts and actual
+application copies remain unverified.
+
+With the check for [successive reads](#starting-the-next-read-on-the-same-open)
+the child comparison reached both interpreter results but stopped
+with status 241 before a confirmed `-O0` build. The same gap remained
+after folding the two data reports, moving the grant to the final
+collection and sharing the nonfinal loader field. No cause was
+established. The data fold checks that the first report is waiting
+with no delivery and that the loader has no piece before submission 19.
+
+The child fixture now shares matching byte ranges of the three
+single-extent inode records. For each of the two later inodes it
+checks the intervals [8, 60), [64, 124) and [132, 255) against
+the independently constructed root record before reusing them.
+It keeps the first eight bytes, physical block, checksum fields
+and final sentinel explicit. The child directory has only 40
+leading bytes before the checked zero padding.
+
+With the shared slices, exit 241 still followed the file interpreter
+check. Separating intermediate observations from the next-call
+checks allowed both applications to complete `-O0`. Each then
+stopped at 241 before a confirmed `-O2` build.
+
+The [child cases](tools/device-tree/README.md#check-descriptor-installation-after-the-queue-lookup)
+run all 19 submissions from the pathname to the VFS offer in separate
+applications. The first forwards both partial and complete reports
+for the child and file blocks. It checks the intermediate frames,
+the final offer and the idle port. It passed both interpreters and
+hosted x86-64 at `-O0` and `-O2`.
+
+With complete block reports alone, checking both copy outcomes
+together or the rejected copy alone again stopped at 241 after a
+matching `-O0` result. The exit code does not establish a cause.
+
+The second case starts from the exact delegation checked in the
+first. It proposes a fresh slot from the inherited table and checks
+both copy outcomes. The ten-module comparison omits the namespace
+and target open flags. With partial reports this also stopped at
+241 after the `-O0` result. The current version passes only complete
+blocks to the loaders, as in the root directory. Both interpreters,
+both hosted builds, artifact checks and results passed in 153 seconds
+under 512 MiB with swap disabled and 60 seconds per invocation. The
+retry selected ticket 23. EOF required no load.
+
+With [whole union joins](#joining-whole-hosted-unions), the
+[combined test](tools/device-tree/test_ext4_queue_file.py)
+`Ext4QueuePath.test_child_publication` passed both interpreter modes,
+both hosted x86-64 builds, the artifact checks and both results in
+162 seconds under the same limits. One application now checks the
+pathname, every intermediate observation from the first case and
+both copy outcomes from the second. Its two outcomes start from
+the same five-byte offer. The rejected receipt leaves the next
+request at zero with ticket 23. The matching receipt publishes
+five bytes and the next call returns zero.
+
+#### Retrying a child read after a failed copy
+
+The [retry](tools/device-tree/README.md#check-descriptor-installation-after-the-queue-lookup)
+uses the same 19 transfers for the first offer. It supplies `abcdX` as
+the copy receipt for `abcde`. The VFS withholds the result. Calling
+read on the resulting description asks for the same five bytes at
+offset zero. The [final collection](design/root-block.md#tk-ext4-file-series-001)
+starts the new load and the reader continues on the port returned
+after submission 19.
+
+| Submissions | Ticket | Sectors | Expected result |
+| --- | ---: | --- | --- |
+| 20–21 | 23 | 2054–2055 | A fresh allocation check for block 30 |
+| 22–23 | 24 | 2108–2109 | No piece after the first sector, then all five bytes |
+
+The [caller](tools/device-tree/test_ext4_queue_file.py) checks both
+frames of each block. It uses the new collection's reply to advance the
+second call and supplies the matching receipt only to that call. The
+expected result is five, an idle port and EOF with no further request.
+The immutable model still depends on a serialized owner and stable
+backing. It uses synthetic receipts throughout.
+
+With the compiler at `c1f8e9840324`, the retry passed both interpreter
+checks. The run exited with code 241 before a confirmed `-O0` build.
+The following two cases did not start. A separate `--retry` measurement
+verified the emitted LLVM text and its manifest. With [projected
+tags](#using-the-tag-of-a-projected-union) the same test again ended
+with 241 between the file result and the first confirmed build. The
+exits remain unexplained.
+
+The retry now uses one ordered fold per block as in the child
+directory walk. The map fold saves the request immediately before
+the second report. The data fold saves both the request and the
+piece at that point. The expected values are the original bitmap
+selection, the original data selection and no piece. The folds use
+the same returned port and the call and loader from the failed copy.
+Both interpreter modes passed this 23-submission pathname comparison.
+It still exited with 241 before a confirmed `-O0` build.
+
+The [ten-module comparison](tools/device-tree/test_ext4_queue_file.py)
+starts at the independently checked delegation of `bin//shell`
+for description 5. It reconstructs the inherited table without
+the namespace or x86-64 open flags. With the same partial reports
+on both calls, this case passed both interpreter checks and the
+`-O0` build and artifact checks. It stopped with code 241 before
+confirming an application result. The [mocked runner](tools/device-tree/test_hosted_comparison.py)
+checks for a failed application and for progress reporting both
+passed. The available record does not confirm an application launch.
+
+The current ten-module case uses the same complete-block reports
+as the earlier delegated read through submission 19 and checks
+the versioned piece before the first offer. It keeps both partial
+reports and all four frames on the retry. The full pathname test
+still uses partial reports on both calls.
+The delegated case again passed both interpreter checks and the
+`-O0` build and artifact checks, then stopped with 241. At that
+point neither 23-submission case had a confirmed compiled result.
+
+The [root file control](tools/device-tree/test_ext4_queue_file.py)
+uses the namespace to resolve `/disk/shell`. It starts the same
+retry after submission 14. The shorter path leaves ticket 20
+for the allocation check and 21 for the file data. The retry
+keeps both partial reports and checks all four frames. The first
+run confirmed the directory interpreter result. Its session ended
+without a report for the file interpreter or either compiler profile.
+
+With the [revised sector selection](#selecting-bytes-from-a-sector),
+the delegated 23-submission retry passed both interpreter checks and
+the hosted x86-64 build, artifact and result checks at `-O0` and
+`-O2`. The full pathname retry passed both interpreter checks and
+again ended with 241 before a confirmed `-O0` build. The group stopped
+there. The 18-submission root retry passed all eight checks separately
+in 140 seconds. Both completed cases therefore rechecked allocation,
+read the data again and returned five followed by EOF. The wrapper
+kept the 512 MiB limit, no swap and 60 seconds per invocation.
+The results do not explain the earlier exits.
+
+After [reducing the inline size of checked expressions](#storing-custom-generator-metadata-with-its-traversal),
+the full `Ext4QueuePath.test_child_retry` passed all eight checks
+in 174 seconds with the same limits. The directory and file interpreters
+agreed with the expected values. Both hosted x86-64 profiles (`-O0`
+and `-O2`) built, passed the artifact checks and returned the expected
+values. The test kept the full pathname, both partial reports per
+block and the original source and dependency digest. It confirmed the
+second offer after four fresh submissions, the five-byte result and
+EOF. The earlier exits remain unexplained.
+
+Adding [arithmetic seeks](step-4-source-descriptors.md#seeking-in-a-file-supplied-on-demand)
+changed one of the twelve dependencies, `vfs immutable-file`.
+The [source comparison](tools/device-tree/README.md#compare-the-child-read-inputs)
+then reported the following SHA-256 values for the callers and their
+ordered dependencies. The earlier compiler measurements belong to
+the earlier inputs.
+
+| Caller | Input SHA-256 with range seeks |
+| --- | --- |
+| Publication | `1ec12c32ca6a1c572ac12928c751ab1477d11af15bfdd86baa5a473652952a9e` |
+| Retry | `9ab344506e48322fe786fc1edd9ef78af8af8e979fb72c8817f0498a6109ef03` |
+
+The 23-submission retry passed all eight checks with this new input
+in 178 seconds under the same limits. The publication row records
+source identity only for this revision.
+
+The [logical data map](#deriving-logical-data-ranges) and [sparse
+seek operation](step-4-source-descriptors.md#searching-for-data-and-holes)
+changed four modules in these same comparisons. The fixed callers
+still select only reads. Their updated source identities include
+the ext4 owner, extent decoder, file owner and x86-64 adapter.
+
+| Caller | Input SHA-256 with sparse searches |
+| --- | --- |
+| Publication | `d77b61d4da642b9b6e4fff5d1b06bab313d3bd45f177348d2cdccb8ee38aed0e` |
+| Retry | `5dc428c814444ce75a96a9d66b0da17a45d1729eec7eec85da330076886b7f57` |
+
+The full 23-submission retry passed both interpreter checks and
+both builds, artifact checks and results in 185 seconds with these
+dependencies and the same resource limits. Only source identity
+was checked for the separate publication caller at this revision.
+
+The [inode attributes](#observing-an-open-inode) and [descriptor
+binding](step-4-source-descriptors.md#observing-regular-file-attributes-through-an-alias)
+changed two of the twelve dependencies. The [source comparison](tools/device-tree/README.md#compare-the-child-read-inputs)
+now gives the following identities. Earlier compiler measurements
+remain attached to their own inputs.
+
+| Caller | Input SHA-256 with file attributes |
+| --- | --- |
+| Publication | `9d833d7129e780a0419fb38fdca816b879061e74d8d2c9ef4e14b9e04f4bfffc` |
+| Retry | `386ce9cee5302c7fc7745d558ff7ec694edb7c634e8534ff503036077da20eef` |
+
+The 23-submission retry passed both interpreter checks and the builds,
+artifact checks and results at both optimization levels. The separate
+publication caller was compared by source only. The new
+[stat comparison](#from-a-pathname-to-a-stat-record) adds a thirteenth
+module for that case alone.
+
+The [retained stat search](#looking-up-a-stat-request-without-opening-the-file)
+and [file observation](#completing-a-stat-search) changed the directory
+decoder, ext4 owner and file owner. The [input comparison](tools/device-tree/README.md#compare-the-child-read-inputs)
+still covers the twelve modules of each child read caller.
+
+| Caller | Input SHA-256 with pathname attributes |
+| --- | --- |
+| Publication | `49677915ad19974bd0ecfdede0bb0abb17e536f70d7bb5c0e5076855d541db4d` |
+| Retry | `86bf819ca4f9dbc9d1c161a96efc29884abd45ea922f31c8c8df049f4846da97` |
+
+With these inputs the 23-submission retry passed in both interpreter
+modes, with successful builds, artifact checks and results at both
+optimization levels. The two stat callers and this retry took 364
+seconds together under the same 512 MiB limit. The separate
+publication caller was compared by source only.
+
+The [directory observation](#observing-a-directory-member) changes the
+ext4 and file owners. The same source comparison gives the following
+identities for the two child reads.
+
+| Caller | Input SHA-256 with directory attributes |
+| --- | --- |
+| Publication | `fecda0f5b01accddd76eb22a58172915a35c0835a81dfddad52996a7d371c9ef` |
+| Retry | `9c15ab9b41c552517d3b61a83127cad7d9dc65bbd3179d872e14d1429b4ad208` |
+
+The 23-submission retry passed both interpreter checks and both
+hosted builds, artifact checks and results. The three stat cases
+and this retry ran together in 437 seconds under the 512 MiB limit.
+Only the source identity of the separate publication caller was
+checked with these dependencies.
+
+The [root observation](#observing-the-mounted-root) changes the two
+owners used by these read comparisons. The same source comparison
+identifies each caller and its twelve modules.
+
+| Caller | Input SHA-256 with mounted root attributes |
+| --- | --- |
+| Publication | `4a40fa284e00fa5569b9bdffba048cb848225ef12652fff0ad855ec4c9c636ba` |
+| Retry | `b6bc7b0d885523f19a04249a0d311484cf26def72049058662d53a1c7195e67a` |
+
+The 23-submission retry passed both interpreter checks and both
+hosted builds, artifact checks and result comparisons. The three
+stat controls covering the mount, a directory and an open file ran
+with the retry in 409 seconds under the 512 MiB limit. Only source
+identity was compared for the separate publication caller.
+
+The [open directory observation](#observing-an-open-directory)
+changes the filesystem and mount modules in both callers. The
+[source comparison](tools/device-tree/README.md#compare-the-child-read-inputs)
+includes each caller's twelve modules.
+
+| Caller | Input SHA-256 with open directory attributes |
+| --- | --- |
+| Publication | `f251f97086dce9528d3ff42f9edb2e08697dd51614b632f39291a5dd55d47616` |
+| Retry | `e6dc01cb8fb6ef1832920dd0421baf8fc1bd8be7f98acf48ffaa5a26dc841c1c` |
+
+The 23-submission retry and the mount and regular file stat cases
+passed both interpreter modes, the two hosted builds, artifact checks
+and result comparisons in 333 seconds under the 512 MiB limit.
+Only the input digest was checked for the separate publication caller.
+
+#### Hosted compiler resources
+
+The initial `bin` case passed both interpreter modes. The unoptimized
+Rust build of `topalc` exceeded the 60-second deadline during the
+`-O0` build. With Rust optimization level 1, another comparison ended
+with code 241 after the file result and before a confirmed build.
+That exit does not identify a cause.
+
+The first [pipeline change](../src/topal-compiler/src/pipeline.rs)
+handed ownership of the checked program and LLVM text to the
+[toolchain](../src/topal-compiler/src/toolchain.rs). At that stage
+the program stayed available through foreign symbol verification.
+The compiler then retained the source and dependency digests,
+language revision and link inputs. It releases the LLVM text after
+writing the input file. The [hosted emitter](../src/topal-compiler/src/codegen/generator_new.rs)
+also consumes emitted functions as it assembles the module and
+writes debug metadata directly into the same string.
+
+Nine focused compiler tests passed. The [artifact check](../src/topal-compiler/src/artifact.rs)
+compared the encoded manifests while retaining and after releasing
+the program. It checked the application digest and the identities,
+order and digests of a source module and synthetic foreign input.
+The five-transfer loader control passed again in both interpreter
+modes and at both compiler levels. These checks cover
+`TOPAL-COMPILER-ARTIFACT-001`. They do not measure peak memory or
+establish the cause of the earlier exit.
+
+With that change the caller using the complete loader and search
+still timed out during the `-O0` build after passing both interpreters.
+The first compiled comparisons used each of the four decoders directly
+with the same queue, sectors, byte counts, checksums and expected answers.
+
+The [hosted emitter](../src/topal-compiler/src/codegen/hosted_definitions.rs)
+can share a private definition across calls to the same module function.
+For example, reads of two different fields have different starting
+offsets. The frontend infers different integer bounds and assigns a
+fresh name to each computed pair passed to a helper. Neither affects
+the emitted operations. The comparison works on temporary copies,
+keeping the source spans, types, operands, checks and evaluation order.
+The generated name for a pair is compared by source location and
+lexical scope. Each call still supplies its own arguments.
+
+The [regressions](../src/topal-compiler/src/codegen/hosted_definitions_tests.rs)
+check different offsets, reversed projections, nested scopes and
+compound operands under `TOPAL-COMPILER-LIBRARY-SOURCE-001` and
+`TOPAL-COMPILER-O0-001`. If a use inside a renamed scope cannot be
+compared, the compiler keeps separate definitions. The freestanding
+emitter is unchanged.
+
+For the same `test_found` caller and seven modules, the compiler
+emitted the following LLVM text at Topal `-O0`. Both measurements
+checked the caller, dependency and LLVM digests in the fresh manifest.
+The definition count covers `topal.fn.` symbols. Removing the numeric
+instance suffix gave 492 names in both measurements.
+
+| Hosted compiler | LLVM bytes | Definitions | ext4 `little` | `root-load-return` | `reader-transfer` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Before (`7fb7d81a39da`) | 99,296,558 | 2,943 | 397 | 4 | 11 |
+| After (`e46c7341f6a3`) | 34,630,306 | 521 | 1 | 1 | 1 |
+
+These are sizes of the emitted text. They do not measure peak memory
+or the size of the linked executable.
+
+With the complete loader in the caller, all three search cases and
+both inode identity cases passed in both interpreter modes and on
+hosted x86-64 at `-O0` and `-O2`. Each artifact was checked before
+execution. The run kept the original 512 MiB limit, disabled swap
+and allowed 60 seconds per invocation. This completes the hosted
+comparison through transfer 22. Live device and mount checks remain open.
+
+#### Releasing duplicate checked bodies before emission
+
+The [hosted backend](../src/topal-compiler/src/backend.rs) now takes
+ownership of the checked program. It records the source identity,
+dependencies, archive and shared object inputs and every foreign
+declaration before lowering. The toolchain still verifies the selected
+libraries and their symbols before publication.
+
+The [emitter](../src/topal-compiler/src/codegen/hosted_definitions.rs)
+first finishes all definition comparisons. It then retains the alias
+names and drops the duplicate bodies before building the LLVM text.
+Each retained definition stays in its original relative order.
+The freestanding emitters keep their original function tables.
+
+Fourteen focused compiler tests passed. Three [comparisons](../src/topal-compiler/src/codegen/hosted_definitions_tests.rs)
+checked byte-for-byte LLVM equality with and without early release
+for repeated calls, nested helpers and computed products, including
+debug information. A separate check retained a foreign declaration
+alongside the first definition. The symbol check rejected a name found
+only in another library. These checks cover `TOPAL-COMPILER-O0-001`,
+`TOPAL-COMPILER-DEBUG-001`, `TOPAL-COMPILER-LIBRARY-SOURCE-001` and
+`TOPAL-COMPILER-ARTIFACT-001`. They do not measure peak memory.
+
+#### Sharing checked location metadata
+
+The [compiler model](../src/topal-language/src/compiler_model/model.rs)
+used to reserve space in every expression for a checked location,
+including in the file comparison, which uses no external locations.
+After validation the constructor now owns a shared, immutable record.
+The analyzer keeps a reference under the binding name and reuses it
+for the ordered write and read. Rust callers constructing these three
+expression variants now supply an `Arc<CompilerLocation>`.
+
+On this x86-64 host, Rust's `size_of` for `CompilerExpressionKind`
+fell from 504 to 376 bytes and `CompilerExpression` from 744 to 616
+bytes. The record itself stayed at 488 bytes. These measurements
+exclude the referenced allocations and say nothing about peak use.
+
+The [binding test](../src/topal-language/src/compiler_model/tests/models_fundamental_layout_policy_values_as_distinct_nominal_enums.rs)
+checks that all three operations share one allocation. The rejection
+cases and a nested list calculation also passed. Fifteen compiler checks
+selected by exact name passed, including the [ordered calls](../src/topal-compiler/src/codegen/tests/emits_recursive_nominal_values_across_custom_generator_directions.rs)
+and debug information required by
+[TOPAL-COMPILER-EXTERNAL-LOCATION-001](../spec/compiler.md#topal-compiler-external-location-001--closed-checked-external-location).
+The call-order check reads emitted LLVM text.
+
+#### Storing custom generator metadata with its traversal
+
+The [pathname retry](#retrying-a-child-read-after-a-failed-copy)
+uses no custom generator. Every checked expression still reserved
+inline space for a custom traversal parameter or a complete close
+handler. The [compiler model](../src/topal-language/src/compiler_model/model.rs)
+now stores the parameter of `CustomCharacterForeach` and
+`CustomValueForeach` in a `Box<CompilerParameter>`. The analyzer
+[binds local calls](../src/topal-language/src/compiler_model/analyzer_adapt_structural_equality.rs)
+before sharing one `Arc<CompilerGeneratorCloseHandler>` between
+`CustomCharacterGenerator` and `CustomCharacterHandledClose`.
+Rust clients constructing these four variants directly must supply
+the new field types. Other traversal parameters remain unchanged.
+
+| Rust type on the x86-64 build host | Before (`2b54ba5e05a4`) | After |
+| --- | ---: | ---: |
+| `CompilerExpressionKind` | 376 bytes | 256 bytes |
+| `CompilerExpression` | 616 bytes | 496 bytes |
+| `CompilerParameter` | 208 bytes | 208 bytes |
+| `CompilerGeneratorCloseHandler` | 224 bytes | 224 bytes |
+
+These are `std::mem::size_of` observations in the compiler model test.
+They exclude referenced allocations. Each checked custom traversal
+now owns a separate parameter allocation. The numbers do not measure
+process memory or a generated program's layout.
+
+Nine model checks and eight compiler checks passed. The [close
+tests](../src/topal-language/src/compiler_model/tests/models_custom_generator_local_character_alias.rs)
+require the same handler allocation at construction and abandonment,
+including the resolved local cleanup symbol. Two instances have
+distinct cleanup symbols. Both branches of each handler select that
+instance's cleanup. The [emission checks](../src/topal-compiler/src/codegen/tests/emits_recursive_nominal_values_across_custom_generator_directions.rs)
+cover the selected close action, nominal values and lexical debug
+bindings under `TOPAL-COMPILER-GENERATOR-CLOSE-HANDLER-001`,
+`TOPAL-COMPILER-GENERATOR-LOCAL-CLOSE-001` and
+`TOPAL-COMPILER-GENERATOR-LOCAL-BINDING-001`.
+The [source comparison](tools/device-tree/README.md#compare-the-child-read-inputs)
+matched the two recorded caller and dependency digests.
+
+#### Passing an unchanged union between functions
+
+The [hosted emitter](../src/topal-compiler/src/codegen/generator_new.rs)
+keeps the original LLVM operand when it extracts a plain union or
+variant from a parameter, call or nested field. Passing or returning
+that same immutable value can use the operand directly. This preserves
+the tag and all initialized payload slots, including inactive slots.
+The compiler still emits the projections used by decisions and debug
+information. A join of distinct branches must produce its own value.
+It can now [select a whole operand](#joining-whole-hosted-unions)
+when every branch supplies one. The freestanding path and sums with
+function environments keep their previous lowering.
+
+The [two new tests](../src/topal-compiler/src/codegen/hosted_definitions_tests.rs)
+check the operand of the call and both returns, then a different
+function whose choice needs a tag and payload from two predecessors.
+They compare the LLVM text with and without early release. Both passed
+alongside seven checks covering nested calls, private definitions,
+products, nominal debug information, function environments and folds.
+These checks cover [TOPAL-COMPILER-SUM-001](../spec/compiler.md#topal-compiler-sum-001--sealed-nominal-sum-lowering)
+and [TOPAL-COMPILER-O0-001](../spec/compiler.md#topal-compiler-o0-001--unoptimized-semantic-reference).
+
+For the [combined read](tools/device-tree/test_ext4_queue_file.py)
+with the file loader, a separate measurement staged the same twelve
+modules and requested hosted `-O0` LLVM text. Both manifests matched
+the application, dependencies, target, profile and output digest.
+Both modules contained 1,073 definitions beginning with
+`define internal fastcc`. With the compiler at `1ced1d4` the text
+occupied 88,730,747 bytes. Forwarding unchanged sums reduced that
+to 58,395,285 bytes. This measures the text before LLVM assembly.
+It does not measure process memory or executable size.
+
+#### Keeping only the field reads a hosted caller uses
+
+The first [child directory comparison](#reading-through-a-child-directory-on-one-queue)
+passed both interpreter modes. The run ended with code 241 before a
+confirmed `-O0` build. The exit code does not establish a cause.
+In a [separate measurement](tools/device-tree/README.md#measure-the-child-read-llvm-text)
+with the same twelve modules, field extractions accounted for over
+a third of the LLVM text. Passing a whole union on to the next
+function can leave many of its individual fields unused.
+
+The [hosted emitter](../src/topal-compiler/src/codegen/ll_value.rs)
+records which instructions extract tuple fields, record fields,
+record order or sum payloads. The [later change](#using-the-tag-of-a-projected-union)
+also tracks tags of projected unions. It retains all other lines,
+including calls, checks, joins and debug information. It first finds
+all values referenced by those lines, including loop inputs defined
+later. A reverse pass then keeps every field needed by another field.
+A nested extraction always follows its parent. The full aggregate
+layout, source evaluation and freestanding output stay unchanged.
+
+| Hosted compiler | LLVM bytes | Private fastcc definitions | Field extractions | Bytes in those lines |
+| --- | ---: | ---: | ---: | ---: |
+| Before (`78db87619512`) | 63,522,406 | 1,102 | 139,473 | 23,913,376 |
+| After (`5baeb35ab62b`) | 55,381,259 | 1,102 | 76,175 | 15,772,229 |
+
+Both measurements used the caller and modules at `881d0b5` and
+verified the source, dependencies, target, profile
+and output digest. They count lines containing ` = extractvalue `
+in hosted `-O0` text. They do not measure memory or execution time.
+All fourteen selected compiler tests passed. The [focused checks](../src/topal-compiler/src/codegen/hosted_definitions_tests.rs)
+cover a debug-only nested field, a loop using `%v10` with unused
+`%v1`, a call with no users and a whole union returned unchanged.
+These exercise [TOPAL-COMPILER-DEBUG-001](../spec/compiler.md#topal-compiler-debug-001--gdb-observable-unoptimized-code),
+[TOPAL-COMPILER-O0-001](../spec/compiler.md#topal-compiler-o0-001--unoptimized-semantic-reference)
+and [TOPAL-COMPILER-SUM-001](../spec/compiler.md#topal-compiler-sum-001--sealed-nominal-sum-lowering).
+
+#### Joining whole hosted unions
+
+The [child publication comparison](tools/device-tree/README.md#measure-the-child-read-llvm-text)
+threads a large immutable file state through decisions. The hosted
+[compiler](../src/topal-compiler/src/codegen/generator_emit_decision_phi.rs)
+can use one LLVM `phi` for the whole union when the result has nested
+payloads and each branch supplies the exact aggregate. A branch can
+return a parameter, a call result or a previous join. A payload-free
+constructor can supply its declaration tag and zero-filled slots if
+they match the compiler's ordinary inactive values. A record's field
+order prevents that shortcut.
+
+The [regressions](../src/topal-compiler/src/codegen/hosted_definitions_tests.rs)
+check the two edges, zero and nonzero tags, one call, the returned
+operand and the parameter's debug store. Constructing a selected
+payload still uses field joins. A tuple containing a union also keeps
+field joins so that no field extraction separates sibling `phi`
+instructions. The freestanding path and function environments keep
+their previous lowering. Ten selected compiler tests passed,
+including the DWARF, capture and list fold checks. The layout follows
+[TOPAL-COMPILER-SUM-001](../spec/compiler.md#topal-compiler-sum-001--sealed-nominal-sum-lowering).
+
+| Hosted compiler | LLVM bytes | `phi` | `insertvalue` | `extractvalue` |
+| --- | ---: | ---: | ---: | ---: |
+| Field joins (`bff3a4543cdf`) | 66,899,255 | 47,455 | 72,492 | 90,614 |
+| Whole unions where available | 47,966,725 | 13,727 | 28,389 | 52,435 |
+
+Both measurements used `--publication` at `5734202d6441` and emitted
+1,156 private `fastcc` definitions at Topal `-O0`. The caller and twelve
+module digests gave the same input SHA-256 in both comparisons,
+`3ce3e27737e204a209ee589fa70e990d6d25458d12504bd7fb821dcbc339ae8a`.
+The 28.3% reduction concerns LLVM text only. It does not measure
+peak memory or establish the cause of the earlier exits.
+
+#### Using the tag of a projected union
+
+The [retry](#retrying-a-child-read-after-a-failed-copy) forwards
+unions nested in file and directory state. Even when the caller
+passed the whole state unchanged, the emitter used to retain a read
+of each nested tag. That also kept every field needed to reach it.
+The [hosted emitter](../src/topal-compiler/src/codegen/generator_new.rs)
+now tracks the tag of a projected union like any other field. It
+still emits the tag when a decision, comparison or debug record needs
+it. Direct parameter and call handling stays the same.
+
+The [test](../src/topal-compiler/src/codegen/hosted_definitions_tests.rs)
+compares three uses of a message in an envelope. Forwarding the
+envelope needs no payload extraction. Returning the message retains
+its debug store. Comparing it with `Stop` requires its tag. The first
+assertion counted the returned join's own tag as a use of the incoming
+field. The corrected assertion follows that exact field. All eleven
+selected compiler tests passed.
+
+| Hosted compiler | LLVM bytes | `extractvalue` | Bytes in those lines |
+| --- | ---: | ---: | ---: |
+| Before (`c1f8e9840324`) | 48,283,975 | 52,831 | 17,165,569 |
+| Tracking projected tags | 36,151,203 | 26,422 | 5,032,797 |
+
+Both [measurements](tools/device-tree/README.md#measure-the-child-read-llvm-text)
+used `--retry` at `65e0cb95caab` with input SHA-256
+`9c7c2bbb5a4ed2ea228e51b9c4b8547faa43b5db846cb98124921dd8f7192e54`.
+Both verified 1,156 private `fastcc` definitions, 13,709 joins and
+28,730 field insertions. These counts describe the hosted `-O0` text.
+With the compiler at `c7bb71c7a02c`, the 19-submission child read,
+two successive reads and positional read passed both interpreter
+modes and the hosted x86-64 artifact and result checks at both
+levels in 436 seconds. The tests kept the 512 MiB wrapper, no swap
+and 60 seconds per invocation.
+
+#### Selecting bytes from a sector
+
+After checking the reported length and status, [the block reader](kernel/transport/virtio-block.t)
+uses `select-index (0 .. size)` to exclude the status byte. For one
+512-byte sector the [hosted loop](../src/topal-compiler/src/runtime/list_int_range_selection.ll)
+visits 513 entries. Previously it asked the allocator for 512 nonzero
+positions and 512 result nodes. The revised loop makes eight allocation
+calls for this selection. These are counts from the code for this input.
+They do not measure peak memory or include construction of the reply.
+
+Under `TOPAL-COMP-RANGE-SELECTION-001` and
+[`TOPAL-COMPILER-RANGE-SELECTION-001`](../spec/compiler.md#topal-compiler-range-selection-001--private-range-selection),
+the source remains immutable. The loop compares each positive position
+below 2³² using one local Int with a single limb. Only the read-only
+[membership check](../src/topal-compiler/src/runtime/value_core.ll)
+sees it. Zero and wider positions keep the exact general conversion.
+Value selection always compares the original entry.
+
+The loop acquires space for 64 two-pointer nodes at the first match
+and again on the first match after each full block. A skipped entry
+consumes no space. The loop writes the original value and a null next
+pointer before linking each fresh node. Neither the position scratch
+space nor an unused slot is reachable from the returned list.
+
+Both [compiler tests](../src/topal-compiler/src/codegen/tests/emits_target_platform_runtime_and_debug_metadata.rs)
+passed, including omission of the fragment for basic list operations.
+The [sector comparison](tools/device-tree/README.md#check-range-selection-on-a-sector)
+passed the file and directory interpreters and both hosted x86-64
+artifact and result checks at `-O0` and `-O2`. It covers a 101-bit
+endpoint and entry. The wider position branch was reviewed in the
+emitted loop without constructing a list of over 2³² entries.
+
+#### Initializing inactive union fields
+
+The [block port](kernel/transport/virtio-block.t) holds a cursor while
+idle and an order with progress while busy. Constructing one alternative
+used to build all the fields of the other one, including nested tuples
+and unions. [`TOPAL-COMPILER-SUM-001`](../spec/compiler.md#topal-compiler-sum-001--sealed-nominal-sum-lowering)
+requires the exact tag and active payload. `TOPAL-COMP-SUM-001` also
+requires every machine slot to be initialized.
+
+The [hosted emitter](../src/topal-compiler/src/codegen/generator_new.rs)
+can start a constructor with a typed zero when at least one inactive
+slot is a tuple or union and every inactive slot has exactly that
+neutral representation. It writes the actual tag, then the active
+payload if present. All alternatives count toward the tag. Only those
+with payloads count toward the field index. An inactive record may
+need a nonzero field selector, so the emitter keeps the existing
+construction in that case. The same applies to dynamic tags, function
+environments and freestanding lowering.
+
+Eleven exact compiler tests passed. The [constructor checks](../src/topal-compiler/src/codegen/hosted_definitions_tests.rs)
+include tag 3 with payload slot 2, a payload-free tag, an active pair
+and an inactive record with two order selectors. Three [reader cases](tools/device-tree/test_virtio_reader.py)
+passed both interpreters and hosted x86-64 at `-O0` and `-O2`. They
+check a complete two-sector read, failed status, wrong length, late
+completion and cancellation. The port retains the drain obligation.
+
+Both [measurements](tools/device-tree/README.md#measure-the-child-read-llvm-text)
+used the full 23-submission retry with input SHA-256
+`22a5be9454acd803bad8e1250a1a9e4b73192e7bbc9533f649c7a1750cc9fa06`.
+
+| Hosted compiler | LLVM bytes | Field insertions | Field extractions |
+| --- | ---: | ---: | ---: |
+| Before (`34d8c02c7fd8`) | 36,444,781 | 28,770 | 26,443 |
+| With typed zeros | 35,816,268 | 26,520 | 26,443 |
+
+Both modules had 1,160 private `fastcc` definitions and 13,747 joins.
+The top-level caller used 1,194,795 bytes with 245 private calls,
+140 joins and 1,205 insertions in both. The 1,972 integer definitions
+had 187 distinct initializers and used 230,393 bytes. These counts
+refer to the emitted text only. In the separate application comparison
+the full pathname retry passed both interpreter checks. It again ended
+with code 241 before a confirmed `-O0` build. A [later run](#retrying-a-child-read-after-a-failed-copy)
+confirmed both compiled results.
+
 ## Reading a short symbolic link
 
 [TK-DEC-498 to 500](design/root-block.md#tk-ext4-link-001) connect
@@ -1897,6 +3533,109 @@ Only one ordinary component per expansion is covered. Other link
 storage, parent and mount crossings, intermediate links, live mount
 stability, permission checks and native delivery remain unverified.
 The cases used no disk, guest or paused diagnostic.
+
+### Reading the target of a relative link
+
+[The second linked-slot comparison](tools/device-tree/test_ext4_follow.py)
+continues the same `/bin/sh` open through [descriptor confirmation](step-4-source-descriptors.md#confirming-a-new-file-description).
+The target named `busybox` contains the five invented bytes `hello`.
+The request asks for eight bytes. The [provider window](step-4-source-descriptors.md#starting-a-read-on-the-right-open-description)
+selects description 1, inode 11, offset zero and length five.
+
+The [retained open](#retaining-the-opened-file-for-a-read) must still
+account for ticket 17 from the link and 20 from the target. Reusing
+either ticket must leave the loader unavailable. The redirect and
+the original grant for inode 13 cannot supply a read of inode 11.
+Ticket 21 selects the allocation bitmap at byte 3072 and ticket 22
+selects the data at byte 30720. The VFS offer must end before the
+following `TAIL` bytes. Application copies use fixed receipts.
+
+The linked read and the original open-only comparison both passed
+in the directory and file interpreters and hosted x86-64 at `-O0`
+and `-O2`. The two cases took 165 seconds under 512 MiB with swap
+disabled and a 60-second deadline for each invocation. The fixture
+supplies complete block reports directly. It does not exercise a
+queue, live mount or executable image.
+
+After adding [provider confirmation](#confirming-a-piece-on-the-same-open),
+the linked read also cancelled the loader after the block arrived.
+The VFS had a proposal for the entire five-byte file. The cancelled
+loader kept its disposition, issued no confirmation and the VFS
+withheld the transfer. With the original active loader, the reply
+confirmed (1, 0, 5), the five bytes and no next window. Only that
+case offered `hello`. The two interpreters and both hosted x86-64
+profiles agreed under the same limits.
+
+#### Reading through the surviving alias
+
+The [linked read](tools/device-tree/test_ext4_follow.py) now publishes
+five bytes with a fixed target decision. Slot 0 holds reference (1, 1).
+Duplicating it into slot 1 acquires (1, 2). Closing slot 0 reports
+that a reference remains. The table drops 0 and the owner rejects
+the old serial. It can supply no VFS request for another load.
+
+The alias requests three bytes at offset 1. Its [new window](#starting-the-next-read-on-the-same-open)
+names the same description, so the final collection supplies tickets
+23 and 24. A new bitmap check and a new read of block 30 yield `ell`.
+Publishing that positional read leaves the next sequential call at
+EOF. The last close releases the file and removes slot 1. Even a
+positional call at offset 1 can no longer start a loader.
+
+Both interpreters and hosted x86-64 at `-O0` and `-O2` passed in
+128 seconds under 512 MiB with swap disabled and a 60-second
+deadline per invocation. The fixture supplies the two target
+decisions because this table starts empty. The [queue cases](#reading-twice-through-one-descriptor)
+exercise the x86-64 adapter with inherited descriptors.
+
+#### Following a relative link on one queue
+
+The [pathname comparisons](tools/device-tree/README.md#check-a-relative-link-on-one-queue)
+use the same [directory and file identity](tools/device-tree/test_ext4_follow.py)
+as the earlier linked read. Here the namespace starts with four
+inherited descriptors. It delegates `sh` on mount 7 with proposed
+description 5 and one expansion left. [The component loader](kernel/filesystems/ext4.t)
+retains that request through the first inode and uses
+[`component-follow`](design/root-block.md#tk-ext4-component-continue-001)
+to search the containing directory again. Both searches read the
+same checksummed page from block 25. Each consumes its own tickets
+and queue submissions.
+
+| Submissions | Tickets | Data supplied to the reader |
+| --- | --- | --- |
+| 1–5 | 11–14 | Primary, descriptor, inode bitmap and root inode |
+| 6–10 | 15–17 | Allocation bitmap, directory and inode 13 at sector 2070 |
+| 11–15 | 18–20 | Allocation bitmap, same directory and inode 11 at sector 2069 |
+| 16–19 | 21–22 | Allocation bitmap and file block 30 at sectors 2108–2109 |
+
+The [link inode](tools/device-tree/test_ext4_link.py) contains
+`busybox`, a zero and contrasting suffix bytes. The second request
+must carry just those seven name bytes and no remaining expansion.
+Neither the grant for the link nor a grant for the correct file
+with the old allowance can supply the backing. Check descriptor 4
+and reference (5, 1) only after the matching open.
+
+The [read](tools/device-tree/test_ext4_queue_file.py) asks for seven
+bytes. The version of inode 11 limits it to five. Check the bitmap
+selection between the two reports, no early data piece and then
+`hello` without the trailing `TAIL`. The caller confirms the five
+bytes, publishes the x86-64 result and checks EOF without another
+provider request. All data and receipts are invented. The paths
+name no host files and the selected file is never executed.
+
+The first directory comparison exposed a different name for the
+second page in the shared inode step. After correcting that binding,
+both cases passed the directory and file interpreters, hosted x86-64
+builds, manifests and application results at `-O0` and `-O2`. Together
+they took 268 seconds under 512 MiB with swap disabled and a 60-second
+deadline per invocation. This checks the decisions on synthetic
+records. Mounting a volume and executing a shell remain open.
+
+After sharing the fixture code for these link cases, the
+[source comparison](tools/device-tree/README.md#compare-the-child-read-inputs)
+matched the recorded [publication](#joining-whole-hosted-unions)
+and [retry](#initializing-inactive-union-fields) digests separately.
+This confirms the two existing compiler inputs, including their
+twelve dependencies. It leaves the missing retry results open.
 
 ## Searching from a delegated pathname
 
@@ -2129,6 +3868,40 @@ three pathname checks, an ordinary file open, a missing-name
 return and the independent two-block listing. Directory and file
 interpreter results matched the expected values. The x86-64
 builds, artifact checks and results passed at `-O0` and `-O2`.
+
+### Metadata through a directory descriptor
+
+[TK-DEC-563](design/boot-stat.md#tk-x64-directory-stat-001) uses
+the [open directory observation](#observing-an-open-directory)
+for `fstat` and an empty name with `newfstatat` and `AT_EMPTY_PATH`.
+The [two callers](tools/device-tree/README.md#check-metadata-through-an-open-directory)
+use the [directory descriptors](#directory-descriptors) above.
+Each compares all 144 bytes with the [independently packed fields](tools/device-tree/test_mounted_stat.py).
+
+| Opened path | Inode | Reference | Point of observation | Next record |
+| --- | ---: | --- | --- | --- |
+| `/disk` | 2 | (5, 1) | After installation | No read in this case |
+| `/disk/bin//` | 11 | (5, 1) | After receiving 48 bytes for `.` and `..` | 32 bytes for `shell` |
+
+These are separate opens on separate tables. In each, slot 4 gives
+mode `040755`, two links, 1024 bytes, preferred size 1024 and two
+sectors. The synthetic mount supplies device `0x12345678`. The user,
+group and times are zero. The same directory cursor feeds the stat
+observation and the next page. There is no position update in stat.
+
+An unoccupied slot 5 gives `EBADF` even with no destination space.
+A 143-byte destination gives `EFAULT` for the live slot. A lost
+receipt gives neither a result nor bytes. A crossed slot, a relative
+child request and either mismatch between directory and regular
+file fields withhold the record before the capacity decision.
+
+Both directory comparisons passed in 127 seconds. The five
+[regular file controls](tools/device-tree/README.md#check-empty-names-on-a-mounted-file)
+also passed, including alias selection, error ordering and
+contradictory replies. All seven passed both interpreter modes,
+both hosted x86-64 builds, artifact checks and result comparisons
+under the 512 MiB limit. Live descriptor changes, credential checks,
+native user copies and staging erasure remain unverified.
 
 ## Resuming at the process root
 

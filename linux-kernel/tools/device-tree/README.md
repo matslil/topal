@@ -104,7 +104,10 @@ zero, no address for a one-byte block map and rejection of a one-byte
 directory block.
 The [geometry reader](../../kernel/filesystems/ext4.t) should receive
 the same 1024 bytes from two 512-byte replies and from the middle
-of a 4096-byte reply. Neither result qualifies a mount.
+of a 4096-byte reply. Check byte 339 in the wide block count. Its
+nonzero value makes the volume too large for the selected partition.
+The [geometry prefix](../../step-4-root-block.md#primary-ext4-record)
+must include this byte. Neither transfer qualifies a mount.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4.py -f -v \
@@ -575,6 +578,51 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4RootLoad.test_scheduled Ext4RootLoad.test_scheduled_relocated Ext4RootLoad.test_scheduled_free
 ```
 
+## Check allocation and times on an open file
+
+Review the [inode builder](test_ext4_inode.py) and the [open file
+cases](test_ext4_open.py). These comparisons seal invented records
+before the directory walk. They use no disk image or guest.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_open.py -f -v \
+  Ext4Open.test_stat Ext4Open.test_stat_extension Ext4Open.test_stat_invalid Ext4Open.test_data_ranges
+```
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_inode.py -f -v \
+  Ext4Inode.test_counts Ext4Inode.test_wide
+```
+
+Compare [the three independent sizes](../../step-4-root-block.md#observing-an-open-inode)
+and both halves of each ID. The directory controls exercise the shared
+sector decoder with the huge-file feature off and on. A size or
+grant mismatch must supply no attributes.
+
+## Check the data ranges of an open file
+
+Review the [inode leaf cases](test_ext4_extents.py) and the [open
+cases](test_ext4_open.py). The first caller needs only the extents
+module. The second adds CRC32C, ext4 and the directory module to the
+[hosted comparison](#check-the-published-directory-modules). All
+inodes, grants and block numbers are invented.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_extents.py -f -v \
+  Ext4Extents.test_data_ranges Ext4Extents.test_windows Ext4Extents.test_format \
+  Ext4Extents.test_exclusions Ext4Extents.test_intervals
+```
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_open.py -f -v \
+  Ext4Open.test_data_ranges Ext4Open.test_open_load
+```
+
+Check the [three logical intervals](../../step-4-root-block.md#deriving-logical-data-ranges)
+under both description identities. A missing cache confirmation or
+stale grant must withhold the entire map. A hole-only file should
+supply an empty list. A malformed leaf should supply no list.
+
 ## Check a root data block
 
 Start with the [extent cases](test_ext4_extents.py) and the
@@ -786,6 +834,504 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4Search.test_child Ext4Search.test_grant Ext4Search.test_target Ext4Search.test_alias
 ```
 
+### Check a stat lookup without an open
+
+Review the [fixed component reports](test_ext4_path_stat.py) and
+[inode and directory builders](test_ext4_component_continue.py).
+Compare [the retained request](../../step-4-root-block.md#looking-up-a-stat-request-without-opening-the-file)
+to the checked relative path. The earlier component and the final
+inode both retain the same request. The negative cases include
+the same inode reached by an unrelated search.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_path_stat.py -f -v \
+  Ext4PathStat.test_child Ext4PathStat.test_admission Ext4PathStat.test_exhaustion Ext4PathStat.test_miss
+```
+
+### Check a stat result by name
+
+Review the [component cases](test_ext4_path_stat.py) and [file
+views](test_range_file.py). Compare the [expected attributes and
+errors](../../step-4-root-block.md#completing-a-stat-search).
+These calls use invented inode records and observations only.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_path_stat.py -f -v \
+  Ext4PathStat.test_observe Ext4PathStat.test_not_directory Ext4PathStat.test_miss
+```
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_range_file.py -f -v \
+  RangeFile.test_path_stat RangeFile.test_path_stat_invalid RangeFile.test_grant RangeFile.test_metadata
+```
+
+### Check a directory stat result
+
+Review the [inode cases](test_ext4_path_stat.py) and [mount grants](test_range_file.py).
+Compare the [selected type, end of the name and mode](../../step-4-root-block.md#observing-a-directory-member).
+The fixed directory and regular file cases share the same metadata
+decoder. They use synthetic read reports and no disk.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_path_stat.py -f -v \
+  Ext4PathStat.test_directory Ext4PathStat.test_directory_slashes Ext4PathStat.test_directory_dot \
+  Ext4PathStat.test_directory_unallocated Ext4PathStat.test_directory_flags Ext4PathStat.test_observe \
+  Ext4PathStat.test_not_directory Ext4PathStat.test_miss
+```
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_range_file.py -f -v \
+  RangeFile.test_directory_stat RangeFile.test_path_stat RangeFile.test_path_stat_invalid \
+  RangeFile.test_grant RangeFile.test_metadata
+```
+
+### Check mounted root attributes
+
+Review the [fixed records](test_ext4_root_load.py) and [mount
+confirmations](test_range_file.py). Compare [the selected volume,
+inode, visible fields and refusals](../../step-4-root-block.md#observing-the-mounted-root).
+Only invented bytes and mount values are used here.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_root_load.py -f -v \
+  Ext4RootLoad.test_root_stat Ext4RootLoad.test_root_stat_flags Ext4RootLoad.test_root_stat_time Ext4RootLoad.test_root
+```
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_range_file.py -f -v \
+  RangeFile.test_root_stat RangeFile.test_directory_stat RangeFile.test_path_stat RangeFile.test_path_stat_invalid
+```
+
+### Check an open directory observation
+
+Review the [selection cases](test_ext4_open_directory.py), the
+[live reference and mount checks](test_range_file.py) and the
+[hosted comparison](#check-the-published-directory-modules).
+Compare the [two retained inodes and the alias cases](../../step-4-root-block.md#observing-an-open-directory).
+These callers use synthetic listings and permission decisions.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_open_directory.py -f -v \
+  DirectorySelection.test_request DirectorySelection.test_child DirectorySelection.test_independent
+```
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_range_file.py -f -v \
+  RangeFile.test_listing_stat RangeFile.test_root_stat RangeFile.test_directory_stat RangeFile.test_path_stat
+```
+
+### Check the component loader
+
+Start with the [component contract](../../design/root-block.md#tk-ext4-component-load-001)
+and the [synthetic cases](test_ext4_component_load.py). Review the
+[hosted comparison](#check-the-published-directory-modules) first.
+The loader uses the four checksum and filesystem modules from
+the [root metadata sequence](#check-the-ext4-root-metadata-sequence).
+The small fixture starts with an allocated root. It needs no device,
+image or VM. Check the first block at 25 KiB and the inode 11 record
+at `8192 + 10 × 256 = 10752` bytes. Each request retains the granted
+capacity of 1024 bytes, even when it needs only 256.
+
+Waiting must preserve the selection. Cancellation, mismatches and
+failed reads must leave no target or evidence of absence. Two tickets
+are sufficient to report a miss in one block. A hit needs a third.
+Only a delegated miss should retain the original open request. For
+two blocks the second bitmap request must use a new ticket, even
+when the first block contained the name. An invalid final checksum
+must prevent the inode request.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_component_load.py -f -v \
+  Ext4ComponentLoad.test_selected Ext4ComponentLoad.test_admission Ext4ComponentLoad.test_reports \
+  Ext4ComponentLoad.test_missing Ext4ComponentLoad.test_exhausted Ext4ComponentLoad.test_two_blocks \
+  Ext4ComponentLoad.test_wrong_inode Ext4ComponentLoad.test_child
+```
+
+### Check a delegated continuation
+
+Review the [continuation rules](../../design/root-block.md#tk-ext4-component-continue-001)
+and [fixed records](test_ext4_component_continue.py). Use the same
+four modules and fresh applications as the [component checks](#check-the-component-loader).
+The directory and file have separate grants. Verify that only the
+exact `bin//shell` spelling can authorize the descent and the open.
+After inode 11 at ticket 17, expect the allocation check on ticket 18.
+An exclusive end of 18 must leave the target available without a
+further selection. Check the original spelling on a child miss and
+the replacement request on a relative link miss.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_component_continue.py -f -v \
+  Ext4ComponentContinue.test_descend Ext4ComponentContinue.test_binding \
+  Ext4ComponentContinue.test_exhaustion Ext4ComponentContinue.test_miss \
+  Ext4ComponentContinue.test_relative Ext4ComponentContinue.test_redirected_directory \
+  Ext4ComponentContinue.test_absolute
+```
+
+For a redirected directory, only the rewritten path and reduced
+allowance can authorize the next step. For an absolute link, verify
+the [namespace handoff](../../design/root-block.md#tk-ext4-open-restart-001)
+and the absence of a local read.
+
+### Check one queue through directory search
+
+Follow the [metadata schedule](#check-the-ext4-root-metadata-sequence)
+and [derive the sector numbers](../../step-4-root-block.md#following-the-queue-to-a-name)
+before running the [queue comparison](test_ext4_queue_search.py).
+This uses the same seven Topal modules and a fresh workspace for
+each case. The provider supplies invented 512-byte sectors. No
+device, disk image, guest or mount is involved.
+
+Check that `root-load-request` selects tickets 11 through 14. The
+first sector alone must leave the header pending without a delivery.
+Feed the four complete reports to `root-load-return`. Expect
+`RootReady`, no further metadata request and the verified root from
+`loaded-root`. Continue on the same port with the allocation bitmap
+and directory block. Ticket 14 cannot be reused for the bitmap.
+
+Expect a fresh inode request only for `bin`. Changing the first byte
+to uppercase should give a definite miss. Changing the last checksum
+byte should make the lookup unavailable even though the name bytes
+are intact. Check that the port returns to idle in all three cases.
+
+Use the [documented interpreter build](../../step-4-device-tree.md#hosted-verification).
+Build `topalc` separately with the same Rust optimization level.
+The caller still runs at both Topal `-O0` and `-O2`. Stop on the first
+failed prerequisite.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 1455M -- env CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_DEV_CODEGEN_UNITS=1024 CARGO_PROFILE_DEV_OPT_LEVEL=1 RUST_MIN_STACK=16777216 cargo build --offline --locked --package topal-compiler --bin topalc -j1
+```
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_search.py -f -v \
+  Ext4QueueSearch.test_found Ext4QueueSearch.test_missing Ext4QueueSearch.test_invalid_tail
+```
+
+For the [member comparison](test_ext4_queue_search.py), keep inode
+11 selected and supply sector 2117 as submission 22. Its first half
+contains the record. The second half contains 256 bytes of padding.
+Expect exactly the first 256 bytes and an idle port in both cases.
+The [synthetic inode constructor](test_ext4_inode.py) uses the inode
+number in the checksum seed. A record checksummed for inode 13 must
+leave the target unavailable even though both slots are allocated.
+
+For `test_relocated`, move the table to blocks 16 through 19 and
+update the allocation bitmap and checksums. The [offset calculation](../../step-4-root-block.md#moving-the-inode-table)
+changes both inode requests while the two bitmap locations and the
+directory block stay fixed. Only the new offset should supply the target.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_search.py -f -v \
+  Ext4QueueSearch.test_member Ext4QueueSearch.test_other_inode Ext4QueueSearch.test_relocated
+```
+
+For [a regular file open](../../step-4-root-block.md#following-a-regular-file-open-on-the-same-queue)
+follow the same seven modules through the [component loader](#check-the-component-loader).
+The provider supplies the inode for `shell` in sector 2118. Check
+that both waiting reports preserve the selected ranges. Expect no
+backing under the root grant and a matching offer for description 9
+under the file grant. The fixture supplies only synthetic metadata.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_search.py -f -v \
+  Ext4QueueSearch.test_component
+```
+
+## Check descriptor installation after the queue lookup
+
+Review the [two callers](test_ext4_queue_file.py) and the
+[mount contract](../../step-4-root-block.md#installing-a-descriptor-after-the-queue-lookup).
+The first uses `descriptor-arguments`, `descriptors`, `namespace` and
+`open-flags` to resolve the invented path `/disk/shell`. Check the
+proposed description and the entire delegation. The second uses the
+seven queue modules with `descriptor-arguments`, `descriptors` and
+`immutable-file`. Both build the inherited table. The callers share
+fixed expectations only. Neither runs the output of the other.
+
+Check that `component-open` uses the request retained with the target.
+Expect the mismatched grant to leave descriptor 4 free. Check that
+the [file owner](../../step-4-source-descriptors.md#confirming-a-new-file-description)
+discards the candidate when installation is withheld. The matching
+grant should install descriptor 4, confirm description 5 and serial 1,
+and select five bytes at offset zero. Check the source, dependency
+and executable digests in each hosted comparison.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_file.py -f -v \
+  MountDelegation.test_request Ext4QueueFile.test_open
+```
+
+For the [complete read](../../step-4-root-block.md#reading-through-the-installed-descriptor),
+use the ten modules from the second comparison. Check the smaller
+filesystem's descriptor width and inode offsets. The [file loader](#check-the-ext4-file-loader)
+must retain tickets 18 and 19 through the respective half-block
+reports. Follow the [retained open](../../step-4-root-block.md#retaining-the-opened-file-for-a-read)
+from `open-backing` to `open-file-load`. The [VFS provider request](../../step-4-source-descriptors.md#starting-a-read-on-the-right-open-description)
+must name description 5. A failed copy permits the same initial
+request and EOF has none. The reader needs both sectors of block 30 even though the
+file ends in the first. Expect a [proposal](../../step-4-source-descriptors.md#waiting-for-the-storage-provider)
+for (5, 0, 5), the piece `abcde` and no remaining window. Pass the
+reply from that same loader step to the VFS before checking the
+two copy receipts. A rejected copy leaves the offset unchanged but
+the next allocation check needs ticket 20. A matching copy leads to
+EOF and no new load. All data and receipts are fixed byte lists.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_file.py -f -v \
+  Ext4QueueFile.test_read
+```
+
+To check the whole path in one application, review the same ten
+modules with [namespace](../../kernel/vfs/namespace.t) and
+[open flags](../../kernel/arch/x86_64/vfs/open-flags.t). The
+`Ext4QueuePath` cases inherit both sets of assertions. The application
+obtains its delegation from the namespace. Only the grants and expected
+answers depend on the fixture's choice of description and suffix.
+Use the [hosted compiler build](#check-one-queue-through-directory-search)
+with [early release of shared definitions](../../step-4-root-block.md#releasing-duplicate-checked-bodies-before-emission)
+and [union forwarding](../../step-4-root-block.md#passing-an-unchanged-union-between-functions).
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_file.py -f -v \
+  Ext4QueuePath.test_open Ext4QueuePath.test_read
+```
+
+For [successive reads](../../step-4-root-block.md#reading-twice-through-one-descriptor),
+use the same twelve modules and the five-byte inode. Make two
+three-byte requests to descriptor 4. Expect `abc`, then `de`, then
+EOF. Follow the returned port across submissions 14 and 15 and the
+published file across calls. Only the second confirmation can release
+the last two bytes. The second call needs its own bitmap and data
+tickets even though the sectors repeat.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_file.py -f -v \
+  Ext4QueuePath.test_series
+```
+
+For [two reads across a block boundary](../../step-4-root-block.md#reading-across-two-blocks-on-one-queue),
+review the same twelve modules and the two extents in `small_records`.
+Starting at 1021 leaves three bytes in block 30. The VFS must
+acknowledge those bytes and request four more before the loader
+selects block 27. A partial assembly must give no new provider start.
+Check both half-block reports. Both proposals should retain (5, 1021, 7).
+Reusing the first reply for the second must give no transfer. Check
+the final `XYZHELL` with the correct reply. Only the last collection
+can start another request with ticket 22.
+
+Compare [the following windows](../../step-4-root-block.md#seeking-before-the-two-block-read).
+The positional case supplies 1021 to the read. Its next window begins
+at zero. The seek case moves to eight bytes before the end of the
+file. The read supplies no position. Its next window should contain
+only the last byte, at offset 1028.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_file.py -f -v \
+  Ext4QueuePath.test_seek Ext4QueuePath.test_positional
+```
+
+For the [child directory case](../../step-4-root-block.md#reading-through-a-child-directory-on-one-queue),
+review the same twelve hosted modules, the `bin` inode, its directory
+data and the three independent access decisions. Follow tickets 15
+through 20 across both components. The directory uses block 27 and
+the file uses block 30. Compare every shared interval with both the
+root record and the selected inode. The bitmap and directory folds
+must preserve the selection before the second report. The data fold
+must offer no bytes at that point. Verify the retained double
+separator, the selected path and the complete offer in `Ext4QueuePath`.
+`Ext4QueueFile` starts with the same delegation and runs all 19
+submissions in a fresh application with the ten queue and file
+modules. Only complete blocks go to the loaders in this case.
+Check the same offer and idle port in both. After a rejected
+copy the retry starts with ticket 23. After the accepted copy EOF
+starts no load.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_file.py -f -v \
+  Ext4QueuePath.test_child_read Ext4QueueFile.test_child_read
+```
+
+To check the entire path in a single application, inspect
+`Ext4QueuePath.test_child_publication`. It keeps all the pathname,
+frame and partial delivery checks from `Ext4QueuePath.test_child_read`.
+It also checks the same two outcomes as the ten-module case. A receipt
+for `abcdX` should leave all five bytes at offset zero, with the next
+bitmap request on ticket 23. A receipt for `abcde` should publish five
+and leave the next read at EOF without a provider request.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_file.py -f -v \
+  Ext4QueuePath.test_child_publication
+```
+
+For the [retry on the same queue](../../step-4-root-block.md#retrying-a-child-read-after-a-failed-copy),
+review `REJECTED_COPY`, `retry_read` and `following_block` in
+[the test source](test_ext4_queue_file.py). Follow the rejected
+publication to a new call at offset zero. Start with `/disk/shell`.
+The 14th submission completes the first offer. Look for a new
+bitmap request on ticket 20 and a data request on ticket 21.
+The second offer must supply the five bytes before EOF.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_file.py -f -v \
+  Ext4QueuePath.test_retry
+```
+
+In the longer child comparison, submissions 20 and 21
+must recheck the allocation bitmap with ticket 23. Submissions
+22 and 23 must read the two data sectors with ticket 24. Follow the
+two ordered folds. The observations before the second sector must
+show the original selection and no early piece. The matching receipt
+must use the second offer. Expect five bytes, an idle port and EOF.
+The ten-module case starts at the same fixed delegation as the
+shorter file test and supplies complete blocks for the first read.
+Verify the version, offset and piece. The twelve-module case obtains
+the delegation from the namespace and supplies partial reports on
+both reads. Keep results for those cases separate.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_file.py -f -v \
+  Ext4QueueFile.test_child_retry
+```
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_file.py -f -v \
+  Ext4QueuePath.test_child_retry
+```
+
+### Check a stat record after the queue lookup
+
+Review the [three cases](test_ext4_queue_file.py), their fixed
+[inodes](test_ext4_inode.py) and the [independent record packer](test_mounted_stat.py).
+All add the x86-64 stat module. Only the second caller includes
+the descriptor table and adapter. The queue and every reply are
+ordinary Topal values.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_file.py -f -v \
+  Ext4QueuePath.test_named_stat Ext4QueuePath.test_stat Ext4QueuePath.test_directory_stat
+```
+
+Compare [the regular file observations](../../step-4-root-block.md#from-a-pathname-to-a-stat-record)
+and [the directory record](../../step-4-root-block.md#from-a-directory-name-to-a-stat-record).
+The pathname cases must ignore the descriptor and retain the original
+delegation, including trailing slashes. The descriptor case must leave
+the next read position at zero. Every byte must agree with the
+independent layout.
+
+### Check a mounted root record after the queue load
+
+Review the [mount caller](test_ext4_queue_file.py), [root schedule](test_ext4_root_load.py)
+and [independent layout](test_mounted_stat.py). All inputs are fixed
+values. Compare [the four mount selections and the record for the
+trailing slash](../../step-4-root-block.md#from-a-mount-name-to-a-stat-record).
+The directory and file controls use the same inode decoder.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_file.py -f -v \
+  Ext4QueuePath.test_mount_stat Ext4QueuePath.test_directory_stat Ext4QueuePath.test_stat
+```
+
+### Check a sparse seek before a read
+
+Review the two callers in [the queue comparison](test_ext4_queue_file.py)
+and the [same twelve modules](#check-descriptor-installation-after-the-queue-lookup).
+Check the invented record for inode 13 and the two independent copy
+receipts. The sparse example supplies an explicit cache confirmation
+and uses ordinary byte lists. Neither application opens a disk.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_file.py -f -v \
+  Ext4QueuePath.test_sparse_seek Ext4QueuePath.test_read
+```
+
+Compare the [two read windows](../../step-4-root-block.md#following-sparse-seeks-on-one-queue).
+The sparse example should return 1 for the hole and 2048 for data.
+The ordinary read should start at zero. Both reach the same sector
+pair, 2108 and 2109. No data should arrive after only the first one.
+
+### Check a relative link on one queue
+
+Review the [two synthetic applications](test_ext4_queue_file.py),
+the [directory](test_ext4_follow.py) and [inline link](test_ext4_link.py)
+with the twelve hosted modules used above. Follow [the submission
+sequence](../../step-4-root-block.md#following-a-relative-link-on-one-queue)
+from the mount at `/bin` through the two searches. The inputs are
+byte lists. Keep actual paths, disks and applications out of the
+comparison. Check the stale grant, remaining link allowance and
+descriptor in the first case. In the second, check both intermediate
+file reports, the selected version, five bytes and EOF.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_file.py -f -v \
+  Ext4QueuePath.test_link_open Ext4QueuePath.test_link_read
+```
+
+### Check range selection on a sector
+
+Review [`SectorSelection.test_ranges`](test_ext4_queue_file.py) and the
+[hosted comparison](published_directory.py). This case needs no kernel
+modules. It builds two runs of the integers 0 through 255 and appends
+a zero status. Compare the selected entries in order against the Python
+byte slices, including the 63, 64 and 65 entry prefixes and two runs
+of values 3 through 66 separated by skipped entries. Check the original
+reply, disjoint, empty and inverted ranges, both endpoint conventions
+and values outside a machine word. See the [allocation counts](../../step-4-root-block.md#selecting-bytes-from-a-sector).
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_file.py -f -v \
+  SectorSelection.test_ranges
+```
+
+### Compare the child read inputs
+
+For a source change, first check whether the two measured callers and
+their twelve modules still have the recorded input digests. Review
+[the input comparison](ext4_queue_inputs.py) and the two methods it
+uses in [the fixture](test_ext4_queue_file.py). Both must reach
+`compare_text` using only fixed bytes and arithmetic. The comparison
+checks the module paths before reading them, builds the caller text
+in memory and hashes it with the ordered module identities and digests.
+It refuses workspace creation and tool execution through the harness.
+
+```sh
+rtk proxy python3 -B linux-kernel/tools/device-tree/ext4_queue_inputs.py
+```
+
+Compare the two lines to the [inputs with open directory attributes](../../step-4-root-block.md#retrying-a-child-read-after-a-failed-copy).
+The earlier [publication](../../step-4-root-block.md#joining-whole-hosted-unions)
+and [retry](../../step-4-root-block.md#initializing-inactive-union-fields)
+measurements used a different version of the file owner. A missing
+line or mismatch leaves that identity unconfirmed.
+Stop here for a source question. Agreement covers neither the expected
+answers nor any compiler output or application result.
+
+### Measure the child read LLVM text
+
+To compare [hosted compiler output sizes](../../step-4-root-block.md#keeping-only-the-field-reads-a-hosted-caller-uses),
+review the twelve inputs and source builder above. The
+[measurement](measure_ext4_queue.py) replaces the comparison with hosted
+`-O0` LLVM emission. It checks the input list before staging and verifies
+the manifest. With no arguments the measurement ends at the byte offer.
+Use `--publication` to include the copy outcomes and EOF or `--retry`
+for the 23-submission read. Compare the input digest across builds
+of the same case before comparing LLVM bytes, private definitions or
+counts of joins, field insertions and extractions. The `Main` line
+counts only the definition of `topal.main` through its closing brace.
+The integer counts cover private `.topal.int.` definitions in the
+module. Distinct definitions compare the complete right-hand side,
+including the sign, limb count, limb values and alignment.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/measure_ext4_queue.py
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/measure_ext4_queue.py --publication
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/measure_ext4_queue.py --retry
+```
+
+Keep the counts only if the command succeeds. This path skips both
+interpreters, executable generation and application execution. Run the
+separate read comparison above to verify actual results.
+
 ## Check a short symbolic link
 
 Start with the [inode examples](test_ext4_link.py). In `test_limits`
@@ -833,6 +1379,17 @@ selection of `shell` must withhold the backing. Check the original
 slot separately. Description 1 may install at descriptor 0. A
 different proposal cannot supply its receipt.
 
+For [the retained file](../../step-4-root-block.md#retaining-the-opened-file-for-a-read),
+keep the inode fixed and change only the description. Each matching
+pair selects the bitmap. Neither crossed pair can start a read. Also
+check the inode ticket, grant capacity and end of the requested range.
+
+For [two sparse opens](../../step-4-root-block.md#opening-the-same-sparse-inode-twice),
+keep both descriptions live. Verify the two confirmations, cross the
+requests and check that neither produces bytes. With the second
+matching open, expect two zero bytes from the hole followed by three
+from the unwritten extent. Neither step needs a block request.
+
 For [link traversal](test_ext4_follow.py), take `/bin` as the mount
 point in `test_open`. The two names are `sh` and `busybox`. After
 the first expansion look for a fresh bitmap request at byte 3072,
@@ -840,6 +1397,21 @@ then a directory read at byte 25600 and inode 11 at byte 10752.
 The final open requires a new decision even though the same slot
 is pending. In `test_child` the starting directory is below the
 mount. Expect block 27 again and a miss for the replacement name.
+
+For the [first read through the link](../../step-4-root-block.md#reading-the-target-of-a-relative-link),
+check the confirmed slot and inode 11 in the VFS request. Neither
+the redirect nor the reused link grant can start the file loader.
+Tickets 17 and 20 already served the two inode records. The next
+two requests should use 21 for the bitmap and 22 for block 30.
+Expect only the five text bytes `hello` from the nine-byte prefix.
+Keep that same proposal for the cancelled loader and the matching
+control. Cancellation after receipt of the block must withhold
+the entire VFS transfer. On the successful branch check the
+[surviving alias](../../step-4-root-block.md#reading-through-the-surviving-alias)
+after closing the original slot. Only the live serial can start the
+positional read of `ell` with tickets 23 and 24. Check sequential EOF
+and removal of the final slot. The target decisions here are fixed
+records for a table with no inherited streams.
 
 The [hosted comparison](#check-the-published-directory-modules)
 uses synthetic records throughout. Review the four lookup modules
@@ -849,12 +1421,14 @@ and namespace. They do not open the fixture paths on the host.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_open.py -f -v \
-  Ext4Open.test_decision Ext4Open.test_binding Ext4Slot.test_delivery
+  Ext4Open.test_decision Ext4Open.test_binding Ext4Open.test_open_load \
+  Ext4Slot.test_sparse_reopen Ext4Slot.test_delivery
 ```
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_follow.py -f -v \
-  Ext4LinkedSlot.test_open Ext4Follow.test_self Ext4Follow.test_errors Ext4Follow.test_unsupported Ext4Follow.test_child
+  Ext4LinkedSlot.test_open Ext4LinkedSlot.test_read \
+  Ext4Follow.test_self Ext4Follow.test_errors Ext4Follow.test_unsupported Ext4Follow.test_child
 ```
 
 ## Check successive components of an open
@@ -961,15 +1535,25 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   DirectorySelection.test_request DirectorySelection.test_independent DirectorySelection.test_child
 ```
 
+### Check metadata through an open directory
+
 The [descriptor comparisons](test_ext4_directory_slot.py) add the
-namespace, table, directory cursor, open flags, descriptor arguments
-and x86-64 record encoder. The inherited streams and executable
+namespace, table, directory cursor, mount confirmation, open flags,
+descriptor arguments and both x86-64 record encoders. Review the
+[layout](test_mounted_stat.py) and [hosted comparison](#check-the-published-directory-modules).
+The inherited streams and executable
 occupy slots 0 through 3. Expect the next open to return 4. For
 `/disk/bin//`, compare the first two records with 48 expected
 bytes and the last record with 32 bytes. After both receipts,
 expect zero bytes at EOF. All mounts, file records
 and delivery replies are fixed data. These tests run no guest
 workload and make no filesystem requests for the sample paths.
+
+Compare the [two stat calls](../../step-4-root-block.md#metadata-through-a-directory-descriptor)
+on the mount and child. Check the full record, failed copies,
+incompatible types, missing slot, changed descriptor and relative
+name. Check the [regular file controls](#check-empty-names-on-a-mounted-file)
+when the common descriptor checks change.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_directory_slot.py -f -v \
@@ -1076,6 +1660,45 @@ five zeros across a block boundary, and a refusal on a stale
 generation. The last case must leave the next request at zero.
 No case opens a real file for the guest or checks live permissions.
 
+## Check the ext4 file loader
+
+Review the [file window](../../design/root-block.md#tk-ext4-file-load-001)
+and [fixed inputs](test_ext4_file_load.py). Each comparison stages
+only CRC32C, ext4, directory and extent arithmetic in a fresh
+[hosted application](#check-the-published-directory-modules). The
+fixtures use invented inode slots, 1 KiB blocks and byte receipts.
+No storage device or mount is involved.
+
+Check that a waiting report preserves the selection. A replay, a
+failed transfer, insufficient space or a free allocation bit must
+withhold the file bytes. In the [two-block case](../../step-4-root-block.md#scheduling-a-file-window),
+expect a fresh bitmap request only after the owner accepts the first
+three bytes. For the sparse case expect five zero-valued bytes across
+two pieces without a storage request.
+
+For [collection](../../step-4-root-block.md#confirming-a-piece-on-the-same-open),
+compare a direct inode read with a read through a granted open.
+Both offer the same two bytes from a hole. Only the matching open
+can confirm them, and only if a ticket remains for the next bitmap.
+Try the shorter direct receipt against both loads. Expect a bitmap
+selection for the direct read and no continuation for the open file.
+Check the reply after a cancelled read, an out-of-order report and
+a failed transfer as well as a matching continuation.
+
+For [successive reads](../../step-4-root-block.md#starting-the-next-read-on-the-same-open),
+expect `ab` and `cde` from the same five-byte file. Check for four
+distinct tickets even though both reads select the same bitmap and
+data block. Retrying the first offset must also start with ticket 20.
+The [sparse case](test_ext4_open.py) can offer zeros with no tickets
+left. Its second open has a different identity despite the same bytes.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_file_load.py -f -v \
+  Ext4FileLoad.test_delivery Ext4FileLoad.test_two_blocks Ext4FileLoad.test_sparse \
+  Ext4FileLoad.test_acceptance Ext4FileLoad.test_admission Ext4FileLoad.test_reports \
+  Ext4FileLoad.test_unallocated Ext4FileLoad.test_collection Ext4FileLoad.test_series
+```
+
 ## Check a root member through a descriptor
 
 Follow [the descriptor comparison](test_range_descriptor.py) from a
@@ -1084,6 +1707,23 @@ slot 5 shares its description. Both see five bytes and two links.
 Reusing 4 after a close must leave 5 intact. Compare the [request
 and report](../../design/immutable-file-description.md#tk-vfs-range-descriptor-001)
 before looking at the value returned to the caller.
+
+For [open confirmation](../../step-4-source-descriptors.md#confirming-a-new-file-description),
+compare the entire table for slot 4 with the proposal. Both alternate
+tables still name description 5 and serial 1. Check that neither
+confirms the open. Only the matching acquisition should leave the
+new file available for I/O.
+
+For the [initial provider request](../../step-4-source-descriptors.md#starting-a-read-on-the-right-open-description),
+compare the alias on description 5 with the reopened slot on
+description 6. The same file view can belong to both. After a partial
+delivery only the collection report can advance the existing loader.
+
+For [provider confirmation](../../step-4-source-descriptors.md#waiting-for-the-storage-provider),
+compare the last three bytes of the sequential read with a separate
+positional read of those same bytes. Crossing their replies must
+withhold the transfer and preserve the original position. Check a
+wrong continuation at the first piece and an extra one at the end.
 
 The [combined case](test_ext4_vfs.py) supplies the regular file from
 the synthetic root lookup above. The only extra published modules
@@ -1097,6 +1737,10 @@ before comparing interpreter and compiler results.
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_range_descriptor.py -f -v \
   RangeDescriptor.test_refused RangeDescriptor.test_slots RangeDescriptor.test_reuse \
   RangeDescriptor.test_request RangeDescriptor.test_no_data RangeDescriptor.test_incomplete \
+  RangeDescriptor.test_installed_reference RangeDescriptor.test_installed_owner \
+  RangeDescriptor.test_provider_identity RangeDescriptor.test_provider_start \
+  RangeDescriptor.test_provider_advance RangeDescriptor.test_provider_refusal \
+  RangeDescriptor.test_collection RangeDescriptor.test_collection_failure \
   RangeDescriptor.test_publication RangeDescriptor.test_decision RangeDescriptor.test_report \
   RangeDescriptor.test_errors RangeDescriptor.test_failed_receipt
 ```
@@ -1106,10 +1750,109 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4Vfs.test_descriptor
 ```
 
+In the [storage receipt cases](../../step-4-source-descriptors.md#confirming-a-piece-for-the-storage-provider),
+expect a receipt for `ab` and a request for the remaining three bytes.
+The last piece has a receipt without another request. A failed
+assembly has neither, including after a later matching suffix.
+
 In the combined case look for description 5, serial 1, bytes `ab`,
 a return of 2 and a second two-byte request at offset 2. In the
 separate publication checks, an altered report must withhold the
 result and leave the next sequential request at zero.
+
+## Check seeks on a root member
+
+Review the [three cases](test_range_descriptor.py) and the [hosted
+module setup](#check-the-published-directory-modules). The callers
+use only the x86-64 argument adapter, descriptor table and immutable
+file owner. Their register values and file bytes are invented.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_range_descriptor.py -f -v \
+  RangeDescriptor.test_seek_alias RangeDescriptor.test_seek_limits RangeDescriptor.test_seek_reference
+```
+
+Compare the [positions and next windows](../../step-4-source-descriptors.md#seeking-in-a-file-supplied-on-demand).
+Check for position 1 after the confirmed read and backward move.
+Compare overflow at the signed maximum with an empty read at 7.
+Slot 5 must still report position 2 after rejection of the closed
+reference. The [dense controls](#check-descriptor-seeks) also cover
+the result conversion shared by both owners.
+
+## Check file attributes through an alias
+
+Review the [five comparisons](test_range_descriptor.py) with their
+fixed table and synthetic owner replies. Confirm the [shared
+position and surviving alias](../../step-4-source-descriptors.md#observing-regular-file-attributes-through-an-alias).
+The mount and inode must each match the retained description.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_range_descriptor.py -f -v \
+  RangeDescriptor.test_stat_alias RangeDescriptor.test_stat_owner RangeDescriptor.test_stat_access \
+  RangeDescriptor.test_slots RangeDescriptor.test_reuse
+```
+
+## Check stat error ordering
+
+Review the [descriptor cases](test_range_descriptor.py) and the
+[mounted record controls](test_mounted_stat.py). All destinations
+are integer capacities. The expected records contain only invented
+values. Compare [the outcomes](../../step-4-source-descriptors.md#checking-a-missing-slot-before-stat-delivery)
+and the [full queue case](#check-a-stat-record-after-the-queue-lookup).
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_range_descriptor.py -f -v \
+  RangeDescriptor.test_stat_dispatch RangeDescriptor.test_stat_conflict
+```
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_mounted_stat.py -f -v \
+  MountedStat.test_times MountedStat.test_invalid_fields MountedStat.test_delivery
+```
+
+## Check empty names on a mounted file
+
+Review the [fixed table and prefixes](test_range_stat_at.py), the
+[direct controls](test_range_descriptor.py) and the [flag and name
+controls](test_stat_at.py). Check [the alias and error results](../../step-4-source-descriptors.md#observing-a-regular-file-with-an-empty-name)
+before using the slot decision in a larger caller. The file,
+namespace and destinations are synthetic.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_range_stat_at.py -f -v \
+  RangeStatAt.test_empty RangeStatAt.test_relative RangeStatAt.test_unselected
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_range_descriptor.py -f -v \
+  RangeDescriptor.test_stat_dispatch RangeDescriptor.test_stat_conflict
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_stat_at.py -f -v \
+  StatAt.test_flags StatAt.test_priority StatAt.test_absent
+```
+
+## Check searches for data and holes
+
+Review the [seven comparisons](test_range_descriptor.py) with the same
+three modules as the [arithmetic checks](#check-seeks-on-a-root-member).
+The expected [positions](../../step-4-source-descriptors.md#searching-for-data-and-holes)
+are fixed independently of the search. Check adjacent intervals,
+an empty map, invalid starts, an invalid tail and a receipt from
+another alias. The caller never accesses a disk or a host descriptor.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_range_descriptor.py -f -v \
+  RangeDescriptor.test_extent_alias RangeDescriptor.test_extent_miss \
+  RangeDescriptor.test_extent_map RangeDescriptor.test_extent_publication RangeDescriptor.test_extent_bounds \
+  RangeDescriptor.test_extent_empty RangeDescriptor.test_extent_large_gap
+```
+
+In the bounds comparison, a hole may start at the supplied offset
+or at EOF. A data byte must lie strictly before EOF. A start at
+EOF is invalid for either search. The [dense controls](#check-descriptor-seeks)
+retain their stricter result checks.
+
+The empty file has a valid position at 3 but no searchable byte.
+Both searches must leave the position unchanged. The large gap uses
+one interval at the upper signed offset limit. Check the first byte
+of that interval and a start strictly inside it. Only the endpoints
+and size are supplied. No allocation depends on the size of the gap.
 
 ## Check a procfs root
 

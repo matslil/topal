@@ -167,6 +167,67 @@ Use the existing capacity and exact receipt rules. A recognized lookup
 error, including exhausted traversals, precludes a record. Retain the
 original boot and console contracts.
 
+## TK-X64-RANGE-STAT-001
+
+TK-DEC-556 handles the [regular file observation](immutable-file-description.md#tk-vfs-range-stat-001)
+for an already selected `fstat` slot. Normalize the register with
+the [descriptor adapter](../kernel/arch/x86_64/vfs/descriptor-arguments.t).
+Use the [table's checked selection](../kernel/vfs/descriptors.t)
+for both the reference sent to the file owner and the decision about
+absence. The caller must keep these observations together for one
+serialized request. Console and boot providers retain their own routes.
+
+* A confirmed missing slot with neither owner, reference nor fields
+  gives `EBADF` before any destination check. An invalid model input,
+  a different live serial or a mismatched table profile cannot
+  establish absence.
+* For a present slot require matching positive description identities,
+  a positive serial, a representable status and complete regular file
+  fields. Use [mounted delivery](#tk-x64-mount-stat-001) for the
+  writable prefix and copy receipt. Withhold an incomplete or
+  contradictory observation even when capacity is zero.
+
+The adapter consumes the field values returned for this selection.
+The [owner's grant and exact view check](immutable-file-description.md#tk-vfs-range-stat-001)
+must precede it. Neither a status word nor a record identifies its
+origin independently.
+
+## TK-X64-RANGE-STAT-AT-001
+
+TK-DEC-557 extends the [regular descriptor route](#tk-x64-range-stat-001)
+to a [slot selected by the namespace](#tk-vfs-stat-at-001). Keep
+the normalized descriptor number with the table response. Require
+that exact number even for two aliases of one open description. A
+copy error, rejected flags, cwd selection or absolute name supplies
+no slot to this route. Leave those requests with their original owner.
+
+An admitted [empty or null name](https://man7.org/linux/man-pages/man2/stat.2.html)
+uses the same fields, capacity and receipt as `fstat`. For a nonempty
+relative name the [pinned base check](https://github.com/gregkh/linux/blob/v7.2.9/fs/namei.c#L2745-L2760)
+selects `EBADF` for an absent slot or `ENOTDIR` for a regular file
+before stat delivery. Require no file attributes on this branch.
+Withhold contradictory evidence. Use the same checked descriptor
+table and the regular owner's live reference through the decision.
+Other descriptor types and other mount owners retain their own routes.
+
+## TK-X64-DIRECTORY-STAT-001
+
+TK-DEC-563 handles a [live measured directory](directory-description.md#tk-vfs-directory-stat-001)
+for `fstat` and direct [empty-name selections](#tk-x64-range-stat-at-001).
+Use the [same table and capacity ordering](#tk-x64-range-stat-001)
+as a regular file. Check the directory mode range independently of
+the status flags. Reject attributes for any other type, including a
+regular file with the same permissions. Keep the existing regular
+file route restricted to its own type.
+
+For `newfstatat` require a direct observation and exact agreement
+between the chosen descriptor and the checked table response.
+Nonempty relative names still need resolution from the directory
+and cannot use this direct operation. Present a confirmed absence as
+`EBADF` before examining the destination. On success use the same
+144-byte record, complete receipt and error handling as the
+[mounted pathname operation](#tk-x64-mount-stat-001).
+
 ## TK-X64-NAME-ACQUISITION-001
 
 TK-DEC-356 applies the [pinned ordering](#tk-x64-stat-at-001) to

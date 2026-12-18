@@ -165,6 +165,32 @@ If only O2 differs, inspect the optimization plan with
 If both differ, check shared lowering, runtime and target assumptions first.
 Agreement still needs a rule-derived expectation.
 
+### Measure hosted LLVM text without running an application
+
+For a question about compiler output size, start with the
+[recorded counts](../../../../linux-kernel/step-4-root-block.md#keeping-only-the-field-reads-a-hosted-caller-uses).
+The same fixed input and two compiler revisions can show how many bytes
+one lowering change saves. A different input needs a new baseline.
+
+If the question is whether a fixture change preserved the two measured
+inputs, use the [source comparison](../../../../linux-kernel/tools/device-tree/README.md#compare-the-child-read-inputs).
+Check its imports, fixed module paths and both caller builders through
+the overridden `compare_text`. They must still use only invented data
+and arithmetic. The source comparison reads the modules and prints the
+two digests without staging files or starting a Topal tool. Compare each
+digest to its own record and stop there. A match says nothing about
+expected answers, compiler output or a missing execution result.
+
+If a fresh comparison is necessary, review the [child read fixture](../../../../linux-kernel/tools/device-tree/test_ext4_queue_file.py),
+[selected modules](#review-the-selected-source-files) and
+[measurement path](../../../../linux-kernel/tools/device-tree/README.md#measure-the-child-read-llvm-text).
+Check that the helper still intercepts the comparison before either
+interpreter and requests only hosted LLVM text. Running the test by
+its name instead would build and run applications. Stop at the verified
+counts. A missing compiler, failed emission or digest mismatch leaves
+the measurement open. Text size cannot establish memory use, the cause
+of an exit, application behavior or a guest boot.
+
 ### Check compiler options without running a workload
 
 To check which profiles `topalc test` accepts, first read `Arguments::parse`

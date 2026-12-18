@@ -1716,17 +1716,19 @@ fn models_closed_external_layout_location_access() {
         location.offset.offset_type.range.lower,
         BigInt::from(0x4000_0000_u64)
     );
-    assert!(matches!(
-        program.main.statements.last(),
-        Some(CompilerStatement::Discard(CompilerExpression {
-            kind: CompilerExpressionKind::ExternalLocationWrite { .. },
-            ..
-        }))
-    ));
-    assert!(matches!(
-        program.main.result.kind,
-        CompilerExpressionKind::ExternalLocationRead { .. }
-    ));
+    let Some(CompilerStatement::Discard(CompilerExpression {
+        kind: CompilerExpressionKind::ExternalLocationWrite { metadata, .. },
+        ..
+    })) = program.main.statements.last()
+    else {
+        panic!("the checked write must precede the read");
+    };
+    assert!(std::sync::Arc::ptr_eq(location, metadata));
+    let CompilerExpressionKind::ExternalLocationRead { metadata, .. } = &program.main.result.kind
+    else {
+        panic!("the result must read the checked location");
+    };
+    assert!(std::sync::Arc::ptr_eq(location, metadata));
     assert_eq!(program.main.result.value_type.name(), "UInt32LE");
 }
 

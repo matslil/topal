@@ -670,15 +670,17 @@ pub enum CompilerExpressionKind {
         layout: CompilerExternalLayout,
         value: Box<CompilerExpression>,
     },
-    ExternalLocationConstruct(CompilerLocation),
+    // The constructor and its ordered operations share the same validated
+    // location. Keep the range and layout out of unrelated expression nodes.
+    ExternalLocationConstruct(std::sync::Arc<CompilerLocation>),
     ExternalLocationWrite {
         location: Box<CompilerExpression>,
         value: Box<CompilerExpression>,
-        metadata: CompilerLocation,
+        metadata: std::sync::Arc<CompilerLocation>,
     },
     ExternalLocationRead {
         location: Box<CompilerExpression>,
-        metadata: CompilerLocation,
+        metadata: std::sync::Arc<CompilerLocation>,
     },
     KernelRegion {
         operation: CompilerKernelRegionOperation,
@@ -779,7 +781,8 @@ pub enum CompilerExpressionKind {
         prefix: Box<CompilerBlock>,
         characters: Vec<String>,
         locals: Vec<CompilerGeneratorLocal>,
-        close_handler: Option<CompilerGeneratorCloseHandler>,
+        // Construction and abandonment refer to one checked handler.
+        close_handler: Option<std::sync::Arc<CompilerGeneratorCloseHandler>>,
         result: Box<CompilerExpression>,
     },
     CustomValueGenerator {
@@ -803,14 +806,16 @@ pub enum CompilerExpressionKind {
     },
     CustomCharacterHandledClose {
         generator: Box<CompilerExpression>,
-        handler: CompilerGeneratorCloseHandler,
+        handler: std::sync::Arc<CompilerGeneratorCloseHandler>,
     },
+    // Keep the large checked parameter with its custom traversal, out
+    // of the inline storage shared by every expression (even literals).
     CustomCharacterForeach {
         source: Box<CompilerExpression>,
         declaration_span: Span,
         characters: Vec<String>,
         locals: Vec<CompilerGeneratorLocal>,
-        parameter: CompilerParameter,
+        parameter: Box<CompilerParameter>,
         body: Box<CompilerBlock>,
         result: Box<CompilerExpression>,
     },
@@ -824,7 +829,7 @@ pub enum CompilerExpressionKind {
         yields: Vec<CompilerGeneratorYield>,
         continuations: Vec<CompilerGeneratorContinuation>,
         explicit_return: Option<Span>,
-        parameter: CompilerParameter,
+        parameter: Box<CompilerParameter>,
         body: Box<CompilerBlock>,
         result: Box<CompilerExpression>,
     },

@@ -86,6 +86,7 @@ test over synthetic records.
    | A library call fails or loads the wrong code | [Published functions and build inputs](references/toolchain.md#published-functions-and-build-inputs) |
    | A systems profile rejects ordinary Topal code | [Isolate the compiler decision](references/toolchain.md#isolate-a-systems-compiler-decision) |
    | A descriptor range, byte count or cursor disagrees | [Check arithmetic and delivery with data](references/toolchain.md#check-arithmetic-and-delivery-with-data) |
+   | How much LLVM text a hosted caller generates | [Compare recorded sizes and review the measurement](references/toolchain.md#measure-hosted-llvm-text-without-running-an-application) |
    | Native-only difference, optimization or resource regression | [Compiler and resource comparisons](references/toolchain.md#compiled-behavior-and-cost) |
    | Whether a refused budget prevents a launch | [Check the runner with mocks](references/toolchain.md#check-a-refusal-without-starting-a-command) |
    | Interpreter reports a stack overflow | [Check the call chain and the last completed stage](references/toolchain.md#interpreter-stack-failures) |

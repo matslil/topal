@@ -61,14 +61,24 @@ def inode_seed(number, generation, seed=SEED):
 
 
 def inode(number=2, *, width=256, extra=32, generation=GENERATION, seed=SEED,
-          mode=0o40755, links=2, size=4096, sectors=8, flags=0x80000, mapping=None):
+          mode=0o40755, links=2, size=4096, sectors=8, flags=0x80000, mapping=None,
+          uid=0, gid=0, times=None):
     raw = bytearray(width)
     for offset, length, value in (
         (0, 2, mode), (4, 4, size % 2**32), (26, 2, links),
         (28, 4, sectors % 2**32), (32, 4, flags), (100, 4, generation),
         (108, 4, size >> 32), (116, 2, sectors >> 32),
+        (2, 2, uid & 0xFFFF), (120, 2, uid >> 16),
+        (24, 2, gid & 0xFFFF), (122, 2, gid >> 16),
     ):
         raw[offset:offset + length] = value.to_bytes(length, "little")
+    if times is not None:
+        # Supply raw words, including ignored extension bytes, before sealing.
+        for (base, extension), (seconds, packed) in zip(
+                ((8, 140), (16, 136), (12, 132)), times, strict=True):
+            raw[base:base + 4] = seconds.to_bytes(4, "little", signed=True)
+            if width >= extension + 4:
+                raw[extension:extension + 4] = packed.to_bytes(4, "little")
     if width > 128:
         raw[128:130] = extra.to_bytes(2, "little")
         if not extra:

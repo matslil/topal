@@ -54,6 +54,10 @@ enum LlValue {
         tag: String,
         payloads: Vec<Option<Box<Self>>>,
         sum: CompilerSumType,
+        // Only a direct decomposition of one immutable machine value can
+        // reuse that operand, including a complete aggregate phi. A field
+        // join can never reuse an operand from a single predecessor.
+        original: Option<String>,
     },
     Range {
         value: String,
@@ -487,7 +491,9 @@ impl LlValue {
     }
 
     fn kernel_region_pointer(&self) -> &str {
-        let Self::KernelRegion(value) = self else { unreachable!("checked systems region") };
+        let Self::KernelRegion(value) = self else {
+            unreachable!("checked systems region")
+        };
         value
     }
 
@@ -636,6 +642,7 @@ fn zero_machine_value(value_type: &CompilerType) -> LlValue {
         },
         CompilerType::Sum(sum) => LlValue::Sum {
             tag: "0".into(),
+            original: None,
             payloads: sum
                 .alternatives
                 .iter()
@@ -771,6 +778,9 @@ fn numeric_domain(value_type: &CompilerType) -> &'static str {
 
 struct FunctionBody {
     lines: Vec<String>,
+    // (line, SSA number) in definition order. Only pure, compiler-created
+    // field projections are eligible for omission in a hosted function.
+    projections: Vec<(usize, usize)>,
     next_value: usize,
     next_label: usize,
     current_block: String,
@@ -781,6 +791,7 @@ impl FunctionBody {
     fn new(subprogram: usize) -> Self {
         Self {
             lines: vec!["entry:".into()],
+            projections: Vec::new(),
             next_value: 0,
             next_label: 0,
             current_block: "entry".into(),
@@ -800,8 +811,26 @@ impl FunctionBody {
         value
     }
 
+    fn project_field(
+        &mut self,
+        ty: &str,
+        aggregate: &str,
+        index: usize,
+        span: Span,
+        debug: &mut DebugInfo,
+    ) -> String {
+        self.projections.push((self.lines.len(), self.next_value));
+        self.instruction(
+            &format!("extractvalue {ty} {aggregate}, {index}"),
+            span,
+            debug,
+        )
+    }
+
+    const VALUE_PREFIX: &str = "%v";
+
     fn reserve_value(&mut self) -> String {
-        let value = format!("%v{}", self.next_value);
+        let value = format!("{}{}", Self::VALUE_PREFIX, self.next_value);
         self.next_value += 1;
         value
     }
@@ -908,6 +937,51 @@ impl FunctionBody {
 
     fn render(&self) -> String {
         self.lines.join("\n")
+    }
+
+    fn render_hosted(&self) -> String {
+        if self.projections.is_empty() {
+            return self.render();
+        }
+        // TOPAL-COMPILER-O0-001, TOPAL-COMPILER-DEBUG-001. Keep every
+        // other instruction, including debug records and forward PHI uses.
+        // Only reserve_value names these operands. Extra matches in other
+        // text can retain a projection but cannot cause one to be dropped.
+        let mut used = vec![false; self.next_value];
+        let mut keep = vec![true; self.lines.len()];
+        for &(line, _) in &self.projections {
+            keep[line] = false;
+        }
+        for (line, &root) in self.lines.iter().zip(&keep) {
+            if root {
+                Self::mark_values(line, &mut used);
+            }
+        }
+        // A projected field is always defined after the aggregate it
+        // projects from. One reverse pass therefore retains every ancestor.
+        for &(line, value) in self.projections.iter().rev() {
+            if used[value] {
+                keep[line] = true;
+                Self::mark_values(&self.lines[line], &mut used);
+            }
+        }
+        self.lines
+            .iter()
+            .zip(keep)
+            .filter_map(|(line, keep)| keep.then_some(line.as_str()))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn mark_values(line: &str, used: &mut [bool]) {
+        for suffix in line.split(Self::VALUE_PREFIX).skip(1) {
+            let digits = suffix.bytes().take_while(u8::is_ascii_digit).count();
+            if let Ok(value) = suffix[..digits].parse::<usize>()
+                && let Some(slot) = used.get_mut(value)
+            {
+                *slot = true;
+            }
+        }
     }
 }
 

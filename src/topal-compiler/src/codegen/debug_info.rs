@@ -1361,17 +1361,23 @@ impl DebugInfo {
     }
 
     fn finish(&mut self) -> String {
+        let mut output = String::new();
+        self.append_to(&mut output);
+        output
+    }
+
+    fn append_to(&mut self, output: &mut String) {
         let dwarf = self.node("!{i32 2, !\"Dwarf Version\", i32 5}".into());
         let debug_version = self.node("!{i32 2, !\"Debug Info Version\", i32 3}".into());
         let ident = self.node(format!("!{{!\"topalc {}\"}}", env!("CARGO_PKG_VERSION")));
-        let mut output = format!(
+        let _ = write!(
+            output,
             "!llvm.dbg.cu = !{{!{}}}\n!llvm.module.flags = !{{!{dwarf}, !{debug_version}}}\n!llvm.ident = !{{!{ident}}}\n",
             self.compile_unit
         );
         for (id, node) in self.nodes.iter().enumerate() {
             let _ = writeln!(output, "!{id} = {node}");
         }
-        output
     }
 }
 

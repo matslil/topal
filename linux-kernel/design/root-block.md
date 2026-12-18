@@ -715,6 +715,162 @@ failed read has no piece to deliver. Provider acceptance and application
 delivery are separate observations. Neither confers authority to open
 a file or mount a volume.
 
+## TK-EXT4-DATA-RANGES-001
+
+TK-DEC-552 supplies [sparse seek information](../knowledge/common/kernel-design.md#lk-core-ext4-014--sparse-file-positions)
+from the same immutable target used for [file reads](#tk-ext4-file-001).
+Require the positive description identity, exact observed and granted
+view, matching regular target and a stable owner confirmation that no
+additional cached data contributes to the map. Withhold the entire
+map if any of these is unavailable.
+
+Validate the file representation and complete inode leaf with the
+same directory exclusions as a read. Return the description, view
+and ordered half-open logical byte intervals of initialized storage.
+Clip each interval to file size and omit empty intervals. Keep
+adjacent intervals in logical order even if the physical addresses
+decrease. Gaps and unwritten runs contribute no data in this profile.
+A valid empty list describes no data. A missing map means the search
+cannot proceed. Never report a malformed leaf as a sparse file.
+
+The map gives no physical addresses, read grants or allocation
+receipts. Seeking consumes no storage tickets. A subsequent read still
+checks the selected block's allocation before using any stored bytes.
+The owner must keep the file and cache observation stable for the call.
+Live cache tracking and external extent nodes remain open.
+
+## TK-EXT4-FILE-STAT-001
+
+TK-DEC-554 observes [file attributes](../knowledge/common/kernel-design.md#lk-core-ext4-015--regular-file-attributes)
+on the retained plain regular member. Require the same positive
+description and matching target, observation and grant as for a
+[data search](#tk-ext4-data-ranges-001). The owner must confirm a
+stable Linux inode with 32-bit IDs, current times and no pending
+allocation adjustments. Refuse an unavailable confirmation, unmappable
+all-ones user or group, or any invalid nanosecond value.
+
+Return the description identity and complete view with the raw user
+and group, preferred block size, allocated sectors and access,
+modification and change times. Decode sectors using the checked
+filesystem features and inode flags. Keep the checksum's original
+extension boundary even when a large inode with zero extra size
+uses the expanded time fields. For a short record or partial extension,
+each missing time extension contributes zero. Preserve negative seconds.
+
+The observation uses no read tickets. It provides neither a verified
+extent map nor permission to access the file. The mount and descriptor
+owners must still bind the device, caller identities and live reference.
+
+## TK-EXT4-FILE-LOAD-001
+
+TK-DEC-542 schedules one [range request](#tk-ext4-range-001) from
+the [VFS](immutable-file-description.md#tk-vfs-range-read-001).
+Require the exact verified file view and a nonempty interval entirely
+inside that file. Zero and EOF are already handled by the VFS.
+The owner supplies a positive first ticket, an exclusive end at or
+above it and nonnegative reusable block capacity. The loader retains
+one [file cursor](#tk-ext4-file-001) and its ticket history throughout.
+Only a storage request needs an available ticket and full block space.
+Holes and unwritten extents can therefore supply a piece even with an
+empty ticket interval.
+
+Derive the selection from that cursor and grant. The owner submits
+it and supplies [reader reports](#tk-virtio-reader-001) without
+choosing a replacement ticket or capacity. Waiting without delivery
+preserves the selection. Contradictory or missing delivery is a read
+failure. Require a matching complete block before advancing the cursor
+and consuming one ticket. A bitmap and its data use separate tickets.
+Never turn a failed read into zeros or EOF.
+
+Offer one versioned piece at a time. Before advancing, require the
+owner's confirmation of the exact view, offset and bytes accepted
+into the private VFS assembly. Also match its next window against the
+retained cursor, including the remaining length. Only acceptance of
+the final piece with no next window completes the load. Unavailable
+selection, a mismatched reply or an out-of-order operation while
+active makes the load unavailable. Cancellation discards an outstanding
+selection or offer. Terminal states ignore later input. The owner still
+retires outstanding I/O, pins the file and mount and decides whether
+to publish the [application transfer](immutable-file-description.md#tk-vfs-range-descriptor-001).
+
+## TK-EXT4-OPEN-LOAD-001
+
+TK-DEC-546 retains the verified member target with a successful
+[regular file open](#tk-ext4-open-001). Keep the description identity,
+observed and granted views together with the lookup, inode and ticket
+history used for that open. The public backing report to the VFS
+still carries just the identity and the two views.
+
+Start a [file load](#tk-ext4-file-load-001) from that retained open
+and an [initial provider request](immutable-file-description.md#tk-vfs-range-provider-001).
+Require the same positive description identity and the full nine-field
+view, even for two opens of the same inode at the same offset. Select
+the target only from the retained open. Use the existing checks on
+the target, range, tickets and capacity without repeating the pathname
+lookup. A missing request, directory, link step, unresolved open or
+mismatch supplies no selection and no file bytes.
+
+The serialized owner associates a backing with a description only
+after the table and file owner agree. It keeps both pinned through
+the last reference and discards a failed proposal. The request
+records a checked decision. Matching numbers alone cannot authorize
+a read, pin the media or establish a live reference. This contract
+uses no target-specific register layout or queue format.
+
+## TK-EXT4-FILE-COLLECTION-001
+
+TK-DEC-549 binds [each piece](#tk-ext4-file-load-001) to the
+[open that started the load](#tk-ext4-open-load-001). Keep the
+description identity, original offset and selected amount with the
+cursor through partial transfers, block changes and sparse pieces.
+Only a load from a matching open can confirm a [VFS proposal](immutable-file-description.md#tk-vfs-range-advance-001).
+A direct inode read has no such identity.
+
+Keep the two receipt forms separate. Only a direct inode load
+may advance from a piece and remaining window alone. Supplying
+that shorter receipt to an active open-bound load invalidates it,
+even if the bytes and remainder match.
+
+At an offer, check all three original fields before accepting the
+piece. Require the exact offered view, offset and bytes, and the
+exact remaining window from that same cursor. Return the next
+loader state and the confirmation together. A nonfinal piece
+requires a successfully scheduled continuation, including an
+immediate offer from a hole. A final piece requires completion.
+
+On disagreement, missing evidence or exhausted resources return
+no confirmation. An out-of-order report invalidates an active load.
+Failed, cancelled and complete loads keep their terminal disposition
+and issue no further confirmations. The owner uses only the reply
+from the current transition. It must still ensure serialized delivery,
+stable media, retirement of outstanding transfers and copy publication.
+
+## TK-EXT4-FILE-SERIES-001
+
+TK-DEC-550 lets one description serve another read from the unused
+part of its block ticket grant. Only the [collection](#tk-ext4-file-collection-001)
+that confirms the final piece of an open file can start the next
+load. Keep the verified target, description identity, first unused
+ticket, exclusive stop and block capacity together in that final
+collection. The completed loader itself carries no grant. A partial
+reply, direct inode read, failure, cancellation or further input to
+the terminal state supplies no continuation.
+
+Require a fresh [VFS request](immutable-file-description.md#tk-vfs-range-provider-001)
+for that same description. Check its full view and byte range again
+against the retained target. Start a fresh file cursor with the
+original lookup exclusions. Recheck allocation for initialized data,
+even on a second read of the same block. No caller-supplied target,
+ticket or capacity can replace the retained values. An empty interval
+still permits holes and unwritten extents. EOF needs no load.
+
+The serialized owner consumes the final collection once and supplies
+the next request only after resolving publication. A failed copy can
+leave the position unchanged and a positional read can select another
+offset. Neither restores consumed tickets. Keep the backing pinned and
+the grant exclusive across calls. Immutable values alone cannot ensure
+single use, exclude overlapping grants or establish a live descriptor.
+
 ## TK-EXT4-DESCENT-001
 
 TK-DEC-492 checks the two [leading entries](../knowledge/common/kernel-design.md#lk-core-ext4-011--child-directories)
@@ -772,6 +928,158 @@ freshness and grant conditions across the transition. A successful
 search selects the same inode request as a listing lookup, with the
 same tickets and target checks. Neither result grants access. Indexed
 nodes, hash cookies and namespace changes remain separate obligations.
+
+## TK-EXT4-COMPONENT-LOAD-001
+
+TK-DEC-541 connects one pending [exact search](#tk-ext4-search-001)
+to the [reader reports](#tk-virtio-reader-001) through the
+[selected inode](#tk-ext4-lookup-001). Accept a plain or delegated
+name search, including one in a granted child. Refuse a listing,
+a completed walk or an unavailable walk. The serialized owner pins
+the view, grants consecutive positive tickets up to an exclusive end
+and supplies reusable result capacity. Check the bound, history and
+capacity before each request. Require a ticket only when a read is
+needed. Each complete block consumes one ticket, however many device
+transfers it takes. Check all directory blocks before selecting an
+inode. A hit requires one further ticket for its exact slot.
+
+Retain the checked predecessor and selection together. The owner
+submits that selection and returns a report without supplying a new
+ticket or capacity. Waiting without a delivery preserves the request.
+Waiting with bytes or completion without bytes ends the operation
+as a read failure. Match the complete region, ticket, offset, declared
+count and actual length before advancing the corresponding decoder.
+Exhaustion, mismatches and invalid metadata cannot establish absence.
+Cancellation prevents later reports from advancing the lookup. The
+owner must still retire any outstanding read and recover the port.
+
+Only a completed miss retains the walk for the [open owner](#tk-ext4-miss-001).
+Preserve the distinction between an independent search and a delegated
+request. Only the checked inode supplies a member target. Neither
+outcome grants access, spends a descriptor or authorizes another
+component. This protocol operates on byte selections on either board.
+Queue operation and stable media remain provider obligations.
+
+## TK-EXT4-STAT-PATH-001
+
+TK-DEC-558 carries the [namespace stat delegation](boot-stat.md#tk-vfs-stat-link-001)
+through the [component loader](#tk-ext4-component-load-001) without
+reserving a descriptor. Retain the positive mount owner, exact relative
+suffix, final follow choice and nonnegative link budget in a separate
+query. The root grant must match both that request and the allocated
+root view. Independent searches, listings and open requests cannot
+establish a stat result, even if they find the same inode.
+
+Expose the retained request only for a completed selection or a
+confirmed miss on the same component. For descent require a fresh
+matching grant for the directory, consume the checked prefix and use
+the next ordinary component. Repeated separators between components
+are equivalent during traversal. A changed spelling in the grant is
+still a different request. Preserve the visited directories, extent
+exclusions and remaining ticket interval. Do not follow a link or
+turn a missing next component into a listing.
+
+## TK-EXT4-STAT-RESULT-001
+
+TK-DEC-559 completes a [retained stat search](#tk-ext4-stat-path-001).
+Compare the pending namespace request with the delegation in the
+completed search. Require stable media and metadata through the
+decision. A cancelled or failed read, an open or independent lookup,
+a changed request and an incomplete search all withhold the result.
+
+* At an ordinary regular file with no suffix, require the granted
+  view to match the verified target. Use [the same inode fields](#tk-ext4-file-stat-001)
+  as the descriptor route. Retain the full request and view for the
+  [mount confirmation](immutable-file-description.md#tk-vfs-path-stat-001).
+* A verified regular file followed by any separator requires a
+  directory and gives `ENOTDIR`. A confirmed missing component gives
+  `ENOENT`. Require no attribute grant for either lookup failure.
+  An unexpected grant contradicts those outcomes. Use the caller's
+  error codes and supply no attributes.
+
+An unhandled representation, link or directory cannot produce a
+regular file result. Missing permission evidence supplies no
+application error. The live owner must still enforce credentials,
+handle denials and keep the pending operation and reply together.
+
+## TK-EXT4-STAT-DIRECTORY-001
+
+TK-DEC-560 extends the [stat result](#tk-ext4-stat-result-001) to
+[ordinary directory members](../knowledge/common/kernel-design.md#lk-core-ext4-016--directory-attributes).
+Require the checked member, stable attribute grant and matching request
+used for a regular file. Accept a directory with only the extents flag,
+positive length and allocated sectors. Keep the verified type with
+the view, including when another type could have identical permissions.
+Preserve the inode link count, ownership, size, allocation and times.
+No directory listing, read of a child, cursor or descriptor is needed.
+
+An empty remainder or one consisting entirely of separators completes
+this lookup. Do not equate an unsupported next name with a terminal
+directory. A remaining ordinary component still requires a separate
+descent grant. Keep mount-root observations and symbolic links outside
+this decision. The [mount owner](immutable-file-description.md#tk-vfs-path-stat-001)
+checks the type before constructing the visible mode.
+
+## TK-EXT4-ROOT-STAT-001
+
+TK-DEC-561 observes the [allocated root](#tk-ext4-root-load-001) when
+the [namespace](boot-stat.md#tk-vfs-stat-link-001) selects a terminal
+external directory. Require the selected positive mount number, the
+same number and exact root view in the permission, and stable metadata.
+Use the retained checked directory inode with only the extents flag,
+as for [ordinary directory members](#tk-ext4-stat-directory-001).
+Use the same ownership, sector and time checks as [other inodes](#tk-ext4-file-stat-001).
+
+Keep the mount number and root view together in the reply to the
+[mount owner](immutable-file-description.md#tk-vfs-root-stat-001).
+The mount itself has no relative name to search. Never substitute an
+empty suffix for an absent selection. An incomplete root load, changed
+volume, missing grant or unsupported record supplies no reply. No
+additional read, listing or open is required.
+
+## TK-EXT4-LISTING-STAT-001
+
+TK-DEC-562 keeps the selected mount and checked directory inode
+with the rows and description of a [completed directory open](#tk-ext4-open-dir-001).
+Take the inode from the walk which produced the listing, including
+for a child. Do not recover it from a name, a new search, or the
+first row. Equal names and cookies cannot establish a volume or
+inode generation.
+
+With stable metadata, return the retained description and ordered
+rows with the mount, view and [directory attributes](#tk-ext4-stat-directory-001).
+Apply the same inode checks used for the [mount root](#tk-ext4-root-stat-001).
+A rejected proposal, unfinished listing, ordinary file or unsupported
+directory supplies no directory attributes. This projection requires
+no new read or ticket. It cannot establish that the descriptor is live.
+The [directory owner](directory-description.md#tk-vfs-directory-stat-001)
+must still confirm the reference, listing and grant before delivery.
+
+## TK-EXT4-COMPONENT-CONTINUE-001
+
+TK-DEC-544 carries the [component loader](#tk-ext4-component-load-001)
+through a [delegated path](#tk-ext4-path-001). When the selected inode
+arrives, retain the first unused ticket, exclusive end and capacity
+from the same read grant. Derive the delegation from the completed
+search. Require the exact searched name and the original opening
+query. Independent searches, misses, pending or failed reads and
+cancelled loads cannot supply a delegation for this operation.
+
+The owner supplies a separate access decision for the selected
+object. Use the retained request to check that decision on a final
+[open](#tk-ext4-open-001), descent into a child or relative link
+expansion. Never substitute the request in the decision for the
+one that authorized the search. Reuse the checked walk and ticket
+history. Only the remaining interval can fund a subsequent search.
+Exhaustion blocks new reads without invalidating the verified target.
+
+Each transition follows at most one directory or relative link.
+Keep the exact suffix and allowance on descent. A relative link
+installs the replacement request with the reduced allowance.
+An absolute link still needs the [namespace owner](#tk-ext4-open-restart-001).
+A failed continuation cannot supply a missing-name result or a
+descriptor. The serialized owner still verifies its pending proposal,
+pins the mount and retires outstanding reads.
 
 ## TK-EXT4-LINK-001
 

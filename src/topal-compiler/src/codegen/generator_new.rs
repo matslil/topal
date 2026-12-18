@@ -58,8 +58,14 @@ impl<'a> Generator<'a> {
         }
     }
 
-    fn emit(mut self) -> String {
-        for (alias, first) in shared_hosted_definitions(&self.program.functions) {
+    #[cfg(test)]
+    fn emit(self) -> String {
+        let aliases = shared_hosted_definitions(&self.program.functions);
+        self.emit_with_aliases(aliases)
+    }
+
+    fn emit_with_aliases(mut self, aliases: impl IntoIterator<Item = (&'a str, &'a str)>) -> String {
+        for (alias, first) in aliases {
             self.call_targets.insert(alias, self.call_targets[first]);
         }
         for function in &self.program.functions {
@@ -153,18 +159,18 @@ impl<'a> Generator<'a> {
             module.push_str(LIST_NESTED_INT_STRING_CORE_RUNTIME);
             module.push('\n');
         }
-        for global in &self.globals {
+        for global in self.globals {
             let _ = writeln!(module, "{global}");
         }
         module.push('\n');
-        for function in &self.functions {
-            module.push_str(function);
+        for function in self.functions {
+            module.push_str(&function);
             module.push('\n');
         }
         module.push_str(
             "define void @_start() naked noreturn nounwind {\nentry:\n  call void asm sideeffect \"andq $$-16, %rsp\\0A\\09callq topal.main\\0A\\09xorl %edi, %edi\\0A\\09callq topal.platform.exit\", \"~{rax},~{rcx},~{rdx},~{rsi},~{rdi},~{r8},~{r9},~{r10},~{r11},~{memory},~{dirflag},~{fpsr},~{flags}\"()\n  unreachable\n}\n\n",
         );
-        module.push_str(&self.debug.finish());
+        self.debug.append_to(&mut module);
         module
     }
 
@@ -441,7 +447,11 @@ impl<'a> Generator<'a> {
         self.functions.push(format!(
             "define internal fastcc {return_type} @{}({parameters}) nounwind noinline{extra_attributes} !dbg !{subprogram} {{\n{}\n}}\n",
             linkage_symbol,
-            body.render()
+            if self.kernel_library_mode {
+                body.render()
+            } else {
+                body.render_hosted()
+            }
         ));
     }
 
@@ -781,8 +791,10 @@ impl<'a> Generator<'a> {
                 .iter()
                 .enumerate()
                 .map(|(index, field_type)| {
-                    let field = body.instruction(
-                        &format!("extractvalue {aggregate_type} {aggregate}, {index}"),
+                    let field = body.project_field(
+                        &aggregate_type,
+                        aggregate,
+                        index,
                         span,
                         &mut self.debug,
                     );
@@ -802,7 +814,7 @@ impl<'a> Generator<'a> {
         match value_type {
             CompilerType::Tuple(fields) => self.emit_tuple_extract(value, fields, body, span),
             CompilerType::Record(fields) => self.emit_record_extract(value, fields, body, span),
-            CompilerType::Sum(sum) => self.emit_sum_extract(value, sum, body, span),
+            CompilerType::Sum(sum) => self.emit_sum_fields(value, sum, body, span, true),
             CompilerType::Function => LlValue::Enum {
                 value: value.to_owned(),
                 enumeration: function_value_enumeration(self.program),
@@ -861,22 +873,18 @@ impl<'a> Generator<'a> {
             .iter()
             .enumerate()
             .map(|(index, (label, field_type))| {
-                let field = body.instruction(
-                    &format!("extractvalue {aggregate_type} {aggregate}, {index}"),
-                    span,
-                    &mut self.debug,
-                );
+                let field =
+                    body.project_field(&aggregate_type, aggregate, index, span, &mut self.debug);
                 let field = self.emit_extracted_machine_value(&field, field_type, body, span);
                 (label.clone(), field)
             })
             .collect();
         let order = (0..field_types.len())
             .map(|position| {
-                body.instruction(
-                    &format!(
-                        "extractvalue {aggregate_type} {aggregate}, {}",
-                        field_types.len() + position
-                    ),
+                body.project_field(
+                    &aggregate_type,
+                    aggregate,
+                    field_types.len() + position,
                     span,
                     &mut self.debug,
                 )
@@ -885,25 +893,69 @@ impl<'a> Generator<'a> {
         LlValue::Record { fields, order }
     }
 
+    // TOPAL-COMPILER-SUM-001. A constructor has a literal tag and
+    // zero_machine_value in every inactive slot. Only use a zero base
+    // when it reproduces those slots exactly. In particular, records
+    // may require nonzero field selectors. A join has a dynamic tag.
+    fn alternative_for_zero_base(tag: &str, sum: &CompilerSumType) -> Option<usize> {
+        let active = tag.parse::<usize>().ok()?;
+        sum.alternatives.get(active)?;
+        let mut nested = false;
+        for (index, alternative) in sum.alternatives.iter().enumerate() {
+            if let Some(ty) = &alternative.payload
+                && index != active
+            {
+                if !zero_filled_slot(ty) {
+                    return None;
+                }
+                nested |= matches!(ty, CompilerType::Tuple(_) | CompilerType::Sum(_));
+            }
+        }
+        nested.then_some(active)
+    }
+
     fn emit_sum_aggregate(
         &mut self,
         value: &LlValue,
         body: &mut FunctionBody,
         span: Span,
     ) -> String {
-        let LlValue::Sum { tag, payloads, sum } = value else {
+        let LlValue::Sum {
+            tag,
+            payloads,
+            sum,
+            original,
+        } = value
+        else {
             unreachable!("checked sum aggregate retains its sum value")
         };
+        if let Some(operand) = original {
+            return operand.clone();
+        }
         let value_type = CompilerType::Sum(sum.clone());
         let aggregate_type = llvm_value_type(&value_type);
+        let active = if !self.kernel_library_mode && plain_library_value(&value_type) {
+            Self::alternative_for_zero_base(tag, sum)
+        } else {
+            None
+        };
+        let base = if active.is_some() {
+            "zeroinitializer"
+        } else {
+            "poison"
+        };
         let mut aggregate = body.instruction(
-            &format!("insertvalue {aggregate_type} poison, i32 {tag}, 0"),
+            &format!("insertvalue {aggregate_type} {base}, i32 {tag}, 0"),
             span,
             &mut self.debug,
         );
-        let mut field_index = 1;
-        for (alternative, payload) in sum.alternatives.iter().zip(payloads) {
+        let mut field_index = 0;
+        for (index, (alternative, payload)) in sum.alternatives.iter().zip(payloads).enumerate() {
             if let Some(payload_type) = &alternative.payload {
+                field_index += 1;
+                if active.is_some_and(|selected| selected != index) {
+                    continue;
+                }
                 let payload = payload
                     .as_deref()
                     .expect("every represented sum payload has a checked machine value");
@@ -913,7 +965,6 @@ impl<'a> Generator<'a> {
                     span,
                     &mut self.debug,
                 );
-                field_index += 1;
             }
         }
         aggregate
@@ -926,18 +977,39 @@ impl<'a> Generator<'a> {
         body: &mut FunctionBody,
         span: Span,
     ) -> LlValue {
-        let aggregate_type = llvm_value_type(&CompilerType::Sum(sum.clone()));
-        let tag = body.instruction(
-            &format!("extractvalue {aggregate_type} {aggregate}, 0"),
-            span,
-            &mut self.debug,
-        );
+        self.emit_sum_fields(aggregate, sum, body, span, false)
+    }
+
+    fn emit_sum_fields(
+        &mut self,
+        aggregate: &str,
+        sum: &CompilerSumType,
+        body: &mut FunctionBody,
+        span: Span,
+        projected: bool,
+    ) -> LlValue {
+        let value_type = CompilerType::Sum(sum.clone());
+        let aggregate_type = llvm_value_type(&value_type);
+        // A projected sum can itself be unused. Its tag must not keep
+        // the entire parent chain live. Decisions, guards and debug
+        // records still retain every operand that they reference.
+        let tag = if projected {
+            body.project_field(&aggregate_type, aggregate, 0, span, &mut self.debug)
+        } else {
+            body.instruction(
+                &format!("extractvalue {aggregate_type} {aggregate}, 0"),
+                span,
+                &mut self.debug,
+            )
+        };
         let mut field_index = 1;
         let mut payloads = Vec::with_capacity(sum.alternatives.len());
         for alternative in sum.alternatives.iter() {
             let payload = if let Some(payload_type) = &alternative.payload {
-                let field = body.instruction(
-                    &format!("extractvalue {aggregate_type} {aggregate}, {field_index}"),
+                let field = body.project_field(
+                    &aggregate_type,
+                    aggregate,
+                    field_index,
                     span,
                     &mut self.debug,
                 );
@@ -957,6 +1029,11 @@ impl<'a> Generator<'a> {
             tag,
             payloads,
             sum: sum.clone(),
+            // TOPAL-COMPILER-SUM-001. Forwarding a hosted parameter or
+            // call result preserves its initialized slots. Keep projections
+            // needed for decisions, debug info and payload uses.
+            original: (!self.kernel_library_mode && plain_library_value(&value_type))
+                .then(|| aggregate.to_owned()),
         }
     }
 
@@ -1031,7 +1108,7 @@ impl<'a> Generator<'a> {
         body.terminator("ret void", location);
         self.functions.push(format!(
             "define internal void @topal.main() nounwind noinline !dbg !{subprogram} {{\n{}\n}}\n",
-            body.render()
+            body.render_hosted()
         ));
     }
 

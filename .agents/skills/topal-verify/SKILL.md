@@ -55,8 +55,13 @@ when the report is incomplete.
 
 For Cargo, review the package, target, enabled features and build steps
 separately from the test body. Even a list request can compile a target
-and run build scripts. A successful exit with zero matching cases leaves
-the claim unchecked. The [compiler example](../topal-debug/references/toolchain.md#check-compiler-options-without-running-a-workload)
+and run build scripts. With Rust's standard test harness, use `-- --exact`
+and the full path of each reviewed test. Ordinary filters match substrings.
+For example, `artifact::tests::` also matches `systems_artifact::tests::`,
+which includes [building and publishing temporary artifacts](../../../src/topal-compiler/src/systems_artifact_tests_publication.rs).
+Check names as well as counts. If the selection is empty or unexpected,
+stop dependent work, check the module paths and report any extra effects.
+The [compiler example](../topal-debug/references/toolchain.md#check-compiler-options-without-running-a-workload)
 shows how to verify the target without broadening the run.
 
 ## Check where a run stops

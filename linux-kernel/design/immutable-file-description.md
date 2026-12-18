@@ -362,6 +362,185 @@ and disposition. Preserve the difference between empty bytes, no
 transfer, a refused destination and an invalid interval. An incomplete
 or failed provider read has no confirmed byte count.
 
+TK-DEC-543 supplies the [file loader](root-block.md#tk-ext4-file-load-001)
+with one receipt for each piece accepted into this private assembly.
+Derive the updated call and receipt together from the existing
+[range checks](#tk-vfs-range-read-001). Report the exact accepted
+view, offset and bytes with the next window of that same call.
+A complete assembly has a receipt and no next window. A failed
+assembly has neither. Keep the failed call so later input cannot
+restart it. A receipt acknowledges storage only. The copy and
+target decision below still govern publication and file position.
+
+## TK-VFS-RANGE-SEEK-001
+
+TK-DEC-551 applies the [three arithmetic origins](#tk-vfs-immutable-seek-001)
+to a [file supplied on demand](#tk-vfs-range-read-001). Use zero, the
+position shared by all live aliases or the size in the pinned view.
+An extent, a piece received from storage and the length of the last
+read cannot establish file size. Seeking needs no storage request.
+
+Use the [descriptor admission and result checks](#tk-x64-descriptor-seek-001).
+Require the exact live description and serial and one selected origin.
+Keep the signed limit supplied at open. Reject an unrepresentable
+result with the original state. A successful move changes only the
+shared position, even beyond EOF. The next sequential window starts
+there. A positional read still supplies its own offset.
+
+The serialized owner finishes any pending read and publication before
+seeking. Keep the proposed description private until the adapter
+confirms the result for this invocation. Withhold an owner result
+for an absent or stale reference, conflicting choices or an extent
+search. A range file may have holes. Applying the [dense rule](#tk-vfs-immutable-extent-001)
+would invent an answer. Use the [separate extent operation](#tk-vfs-range-extent-001)
+when the owner has a complete data map.
+
+## TK-VFS-RANGE-EXTENT-001
+
+TK-DEC-553 searches an ordered [data map](root-block.md#tk-ext4-data-ranges-001)
+on one immutable range description. Use the same live pair and
+single-choice checks as [arithmetic seeks](#tk-vfs-range-seek-001).
+Require the exact description and all nine fields of its pinned view.
+Each interval must start at or beyond the previous end and contain
+at least one byte within the file. Check the entire list even after
+finding an answer. Unknown, crossed or invalid inputs give no report.
+
+Apply the [sparse file rule](../knowledge/common/kernel-design.md#lk-core-ext4-014--sparse-file-positions)
+to the absolute start. For data take the first covered byte at or
+after the start. For a hole carry the candidate forward through
+every covering interval, including those beginning exactly at the
+preceding end. A start outside the file or a data search with no
+match gives a report with no position. A valid hole search can
+return the file size. The shared position plays no role in the search.
+
+Hold the original description and report together. Publish only
+after the adapter returns that report with the exact selected position
+or a negative result for a confirmed miss. Move the position for
+success only. Withhold an absent, crossed or inconsistent decision.
+The owner supplies complete intervals and serializes the operation.
+An ordered list cannot prove completeness, stable backing or freshness.
+
+## TK-X64-RANGE-EXTENT-001
+
+After [native argument admission](#tk-x64-descriptor-seek-001),
+check the report's live reference, absolute start and choice against
+the decoded request. Require the size to fit the signed offset domain.
+A position must be at least the valid start and below the size for
+data, or at most the size for a hole. Return `ENXIO` for a confirmed
+miss. Withhold a miss on a hole search starting inside the file.
+Keep the report with the signed result for the [owner](#tk-vfs-range-extent-001).
+The adapter checks the bounds. Only the owner knows which intervals
+are data. Immediate errors and dense files retain their existing path.
+
+## TK-VFS-RANGE-STAT-001
+
+TK-DEC-555 joins the [open inode attributes](root-block.md#tk-ext4-file-stat-001)
+to a [live reference](#tk-vfs-range-descriptor-001). Use the same
+serial check as a read. Match the description and all nine retained
+view fields against both the observation and the mount's confirmation.
+The latter authorizes this observation and supplies the encoded
+filesystem device and the IDs visible to this caller. This first
+binding accepts identity mappings only. Require agreement with both
+inode IDs. Never use the storage owner number as a filesystem device.
+
+Return the regular file type with the retained permissions, object,
+links and byte size. Preserve the observed preferred block size,
+allocated sectors and three times. Any missing or mismatched input
+withholds the record. The table owner distinguishes a known bad
+descriptor from an incomplete observation. Neither observation nor
+delivery changes the position or descriptor flags. Keep the table,
+mount generation, credentials and attributes stable through delivery.
+Value equality alone cannot establish that ownership.
+
+Use the [mounted x86-64 encoder](boot-stat.md#tk-x64-mount-stat-001)
+for field widths, capacity and the exact receipt. The [native
+rule](../../spec/systems-profile.md#topal-systems-static-process-fd-metadata-001--description-derived-native-metadata)
+also requires a live writable destination and erasure of private
+staging. Other targets can supply their own layout for these fields.
+
+## TK-VFS-PATH-STAT-001
+
+TK-DEC-559 checks the [delegated stat request](root-block.md#tk-ext4-stat-path-001)
+and complete regular view against the mount confirmation. The
+confirmation binds the visible filesystem device and caller IDs to
+that same request and view. Apply the [descriptor ownership rule](#tk-vfs-range-stat-001)
+and use the same attribute assembly for this file. No descriptor,
+slot reservation or read cursor participates in pathname observation.
+Only the selected file's verified attributes may reach the mounted
+encoder. An absent observation or failed confirmation supplies no
+fields. The filesystem owner retains any confirmed lookup error.
+
+The [path and descriptor rule](../../spec/systems-profile.md#topal-systems-static-process-path-metadata-001--coherent-object-observation)
+requires identical results for the same stable object. A different
+mount, suffix, final follow decision or remaining allowance cannot
+use a saved reply, even for an identical inode. Keep this request,
+the mount and the immutable object stable through delivery.
+
+TK-DEC-560 includes the [verified member type](root-block.md#tk-ext4-stat-directory-001)
+in both the pathname observation and mount grant. Accept type 4 for
+a directory and 8 for a regular file, using the Linux mode's high
+four bits. Require an exact match and combine the type with the
+low twelve permission and special bits just once. The existing
+regular description always supplies type 8. Directory observations
+cannot open a regular description or change a directory position.
+
+## TK-VFS-ROOT-STAT-001
+
+TK-DEC-561 consumes a [mounted root observation](root-block.md#tk-ext4-root-stat-001).
+Require the positive mount selected by the pending namespace operation
+to match both the reply and the current mount confirmation. Match the
+entire view including volume, generation, size and permission bits.
+Apply the [same ownership rules](#tk-vfs-path-stat-001) with the
+confirmed device and caller IDs. Present the root as a directory.
+The filesystem owner determines its inode number.
+
+A missing or contradictory observation cannot supply fields or a
+lookup error. A delegated child, an unresolved link and a local
+directory cannot consume a root reply. Keep the mount, media and
+access decision stable through the [complete transfer](boot-stat.md#tk-x64-stat-delivery-001).
+
+## TK-VFS-RANGE-PROVIDER-001
+
+TK-DEC-545 binds the initial [storage window](#tk-vfs-range-read-001)
+to the open description that requested it. Two opens of one inode
+may have equal views and positions. Only references to the same
+description share a provider. Check the exact live serial as part
+of [preparing the call](#tk-vfs-range-descriptor-001). Derive the
+description identity and full view from that call's retained owner.
+Return them together with the selected offset and bounded amount.
+Do not pass a slot number or ask the caller to choose an identity.
+
+Only a nonempty read with sufficient capacity and an empty private
+assembly can start a provider. A stale reference, zero length, EOF,
+error or failed assembly cannot do so. After the first piece the
+remaining window belongs to the existing loader. Use the collection
+report for continuation. It cannot authorize starting a second cursor.
+As with all immutable states, the serialized owner must use the current
+call and keep the description and its backing together until last close.
+
+## TK-VFS-RANGE-ADVANCE-001
+
+TK-DEC-548 makes a [provider read](#tk-vfs-range-provider-001) advance
+only after both owners accept the same piece. Keep the collected call
+private. Derive a report from the [collection](#tk-vfs-range-descriptor-001)
+only if a piece was accepted. Include the description, original start
+and selected amount, the exact versioned piece and the remaining window
+or its absence. The original start and amount stay fixed even when a
+later positional read could request the very same suffix.
+
+Require the provider's confirmation of that entire report before using
+the updated call. Two missing reports never agree. On a missing or
+changed confirmation discard the private assembly and fail the call
+as invalid backing. It offers no transfer, has no next window and
+cannot be resumed by another piece. Preserve the original file and
+position. A matching final confirmation permits the ordinary copy and
+[target decision](#tk-x64-range-read-001). It does not publish either.
+
+The serialized owner must keep proposal and reply paired, retire
+outstanding work on failure and use each transition once. The report
+detects disagreement. It cannot authenticate a provider or distinguish
+identical observations from different invocations.
+
 ## TK-X64-RANGE-READ-001
 
 TK-DEC-490 uses the [ordinary read adapter](#tk-x64-descriptor-read-001)
