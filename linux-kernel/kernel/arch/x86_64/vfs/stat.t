@@ -262,6 +262,46 @@ pub boot-prepare-range-stat is fn (
     None then range-absent source
     Some observation then range-candidate ((range-source? source, writable), observation)
 
+# TK-DEC-557. Only an admitted slot reaches the regular owner.
+# A relative child needs a directory even when the file is readable.
+range-slot? is fn (selected : Optional Int, confirmed : Optional Int) -> Boolean
+  selected
+    None then false
+    Some fd then (unsigned-narrow? fd) and (confirmed = (Some fd))
+
+range-base is fn (
+  source : Record (missing : Boolean, owner : Optional (Int, Int), reference : Optional (Int, Int))
+) -> StatPreparation
+  range-source? source
+    true then StatFailure (-20)
+    false then range-absent source
+
+range-relative is fn (
+  source : Record (missing : Boolean, owner : Optional (Int, Int), reference : Optional (Int, Int)),
+  attributes : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+) -> StatPreparation
+  attributes
+    None then range-base source
+    Some observation then NoStatRecord
+
+range-selected is fn (
+  (direct : Boolean, source : Record (missing : Boolean, owner : Optional (Int, Int), reference : Optional (Int, Int))),
+  (attributes : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)), writable : Optional Int)
+) -> StatPreparation
+  direct
+    true then boot-prepare-range-stat ((source, attributes), writable)
+    false then range-relative (source, attributes)
+
+pub boot-prepare-range-stat-at is fn (
+  (choice : Record (descriptor : Optional Int, direct : Boolean),
+   source : Record (descriptor : Optional Int, missing : Boolean, owner : Optional (Int, Int), reference : Optional (Int, Int))),
+  delivery : (Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)), Optional Int)
+) -> StatPreparation
+  slot is (missing is source missing, owner is source owner, reference is source reference)
+  range-slot? (choice descriptor, source descriptor)
+    false then NoStatRecord
+    true then range-selected ((choice direct, slot), delivery)
+
 # TK-X64-CONSOLE-STAT-001, LK-X64-STAT-DEVICE-001. ttyS0 is 4:64.
 console-capacity is fn (writable : Optional Int) -> StatPreparation
   fields is (0, 1, 8576, 1, 0, 0, 0, 4096, 0)

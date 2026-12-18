@@ -314,6 +314,9 @@ leaves the read position at zero.
 The [slot decision](step-4-source-descriptors.md#checking-a-missing-slot-before-stat-delivery)
 distinguishes a confirmed `EBADF` from a stale response and checks
 capacity only for a complete live record.
+The [empty-name comparison](step-4-source-descriptors.md#observing-a-regular-file-with-an-empty-name)
+checks mounted regular files through `newfstatat` and refuses
+crossed alias replies. A regular file cannot be a relative base.
 The [initial storage request](step-4-source-descriptors.md#starting-a-read-on-the-right-open-description)
 identifies the live open description. The [retained file](step-4-root-block.md#retaining-the-opened-file-for-a-read)
 supplies the checked inode for that description. A different open

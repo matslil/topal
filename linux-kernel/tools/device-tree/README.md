@@ -1697,6 +1697,23 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   MountedStat.test_times MountedStat.test_invalid_fields MountedStat.test_delivery
 ```
 
+## Check empty names on a mounted file
+
+Review the [fixed table and prefixes](test_range_stat_at.py), the
+[direct controls](test_range_descriptor.py) and the [flag and name
+controls](test_stat_at.py). Check [the alias and error results](../../step-4-source-descriptors.md#observing-a-regular-file-with-an-empty-name)
+before using the slot decision in a larger caller. The file,
+namespace and destinations are synthetic.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_range_stat_at.py -f -v \
+  RangeStatAt.test_empty RangeStatAt.test_relative RangeStatAt.test_unselected
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_range_descriptor.py -f -v \
+  RangeDescriptor.test_stat_dispatch RangeDescriptor.test_stat_conflict
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_stat_at.py -f -v \
+  StatAt.test_flags StatAt.test_priority StatAt.test_absent
+```
+
 ## Check searches for data and holes
 
 Review the [seven comparisons](test_range_descriptor.py) with the same
