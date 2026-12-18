@@ -1092,6 +1092,24 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4QueuePath.test_child_retry
 ```
 
+### Check a sparse seek before a read
+
+Review the two callers in [the queue comparison](test_ext4_queue_file.py)
+and the [same twelve modules](#check-descriptor-installation-after-the-queue-lookup).
+Check the invented record for inode 13 and the two independent copy
+receipts. The sparse example supplies an explicit cache confirmation
+and uses ordinary byte lists. Neither application opens a disk.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_file.py -f -v \
+  Ext4QueuePath.test_sparse_seek Ext4QueuePath.test_read
+```
+
+Compare the [two read windows](../../step-4-root-block.md#following-sparse-seeks-on-one-queue).
+The sparse example should return 1 for the hole and 2048 for data.
+The ordinary read should start at zero. Both reach the same sector
+pair, 2108 and 2109. No data should arrive after only the first one.
+
 ### Check a relative link on one queue
 
 Review the [two synthetic applications](test_ext4_queue_file.py),
