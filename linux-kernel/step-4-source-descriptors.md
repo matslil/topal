@@ -760,7 +760,8 @@ or no bytes have been fetched. The [range owner](kernel/vfs/immutable-file.t)
 checks the selected live reference and reuses the dense owner's
 arithmetic and result conversion. The [x86-64 adapter](kernel/arch/x86_64/vfs/descriptor-arguments.t)
 handles the signed offset, selector and error numbers. The owner
-provides no extent search result for a file that could be sparse.
+requires a separate [data map](#searching-for-data-and-holes) for
+an extent search.
 
 The [three comparisons](tools/device-tree/README.md#check-seeks-on-a-root-member)
 start with description 5 in slots 4 and 5. The file has five bytes.
@@ -779,6 +780,50 @@ groups used the 512 MiB limit, no swap and 60 seconds per invocation.
 The inputs are numbers and byte lists. These comparisons assume a
 serialized owner. They establish no live syscall, storage access or
 atomic publication in a running kernel.
+
+## Searching for data and holes
+
+[TK-DEC-553](design/immutable-file-description.md#tk-vfs-range-extent-001)
+lets the [range owner](kernel/vfs/immutable-file.t) search the
+[logical intervals](step-4-root-block.md#deriving-logical-data-ranges)
+from one open file. It validates every interval while carrying one
+candidate position. The data candidate starts at EOF and can only
+decrease. The hole candidate starts at the supplied offset and
+advances through every interval covering it. The scan depends on the
+number of runs, even when a hole spans many blocks.
+
+The [descriptor cases](tools/device-tree/README.md#check-searches-for-data-and-holes)
+use the five-byte view with intervals [1, 2), [2, 3) and [4, 5).
+Slot 4 finds data at 1 from zero. Slot 5 searches from 1 and finds
+the first hole at 3. A read through 4 now asks for two bytes at 3.
+After cancellation the next data is at 4 and its following hole at 5.
+Both aliases see the final position.
+
+The [x86-64 adapter](kernel/arch/x86_64/vfs/descriptor-arguments.t)
+returns the checked report with its decision. There are three cases.
+
+| Reference | Position | Observation |
+| --- | --- | --- |
+| Absent | Absent | No answer from this owner |
+| Live | Absent | Confirmed miss, `ENXIO` and unchanged position |
+| Live | Present | Exact position to publish for this request |
+
+The VFS compares the returned pair, offset, selector, size, position
+and value before committing. A decision from another alias or start
+is rejected even if the resulting position would be the same. The
+adapter owns error numbers. The VFS requires a negative value on
+a miss. A bad map, a missing cache observation and a stale pair
+cannot establish a miss.
+
+Five sparse comparisons and three arithmetic controls passed both
+interpreter modes. Six dense and stream controls passed the directory
+interpreter. All fourteen passed hosted x86-64 builds, artifact checks
+and results at `-O0` and `-O2` under 512 MiB with no swap and a
+60-second limit per invocation. The comparisons use named fields.
+The first hosted compiler attempt rejected a nested optional result.
+A later one rejected an anonymous test function that captured the
+name of a field. Direct projections in the caller preserve the
+individual observations. No core language or compiler change was made.
 
 ## Limits
 

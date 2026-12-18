@@ -392,7 +392,45 @@ seeking. Keep the proposed description private until the adapter
 confirms the result for this invocation. Withhold an owner result
 for an absent or stale reference, conflicting choices or an extent
 search. A range file may have holes. Applying the [dense rule](#tk-vfs-immutable-extent-001)
-would invent an answer. Sparse extent discovery remains open.
+would invent an answer. Use the [separate extent operation](#tk-vfs-range-extent-001)
+when the owner has a complete data map.
+
+## TK-VFS-RANGE-EXTENT-001
+
+TK-DEC-553 searches an ordered [data map](root-block.md#tk-ext4-data-ranges-001)
+on one immutable range description. Use the same live pair and
+single-choice checks as [arithmetic seeks](#tk-vfs-range-seek-001).
+Require the exact description and all nine fields of its pinned view.
+Each interval must start at or beyond the previous end and contain
+at least one byte within the file. Check the entire list even after
+finding an answer. Unknown, crossed or invalid inputs give no report.
+
+Apply the [sparse file rule](../knowledge/common/kernel-design.md#lk-core-ext4-014--sparse-file-positions)
+to the absolute start. For data take the first covered byte at or
+after the start. For a hole carry the candidate forward through
+every covering interval, including those beginning exactly at the
+preceding end. A start outside the file or a data search with no
+match gives a report with no position. A valid hole search can
+return the file size. The shared position plays no role in the search.
+
+Hold the original description and report together. Publish only
+after the adapter returns that report with the exact selected position
+or a negative result for a confirmed miss. Move the position for
+success only. Withhold an absent, crossed or inconsistent decision.
+The owner supplies complete intervals and serializes the operation.
+An ordered list cannot prove completeness, stable backing or freshness.
+
+## TK-X64-RANGE-EXTENT-001
+
+After [native argument admission](#tk-x64-descriptor-seek-001),
+check the report's live reference, absolute start and choice against
+the decoded request. Require the size to fit the signed offset domain.
+A position must be at least the valid start and below the size for
+data, or at most the size for a hole. Return `ENXIO` for a confirmed
+miss. Withhold a miss on a hole search starting inside the file.
+Keep the report with the signed result for the [owner](#tk-vfs-range-extent-001).
+The adapter checks the bounds. Only the owner knows which intervals
+are data. Immediate errors and dense files retain their existing path.
 
 ## TK-VFS-RANGE-PROVIDER-001
 

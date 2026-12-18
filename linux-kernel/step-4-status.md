@@ -297,7 +297,10 @@ seek on the same queue](step-4-root-block.md#seeking-before-the-two-block-read)
 selects offset 1021. An ordinary seven-byte read then leaves just the
 last byte at 1028. The [data map](step-4-root-block.md#deriving-logical-data-ranges)
 uses the open inode, checks the grant and clips initialized runs at EOF.
-The descriptor search and live cache tracking remain open.
+The [descriptor searches](step-4-source-descriptors.md#searching-for-data-and-holes)
+distinguish a missing map from a confirmed `ENXIO` and publish the
+position across aliases only on a matching decision. Live cache
+tracking and native sparse seeks remain open.
 The [initial storage request](step-4-source-descriptors.md#starting-a-read-on-the-right-open-description)
 identifies the live open description. The [retained file](step-4-root-block.md#retaining-the-opened-file-for-a-read)
 supplies the checked inode for that description. A different open

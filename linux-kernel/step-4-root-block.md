@@ -2592,6 +2592,22 @@ The 23-submission retry passed all eight checks with this new input
 in 178 seconds under the same limits. The publication row records
 source identity only for this revision.
 
+The [logical data map](#deriving-logical-data-ranges) and [sparse
+seek operation](step-4-source-descriptors.md#searching-for-data-and-holes)
+changed four modules in these same comparisons. The fixed callers
+still select only reads. Their updated source identities include
+the ext4 owner, extent decoder, file owner and x86-64 adapter.
+
+| Caller | Input SHA-256 with sparse searches |
+| --- | --- |
+| Publication | `d77b61d4da642b9b6e4fff5d1b06bab313d3bd45f177348d2cdccb8ee38aed0e` |
+| Retry | `5dc428c814444ce75a96a9d66b0da17a45d1729eec7eec85da330076886b7f57` |
+
+The full 23-submission retry passed both interpreter checks and
+both builds, artifact checks and results in 185 seconds with these
+dependencies and the same resource limits. Only source identity
+was checked for the separate publication caller at this revision.
+
 #### Hosted compiler resources
 
 The initial `bin` case passed both interpreter modes. The unoptimized

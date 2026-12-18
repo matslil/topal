@@ -49,6 +49,22 @@ origin is (initial-owners, primary)
 peer is (initial-owners, other)
 """
 
+EXTENT_OPERATIONS = """
+search is vfs immutable-file range-extent-slot
+feedback is vfs immutable-file range-extent-report
+checked is vfs descriptor-arguments descriptor-extent-return
+release-search is vfs immutable-file range-extent-publish
+"""
+
+EXTENT = SEEK + EXTENT_OPERATIONS + """
+blank : List (Int, Int) is Empty
+rows is blank append (1, 2) append (2, 3) append (4, 5)
+ranges is Some (5, view, rows)
+find-data is prepare (origin, (0, 3))
+find-hole is prepare (peer, (1, 4))
+tell is prepare (origin, (0, 1))
+"""
+
 CLOSE = """
 closed is close-file (file, pair)
 seen is note (report no-ref, (4, pair, released closed))
@@ -201,6 +217,142 @@ h is move (owner g, request tell)
  result (data, position e), result (hole, position f),
  result (unknown, position g), result (tell, position h))
 """, "Some 2", *(["None"] * 5), "Some -22", "Some 2")
+
+    def test_extent_alias(self):
+        # TK-DEC-553. Touching data intervals form one continuous
+        # region. Only a hole can return the size as a position.
+        self.compare_ranges(EXTENT + PUBLISH + CALL + """
+later is prepare (origin, (3, 3))
+final is prepare (peer, (4, 4))
+a is search (file, (request find-data, ranges))
+x is release-search (a, checked (find-data, feedback a))
+b is search (current-file x, (request find-hole, ranges))
+y is release-search (b, checked (find-hole, feedback b))
+after-hole is begin-read (current-file y, (command read, Some 2))
+cancelled is confirm (after-hole, missing)
+kept is publish (cancelled, decide (read, outcome cancelled))
+c is search (current-file kept, (request later, ranges))
+z is release-search (c, checked (later, feedback c))
+d is search (current-file z, (request final, ranges))
+w is release-search (d, checked (final, feedback d))
+last is move (current-file w, request tell)
+left is feedback a
+right is feedback b
+((left reference, left offset, left hole, left size, left position), value x,
+ (right reference, right offset, right hole, right size, right position), value y, window after-hole, value kept,
+ value z, value w, result (tell, position last))
+""", "(Some (5, 1), 0, false, 5, Some 1)", "Some 1",
+                            "(Some (5, 2), 1, true, 5, Some 3)", "Some 3",
+                            display(Some((VIEW, 3, 2))), "None", "Some 4", "Some 5", "Some 5")
+
+    def test_extent_miss(self):
+        self.compare_ranges(EXTENT + PUBLISH + f"""
+empty-map is Some (5, view, blank)
+in-hole is prepare (peer, (3, 4))
+negative is prepare (origin, ({WORD}, 3))
+end is prepare (peer, (5, 4))
+past is prepare (origin, (6, 3))
+no-tail is prepare (origin, (3, 3))
+a is search (file, (request in-hole, empty-map))
+x is release-search (a, checked (in-hole, feedback a))
+b is search (current-file x, (request find-data, empty-map))
+y is release-search (b, checked (find-data, feedback b))
+c is search (current-file y, (request negative, ranges))
+z is release-search (c, checked (negative, feedback c))
+d is search (current-file z, (request end, ranges))
+w is release-search (d, checked (end, feedback d))
+e is search (current-file w, (request past, ranges))
+u is release-search (e, checked (past, feedback e))
+f is search (current-file u, (request no-tail, Some (5, view, blank append (0, 3))))
+v is release-search (f, checked (no-tail, feedback f))
+last is move (current-file v, request tell)
+absent is feedback b
+(value x, (absent reference, absent offset, absent hole, absent size, absent position),
+ value y, value z, value w, value u, value v,
+ result (tell, position last))
+""", "Some 3", "(Some (5, 1), 0, false, 5, None)", *(["Some -6"] * 5), "Some 3")
+
+    def test_extent_map(self):
+        # Even a match in the first interval cannot hide a bad tail.
+        self.compare_ranges(EXTENT + CLOSE + PUBLISH + f"""
+command is request find-data
+missing : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int)) is None
+older is {display((*VIEW[:5], VIEW[5] + 1, *VIEW[6:]))}
+a is search (file, (command, missing))
+b is search (file, (command, Some (6, view, rows)))
+c is search (file, (command, Some (5, older, rows)))
+d is search (remaining, (command, ranges))
+e is search (file, (command with (hole is true), ranges))
+f is search (file, (request tell, ranges))
+g is search (file, (command, Some (5, view, rows append (4, 5))))
+h is search (file, (command, Some (5, view, rows append (5, 6))))
+i is search (file, (command, Some (5, view, blank append (-1, 1))))
+j is search (file, (command, Some (5, view, blank append (0, 1) append (2, 2))))
+lost is release-search (b, checked (find-data, feedback b))
+last is move (current-file lost, request tell)
+reported is fn (row : Record (reference : Optional (Int, Int), offset : Int, hole : Boolean, size : Int, position : Optional Int)) -> Optional (Int, Int)
+  row reference
+
+(reported (feedback a), reported (feedback b), reported (feedback c), reported (feedback d),
+ reported (feedback e), reported (feedback f), reported (feedback g), reported (feedback h),
+ reported (feedback i), reported (feedback j), value lost, result (tell, position last))
+""", *(["None"] * 11), "Some 0")
+
+    def test_extent_bounds(self):
+        # TK-X64-RANGE-EXTENT-001. A data byte must be inside the
+        # file. The end itself is a hole only for a valid start.
+        self.compare_ranges(EXTENT + """
+data is feedback (search (file, (request find-data, ranges)))
+gap is feedback (search (file, (request find-hole, ranges)))
+a is checked (find-data, data with (position is Some 5))
+b is checked (find-data, data with (position is Some -1))
+c is checked (find-data, data with (size is maximum + 1))
+d is checked (find-hole, gap with (position is nothing))
+e is checked (find-hole, gap with (position is Some 0))
+f is checked (find-hole, gap with (position is Some 6))
+g is checked (find-hole, gap with (position is Some 5))
+h is checked (find-hole, gap with (position is Some 1))
+i is checked (find-data, data with (reference is no-ref))
+j is checked (tell, data)
+bad is prepare (origin, (0, 5))
+k is checked (bad, data)
+end is prepare (peer, (5, 4))
+l is checked (end, gap with (offset is 5, position is Some 5))
+empty-map is Some (5, view, blank)
+pending is search (file, (request find-data, empty-map))
+miss is checked (find-data, feedback pending)
+lost is release-search (pending, miss with (value is Some 0))
+read-value is vfs immutable-file range-published-value
+(a value, b value, c value, d value, e value, f value, g value, h value,
+ i value, j value, k value, l value, miss value, read-value lost)
+""", *(["None"] * 6), "Some 5", "Some 1", *(["None"] * 4), "Some -6", "None")
+
+    def test_extent_publication(self):
+        # A decision belongs to the exact reference, mode and start.
+        self.compare_ranges(EXTENT + PUBLISH + """
+alias-data is prepare (peer, (0, 3))
+direct is prepare (origin, (1, 3))
+instead is prepare (origin, (0, 4))
+a is search (file, (request find-data, ranges))
+b is search (file, (request alias-data, ranges))
+c is search (file, (request direct, ranges))
+wrong-owner is checked (find-data, feedback b)
+wrong-start is checked (find-data, feedback c)
+wrong-mode is checked (instead, feedback a)
+lost is release-search (a, checked (alias-data, feedback b))
+crossed is release-search (a, checked (direct, feedback c))
+receipt is checked (find-data, feedback a)
+wrong is release-search (a, receipt with (value is Some 2))
+absent is release-search (a, receipt with (value is nothing))
+miss is release-search (a, receipt with (value is Some -6))
+wrong-size is release-search (a, receipt with (size is 4))
+changed is release-search (a, receipt with (position is Some 2, value is Some 2))
+last is move (current-file lost, request tell)
+kept is move (current-file wrong, request tell)
+(wrong-owner value, wrong-start value, wrong-mode value, value lost, value crossed,
+ value wrong, value absent, value miss, value wrong-size, value changed,
+ result (tell, position last), result (tell, position kept))
+""", *(["None"] * 10), "Some 0", "Some 0")
 
     def test_slots(self):
         facts = display(Some((13, False, 5, 0o644, 2)))
