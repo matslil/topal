@@ -75,6 +75,16 @@ kept is table (commit (both, (release (both, 4), seen)))
 remaining is owner closed
 """
 
+STAT_FACTS = (0x12345678, 13, 0o100644, 2, 1000, 1001, 5, 1024, 0)
+STAT_TIMES = (-1, 999999999, 13, 4, 5, 6)
+STAT_OBSERVATION = f"""
+attributes is vfs immutable-file range-slot-stat
+dimensions is (1000, 1001, 1024, 0)
+times is {display(STAT_TIMES)}
+inode is Some (5, view, dimensions, times)
+permission is Some (5, view, 305419896, 1000, 1001)
+"""
+
 CALL = ARGUMENTS + f"""
 begin-read is vfs immutable-file range-call
 window is vfs immutable-file range-call-request
@@ -399,6 +409,58 @@ kept is move (current-file wrong, request tell)
  value wrong, value absent, value miss, value wrong-size, value changed,
  result (tell, position last), result (tell, position kept))
 """, *(["None"] * 10), "Some 0", "Some 0")
+
+    def test_stat_alias(self):
+        # TK-DEC-555. The storage owner is 7, the encoded device differs.
+        facts = display(Some((STAT_FACTS, STAT_TIMES)))
+        self.compare_ranges(SEEK + CLOSE + STAT_OBSERVATION + """
+forward is prepare (peer, (3, 0))
+moved is move (file, request forward)
+current is owner moved
+here is prepare (origin, (0, 1))
+after-stat is move (current, request here)
+final is close-file (remaining, alias)
+(attributes ((current, pair), (inode, permission)),
+ attributes ((current, alias), (inode, permission)),
+ result (here, position after-stat),
+ attributes ((remaining, pair), (inode, permission)),
+ attributes ((remaining, ref (kept, 5)), (inode, permission)),
+ attributes ((owner final, alias), (inode, permission)),
+ attributes ((file, no-ref), (inode, permission)))
+""", facts, facts, "Some 3", "None", facts, "None", "None")
+
+    def test_stat_owner(self):
+        old = (*VIEW[:5], 1, *VIEW[6:])
+        self.compare_ranges(ALIASES + STAT_OBSERVATION + f"""
+old is {display(old)}
+stale is Some (5, old, dimensions, times)
+prior is Some (5, old, 305419896, 1000, 1001)
+second is Some (6, view, dimensions, times)
+other is Some (6, view, 305419896, 1000, 1001)
+selected is (file, pair)
+(attributes (selected, (stale, prior)),
+ attributes (selected, (stale, permission)),
+ attributes (selected, (inode, prior)),
+ attributes (selected, (second, other)),
+ attributes (selected, (second, permission)),
+ attributes (selected, (inode, other)))
+""", *(["None"] * 6))
+
+    def test_stat_access(self):
+        self.compare_ranges(ALIASES + STAT_OBSERVATION + """
+denied : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
+missing : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+selected is (file, pair)
+user is Some (5, view, 305419896, 1002, 1001)
+group is Some (5, view, 305419896, 1000, 1002)
+invalid is Some (5, view, (4294967295, 1001, 1024, 0), times)
+unmapped is Some (5, view, 305419896, 4294967295, 1001)
+(attributes (selected, (missing, permission)),
+ attributes (selected, (inode, denied)),
+ attributes (selected, (inode, user)),
+ attributes (selected, (inode, group)),
+ attributes (selected, (invalid, unmapped)))
+""", *(["None"] * 5))
 
     def test_slots(self):
         facts = display(Some((13, False, 5, 0o644, 2)))

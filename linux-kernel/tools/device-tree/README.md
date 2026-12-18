@@ -1179,7 +1179,7 @@ It refuses workspace creation and tool execution through the harness.
 rtk proxy python3 -B linux-kernel/tools/device-tree/ext4_queue_inputs.py
 ```
 
-Compare the two lines to the [inputs with sparse searches](../../step-4-root-block.md#retrying-a-child-read-after-a-failed-copy).
+Compare the two lines to the [inputs with file attributes](../../step-4-root-block.md#retrying-a-child-read-after-a-failed-copy).
 The earlier [publication](../../step-4-root-block.md#joining-whole-hosted-unions)
 and [retry](../../step-4-root-block.md#initializing-inactive-union-fields)
 measurements used a different version of the file owner. A missing
@@ -1649,6 +1649,19 @@ Compare overflow at the signed maximum with an empty read at 7.
 Slot 5 must still report position 2 after rejection of the closed
 reference. The [dense controls](#check-descriptor-seeks) also cover
 the result conversion shared by both owners.
+
+## Check file attributes through an alias
+
+Review the [five comparisons](test_range_descriptor.py) with their
+fixed table and synthetic owner replies. Confirm the [shared
+position and surviving alias](../../step-4-source-descriptors.md#observing-regular-file-attributes-through-an-alias).
+The mount and inode must each match the retained description.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_range_descriptor.py -f -v \
+  RangeDescriptor.test_stat_alias RangeDescriptor.test_stat_owner RangeDescriptor.test_stat_access \
+  RangeDescriptor.test_slots RangeDescriptor.test_reuse
+```
 
 ## Check searches for data and holes
 

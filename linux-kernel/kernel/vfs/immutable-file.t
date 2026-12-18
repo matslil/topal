@@ -1467,33 +1467,116 @@ range-metadata is fn (
 observe-range is fn (
   (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), position : Int, next : Int, live : List Int, maximum : Int, quantum : Int),
   reference : (Int, Int)
-) -> Optional (Int, Boolean, Int, Int, Int)
-  absent : Optional (Int, Boolean, Int, Int, Int) is None
+) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+  absent : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)) is None
   range-reference? ((id, live), reference)
     false then absent
-    true then range-metadata view
+    true then Some (id, view)
 
-selected-metadata is fn (
+selected-view is fn (
   state : RangeDescription, reference : (Int, Int)
-) -> Optional (Int, Boolean, Int, Int, Int)
-  absent : Optional (Int, Boolean, Int, Int, Int) is None
+) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+  absent : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)) is None
   state
     NoRangeFile then absent
     LiveRange fields then observe-range (fields, reference)
+
+range-slot-view is fn (
+  state : RangeDescription, selected : Optional (Int, Int)
+) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+  absent : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)) is None
+  selected
+    None then absent
+    Some reference then selected-view (state, reference)
+
+selected-metadata is fn (
+  (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> Optional (Int, Boolean, Int, Int, Int)
+  range-metadata view
 
 pub range-slot-metadata is fn (
   state : RangeDescription, selected : Optional (Int, Int)
 ) -> Optional (Int, Boolean, Int, Int, Int)
   absent : Optional (Int, Boolean, Int, Int, Int) is None
-  selected
+  range-slot-view (state, selected)
     None then absent
-    Some reference then selected-metadata (state, reference)
+    Some fields then selected-metadata fields
 
 pub range-io-reference is fn (state : RangeDescription, selected : Optional (Int, Int)) -> Optional (Int, Int)
   absent : Optional (Int, Int) is None
-  range-slot-metadata (state, selected)
+  range-slot-view (state, selected)
     None then absent
     Some facts then selected
+
+# TK-DEC-555. The mount supplies the visible device. The retained
+# storage number belongs to the provider and stays private.
+stat-attributes is fn (
+  (storage : Int, media : Int, base : Int, span : Int, object : Int, generation : Int, size : Int, mode : Int, links : Int),
+  (device : Int, uid : Int, gid : Int, preferred : Int, blocks : Int, times : (Int, Int, Int, Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  Some ((device, object, 32768 + mode, links, uid, gid, size, preferred, blocks), times)
+
+stat-ownership is fn (
+  (device : Int, user : Int, group : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), times : (Int, Int, Int, Int, Int, Int)),
+  (uid : Int, gid : Int, preferred : Int, blocks : Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  same is (uid = user) and (gid = group)
+  ids is ((uid >= 0) and (uid < 4294967295)) and ((gid >= 0) and (gid < 4294967295))
+  same and ids
+    false then absent
+    true then stat-attributes (view, (device, uid, gid, preferred, blocks, times))
+
+stat-mount is fn (
+  (owner : Int, expected : (Int, Int, Int, Int, Int, Int, Int, Int, Int), device : Int, user : Int, group : Int),
+  (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), storage : (Int, Int, Int, Int), times : (Int, Int, Int, Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  stat-matches? ((owner, expected), (id, view))
+    false then absent
+    true then stat-ownership ((device, user, group, view, times), storage)
+
+stat-matches? is fn (
+  (owner : Int, expected : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> Boolean
+  (owner = id) and (expected = view)
+
+stat-pinned? is fn (
+  pinned : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  selection : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> Boolean
+  pinned
+    None then false
+    Some key then stat-matches? (key, selection)
+
+stat-owner is fn (
+  (pinned : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), mount : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int)),
+  (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), storage : (Int, Int, Int, Int), times : (Int, Int, Int, Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  stat-pinned? (pinned, (id, view))
+    false then absent
+    true then confirmed-stat (mount, (id, view, storage, times))
+
+confirmed-stat is fn (
+  mount : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int),
+  observation : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  mount
+    None then absent
+    Some permission then stat-mount (permission, observation)
+
+pub range-slot-stat is fn (
+  (state : RangeDescription, reference : Optional (Int, Int)),
+  (observation : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)),
+   mount : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  observation
+    None then absent
+    Some facts then stat-owner ((range-slot-view (state, reference), mount), facts)
 
 # TK-DEC-547. Keep the candidate only after both owners have confirmed
 # the same first reference. Duplicates and closes have their own rules.
