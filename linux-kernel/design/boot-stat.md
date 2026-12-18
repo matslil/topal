@@ -210,6 +210,24 @@ Withhold contradictory evidence. Use the same checked descriptor
 table and the regular owner's live reference through the decision.
 Other descriptor types and other mount owners retain their own routes.
 
+## TK-X64-DIRECTORY-STAT-001
+
+TK-DEC-563 handles a [live measured directory](directory-description.md#tk-vfs-directory-stat-001)
+for `fstat` and direct [empty-name selections](#tk-x64-range-stat-at-001).
+Use the [same table and capacity ordering](#tk-x64-range-stat-001)
+as a regular file. Check the directory mode range independently of
+the status flags. Reject attributes for any other type, including a
+regular file with the same permissions. Keep the existing regular
+file route restricted to its own type.
+
+For `newfstatat` require a direct observation and exact agreement
+between the chosen descriptor and the checked table response.
+Nonempty relative names still need resolution from the directory
+and cannot use this direct operation. Present a confirmed absence as
+`EBADF` before examining the destination. On success use the same
+144-byte record, complete receipt and error handling as the
+[mounted pathname operation](#tk-x64-mount-stat-001).
+
 ## TK-X64-NAME-ACQUISITION-001
 
 TK-DEC-356 applies the [pinned ordering](#tk-x64-stat-at-001) to

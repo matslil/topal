@@ -1535,15 +1535,25 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   DirectorySelection.test_request DirectorySelection.test_independent DirectorySelection.test_child
 ```
 
+### Check metadata through an open directory
+
 The [descriptor comparisons](test_ext4_directory_slot.py) add the
-namespace, table, directory cursor, open flags, descriptor arguments
-and x86-64 record encoder. The inherited streams and executable
+namespace, table, directory cursor, mount confirmation, open flags,
+descriptor arguments and both x86-64 record encoders. Review the
+[layout](test_mounted_stat.py) and [hosted comparison](#check-the-published-directory-modules).
+The inherited streams and executable
 occupy slots 0 through 3. Expect the next open to return 4. For
 `/disk/bin//`, compare the first two records with 48 expected
 bytes and the last record with 32 bytes. After both receipts,
 expect zero bytes at EOF. All mounts, file records
 and delivery replies are fixed data. These tests run no guest
 workload and make no filesystem requests for the sample paths.
+
+Compare the [two stat calls](../../step-4-root-block.md#metadata-through-a-directory-descriptor)
+on the mount and child. Check the full record, failed copies,
+incompatible types, missing slot, changed descriptor and relative
+name. Check the [regular file controls](#check-empty-names-on-a-mounted-file)
+when the common descriptor checks change.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_directory_slot.py -f -v \
