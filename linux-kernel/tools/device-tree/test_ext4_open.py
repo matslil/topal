@@ -29,6 +29,71 @@ picked is select-member (member, (Some intent, grant))
 
 
 class Ext4Open(LookupComparison):
+    def test_stat(self):
+        # TK-DEC-554. A hole and one unwritten block. Only one byte
+        # of the other block is visible, but both contribute sectors.
+        item = inode(13, mode=0o100644, size=2049, sectors=4,
+                     mapping=leaf((1, 0x8001, 27), (2, 1, 30)),
+                     uid=0x11223344, gid=0xAABBCCDD,
+                     times=((-1, 3999999996), (-2147483648, 169), (7, 3)))
+        view = version(2049)
+        details = (0x11223344, 0xAABBCCDD, 1024, 4)
+        times = (-1, 999999999, 2147483648, 42, 12884901895, 0)
+        self.selected([
+            ("observe (picked, true)", display(Some((1, view, details, times)))),
+            ("observe (second, true)", display(Some((2, view, details, times)))),
+            ("observe (picked, false)", "None"),
+            ("observe (refused, true)", "None"),
+            ("observe (stale, true)", "None"),
+        ], self.bind("object", item) + READ + OPEN + f"""
+observe is filesystems ext4 open-stat
+version is {display(view)}
+intent is (7, Some shell, 1, false, false, true, 0)
+grant is Some (intent, version)
+picked is select-member (member, (Some intent, grant))
+another is (7, Some shell, 2, false, false, true, 0)
+second is select-member (member, (Some another, Some (another, version)))
+refused is select-member (member, (Some another, grant))
+stale is select-member (member, (Some intent, Some (intent, {display(version(2050))})))
+""", blocks=(27, 30))
+
+    def stat_records(self, samples):
+        source = OPEN + f"""
+inspect-target is filesystems ext4 member-target
+observe is filesystems ext4 open-stat
+version is {display(VERSION)}
+intent is (7, Some shell, 1, false, false, true, 0)
+grant is Some (intent, version)
+"""
+        cases = []
+        for index, (fields, expected) in enumerate(samples):
+            name = f"object{index}"
+            item = inode(13, mode=0o100644, size=5, mapping=leaf(), **fields)
+            source += self.bind(name, item) + f"""
+member{index} is inspect-target ((selected, 17, 256), Some (facts, 17, 11264, 256, {name}))
+picked{index} is select-member (member{index}, (Some intent, grant))
+"""
+            cases.append((f"observe (picked{index}, true)", display(expected)))
+        self.selected(cases, source)
+
+    def test_stat_extension(self):
+        # A partial extension includes ctime and mtime only. A zero
+        # extra size in this larger record gets the Linux expansion.
+        times = ((-1, 21), (2, 28), (3, 10))
+        self.stat_records([
+            (dict(extra=12, sectors=0, times=times),
+             Some((1, VERSION, (0, 0, 1024, 0), (-1, 0, 2, 7, 8589934595, 2)))),
+            (dict(extra=0, flags=0xC0000, sectors=2, times=times),
+             Some((1, VERSION, (0, 0, 1024, 4), (4294967295, 5, 2, 7, 8589934595, 2)))),
+        ])
+
+    def test_stat_invalid(self):
+        self.stat_records([
+            (dict(uid=0xFFFFFFFF), None),
+            (dict(gid=0xFFFFFFFF), None),
+            (dict(times=((1, 0), (2, 4000000000), (3, 0))), None),
+        ])
+
     def test_data_ranges(self):
         # TK-DEC-552. Nonadjacent physical blocks, an unwritten run,
         # a gap and a final initialized run cut short by EOF.

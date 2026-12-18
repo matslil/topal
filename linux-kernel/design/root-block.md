@@ -739,6 +739,28 @@ checks the selected block's allocation before using any stored bytes.
 The owner must keep the file and cache observation stable for the call.
 Live cache tracking and external extent nodes remain open.
 
+## TK-EXT4-FILE-STAT-001
+
+TK-DEC-554 observes [file attributes](../knowledge/common/kernel-design.md#lk-core-ext4-015--regular-file-attributes)
+on the retained plain regular member. Require the same positive
+description and matching target, observation and grant as for a
+[data search](#tk-ext4-data-ranges-001). The owner must confirm a
+stable Linux inode with 32-bit IDs, current times and no pending
+allocation adjustments. Refuse an unavailable confirmation, unmappable
+all-ones user or group, or any invalid nanosecond value.
+
+Return the description identity and complete view with the raw user
+and group, preferred block size, allocated sectors and access,
+modification and change times. Decode sectors using the checked
+filesystem features and inode flags. Keep the checksum's original
+extension boundary even when a large inode with zero extra size
+uses the expanded time fields. For a short record or partial extension,
+each missing time extension contributes zero. Preserve negative seconds.
+
+The observation uses no read tickets. It provides neither a verified
+extent map nor permission to access the file. The mount and descriptor
+owners must still bind the device, caller identities and live reference.
+
 ## TK-EXT4-FILE-LOAD-001
 
 TK-DEC-542 schedules one [range request](#tk-ext4-range-001) from

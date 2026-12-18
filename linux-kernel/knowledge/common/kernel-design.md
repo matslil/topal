@@ -484,6 +484,36 @@ to augment the initialized runs. Recheck cache classification, EOF
 and error behavior on a baseline update. This is separate from the
 [byte values returned by a read](#lk-core-ext4-010--regular-file-contents).
 
+## LK-CORE-EXT4-015 — Regular file attributes
+
+Reviewed against [Linux 7.2.9](../../baseline.md#lk-baseline-001--pinned-upstream-release).
+For a regular file, [generic attributes](https://github.com/gregkh/linux/blob/v7.2.9/fs/stat.c#L83-L108)
+keep three independent quantities. The byte size can include holes,
+the preferred I/O size follows the inode block size, and the allocated
+count uses 512-byte units. An unwritten extent can contribute allocated
+space even when a [data search](#lk-core-ext4-014--sparse-file-positions)
+skips it.
+
+* [Allocation](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/inode.c#L5169-L5188)
+  uses the low count alone unless the filesystem enables huge files.
+  Then combine the high 16 bits with the low 32. Only a huge-file
+  inode on that filesystem needs conversion from filesystem blocks.
+  [Inline data and delayed allocation](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/inode.c#L6319-L6351)
+  can add to this count at observation time.
+* The usual [Linux ownership fields](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/inode.c#L5410-L5433)
+  combine two halves each. Check the mount's UID handling, identity
+  mappings and the caller's namespace before presenting these IDs.
+* In the [inode layout](https://docs.kernel.org/filesystems/ext4/inodes.html)
+  the order of the three base times differs from that of their extensions.
+  [Decode](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ext4.h#L902-L912)
+  signed low seconds before adding the two epoch bits. Each fitting
+  extension supplies its own nanoseconds. For a larger inode with zero
+  extra size, [Linux expands the effective size before decoding](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/inode.c#L5539-L5555).
+
+On a baseline refresh, recheck those additions, the timestamp fit
+rules and the [native conversion](https://github.com/gregkh/linux/blob/v7.2.9/fs/stat.c#L472-L502)
+before updating the [immutable owner](../../design/root-block.md#tk-ext4-file-stat-001).
+
 ## LK-CORE-VFS-002 — A relative link at open
 
 Reviewed for Linux 7.2.9. For an ordinary existing file, the

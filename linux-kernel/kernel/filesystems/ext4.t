@@ -617,7 +617,7 @@ sector-count is fn (count : Int, (flags : Int, size : Int)) -> Int
     true then count * (divide (size, 512))
     false then count
 
-directory-sectors is fn (bytes : List Int, (readonly : Int, size : Int, flags : Int)) -> Int
+inode-sectors is fn (bytes : List Int, (readonly : Int, size : Int, flags : Int)) -> Int
   low is word (bytes, 28)
   high is little (bytes, 116, 2)
   (readonly % 16) >= 8
@@ -632,7 +632,7 @@ root-fields is fn (
   links is little (bytes, 26, 2)
   flags is word (bytes, 32)
   length is directory-size (bytes, incompatible)
-  sectors is directory-sectors (bytes, (readonly, size, flags))
+  sectors is inode-sectors (bytes, (readonly, size, flags))
   directory is (mode >= 16384) and (mode < 20480)
   positive is (length > 0) and (length < 9223372036854775808)
   (directory and positive) and ((links > 0) and (sectors > 0))
@@ -3592,13 +3592,17 @@ bind-data is fn (
     None then absent
     Some rows then Some (id, view, rows)
 
+granted-file? is fn (
+  target : MemberTarget, (id : Int, observed : (Int, Int, Int, Int, Int, Int, Int, Int, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> Boolean
+  (id > 0) and ((observed = allowed) and (matching-view? (member-view target, observed)))
+
 file-data is fn (
   (target : MemberTarget, id : Int, observed : (Int, Int, Int, Int, Int, Int, Int, Int, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
   cache-clear : Boolean
 ) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int))
   absent : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int)) is None
-  same is (observed = allowed) and (matching-view? (member-view target, observed))
-  (cache-clear and (id > 0)) and same
+  cache-clear and (granted-file? (target, (id, observed, allowed)))
     false then absent
     true then bind-data ((id, observed), data-map (prepare-file (file-source target)))
 
@@ -3608,6 +3612,112 @@ pub open-data-ranges is fn (
   absent : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int)) is None
   result
     MemberFile fields then file-data (fields, cache-clear)
+    otherwise absent
+
+# TK-DEC-554. The effective time boundary can differ from the
+# original extension length used to authenticate the inode.
+time-boundary is fn (bytes : List Int) -> Int
+  extra is extra-size bytes
+  ((entry-count bytes) > 128) and (extra = 0)
+    true then 160
+    false then 128 + extra
+
+signed-seconds is fn (value : Int) -> Int
+  value >= 2147483648
+    true then value - 4294967296
+    false then value
+
+time-extension is fn (bytes : List Int, (limit : Int, extension : Int)) -> Int
+  (extension + 4) <= limit
+    true then word (bytes, extension)
+    false then 0
+
+inode-time is fn (bytes : List Int, (limit : Int, base : Int, extension : Int)) -> (Int, Int)
+  seconds is signed-seconds (word (bytes, base))
+  extra is time-extension (bytes, (limit, extension))
+  (seconds + ((extra % 4) * 4294967296), divide (extra, 4))
+
+access-and-modification is fn ((access : Int, a-ns : Int), (modified : Int, m-ns : Int)) -> (Int, Int, Int, Int)
+  (access, a-ns, modified, m-ns)
+
+inode-times is fn (
+  (access : Int, a-ns : Int, modified : Int, m-ns : Int), (changed : Int, c-ns : Int)
+) -> Optional (Int, Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int, Int) is None
+  (a-ns < 1000000000) and ((m-ns < 1000000000) and (c-ns < 1000000000))
+    false then absent
+    true then Some (access, a-ns, modified, m-ns, changed, c-ns)
+
+stat-inode is fn (
+  (bytes : List Int, id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  (size : Int, incompatible : Int, readonly : Int, seed : Int)
+) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  uid is (little (bytes, 2, 2)) + ((little (bytes, 120, 2)) * 65536)
+  gid is (little (bytes, 24, 2)) + ((little (bytes, 122, 2)) * 65536)
+  sectors is inode-sectors (bytes, (readonly, size, word (bytes, 32)))
+  limit is time-boundary bytes
+  first is access-and-modification (inode-time (bytes, (limit, 8, 140)), inode-time (bytes, (limit, 16, 136)))
+  times is inode-times (first, inode-time (bytes, (limit, 12, 132)))
+  (uid < 4294967295) and (gid < 4294967295)
+    false then absent
+    true then bind-stat ((id, view, (uid, gid, size, sectors)), times)
+
+bind-stat is fn (
+  (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), storage : (Int, Int, Int, Int)), times : Optional (Int, Int, Int, Int, Int, Int)
+) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  times
+    None then absent
+    Some stamps then Some (id, view, storage, stamps)
+
+stat-table is fn (
+  (region : (Int, Int, Int, Int, Int, Int), identity : (Int, Int, Int), slots : (Int, Int, Int), context : (Int, Int, Int, Int)),
+  selection : (List Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  stat-inode (selection, context)
+
+stat-record is fn (
+  (table : InodeTable, number : Int, ticket : Int, seed : Int, bytes : List Int),
+  (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  table
+    ReadyTable fields then stat-table (fields, (bytes, id, view))
+    otherwise absent
+
+stat-target is fn (
+  (lookup : RootLookup, inode : Inode, facts : (Int, Int, Int, Int, Int, Int)),
+  selection : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  inode
+    ChecksummedInode fields then stat-record (fields, selection)
+    otherwise absent
+
+file-stat is fn (
+  (target : MemberTarget, id : Int, observed : (Int, Int, Int, Int, Int, Int, Int, Int, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  stable : Boolean
+) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  stable and (granted-file? (target, (id, observed, allowed)))
+    false then absent
+    true then selected-stat (target, (id, observed))
+
+selected-stat is fn (
+  target : MemberTarget, selection : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  target
+    VerifiedTarget fields then stat-target (fields, selection)
+    otherwise absent
+
+pub open-stat is fn (
+  result : MemberOpen, stable : Boolean
+) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  result
+    MemberFile fields then file-stat (fields, stable)
     otherwise absent
 
 pub open-file-load is fn (
