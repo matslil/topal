@@ -484,6 +484,9 @@ the storage view separate from the VFS identity.
 Its [positional windows](step-4-runtime-environments.md#reading-a-private-mounted-window)
 return the requested ticket and complete bytes only after the
 provider confirms each piece. EOF needs no storage request.
+The [mounted prefix comparison](step-4-runtime-environments.md#checking-the-first-bytes-of-a-mounted-program)
+follows argument copying and both policy decisions through the
+ELF handler's decline of a five-byte text file.
 The [ordinary startup module](step-4-runtime-environments.md#checking-the-process-limit-before-search)
 orders the name copy, process limit recheck, directory search and
 open decision. It directs the owner to clear the pending flag before

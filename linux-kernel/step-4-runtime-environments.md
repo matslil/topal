@@ -527,6 +527,28 @@ hosted x86-64 builds, artifact and result comparisons at `-O0` and
 `-O2` under 512 MiB. Four application read controls passed in 10 seconds.
 The four private acquisition controls passed again in 17 seconds.
 
+### Checking the first bytes of a mounted program
+
+The [startup comparison](tools/device-tree/README.md#check-inspection-of-a-mounted-program)
+uses the same [copy and inspection rules](design/exec-input.md#tk-x64-exec-inspect-001)
+for the mounted file and the dense controls. The copy keeps
+`/tmp/sh` with one terminator, one empty argument and an empty
+environment. An unreadable argument slot gives `EFAULT` before
+inspection. A refusal after copying gives `EACCES`. Neither case
+can issue the prefix request. A released file cannot authorize one.
+
+On approval, the phase 6 ticket for object 101 and description 41
+asks for 256 bytes. Only five are available. The [format decision](design/elf-files.md#tk-x64-elf-format-001)
+sees exactly `abcde` after the provider confirms the piece. Policy
+approval lets the ELF handler decline the text. A policy refusal
+ends the decision with `EACCES`. A report for different bytes leaves
+the decision unresolved. No named application runs.
+
+The mounted comparison and two dense controls passed in 32 seconds
+under 512 MiB. Both interpreter modes and both hosted x86-64 builds,
+artifact checks and results passed at `-O0` and `-O2`. These cases
+use fixed provider replies and synthetic credentials.
+
 ## Opening the main program
 
 [TK-DEC-439 and 440](design/exec-input.md#tk-x64-exec-open-001) separate

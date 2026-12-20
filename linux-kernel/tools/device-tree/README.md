@@ -2318,6 +2318,20 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   RangeFile.test_delivery RangeFile.test_position RangeFile.test_receipt RangeFile.test_storage
 ```
 
+## Check inspection of a mounted program
+
+Review the [three startup callers](test_program_input.py) and the
+[private reference](test_range_main.py). The shared input, auxiliary,
+prefix, interpreter selection, startup and VFS modules operate on
+invented identities, slot observations and text bytes. Check the
+[original name, permission failures and format decision](../../step-4-runtime-environments.md#checking-the-first-bytes-of-a-mounted-program).
+The text stays data throughout the comparison.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_program_input.py -f -v \
+  ProgramInput.test_mounted_prefix ProgramInput.test_prefix ProgramInput.test_attempt
+```
+
 ## Check ordinary ELF input and replacement
 
 Read the [fixed input cases](test_exec_input.py), [placement and
