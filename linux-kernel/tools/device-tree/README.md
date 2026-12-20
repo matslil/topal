@@ -1412,7 +1412,7 @@ It refuses workspace creation and tool execution through the harness.
 rtk proxy python3 -B linux-kernel/tools/device-tree/ext4_queue_inputs.py
 ```
 
-Compare the two lines to the [inputs with the mounted file search](../../step-4-root-block.md#retrying-a-child-read-after-a-failed-copy).
+Compare the two lines to the [inputs with mounted member selection](../../step-4-root-block.md#retrying-a-child-read-after-a-failed-copy).
 The earlier [publication](../../step-4-root-block.md#joining-whole-hosted-unions)
 and [retry](../../step-4-root-block.md#initializing-inactive-union-fields)
 measurements used a different version of the file owner. A missing
@@ -2240,6 +2240,19 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_path_search.py -f -v \
   PathSearch.test_follow PathSearch.test_delegation PathSearch.test_order PathSearch.test_search_right
+```
+
+## Check a mounted program member
+
+Review the [mount reports](test_search_member.py) and [synthetic
+search](test_mounted_search.py). Compare the [VFS identity,
+metadata and refusals](../../step-4-runtime-environments.md#selecting-the-mounted-member).
+These cases stage only the namespace and immutable file modules.
+No application contents or real mounts participate.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_search_member.py -f -v \
+  SearchMember.test_member SearchMember.test_backing SearchMember.test_kind SearchMember.test_binding
 ```
 
 ## Check ordinary ELF input and replacement

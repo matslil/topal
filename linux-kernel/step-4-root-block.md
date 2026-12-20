@@ -3235,6 +3235,15 @@ changes the namespace dependency. Only source identities were checked.
 | Publication | `186b3486bfc09538e085c6963a69ae80d02da78c0954141a82e804b5b552258f` |
 | Retry | `8414529b7ce2b732e29625ca3e29c566b5631eca514a1339b245e1a3f4bca1a9` |
 
+The [mounted member selection](step-4-runtime-environments.md#selecting-the-mounted-member)
+changes the namespace and immutable file modules. These are source
+identities only.
+
+| Caller | Input SHA-256 with mounted member selection |
+| --- | --- |
+| Publication | `1302302b120ccfb466cbbab2584b065fe3434d340a8f13d8e1fe025df5d7ff82` |
+| Retry | `f6941efbcd3f37ca170f20d14bcfad895b3d610ec47eb187ea5197fd2bc3cb09` |
+
 #### Hosted compiler resources
 
 The initial `bin` case passed both interpreter modes. The unoptimized

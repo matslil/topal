@@ -491,6 +491,34 @@ allocated sectors. Keep the remaining traversal allowance unchanged.
 The filesystem owner verifies the complete search and stored text.
 The mount decision cannot establish those facts from a size alone.
 
+## TK-VFS-SEARCH-MEMBER-001
+
+TK-DEC-569 binds a [mounted program search](interpreter-lookup.md#tk-vfs-file-search-001)
+to a [verified member](root-block.md#tk-ext4-stat-result-001).
+The mount owner supplies a separate confirmation with the original
+search identities and spelling, the exact delegation, file kind,
+all nine fields of the storage view and a positive VFS object number.
+It must keep the association between that number, mount and view
+stable through the subsequent open and retention decisions. Two
+different volumes can use the same inode number. The number in the
+VFS report belongs to the mount owner's mapping.
+
+Require the filesystem and mount to agree on the complete request,
+kind and view. Follow final links. A link awaiting traversal cannot
+supply a terminal result. Retain the verified size and permission
+bits, including a zero length or absent execution bits. Require a
+valid member view. A directory must have the [allocated directory
+representation](root-block.md#tk-ext4-stat-directory-001).
+
+Before returning the choice, require the same pending search origin,
+mount, exact suffix, final follow choice and remaining allowance.
+Reject numbers already assigned in the frozen namespace, including
+the mount point itself. A directory gives the caller's directory
+error. A regular file goes to the [independent execution decision](exec-input.md#tk-x64-exec-open-001).
+The mount confirmation conveys no permission to read or execute
+the file. It creates no descriptor. An absent, inconsistent or
+stale observation gives no file and no application error.
+
 ## TK-VFS-ROOT-STAT-001
 
 TK-DEC-561 consumes a [mounted root observation](root-block.md#tk-ext4-root-stat-001).

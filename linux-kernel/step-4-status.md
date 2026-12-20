@@ -471,7 +471,9 @@ comparisons on synthetic observations. [Main file lookup](step-4-runtime-environ
 now carries the caller and original spelling through local link
 traversal to a proposed execution check. A [mounted search](step-4-runtime-environments.md#continuing-a-program-search-at-a-mount)
 can resume through a link on the same permission snapshot and
-link budget. The [ordinary startup module](step-4-runtime-environments.md#checking-the-process-limit-before-search)
+link budget. The [mount confirmation](step-4-runtime-environments.md#selecting-the-mounted-member)
+maps verified storage metadata to an object number disjoint from
+the local namespace. The [ordinary startup module](step-4-runtime-environments.md#checking-the-process-limit-before-search)
 orders the name copy, process limit recheck, directory search and
 open decision. It directs the owner to clear the pending flag before
 lookup even when the file is absent. The [accounting comparison](step-4-runtime-environments.md#carrying-the-process-limit-across-attempts)

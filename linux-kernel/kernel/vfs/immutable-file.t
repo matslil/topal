@@ -1641,6 +1641,62 @@ pub range-path-stat is fn (
     None then absent
     Some supplied then stat-path-confirmed (supplied, grant)
 
+# TK-DEC-569. The mount supplies a stable VFS identity. The inode
+# number in its storage view is local to that volume.
+search-member-facts is fn (
+  (origin : (Int, Int, List Int), query : (Int, List Int, Boolean, Int), object : Int, directory : Boolean),
+  (device : Int, media : Int, base : Int, span : Int, inode : Int, generation : Int, size : Int, mode : Int, links : Int)
+) -> Optional (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, Boolean, Int, Int)
+  Some (Some origin, query, object, directory, size, mode)
+
+search-member-kind? is fn (
+  (kind : Int, size : Int), (uid : Int, gid : Int, preferred : Int, sectors : Int)
+) -> Boolean
+  (kind = 8) or ((kind = 4) and ((size > 0) and (sectors > 0)))
+
+search-member-path? is fn ((owner : Int, path : List Int, follow : Boolean, remaining : Int), kind : Int) -> Boolean
+  name is path fold (true, false) { state, byte } link-path-byte (state, byte)
+  follow and ((name = (true, true)) or ((kind = 4) and (name = (true, false))))
+
+search-member-match is fn (
+  (query : (Int, List Int, Boolean, Int), kind : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), storage : (Int, Int, Int, Int), times : (Int, Int, Int, Int, Int, Int)),
+  (origin : Optional (Int, Int, List Int), expected : (Int, List Int, Boolean, Int), required : Int, allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int), object : Int)
+) -> Optional (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, Boolean, Int, Int)
+  absent : Optional (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, Boolean, Int, Int) is None
+  request is (same-stat-path? (query, expected)) and (search-member-path? (query, kind))
+  backing is (kind = required) and ((view = allowed) and (valid-member-view? view))
+  valid is (object > 0) and (search-member-kind? ((kind, range-size view), storage))
+  (request and backing) and valid
+    false then absent
+    true then search-member-origin (origin, (query, object, kind = 4, view))
+
+search-member-origin is fn (
+  origin : Optional (Int, Int, List Int),
+  (query : (Int, List Int, Boolean, Int), object : Int, directory : Boolean, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> Optional (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, Boolean, Int, Int)
+  absent : Optional (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, Boolean, Int, Int) is None
+  origin
+    None then absent
+    Some key then search-member-facts ((key, query, object, directory), view)
+
+search-member-grant is fn (
+  observation : ((Int, List Int, Boolean, Int), Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)),
+  grant : Optional (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int)
+) -> Optional (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, Boolean, Int, Int)
+  absent : Optional (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, Boolean, Int, Int) is None
+  grant
+    None then absent
+    Some fields then search-member-match (observation, fields)
+
+pub range-search-member is fn (
+  observation : Optional ((Int, List Int, Boolean, Int), Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)),
+  grant : Optional (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int)
+) -> Optional (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, Boolean, Int, Int)
+  absent : Optional (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, Boolean, Int, Int) is None
+  observation
+    None then absent
+    Some fields then search-member-grant (fields, grant)
+
 # TK-DEC-561. Only an observed external directory can select the
 # mount itself. Its inode belongs to the filesystem owner.
 directory-stat-visible is fn (

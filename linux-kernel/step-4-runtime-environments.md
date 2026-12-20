@@ -416,6 +416,36 @@ passed. The filesystem replies were fixed data. The owner must
 serialize replies for the same path and pin the permission view.
 These checks do not authorize a program or load file contents.
 
+### Selecting the mounted member
+
+[TK-DEC-569](design/immutable-file-description.md#tk-vfs-search-member-001)
+requires the mount to confirm the delegation and complete storage
+view. In the [member comparison](tools/device-tree/README.md#check-a-mounted-program-member),
+inode 13 on storage device 5 maps to VFS object 101 on mount 7.
+The search returns object 101, length 5 and mode `0755`. It also
+identifies an empty file with mode zero. Execution still requires a
+separate decision for either file. A directory gives `EACCES`.
+
+Changing any one of the nine storage fields prevents selection.
+A missing confirmation or caller identity, stale generation,
+different name, wrong mount request, nonterminal regular file,
+unfollowed link or unallocated directory cannot supply a choice.
+The mount cannot assign local file 5 or mount point 7 to the
+member. After a link changes the pending name and budget the old
+selection no longer applies.
+
+The first grant representation passed both interpreters. The
+unoptimized compiler rejected a nested identity triple in an
+optional payload. Its [product check](../src/topal-language/src/compiler_model/function_body_context_member_span.rs)
+supports the existing optional search origin as a field. Passing
+that origin unchanged also lets the mount explicitly reject an
+absent one. The four member cases passed in 21 seconds under 512 MiB.
+Both interpreter modes, both hosted x86-64 builds, artifact and result
+checks passed at `-O0` and `-O2`. All four mounted link cases and
+the four local controls passed again after sharing the file kind
+decision between the two paths. The process owner must still keep
+the number bound to its storage view through file acquisition.
+
 ## Opening the main program
 
 [TK-DEC-439 and 440](design/exec-input.md#tk-x64-exec-open-001) separate

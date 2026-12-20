@@ -25,8 +25,9 @@ UNKNOWN = "(None, None)"
 FOUND = "(Some (5, 64, 365), None)"
 
 
-class MountedSearch(PublishedComparison):
+class MountComparison(PublishedComparison):
     show_stages = True
+    modules = (TREE,)
 
     def observe(self, path, budget, setup, cases):
         body = BASE + f"""
@@ -36,9 +37,11 @@ limit is {budget}
 """ + LOOKUP + setup
         calls, expected = zip(*cases, strict=True)
         body += "(\n  " + ",\n  ".join(calls) + "\n)\n"
-        self.compare_text(body, VFS_LIBRARY, [TREE], "(" + ", ".join(expected) + ")",
+        self.compare_text(body, VFS_LIBRARY, self.modules, "(" + ", ".join(expected) + ")",
                           check_file=True)
 
+
+class MountedSearch(MountComparison):
     def test_return(self):
         # A local link consumes the last expansion after two mounted links.
         self.observe(b"a//ld", 3, """

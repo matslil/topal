@@ -2240,10 +2240,13 @@ search-next is fn (
     Following pending then skip-suffix pending
     Visiting walk then search-byte ((walk, byte), index)
 
-search-kind is fn ((id : Int, directory : Boolean, size : Int, mode : Int, links : Int)) -> FileSearch
+search-object-kind is fn ((id : Int, directory : Boolean, size : Int, mode : Int)) -> FileSearch
   directory
     true then FoundDirectory
     false then FoundFile (id, size, mode)
+
+search-kind is fn ((id : Int, directory : Boolean, size : Int, mode : Int, links : Int)) -> FileSearch
+  search-object-kind (id, directory, size, mode)
 
 search-local is fn (tree : Namespace, result : NameResult) -> FileSearch
   namespace-metadata (tree, result)
@@ -2481,3 +2484,54 @@ pub namespace-end-search is fn (
   request origin
     None then search-report (UnknownSearch, request)
     Some key then search-report (lookup-result (lookup, (key, request budget)), request)
+
+# TK-DEC-569. A mount's object mapping cannot shadow a local object
+# or another mount point. The owner pins identities across mounts.
+unassigned-object? is fn (
+  (tree : Namespace, current : Int, links : List (Int, List Int, List Int), allowed : List Int, denied : List Int),
+  object : Int
+) -> Boolean
+  namespace-object (tree, Some object)
+    InvalidBase then true
+    otherwise false
+
+mounted-object? is fn (view : SearchView, object : Int) -> Boolean
+  view
+    UnknownView then false
+    SearchHere fields then (object > 0) and (unassigned-object? (fields, object))
+
+pending-search? is fn (result : FileSearch, query : (Int, List Int, Boolean, Int)) -> Boolean
+  result
+    OtherOwner fields then (search-query fields) = query
+    otherwise false
+
+same-search-origin? is fn (origin : (Int, Int, List Int), returned : Optional (Int, Int, List Int)) -> Boolean
+  returned
+    None then false
+    Some key then origin = key
+
+select-search-member is fn (
+  (view : SearchView, origin : (Int, Int, List Int), budget : Int, pending : FileSearch),
+  (returned : Optional (Int, Int, List Int), query : (Int, List Int, Boolean, Int), object : Int, directory : Boolean, size : Int, mode : Int)
+) -> FileLookup
+  matching is (same-search-origin? (origin, returned)) and (pending-search? (pending, query))
+  metadata is (size >= 0) and ((mode >= 0) and (mode < 4096))
+  matching and (metadata and (mounted-object? (view, object)))
+    false then NoFileLookup
+    true then SearchingFile (view, origin, budget, search-object-kind (object, directory, size, mode))
+
+search-member-reply is fn (
+  (view : SearchView, origin : (Int, Int, List Int), budget : Int, pending : FileSearch),
+  reply : Optional (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, Boolean, Int, Int)
+) -> FileLookup
+  reply
+    None then NoFileLookup
+    Some fields then select-search-member ((view, origin, budget, pending), fields)
+
+pub namespace-select-search is fn (
+  lookup : FileLookup,
+  reply : Optional (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, Boolean, Int, Int)
+) -> FileLookup
+  lookup
+    NoFileLookup then NoFileLookup
+    SearchingFile fields then search-member-reply (fields, reply)
