@@ -817,6 +817,29 @@ records a checked decision. Matching numbers alone cannot authorize
 a read, pin the media or establish a live reference. This contract
 uses no target-specific register layout or queue format.
 
+## TK-EXT4-PROGRAM-LOAD-001
+
+TK-DEC-573 binds the first [private program window](exec-input.md#tk-vfs-range-main-window-001)
+to the completed [metadata search](#tk-ext4-stat-result-001).
+The serialized owner must retain that search through approval and
+[acquisition](exec-input.md#tk-vfs-range-main-001). Require a fresh
+private grant for the final query, positive description identity
+and complete storage view, with the media and metadata still stable.
+Recheck the terminal regular member against the query. Final link
+following must be enabled. An earlier link, directory, miss, trailing
+separator, incomplete search or different query supplies no file.
+
+Keep the verified target and ticket history with that private file.
+It supplies no application open result. Require the first provider
+request to match the private description and storage view. Use
+the [open file checks](#tk-ext4-open-load-001) for range, tickets
+and capacity and the [identified collection](#tk-ext4-file-collection-001)
+for each piece. Only a final collection can start a [subsequent
+window](#tk-ext4-file-series-001) from the remaining ticket grant.
+The owner authorizes inspection before the request, consumes the
+initial grant once and retires the storage state on release. No
+metadata report by itself permits a read.
+
 ## TK-EXT4-FILE-COLLECTION-001
 
 TK-DEC-549 binds [each piece](#tk-ext4-file-load-001) to the

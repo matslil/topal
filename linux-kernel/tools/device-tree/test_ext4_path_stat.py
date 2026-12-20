@@ -42,14 +42,14 @@ class StatComparison(LookupComparison):
     show_stages = True
 
     def compare_path(self, cases, extra="", *, path=b"bin//shell", stop=21,
-                     block=ONE, follow=False, allowance=3):
+                     block=ONE, follow=False, allowance=3, file_id=FILE):
         setup = self.bind("path", path) + self.bind_block("first", block)
         setup += LOAD + f"""
 q is (7, path, {display(follow)}, {allowance})
 budget is (15, {stop}, 1024)
 root-id is {display(ROOT)}
 folder-id is {display(FOLDER)}
-file-id is {display(FILE)}
+file-id is {display(file_id)}
 """ + START + PAGE
         self.root_entry(cases, bits=MEMBERS, prefix=marked(USED | {27, 30}), extra=setup + extra)
 
@@ -59,8 +59,8 @@ file-id is {display(FILE)}
 
 
 class Ext4PathStat(StatComparison):
-    def child(self):
-        item = inode(13, mode=0o100644, size=5, sectors=2, mapping=leaf((0, 1, 30)))
+    def child(self, *, mode=0o644):
+        item = inode(13, mode=0o100000 | mode, size=5, sectors=2, mapping=leaf((0, 1, 30)))
         return (self.folder() + self.bind_block("second", directory())
                 + self.bind("file-data", item) + CHILD + END)
 
@@ -138,6 +138,84 @@ independent is accept (accept (accept (plain, mask), page), receipt)
         ], self.child() + OBSERVE + """
 received is inspect-stat ((complete, Some q), (Some file-id, true))
 """)
+
+    def test_program_file(self):
+        # TK-DEC-573. Retain the completed lookup. The private owner
+        # supplies a separate description and a fresh block ticket grant.
+        version = (*FILE[:7], 0o755, FILE[8])
+        older = (*version[:5], version[5] - 1, *version[6:])
+        payload = self.bind_block("payload", b"abcdeTAIL" + bytes(1015))
+        denied = [
+            "retain (found, (permit, true))", "retain (cancel found, (permit, true))",
+            "retain (complete, (permit, false))", "retain (complete, (absent, true))",
+            "retain (complete, (Some (q, 0, file-id), true))",
+            "retain (complete, (Some (q, 41, older), true))",
+            "retain (complete, (Some ((8, path, true, 3), 41, file-id), true))",
+            "retain (complete, (Some ((7, path, true, 2), 41, file-id), true))",
+            "retain (complete, (Some ((7, path, false, 3), 41, file-id), true))",
+        ]
+        self.compare_path([
+            ("opening complete", "None"),
+            ("request complete", display(Some((7, b"bin//shell", True, 3)))),
+            *((call, "NoProgramFile") for call in denied),
+            ("select-block (load ((held, none), tickets))", "None"),
+            ("select-block (load ((held, Some (42, file-id, 0, 5)), tickets))", "None"),
+            ("select-block (load ((held, Some (41, older, 0, 5)), tickets))", "None"),
+            ("select-block (load ((held, Some (41, file-id, 1, 5)), tickets))", "None"),
+            ("select-block (load ((held, window), (20, 25, 1024)))", "None"),
+            ("select-block (load ((held, window), (21, 25, 1023)))", "None"),
+            ("select-block planned", plan(21, 3)),
+            ("select-block content", plan(22, 30)),
+            ("piece ready", display(Some((version, 0, b"abcde")))),
+            ("filesystems ext4 file-collection-reply accepted",
+             display((Some((41, 0, 5)), Some((version, 0, b"abcde")), None))),
+            ("select-block (again (accepted, Some (41, file-id, 2, 1)))", plan(23, 3)),
+            ("select-block (again (accepted, Some (42, file-id, 2, 1)))", "None"),
+            ("select-block (again (rejected, window))", "None"),
+        ], self.child(mode=0o755) + payload + f"""
+retain is filesystems ext4 component-program-file
+load is filesystems ext4 program-file-load
+select-block is filesystems ext4 file-load-request
+deliver is filesystems ext4 file-load-return
+piece is filesystems ext4 file-load-piece
+collect-piece is filesystems ext4 file-load-collect
+again is filesystems ext4 file-collection-next
+older is {display(older)}
+absent : Optional ((Int, List Int, Boolean, Int), Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)) is None
+none : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+permit is Some (q, 41, file-id)
+held is retain (complete, (permit, true))
+tickets is (21, 25, 1024)
+window is Some (41, file-id, 0, 5)
+planned is load ((held, window), tickets)
+content is deliver (planned, (waiting is false, delivered is Some (facts, 21, 3072, 1024, bitmap)))
+ready is deliver (content, (waiting is false, delivered is Some (facts, 22, 30720, 1024, payload)))
+no-more : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+accepted is collect-piece (ready, (Some (41, 0, 5), piece ready, no-more))
+rejected is collect-piece (ready, (Some (42, 0, 5), piece ready, no-more))
+""", follow=True, file_id=version)
+
+    def test_program_nofollow(self):
+        self.compare_path([
+            ("phase complete", "ComponentReady"),
+            ("request complete", display(Some((7, b"bin//shell", False, 3)))),
+            ("filesystems ext4 component-program-file (complete, (Some (q, 41, file-id), true))",
+             "NoProgramFile"),
+        ], self.child())
+
+    def test_program_directory(self):
+        self.compare_path([
+            ("phase done", "ComponentReady"),
+            ("filesystems ext4 component-program-file (done, (Some (q, 41, folder-id), true))",
+             "NoProgramFile"),
+        ], self.folder(), path=b"bin", follow=True)
+
+    def test_program_trailing(self):
+        self.compare_path([
+            ("phase complete", "ComponentReady"),
+            ("filesystems ext4 component-program-file (complete, (Some (q, 41, file-id), true))",
+             "NoProgramFile"),
+        ], self.child(), path=b"bin//shell/", follow=True)
 
     def compare_directory(self, path, *, supported=True, **options):
         # TK-DEC-560. The inode is the last available ticket.

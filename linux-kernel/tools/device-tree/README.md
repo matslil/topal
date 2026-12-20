@@ -865,6 +865,24 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   RangeFile.test_path_stat RangeFile.test_path_stat_invalid RangeFile.test_grant RangeFile.test_metadata
 ```
 
+### Check a private program on ext4
+
+Review the [component callers](test_ext4_path_stat.py), the [block
+inputs](test_ext4_blocks.py) and the [open control](test_ext4_open.py).
+These hosted callers use the checksum, ext4, directory and extent
+modules on synthetic records and text bytes. Check the [ticket
+sequence, private receipts and refusals](../../step-4-root-block.md#reading-a-private-program-from-the-completed-search).
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_path_stat.py -f -v \
+  Ext4PathStat.test_program_file Ext4PathStat.test_program_nofollow \
+  Ext4PathStat.test_program_directory Ext4PathStat.test_program_trailing
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_path_stat.py -f -v \
+  Ext4PathStat.test_observe
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_open.py -f -v \
+  Ext4Open.test_open_load
+```
+
 ### Check a directory stat result
 
 Review the [inode cases](test_ext4_path_stat.py) and [mount grants](test_range_file.py).
@@ -1430,7 +1448,7 @@ It refuses workspace creation and tool execution through the harness.
 rtk proxy python3 -B linux-kernel/tools/device-tree/ext4_queue_inputs.py
 ```
 
-Compare the two lines to the [inputs with private mounted windows](../../step-4-root-block.md#retrying-a-child-read-after-a-failed-copy).
+Compare the two lines to the [inputs with private ext4 reads](../../step-4-root-block.md#retrying-a-child-read-after-a-failed-copy).
 The earlier [publication](../../step-4-root-block.md#joining-whole-hosted-unions)
 and [retry](../../step-4-root-block.md#initializing-inactive-union-fields)
 measurements used a different version of the file owner. A missing

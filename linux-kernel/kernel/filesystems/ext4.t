@@ -4345,6 +4345,62 @@ pub path-stat-error is fn (result : PathStat, (missing : Int, not-directory : In
     StatBaseFile then Some not-directory
     otherwise absent
 
+# TK-DEC-573. Retain the completed lookup and its ticket history only
+# for a confirmed private program reference. No descriptor proposal.
+pub ProgramFile is Union
+  NoProgramFile
+  PrivateProgram : (MemberTarget, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+
+regular-program is fn (
+  (target : MemberTarget, id : Int, allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  (query : (Int, List Int, Boolean, Int), kind : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), storage : (Int, Int, Int, Int), times : (Int, Int, Int, Int, Int, Int))
+) -> ProgramFile
+  (kind = 8) and (granted-file? (target, (id, view, allowed)))
+    false then NoProgramFile
+    true then PrivateProgram (target, id, view, allowed)
+
+checked-program is fn (
+  (target : MemberTarget, id : Int, allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int)), result : PathStat
+) -> ProgramFile
+  result
+    NamedStatMember fields then regular-program ((target, id, allowed), fields)
+    otherwise NoProgramFile
+
+program-query? is fn ((owner : Int, path : List Int, follow : Boolean, remaining : Int)) -> Boolean
+  follow
+
+confirm-program is fn (
+  (load : ComponentLoad, stable : Boolean),
+  (query : (Int, List Int, Boolean, Int), id : Int, allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> ProgramFile
+  stable and (program-query? query)
+    false then NoProgramFile
+    true then checked-program ((component-target load, id, allowed), component-stat ((load, Some query), (Some allowed, stable)))
+
+pub component-program-file is fn (
+  load : ComponentLoad,
+  (grant : Optional ((Int, List Int, Boolean, Int), Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), stable : Boolean)
+) -> ProgramFile
+  grant
+    None then NoProgramFile
+    Some decision then confirm-program ((load, stable), decision)
+
+read-program is fn (
+  (program : ProgramFile, grant : (Int, Int, Int)),
+  (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), offset : Int, amount : Int)
+) -> FileLoad
+  program
+    NoProgramFile then NoFileLoad
+    PrivateProgram fields then load-open-window (fields, (id, view, offset, amount, grant))
+
+pub program-file-load is fn (
+  (program : ProgramFile, request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)),
+  grant : (Int, Int, Int)
+) -> FileLoad
+  request
+    None then NoFileLoad
+    Some window then read-program ((program, grant), window)
+
 # TK-DEC-565 and TK-DEC-567. Only the namespace can select the root.
 # Keep the prior request, replacement and untouched tail together.
 StatLinkStep is Union

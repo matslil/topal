@@ -1837,6 +1837,35 @@ both interpreter modes, both hosted x86-64 builds, artifact checks
 and results under the 512 MiB limit. The terminal mount has its own
 selection below.
 
+### Reading a private program from the completed search
+
+[TK-DEC-573](design/root-block.md#tk-ext4-program-load-001) retains
+the ext4 target behind the [private reference](step-4-runtime-environments.md#acquiring-the-mounted-program).
+The [component comparison](tools/device-tree/README.md#check-a-private-program-on-ext4)
+uses the original query for `bin//shell` with final following enabled
+and three expansions left. No application open proposal exists.
+The directory and final inode consume tickets through 20. The
+owner confirms private description 41, the query and inode 13.
+
+Ticket 21 selects bitmap block 3. Ticket 22 selects block 30.
+The five bytes of `abcde` exclude the adjacent `TAIL`. Only the
+receipt for description 41, offset 0 and length 5 can complete
+the collection. A later one-byte read at offset 2 uses ticket 23
+and checks allocation again. The earlier inode ticket cannot
+start the read. A changed description cannot use the collection.
+
+An unconfirmed or changed query, unstable view, incomplete search,
+cancelled lookup, wrong generation, zero identity, short block
+capacity or out-of-range request supplies no data. Separate cases
+cover a completed no-follow query, a directory and a regular inode
+with a trailing separator. The storage owner must still keep the
+verified member and the description pinned for the same operation.
+
+The four private cases passed in 356 seconds under 512 MiB. Both
+interpreter modes and both hosted x86-64 builds, artifact checks
+and result comparisons passed at `-O0` and `-O2`. These inputs
+consist of synthetic records, byte lists and receipts.
+
 ### Observing a short link
 
 [TK-DEC-564](design/root-block.md#tk-ext4-stat-link-001) keeps
@@ -3289,6 +3318,14 @@ change the immutable file module. Only the source identities were checked.
 | --- | --- |
 | Publication | `b21024608f170e77cc7762bf09fc1ee50c836729dde4cf0daa2f98ab8e3c3f13` |
 | Retry | `54f7484a8efc83ba28578b427de0048ee42dfd846a084d31418a2a4f4af724e2` |
+
+The [private program reader](#reading-a-private-program-from-the-completed-search)
+changes the ext4 dependency. Only the source identities were checked.
+
+| Caller | Input SHA-256 with private ext4 reads |
+| --- | --- |
+| Publication | `8f989708ec6ea57c5889cb3fcced48d575e1b68f03a98b6db3a16d15413ab1b7` |
+| Retry | `796bbe8ac8fe23e70abcc648c3ffef2c4ecf03dca3371b4f94b67238bce2aa05` |
 
 #### Hosted compiler resources
 
