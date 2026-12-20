@@ -1333,6 +1333,24 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4QueuePath.test_absolute_stat Ext4QueuePath.test_follow_stat Ext4QueuePath.test_link_stat Ext4QueuePath.test_link_open
 ```
 
+### Check a program name on the queue
+
+Review `Ext4QueuePath.test_program_search` in the [queue comparisons](test_ext4_queue_file.py),
+the [synthetic root](test_ext4_root_load.py) and the [startup inputs](test_exec_lookup.py).
+The [hosted comparison](#check-the-published-directory-modules) adds
+startup lookup, the immutable file module and namespace to the seven
+board and storage modules. Compare the [delegations, frames and
+permission request](../../step-4-root-block.md#from-a-program-name-to-a-permission-request).
+The two stat controls use the same directory without the startup
+module. These tests use no guest, disk image or program file.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_file.py -f -v \
+  Ext4QueuePath.test_program_search
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_file.py -f -v \
+  Ext4QueuePath.test_follow_stat Ext4QueuePath.test_absolute_stat
+```
+
 ### Check a mounted root record after the queue load
 
 Review the [mount caller](test_ext4_queue_file.py), [root schedule](test_ext4_root_load.py)

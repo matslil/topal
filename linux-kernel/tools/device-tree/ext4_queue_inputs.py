@@ -27,6 +27,7 @@ def child_inputs():
         def compare_text(self, body, libraries, modules, answer, *, check_file=False):
             self.assertIsNone(self.digest)
             self.assertTrue(check_file)
+            self.assertEqual(self.vfs_libraries, VFS_LIBRARY)
             self.assertEqual(modules, [BOARD, CRC, BLOCK, EXT4, DIRECTORY, EXTENTS, VIRTIO])
             self.assertEqual(self.vfs_modules, (queue.ADAPTER, queue.TABLE, queue.FILE,
                                                 queue.TREE, queue.FLAGS))

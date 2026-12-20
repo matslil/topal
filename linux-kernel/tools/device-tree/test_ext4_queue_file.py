@@ -2,7 +2,7 @@
 
 import unittest
 
-from published_directory import PublishedComparison, VFS_LIBRARY
+from published_directory import PublishedComparison, VFS_LIBRARY, module_identity
 from test_crc32c import crc32c
 from test_descriptor_arguments import ADAPTER, MAX as WORD
 from test_descriptors import TABLE
@@ -512,13 +512,16 @@ path : List Int is {display(b"/disk/shell")}
 
 
 class Ext4QueueFile(QueueComparison):
+    vfs_libraries = VFS_LIBRARY
     vfs_modules = (ADAPTER, TABLE, FILE)
 
     def request(self):
         return DELEGATED
 
     def compare_text(self, body, libraries, modules, answer, *, check_file=False):
-        super().compare_text(body, libraries + VFS_LIBRARY, [*modules, *self.vfs_modules],
+        # A startup caller sorts before transport in the published manifest.
+        inputs = sorted([*modules, *self.vfs_modules], key=module_identity)
+        super().compare_text(body, libraries + self.vfs_libraries, inputs,
                              answer, check_file=check_file)
 
     def test_open(self):
@@ -989,6 +992,64 @@ retained is filesystems ext4 component-delegation
 
     def test_absolute_stat(self):
         self.compare_follow_stat(absolute=True)
+
+    def test_program_search(self):
+        # TK-DEC-570. Use the same queue for both names. Only the
+        # admitted search may request an execution decision.
+        from test_exec_lookup import CALLER, LIBRARIES, LOOKUP
+
+        self.vfs_libraries = LIBRARIES
+        self.vfs_modules = (LOOKUP, FILE, TREE)
+        prior = (7, b"sh", True, 40)
+        revised = (7, b"busybox", True, 39)
+        check = (CALLER, b"/bin/sh", 101, 5, 0o755)
+        setup = self.link_records() + MOUNT_TREE + f"""
+no-symbols : List (Int, List Int, List Int) is Empty
+rights is empty append 1 append 7
+active-view is vfs namespace namespace-search-view ((home, Some no-symbols), (rights, empty))
+caller is Some {display(CALLER)}
+no-excess : Optional Boolean is None
+account is (source is caller, pending is Some false, over is no-excess)
+admitted is startup lookup program-admit ((caller, Some (path append 0)), account)
+task is startup lookup program-admitted-search (admitted, caller)
+initial-search is vfs namespace namespace-begin-search (active-view, (task origin, task budget))
+delegated is vfs namespace namespace-search-delegation initial-search
+expected is (7, wanted, true, 40)
+slot-port is ack (slot-done, slot)
+walk is filesystems ext4 stat-root (entry, (delegated, Some (expected, root-id)))
+""" + LINK_INODE + """
+step is filesystems ext4 component-stat-follow (linked, (permit, true))
+redirected is filesystems ext4 stat-follow-load step
+reply is filesystems ext4 stat-continuation step
+resumed is vfs namespace namespace-resume-search (initial-search, reply)
+updated is vfs namespace namespace-search-delegation resumed
+""" + LINK_TARGET + """
+target-stat is filesystems ext4 component-stat ((loaded, updated), (Some file-id, true))
+details is filesystems ext4 path-stat-fields target-stat
+target-query is (7, destination, true, 39)
+inspect-member is vfs immutable-file range-search-member
+mapped-member is inspect-member (details, Some (task origin, target-query, 8, file-id, 101))
+stale-member is inspect-member (details, Some (task origin, expected, 8, file-id, 101))
+picked is vfs namespace namespace-select-search (resumed, mapped-member)
+lookup-report is vfs namespace namespace-end-search (picked, task)
+target is startup lookup program-finish-search ((admitted, caller), lookup-report)
+decision is startup lookup program-check (target, caller)
+"""
+        self.compare_headers([
+            ("delegated", display(Some(prior))),
+            ("inspect-frame link-start", frame(2070, ticket=17)),
+            ("reply", display(Some((prior, b"busybox", b"")))),
+            ("updated", display(Some(revised))),
+            ("second-mask", plan(18, 3)),
+            ("inspect-frame map-start", frame(2054, ticket=18)),
+            ("inspect-frame list-start", frame(2098, ticket=19)),
+            ("inspect-frame child-start", frame(2069, ticket=20)),
+            ("transport virtio-block port-phase (ack (child-done, child))", "Idle"),
+            ("filesystems ext4 component-stat-request loaded", display(Some(revised))),
+            ("filesystems ext4 component-delegation loaded", "None"),
+            ("stale-member", "None"),
+            ("decision", display(Some(check))),
+        ], setup, fields={"header": sealed(SMALL)}, board=True)
 
     def compare_follow_stat(self, *, absolute):
         # TK-DEC-565 and TK-DEC-567. Only the original namespace can

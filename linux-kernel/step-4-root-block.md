@@ -2708,6 +2708,36 @@ all 144 bytes. The no-follow comparison stopped at link inode 13.
 Only the open comparison installed descriptor 4. These synthetic
 receipts leave live storage and application memory transfer open.
 
+#### From a program name to a permission request
+
+The [startup caller](tools/device-tree/README.md#check-a-program-name-on-the-queue)
+starts with an [admitted request](step-4-runtime-environments.md#completing-the-admitted-search)
+for `/bin/sh`. The process permits traversal of root 1 and mount 7.
+This caller has the x86-64 startup allowance of 40. Its first
+delegation requests `sh` with final following enabled.
+
+The [same fifteen submissions](#from-a-followed-link-to-a-stat-record)
+supply the link and regular file metadata. Inode 13 returns the
+relative target `busybox` with an empty suffix. The namespace and
+filesystem must independently reach the new query for `busybox`
+with 39 expansions left. Check the bitmap, directory and inode 11
+frames, the idle queue and the absence of an open proposal.
+
+The mount assigns object 101 to the verified target. A grant for
+the preceding `sh` query fails. The execution owner receives the
+original six caller fields, `/bin/sh`, object 101, length 5 and
+mode `0755`. The comparison ends at the request for permission,
+before descriptor allocation, reading file contents or running a program.
+
+The new comparison passed in 125 seconds. The absolute and relative
+stat controls passed in 255 seconds with the same module selection
+code. Each passed both interpreter modes, hosted x86-64 builds,
+artifact checks and results at `-O0` and `-O2` under 512 MiB. The
+[source comparison](tools/device-tree/ext4_queue_inputs.py) confirmed
+that adding startup to the program caller left both measured
+[child input identities](#retrying-a-child-read-after-a-failed-copy)
+unchanged. It did not repeat the resource measurements.
+
 #### From a mount name to a stat record
 
 The [mount caller](tools/device-tree/README.md#check-a-mounted-root-record-after-the-queue-load)

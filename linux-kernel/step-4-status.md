@@ -475,7 +475,9 @@ link budget. The [mount confirmation](step-4-runtime-environments.md#selecting-t
 maps verified storage metadata to an object number disjoint from
 the local namespace. [Startup](step-4-runtime-environments.md#completing-the-admitted-search)
 can use that number and the original name to request an execution
-decision for the same running image after the handoff.
+decision for the same running image after the handoff. On the
+[synthetic queue](step-4-root-block.md#from-a-program-name-to-a-permission-request),
+the request keeps `/bin/sh` when the selected inode belongs to `busybox`.
 The [ordinary startup module](step-4-runtime-environments.md#checking-the-process-limit-before-search)
 orders the name copy, process limit recheck, directory search and
 open decision. It directs the owner to clear the pending flag before
