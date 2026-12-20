@@ -2562,6 +2562,41 @@ hosted x86-64 builds at `-O0` and `-O2`, artifact checks and results
 passed. The receipts are fixed values. Native memory transfer and
 live access decisions remain open.
 
+#### From a followed link to a stat record
+
+The [target caller](tools/device-tree/README.md#check-the-target-record-after-a-relative-link)
+observes `/bin/sh` using `stat`. It shares the directory and inode
+records with the [open caller](#following-a-relative-link-on-one-queue).
+The [no-follow comparison](#from-a-short-link-to-a-stat-record)
+uses the same names but different owner and time fields on the link
+to check those fields independently.
+
+The namespace delegates `sh` on mount 7 with final following enabled
+and one expansion left. The first ten submissions reach inode 13.
+The [relative step](#following-a-relative-link-during-stat) replaces
+the name by `busybox` and reduces the allowance to zero.
+
+| Submission | Ticket | First sector | Selection |
+| ---: | ---: | ---: | --- |
+| 10 | 17 | 2070 | Link inode 13 |
+| 11–12 | 18 | 2054 | Parent allocation bitmap |
+| 13–14 | 19 | 2098 | Same parent directory block |
+| 15 | 20 | 2069 | Regular inode 11 |
+
+The caller checks the updated query, absence of an open proposal
+and the idle queue after the last receipt. The original `sh` query
+cannot grant attributes for the target. For `busybox`, compare
+the proposed and accepted records against all 144 independently
+packed bytes. The target has mode `0100755`, one link, length 5,
+preferred I/O size 1024 and two sectors. A destination of 143 bytes
+must give `EFAULT` without any bytes. No file data is read.
+
+The target stat, link stat and open cases passed in 342 seconds under
+the 512 MiB limit. Both interpreter modes and both hosted x86-64
+builds, artifact checks and results passed. Only the open caller
+installed descriptor 4. These synthetic transfers do not qualify
+live storage, native copies or running the named application.
+
 #### From a mount name to a stat record
 
 The [mount caller](tools/device-tree/README.md#check-a-mounted-root-record-after-the-queue-load)

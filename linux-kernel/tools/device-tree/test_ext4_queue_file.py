@@ -181,13 +181,14 @@ backing is filesystems ext4 open-backing
 
 # TK-DEC-544. The relative link reuses the containing directory.
 # Only the queue supplies the second bitmap, page and inode.
-FOLLOW_LINK = FIRST_COMPONENT + """
+LINK_INODE = FIRST_COMPONENT + """
 link-slot is ask-component searched
 link-start is begin (ack (page-done, page), link-slot)
 link-done is transfer (link-start, receipts (10, link-bytes concat ones7))
 linked is resume (searched, report (link-done, link-slot))
 permit is Some (expected, link-id)
-redirected is filesystems ext4 component-follow (linked, permit)
+"""
+LINK_TARGET = """
 second-mask is ask-component redirected
 map-start is begin (ack (link-done, link-slot), second-mask)
 map-half is transfer (map-start, receipts (11, first-mask))
@@ -199,6 +200,7 @@ list-half is transfer (list-start, receipts (13, first-page))
 list-done is transfer (list-half, receipts (14, last-page))
 in-slot is resume (in-page, report (list-done, child-page))
 """ + CHILD_SLOT
+FOLLOW_LINK = LINK_INODE + "redirected is filesystems ext4 component-follow (linked, permit)" + LINK_TARGET
 
 FILE_LOADER = """
 provider is vfs immutable-file range-provider-request
@@ -764,7 +766,7 @@ class Ext4QueuePath(Ext4QueueFile):
     def request(self, path=b"/disk/shell"):
         return self.bind("mount", b"disk") + self.bind("path", path) + MOUNT
 
-    def link_setup(self):
+    def link_records(self):
         # All paths and contents are fixed data. The mount is /bin.
         setup, _ = self.root_records(NAMES, b"sh", {30})
         link = link_inode(b"busybox")
@@ -778,7 +780,11 @@ class Ext4QueuePath(Ext4QueueFile):
         setup += f"""root-id is {display(root)}
 link-id is {display(version)}
 file-id is {display(DESTINATION)}
-word is 0
+"""
+        return setup
+
+    def link_setup(self):
+        setup = self.link_records() + """word is 0
 budget is 1
 """ + MOUNT_REQUEST + INHERIT + MOUNT_PROPOSAL
         setup += start_open(1) + FOLLOW_LINK + """
@@ -977,6 +983,71 @@ retained is filesystems ext4 component-delegation
         setup += self.bind("record-bytes", item) + self.bind("expected-stat", expected)
         setup += f"root-id is {display(root)}\nfile-id is {display(version)}\n"
         self.compare_named_stat(setup, suffix, 2069, 4, fields, times, expected)
+
+    def test_follow_stat(self):
+        # TK-DEC-565. The queue is shared with the open comparison.
+        # The namespace supplies a metadata query without a proposal.
+        from test_boot_stat import STAT
+        from test_mounted_stat import packed
+
+        self.vfs_modules = (FILE, TREE, FLAGS, STAT)
+        fields = (0x12345678, 11, 0o100755, 1, 0, 0, 5, 1024, 2)
+        times = (0,) * 6
+        expected = packed(fields, times)
+        self.assertEqual(len(expected), 144)
+        next_request = display(Some((7, b"busybox", True, 0)))
+        setup = self.link_records() + self.bind("expected-stat", expected) + MOUNT_TREE + """
+named is (home, Some (path append 0), 4096)
+stat-begin is vfs namespace namespace-begin-linked-stat (named, vfs stat boot-stat-name ())
+absent : Optional Int is None
+ignored is (descriptor is absent, object is absent)
+no-file : Optional (Int, Boolean, Int, Int, Int) is None
+prepared is vfs namespace namespace-prepare-linked-stat (stat-begin, (ignored, no-file, mounted))
+resolved is vfs namespace namespace-finish-linked-stat (prepared, 1)
+delegated is vfs namespace namespace-stat-delegation resolved
+expected is (7, wanted, true, 1)
+slot-port is ack (slot-done, slot)
+walk is filesystems ext4 stat-root (entry, (delegated, Some (expected, root-id)))
+""" + LINK_INODE + """
+step is filesystems ext4 component-stat-follow (linked, (permit, true))
+redirected is filesystems ext4 stat-follow-load step
+updated is filesystems ext4 stat-follow-request step
+""" + LINK_TARGET
+        self.compare_headers([
+            ("delegated", display(Some((7, b"sh", True, 1)))),
+            ("inspect-frame link-start", frame(2070, ticket=17)),
+            ("updated", next_request),
+            ("inspect-frame map-start", frame(2054, ticket=18)),
+            ("inspect-frame list-start", frame(2098, ticket=19)),
+            ("inspect-frame child-start", frame(2069, ticket=20)),
+            ("transport virtio-block port-phase (ack (child-done, child))", "Idle"),
+            ("filesystems ext4 component-stat-request loaded", next_request),
+            ("filesystems ext4 component-delegation loaded", "None"),
+            ("stat-fields", display(Some((fields, times)))),
+            ("old-fields", "None"),
+            ("stat-error", "None"),
+            ("vfs stat boot-stat-transfer staged", display(Some(expected))),
+            ("target-delivery number", "Some 0"),
+            ("target-delivery bytes", display(Some(expected))),
+            ("short-delivery number", "Some -14"),
+            ("short-delivery bytes", "None"),
+        ], setup + """
+target-stat is filesystems ext4 component-stat ((loaded, updated), (Some file-id, true))
+details is filesystems ext4 path-stat-fields target-stat
+target-query is (7, destination, true, 0)
+grant is Some (target-query, 8, file-id, 305419896, 0, 0)
+confirm is vfs immutable-file range-path-stat
+stat-fields is confirm (details, grant)
+old-fields is confirm (details, Some (expected, 8, file-id, 305419896, 0, 0))
+errors is vfs open-flags boot-open-errors (-9)
+stat-error is filesystems ext4 path-stat-error (target-stat, (errors missing, errors not-directory))
+stage-stat is vfs stat boot-prepare-mounted-stat
+finish-stat is vfs stat boot-finish-stat
+staged is stage-stat ((stat-error, stat-fields), Some 144)
+target-delivery is finish-stat (staged, Some expected-stat)
+no-copy : Optional List Int is None
+short-delivery is finish-stat (stage-stat ((stat-error, stat-fields), Some 143), no-copy)
+""", fields={"header": sealed(SMALL)}, board=True)
 
     def test_link_stat(self):
         # TK-DEC-564. /bin/sh and its target have different inode numbers.
