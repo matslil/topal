@@ -1430,7 +1430,7 @@ It refuses workspace creation and tool execution through the harness.
 rtk proxy python3 -B linux-kernel/tools/device-tree/ext4_queue_inputs.py
 ```
 
-Compare the two lines to the [inputs with private mounted acquisition](../../step-4-root-block.md#retrying-a-child-read-after-a-failed-copy).
+Compare the two lines to the [inputs with private mounted windows](../../step-4-root-block.md#retrying-a-child-read-after-a-failed-copy).
 The earlier [publication](../../step-4-root-block.md#joining-whole-hosted-unions)
 and [retry](../../step-4-root-block.md#initializing-inactive-union-fields)
 measurements used a different version of the file owner. A missing
@@ -2302,6 +2302,20 @@ search report before acquisition.
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_range_main.py -f -v \
   RangeMain.test_acquire RangeMain.test_storage RangeMain.test_approval RangeMain.test_member
+```
+
+## Check a private mounted window
+
+Review the [window caller](test_range_main_window.py) and the [application
+read controls](test_range_file.py). Both use the immutable file module
+alone, fixed byte lists and synthetic provider reports. Compare the
+[two pieces, bounds and retirement](../../step-4-runtime-environments.md#reading-a-private-mounted-window).
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_range_main_window.py -f -v \
+  RangeMainWindow.test_pieces RangeMainWindow.test_bounds RangeMainWindow.test_receipts RangeMainWindow.test_retirement
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_range_file.py -f -v \
+  RangeFile.test_delivery RangeFile.test_position RangeFile.test_receipt RangeFile.test_storage
 ```
 
 ## Check ordinary ELF input and replacement

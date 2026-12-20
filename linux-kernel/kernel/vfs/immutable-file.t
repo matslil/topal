@@ -1716,11 +1716,17 @@ pub range-search-member is fn (
 ) -> Optional (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, Boolean, Int, Int)
   range-member-choice (range-pin-member (observation, grant))
 
+# TK-DEC-489. Both application reads and private windows use the
+# same positional range call and provider confirmation.
+pub RangeCall is Union
+  PendingRange : (RangeDescription, RangeStage, Optional (Int, Int), Optional Int, Int)
+
 # TK-DEC-571. Only the approved opening and a matching owner report
 # can turn the retained mount selection into a private reference.
 pub RangeMain is Union
   NoRangeMain
   HoldingRangeMain : (((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), RangeDescription, (Int, Int))
+  ReadingMain : (((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), RangeDescription, (Int, Int), (Int, Int, Int, Int, Int), RangeCall)
   RangeMainReleased
 
 hold-range-main is fn (
@@ -1800,9 +1806,19 @@ held-range-key is fn (
 ) -> Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int)
   Some key
 
+idle-main is fn (
+  (key : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), state : RangeDescription, reference : (Int, Int), ticket : (Int, Int, Int, Int, Int), call : RangeCall)
+) -> RangeMain
+  HoldingRangeMain (key, state, reference)
+
+pub range-main-stop is fn (main : RangeMain) -> RangeMain
+  main
+    ReadingMain fields then idle-main fields
+    otherwise main
+
 pub range-main-key is fn (main : RangeMain) -> Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int)
   absent : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int) is None
-  main
+  range-main-stop main
     HoldingRangeMain fields then held-range-key fields
     otherwise absent
 
@@ -1814,7 +1830,7 @@ release-range-main is fn (
     otherwise HoldingRangeMain (key, state, reference)
 
 pub range-release-main is fn (main : RangeMain) -> RangeMain
-  main
+  range-main-stop main
     HoldingRangeMain fields then release-range-main fields
     otherwise NoRangeMain
 
@@ -1893,9 +1909,6 @@ pub range-installed is fn (transition : RangeTransition, confirmed : Optional (I
 
 # TK-DEC-489. Preserve the decoded invocation through every provider
 # piece. The proposed transition stays private until target acceptance.
-pub RangeCall is Union
-  PendingRange : (RangeDescription, RangeStage, Optional (Int, Int), Optional Int, Int)
-
 pub RangeReceipt is Union
   CheckedRange : (RangeDescription, RangeTransition, Optional (Int, Int), Optional Int, Int)
 
@@ -2101,6 +2114,104 @@ pub range-provider-advance is fn (
 ) -> RangeCall
   proposal
     AwaitingProvider collection then advance-proposal (collection, confirmed)
+
+# TK-DEC-572. The caller has authorized one private positional read.
+# Check space for the actual result before admitting the range call.
+main-window-fits? is fn (
+  (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), position : Int, next : Int, live : List Int, maximum : Int, capacity : Int),
+  (offset : Int, count : Int, limit : Int)
+) -> Boolean
+  bounded is (limit > 0) and (count <= limit)
+  fits is file-advance-fits? (offset, count, maximum)
+  (bounded and fits) and ((file-read-size (range-size view, offset, count, limit)) <= capacity)
+
+available-main? is fn (state : RangeDescription, interval : (Int, Int, Int)) -> Boolean
+  state
+    NoRangeFile then false
+    LiveRange fields then main-window-fits? (fields, interval)
+
+main-ticket? is fn (
+  (source : (Int, Int, Int, Int, Int, Int), name : List Int, object : Int, size : Int, mode : Int, id : Int),
+  (number : Int, description : Int)
+) -> Boolean
+  (object = number) and (id = description)
+
+start-main-window is fn (
+  (key : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), state : RangeDescription, reference : (Int, Int)),
+  (limit : Int, tag : Int, object : Int, id : Int, offset : Int, count : Int)
+) -> RangeMain
+  request is (reference is Some reference, offset is Some offset, count is count)
+  valid is (main-ticket? (key, (object, id))) and (available-main? (state, (offset, count, limit)))
+  valid
+    false then HoldingRangeMain (key, state, reference)
+    true then ReadingMain (key, state, reference, (tag, object, id, offset, count), range-call (state, (request, Some limit)))
+
+apply-main-ticket is fn (
+  (main : RangeMain, limit : Int), (tag : Int, object : Int, id : Int, offset : Int, count : Int)
+) -> RangeMain
+  main
+    HoldingRangeMain held then start-main-window (held, (limit, tag, object, id, offset, count))
+    otherwise range-main-stop main
+
+pub range-main-window is fn (
+  main : RangeMain, (limit : Int, ticket : Optional (Int, Int, Int, Int, Int))
+) -> RangeMain
+  ticket
+    None then range-main-stop main
+    Some request then apply-main-ticket ((main, limit), request)
+
+main-read-call is fn (
+  (key : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), state : RangeDescription, reference : (Int, Int), ticket : (Int, Int, Int, Int, Int), call : RangeCall)
+) -> RangeCall
+  call
+
+pub range-main-request is fn (main : RangeMain) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+  absent : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+  main
+    ReadingMain fields then range-provider-request (main-read-call fields)
+    otherwise absent
+
+pub range-main-report is fn (
+  main : RangeMain, piece : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)
+) -> (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+  origin : Optional (Int, Int, Int) is None
+  missing : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int) is None
+  remaining : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+  main
+    ReadingMain fields then range-provider-report (range-provider-collect (main-read-call fields, piece))
+    otherwise (origin, missing, remaining)
+
+advance-main-window is fn (
+  (key : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), state : RangeDescription, reference : (Int, Int), ticket : (Int, Int, Int, Int, Int), call : RangeCall),
+  (piece : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), confirmation : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)))
+) -> RangeMain
+  proposal is range-provider-collect (call, piece)
+  ReadingMain (key, state, reference, ticket, range-provider-advance (proposal, confirmation))
+
+pub range-main-advance is fn (
+  (main : RangeMain, piece : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)),
+  confirmation : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+) -> RangeMain
+  main
+    ReadingMain fields then advance-main-window (fields, (piece, confirmation))
+    otherwise main
+
+empty-main-answer is fn ((state : RangeDescription, reply : FileReply)) -> Optional List Int
+  reply-bytes reply
+
+main-answer is fn (
+  (key : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), state : RangeDescription, reference : (Int, Int), ticket : (Int, Int, Int, Int, Int), call : RangeCall)
+) -> Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+  call-stage call
+    NoRangeTransfer fields then (ticket is Some ticket, bytes is empty-main-answer fields)
+    ReadingRange fields then (ticket is Some ticket, bytes is range-offer fields)
+
+pub range-main-answer is fn (main : RangeMain) -> Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  missing : Optional List Int is None
+  main
+    ReadingMain fields then main-answer fields
+    otherwise (ticket is absent, bytes is missing)
 
 confirm-range is fn (
   (state : RangeDescription, stage : RangeStage, reference : Optional (Int, Int), supplied : Optional Int, count : Int),

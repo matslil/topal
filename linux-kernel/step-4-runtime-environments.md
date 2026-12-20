@@ -497,6 +497,36 @@ passed again in 22 seconds per group.
 The tests use synthetic observations. They leave exclusion of writers,
 permission enforcement and serialization to the live owner.
 
+### Reading a private mounted window
+
+[TK-DEC-572](design/exec-input.md#tk-vfs-range-main-window-001)
+uses the existing range provider for a positional read on the
+private reference. The [window comparisons](tools/device-tree/README.md#check-a-private-mounted-window)
+request 256 bytes at offset 0. Description 41 asks the provider
+for the five available bytes. The first acknowledgment accepts
+`ab` and expects three bytes at offset 2. Only the matching final
+acknowledgment of `cde` makes `abcde` available with the original
+ticket. Neither operation uses an application buffer.
+
+Capacity 5 admits the request and capacity 4 withholds it. A read
+at offset 3 needs only two bytes. With a test maximum of 4096 the
+interval starting at 3840 is valid and returns empty. Moving one
+byte farther fails even at EOF. The wrong description and a short
+caller bound also fail there. Wrong view, bytes, offset, origin or
+remaining range, missing input and extra pieces supply no result.
+Neither cancellation, overlap nor release allows a late answer.
+After finishing the first window, a new ticket at offset 1 returns
+`bc`. The owner still has to retire each storage operation.
+
+The interpreter rejected a nested parameter and then a reference
+to the later range call type. The read state now binds each field
+separately and the shared declaration precedes its consumers. The
+fixture also needed a distinct name for the zero-count observation.
+Four window cases passed in 22 seconds with both interpreter modes,
+hosted x86-64 builds, artifact and result comparisons at `-O0` and
+`-O2` under 512 MiB. Four application read controls passed in 10 seconds.
+The four private acquisition controls passed again in 17 seconds.
+
 ## Opening the main program
 
 [TK-DEC-439 and 440](design/exec-input.md#tk-x64-exec-open-001) separate

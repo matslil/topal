@@ -3282,6 +3282,14 @@ changes the immutable file module. Only the source identities were checked.
 | Publication | `def0855181d15c80c4459059c8514f2c27253866cbb61da48db284c8257ce343` |
 | Retry | `23fe9cc4d8c45a7e56b9c6f17ccead3e9b6ca0e973e7d872e76caf6bea213ad5` |
 
+The [private windows](step-4-runtime-environments.md#reading-a-private-mounted-window)
+change the immutable file module. Only the source identities were checked.
+
+| Caller | Input SHA-256 with private mounted windows |
+| --- | --- |
+| Publication | `b21024608f170e77cc7762bf09fc1ee50c836729dde4cf0daa2f98ab8e3c3f13` |
+| Retry | `54f7484a8efc83ba28578b427de0048ee42dfd846a084d31418a2a4f4af724e2` |
+
 #### Hosted compiler resources
 
 The initial `bin` case passed both interpreter modes. The unoptimized

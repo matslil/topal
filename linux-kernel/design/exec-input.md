@@ -155,6 +155,31 @@ reference private. Only its full key can confirm the file to the
 that key. This operation neither allocates an application descriptor
 nor requests bytes. The target supplies all bounds and policy.
 
+## TK-VFS-RANGE-MAIN-WINDOW-001
+
+TK-DEC-572 gives the [mounted main file](#tk-vfs-range-main-001)
+the same [positional window](immutable-file-description.md#tk-vfs-immutable-window-001)
+contract as a dense file. The startup owner must first authorize
+inspection. Start one window on the current idle reference. Keep
+the correlation tag, VFS object, description, offset and requested
+count together. Check the identities, positive caller bound and
+full signed interval before clipping to EOF. Require space for
+the complete result. A smaller staging area cannot justify a
+shorter answer. Zero count and EOF give an empty success.
+
+Use the [identified provider request](immutable-file-description.md#tk-vfs-range-provider-001)
+for nonempty data. Require the [complete acknowledgment](immutable-file-description.md#tk-vfs-range-advance-001)
+for each piece before retaining it. Only a complete window can
+return bytes with its ticket. Withhold the bytes for invalid or
+incomplete requests. Keep the original file position. No application
+copy, receipt or descriptor participates.
+
+Use each returned state once. Finish or cancel the current window
+before beginning another. An overlapping start discards the old
+window and admits neither request. A release discards any pending
+window. The owner retires outstanding storage work before reuse,
+keeps the pin live, and pairs replies even across identical reads.
+
 ## TK-X64-EXEC-INSPECT-001
 
 TK-DEC-442 derives the [input request](#tk-x64-exec-input-001) from
