@@ -993,21 +993,14 @@ retained is filesystems ext4 component-delegation
     def test_absolute_stat(self):
         self.compare_follow_stat(absolute=True)
 
-    def test_program_search(self):
-        # TK-DEC-570. Use the same queue for both names. Only the
-        # admitted search may request an execution decision.
-        from test_exec_lookup import CALLER, LIBRARIES, LOOKUP
-
-        self.vfs_libraries = LIBRARIES
-        self.vfs_modules = (LOOKUP, FILE, TREE)
-        prior = (7, b"sh", True, 40)
-        revised = (7, b"busybox", True, 39)
-        check = (CALLER, b"/bin/sh", 101, 5, 0o755)
-        setup = self.link_records() + MOUNT_TREE + f"""
+    def program_records(self, caller):
+        # TK-DEC-570. Use the same queue for both names. Retain the
+        # verified member while startup checks the original name.
+        return self.link_records() + MOUNT_TREE + f"""
 no-symbols : List (Int, List Int, List Int) is Empty
 rights is empty append 1 append 7
 active-view is vfs namespace namespace-search-view ((home, Some no-symbols), (rights, empty))
-caller is Some {display(CALLER)}
+caller is Some {display(caller)}
 no-excess : Optional Boolean is None
 account is (source is caller, pending is Some false, over is no-excess)
 admitted is startup lookup program-admit ((caller, Some (path append 0)), account)
@@ -1027,13 +1020,26 @@ updated is vfs namespace namespace-search-delegation resumed
 target-stat is filesystems ext4 component-stat ((loaded, updated), (Some file-id, true))
 details is filesystems ext4 path-stat-fields target-stat
 target-query is (7, destination, true, 39)
-inspect-member is vfs immutable-file range-search-member
-mapped-member is inspect-member (details, Some (task origin, target-query, 8, file-id, 101))
-stale-member is inspect-member (details, Some (task origin, expected, 8, file-id, 101))
+pin-member is vfs immutable-file range-pin-member
+member is pin-member (details, Some (task origin, target-query, 8, file-id, 101))
+mapped-member is vfs immutable-file range-member-choice member
 picked is vfs namespace namespace-select-search (resumed, mapped-member)
 lookup-report is vfs namespace namespace-end-search (picked, task)
 target is startup lookup program-finish-search ((admitted, caller), lookup-report)
 decision is startup lookup program-check (target, caller)
+"""
+
+    def test_program_search(self):
+        from test_exec_lookup import CALLER, LIBRARIES, LOOKUP
+
+        self.vfs_libraries = LIBRARIES
+        self.vfs_modules = (LOOKUP, FILE, TREE)
+        prior = (7, b"sh", True, 40)
+        revised = (7, b"busybox", True, 39)
+        check = (CALLER, b"/bin/sh", 101, 5, 0o755)
+        setup = self.program_records(CALLER) + """
+old-member is pin-member (details, Some (task origin, expected, 8, file-id, 101))
+stale-member is vfs immutable-file range-member-choice old-member
 """
         self.compare_headers([
             ("delegated", display(Some(prior))),
@@ -1049,6 +1055,71 @@ decision is startup lookup program-check (target, caller)
             ("filesystems ext4 component-delegation loaded", "None"),
             ("stale-member", "None"),
             ("decision", display(Some(check))),
+        ], setup, fields={"header": sealed(SMALL)}, board=True)
+
+    def test_program_read(self):
+        # TK-DEC-573. Ordinary text in fixed sectors. A separate owner
+        # confirms the private reference, copy and inspection decisions.
+        from test_program_input import CALLER, COPY, LIBRARIES, LOOKUP, READ_MODULES
+
+        self.vfs_libraries = LIBRARIES + VFS_LIBRARY
+        self.vfs_modules = (*READ_MODULES, LOOKUP, FILE, TREE)
+        setup = self.program_records(CALLER) + self.bind("lead", b"helloTAIL") + f"""
+approval is (checked is decision, status is Some 0, description is Some 41)
+opening is startup lookup program-complete ((target, caller), approval)
+key is startup lookup program-key opening
+confirmed is Some ({display(CALLER)}, path, 101, 5, 493, 41)
+private-grant is (confirmed is confirmed, query is target-query, view is file-id, maximum is 4096, capacity is 256)
+main is vfs immutable-file range-open-main ((member, key), private-grant)
+identity is vfs immutable-file range-main-key
+""" + COPY + """
+post-copy is (checked is confirmed, status is Some 0)
+inspection is startup exec request-inspect ((copied, bound), post-copy)
+approved is startup exec inspection-file inspection
+select-name is policy elf-interpreter select-interpreter
+issued is linux elf64-programs program-prefix-for approved
+private-read is vfs immutable-file range-main-window (main, (256, issued))
+initial-window is vfs immutable-file range-main-request private-read
+program is filesystems ext4 component-program-file (loaded, (Some (target-query, 41, file-id), true))
+requested is filesystems ext4 program-file-load ((program, initial-window), (21, 23, 1024))
+file-request is filesystems ext4 file-load-request
+file-return is filesystems ext4 file-load-return
+piece is filesystems ext4 file-load-piece
+""" + first_block(16) + """
+data-done is transfer (data-half, receipts (19, pad8))
+""" + CHILD_DELIVERY + """
+part is piece received
+feedback is vfs immutable-file range-main-report (private-read, part)
+collection is filesystems ext4 file-load-collect (received, feedback)
+receipt is filesystems ext4 file-collection-reply collection
+assembled is filesystems ext4 file-collected-load collection
+retained is vfs immutable-file range-main-advance ((private-read, part), receipt)
+front is vfs immutable-file range-main-answer retained
+no-error : Optional Int is None
+observation is linux elf64-programs program-observe-for (approved, (front, no-error))
+reviewed is linux elf64-programs program-prefix-check observation
+format-result is linux elf64-programs program-format (observation, (reviewed, Some 0, Some (101, 41, 1)))
+"""
+        target = (101, 41, 5)
+        self.compare_headers([
+            ("updated", display(Some((7, b"busybox", True, 39)))),
+            ("filesystems ext4 component-delegation loaded", "None"),
+            ("owned", display(Some((CALLER, b"/bin/sh", 101, 5, 0o755, 41)))),
+            ("copied", "CopiedRequest " + display((CALLER, target, bytes(1), b"", b"/bin/sh\0"))),
+            ("issued", display(Some((6, 101, 41, 0, 256)))),
+            ("initial-window", display(Some((41, DESTINATION, 0, 5)))),
+            ("allocation", plan(21, 3)),
+            ("inspect-frame check-start", frame(2054, ticket=21)),
+            ("before-last file-map-pair", plan(21, 3)),
+            ("content", plan(22, 30)),
+            ("inspect-frame data-start", frame(2108, ticket=22)),
+            ("before-last data-pair", "None"),
+            ("transport virtio-block port-phase final-port", "Idle"),
+            ("filesystems ext4 file-load-phase assembled", "FileLoadComplete"),
+            ("receipt", display((Some((41, 0, 5)), Some((DESTINATION, 0, b"hello")), None))),
+            ("reviewed", display(Some((101, 41, b"hello")))),
+            ("format-result", "DeclinedMainFormat"),
+            ("vfs immutable-file range-release-main retained", "RangeMainReleased"),
         ], setup, fields={"header": sealed(SMALL)}, board=True)
 
     def compare_follow_stat(self, *, absolute):

@@ -1369,6 +1369,22 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4QueuePath.test_follow_stat Ext4QueuePath.test_absolute_stat
 ```
 
+### Check a private read on the queue
+
+Review `program_records`, `test_program_read` and `test_program_search`
+in [the queue caller](test_ext4_queue_file.py), the [fixed startup
+copy](test_program_input.py) and the [sector receipts](test_virtio_message.py).
+The read adds the six input and format modules in `READ_MODULES`
+to the ten [search modules](#check-a-program-name-on-the-queue).
+The only file data is synthetic text. Compare the [ticket sequence
+and exact accepted bytes](../../step-4-root-block.md#from-the-program-search-to-the-first-file-bytes).
+The search control stops at the execution permission request.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_file.py -f -v \
+  Ext4QueuePath.test_program_read Ext4QueuePath.test_program_search
+```
+
 ### Check a mounted root record after the queue load
 
 Review the [mount caller](test_ext4_queue_file.py), [root schedule](test_ext4_root_load.py)

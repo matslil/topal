@@ -490,6 +490,9 @@ ELF handler's decline of a five-byte text file.
 The [ext4 reader](step-4-root-block.md#reading-a-private-program-from-the-completed-search)
 can use the retained lookup and a private grant to serve that
 window without installing a descriptor.
+The [19-submission queue comparison](step-4-root-block.md#from-the-program-search-to-the-first-file-bytes)
+connects the original name, mount, input copy, inspection, private
+read and release. It uses text bytes and simulated owner reports.
 The [ordinary startup module](step-4-runtime-environments.md#checking-the-process-limit-before-search)
 orders the name copy, process limit recheck, directory search and
 open decision. It directs the owner to clear the pending flag before

@@ -1863,8 +1863,10 @@ verified member and the description pinned for the same operation.
 
 The four private cases passed in 356 seconds under 512 MiB. Both
 interpreter modes and both hosted x86-64 builds, artifact checks
-and result comparisons passed at `-O0` and `-O2`. These inputs
-consist of synthetic records, byte lists and receipts.
+and result comparisons passed at `-O0` and `-O2`. The existing
+pathname metadata and application open controls passed again
+in 91 and 75 seconds respectively. These inputs consist of
+synthetic records, byte lists and receipts.
 
 ### Observing a short link
 
@@ -2766,6 +2768,36 @@ artifact checks and results at `-O0` and `-O2` under 512 MiB. The
 that adding startup to the program caller left both measured
 [child input identities](#retrying-a-child-read-after-a-failed-copy)
 unchanged. It did not repeat the resource measurements.
+
+#### From the program search to the first file bytes
+
+The [combined comparison](tools/device-tree/README.md#check-a-private-read-on-the-queue)
+continues the [same search](#from-a-program-name-to-a-permission-request)
+on one synthetic Q35 queue. Submission 15 supplies regular inode 11.
+The owner approves the original name and confirms VFS object 101,
+private description 41 and the final `busybox` query. The [input
+copy and inspection](step-4-runtime-environments.md#checking-the-first-bytes-of-a-mounted-program)
+keep `/bin/sh` with its terminator. The phase 6 request asks for
+256 bytes at offset 0. Only five are in the file.
+
+| Submissions | Ticket | First sector | Checked result |
+| ---: | ---: | ---: | --- |
+| 16–17 | 21 | 2054 | The first sector leaves the bitmap request pending. The second confirms block 30. |
+| 18–19 | 22 | 2108 | The partial block supplies no piece. The complete block supplies only `hello` from `helloTAIL`. |
+
+The [private storage owner](#reading-a-private-program-from-the-completed-search)
+acknowledges description 41, offset 0, amount 5, the complete
+inode view, the five bytes and the absence of another piece.
+The queue is idle. After the VFS checks this reply, the ELF
+handler sees `hello` and declines the file. Releasing the private
+reference ends the comparison. No application descriptor is installed.
+
+The 19-submission case and 15-submission search control passed in
+297 seconds. Each passed both interpreter modes, hosted x86-64
+builds, artifact and result checks at `-O0` and `-O2` under 512 MiB.
+All sectors, process identities, grants and receipts are synthetic.
+This provides no evidence of a live mount, boot,
+application launch or effective credential checks.
 
 #### From a mount name to a stat record
 
