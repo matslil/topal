@@ -350,6 +350,9 @@ requires the destination grant and excludes reads from both walks.
 The [combined stat comparison](step-4-root-block.md#following-an-absolute-link-across-mounts-during-stat)
 uses mounts 7 and 8 of one synthetic volume and follows an
 intermediate link with final following disabled.
+The [paired queue callers](step-4-root-block.md#comparing-absolute-and-relative-targets-on-one-queue)
+compare the full target record after resolving `busybox` and
+`/bin/busybox` through the same namespace.
 The [mounted root](step-4-root-block.md#observing-the-mounted-root)
 uses the retained inode 2 with a separate confirmation of the
 selected mount. No directory listing or further read is needed.

@@ -1319,17 +1319,18 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4QueuePath.test_link_stat Ext4QueuePath.test_named_stat Ext4QueuePath.test_directory_stat
 ```
 
-### Check the target record after a relative link
+### Check the target record after a relative or absolute link
 
-Review the [three callers](test_ext4_queue_file.py), the [fixed link
+Review the [four callers](test_ext4_queue_file.py), the [fixed directory
 and target](test_ext4_follow.py) and the [hosted comparison](#check-the-published-directory-modules).
-Compare [the four final selections and the target record](../../step-4-root-block.md#from-a-followed-link-to-a-stat-record).
-The link text, directory, sector contents and receipts are fixed data.
-Only the open comparison uses a descriptor table.
+Compare [the two restart decisions](../../step-4-root-block.md#comparing-absolute-and-relative-targets-on-one-queue)
+and [the four final selections and target record](../../step-4-root-block.md#from-a-followed-link-to-a-stat-record).
+The absolute and relative names, sector contents and receipts are
+fixed data. Only the open comparison uses a descriptor table.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_file.py -f -v \
-  Ext4QueuePath.test_follow_stat Ext4QueuePath.test_link_stat Ext4QueuePath.test_link_open
+  Ext4QueuePath.test_absolute_stat Ext4QueuePath.test_follow_stat Ext4QueuePath.test_link_stat Ext4QueuePath.test_link_open
 ```
 
 ### Check a mounted root record after the queue load

@@ -766,13 +766,13 @@ class Ext4QueuePath(Ext4QueueFile):
     def request(self, path=b"/disk/shell"):
         return self.bind("mount", b"disk") + self.bind("path", path) + MOUNT
 
-    def link_records(self):
+    def link_records(self, text=b"busybox"):
         # All paths and contents are fixed data. The mount is /bin.
         setup, _ = self.root_records(NAMES, b"sh", {30})
-        link = link_inode(b"busybox")
+        link = link_inode(text)
         target = inode(11, mode=0o100755, size=5, links=1, sectors=2, mapping=leaf((0, 1, 30)))
         root = (*REGION[:4], 2, GENERATION, 1024, 0o755, 2)
-        version = (*REGION[:4], 13, GENERATION, 7, 0o777, 1)
+        version = (*REGION[:4], 13, GENERATION, len(text), 0o777, 1)
         setup += self.bind_inode("link-bytes", link, inline=True)
         setup += self.bind_inode("record-bytes", target)
         setup += self.bind("mount", b"bin") + self.bind("path", b"/bin/sh")
@@ -985,8 +985,14 @@ retained is filesystems ext4 component-delegation
         self.compare_named_stat(setup, suffix, 2069, 4, fields, times, expected)
 
     def test_follow_stat(self):
-        # TK-DEC-565. The queue is shared with the open comparison.
-        # The namespace supplies a metadata query without a proposal.
+        self.compare_follow_stat(absolute=False)
+
+    def test_absolute_stat(self):
+        self.compare_follow_stat(absolute=True)
+
+    def compare_follow_stat(self, *, absolute):
+        # TK-DEC-565 and TK-DEC-567. Only the original namespace can
+        # select the mount for the next metadata query.
         from test_boot_stat import STAT
         from test_mounted_stat import packed
 
@@ -995,8 +1001,19 @@ retained is filesystems ext4 component-delegation
         times = (0,) * 6
         expected = packed(fields, times)
         self.assertEqual(len(expected), 144)
+        text = b"/bin/busybox" if absolute else b"busybox"
+        prior = (7, b"sh", True, 1)
         next_request = display(Some((7, b"busybox", True, 0)))
-        setup = self.link_records() + self.bind("expected-stat", expected) + MOUNT_TREE + """
+        if absolute:
+            restart = """
+continued is filesystems ext4 stat-restart-root ((step, entry), (updated, Some (target-query, root-id)))
+redirected is filesystems ext4 component-load (continued, (18, 21, 1024))
+"""
+        else:
+            restart = """
+redirected is filesystems ext4 stat-follow-load step
+"""
+        setup = self.link_records(text) + self.bind("expected-stat", expected) + MOUNT_TREE + """
 named is (home, Some (path append 0), 4096)
 stat-begin is vfs namespace namespace-begin-linked-stat (named, vfs stat boot-stat-name ())
 absent : Optional Int is None
@@ -1010,13 +1027,18 @@ slot-port is ack (slot-done, slot)
 walk is filesystems ext4 stat-root (entry, (delegated, Some (expected, root-id)))
 """ + LINK_INODE + """
 step is filesystems ext4 component-stat-follow (linked, (permit, true))
-redirected is filesystems ext4 stat-follow-load step
-updated is filesystems ext4 stat-follow-request step
-""" + LINK_TARGET
+reply is filesystems ext4 stat-continuation step
+resumed is vfs namespace namespace-resume-stat (resolved, reply)
+updated is vfs namespace namespace-stat-delegation resumed
+target-query is (7, destination, true, 0)
+""" + restart + LINK_TARGET
         self.compare_headers([
-            ("delegated", display(Some((7, b"sh", True, 1)))),
+            ("delegated", display(Some(prior))),
             ("inspect-frame link-start", frame(2070, ticket=17)),
+            ("reply", display(Some((prior, text, b"")))),
+            ("filesystems ext4 stat-follow-request step", "None" if absolute else next_request),
             ("updated", next_request),
+            ("second-mask", plan(18, 3)),
             ("inspect-frame map-start", frame(2054, ticket=18)),
             ("inspect-frame list-start", frame(2098, ticket=19)),
             ("inspect-frame child-start", frame(2069, ticket=20)),
@@ -1034,7 +1056,6 @@ updated is filesystems ext4 stat-follow-request step
         ], setup + """
 target-stat is filesystems ext4 component-stat ((loaded, updated), (Some file-id, true))
 details is filesystems ext4 path-stat-fields target-stat
-target-query is (7, destination, true, 0)
 grant is Some (target-query, 8, file-id, 305419896, 0, 0)
 confirm is vfs immutable-file range-path-stat
 stat-fields is confirm (details, grant)

@@ -2648,7 +2648,7 @@ live access decisions remain open.
 
 #### From a followed link to a stat record
 
-The [target caller](tools/device-tree/README.md#check-the-target-record-after-a-relative-link)
+The [target caller](tools/device-tree/README.md#check-the-target-record-after-a-relative-or-absolute-link)
 observes `/bin/sh` using `stat`. It shares the directory and inode
 records with the [open caller](#following-a-relative-link-on-one-queue).
 The [no-follow comparison](#from-a-short-link-to-a-stat-record)
@@ -2680,6 +2680,33 @@ the 512 MiB limit. Both interpreter modes and both hosted x86-64
 builds, artifact checks and results passed. Only the open caller
 installed descriptor 4. These synthetic transfers do not qualify
 live storage, native copies or running the named application.
+
+#### Comparing absolute and relative targets on one queue
+
+The [paired stat callers](tools/device-tree/README.md#check-the-target-record-after-a-relative-or-absolute-link)
+use the same mount, inode numbers, queue and [record expectation](#from-a-followed-link-to-a-stat-record).
+Only the stored link text, corresponding inode fields and restart
+decision differ. Both callers return the filesystem's checked reply
+to the [original namespace](#returning-to-the-namespace-during-stat).
+
+| Stored text in inode 13 | How the caller obtains the next read |
+| --- | --- |
+| `busybox` | Continue from the containing directory. Compare the ext4 request with the new namespace delegation. |
+| `/bin/busybox` | The filesystem has no local request. The process root selects `/bin` on mount 7 again. Require the destination grant before starting a fresh search. |
+
+Both searches require the exact name `busybox`, final following
+enabled and zero expansions left. The first new selection must
+be ticket 18 for bitmap block 3. Check all four final frames,
+the idle port and the target record at submission 15. Compare the
+144 bytes with the independently packed fields and check a short
+destination. The no-follow and open controls use the relative text.
+
+All four comparisons passed in 475 seconds under 512 MiB. Both
+interpreter modes and both hosted x86-64 builds, artifact checks
+and results passed at `-O0` and `-O2`. Both target records matched
+all 144 bytes. The no-follow comparison stopped at link inode 13.
+Only the open comparison installed descriptor 4. These synthetic
+receipts leave live storage and application memory transfer open.
 
 #### From a mount name to a stat record
 
