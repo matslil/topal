@@ -473,7 +473,10 @@ traversal to a proposed execution check. A [mounted search](step-4-runtime-envir
 can resume through a link on the same permission snapshot and
 link budget. The [mount confirmation](step-4-runtime-environments.md#selecting-the-mounted-member)
 maps verified storage metadata to an object number disjoint from
-the local namespace. The [ordinary startup module](step-4-runtime-environments.md#checking-the-process-limit-before-search)
+the local namespace. [Startup](step-4-runtime-environments.md#completing-the-admitted-search)
+can use that number and the original name to request an execution
+decision for the same running image after the handoff.
+The [ordinary startup module](step-4-runtime-environments.md#checking-the-process-limit-before-search)
 orders the name copy, process limit recheck, directory search and
 open decision. It directs the owner to clear the pending flag before
 lookup even when the file is absent. The [accounting comparison](step-4-runtime-environments.md#carrying-the-process-limit-across-attempts)

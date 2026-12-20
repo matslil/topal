@@ -73,6 +73,26 @@ with the exact submitted name and selected file. Another target may
 change error numbers and path bounds without changing the VFS walk.
 Keep the existing bounded boot profile independent.
 
+## TK-X64-EXEC-MOUNT-001
+
+TK-DEC-570 splits [ordinary name resolution](#tk-x64-exec-admission-001)
+at a filesystem handoff. The serialized process owner first adopts
+the current account and clears the pending limit flag as required.
+Only that confirmed running image and its admitted name may start
+the [retained search](interpreter-lookup.md#tk-vfs-file-search-001).
+Supply the ordinary x86-64 error numbers and forty-link budget.
+
+Return the [mounted selection](immutable-file-description.md#tk-vfs-search-member-001)
+to the same lookup. Recheck all six running fields and the original
+name before using a result. The copied spelling survives even if
+the link target has a different name. Retain the earliest copy or
+process-limit error. A directory cannot supply a regular file check.
+Require the [execution owner](#tk-x64-exec-open-001) to decide on
+the exact caller, spelling, VFS object, length and permission bits.
+Neither the on-volume inode number nor the replacement name can
+stand in for this choice. Keep the mounted binding pinned across
+the decision. Missing confirmations leave the result unavailable.
+
 ## TK-X64-EXEC-OPEN-001
 
 TK-DEC-439 preserves [the order of file and input checks](../knowledge/x86_64/abi-and-entry.md#lk-x64-elf-006--main-prefix-and-image-types).

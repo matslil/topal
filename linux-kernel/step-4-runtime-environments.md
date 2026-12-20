@@ -446,6 +446,30 @@ the four local controls passed again after sharing the file kind
 decision between the two paths. The process owner must still keep
 the number bound to its storage view through file acquisition.
 
+### Completing the admitted search
+
+[TK-DEC-570](design/exec-input.md#tk-x64-exec-mount-001) lets the
+startup owner finish the same admitted request after a filesystem
+reply. The [mounted comparisons](tools/device-tree/README.md#check-a-mounted-program-decision)
+submit `/tmp/sh`, follow `sh` to `ld` and reduce the allowance from
+40 to 39. The permission query keeps `/tmp/sh` with VFS object 101,
+length 5 and mode `0755`. Approval returns private description 41.
+Denial gives `EACCES`. Substituting `ld` or inode 13 for the original
+name or object invalidates the approval.
+
+Changing any one of the six running fields prevents both starting
+and completing the search. An unanswered mount request supplies no
+file. An unrelated selection cannot supersede the earlier `EFAULT`
+or `EAGAIN` for the same caller. All inputs are invented. The test
+models the owner's reports and never loads a program.
+
+The unoptimized compiler rejected a field read directly on an
+application result. Naming the record first kept all six comparisons.
+The three cases passed both interpreter modes and the hosted x86-64
+builds, artifact checks and result comparisons at `-O0` and `-O2`
+in 22 seconds with a 512 MiB limit. Four local controls passed in
+38 seconds after the local path began using the same two operations.
+
 ## Opening the main program
 
 [TK-DEC-439 and 440](design/exec-input.md#tk-x64-exec-open-001) separate

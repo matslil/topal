@@ -2255,6 +2255,22 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   SearchMember.test_member SearchMember.test_backing SearchMember.test_kind SearchMember.test_binding
 ```
 
+## Check a mounted program decision
+
+Review the [startup inputs](test_program_mount.py) and the [admission
+controls](test_program_attempt.py). The mounted cases include only
+startup lookup, the immutable file module and namespace. The local
+controls omit the immutable file module. Compare the [submitted
+name, object and execution decision](../../step-4-runtime-environments.md#completing-the-admitted-search).
+Both groups use synthetic observations without loading a program.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_program_mount.py -f -v \
+  ProgramMount.test_choice ProgramMount.test_identity ProgramMount.test_order
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_program_attempt.py -f -v \
+  ProgramAttempt.test_local ProgramAttempt.test_early ProgramAttempt.test_lookup ProgramAttempt.test_stale
+```
+
 ## Check ordinary ELF input and replacement
 
 Read the [fixed input cases](test_exec_input.py), [placement and
