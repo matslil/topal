@@ -26,7 +26,8 @@ next-walk is vfs namespace namespace-resume-search (first-walk, Some ((7, sh, tr
 prior is (7, ld, true, 39)
 backing is {display(BACKING)}
 seen is Some (prior, 8, backing, (10, 11, 1024, 2), (0, 0, 0, 0, 0, 0))
-choice is vfs immutable-file range-search-member (seen, Some (task origin, prior, 8, backing, 101))
+member is vfs immutable-file range-pin-member (seen, Some (task origin, prior, 8, backing, 101))
+choice is vfs immutable-file range-member-choice member
 chosen is vfs namespace namespace-select-search (next-walk, choice)
 answer is vfs namespace namespace-end-search (chosen, task)
 target is end-search ((admitted, caller), answer)

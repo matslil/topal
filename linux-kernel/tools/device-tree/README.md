@@ -1430,7 +1430,7 @@ It refuses workspace creation and tool execution through the harness.
 rtk proxy python3 -B linux-kernel/tools/device-tree/ext4_queue_inputs.py
 ```
 
-Compare the two lines to the [inputs with mounted member selection](../../step-4-root-block.md#retrying-a-child-read-after-a-failed-copy).
+Compare the two lines to the [inputs with private mounted acquisition](../../step-4-root-block.md#retrying-a-child-read-after-a-failed-copy).
 The earlier [publication](../../step-4-root-block.md#joining-whole-hosted-unions)
 and [retry](../../step-4-root-block.md#initializing-inactive-union-fields)
 measurements used a different version of the file owner. A missing
@@ -2287,6 +2287,21 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   ProgramMount.test_choice ProgramMount.test_identity ProgramMount.test_order
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_program_attempt.py -f -v \
   ProgramAttempt.test_local ProgramAttempt.test_early ProgramAttempt.test_lookup ProgramAttempt.test_stale
+```
+
+## Check a private mounted program
+
+Review the [synthetic observations](test_range_main.py) and [startup
+decision](test_program_mount.py). Only the acquisition case adds
+startup lookup and the namespace to the immutable file module.
+Compare the [private key, input request and last release](../../step-4-runtime-environments.md#acquiring-the-mounted-program).
+There is no file data transfer. The [mounted member](#check-a-mounted-program-member)
+and [startup](#check-a-mounted-program-decision) cases check the
+search report before acquisition.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_range_main.py -f -v \
+  RangeMain.test_acquire RangeMain.test_storage RangeMain.test_approval RangeMain.test_member
 ```
 
 ## Check ordinary ELF input and replacement

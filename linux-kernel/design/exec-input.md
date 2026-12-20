@@ -130,6 +130,31 @@ consumer finishes, including on failure. Only the current state may
 be used. A released main file supplies no identity, bytes or new
 retention. A previously acquired second reference remains independent.
 
+## TK-VFS-RANGE-MAIN-001
+
+TK-DEC-571 extends the [private main file](#tk-vfs-main-file-001)
+to a [mounted member](immutable-file-description.md#tk-vfs-search-member-001)
+whose bytes are available on demand. Retain the checked member across
+the namespace and permission decisions. Use its public search facts
+for lookup. Keep the final mount query, kind and complete storage view
+with the owner. Never reconstruct that view from a VFS object number.
+
+After [approval](#tk-x64-exec-open-001), require an independent
+confirmation of the full approved selection, the final query and all
+nine storage fields. Require a regular file, the original caller
+identities and spelling, and the same VFS object, size and mode.
+The owner serializes the operation, prevents reuse and keeps the
+same mapping and permissions pinned until release. A changed or
+missing confirmation cannot acquire a reference.
+
+Open the [range description](immutable-file-description.md#tk-vfs-range-read-001)
+with the approved private description identity, signed offset maximum
+and positive staging bound. An empty file is valid. Keep the live
+reference private. Only its full key can confirm the file to the
+[input owner](#tk-x64-exec-inspect-001). Releasing it once retires
+that key. This operation neither allocates an application descriptor
+nor requests bytes. The target supplies all bounds and policy.
+
 ## TK-X64-EXEC-INSPECT-001
 
 TK-DEC-442 derives the [input request](#tk-x64-exec-input-001) from

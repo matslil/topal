@@ -1643,11 +1643,28 @@ pub range-path-stat is fn (
 
 # TK-DEC-569. The mount supplies a stable VFS identity. The inode
 # number in its storage view is local to that volume.
+pub RangeMember is Union
+  NoRangeMember
+  PinnedMember : ((Int, Int, List Int), (Int, List Int, Boolean, Int), Int, Boolean, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+
 search-member-facts is fn (
   (origin : (Int, Int, List Int), query : (Int, List Int, Boolean, Int), object : Int, directory : Boolean),
   (device : Int, media : Int, base : Int, span : Int, inode : Int, generation : Int, size : Int, mode : Int, links : Int)
 ) -> Optional (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, Boolean, Int, Int)
   Some (Some origin, query, object, directory, size, mode)
+
+member-choice is fn (
+  (origin : (Int, Int, List Int), query : (Int, List Int, Boolean, Int), object : Int, directory : Boolean, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> Optional (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, Boolean, Int, Int)
+  search-member-facts ((origin, query, object, directory), view)
+
+pub range-member-choice is fn (
+  member : RangeMember
+) -> Optional (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, Boolean, Int, Int)
+  absent : Optional (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, Boolean, Int, Int) is None
+  member
+    NoRangeMember then absent
+    PinnedMember fields then member-choice fields
 
 search-member-kind? is fn (
   (kind : Int, size : Int), (uid : Int, gid : Int, preferred : Int, sectors : Int)
@@ -1661,41 +1678,145 @@ search-member-path? is fn ((owner : Int, path : List Int, follow : Boolean, rema
 search-member-match is fn (
   (query : (Int, List Int, Boolean, Int), kind : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), storage : (Int, Int, Int, Int), times : (Int, Int, Int, Int, Int, Int)),
   (origin : Optional (Int, Int, List Int), expected : (Int, List Int, Boolean, Int), required : Int, allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int), object : Int)
-) -> Optional (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, Boolean, Int, Int)
-  absent : Optional (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, Boolean, Int, Int) is None
+) -> RangeMember
   request is (same-stat-path? (query, expected)) and (search-member-path? (query, kind))
   backing is (kind = required) and ((view = allowed) and (valid-member-view? view))
   valid is (object > 0) and (search-member-kind? ((kind, range-size view), storage))
   (request and backing) and valid
-    false then absent
+    false then NoRangeMember
     true then search-member-origin (origin, (query, object, kind = 4, view))
 
 search-member-origin is fn (
   origin : Optional (Int, Int, List Int),
   (query : (Int, List Int, Boolean, Int), object : Int, directory : Boolean, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
-) -> Optional (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, Boolean, Int, Int)
-  absent : Optional (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, Boolean, Int, Int) is None
+) -> RangeMember
   origin
-    None then absent
-    Some key then search-member-facts ((key, query, object, directory), view)
+    None then NoRangeMember
+    Some key then PinnedMember (key, query, object, directory, view)
 
 search-member-grant is fn (
   observation : ((Int, List Int, Boolean, Int), Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)),
   grant : Optional (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int)
-) -> Optional (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, Boolean, Int, Int)
-  absent : Optional (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, Boolean, Int, Int) is None
+) -> RangeMember
   grant
-    None then absent
+    None then NoRangeMember
     Some fields then search-member-match (observation, fields)
+
+pub range-pin-member is fn (
+  observation : Optional ((Int, List Int, Boolean, Int), Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)),
+  grant : Optional (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int)
+) -> RangeMember
+  observation
+    None then NoRangeMember
+    Some fields then search-member-grant (fields, grant)
 
 pub range-search-member is fn (
   observation : Optional ((Int, List Int, Boolean, Int), Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)),
   grant : Optional (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int)
 ) -> Optional (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, Boolean, Int, Int)
-  absent : Optional (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, Boolean, Int, Int) is None
-  observation
-    None then absent
-    Some fields then search-member-grant (fields, grant)
+  range-member-choice (range-pin-member (observation, grant))
+
+# TK-DEC-571. Only the approved opening and a matching owner report
+# can turn the retained mount selection into a private reference.
+pub RangeMain is Union
+  NoRangeMain
+  HoldingRangeMain : (((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), RangeDescription, (Int, Int))
+  RangeMainReleased
+
+hold-range-main is fn (
+  key : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), opened : RangeTransition
+) -> RangeMain
+  range-acquired opened
+    None then NoRangeMain
+    Some reference then HoldingRangeMain (key, range-state opened, reference)
+
+main-origin? is fn (
+  (life : Int, generation : Int, pid : Int, tid : Int, image : Int, length : Int),
+  (origin : (Int, Int, List Int), name : List Int)
+) -> Boolean
+  valid is name fold (not (empty? name)) { ok, b } ok and ((b > 0) and (b < 256))
+  same is origin = (life, generation, name)
+  (valid and same) and ((life > 0) and (generation > 0))
+
+main-view? is fn (
+  (device : Int, media : Int, base : Int, span : Int, inode : Int, generation : Int, size : Int, mode : Int, links : Int),
+  (length : Int, permissions : Int)
+) -> Boolean
+  (size = length) and (mode = permissions)
+
+bind-range-main is fn (
+  (source : (Int, Int, Int, Int, Int, Int), name : List Int, object : Int, size : Int, mode : Int, description : Int),
+  (origin : (Int, Int, List Int), number : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), maximum : Int, capacity : Int)
+) -> RangeMain
+  key is (source, name, object, size, mode, description)
+  matches is (object = number) and (main-view? (view, (size, mode)))
+  (main-origin? (source, (origin, name))) and matches
+    false then NoRangeMain
+    true then hold-range-main (key, start-range ((description, maximum, capacity), view))
+
+confirmed-main? is fn (
+  key : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int),
+  confirmed : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int)
+) -> Boolean
+  confirmed
+    None then false
+    Some approval then approval = key
+
+confirm-range-main is fn (
+  (origin : (Int, Int, List Int), query : (Int, List Int, Boolean, Int), object : Int, directory : Boolean, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  (key : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), expected : (Int, List Int, Boolean, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int), maximum : Int, capacity : Int)
+) -> RangeMain
+  (not directory) and ((query = expected) and (view = allowed))
+    false then NoRangeMain
+    true then bind-range-main (key, (origin, object, view, maximum, capacity))
+
+select-range-main is fn (
+  (member : RangeMember, key : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int)),
+  owner : Record (confirmed : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), query : (Int, List Int, Boolean, Int), view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), maximum : Int, capacity : Int)
+) -> RangeMain
+  selected is (key, owner query, owner view, owner maximum, owner capacity)
+  confirmed-main? (key, owner confirmed)
+    false then NoRangeMain
+    true then approved-range-main (member, selected)
+
+approved-range-main is fn (
+  member : RangeMember,
+  selected : (((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), (Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+) -> RangeMain
+  member
+    NoRangeMember then NoRangeMain
+    PinnedMember fields then confirm-range-main (fields, selected)
+
+pub range-open-main is fn (
+  (member : RangeMember, approved : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int)),
+  owner : Record (confirmed : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), query : (Int, List Int, Boolean, Int), view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), maximum : Int, capacity : Int)
+) -> RangeMain
+  approved
+    None then NoRangeMain
+    Some key then select-range-main ((member, key), owner)
+
+held-range-key is fn (
+  (key : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), state : RangeDescription, reference : (Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int)
+  Some key
+
+pub range-main-key is fn (main : RangeMain) -> Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int) is None
+  main
+    HoldingRangeMain fields then held-range-key fields
+    otherwise absent
+
+release-range-main is fn (
+  (key : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), state : RangeDescription, reference : (Int, Int))
+) -> RangeMain
+  range-reply (range-close (state, reference))
+    FileReleased then RangeMainReleased
+    otherwise HoldingRangeMain (key, state, reference)
+
+pub range-release-main is fn (main : RangeMain) -> RangeMain
+  main
+    HoldingRangeMain fields then release-range-main fields
+    otherwise NoRangeMain
 
 # TK-DEC-561. Only an observed external directory can select the
 # mount itself. Its inode belongs to the filesystem owner.

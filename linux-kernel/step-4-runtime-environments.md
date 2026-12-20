@@ -470,6 +470,33 @@ builds, artifact checks and result comparisons at `-O0` and `-O2`
 in 22 seconds with a 512 MiB limit. Four local controls passed in
 38 seconds after the local path began using the same two operations.
 
+### Acquiring the mounted program
+
+[TK-DEC-571](design/exec-input.md#tk-vfs-range-main-001) keeps the
+verified member with the mount while the namespace and startup
+owners decide whether to open it. The [private acquisition](tools/device-tree/README.md#check-a-private-mounted-program)
+retains `/tmp/sh`, VFS object 101 and description 41. The underlying
+inode is 13 with two links. The input request identifies object
+101, description 41 and length 5 and uses the submitted name with
+one terminator. A changed caller or a released reference prevents
+that request. The last close succeeds only once.
+
+The owner must confirm the complete approval, query and storage
+view. Changing any of the six caller fields, spelling, object, size,
+mode, description, any query field or any of the nine storage
+fields prevents acquisition. Even agreeing reports cannot turn a
+directory or different pinned object into the selected file. The
+empty file can be acquired and released without reading it.
+
+The interpreter first rejected an untyped byte list inside a nested
+fixture. Naming the typed list preserved the exact bytes. Four cases
+passed in 15 seconds under 512 MiB in both interpreter modes and both
+hosted x86-64 builds, including artifact and result comparisons at
+`-O0` and `-O2`. Four member controls and three startup controls
+passed again in 22 seconds per group.
+The tests use synthetic observations. They leave exclusion of writers,
+permission enforcement and serialization to the live owner.
+
 ## Opening the main program
 
 [TK-DEC-439 and 440](design/exec-input.md#tk-x64-exec-open-001) separate

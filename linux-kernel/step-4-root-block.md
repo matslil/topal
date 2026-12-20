@@ -3274,6 +3274,14 @@ identities only.
 | Publication | `1302302b120ccfb466cbbab2584b065fe3434d340a8f13d8e1fe025df5d7ff82` |
 | Retry | `f6941efbcd3f37ca170f20d14bcfad895b3d610ec47eb187ea5197fd2bc3cb09` |
 
+The [private mounted program](step-4-runtime-environments.md#acquiring-the-mounted-program)
+changes the immutable file module. Only the source identities were checked.
+
+| Caller | Input SHA-256 with private mounted acquisition |
+| --- | --- |
+| Publication | `def0855181d15c80c4459059c8514f2c27253866cbb61da48db284c8257ce343` |
+| Retry | `23fe9cc4d8c45a7e56b9c6f17ccead3e9b6ca0e973e7d872e76caf6bea213ad5` |
+
 #### Hosted compiler resources
 
 The initial `bin` case passed both interpreter modes. The unoptimized
