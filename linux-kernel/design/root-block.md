@@ -1040,6 +1040,34 @@ Keep unavailable evidence separate from a confirmed miss. The
 [mount](immutable-file-description.md#tk-vfs-path-stat-001) must
 confirm the selected object and caller-visible identity.
 
+## TK-EXT4-STAT-FOLLOW-001
+
+TK-DEC-565 continues the [metadata walk](#tk-ext4-stat-path-001)
+under the [namespace traversal rule](boot-stat.md#tk-vfs-stat-follow-001).
+Use the [checked link](#tk-ext4-link-001) from the completed component.
+Require a stable traversal grant covering the full retained request
+and link version. Check the original spelling, including every
+separator, before computing the remainder. Only an intermediate
+link or a final follow choice can consume an expansion. A confirmed
+limit error requires this decision and zero remaining expansions.
+
+For relative text, reuse the selected link's containing directory,
+its verified prefix, ancestry and previous block exclusions. Retain
+all earlier tickets including the matching link inode read. Start
+an exact search at block zero for the first ordinary component,
+using the remaining interval and capacity of the completed load.
+Return the updated request with that search only if a fresh read
+is available. A failed, cancelled or incomplete load, changed grant,
+unsupported target or unavailable ticket gives no continuation.
+
+Search the replacement text and exact remainder under the same
+mount and final follow choice with one fewer expansion. A fresh
+observation of the next component must match this request. A
+confirmed missing name or a file followed by separators retains
+the [ordinary stat error ordering](#tk-ext4-stat-result-001).
+Do not treat an absolute target or parent reference as a relative
+ordinary name. The owner must resolve such paths separately.
+
 ## TK-EXT4-ROOT-STAT-001
 
 TK-DEC-561 observes the [allocated root](#tk-ext4-root-load-001) when

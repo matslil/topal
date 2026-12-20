@@ -3876,33 +3876,44 @@ expand-link is fn ((target : MemberTarget, remaining : Int), step : LinkStep) ->
     true then MemberLinkLimit
     false then expand-target (target, step)
 
+# TK-DEC-565. Both operations restart at the containing directory
+# and keep the link inode ticket. Their requests remain distinct.
+LinkOrigin is Union
+  NoLinkOrigin
+  LinkParent : (WalkEntry, List Int)
+
 expand-target is fn (target : MemberTarget, step : LinkStep) -> MemberOpen
+  link-origin target
+    NoLinkOrigin then NoMemberOpen
+    LinkParent parent then restart-search (parent, step)
+
+link-origin is fn (target : MemberTarget) -> LinkOrigin
   target
-    VerifiedTarget fields then link-lookup (fields, step)
-    otherwise NoMemberOpen
+    VerifiedTarget fields then link-lookup fields
+    otherwise NoLinkOrigin
 
 link-lookup is fn (
-  (lookup : RootLookup, inode : Inode, facts : (Int, Int, Int, Int, Int, Int)), step : LinkStep
-) -> MemberOpen
+  (lookup : RootLookup, inode : Inode, facts : (Int, Int, Int, Int, Int, Int))
+) -> LinkOrigin
   lookup
-    SelectedMember fields then link-history (fields, (inode, step))
-    otherwise NoMemberOpen
+    SelectedMember fields then link-history (fields, inode)
+    otherwise NoLinkOrigin
 
 link-history is fn (
   (entry : WalkEntry, tickets : List Int, name : List Int, number : Int, hint : Int),
-  (inode : Inode, step : LinkStep)
-) -> MemberOpen
+  inode : Inode
+) -> LinkOrigin
   inode
-    ChecksummedInode fields then link-ticket (fields, (entry, tickets, number, step))
-    otherwise NoMemberOpen
+    ChecksummedInode fields then link-ticket (fields, (entry, tickets, number))
+    otherwise NoLinkOrigin
 
 link-ticket is fn (
   (table : InodeTable, number : Int, ticket : Int, seed : Int, bytes : List Int),
-  (entry : WalkEntry, tickets : List Int, expected : Int, step : LinkStep)
-) -> MemberOpen
+  (entry : WalkEntry, tickets : List Int, expected : Int)
+) -> LinkOrigin
   (number = expected) and (not (tickets contains-entry ticket))
-    false then NoMemberOpen
-    true then restart-search ((entry, tickets append ticket), step)
+    false then NoLinkOrigin
+    true then LinkParent (entry, tickets append ticket)
 
 restart-search is fn ((entry : WalkEntry, tickets : List Int), step : LinkStep) -> MemberOpen
   step
@@ -4332,6 +4343,136 @@ pub path-stat-error is fn (result : PathStat, (missing : Int, not-directory : In
   result
     MissingStatMember then Some missing
     StatBaseFile then Some not-directory
+    otherwise absent
+
+# TK-DEC-565. A metadata continuation carries no slot proposal.
+# Publish a replacement request only with its first scheduled read.
+pub StatFollow is Union
+  NoStatFollow
+  StatLinkLimit
+  StatLinkSearch : (ComponentLoad, (Int, List Int, Boolean, Int))
+
+stat-restarted is fn (next : ComponentLoad, request : (Int, List Int, Boolean, Int)) -> StatFollow
+  component-request next
+    None then NoStatFollow
+    Some selection then StatLinkSearch (next, request)
+
+stat-restart-name is fn (
+  (load : ComponentLoad, entry : WalkEntry, tickets : List Int, size : Int),
+  request : (Int, List Int, Boolean, Int)
+) -> StatFollow
+  rows : List (Int, Int, Int, List Int) is Empty
+  walk is resume-block (entry, 0, size, tickets, rows)
+  stat-restarted (resume-component (load, walk), request)
+
+stat-restart-directory is fn (
+  (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), previous : WalkQuery),
+  (load : ComponentLoad, tickets : List Int, name : List Int, suffix : List Int, owner : Int, follow : Boolean, remaining : Int)
+) -> StatFollow
+  request is (owner, (directory-prefix path) concat suffix, follow, remaining)
+  updated is DirectoryAt (observation, directory, path, StatName (name, request))
+  walk-origin ((observation, directory), Some name)
+    None then NoStatFollow
+    Some size then stat-restart-name ((load, updated, tickets, size), request)
+
+stat-restart-at is fn (
+  (entry : WalkEntry, tickets : List Int),
+  (load : ComponentLoad, name : List Int, suffix : List Int, owner : Int, follow : Boolean, remaining : Int)
+) -> StatFollow
+  entry
+    DirectoryAt fields then stat-restart-directory (fields, (load, tickets, name, suffix, owner, follow, remaining))
+
+stat-relative-link is fn (
+  (load : ComponentLoad, name : List Int, suffix : List Int, owner : Int, follow : Boolean, remaining : Int),
+  origin : LinkOrigin
+) -> StatFollow
+  origin
+    NoLinkOrigin then NoStatFollow
+    LinkParent parent then stat-restart-at (parent, (load, name, suffix, owner, follow, remaining))
+
+stat-expand-link is fn (
+  (load : ComponentLoad, text : List Int, tail : List Int),
+  (owner : Int, follow : Boolean, remaining : Int)
+) -> StatFollow
+  filesystems ext4-directory relative-name text
+    None then NoStatFollow
+    Some name then stat-relative-link ((load, name, text concat tail, owner, follow, remaining - 1), link-origin (component-target load))
+
+stat-traverse-link is fn (
+  (load : ComponentLoad, text : List Int, tail : List Int),
+  (owner : Int, path : List Int, follow : Boolean, remaining : Int)
+) -> StatFollow
+  follow or (not (empty? tail))
+    false then NoStatFollow
+    true then stat-link-budget ((load, text, tail), (owner, follow, remaining))
+
+stat-link-budget is fn (
+  (load : ComponentLoad, text : List Int, tail : List Int), (owner : Int, follow : Boolean, remaining : Int)
+) -> StatFollow
+  remaining = 0
+    true then StatLinkLimit
+    false then stat-expand-link ((load, text, tail), (owner, follow, remaining))
+
+stat-link-grant is fn (
+  (load : ComponentLoad, expected : (Int, List Int, Boolean, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  (suffix : List Int, version : (Int, Int, Int, Int, Int, Int, Int, Int, Int), text : List Int)
+) -> StatFollow
+  version = allowed
+    false then NoStatFollow
+    true then stat-link-remainder ((load, text, expected), stat-remaining ((load, expected), Some suffix))
+
+stat-link-remainder is fn (
+  (load : ComponentLoad, text : List Int, expected : (Int, List Int, Boolean, Int)),
+  remainder : Optional List Int
+) -> StatFollow
+  remainder
+    None then NoStatFollow
+    Some tail then stat-traverse-link ((load, text, tail), expected)
+
+stat-link-selection is fn (
+  load : ComponentLoad,
+  (expected : (Int, List Int, Boolean, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> StatFollow
+  member-link (component-target load)
+    NoMemberLink then NoStatFollow
+    ShortLink fields then stat-link-grant ((load, expected, allowed), fields)
+
+pub component-stat-follow is fn (
+  load : ComponentLoad,
+  (grant : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)), stable : Boolean)
+) -> StatFollow
+  stable
+    false then NoStatFollow
+    true then stat-link-authorized (load, grant)
+
+stat-link-authorized is fn (
+  load : ComponentLoad, grant : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> StatFollow
+  grant
+    None then NoStatFollow
+    Some permission then stat-link-selection (load, permission)
+
+stat-continued-request is fn ((load : ComponentLoad, request : (Int, List Int, Boolean, Int))) -> Optional (Int, List Int, Boolean, Int)
+  Some request
+
+pub stat-follow-request is fn (step : StatFollow) -> Optional (Int, List Int, Boolean, Int)
+  absent : Optional (Int, List Int, Boolean, Int) is None
+  step
+    StatLinkSearch fields then stat-continued-request fields
+    otherwise absent
+
+stat-continued-load is fn ((load : ComponentLoad, request : (Int, List Int, Boolean, Int))) -> ComponentLoad
+  load
+
+pub stat-follow-load is fn (step : StatFollow) -> ComponentLoad
+  step
+    StatLinkSearch fields then stat-continued-load fields
+    otherwise UnusableComponent
+
+pub stat-follow-error is fn (step : StatFollow, exhausted : Int) -> Optional Int
+  absent : Optional Int is None
+  step
+    StatLinkLimit then Some exhausted
     otherwise absent
 
 pub component-descend is fn (

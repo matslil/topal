@@ -335,6 +335,9 @@ is missing or the expansion allowance is zero.
 The [queue comparison](step-4-root-block.md#from-a-short-link-to-a-stat-record)
 checks the 144-byte record for `/bin/sh` with both `lstat` and
 `newfstatat`. The target inode is absent from the deliveries.
+The [relative stat walk](step-4-root-block.md#following-a-relative-link-during-stat)
+restarts at the verified parent with one fewer expansion. The
+destination requires its own permission and matching request.
 The [mounted root](step-4-root-block.md#observing-the-mounted-root)
 uses the retained inode 2 with a separate confirmation of the
 selected mount. No directory listing or further read is needed.

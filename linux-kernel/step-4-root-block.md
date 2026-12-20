@@ -1806,7 +1806,7 @@ The identity-mapping constraint and stable-view requirement still
 apply. All three component cases and four file owner cases passed in
 both interpreter modes and both hosted builds (`-O0` and `-O2`),
 including artifact checks, under the 512 MiB limit. Live credentials,
-mount changes and following symbolic links remain open.
+mount changes and general link resolution remain open.
 
 ### Observing a directory member
 
@@ -1863,6 +1863,43 @@ The six link cases and five controls passed in 609 seconds. The
 four mount and file cases also passed. All fifteen passed both
 interpreters, hosted x86-64 builds, artifact checks and results under
 the 512 MiB limit. These checks cover no live media or permissions.
+
+### Following a relative link during stat
+
+[TK-DEC-565](design/root-block.md#tk-ext4-stat-follow-001) shares the
+containing directory and ticket check with [open](#reading-the-target-of-a-relative-link).
+The [stat decision](design/boot-stat.md#tk-vfs-stat-follow-001) retains
+its own query. A new search can begin only with the checked link
+version and permission to traverse that request. A fresh decision
+for the next object must use the replacement name and allowance.
+
+The [component checks](tools/device-tree/README.md#check-a-relative-link-during-stat)
+start with one expansion unless indicated. The target case keeps
+mount 7 and spends that expansion on `sh`. Ticket 17 supplied the link.
+Tickets 18, 19 and 20 supply the bitmap, the same parent block and
+inode 11 for `busybox`. The resulting regular file has five bytes and
+two sectors. Neither the old request nor the link's view can grant
+its attributes. No descriptor proposal is present.
+
+| Selection | Expected observation |
+| --- | --- |
+| `bin//sh//x` with `sh` pointing to `gone` | Read parent block 27 again, retain `bin/gone//x` and report `ENOENT` on the confirmed miss. |
+| `sh///` with final following disabled | Resolve `busybox///` and report `ENOTDIR` on the regular target. |
+| `sh` pointing to itself | Spend one expansion, then report `ELOOP` only with the matching zero-allowance decision. |
+| A final no-follow selection with zero allowance | Keep the [link itself](#observing-a-short-link) available without a continuation or limit error. |
+| An unavailable ticket, unconfirmed grant or absolute target | Supply no relative search and no inferred error. |
+
+The first directory interpreter check rejected an optional pair
+containing a directory walk. The private `LinkOrigin` union now carries
+the verified parent and ticket history in one alternative. No language
+change was needed.
+
+After that correction all eight stat cases passed in 583 seconds.
+The existing relative and absolute open controls passed in 130
+seconds. Both interpreter modes, the hosted x86-64 builds at
+`-O0` and `-O2`, artifact checks and result comparisons passed
+under the 512 MiB limit. Actual permission checks, mount changes,
+absolute stat restarts and native delivery remain unverified.
 
 ### Observing the mounted root
 
@@ -3016,6 +3053,17 @@ distinguish their inputs from earlier timed runs.
 | Retry | `428a9d68f4cb3479df30b62c32297fddd17b5d0e88b9b12dd22e810656e275e8` |
 
 Only the two source identities were checked at this revision.
+
+The [relative stat walk](#following-a-relative-link-during-stat) changes
+the shared filesystem module. The [source comparison](tools/device-tree/README.md#compare-the-child-read-inputs)
+distinguishes these two callers from earlier runs.
+
+| Caller | Input SHA-256 with relative stat traversal |
+| --- | --- |
+| Publication | `8be23e05866b3762c760cda28806f2fd7d4fd479fdae10324b334751fc7f15cd` |
+| Retry | `b853071e1b52428de4b0bdf739bcce2de1ed5630d6d1610f4558aaa04c0b8614` |
+
+Only source identities were checked for these two read callers.
 
 #### Hosted compiler resources
 

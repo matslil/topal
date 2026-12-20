@@ -38,7 +38,7 @@ other is (7, path, true, 3)
 """
 
 
-class Ext4PathStat(LookupComparison):
+class StatComparison(LookupComparison):
     show_stages = True
 
     def compare_path(self, cases, extra="", *, path=b"bin//shell", stop=21,
@@ -57,6 +57,8 @@ file-id is {display(FILE)}
         item = inode(11, size=1024, sectors=sectors, flags=flags, mapping=leaf((0, 1, 27)))
         return self.bind("directory", item) + RECORD
 
+
+class Ext4PathStat(StatComparison):
     def child(self):
         item = inode(13, mode=0o100644, size=5, sectors=2, mapping=leaf((0, 1, 30)))
         return (self.folder() + self.bind_block("second", directory())

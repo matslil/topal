@@ -128,6 +128,33 @@ Do not reserve a slot or move the base's cursor.
    text together. Return no local values for that selection. Only a
    matching link owner can supply its metadata.
 
+## TK-VFS-STAT-FOLLOW-001
+
+TK-DEC-565 continues a [delegated metadata request](#tk-vfs-stat-link-001)
+through a relative link. The [Linux final component rule](https://github.com/gregkh/linux/blob/v7.2.9/fs/namei.c#L2097-L2127)
+and [stat flags](https://github.com/gregkh/linux/blob/v7.2.9/fs/stat.c#L284-L294)
+leave a final no-follow selection with the [link itself](root-block.md#tk-ext4-stat-link-001).
+When the operation follows the link or any bytes remain after the
+selected component, use the [containing directory and exact remainder](../knowledge/common/kernel-design.md#lk-core-vfs-003--continuing-a-delegated-pathname).
+This includes a trailing separator. Preserve the final follow choice
+for the replacement path.
+
+The serialized owner must authorize the traversal and renewed search
+for this request and link view. With zero [remaining expansions](https://github.com/gregkh/linux/blob/v7.2.9/fs/namei.c#L1979-L1985),
+return the target's link limit error before inspecting the destination.
+An unavailable observation, stale decision or lack of read tickets
+cannot establish this error. Keep these outcomes distinct.
+
+For a supported relative step keep the mount and replace the selected
+name by the exact target bytes. Start from the verified parent with
+its established prefix, append the unconsumed suffix unchanged and
+charge one expansion. Keep the new request together with its walk.
+Use a fresh grant for the next operation, including the final
+attribute observation. Preserve credentials and storage state through
+delivery. Do not construct an open request, spend a descriptor or
+turn unsupported resolution into a negative lookup. Absolute text
+needs the process root and a separate namespace decision.
+
 ## TK-X64-STAT-LINK-001
 
 Use the [pinned calls](../knowledge/x86_64/abi-and-entry.md#lk-x64-stat-link-001--link-and-target-observations).

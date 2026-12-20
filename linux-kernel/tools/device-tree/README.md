@@ -906,6 +906,26 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   RangeFile.test_link_stat RangeFile.test_directory_stat RangeFile.test_path_stat RangeFile.test_path_stat_invalid
 ```
 
+### Check a relative link during stat
+
+Review the [fixed walks](test_ext4_stat_follow.py), their [common
+setup](test_ext4_path_stat.py) and the [hosted comparison](#check-the-published-directory-modules).
+Compare the [tickets, names and error decisions](../../step-4-root-block.md#following-a-relative-link-during-stat).
+The [open controls](test_ext4_component_continue.py) share the link
+parent and ticket check. All block contents and permissions are
+synthetic. Neither the name nor the link text goes to the host filesystem.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_stat_follow.py -f -v \
+  Ext4StatFollow.test_target Ext4StatFollow.test_child Ext4StatFollow.test_trailing Ext4StatFollow.test_self \
+  Ext4StatFollow.test_binding Ext4StatFollow.test_no_follow Ext4StatFollow.test_no_ticket Ext4StatFollow.test_absolute
+```
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_component_continue.py -f -v \
+  Ext4ComponentContinue.test_relative Ext4ComponentContinue.test_absolute
+```
+
 ### Check mounted root attributes
 
 Review the [fixed records](test_ext4_root_load.py) and [mount
@@ -1333,7 +1353,7 @@ It refuses workspace creation and tool execution through the harness.
 rtk proxy python3 -B linux-kernel/tools/device-tree/ext4_queue_inputs.py
 ```
 
-Compare the two lines to the [inputs with short link attributes](../../step-4-root-block.md#retrying-a-child-read-after-a-failed-copy).
+Compare the two lines to the [inputs with relative stat traversal](../../step-4-root-block.md#retrying-a-child-read-after-a-failed-copy).
 The earlier [publication](../../step-4-root-block.md#joining-whole-hosted-unions)
 and [retry](../../step-4-root-block.md#initializing-inactive-union-fields)
 measurements used a different version of the file owner. A missing
