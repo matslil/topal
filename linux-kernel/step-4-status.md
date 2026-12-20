@@ -347,6 +347,9 @@ original view, follow choice and remaining expansion count.
 The [ext4 continuation](step-4-root-block.md#returning-an-ext4-stat-link-to-the-namespace)
 keeps link text separate from the remaining bytes. A new search
 requires the destination grant and excludes reads from both walks.
+The [combined stat comparison](step-4-root-block.md#following-an-absolute-link-across-mounts-during-stat)
+uses mounts 7 and 8 of one synthetic volume and follows an
+intermediate link with final following disabled.
 The [mounted root](step-4-root-block.md#observing-the-mounted-root)
 uses the retained inode 2 with a separate confirmation of the
 selected mount. No directory listing or further read is needed.

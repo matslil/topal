@@ -957,6 +957,20 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4StatFollow.test_root_grant Ext4StatFollow.test_absolute
 ```
 
+### Check a stat lookup across mounts
+
+Review the [combined caller](test_ext4_stat_restart.py), the
+[fixed namespace](test_open_restart.py) and the [synthetic ext4
+observations](test_ext4_stat_follow.py). Compare the [handoff,
+next three selections and target fields](../../step-4-root-block.md#following-an-absolute-link-across-mounts-during-stat).
+This adds only the namespace module to the filesystem comparison.
+Both mount names are byte lists.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_stat_restart.py -f -v \
+  Ext4StatRestart.test_return
+```
+
 ### Check mounted root attributes
 
 Review the [fixed records](test_ext4_root_load.py) and [mount

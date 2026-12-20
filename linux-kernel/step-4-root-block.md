@@ -1959,6 +1959,32 @@ Both interpreter modes, the hosted x86-64 builds at `-O0` and `-O2`,
 artifact checks and results passed. These inputs establish neither
 live authorization nor native delivery.
 
+### Following an absolute link across mounts during stat
+
+The [combined comparison](tools/device-tree/README.md#check-a-stat-lookup-across-mounts)
+uses two names for one synthetic volume. The original process view
+selects mount 7 for `/disk/sh//busybox`. The filesystem receives
+`sh//busybox` with final following disabled and one expansion left.
+
+Ticket 17 supplies inode 13 for `sh`. Its target is `//usr`.
+The [ext4 reply](#returning-an-ext4-stat-link-to-the-namespace)
+separates that text from `//busybox`. The [retained view](#returning-to-the-namespace-during-stat)
+selects mount 8 for `/usr` and delegates `busybox` with final
+following still disabled and no expansions left. The original
+grant cannot start this walk. Ticket 17 cannot supply its first read.
+
+Tickets 18, 19 and 20 supply the bitmap, directory and inode 11.
+The [target fields](design/root-block.md#tk-ext4-stat-result-001)
+require the new request and the target's own view. Neither the old
+request nor the link's view can release the fields. No slot is
+proposed and no file contents are read.
+
+The combined case passed in 99 seconds under 512 MiB. Both
+interpreter modes and both hosted x86-64 builds, artifact checks
+and results passed at `-O0` and `-O2`. This checks selection and
+metadata on fixed records. The mounts share a single immutable
+volume and ticket domain. Live mount changes remain unverified.
+
 ### Observing the mounted root
 
 [TK-DEC-561](design/root-block.md#tk-ext4-root-stat-001) takes the
