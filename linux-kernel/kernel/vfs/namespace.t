@@ -1423,6 +1423,13 @@ link-tail? is fn (bytes : List Int, tail : List Int) -> Boolean
     false then false
     true then after-link? ((bytes, tail), cut)
 
+valid-link-reply? is fn (
+  follow : Boolean, (original : List Int, replacement : List Int, tail : List Int)
+) -> Boolean
+  text is (not (empty? replacement)) and (valid-name-bytes? replacement)
+  step is (follow or (not (empty? tail))) and (link-tail? (original, tail))
+  text and step
+
 resume-path is fn (
   (view : LinkView, owner : Int, id : Int, required : Boolean, follow : Boolean, left : Int),
   bytes : List Int
@@ -1436,9 +1443,7 @@ resume-link is fn (
   (view : LinkView, owner : Int, id : Int, required : Boolean, follow : Boolean, remaining : Int),
   (original : List Int, replacement : List Int, tail : List Int)
 ) -> LinkedOpen
-  text is (not (empty? replacement)) and (valid-name-bytes? replacement)
-  step is (follow or (not (empty? tail))) and (link-tail? (original, tail))
-  text and step
+  valid-link-reply? (follow, (original, replacement, tail))
     false then unavailable-step ()
     true then resume-path ((view, owner, id, required, follow, remaining - 1), replacement concat tail)
 
@@ -1754,19 +1759,19 @@ pub namespace-prepare-linked-stat is fn (start : LinkedStatRequest, (response : 
 
 pub LinkedStat is Union
   ObservedStat : (StatObservation, Int)
-  DelegatedStat : (Int, List Int, Boolean, Int)
+  DelegatedStat : (LinkView, (Int, List Int, Boolean, Int))
 
-forward-stat is fn ((owner : Int, suffix : List Int), (follow : Boolean, remaining : Int)) -> LinkedStat
-  DelegatedStat (owner, suffix, follow, remaining)
+forward-stat is fn ((owner : Int, suffix : List Int), (view : LinkView, follow : Boolean, remaining : Int)) -> LinkedStat
+  DelegatedStat (view, (owner, suffix, follow, remaining))
 
-observed-stat is fn ((tree : Namespace, follow : Boolean), (found : NameResult, remaining : Int)) -> LinkedStat
+observed-stat is fn ((tree : Namespace, view : LinkView, follow : Boolean), (found : NameResult, remaining : Int)) -> LinkedStat
   found
-    ExternalPath pair then forward-stat (pair, (follow, remaining))
+    ExternalPath pair then forward-stat (pair, (view, follow, remaining))
     otherwise ObservedStat (stat-found (tree, found), remaining)
 
 walk-linked-stat is fn ((tree : Namespace, view : LinkView, base : Optional Int, bytes : List Int, follow : Boolean), budget : Int) -> LinkedStat
   start-linked ((view, (base, bytes)), (follow, budget))
-    ResolvedName data then observed-stat ((tree, follow), data)
+    ResolvedName data then observed-stat ((tree, view, follow), data)
 
 pub namespace-finish-linked-stat is fn (plan : LinkedStatPlan, budget : Int) -> LinkedStat
   plan
@@ -1776,19 +1781,65 @@ pub namespace-finish-linked-stat is fn (plan : LinkedStatPlan, budget : Int) -> 
 stat-result is fn ((outcome : StatObservation, remaining : Int)) -> StatObservation
   outcome
 
+delegated-stat-request is fn ((view : LinkView, request : (Int, List Int, Boolean, Int))) -> (Int, List Int, Boolean, Int)
+  request
+
 delegated-name-stat is fn ((owner : Int, suffix : List Int, follow : Boolean, remaining : Int)) -> StatObservation
   StatLookup (ExternalPath (owner, suffix))
 
 pub namespace-stat-observation is fn (result : LinkedStat) -> StatObservation
   result
     ObservedStat data then stat-result data
-    DelegatedStat data then delegated-name-stat data
+    DelegatedStat data then delegated-name-stat (delegated-stat-request data)
 
 pub namespace-stat-delegation is fn (result : LinkedStat) -> Optional (Int, List Int, Boolean, Int)
   absent : Optional (Int, List Int, Boolean, Int) is None
   result
     ObservedStat data then absent
-    DelegatedStat data then Some data
+    DelegatedStat data then Some (delegated-stat-request data)
+
+# TK-DEC-566. Only the retained view can resolve an absolute target.
+# A relative reply already includes the provider's parent prefix.
+resume-stat-path is fn (
+  (view : LinkView, owner : Int, follow : Boolean, left : Int), bytes : List Int
+) -> LinkedStat
+  base : Optional Int is None
+  relative-name? bytes
+    true then DelegatedStat (view, (owner, bytes, follow, left))
+    false then walk-linked-stat ((view-tree view, view, base, bytes, follow), left)
+
+resume-stat-link is fn (
+  (view : LinkView, replacement : List Int, tail : List Int),
+  (owner : Int, original : List Int, follow : Boolean, remaining : Int)
+) -> LinkedStat
+  live is (owner > 0) and (remaining > 0)
+  live and (valid-link-reply? (follow, (original, replacement, tail)))
+    false then ObservedStat (StatUnavailable, 0)
+    true then resume-stat-path ((view, owner, follow, remaining - 1), replacement concat tail)
+
+checked-stat-restart is fn (
+  (view : LinkView, pending : (Int, List Int, Boolean, Int)),
+  (returned : (Int, List Int, Boolean, Int), replacement : List Int, tail : List Int)
+) -> LinkedStat
+  pending = returned
+    false then ObservedStat (StatUnavailable, 0)
+    true then resume-stat-link ((view, replacement, tail), pending)
+
+resume-stat-delegation is fn (
+  (view : LinkView, pending : (Int, List Int, Boolean, Int)),
+  reply : Optional ((Int, List Int, Boolean, Int), List Int, List Int)
+) -> LinkedStat
+  reply
+    None then ObservedStat (StatUnavailable, 0)
+    Some fields then checked-stat-restart ((view, pending), fields)
+
+pub namespace-resume-stat is fn (
+  pending : LinkedStat,
+  reply : Optional ((Int, List Int, Boolean, Int), List Int, List Int)
+) -> LinkedStat
+  pending
+    ObservedStat data then ObservedStat (StatUnavailable, 0)
+    DelegatedStat data then resume-stat-delegation (data, reply)
 
 stat-link is fn (found : NameResult) -> Optional (Int, List Int, List Int)
   absent : Optional (Int, List Int, List Int) is None

@@ -926,6 +926,24 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4ComponentContinue.test_relative Ext4ComponentContinue.test_absolute
 ```
 
+### Check a stat restart in the namespace
+
+Review the [synthetic replies](test_stat_restart.py) and the [shared
+namespace](test_open_restart.py). Compare the [root, mount, limit
+and suffix decisions](../../step-4-root-block.md#returning-to-the-namespace-during-stat).
+Only the namespace module is staged. No filesystem reads or descriptor
+requests are part of either comparison.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_stat_restart.py -f -v \
+  StatRestart.test_chain StatRestart.test_root StatRestart.test_shared_budget StatRestart.test_inconsistent
+```
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_open_restart.py -f -v \
+  OpenRestart.test_chain OpenRestart.test_root OpenRestart.test_shared_budget OpenRestart.test_inconsistent OpenRestart.test_intent
+```
+
 ### Check mounted root attributes
 
 Review the [fixed records](test_ext4_root_load.py) and [mount
@@ -1366,7 +1384,7 @@ It refuses workspace creation and tool execution through the harness.
 rtk proxy python3 -B linux-kernel/tools/device-tree/ext4_queue_inputs.py
 ```
 
-Compare the two lines to the [inputs with relative stat traversal](../../step-4-root-block.md#retrying-a-child-read-after-a-failed-copy).
+Compare the two lines to the [inputs with the stat namespace restart](../../step-4-root-block.md#retrying-a-child-read-after-a-failed-copy).
 The earlier [publication](../../step-4-root-block.md#joining-whole-hosted-unions)
 and [retry](../../step-4-root-block.md#initializing-inactive-union-fields)
 measurements used a different version of the file owner. A missing

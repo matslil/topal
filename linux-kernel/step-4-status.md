@@ -341,6 +341,9 @@ destination requires its own permission and matching request.
 The [followed queue lookup](step-4-root-block.md#from-a-followed-link-to-a-stat-record)
 checks inode 11 for `busybox` after fifteen synthetic submissions.
 The no-follow call ends at link inode 13 after ten.
+The [namespace restart](step-4-root-block.md#returning-to-the-namespace-during-stat)
+can cross mounts through an absolute target while preserving the
+original view, follow choice and remaining expansion count.
 The [mounted root](step-4-root-block.md#observing-the-mounted-root)
 uses the retained inode 2 with a separate confirmation of the
 selected mount. No directory listing or further read is needed.

@@ -611,3 +611,17 @@ On refresh recheck root selection, [final flags](../x86_64/abi-and-entry.md#lk-x
 and mount restrictions before widening the [Topal continuation](../../design/source-boot-open.md#tk-vfs-open-restart-001)
 to scoped or restricted lookups.
 
+## LK-CORE-VFS-005 — An absolute target during stat
+
+Linux 7.2.9 uses the [lookup flags](https://github.com/gregkh/linux/blob/v7.2.9/fs/stat.c#L284-L294)
+for [pathname metadata](https://man7.org/linux/man-pages/man2/stat.2.html).
+When a traversed link starts with a slash, the [name walk](https://github.com/gregkh/linux/blob/v7.2.9/fs/namei.c#L2074-L2086)
+returns to the [process root](https://man7.org/linux/man-pages/man7/path_resolution.7.html).
+The [expansion count](https://github.com/gregkh/linux/blob/v7.2.9/fs/namei.c#L1979-L1985)
+applies across that transition. For example, with `a` pointing to
+`/usr/bin`, `lstat("/disk/a/sh")` must resolve `a` and preserve the
+no-follow choice for `sh`. No open file description is needed.
+
+On refresh, check final component flags, root selection, traversal
+limits and trailing separators against the [Topal metadata walk](../../design/boot-stat.md#tk-vfs-stat-restart-001).
+

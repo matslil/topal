@@ -153,7 +153,35 @@ Use a fresh grant for the next operation, including the final
 attribute observation. Preserve credentials and storage state through
 delivery. Do not construct an open request, spend a descriptor or
 turn unsupported resolution into a negative lookup. Absolute text
-needs the process root and a separate namespace decision.
+needs the process root and a [separate namespace decision](#tk-vfs-stat-restart-001).
+
+## TK-VFS-STAT-RESTART-001
+
+TK-DEC-566 keeps the original checked link view with a delegated
+[metadata request](#tk-vfs-stat-link-001). The filesystem sees the
+same four fields as before. Its serialized owner returns those exact
+fields, the replacement path and the unconsumed suffix from the
+same authorized traversal. The reply carries no rights. Do not
+accept a replacement namespace from the provider.
+
+Check the positive mount, name, final follow choice and positive
+remaining count against the pending operation. Require nonempty
+replacement bytes without a terminator. Accept an empty suffix only
+when final following was requested. Otherwise require every remaining
+byte from the separator immediately after the selected component.
+The filesystem identifies the component. The namespace checks the
+boundary and exact suffix. Inconsistent or missing evidence yields
+no observation, application error or delegation.
+
+Spend one expansion. A relative replacement includes the checked
+parent prefix and stays with the same mount. For [absolute text](../knowledge/common/kernel-design.md#lk-core-vfs-005--an-absolute-target-during-stat)
+resolve the combined path at the process root in the retained view.
+Keep the final follow choice and use the reduced budget for any
+further links. A local object, a terminal mount, a new delegation
+and a lookup error remain distinct. Require fresh authorization for
+the selection. There is no descriptor proposal or second pathname
+copy. This covers the immutable ordinary namespace. Live credentials,
+mount changes, scoped roots and native transfer remain separate.
 
 ## TK-X64-STAT-LINK-001
 

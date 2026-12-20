@@ -1901,6 +1901,33 @@ seconds. Both interpreter modes, the hosted x86-64 builds at
 under the 512 MiB limit. Actual permission checks, mount changes,
 absolute stat restarts and native delivery remain unverified.
 
+### Returning to the namespace during stat
+
+[TK-DEC-566](design/boot-stat.md#tk-vfs-stat-restart-001) keeps the
+checked namespace with the operation while the filesystem works
+on its four-field request. The [namespace comparisons](tools/device-tree/README.md#check-a-stat-restart-in-the-namespace)
+use the [same tree as open](#resuming-at-the-process-root).
+
+* With two expansions, `/disk/a//ld` first redirects to `jump//ld`
+  on mount 7. The next reply replaces `jump` by `//usr/bin`.
+  The process root selects mount 8 with `bin//ld`, final following
+  disabled and no expansions left. Replaying the first reply fails.
+* `/` selects the local root, `/usr` selects mount 8 itself and
+  `/lib/ld` selects local file 10. A trailing slash on that file
+  gives a non-directory result. A missing name gives a lookup miss.
+* Reaching file 10 through `/usr/jump/ld` needs two expansions in
+  total. A single expansion gives the link limit at `jump`. A reply
+  that claims to have spent an unavailable expansion is inconsistent.
+* A changed request, empty or invalid replacement, missing reply,
+  dropped separator or mismatched suffix gives no selection or error.
+
+The directory interpreter initially rejected a nested tuple parameter.
+Binding the view and request as separate fields worked in both interpreters.
+The four stat cases passed in 26 seconds and all five open controls
+passed in 36 seconds. Both hosted x86-64 builds, artifact and result
+checks passed at `-O0` and `-O2` under 512 MiB. These checks supply
+invented filesystem replies. They establish the namespace decision only.
+
 ### Observing the mounted root
 
 [TK-DEC-561](design/root-block.md#tk-ext4-root-stat-001) takes the
@@ -3099,6 +3126,14 @@ distinguishes these two callers from earlier runs.
 | Retry | `b853071e1b52428de4b0bdf739bcce2de1ed5630d6d1610f4558aaa04c0b8614` |
 
 Only source identities were checked for these two read callers.
+
+The [namespace restart](#returning-to-the-namespace-during-stat)
+changes the VFS dependency. Only input identities were checked here.
+
+| Caller | Input SHA-256 with the stat namespace restart |
+| --- | --- |
+| Publication | `04b4594ac1fd65d415a67d40ea9b04bf93f7f9f79686bbdf7f7ede0faa6ee0c0` |
+| Retry | `cf5229a064d99e114304c38b74218efe76f1d2f828878183e484cfff4d9c6074` |
 
 #### Hosted compiler resources
 
