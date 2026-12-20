@@ -2381,3 +2381,103 @@ pub namespace-search-report is fn (
   request origin
     None then search-report (UnknownSearch, request)
     Some key then search-report (namespace-search-file (view, (search-name key, request budget)), request)
+
+# TK-DEC-568. A mounted file search retains the original name and
+# permission snapshot even when a link returns to the process root.
+pub FileLookup is Union
+  NoFileLookup
+  SearchingFile : (SearchView, (Int, Int, List Int), Int, FileSearch)
+
+start-file-lookup is fn (
+  (view : SearchView, budget : Int), (owner : Int, serial : Int, path : List Int)
+) -> FileLookup
+  ((owner > 0) and (serial > 0)) and (budget >= 0)
+    false then NoFileLookup
+    true then SearchingFile (view, (owner, serial, path), budget, namespace-search-file (view, (path, budget)))
+
+pub namespace-begin-search is fn (
+  view : SearchView, (origin : Optional (Int, Int, List Int), budget : Int)
+) -> FileLookup
+  origin
+    None then NoFileLookup
+    Some key then start-file-lookup ((view, budget), key)
+
+search-query is fn ((owner : Int, path : List Int, left : Int)) -> (Int, List Int, Boolean, Int)
+  (owner, path, true, left)
+
+lookup-delegation is fn (
+  (view : SearchView, origin : (Int, Int, List Int), budget : Int, result : FileSearch)
+) -> Optional (Int, List Int, Boolean, Int)
+  absent : Optional (Int, List Int, Boolean, Int) is None
+  result
+    OtherOwner fields then Some (search-query fields)
+    otherwise absent
+
+pub namespace-search-delegation is fn (lookup : FileLookup) -> Optional (Int, List Int, Boolean, Int)
+  absent : Optional (Int, List Int, Boolean, Int) is None
+  lookup
+    NoFileLookup then absent
+    SearchingFile fields then lookup-delegation fields
+
+search-replacement is fn (
+  (view : SearchView, owner : Int, left : Int), bytes : List Int
+) -> FileSearch
+  relative-name? bytes
+    true then OtherOwner (owner, bytes, left)
+    false then namespace-search-file (view, (bytes, left))
+
+search-link-reply is fn (
+  (view : SearchView, owner : Int, path : List Int, left : Int),
+  (returned : (Int, List Int, Boolean, Int), text : List Int, tail : List Int)
+) -> FileSearch
+  expected is (owner, path, true, left)
+  matches is (left > 0) and (returned = expected)
+  matches and (valid-link-reply? (true, (path, text, tail)))
+    false then UnknownSearch
+    true then search-replacement ((view, owner, left - 1), text concat tail)
+
+search-link-step is fn (
+  (owner : Int, path : List Int, left : Int),
+  (view : SearchView, reply : Optional ((Int, List Int, Boolean, Int), List Int, List Int))
+) -> FileSearch
+  reply
+    None then UnknownSearch
+    Some fields then search-link-reply ((view, owner, path, left), fields)
+
+resume-file-lookup is fn (
+  (view : SearchView, origin : (Int, Int, List Int), budget : Int, result : FileSearch),
+  reply : Optional ((Int, List Int, Boolean, Int), List Int, List Int)
+) -> FileLookup
+  result
+    OtherOwner fields then SearchingFile (view, origin, budget, search-link-step (fields, (view, reply)))
+    otherwise NoFileLookup
+
+pub namespace-resume-search is fn (
+  lookup : FileLookup, reply : Optional ((Int, List Int, Boolean, Int), List Int, List Int)
+) -> FileLookup
+  lookup
+    NoFileLookup then NoFileLookup
+    SearchingFile fields then resume-file-lookup (fields, reply)
+
+current-search is fn (
+  (view : SearchView, origin : (Int, Int, List Int), budget : Int, result : FileSearch),
+  (expected : (Int, Int, List Int), initial : Int)
+) -> FileSearch
+  (origin = expected) and (budget = initial)
+    true then result
+    false then UnknownSearch
+
+lookup-result is fn (
+  lookup : FileLookup, (origin : (Int, Int, List Int), initial : Int)
+) -> FileSearch
+  lookup
+    NoFileLookup then UnknownSearch
+    SearchingFile fields then current-search (fields, (origin, initial))
+
+pub namespace-end-search is fn (
+  lookup : FileLookup,
+  request : Record (origin : Optional (Int, Int, List Int), budget : Int, denied : Int, missing : Int, not-directory : Int, too-long : Int, loop-code : Int, directory : Int)
+) -> Record (origin : Optional (Int, Int, List Int), selected : Optional (Int, Int, Int), error : Optional Int)
+  request origin
+    None then search-report (UnknownSearch, request)
+    Some key then search-report (lookup-result (lookup, (key, request budget)), request)

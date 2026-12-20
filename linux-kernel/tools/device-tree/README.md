@@ -1412,7 +1412,7 @@ It refuses workspace creation and tool execution through the harness.
 rtk proxy python3 -B linux-kernel/tools/device-tree/ext4_queue_inputs.py
 ```
 
-Compare the two lines to the [inputs with the ext4 stat restart](../../step-4-root-block.md#retrying-a-child-read-after-a-failed-copy).
+Compare the two lines to the [inputs with the mounted file search](../../step-4-root-block.md#retrying-a-child-read-after-a-failed-copy).
 The earlier [publication](../../step-4-root-block.md#joining-whole-hosted-unions)
 and [retry](../../step-4-root-block.md#initializing-inactive-union-fields)
 measurements used a different version of the file owner. A missing
@@ -2223,6 +2223,24 @@ A terminator at byte 4096 leaves 4095 name bytes. An unreadable byte
 there gives `EFAULT`. A readable nonzero byte there gives `ENAMETOOLONG`
 even if a terminator follows. A valid selection still needs permission
 and an immutable reference. See the [limits of these cases](../../step-4-runtime-environments.md#looking-up-the-main-executable).
+
+## Check a program search at a mount
+
+Review the [synthetic delegation replies](test_mounted_search.py)
+and [local entries and search rights](test_path_search.py). Compare
+the [original spelling, selected file and refusal cases](../../step-4-runtime-environments.md#continuing-a-program-search-at-a-mount).
+Only the namespace module is staged. All names are byte lists.
+No application named in the records is opened or started.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_mounted_search.py -f -v \
+  MountedSearch.test_return MountedSearch.test_rights MountedSearch.test_budget MountedSearch.test_binding
+```
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_path_search.py -f -v \
+  PathSearch.test_follow PathSearch.test_delegation PathSearch.test_order PathSearch.test_search_right
+```
 
 ## Check ordinary ELF input and replacement
 

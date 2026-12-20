@@ -388,6 +388,34 @@ stage proposes a check. It cannot grant execution, pin a file, or
 show that the file reaches the input copy. No guest ran. The
 [diagnostic handoff](step-4-status.md#diagnostic-handoff) still applies.
 
+## Continuing a program search at a mount
+
+[TK-DEC-568](design/interpreter-lookup.md#tk-vfs-file-search-001)
+keeps the original identities, search view, name and starting link
+budget. The [mounted search comparisons](tools/device-tree/README.md#check-a-program-search-at-a-mount)
+start in directory 2 and use mount 7 for `/tmp`. The two files
+named `ld` still have different identities.
+
+With three expansions the submitted name `/tmp/a//ld` delegates
+`a//ld`. The first reply replaces `a` with `alias`, preserving
+both separators. The next replaces `alias` with `/lib64`. The
+namespace resolves its own link to `usr/lib` and finds object 5.
+The report keeps the submitted spelling. Replaying a reply, changing
+an origin field or changing the initial allowance withholds the
+result. An unresolved delegation supplies no file or error.
+
+With permission to search the mount but a denial on `/usr`, the
+absolute restart gives `EACCES`. Conflicting or missing observations
+withhold the decision. Two expansions cannot cover a mounted link
+followed by both local links in `/lib64/alias`. The result is `ELOOP`.
+
+The four new cases passed in 25 seconds and four local search
+controls passed in 24 seconds under 512 MiB. Both interpreter modes,
+hosted x86-64 builds at `-O0` and `-O2`, artifact and result checks
+passed. The filesystem replies were fixed data. The owner must
+serialize replies for the same path and pin the permission view.
+These checks do not authorize a program or load file contents.
+
 ## Opening the main program
 
 [TK-DEC-439 and 440](design/exec-input.md#tk-x64-exec-open-001) separate

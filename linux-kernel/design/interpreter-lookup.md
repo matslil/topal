@@ -45,6 +45,36 @@ must pin the tree, link entries, credentials and policy decisions for
 the entire walk. Link creation, separate link metadata, changing
 mounts and live revalidation are outside this immutable view.
 
+## TK-VFS-FILE-SEARCH-001
+
+TK-DEC-568 retains the [local search](#tk-vfs-local-search-001) when
+a mounted filesystem must resolve the next component. Use the same
+operation for an [ordinary program](exec-input.md#tk-x64-exec-lookup-001)
+or its [interpreter](#tk-x64-elf-search-001). Keep the original pair
+of identities, submitted spelling, initial budget and frozen search
+view. A pending delegation carries the mount, exact remaining path,
+final following enabled and the remaining budget. The owner pins
+one caller and serializes replies throughout the operation.
+
+Use the [metadata walk](root-block.md#tk-ext4-stat-path-001) to
+identify a member without allocating a descriptor. The directory
+owner must supply a fresh traversal decision for each step. For
+a [link reply](root-block.md#tk-ext4-stat-restart-001), check the
+exact delegation, positive remaining budget, replacement bytes and
+untouched suffix. Spend one expansion. A relative replacement keeps
+the mount and already includes the checked parent prefix. An absolute
+replacement starts another permission-checked search at the process
+root in the original view. Local and mounted links share the limit.
+Keep the submitted spelling even when every component changes.
+
+Only a completed search with the same original identities, spelling
+and starting budget can supply a selection or an error. Missing
+decisions, stale replies and unresolved delegations give neither.
+Retain the [ordinary search errors and permission checks](../knowledge/x86_64/abi-and-entry.md#lk-x64-elf-002--opening-the-selected-interpreter).
+Neither searching nor seeing metadata admits execution or supplies
+file contents. An immutable view cannot establish live credentials,
+writer exclusion or a mount's execution policy.
+
 ## TK-X64-ELF-SEARCH-001
 
 TK-DEC-406 binds this search to the [ELF file version and spelling](elf-interpreter.md#tk-x64-elf-window-001).

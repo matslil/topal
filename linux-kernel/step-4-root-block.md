@@ -3227,6 +3227,14 @@ changes the filesystem dependency. These are source identities only.
 | Publication | `97838d257a6dd3d1180c85f409685d5aad4857638c9ed686f99d36cf488b2dfd` |
 | Retry | `47d9bd8f67ab8cb2488f97c86bf87072cfa039456b2d9476245008785b3434d8` |
 
+The [mounted file search](step-4-runtime-environments.md#continuing-a-program-search-at-a-mount)
+changes the namespace dependency. Only source identities were checked.
+
+| Caller | Input SHA-256 with the mounted file search |
+| --- | --- |
+| Publication | `186b3486bfc09538e085c6963a69ae80d02da78c0954141a82e804b5b552258f` |
+| Retry | `8414529b7ce2b732e29625ca3e29c566b5631eca514a1339b245e1a3f4bca1a9` |
+
 #### Hosted compiler resources
 
 The initial `bin` case passed both interpreter modes. The unoptimized
