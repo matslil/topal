@@ -344,6 +344,9 @@ The no-follow call ends at link inode 13 after ten.
 The [namespace restart](step-4-root-block.md#returning-to-the-namespace-during-stat)
 can cross mounts through an absolute target while preserving the
 original view, follow choice and remaining expansion count.
+The [ext4 continuation](step-4-root-block.md#returning-an-ext4-stat-link-to-the-namespace)
+keeps link text separate from the remaining bytes. A new search
+requires the destination grant and excludes reads from both walks.
 The [mounted root](step-4-root-block.md#observing-the-mounted-root)
 uses the retained inode 2 with a separate confirmation of the
 selected mount. No directory listing or further read is needed.

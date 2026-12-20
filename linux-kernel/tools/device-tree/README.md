@@ -918,7 +918,7 @@ synthetic. Neither the name nor the link text goes to the host filesystem.
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_stat_follow.py -f -v \
   Ext4StatFollow.test_target Ext4StatFollow.test_child Ext4StatFollow.test_trailing Ext4StatFollow.test_self \
-  Ext4StatFollow.test_binding Ext4StatFollow.test_no_follow Ext4StatFollow.test_no_ticket Ext4StatFollow.test_absolute
+  Ext4StatFollow.test_binding Ext4StatFollow.test_no_follow Ext4StatFollow.test_no_ticket
 ```
 
 ```sh
@@ -942,6 +942,19 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_open_restart.py -f -v \
   OpenRestart.test_chain OpenRestart.test_root OpenRestart.test_shared_budget OpenRestart.test_inconsistent OpenRestart.test_intent
+```
+
+### Check the ext4 stat restart
+
+Review the [two absolute targets](test_ext4_stat_follow.py) and the
+[expected bytes and ticket exclusions](../../step-4-root-block.md#returning-an-ext4-stat-link-to-the-namespace).
+These callers use the [same synthetic source set](#check-a-relative-link-during-stat)
+as the relative cases. The new mount request is an input to the
+filesystem check.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_stat_follow.py -f -v \
+  Ext4StatFollow.test_root_grant Ext4StatFollow.test_absolute
 ```
 
 ### Check mounted root attributes
@@ -1384,7 +1397,7 @@ It refuses workspace creation and tool execution through the harness.
 rtk proxy python3 -B linux-kernel/tools/device-tree/ext4_queue_inputs.py
 ```
 
-Compare the two lines to the [inputs with the stat namespace restart](../../step-4-root-block.md#retrying-a-child-read-after-a-failed-copy).
+Compare the two lines to the [inputs with the ext4 stat restart](../../step-4-root-block.md#retrying-a-child-read-after-a-failed-copy).
 The earlier [publication](../../step-4-root-block.md#joining-whole-hosted-unions)
 and [retry](../../step-4-root-block.md#initializing-inactive-union-fields)
 measurements used a different version of the file owner. A missing

@@ -4345,58 +4345,95 @@ pub path-stat-error is fn (result : PathStat, (missing : Int, not-directory : In
     StatBaseFile then Some not-directory
     otherwise absent
 
-# TK-DEC-565. A metadata continuation carries no slot proposal.
-# Publish a replacement request only with its first scheduled read.
+# TK-DEC-565 and TK-DEC-567. Only the namespace can select the root.
+# Keep the prior request, replacement and untouched tail together.
+StatLinkStep is Union
+  StatFollowed : ((Int, List Int, Boolean, Int), List Int, List Int)
+
 pub StatFollow is Union
   NoStatFollow
   StatLinkLimit
-  StatLinkSearch : (ComponentLoad, (Int, List Int, Boolean, Int))
+  StatLinkSearch : (ComponentLoad, (Int, List Int, Boolean, Int), StatLinkStep)
+  StatLinkAbsolute : (List Int, StatLinkStep)
 
-stat-restarted is fn (next : ComponentLoad, request : (Int, List Int, Boolean, Int)) -> StatFollow
+stat-restarted is fn (
+  next : ComponentLoad, (request : (Int, List Int, Boolean, Int), step : StatLinkStep)
+) -> StatFollow
   component-request next
     None then NoStatFollow
-    Some selection then StatLinkSearch (next, request)
+    Some selection then StatLinkSearch (next, request, step)
 
 stat-restart-name is fn (
   (load : ComponentLoad, entry : WalkEntry, tickets : List Int, size : Int),
-  request : (Int, List Int, Boolean, Int)
+  (request : (Int, List Int, Boolean, Int), step : StatLinkStep)
 ) -> StatFollow
   rows : List (Int, Int, Int, List Int) is Empty
   walk is resume-block (entry, 0, size, tickets, rows)
-  stat-restarted (resume-component (load, walk), request)
+  stat-restarted (resume-component (load, walk), (request, step))
+
+stat-redirect-to is fn (
+  (owner : Int, path : List Int, follow : Boolean, remaining : Int), suffix : List Int
+) -> (Int, List Int, Boolean, Int)
+  (owner, suffix, follow, remaining - 1)
 
 stat-restart-directory is fn (
   (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), previous : WalkQuery),
-  (load : ComponentLoad, tickets : List Int, name : List Int, suffix : List Int, owner : Int, follow : Boolean, remaining : Int)
+  (load : ComponentLoad, tickets : List Int, name : List Int, prior : (Int, List Int, Boolean, Int), text : List Int, tail : List Int)
 ) -> StatFollow
-  request is (owner, (directory-prefix path) concat suffix, follow, remaining)
+  replacement is (directory-prefix path) concat text
+  request is stat-redirect-to (prior, replacement concat tail)
+  step is StatFollowed (prior, replacement, tail)
   updated is DirectoryAt (observation, directory, path, StatName (name, request))
   walk-origin ((observation, directory), Some name)
     None then NoStatFollow
-    Some size then stat-restart-name ((load, updated, tickets, size), request)
-
-stat-restart-at is fn (
-  (entry : WalkEntry, tickets : List Int),
-  (load : ComponentLoad, name : List Int, suffix : List Int, owner : Int, follow : Boolean, remaining : Int)
-) -> StatFollow
-  entry
-    DirectoryAt fields then stat-restart-directory (fields, (load, tickets, name, suffix, owner, follow, remaining))
+    Some size then stat-restart-name ((load, updated, tickets, size), (request, step))
 
 stat-relative-link is fn (
-  (load : ComponentLoad, name : List Int, suffix : List Int, owner : Int, follow : Boolean, remaining : Int),
-  origin : LinkOrigin
+  (entry : WalkEntry, tickets : List Int, load : ComponentLoad, prior : (Int, List Int, Boolean, Int), text : List Int, tail : List Int),
+  name : Optional List Int
+) -> StatFollow
+  name
+    None then NoStatFollow
+    Some key then stat-restart-at (entry, (load, tickets, key, prior, text, tail))
+
+stat-restart-at is fn (
+  entry : WalkEntry,
+  (load : ComponentLoad, tickets : List Int, name : List Int, prior : (Int, List Int, Boolean, Int), text : List Int, tail : List Int)
+) -> StatFollow
+  entry
+    DirectoryAt fields then stat-restart-directory (fields, (load, tickets, name, prior, text, tail))
+
+stat-link-kind is fn (
+  (entry : WalkEntry, tickets : List Int),
+  (load : ComponentLoad, prior : (Int, List Int, Boolean, Int), text : List Int, tail : List Int)
+) -> StatFollow
+  text
+    Empty then NoStatFollow
+    Entry (first, rest) then stat-link-start ((entry, tickets, first), (load, prior, text, tail))
+
+stat-link-start is fn (
+  (entry : WalkEntry, tickets : List Int, first : Int),
+  (load : ComponentLoad, prior : (Int, List Int, Boolean, Int), text : List Int, tail : List Int)
+) -> StatFollow
+  first = 47
+    true then StatLinkAbsolute (tickets, StatFollowed (prior, text, tail))
+    false then stat-relative-link ((entry, tickets, load, prior, text, tail), filesystems ext4-directory relative-name text)
+
+stat-expand-link is fn (
+  (load : ComponentLoad, prior : (Int, List Int, Boolean, Int), text : List Int, tail : List Int), origin : LinkOrigin
 ) -> StatFollow
   origin
     NoLinkOrigin then NoStatFollow
-    LinkParent parent then stat-restart-at (parent, (load, name, suffix, owner, follow, remaining))
+    LinkParent parent then stat-link-kind (parent, (load, prior, text, tail))
 
-stat-expand-link is fn (
+stat-link-budget is fn (
   (load : ComponentLoad, text : List Int, tail : List Int),
-  (owner : Int, follow : Boolean, remaining : Int)
+  (owner : Int, path : List Int, follow : Boolean, remaining : Int)
 ) -> StatFollow
-  filesystems ext4-directory relative-name text
-    None then NoStatFollow
-    Some name then stat-relative-link ((load, name, text concat tail, owner, follow, remaining - 1), link-origin (component-target load))
+  prior is (owner, path, follow, remaining)
+  remaining = 0
+    true then StatLinkLimit
+    false then stat-expand-link ((load, prior, text, tail), link-origin (component-target load))
 
 stat-traverse-link is fn (
   (load : ComponentLoad, text : List Int, tail : List Int),
@@ -4404,14 +4441,7 @@ stat-traverse-link is fn (
 ) -> StatFollow
   follow or (not (empty? tail))
     false then NoStatFollow
-    true then stat-link-budget ((load, text, tail), (owner, follow, remaining))
-
-stat-link-budget is fn (
-  (load : ComponentLoad, text : List Int, tail : List Int), (owner : Int, follow : Boolean, remaining : Int)
-) -> StatFollow
-  remaining = 0
-    true then StatLinkLimit
-    false then stat-expand-link ((load, text, tail), (owner, follow, remaining))
+    true then stat-link-budget ((load, text, tail), (owner, path, follow, remaining))
 
 stat-link-grant is fn (
   (load : ComponentLoad, expected : (Int, List Int, Boolean, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
@@ -4452,7 +4482,7 @@ stat-link-authorized is fn (
     None then NoStatFollow
     Some permission then stat-link-selection (load, permission)
 
-stat-continued-request is fn ((load : ComponentLoad, request : (Int, List Int, Boolean, Int))) -> Optional (Int, List Int, Boolean, Int)
+stat-continued-request is fn ((load : ComponentLoad, request : (Int, List Int, Boolean, Int), step : StatLinkStep)) -> Optional (Int, List Int, Boolean, Int)
   Some request
 
 pub stat-follow-request is fn (step : StatFollow) -> Optional (Int, List Int, Boolean, Int)
@@ -4461,7 +4491,7 @@ pub stat-follow-request is fn (step : StatFollow) -> Optional (Int, List Int, Bo
     StatLinkSearch fields then stat-continued-request fields
     otherwise absent
 
-stat-continued-load is fn ((load : ComponentLoad, request : (Int, List Int, Boolean, Int))) -> ComponentLoad
+stat-continued-load is fn ((load : ComponentLoad, request : (Int, List Int, Boolean, Int), step : StatLinkStep)) -> ComponentLoad
   load
 
 pub stat-follow-load is fn (step : StatFollow) -> ComponentLoad
@@ -4473,6 +4503,27 @@ pub stat-follow-error is fn (step : StatFollow, exhausted : Int) -> Optional Int
   absent : Optional Int is None
   step
     StatLinkLimit then Some exhausted
+    otherwise absent
+
+stat-reply is fn (step : StatLinkStep) -> Optional ((Int, List Int, Boolean, Int), List Int, List Int)
+  step
+    StatFollowed fields then Some fields
+
+stat-relative-reply is fn (
+  (load : ComponentLoad, request : (Int, List Int, Boolean, Int), step : StatLinkStep)
+) -> Optional ((Int, List Int, Boolean, Int), List Int, List Int)
+  stat-reply step
+
+stat-absolute-reply is fn (
+  (tickets : List Int, step : StatLinkStep)
+) -> Optional ((Int, List Int, Boolean, Int), List Int, List Int)
+  stat-reply step
+
+pub stat-continuation is fn (result : StatFollow) -> Optional ((Int, List Int, Boolean, Int), List Int, List Int)
+  absent : Optional ((Int, List Int, Boolean, Int), List Int, List Int) is None
+  result
+    StatLinkSearch fields then stat-relative-reply fields
+    StatLinkAbsolute fields then stat-absolute-reply fields
     otherwise absent
 
 pub component-descend is fn (
@@ -4522,6 +4573,50 @@ carry-reads is fn (prior : List Int, fresh : RootWalk) -> RootWalk
   fresh
     UnavailableWalk then UnavailableWalk
     DirectoryWalk fields then retain-reads (prior, fields)
+
+# The owner supplies the destination chosen by namespace-resume-stat.
+# A pinned link in that view can consume more than one expansion in total.
+same-stat-intent? is fn (
+  (mount : Int, original : List Int, follow : Boolean, limit : Int),
+  (owner : Int, path : List Int, following : Boolean, left : Int)
+) -> Boolean
+  (follow = following) and ((left >= 0) and (left < limit))
+
+stat-restart-intent? is fn (
+  (prior : (Int, List Int, Boolean, Int), replacement : List Int, tail : List Int),
+  next : (Int, List Int, Boolean, Int)
+) -> Boolean
+  same-stat-intent? (prior, next)
+
+stat-restart-allowed? is fn (step : StatLinkStep, next : (Int, List Int, Boolean, Int)) -> Boolean
+  step
+    StatFollowed fields then stat-restart-intent? (fields, next)
+
+stat-restart-granted is fn (
+  (entry : RootEntry, request : Optional (Int, List Int, Boolean, Int), tickets : List Int, step : StatLinkStep),
+  (expected : (Int, List Int, Boolean, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> RootWalk
+  stat-restart-allowed? (step, expected)
+    false then UnavailableWalk
+    true then carry-reads (tickets, stat-granted-root ((entry, request), (expected, allowed)))
+
+stat-restart-absolute is fn (
+  (tickets : List Int, step : StatLinkStep),
+  (entry : RootEntry, request : Optional (Int, List Int, Boolean, Int),
+   grant : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)))
+) -> RootWalk
+  grant
+    None then UnavailableWalk
+    Some permission then stat-restart-granted ((entry, request, tickets, step), permission)
+
+pub stat-restart-root is fn (
+  (source : StatFollow, entry : RootEntry),
+  (request : Optional (Int, List Int, Boolean, Int),
+   grant : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)))
+) -> RootWalk
+  source
+    StatLinkAbsolute fields then stat-restart-absolute (fields, (entry, request, grant))
+    otherwise UnavailableWalk
 
 same-opening? is fn (
   (mount : Int, path : Optional List Int, id : Int, write : Boolean, required : Boolean, follow : Boolean, limit : Int),

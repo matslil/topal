@@ -1898,8 +1898,9 @@ After that correction all eight stat cases passed in 583 seconds.
 The existing relative and absolute open controls passed in 130
 seconds. Both interpreter modes, the hosted x86-64 builds at
 `-O0` and `-O2`, artifact checks and result comparisons passed
-under the 512 MiB limit. Actual permission checks, mount changes,
-absolute stat restarts and native delivery remain unverified.
+under the 512 MiB limit. The [namespace comparison](#returning-to-the-namespace-during-stat)
+covers absolute text separately. Actual permission checks, mount
+changes and native delivery remain unverified.
 
 ### Returning to the namespace during stat
 
@@ -1927,6 +1928,36 @@ The four stat cases passed in 26 seconds and all five open controls
 passed in 36 seconds. Both hosted x86-64 builds, artifact and result
 checks passed at `-O0` and `-O2` under 512 MiB. These checks supply
 invented filesystem replies. They establish the namespace decision only.
+
+### Returning an ext4 stat link to the namespace
+
+[TK-DEC-567](design/root-block.md#tk-ext4-stat-restart-001)
+separates the original request, link replacement and unconsumed
+bytes. The [component comparisons](tools/device-tree/README.md#check-the-ext4-stat-restart)
+use checksummed directory and inode records.
+
+| Selection | Expected observation |
+| --- | --- |
+| `bin//sh//x` with relative text `gone` | Retain the original spelling, return replacement `bin/gone` and tail `//x`, then search the same parent. |
+| `sh` pointing to `/bin/busybox` | Supply that text and an empty tail without starting a relative search. An unstable decision or a different inode view supplies no reply. |
+| `sh//ld` with final following disabled | Keep the two leading slashes, `usr/`, byte 255 and the separate `//ld` tail. |
+| An exhausted self-link | No continuation accompanies the confirmed link limit. |
+
+For the third case the test owner supplies mount 8 and a new root
+grant. The destination accepts ticket 18. It refuses the earlier
+root, directory and link tickets 14, 16 and 17 and the destination
+root ticket 24. A changed follow choice, unchanged or negative
+allowance, invalid mount, missing grant, wrong inode or different
+request cannot start the new walk. The filesystem checks the grant
+against the request. The [namespace](#returning-to-the-namespace-during-stat)
+is responsible for choosing that request and accounting for further
+links in its view.
+
+All nine component cases passed in 656 seconds under 512 MiB,
+including the [relative controls](#following-a-relative-link-during-stat).
+Both interpreter modes, the hosted x86-64 builds at `-O0` and `-O2`,
+artifact checks and results passed. These inputs establish neither
+live authorization nor native delivery.
 
 ### Observing the mounted root
 
@@ -3134,6 +3165,14 @@ changes the VFS dependency. Only input identities were checked here.
 | --- | --- |
 | Publication | `04b4594ac1fd65d415a67d40ea9b04bf93f7f9f79686bbdf7f7ede0faa6ee0c0` |
 | Retry | `cf5229a064d99e114304c38b74218efe76f1d2f828878183e484cfff4d9c6074` |
+
+The [ext4 continuation](#returning-an-ext4-stat-link-to-the-namespace)
+changes the filesystem dependency. These are source identities only.
+
+| Caller | Input SHA-256 with the ext4 stat restart |
+| --- | --- |
+| Publication | `97838d257a6dd3d1180c85f409685d5aad4857638c9ed686f99d36cf488b2dfd` |
+| Retry | `47d9bd8f67ab8cb2488f97c86bf87072cfa039456b2d9476245008785b3434d8` |
 
 #### Hosted compiler resources
 

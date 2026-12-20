@@ -1,4 +1,4 @@
-"""TK-DEC-565. Continue a metadata query on fixed ext4 records."""
+"""TK-DEC-565 and TK-DEC-567. Continue a metadata query on fixed ext4 records."""
 
 import unittest
 
@@ -20,6 +20,7 @@ follow-link is filesystems ext4 component-stat-follow
 redirect is filesystems ext4 stat-follow-request
 resume-link is filesystems ext4 stat-follow-load
 link-error is filesystems ext4 stat-follow-error
+reply is filesystems ext4 stat-continuation
 grant is Some (q, link-id)
 step is follow-link (linked, (grant, true))
 restarted is resume-link step
@@ -97,6 +98,7 @@ received is inspect-stat ((selected, updated), (no-grant, true))
                  + self.bind("file-data", link_inode(text)) + CHILD + END + OBSERVE)
         self.compare_path([
             ("updated", request),
+            ("reply step", display(Some(((7, b"bin//sh//x", False, 1), b"bin/gone", b"//x")))),
             ("query restarted", plan(21, 3)),
             ("query confirmed", plan(22, 27)),
             ("phase finished", "ComponentMissing"),
@@ -120,6 +122,7 @@ received is inspect-stat ((finished, updated), (no-grant, true))
             ("request again", display(Some((7, b"sh", True, 0)))),
             ("link-error (old, -40)", "None"),
             ("link-error (limit, -40)", "Some -40"),
+            ("reply limit", "None"),
             ("redirect limit", "None"),
             ("query (resume-link limit)", "None"),
         ], AGAIN + """
@@ -151,8 +154,42 @@ none : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, I
         self.follow([("step", "NoStatFollow"), ("link-error (step, -40)", "None")], stop=18)
 
     def test_absolute(self):
-        self.follow([("step", "NoStatFollow"), ("link-error (step, -40)", "None")],
-                    text=b"/bin/busybox")
+        text = b"/bin/busybox"
+        self.follow([
+            ("reply step", display(Some(((7, b"sh", True, 1), text, b"")))),
+            ("updated", "None"),
+            ("query restarted", "None"),
+            ("link-error (step, -40)", "None"),
+            ("reply (follow-link (linked, (grant, false)))", "None"),
+            ("reply (follow-link (linked, (Some (q, file-id), true)))", "None"),
+        ], text=text)
+
+    def test_root_grant(self):
+        text = b"//usr/\xff"
+        self.follow([
+            ("reply step", display(Some(((7, b"sh//ld", False, 3), text, b"//ld")))),
+            ("query (begin (valid, (14, 21, 1024)))", "None"),
+            ("query (begin (valid, (16, 21, 1024)))", "None"),
+            ("query (begin (valid, (17, 21, 1024)))", "None"),
+            ("query (begin (valid, (24, 26, 1024)))", "None"),
+            ("query (begin (valid, (18, 21, 1024)))", plan(18, 3)),
+            ("blocked", display([True] * 4 + [False])),
+            ("again ((step, entry), (Some good, missing-grant))", "UnavailableWalk"),
+            ("again ((step, entry), (Some good, Some (good, link-id)))", "UnavailableWalk"),
+            ("again ((step, entry), (Some good, Some (q, root-id)))", "UnavailableWalk"),
+        ], self.bind("new-name", b"\xff//ld") + """
+again is filesystems ext4 stat-restart-root
+failed? is filesystems ext4 root-walk-failed?
+good is (8, new-name, false, 1)
+other-root is load-root ((observed, 24, 256), Some (facts, 24, 8448, 256, item))
+valid is again ((step, other-root), (Some good, Some (good, root-id)))
+missing-grant : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)) is None
+choices : List (Int, List Int, Boolean, Int) is Empty
+flags is choices append (8, new-name, true, 1) append (8, new-name, false, 3)
+counts is flags append (8, new-name, false, -1) append (0, new-name, false, 1) append good
+results : List Boolean is Empty
+blocked is counts fold results { seen, next } seen append (failed? (again ((step, entry), (Some next, Some (next, root-id)))))
+""", text=text, path=b"sh//ld", follow=False, allowance=3)
 
 
 if __name__ == "__main__":

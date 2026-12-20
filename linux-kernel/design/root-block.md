@@ -1068,6 +1068,28 @@ the [ordinary stat error ordering](#tk-ext4-stat-result-001).
 Do not treat an absolute target or parent reference as a relative
 ordinary name. The owner must resolve such paths separately.
 
+## TK-EXT4-STAT-RESTART-001
+
+TK-DEC-567 returns a checked [stat expansion](#tk-ext4-stat-follow-001)
+to the [original namespace](boot-stat.md#tk-vfs-stat-restart-001).
+Keep the exact prior request, replacement and untouched tail separate.
+For relative text, include the verified directory prefix and require
+agreement between the local search and the new namespace delegation.
+For absolute text, keep every byte from the first slash and all previous
+read tickets, including the link inode ticket. Produce no local search
+or attributes. The namespace can select a local object or a terminal
+mount without another component search.
+
+Only the absolute case can start a new [root query](#tk-ext4-stat-path-001).
+The serialized owner must use the destination selected by the VFS
+and a fresh grant for that exact request and root view. Preserve the
+follow choice and require a smaller nonnegative allowance. Further
+links in the retained view may have consumed additional expansions.
+The destination owner supplies the new read interval and capacity.
+Exclude the tickets from both the old search and the destination root
+in a shared ticket domain. No continuation authorizes a descriptor,
+changes a mount or establishes live permission.
+
 ## TK-EXT4-ROOT-STAT-001
 
 TK-DEC-561 observes the [allocated root](#tk-ext4-root-load-001) when
