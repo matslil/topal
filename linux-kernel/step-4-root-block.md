@@ -2262,6 +2262,37 @@ passed both interpreter modes, hosted x86-64 builds, artifact checks
 and results at `-O0` and `-O2` in 241 seconds under 512 MiB without
 swap. These cases use one grant per file.
 
+### Renewing a grant without a new lookup
+
+[TK-DEC-615](design/root-block.md#tk-ext4-program-renew-001) keeps
+the storage target when the next window needs more block tickets.
+The [owner](kernel/filesystems/ext4.t) rechecks every idle view and
+version. The caller identifies one description and its exact remaining
+interval. Only the unused part of the new grant can supply future
+reads. The earlier intervals still exclude tickets.
+
+The [single-file case](tools/device-tree/README.md#check-renewal-of-block-tickets)
+changes [21, 25) to [27, 29) and then to [30, 34). The next request
+uses ticket 30. A second description can take [25, 27) or [29, 30)
+but cannot reuse any part of the three intervals. The case checks
+busy storage, incomplete observations, a stale cursor, the wrong
+owner, invalid bounds and reuse of the last lookup ticket.
+
+The [two searches](#excluding-both-searches-from-storage-grants)
+spend different tickets. Renewing the first file with [22, 23)
+is possible before the join. It then conflicts with the second
+search even after a later renewal. Joining in either order must
+fail. If the pair is already together, renewal checks both
+searches immediately. These callers supply the VFS observations.
+The queue owner still has to reserve all unrelated work.
+
+The interpreter required separate parameter names for the two
+backings. It also rejected an `Entry` constructor ending in a
+variable. The first grant uses a singleton ending in `Empty`.
+Subsequent grants use `append`. Both renewal cases passed directory
+and file interpretation, hosted x86-64 builds, artifact checks and
+results at `-O0` and `-O2` in 155 seconds under 512 MiB without swap.
+
 ### Checking idle storage against both file versions
 
 [TK-DEC-612](design/root-block.md#tk-ext4-program-versions-001)
@@ -3993,6 +4024,15 @@ identified these inputs without building or running either caller.
 | --- | --- |
 | Publication | `3050448b0a69c8d4e16e2bc6dff211afc7e9a5460f07179d112b444414257f06` |
 | Retry | `675f2a90d53f20bdec63d565fb97775b4a388395745b8f8f380f8bb90055e675` |
+
+After [grant renewal](#renewing-a-grant-without-a-new-lookup) the
+same source comparison produced these identities. The earlier
+resource measurements remain specific to their recorded inputs.
+
+| Caller | Input SHA-256 with grant renewal |
+| --- | --- |
+| Publication | `6ba0dfb57eabbfcff7b4f1b38b94d9bb64c57d558e33072d99ca668ae884f0d9` |
+| Retry | `4f33159a94d7f1f6bff1844481940820988c38259822d4b6a9fb974db3e0eeff` |
 
 #### Limiting lookahead in large modules
 

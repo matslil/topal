@@ -1020,6 +1020,21 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4StoragePair.test_grants Ext4StoragePair.test_search_tickets Ext4StoragePair.test_versions
 ```
 
+### Check renewal of block tickets
+
+Use the [paired read builds](#build-the-tools-for-paired-ext4-reads).
+Review the [two synthetic searches](test_ext4_storage_pair.py) and
+[renewal proposals](test_ext4_renewal.py). Compare the [old intervals,
+gaps and first new ticket](../../step-4-root-block.md#renewing-a-grant-without-a-new-lookup)
+against each lookup and each grant. These callers supply the views
+and versions directly. The four modules are CRC32C, ext4 and its
+directory and extent helpers.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_renewal.py -f -v \
+  Ext4Renewal.test_history Ext4Renewal.test_searches
+```
+
 ### Check interleaved VFS and ext4 reads
 
 Review the [three windows](test_ext4_program_ranges.py), [storage

@@ -17,7 +17,7 @@ second-store is store (peer, (101, 25, 27, 1024))
 """
 
 
-class Ext4StoragePair(StorageComparison):
+class RootFileComparison(StorageComparison):
     def compare_root_file(self, cases, extra):
         # The root and nested paths both lead to inode 13.
         data = inode(13, mode=0o100555, size=120, sectors=2, mapping=leaf((0, 1, 30)))
@@ -27,18 +27,23 @@ complete is accept (searched, (waiting is false, delivered is Some (facts, 17, 1
         self.compare_path(cases, setup + extra, path=b"shell", stop=18, mount=8,
                           follow=True, allowance=40, file_id=VIEW)
 
-    def test_search_tickets(self):
-        # Two names for inode 13 share the original root observation.
-        # The walks spend 15..17 and 20..22. Both storage grants may use
-        # gaps, but neither can reuse even the other walk's final ticket.
-        setup = self.bind("alternate", b"alt") + """
+    def second_search(self):
+        return self.bind("alternate", b"alt") + """
 alias is (8, alternate, true, 40)
 second-walk is start-stat (entry, (Some alias, Some (alias, root-id)))
 second is begin (second-walk, (20, 23, 1024))
 got-map is accept (second, (waiting is false, delivered is Some (facts, 20, 3072, 1024, bitmap)))
 got-page is accept (got-map, (waiting is false, delivered is Some (facts, 21, 25600, 1024, first)))
 got-file is accept (got-page, (waiting is false, delivered is Some (facts, 22, 11264, 256, data)))
-""" + STORAGE_SOURCE + """
+"""
+
+
+class Ext4StoragePair(RootFileComparison):
+    def test_search_tickets(self):
+        # Two names for inode 13 share the original root observation.
+        # The walks spend 15..17 and 20..22. Both storage grants may use
+        # gaps, but neither can reuse even the other walk's final ticket.
+        setup = self.second_search() + STORAGE_SOURCE + """
 peer is program (got-file, (Some (alias, 42, file-id), true))
 join-files is filesystems ext4 program-storage-pair
 main is store (provider, (101, 18, 20, 1024))

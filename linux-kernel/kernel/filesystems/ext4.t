@@ -4618,6 +4618,81 @@ pub program-storage-versions is fn (
     StoredProgram files then idle-program-versions (files, current)
     otherwise missing
 
+# TK-DEC-615. A later grant can replace an idle interval, even if
+# the last metadata read left too few tickets for the next window.
+unused-interval? is fn (
+  (target : MemberTarget, object : Int, id : Int, grants : List (Int, Int), next : Int, stop : Int, space : Int),
+  interval : (Int, Int)
+) -> Boolean
+  (fresh-program-grant? (target, interval)) and (outside-grants? (grants, interval))
+
+clear-of-file? is fn (file : ProgramBacking, interval : (Int, Int)) -> Boolean
+  file
+    NoProgramBacking then true
+    PrivateBacking fields then unused-interval? (fields, interval)
+
+renew-backing is fn (
+  (target : MemberTarget, object : Int, id : Int, grants : List (Int, Int), next : Int, stop : Int, space : Int),
+  (owner : (Int, Int), remaining : (Int, Int), interval : (Int, Int))
+) -> ProgramBacking
+  ((object, id) = owner) and ((next, stop) = remaining)
+    false then NoProgramBacking
+    true then with-grant ((target, object, id, grants, space), interval)
+
+with-grant is fn (
+  (target : MemberTarget, object : Int, id : Int, grants : List (Int, Int), space : Int),
+  (first : Int, stop : Int)
+) -> ProgramBacking
+  history is grants append (first, stop)
+  PrivateBacking (target, object, id, history, first, stop, space)
+
+replace-grant is fn (file : ProgramBacking, proposal : ((Int, Int), (Int, Int), (Int, Int))) -> ProgramBacking
+  file
+    NoProgramBacking then NoProgramBacking
+    PrivateBacking fields then renew-backing (fields, proposal)
+
+renew-other is fn (file : ProgramBacking, renewed : ProgramBacking) -> ProgramStorage
+  renewed
+    NoProgramBacking then NoProgramStorage
+    PrivateBacking fields then StoredProgram (file, renewed)
+
+renew-one is fn (
+  (file : ProgramBacking, peer : ProgramBacking),
+  proposal : ((Int, Int), (Int, Int), (Int, Int))
+) -> ProgramStorage
+  renewed is replace-grant (file, proposal)
+  renewed
+    PrivateBacking fields then StoredProgram (renewed, peer)
+    NoProgramBacking then renew-other (file, replace-grant (peer, proposal))
+
+positive-grant? is fn ((first : Int, stop : Int)) -> Boolean
+  (first > 0) and (first < stop)
+
+renew-files is fn (
+  (file : ProgramBacking, peer : ProgramBacking),
+  (owner : (Int, Int), remaining : (Int, Int), interval : (Int, Int))
+) -> ProgramStorage
+  free is (clear-of-file? (file, interval)) and (clear-of-file? (peer, interval))
+  (positive-grant? interval) and free
+    false then NoProgramStorage
+    true then renew-one ((file, peer), (owner, remaining, interval))
+
+renew-verified is fn (
+  (file : ProgramBacking, peer : ProgramBacking),
+  (current : (List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), List (Int, Int, Int)), proposal : ((Int, Int), (Int, Int), (Int, Int)))
+) -> ProgramStorage
+  empty? (idle-program-versions ((file, peer), current))
+    true then NoProgramStorage
+    false then renew-files ((file, peer), proposal)
+
+pub program-storage-renew is fn (
+  (storage : ProgramStorage, current : (List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), List (Int, Int, Int))),
+  proposal : ((Int, Int), (Int, Int), (Int, Int))
+) -> ProgramStorage
+  storage
+    StoredProgram files then renew-verified (files, (current, proposal))
+    otherwise NoProgramStorage
+
 program-count is fn (
   (device : Int, generation : Int, base : Int, span : Int, number : Int, version : Int, size : Int, mode : Int, links : Int),
   (offset : Int, count : Int)

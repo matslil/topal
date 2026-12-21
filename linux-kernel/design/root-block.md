@@ -965,6 +965,34 @@ the searches. An empty interval contains no ticket. Adjacent grants
 and unused gaps between disjoint intervals remain available. Do
 not replace the history with a single span across a gap.
 
+## TK-EXT4-PROGRAM-RENEW-001
+
+TK-DEC-615 lets the owner supply more block tickets after inspecting
+the program tables. The required segment reads may only become known
+after the metadata windows have spent their grants. Keep the selected
+files and their original pins. Never reopen either pathname to obtain
+more tickets.
+
+Use the [idle version check](#tk-ext4-program-versions-001) on the
+complete reader set. The owner supplies the object and description
+to renew, the exact next ticket and exclusive end still held for
+that description, and a new half-open interval. Match the description
+independently of which file was read last. Require a positive first
+ticket and a strictly greater end. Exclude both lookup histories
+and [every grant](#tk-ext4-program-history-001) on both files,
+including the whole unused suffix of the grant being replaced.
+Gaps remain usable. A direct load checks its one file.
+
+On success retire the entire prior interval, including unused tickets.
+Keep the verified target, object, description, capacity, prior bounds,
+other file and storage order. Record the new interval and start at its
+first ticket. A mismatch, a pending read or an outstanding VFS answer
+withholds the whole result. The owner must use only the successful
+successor, serialize transitions, check current approvals, bound the
+number of grants and reserve tickets against all other queue users.
+Renewal itself issues no request and does not guarantee enough
+capacity or tickets to complete the remaining reads.
+
 ## TK-EXT4-FILE-COLLECTION-001
 
 TK-DEC-549 binds [each piece](#tk-ext4-file-load-001) to the

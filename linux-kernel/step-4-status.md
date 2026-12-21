@@ -567,6 +567,10 @@ The [second grant](step-4-root-block.md#retaining-both-storage-grants)
 must be disjoint even from tickets the first file already used.
 The storage owner also excludes [both lookup histories](step-4-root-block.md#excluding-both-searches-from-storage-grants)
 from each original grant when the second reader joins.
+The [renewal check](step-4-root-block.md#renewing-a-grant-without-a-new-lookup)
+keeps the original files pinned as storage grants change. It
+excludes all earlier intervals, even unused tickets from grants
+retired before the second lookup.
 The [attachment check](step-4-root-block.md#attaching-a-second-search-to-existing-storage)
 ties the interpreter's search and provider to the retained VFS key
 and the main file's idle storage before joining the two grants.
