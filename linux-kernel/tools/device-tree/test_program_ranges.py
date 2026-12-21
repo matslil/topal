@@ -3,7 +3,7 @@
 import unittest
 
 from test_device_tree import Some, display
-from test_range_main import BACKING, MainComparison, OPEN
+from test_range_main import BACKING, MainComparison, OPEN, SUBMITTED
 from test_range_retention import CHOICE, KEY, PEER
 
 
@@ -37,6 +37,45 @@ CLOSED = "ProgramCloseResults (RangeMainReleased, RangeRetentionReleased)"
 
 
 class ProgramRanges(MainComparison):
+    def test_provider(self):
+        # Two names can have the same object and view. Keep the two
+        # different mount paths even across retirement of a window.
+        original = Some((31, 7, SUBMITTED))
+        origin = Some(KEY[:3])
+        query = (7, b"ld", True, 39)
+        main = display(Some((original, query, 101, 41, BACKING)))
+        other = display(Some((origin, query, 102, 42, PEER)))
+        alias = display(Some((origin, (8, b"target", True, 38), 101, 42, BACKING)))
+        self.compare_main([
+            ("provider (direct, 41)", main),
+            ("provider (direct, 42)", "None"),
+            ("provider (single-file closed, 41)", "None"),
+            ("provider (pair, 41)", main),
+            ("provider (pair, 42)", other),
+            ("provider (pair, 43)", "None"),
+            ("provider (pair, 0)", "None"),
+            ("provider (aliases, 41)", main),
+            ("provider (aliases, 42)", alias),
+            *[(f"provider ({state}, {number})", "None")
+              for state in ("first", "second", "whole") for number in (41, 42)],
+            ("provider (stop-read first, 42)", other),
+            ("provider (stop-read whole, 41)", main),
+            ("provider (stop-read whole, 42)", alias),
+            ("close-files whole", CLOSED),
+        ], f"""
+provider is vfs immutable-file range-program-provider
+target : List Int is {display(b"target")}
+dest is (8, target, true, 38)
+alt is pin (Some (dest, 8, backing, storage, times), Some (source, dest, 8, backing, 101))
+request is Some (101, 41, spelling, 101, 5, 493, 42)
+permit is grant with (confirmed is request, query is dest, view is backing)
+aliases is both-files ((main, alt, request), permit)
+next is begin-read (aliases, (5, Some (8, 101, 42, 0, 5)))
+data : List Int is {display(b"hello")}
+piece is Some (backing, 0, data)
+whole is confirm-read ((next, piece), (Some (42, 0, 5), piece, done))
+""", source=SETUP)
+
     def test_attach(self):
         chosen = (101, 41, b"/lib", 102, 120, 0o555, 42)
         refused = "NoProgramRanges"
@@ -45,6 +84,8 @@ class ProgramRanges(MainComparison):
             ("answer bytes", display(Some(b"/lib\0"))),
             ("joined main", OPEN),
             ("joined retained", display(Some(chosen))),
+            ("provider (attached, 42)", display(Some((Some(chosen[:3]), (7, b"ld", True, 39),
+                                                     102, 42, PEER)))),
             ("ask-read attached", "None"),
             ("idle ticket", "None"),
             ("idle bytes", "None"),
@@ -66,6 +107,7 @@ class ProgramRanges(MainComparison):
             ("close-files whole", "ProgramCloseResults (RangeMainReleased, NoRangeRetention)"),
         ], f"""
 attach is vfs immutable-file range-program-attach
+provider is vfs immutable-file range-program-provider
 path : List Int is {display(chosen[2])}
 choice is Some (101, 41, path, 102, 120, 365, 42)
 pinned is pin (observed, Some (Some (101, 41, path), final, 8, peer, 102))

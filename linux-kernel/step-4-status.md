@@ -526,6 +526,8 @@ replies for the original description.
 The [VFS reader selection](step-4-elf-interpreter.md#choosing-the-private-reader)
 keeps both references together. A single ticket picks the description
 even when both names refer to the same file.
+Each idle [private description](step-4-elf-interpreter.md#keeping-the-mount-selection-with-a-private-reader)
+retains the original search and the final mount query with its storage view.
 The [attachment step](step-4-elf-interpreter.md#attaching-to-the-completed-name-read)
 acquires the interpreter from the completed main window and its exact
 answer, so the owner can discard earlier reader states.

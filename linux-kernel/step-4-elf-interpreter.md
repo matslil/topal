@@ -369,6 +369,40 @@ seconds under 512 MiB with swap disabled. Both interpreter modes,
 hosted x86-64 builds, artifact checks and results at `-O0` and `-O2`
 agreed.
 
+## Keeping the mount selection with a private reader
+
+[TK-DEC-607](design/interpreter-file.md#tk-vfs-program-provider-001)
+keeps the pin from acquisition with the private slot in
+[immutable-file](kernel/vfs/immutable-file.t). Previously the grant
+was checked at acquisition but the reader dropped the final path.
+Storage can now ask the idle pair which lookup established a given
+description. The query comes from the reader itself.
+
+The [provider comparison](tools/device-tree/README.md#check-private-reader-selection)
+gives two descriptions of object 101 the same storage view. The
+returned fields still distinguish both paths.
+
+| Description | Original identity and spelling | Mount, final suffix and remaining allowance |
+| --- | --- | --- |
+| 41 | Caller 31, generation 7, `/tmp/sh` | 7, `ld`, 39 |
+| 42 | Object 101, description 41, `/tmp/link` | 8, `target`, 38 |
+
+Both bindings disappear while either reader is busy. Even a complete
+byte reply must be retired before the selection is available again.
+Stopping the read restores both bindings. A released main file or
+unknown description supplies none. Attaching from the accepted name
+window also keeps the second pin.
+
+The interpreter rejected two parameter forms containing a union
+inside a single tuple classifier. The owner now names the pin as
+a separate field in the private state and retention parameters.
+This keeps the existing language and tool behavior.
+All five reader cases passed in 71 seconds. The four main acquisition
+and four interpreter retention cases passed in 22 seconds per group.
+Each passed both interpreter modes, hosted x86-64 builds, artifact
+checks and results at `-O0` and `-O2` under 512 MiB with swap disabled.
+Live pin lifetime and permission enforcement remain open.
+
 ## Checking the interpreter table
 
 [TK-DEC-409 and 410](design/interpreter-file.md#tk-x64-elf-interpreter-table-001)

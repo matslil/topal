@@ -137,6 +137,28 @@ key](elf-files.md#tk-x64-elf-paired-inspection-001) before issuing
 another read. This VFS step cannot establish those facts from a
 matching receipt.
 
+## TK-VFS-PROGRAM-PROVIDER-001
+
+TK-DEC-607 keeps the [checked mount selection](immutable-file-description.md#tk-vfs-search-member-001)
+with each private reference. The submitted spelling can differ from
+the final path, including the remaining link allowance. Keep both
+through [each window](#tk-vfs-program-ranges-001), retirement and
+[attachment](#tk-vfs-program-attach-001).
+
+Before acquiring storage, identify the requested description among
+idle readers. Return its original search identities and spelling,
+final delegation, VFS object, description and complete storage view
+together. Require a live reference to the same description and view
+and a regular file. Issue no binding during a pending or completed
+window on either file. An absent reader, a directory, a closed
+reference or a different description supplies no binding. Two
+descriptions of one file retain their own paths.
+
+The storage owner must match the binding to the completed search,
+its own grant and the current namespace request. The binding
+identifies an acquisition. It cannot itself authorize a read or
+establish that the media or permissions remain unchanged.
+
 ## TK-X64-ELF-HEADER-001
 
 TK-DEC-408 adds a request for the interpreter header. Generate the
