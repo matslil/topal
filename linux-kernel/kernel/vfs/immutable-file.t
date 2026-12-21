@@ -2489,6 +2489,12 @@ pub range-program-release is fn (files : ProgramRanges) -> ProgramClose
     NoProgramRanges then ProgramCloseResults (NoRangeMain, NoRangeRetention)
     PrivateRanges readers then release-readers readers
 
+pub range-program-closed-keys is fn (
+  result : ProgramClose
+) -> Record (main : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), retained : Optional (Int, Int, List Int, Int, Int, Int, Int))
+  result
+    ProgramCloseResults readers then reader-keys readers
+
 reading-main? is fn (main : RangeMain) -> Boolean
   main
     ReadingMain fields then true
@@ -2564,6 +2570,19 @@ pub range-program-answer is fn (files : ProgramRanges) -> Record (ticket : Optio
   files
     NoProgramRanges then range-main-answer NoRangeMain
     PrivateRanges readers then reader-answer readers
+
+# TK-DEC-585. Never attach the second file's selection to main bytes.
+interpreter-answer is fn (
+  (main : RangeMain, held : RangeRetention)
+) -> Record (selection : Optional (Int, Int, List Int, Int, Int, Int, Int), ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+  range-retained-answer held
+
+pub range-program-interpreter is fn (
+  files : ProgramRanges
+) -> Record (selection : Optional (Int, Int, List Int, Int, Int, Int, Int), ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+  files
+    NoProgramRanges then range-retained-answer NoRangeRetention
+    PrivateRanges readers then interpreter-answer readers
 
 confirm-range is fn (
   (state : RangeDescription, stage : RangeStage, reference : Optional (Int, Int), supplied : Optional Int, count : Int),

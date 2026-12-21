@@ -109,6 +109,12 @@ keys with the format owner and retires any outstanding provider work
 before reusing storage. The [segment policy](elf-placement.md#tk-linux-elf-segments-001)
 checks sequence, completeness and zero tails separately.
 
+TK-DEC-585 distinguishes an interpreter metadata reply from a
+generic file reply. Return the retained selection with its own
+ticket and data. A main read cannot supply either field for the
+interpreter. Check file identities after close against the two
+actual outcomes. Never reuse a pre-close selection for this check.
+
 ## TK-X64-ELF-HEADER-001
 
 TK-DEC-408 adds a request for the interpreter header. Generate the

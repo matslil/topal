@@ -477,6 +477,12 @@ returns `-13` and cannot acquire a second file. With approval, the
 the interpreter spelling and both complete tables. The interpreter
 entry field exceeds 32 bits. A fresh pairing after release fails.
 
+[TK-DEC-585](design/interpreter-file.md#tk-vfs-program-ranges-001)
+now keeps the main file with the interpreter from acquisition through
+both reads. The interpreter consumer sees a selection but no ticket
+or bytes during a main read. The caller checks both close results and
+uses the keys from those results for the failed pairing.
+
 The [comparison](tools/device-tree/README.md#check-both-mounted-file-tables)
 passed both interpreter modes and hosted x86-64 at `-O0` and `-O2`
 under 512 MiB with swap disabled. I checked the separate grants,
@@ -679,8 +685,9 @@ No live storage or memory was accessed by this policy.
 ### Checking both mounted segments
 
 The [mounted caller](tools/device-tree/test_mounted_interpreter.py)
-continues from [placement](#placing-both-mounted-files). It sends
-each file request to the corresponding private reader. The provider
+continues from [placement](#placing-both-mounted-files). Every ticket
+goes to the same [VFS state](#choosing-the-private-reader), including
+the absent read tickets for zeros. Only the VFS selects a reader. The provider
 slices the whole synthetic file. The caller constructs the expected
 contents separately from header, table and name fields. A 64-byte
 limit splits the main table across two reads and the zero tail

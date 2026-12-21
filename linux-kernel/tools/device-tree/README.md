@@ -2685,8 +2685,10 @@ Review the [fixed caller](test_mounted_interpreter.py) and the modules
 used for [placement](#check-mounted-file-placement). The contents case
 uses the same ten modules. It compares five slices of read-only data
 and two zero pieces with [separate observations](../../step-4-elf-interpreter.md#checking-both-mounted-segments).
-Check the provider identity, offset and count for each request. The
-zero pieces need no provider. All inputs are constants in the caller.
+Check the provider identity, offset and count for each request through
+the [shared reader](#check-private-reader-selection). Both zero pieces
+pass through the same interface and issue no storage request.
+All inputs are constants in the caller.
 There is no guest, page installation or third-party program.
 
 ```sh

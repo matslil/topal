@@ -18,6 +18,8 @@ confirm-read is vfs immutable-file range-program-advance
 answer-read is vfs immutable-file range-program-answer
 stop-read is vfs immutable-file range-program-stop
 close-files is vfs immutable-file range-program-release
+closed-keys is vfs immutable-file range-program-closed-keys
+peer-answer is vfs immutable-file range-program-interpreter
 """
 SETUP = CHOICE + READERS + """
 direct is single-file main
@@ -88,6 +90,9 @@ right is answer-read (confirm-read ((next, piece), (Some (42, 0, 5), piece, done
             ("offer-read (first, start)", display((Some((41, 0, 5)), Some((BACKING, 0, b"hello")), None))),
             ("answer ticket", display(Some((7, 101, 41, 0, 5)))),
             ("answer bytes", display(Some(b"hello"))),
+            ("unrelated selection", display(Some(KEY))),
+            ("unrelated ticket", "None"),
+            ("unrelated bytes", "None"),
             ("ask-read next", OTHER),
             ("offer-read (next, front)", display((Some((42, 115, 5)), Some((PEER, 115, b"ab")),
                                                  Some((PEER, 117, 3))))),
@@ -95,6 +100,9 @@ right is answer-read (confirm-read ((next, piece), (Some (42, 0, 5), piece, done
             ("waiting bytes", "None"),
             ("received ticket", display(Some((8, 102, 42, 115, 5)))),
             ("received bytes", display(Some(b"abcde"))),
+            ("selected selection", display(Some(KEY))),
+            ("selected ticket", display(Some((8, 102, 42, 115, 5)))),
+            ("selected bytes", display(Some(b"abcde"))),
             ("lost ticket", "None"),
             ("lost bytes", "None"),
             ("cancelled ticket", "None"),
@@ -102,11 +110,14 @@ right is answer-read (confirm-read ((next, piece), (Some (42, 0, 5), piece, done
             ("late bytes", "None"),
             ("close-files partial", CLOSED),
             ("close-files complete", CLOSED),
+            ("retired-keys main", "None"),
+            ("retired-keys retained", "None"),
         ], f"""
 initial : List Int is {display(b"hello")}
 start is Some (backing, 0, initial)
 whole is confirm-read ((first, start), (Some (41, 0, 5), start, done))
 answer is answer-read whole
+unrelated is peer-answer whole
 next is begin-read (stop-read whole, secondary)
 left : List Int is {display(b"ab")}
 right : List Int is {display(b"cde")}
@@ -118,6 +129,8 @@ partial is confirm-read ((next, front), (origin-key, front, rest))
 waiting is answer-read partial
 complete is confirm-read ((partial, tail), (origin-key, tail, done))
 received is answer-read complete
+selected is peer-answer complete
+retired-keys is closed-keys (close-files complete)
 lost is answer-read (begin-read (whole, secondary))
 interrupted is begin-read (partial, primary)
 cancelled is answer-read interrupted

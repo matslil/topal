@@ -11,9 +11,9 @@ from test_elf_placement import pages
 from test_exec_lookup import LOOKUP, TREE
 from test_program_input import AUXILIARY, COPY, LIBRARIES, READ_MODULES
 from test_program_mount import SUBMITTED, mounted_source
+from test_program_ranges import CLOSED, READERS
 from test_program_records import CAPTURE
 from test_range_main import BACKING, MainComparison, PRIVATE
-from test_range_retained_window import WINDOW
 from test_range_retention import KEY, PATH, PEER
 
 
@@ -38,9 +38,10 @@ def read_only_layout():
 
 PLACEMENT = """
 inputs is linux elf64-programs program-load-inputs
-fresh is derive ((opening, identity original), limits)
-peer-now is stop-held second
-current is inputs (result, (fresh target, held-key peer-now))
+readers is stop-read second
+held-now is keys readers
+fresh is derive ((opening, held-now main), limits)
+current is inputs (result, (fresh target, held-now retained))
 place is policy elf-loads place-program
 unoccupied : List (Int, Int) is Empty
 offers is (Some (101, 41, 4096), Some (102, 42, 8192), 4096, 4096, 12288, unoccupied)
@@ -69,16 +70,17 @@ class MountedInterpreter(MainComparison):
             ("permission unresolved", "None"),
             ("denial", "InterpreterFailure -13"),
             ("denied-key", "None"),
-            ("held-key rejected", "None"),
-            ("held-key held", display(Some(KEY))),
+            ("rejected", "NoProgramRanges"),
+            ("acquired retained", display(Some(KEY))),
             ("header-ticket", display(Some((4, 102, 42, 0, 64)))),
-            ("ask-held header-window", display(Some((42, PEER, 0, 64)))),
+            ("ask-read header-window", display(Some((42, PEER, 0, 64)))),
             ("table-ticket", display(Some((5, 102, 42, 64, 56)))),
-            ("ask-held second-window", display(Some((42, PEER, 64, 56)))),
+            ("ask-read second-window", display(Some((42, PEER, 64, 56)))),
             ("result", expected),
             ("late", UNKNOWN_FILES),
-            ("released", "RangeRetentionReleased"),
-            ("drop original", "RangeMainReleased"),
+            ("released", CLOSED),
+            ("gone main", "None"),
+            ("gone retained", "None"),
         ])
 
     def compare_pair(self, cases, extra="", *, read_only=False):
@@ -97,7 +99,7 @@ class MountedInterpreter(MainComparison):
                             ("header", head), ("table", table)]:
             self.bind_bytes(label, data, bindings)
         source = (mounted_source(main_view(len(main)), b"app") + "approved is selection opening\n"
-                  + PRIVATE + COPY + CAPTURE + WINDOW + "\n".join(bindings))
+                  + PRIVATE + COPY + CAPTURE + READERS + "\n".join(bindings))
         self.compare_main(cases, f"""
 permit is startup exec request-inspect
 file-for is startup exec inspection-file
@@ -149,28 +151,28 @@ denial is authorize (found, (permission found, Some (-13)))
 denied-key is retention (denial, 42)
 accepted is authorize (found, (permission found, Some 0))
 key is retention (accepted, 42)
-retain is vfs immutable-file range-retain
-held-key is vfs immutable-file range-retained-key
-release is vfs immutable-file range-release-retained
 peer-grant is (confirmed is key, query is final, view is peer, maximum is 4096, capacity is 64)
-rejected is retain ((original, pinned, denied-key), peer-grant)
-held is retain ((original, pinned, key), peer-grant)
-prepared is linux elf64-programs interpreter-header-start (accepted, (42, held-key held))
+rejected is both-files ((original, pinned, denied-key), peer-grant)
+held is both-files ((original, pinned, key), peer-grant)
+acquired is keys held
+prepared is linux elf64-programs interpreter-header-start (accepted, (42, acquired retained))
 header-ticket is linux elf64-programs interpreter-header-request prepared
-header-window is inspect-held (held, (64, header-ticket))
+header-window is begin-read (held, (64, header-ticket))
 second-piece is Some (peer, 0, sampleheader)
-header-read is advance-held ((header-window, second-piece), (Some (42, 0, 64), second-piece, done))
-first-read is linux elf64-programs interpreter-header-read (prepared, (answer-held header-read, absent))
+header-read is confirm-read ((header-window, second-piece), (Some (42, 0, 64), second-piece, done))
+first-read is linux elf64-programs interpreter-header-read (prepared, (peer-answer header-read, absent))
 next is plan (named, first-read)
 table-ticket is ask next
-second-window is inspect-held (stop-held header-read, (56, table-ticket))
+second-window is begin-read (stop-read header-read, (56, table-ticket))
 last-piece is Some (peer, 64, sampletable)
-second is advance-held ((second-window, last-piece), (Some (42, 64, 56), last-piece, done))
-completed is linux elf64-programs interpreter-table-read (next, (answer-held second, absent))
+second is confirm-read ((second-window, last-piece), (Some (42, 64, 56), last-piece, done))
+completed is linux elf64-programs interpreter-table-read (next, (peer-answer second, absent))
 files is linux elf64-programs program-files
-result is files (format, (pair (named, (completed, held-key second)), Some (102, 42, 1)))
-released is release second
-late is files (format, (pair (named, (completed, held-key released)), Some (102, 42, 1)))
+read-keys is keys second
+result is files (format, (pair (named, (completed, read-keys retained)), Some (102, 42, 1)))
+released is close-files second
+gone is closed-keys released
+late is files (format, (pair (named, (completed, gone retained)), Some (102, 42, 1)))
 """ + extra, source=source, libraries=LIBRARIES + VFS_LIBRARY, modules=(*modules, LOOKUP, FILE, TREE))
 
     def test_placement(self):
@@ -186,14 +188,13 @@ late is files (format, (pair (named, (completed, held-key released)), Some (102,
             ("no-main versions", "Empty"),
             ("no-peer versions", "Empty"),
             ("place ((no-peer order, no-peer main, no-peer interpreter), offers)", "InvalidFileOrder"),
-            ("release peer-now", "RangeRetentionReleased"),
-            ("drop original", "RangeMainReleased"),
+            ("close-files readers", CLOSED),
         ], PLACEMENT + """
-later is derive ((opening, identity original), (other, 8388608, 8388608))
-changed is inputs (result, (later target, held-key peer-now))
-lost is derive ((opening, identity (drop original)), limits)
-no-main is inputs (result, (lost target, held-key peer-now))
-no-peer is inputs (result, (fresh target, held-key released))
+later is derive ((opening, held-now main), (other, 8388608, 8388608))
+changed is inputs (result, (later target, held-now retained))
+lost is derive ((opening, gone main), limits)
+no-main is inputs (result, (lost target, held-now retained))
+no-peer is inputs (result, (fresh target, gone retained))
 """, read_only=True)
 
     def test_contents(self):
@@ -206,12 +207,11 @@ finished? is policy elf-loads segments-complete?
 versions is current versions
 after6 is policy elf-loads segment-start (layout, (versions, 7, 14, 64))
 peer-data is sampleheader concat sampletable
-no-content : Optional List Int is None
 """]
         self.bind_bytes("expected", header(3, count=2), bindings)
         self.bind_bytes("zeros", bytes(64), bindings)
         cases = []
-        main, held = "original", "peer-now"
+        state = "readers"
         for tag, offset, count, observed in [
             (7, 0, 64, "sampleexpected"),
             (8, 64, 64, "samplerecord select-index (0 .. 64)"),
@@ -226,43 +226,41 @@ no-content : Optional List Int is None
             zero = tag in (10, 11)
             if tag < 12:
                 obj, desc, row_index, backing = 101, 41, 1, main_view(186)
-                reader, begin, state = "main", "begin-main", main
                 view, data = "backing", "samplefront"
             else:
                 obj, desc, row_index, backing = 102, 42, 0, PEER
-                reader, begin, state = "held", "inspect-held", held
                 view, data = "peer", "peer-data"
             part = (tag, obj, desc, row_index, offset, count, zero)
             cases.append((f"part{tag} part", display(Some(part))))
+            bindings.append(f"window{tag} is begin-read ({state}, (64, part{tag} read))")
+            latest = f"window{tag}"
             if zero:
                 cases.append((f"part{tag} read", "None"))
-                source = f"ticket is part{tag} read, bytes is no-content"
+                cases.append((f"ask-read window{tag}", "None"))
             else:
                 bindings.extend([
-                    f"window{tag} is {begin} ({state}, (64, part{tag} read))",
                     f"bytes{tag} is {data} select-index ({offset} .. {offset + count})",
                     f"piece{tag} is Some ({view}, {offset}, bytes{tag})",
-                    f"got{tag} is advance-{reader} ((window{tag}, piece{tag}), "
+                    f"got{tag} is confirm-read ((window{tag}, piece{tag}), "
                     f"(Some ({desc}, {offset}, {count}), piece{tag}, done))",
-                    f"answer{tag} is answer-{reader} got{tag}",
                 ])
-                cases.append((f"ask-{reader} window{tag}", display(Some((desc, backing, offset, count)))))
-                source = f"ticket is answer{tag} ticket, bytes is answer{tag} bytes"
-                if reader == "main":
-                    main = f"stop-main got{tag}"
-                else:
-                    held = f"stop-held got{tag}"
+                latest = f"got{tag}"
+                cases.append((f"ask-read window{tag}", display(Some((desc, backing, offset, count)))))
+            state = f"stop-read {latest}"
             bindings.extend([
-                f"reply{tag} is (part is part{tag} part, {source}, observed is Some ({observed}))",
+                f"answer{tag} is answer-read {latest}",
+                f"reply{tag} is (part is part{tag} part, ticket is answer{tag} ticket, "
+                f"bytes is answer{tag} bytes, observed is Some ({observed}))",
                 f"after{tag} is confirm-part (({previous}, versions), reply{tag})",
             ])
         bindings.append(f"""
-last-main is {main}
-last-peer is {held}
-active is derive ((opening, identity last-main), limits)
-both is inputs (result, (active target, held-key last-peer))
-gone is release last-peer
-lost is inputs (result, (active target, held-key gone))
+last-readers is {state}
+last-keys is keys last-readers
+active is derive ((opening, last-keys main), limits)
+both is inputs (result, (active target, last-keys retained))
+closed-pair is close-files last-readers
+after-close is closed-keys closed-pair
+lost is inputs (result, (active target, after-close retained))
 retained is policy elf-loads segment-result
 confirmed is retained (after13, both versions)
 wrong is reply12 with (ticket is answer7 ticket, bytes is answer7 bytes, observed is answer7 bytes)
@@ -275,8 +273,9 @@ wrong is reply12 with (ticket is answer7 ticket, bytes is answer7 bytes, observe
             ("confirmed", read_only_layout()),
             ("policy elf-loads program-startup confirmed", "None"),
             ("retained (after13, lost versions)", "UnconfirmedSegments"),
-            ("gone", "RangeRetentionReleased"),
-            ("drop last-main", "RangeMainReleased"),
+            ("closed-pair", CLOSED),
+            ("after-close main", "None"),
+            ("after-close retained", "None"),
         ])
         self.compare_pair(cases, "\n".join(bindings), read_only=True)
 
