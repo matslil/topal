@@ -104,9 +104,18 @@ def observations(windows, first, view, physical, *, selection=None):
         )
 
 
-class Ext4ProgramFiles(InterpreterComparison):
-    libraries = LINUX_LIBRARY + POLICY + LIBRARIES
-    sources = [TABLE, SELECTION, LOOKUP, FILE, TREE]
+def load_windows():
+    table = row(3, 176, len(RAW_NAME)) + load_data(0, 0, 187, 300, 4096)
+    return (
+        ("front", (6, 101, 41, 0, 256), header(3, count=2) + table + RAW_NAME),
+        ("rows", (2, 101, 41, 64, 112), table),
+        ("name", (3, 101, 41, 176, 11), RAW_NAME),
+        ("head", (4, 102, 42, 0, 64), header(3)),
+        ("last", (5, 102, 42, 64, 56), load_data(0, 8192, 120, 120, 4096)),
+    )
+
+
+class ProgramVolumeComparison(InterpreterComparison):
     operations = STORAGE_CALLS + READERS + BLOCK_REPORTS
 
     def records(self, windows):
@@ -135,6 +144,11 @@ peer-head is ((main-head select-index (0 .. {index})) append {peer_head[index]})
 {payload}
 other-view is {display(PEER)}
 """)
+
+
+class Ext4ProgramFiles(ProgramVolumeComparison):
+    libraries = LINUX_LIBRARY + POLICY + LIBRARIES
+    sources = [TABLE, SELECTION, LOOKUP, FILE, TREE]
 
     def compare_files(self, windows, finish, checks):
         # Main lookup 15..17, reads 18..23. The interpreter lookup may
@@ -212,14 +226,7 @@ closed is closed-keys released
     def test_load_inputs(self):
         # TK-X64-ELF-BACKED-INPUTS-001. Both rows describe read-only
         # data. Compare the inputs to placement without mapping them.
-        table = row(3, 176, len(RAW_NAME)) + load_data(0, 0, 187, 300, 4096)
-        windows = (
-            ("front", (6, 101, 41, 0, 256), header(3, count=2) + table + RAW_NAME),
-            ("rows", (2, 101, 41, 64, 112), table),
-            ("name", (3, 101, 41, 176, 11), RAW_NAME),
-            ("head", (4, 102, 42, 0, 64), header(3)),
-            ("last", (5, 102, 42, 64, 56), load_data(0, 8192, 120, 120, 4096)),
-        )
+        windows = load_windows()
         app = (*VIEW[:4], 13, GENERATION, 187, 0o755, 2)
         confirmed = display([(101, 41, 187), (102, 42, 120)])
         self.compare_files(windows, """

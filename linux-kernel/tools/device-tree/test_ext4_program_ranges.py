@@ -42,12 +42,13 @@ def read_window(label, readers, stores, ticket, block, *, physical=30, payload="
     # All callers use fixed Topal bindings and two complete block
     # observations. The file reader selects the actual transfer sizes.
     following = block + 1 if isinstance(block, int) else f"({block} + 1)"
+    offset = physical * 1024 if isinstance(physical, int) else f"({physical} * 1024)"
     return f"""
 {label}-read is begin-read ({readers}, (256, {ticket}))
 {label}-request is ask-read {label}-read
 {label}-load is start-read ({stores}, (answer-read {label}-read, {label}-request))
 {label}-allocation is select-block (load {label}-load)
-{label}-reports is no-reports append (facts, {block}, 3072, 1024, bitmap) append (facts, {following}, {physical * 1024}, 1024, {payload})
+{label}-reports is no-reports append (facts, {block}, 3072, 1024, bitmap) append (facts, {following}, {offset}, 1024, {payload})
 {label}-returned is {label}-reports fold ({label}-load, {label}-allocation) {{ (state, prior), report }} (deliver (state, (waiting is false, delivered is Some report)), select-block (load state))
 {label}-offer is after-pair {label}-returned
 {label}-piece is piece (load {label}-offer)

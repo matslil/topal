@@ -1,0 +1,194 @@
+"""TK-LINUX-ELF-SEGMENTS-001. Compare two read-only rows on synthetic ext4."""
+
+import unittest
+from textwrap import indent
+
+from published_directory import VFS_LIBRARY
+from test_device_tree import Some, display
+from test_elf_interpreter import FILE, POLICY
+from test_elf_loads import LOADS
+from test_elf_placement import pages, source_rows
+from test_exec_lookup import CALLER
+from test_ext4 import REGION
+from test_ext4_inode import GENERATION
+from test_ext4_interpreter import VIEW
+from test_ext4_interpreter_acquire import SELECTION_KEY
+from test_ext4_program_files import (
+    DIRECTORY, PEER, ProgramVolumeComparison, load_windows, search_replies,
+)
+from test_ext4_program_ranges import read_window
+from test_program_ranges import CLOSED
+
+
+APP = (*VIEW[:4], 13, GENERATION, 187, 0o755, 2)
+MAIN_INFO = (101, 41, 187, 3, 0, 64, 2)
+PEER_INFO = (102, 42, 120, 3, 0, 64, 1)
+VERSIONS = [(101, 41, 187), (102, 42, 120)]
+
+
+def acquire():
+    # The format and namespace decisions are supplied here. Both
+    # component searches and the five storage windows still run.
+    return """
+app is accept (searched, (waiting is false, delivered is Some (facts, 17, 11264, 256, data)))
+peer-query is (7, shell, true, 40)
+other-walk is start-stat (entry, (Some peer-query, Some (peer-query, root-id)))
+other-start is begin (other-walk, (24, 27, 1024))
+""" + search_replies("other", "other-start", 24, 10752, "second") + f"""
+inspect-stat is filesystems ext4 component-stat
+fields is filesystems ext4 path-stat-fields
+pin is vfs immutable-file range-pin-member
+app-stat is inspect-stat ((app, Some q), (Some file-id, true))
+peer-stat is inspect-stat ((other, Some peer-query), (Some other-view, true))
+file-pin is pin (fields app-stat, Some (Some (31, 7, submitted), q, 8, file-id, 101))
+peer-pin is pin (fields peer-stat, Some (Some (101, 41, spelling), peer-query, 8, other-view, 102))
+approved is Some ({display(CALLER)}, submitted, 101, 187, 493, 41)
+retained is Some (101, 41, spelling, 102, 120, 365, 42)
+owner is (confirmed is approved, query is q, view is file-id, maximum is 4096, capacity is 256)
+grant is (confirmed is retained, query is peer-query, view is other-view, maximum is 4096, capacity is 256)
+main is vfs immutable-file range-open-main ((file-pin, approved), owner)
+readers is both-files ((main, peer-pin, retained), grant)
+program is filesystems ext4 component-program-file
+store is filesystems ext4 program-storage
+left is program (app, (Some (q, 41, file-id), true))
+right is program (other, (Some (peer-query, 42, other-view), true))
+stores is filesystems ext4 program-storage-pair (store (left, (101, 18, 24, 1024)), store (right, (102, 27, 31, 1024)))
+"""
+
+
+def metadata(windows):
+    steps = ["no-steps : List ((Int, Int, Int, Int, Int), Int, Int, List Int) is Empty"]
+    prior = "no-steps"
+    for (label, ticket, _), block in zip(windows, (18, 20, 22, 27, 29), strict=True):
+        source = "27, app-block" if ticket[1] == 101 else "30, payload"
+        steps.append(f"{label} is {prior} append ({display(ticket)}, {block}, {source})")
+        prior = label
+    delivery = read_window("part", "held", "available", "Some request-key", "number",
+                           physical="physical", payload="contents")
+    return "\n".join(steps) + f"""
+no-answers : List (Optional (Int, Int, Int, Int, Int), Optional List Int) is Empty
+read-metadata is {prior} fold (readers, stores, no-answers) {{ (held, available, answers), (request-key, number, physical, contents) }} {{
+{indent(delivery.strip(), "  ")}
+  receipt is (part-answer ticket, part-answer bytes)
+  (stop-read part-next, part-idle, answers append receipt)
+}}
+report : Function is {{ (r, s, a) }} (files is r, grants is s, replies is a)
+before is report read-metadata
+idle is before files
+spent is before grants
+"""
+
+
+PLACEMENT = f"""
+views is vfs immutable-file range-program-views
+snapshot is filesystems ext4 program-storage-versions
+renew is filesystems ext4 program-storage-renew
+versions : List (Int, Int, Int) is {display(VERSIONS)}
+evidence is (views idle, versions)
+more is renew ((spent, evidence), ((101, 41), (24, 24), (31, 33)))
+both is renew ((more, evidence), ((102, 42), (31, 31), (33, 35)))
+confirmed is snapshot (both, evidence)
+place is policy elf-loads place-program
+ask is policy elf-loads segment-next
+advance is policy elf-loads segment-confirm
+result is policy elf-loads segment-result
+empty-rows : List (Int, Int, Int, Int, Int, Int, Int) is Empty
+main-input is {source_rows(MAIN_INFO, [(1, 4, 0, 0, 187, 300, 4096)])}
+peer-input is {source_rows(PEER_INFO, [(0, 4, 0, 8192, 120, 120, 4096)])}
+order : List (Int, Int) is {display([(101, 41), (102, 42)])}
+unused : List (Int, Int) is Empty
+offers is (Some (101, 41, 4096), Some (102, 42, 8192), 4096, 4096, 12288, unused)
+layout is place ((order, main-input, peer-input), offers)
+initial-plan is policy elf-loads segment-start (layout, (confirmed, 7, 10, 256))
+"""
+
+
+def segments():
+    # Each file supplies one content window and a list of zero lengths.
+    # Only the main file has a zero tail. The policy supplies every ticket.
+    delivery = read_window("body", "files", "storage", "requested read", "number",
+                           physical="physical", payload="contents")
+    return f"""
+no-tails : List Int is Empty
+no-sources : List (Int, Int, List Int, List Int, List Int) is Empty
+app-source is no-sources append (31, 27, app-block, main-copy, no-tails append 113)
+sources is app-source append (33, 30, payload, peer-copy, no-tails)
+no-pieces : List (Optional (Int, Int, Int, Int, Int, Int, Boolean), Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int), Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)), Optional List Int) is Empty
+no-zeros : List (Optional (Int, Int, Int, Int, Int, Int, Boolean), Optional (Int, Int, Int, Int, Int), Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)) is Empty
+start-state is (idle, both, initial-plan, no-pieces, no-zeros, confirmed)
+checked is sources fold start-state {{ (files, storage, pending, pieces, zeros, prior), (number, physical, contents, expected-bytes, tails) }} {{
+  available is snapshot (storage, (views files, versions))
+  requested is ask (pending, available)
+{indent(delivery.strip(), "  ")}
+  receipt is (part is requested part, ticket is body-answer ticket, bytes is body-answer bytes, observed is Some expected-bytes)
+  item-seen is (requested part, body-request, body-allocation, before-last body-returned, body-answer bytes)
+  outstanding is snapshot (body-idle, (views body-next, versions))
+  ready is stop-read body-next
+  live is snapshot (body-idle, (views ready, versions))
+  next-plan is advance ((pending, live), receipt)
+  following is ask (next-plan, live)
+  zero-reader is tails fold ready {{ r, length }} begin-read (r, (256, following read))
+  no-source is answer-read zero-reader
+  observation is (following part, following read, ask-read zero-reader)
+  after-zero is snapshot (body-idle, (views zero-reader, versions))
+  done is tails fold next-plan {{ p, length }} advance ((p, after-zero), (part is following part, ticket is no-source ticket, bytes is no-source bytes, observed is Some (pad9 select-index (0 .. length))))
+  seen is tails fold zeros {{ prior-zeros, length }} prior-zeros append observation
+  (zero-reader, body-idle, done, pieces append item-seen, seen, outstanding)
+}}
+finish-result : Function is {{ (r, s, p, a, z, old) }} (files is r, grants is s, progress is p, reads is a, zeros is z, stale is old)
+finished is finish-result checked
+after-peer is snapshot (finished grants, (views (finished files), versions))
+completed is finished progress
+final is result (completed, after-peer)
+stale is finished stale
+released is close-files (finished files)
+"""
+
+
+def expected_read(tag, object_id, description, view, index, block, physical, data):
+    return (
+        Some((tag, object_id, description, index, 0, len(data), False)),
+        Some((description, view, 0, len(data))),
+        Some((REGION, (block, 3072, 1024, 1024))),
+        Some((REGION, (block + 1, physical * 1024, 1024, 1024))),
+        Some(data),
+    )
+
+
+class Ext4SegmentReads(ProgramVolumeComparison):
+    libraries = POLICY + VFS_LIBRARY
+    sources = [LOADS, FILE]
+
+    def test_contents(self):
+        windows = load_windows()
+        main, peer = windows[0][2], windows[3][2] + windows[4][2]
+        # Provide separate observations for segment confirmation.
+        setup = (self.records(windows) + self.bind("submitted", b"/tmp/app")
+                 + self.bind("spelling", SELECTION_KEY[2]) + self.bind("main-copy", main)
+                 + self.bind("peer-copy", peer) + self.operations + acquire()
+                 + metadata(windows) + PLACEMENT + segments())
+        first = pages(MAIN_INFO, 4096, None, (4160, True),
+                      [(1, 4, 0, 187, 4096, 4283, 4396, 4096, 8192, 4096)])
+        second = pages(PEER_INFO, 0, None, (8256, True),
+                       [(0, 4, 0, 120, 8192, 8312, 8312, 8192, 12288, 4096)])
+        self.compare_path([
+            ("before replies", display([(Some(t), Some(data)) for _, t, data in windows])),
+            ("views idle", display([(101, 41, APP), (102, 42, PEER)])),
+            ("confirmed", display(VERSIONS)),
+            ("finished reads", display([
+                expected_read(7, 101, 41, APP, 1, 31, 27, main),
+                expected_read(9, 102, 42, PEER, 0, 33, 30, peer),
+            ])),
+            ("finished zeros", display([(Some((8, 101, 41, 1, 187, 113, True)), None, None)])),
+            ("after-peer", display(VERSIONS)),
+            ("final", f"PairedPages ({first}, {second})"),
+            ("policy elf-loads program-startup final", "None"),
+            ("stale", "Empty"),
+            ("result (completed, stale)", "UnconfirmedSegments"),
+            ("released", CLOSED),
+        ], setup, path=b"app", block=DIRECTORY, stop=18, mount=7,
+           follow=True, allowance=40, file_id=APP)
+
+
+if __name__ == "__main__":
+    unittest.main()

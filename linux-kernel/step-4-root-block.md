@@ -2096,6 +2096,60 @@ directory and file interpretation, hosted x86-64 builds, artifact
 checks and results at `-O0` and `-O2`. Together they took 239 seconds
 under 512 MiB with swap disabled and 60 seconds per invocation.
 
+### Reading both segments after grant renewal
+
+The [content case](tools/device-tree/README.md#check-segment-reads-after-renewal)
+uses the [same two inode records and load rows](#returning-both-load-inputs-from-one-volume).
+It supplies both approvals, the five metadata tickets and the
+expected format decisions directly. The six modules cover ext4,
+its directory and extent helpers, CRC32C, the private VFS readers
+and the portable placement and segment policy. The two directory
+lookups complete before either file is read. The separate inspection
+case checks how the main name initiates the second lookup.
+
+The caller checks the five VFS answers and all their bytes. The
+last answer leaves the interpreter first in storage. The main
+cursor is at 24 and the interpreter cursor at 31. Both grants
+are spent. [Renewal](#renewing-a-grant-without-a-new-lookup)
+assigns [31, 33) to description 41 and [33, 35) to description 42.
+The [segment policy](design/elf-placement.md#tk-linux-elf-segments-001)
+decides which bytes to read.
+
+| Piece ticket | Table row | Source | Block tickets | Logical destination |
+| --- | --- | --- | --- | --- |
+| 7 | Main 1 | 187 bytes from block 27 | 31, 32 | [4096, 4283) |
+| 8 | Main 1 | 113 zeros | None | [4283, 4396) |
+| 9 | Interpreter 0 | 120 bytes from block 30 | 33, 34 | [8192, 8312) |
+
+Both stored pieces require a bitmap check followed by their file
+block. Each receipt compares the reader bytes with a separate
+fixed observation. The zero tail has neither a read ticket nor a
+VFS request. Completion requires both current versions. Using
+the unretired final answer instead leaves the layout unconfirmed.
+The two rows describe read-only data, so even the completed layout
+supplies no startup entry. Actual block I/O, memory placement and
+application execution remain unverified.
+
+The first caller used separate delivery code for each content
+read. Both interpreter modes and the hosted `-O0` comparison
+passed. The `-O2` build exceeded 60 seconds. The revised caller
+folds both file reads through the same delivery code. The interpreter
+treated a nested block as a task implementation, so the optional
+zero step now uses individual expressions. The expected observations
+still include each file's VFS request, the two block requests and
+every returned byte. A source comparison confirmed that sharing
+the volume records and delivery helper leaves the generated callers,
+dependencies in identity order and expected results unchanged for
+the two inspection cases and the interleaved reader case.
+
+The shared read loop passed directory and file interpretation,
+hosted x86-64 compilation, artifact checks and result comparisons
+at `-O0` and `-O2` in 132 seconds. The limit remained 512 MiB with
+swap disabled and 60 seconds per invocation.
+The [nine-module load input case](#returning-both-load-inputs-from-one-volume)
+also passed with the revised storage owner and shared fixture in
+121 seconds under the same limits.
+
 ### Reading two interpreter windows on ext4
 
 The [storage comparison](tools/device-tree/README.md#check-interpreter-reads-on-ext4)

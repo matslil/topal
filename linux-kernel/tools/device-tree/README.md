@@ -948,6 +948,22 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4ProgramFiles.test_load_inputs Ext4ProgramFiles.test_files
 ```
 
+### Check segment reads after renewal
+
+Use the [paired read builds](#build-the-tools-for-paired-ext4-reads).
+Review the [synthetic segment caller](test_ext4_segment_reads.py),
+[two file records](test_ext4_program_files.py), [window delivery](test_ext4_program_ranges.py)
+and [placement rows](test_elf_placement.py). The workspace contains
+CRC32C, three ext4 modules, immutable files and the ELF load policy.
+Check the [two read-only rows and zero tail](../../step-4-root-block.md#reading-both-segments-after-grant-renewal)
+against each of the five earlier answers, the fresh storage tickets
+and the independent content observations. No guest or disk is involved.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_segment_reads.py -f -v \
+  Ext4SegmentReads.test_contents
+```
+
 ### Check the interpreter from name to storage
 
 Use the [paired read builds](#build-the-tools-for-paired-ext4-reads).
