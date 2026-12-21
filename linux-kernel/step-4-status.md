@@ -519,6 +519,9 @@ requests bounded pieces in file order. It checks matching byte
 observations and a separate zero tail before reporting completion.
 The [destination check](step-4-elf-interpreter.md#splitting-work-at-page-boundaries)
 also splits stored bytes and zeros at the placed page boundary.
+The [private page check](step-4-elf-interpreter.md#building-private-pages)
+compares the whole page, including earlier bytes and zero padding,
+before advancing to the next piece.
 The [mounted pair](step-4-elf-interpreter.md#checking-both-mounted-segments)
 supplies those file pieces through two private readers. The caller
 checks 420 logical bytes and withdraws completion on release.

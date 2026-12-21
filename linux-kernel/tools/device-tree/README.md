@@ -2697,6 +2697,22 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   ElfSegments.test_zero_only ElfSegments.test_large_interval
 ```
 
+## Check private page construction
+
+Review the [fixed caller](test_elf_pages.py) and the
+[load policy](../../kernel/policy/elf-loads.t), its only Topal module.
+Compare the [two pages](../../step-4-elf-interpreter.md#building-private-pages)
+against the expected text and padding. Check the original page key
+on continuation and the new key at the next base. Reject altered
+observations even when all bytes of the current piece agree.
+These lists describe synthetic storage. The test maps no pages.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_elf_pages.py -f -v \
+  ElfPages.test_build ElfPages.test_previous ElfPages.test_identity \
+  ElfPages.test_confirmation ElfPages.test_owner
+```
+
 ## Check mounted file placement
 
 Review the [paired caller](test_mounted_interpreter.py) and [read-only

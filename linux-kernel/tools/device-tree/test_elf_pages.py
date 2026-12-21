@@ -1,0 +1,184 @@
+"""TK-LINUX-ELF-PRIVATE-PAGE-001. Assemble text into small synthetic pages."""
+
+import unittest
+
+from published_directory import PublishedComparison
+from test_device_tree import Some, display
+from test_elf_interpreter import POLICY
+from test_elf_loads import LOADS
+from test_elf_placement import source_rows
+from test_elf_session import COPY, FILES, SOURCE, TARGET
+
+
+PAGES = """
+begin-pages is policy elf-loads page-load-begin
+next-page is policy elf-loads page-load-next
+stage-page is policy elf-loads page-load-stage
+offer-page is policy elf-loads page-load-offer
+confirm-page is policy elf-loads page-load-confirm
+finish-pages is policy elf-loads page-load-result
+"""
+START = f"""
+position is {source_rows((*TARGET, 3, 12, 64, 1), [(0, 5, 4, 4, 122, 129, 128)])}
+layout is solo with (main is position)
+domain is gap with (main is Some (8, 41, 256), page is 128, minimum is 128, ceiling is 768, low is 512, high is 640)
+reserved is joint (layout, domain)
+current is live with (files is main-key)
+initial is begin-pages ((reserved, copied), (current, 21, 25, 64))
+absent : Optional List Int is None
+"""
+BLANK = bytes(128)
+LEFT = b"abcdefgh" * 8
+RIGHT = b"klmnopqr" * 7 + b"st"
+PREFIX = bytes(4) + LEFT + bytes(60)
+PAGE = bytes(4) + LEFT + RIGHT + bytes(2)
+PROPOSAL = Some((SOURCE, *TARGET, (31, 8, 128, 268, 320, 1, 268, 0)))
+KEY = (31, 8, 21, 256)
+LAST = (31, 8, 24, 384)
+PARTS = [
+    (21, 8, 41, 0, 0, 64, False),
+    (22, 8, 41, 0, 64, 58, False),
+    (23, 8, 41, 0, 122, 2, True),
+    (24, 8, 41, 0, 124, 5, True),
+]
+DESTINATIONS = [(256, 128, 4, 5), (256, 128, 68, 5), (256, 128, 126, 5), (384, 128, 0, 5)]
+NO_CHANGE = "NoPageChange"
+FAILED = "NoPageLoad"
+
+
+class ElfPages(PublishedComparison):
+    show_stages = True
+
+    def compare_rows(self, cases, setup=""):
+        calls, expected = zip(*cases, strict=True)
+        bindings = [COPY, FILES, PAGES, START]
+        for label, data in [("blank", BLANK), ("left", LEFT), ("right", RIGHT),
+                            ("prefix", PREFIX), ("page", PAGE)]:
+            self.bind_bytes(label, data, bindings)
+        # All confirmations use independent constants. No candidate is
+        # passed back as an observation of itself.
+        prior = "initial"
+        for i, (part, dest, content, before, after) in enumerate(zip(
+                PARTS, DESTINATIONS, ["Some sampleleft", "Some sampleright", "absent", "absent"],
+                ["blank", "prefix", "page", "blank"], ["prefix", "page", "page", "blank"], strict=True)):
+            key = KEY if i < 3 else LAST
+            bindings.extend([
+                f"request{i} is next-page ({prior}, current)",
+                f"answer{i} is (ticket is request{i} read, bytes is {content})",
+                f"backing{i} is ({display(key)}, sample{before})",
+                f"change{i} is stage-page (({prior}, current), (answer{i}, backing{i}))",
+                f"observed{i} is Some ({display(key)}, {display(part)}, {display(dest)}, sample{after})",
+                f"after{i} is confirm-page ((change{i}, current), observed{i})",
+            ])
+            prior = f"after{i}"
+        bindings.append("loaded is finish-pages (after3, current)")
+        body = "\n".join(bindings) + setup + "\n(\n  " + ",\n  ".join(calls) + "\n)\n"
+        self.compare_text(body, POLICY, [LOADS], "(" + ", ".join(expected) + ")", check_file=True)
+
+    def test_build(self):
+        cases = []
+        for i, data in enumerate([PREFIX, PAGE, PAGE, BLANK]):
+            key = KEY if i < 3 else LAST
+            result = Some((key, PARTS[i], DESTINATIONS[i], data))
+            cases.append((f"offer-page (change{i}, current)", display(result)))
+        self.compare_rows(cases + [
+            ("request0 read", display(Some((21, 8, 41, 4, 64)))),
+            ("request1 read", display(Some((22, 8, 41, 68, 58)))),
+            ("request2 read", "None"),
+            ("request3 read", "None"),
+            ("pending proposal", "None"),
+            ("loaded proposal", display(PROPOSAL)),
+            ("loaded low", "512"),
+            ("loaded high", "640"),
+            ("past destination", "None"),
+            ("stage-page ((after3, current), (answer3, backing3))", NO_CHANGE),
+        ], """
+pending is finish-pages (after2, current)
+past is next-page (after3, current)
+""")
+
+    def test_previous(self):
+        cases = []
+        for i, value in enumerate(KEY):
+            changed = (*KEY[:i], value + 1, *KEY[i + 1:])
+            wrong = f"({display(changed)}, sampleblank)"
+            cases.append((f"stage-page ((initial, current), (answer0, {wrong}))", NO_CHANGE))
+        self.compare_rows(cases + [
+            ("stage-page ((initial, current), (answer0, backing1))", NO_CHANGE),
+            ("stage-page ((initial, current), (answer0, (key, short)))", NO_CHANGE),
+            ("stage-page ((initial, current), (answer0, (key, long)))", NO_CHANGE),
+            ("stage-page ((initial, current), (answer0, (key, dirty)))", NO_CHANGE),
+            ("stage-page ((initial, current), (answer1, backing0))", NO_CHANGE),
+            ("stage-page ((after0, current), (answer1, backing0))", NO_CHANGE),
+            ("stage-page ((after0, current), (answer1, (next-key, sampleprefix)))", NO_CHANGE),
+            ("stage-page ((after1, current), (answer2, backing1))", NO_CHANGE),
+            ("stage-page ((after2, current), (answer3, backing2))", NO_CHANGE),
+            ("stage-page ((after2, current), (answer3, (last, samplepage)))", NO_CHANGE),
+            ("loaded proposal", display(PROPOSAL)),
+        ], f"""
+key is {display(KEY)}
+last is {display(LAST)}
+next-key is (31, 8, 22, 256)
+short is sampleblank select-index (0 .. 127)
+long is sampleblank append 0
+dirty is short append 1
+""")
+
+    def test_identity(self):
+        cases = []
+        for position, fields in enumerate((KEY, PARTS[1], DESTINATIONS[1])):
+            for i, value in enumerate(fields):
+                altered = [KEY, PARTS[1], DESTINATIONS[1]]
+                altered[position] = (*fields[:i], not value if type(value) is bool else value + 1,
+                                     *fields[i + 1:])
+                report = ", ".join(display(row) for row in altered)
+                cases.append((f"confirm-page ((change1, current), Some ({report}, samplepage))", FAILED))
+        self.compare_rows(cases + [("loaded proposal", display(PROPOSAL))])
+
+    def test_confirmation(self):
+        cases = []
+        for data in ["short", "long", "prefix", "prior", "inside", "padding"]:
+            cases.append((f"confirm-page ((change1, current), Some (key, piece, at, {data}))", FAILED))
+        self.compare_rows(cases + [
+            ("confirm-page ((change1, current), missing)", FAILED),
+            ("confirm-page ((change2, current), observed1)", FAILED),
+            ("loaded proposal", display(PROPOSAL)),
+        ], f"""
+key is {display(KEY)}
+piece is {display(PARTS[1])}
+at is {display(DESTINATIONS[1])}
+missing : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Boolean), (Int, Int, Int, Int), List Int) is None
+short is samplepage select-index (0 .. 127)
+long is samplepage append 0
+prefix is sampleprefix
+prior is ((samplepage select-index (0 .. 4)) append 0) concat (samplepage select-index (5 .. 128))
+inside is ((samplepage select-index (0 .. 68)) append 0) concat (samplepage select-index (69 .. 128))
+padding is short append 1
+""")
+
+    def test_owner(self):
+        self.compare_rows([
+            ("stage-page ((after0, stale), (answer1, backing1))", NO_CHANGE),
+            ("offer-page (missing, current)", "None"),
+            ("confirm-page ((missing, current), observed1)", FAILED),
+            ("offer-page (change1, stale)", "None"),
+            ("offer-page (change1, live)", "None"),
+            ("rejected", FAILED),
+            ("failed proposal", "None"),
+            ("next part", "None"),
+            ("gone proposal", "None"),
+            ("gone filename", "Empty"),
+            ("confirm-page ((change0, current), observed1)", FAILED),
+            ("loaded proposal", display(PROPOSAL)),
+        ], """
+stale is current with (successor is Some (31, 9))
+missing is stage-page ((after0, current), (answer1, backing0))
+rejected is confirm-page ((change1, stale), observed1)
+failed is finish-pages (rejected, current)
+next is next-page (rejected, current)
+gone is finish-pages (after3, stale)
+""")
+
+
+if __name__ == "__main__":
+    unittest.main()

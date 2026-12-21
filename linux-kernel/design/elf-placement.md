@@ -200,3 +200,40 @@ Use the retained placement for both direct and paired programs.
 An unavailable piece has no destination. No address or page
 permission follows from these numbers. The [bounded static loader](bounded-static-elf-payload-copy.md)
 continues to use its own qualified plan.
+
+## TK-LINUX-ELF-PRIVATE-PAGE-001
+
+TK-DEC-589 builds private page contents from the [checked reader answer](#tk-linux-elf-transfer-001).
+Begin with a new reservation and load session. The page owner must
+not adopt a partially checked logical session. Keep one previous
+page at most. Distinct segments cannot share a page in the current
+[interval profile](elf-loads.md#tk-linux-elf-intervals-001).
+
+For each piece the owner supplies the current private page as a list
+of exactly the proposed width. Its key is the proposed lifetime and
+generation, ticket of the first piece on this page and placed page
+base. Use a fresh zeroed page on the first piece at each base. A
+continuation must present the same key and the complete previously
+confirmed bytes. Require the current source, successor, files and
+[destination](#tk-linux-elf-page-piece-001). Check the supplied
+length before slicing. No declared length alone can allocate a page.
+
+Replace only the selected interval with the checked file bytes.
+An explicit zero piece retains the already zeroed interval. The
+owner must keep these pages private and non-executable. The flags
+describe the proposed final segment only. This construction checks
+zero padding in private storage. It does not settle the Linux-visible
+contents of file mappings outside the declared segment.
+
+Recheck the live owners before offering the candidate or accepting
+a reply. Require a separate observation of the entire page with the
+same key, destination and piece. Compare every byte, including any
+padding and earlier pieces. Pass the observed interval through the
+ordinary [receipt check](#tk-linux-elf-segments-001) before advancing.
+Withhold the startup proposal on failure or while work remains.
+
+The storage owner serializes the operation, prevents ticket reuse,
+binds the key to unique storage, retains all completed pages and
+discards the construction on failure. Live allocation, revocation,
+permissions, rollback and installation still require owner evidence.
+These byte lists cannot serve as mapping capabilities.

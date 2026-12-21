@@ -1117,23 +1117,24 @@ pub load-stage is fn (
     None then NoLoadTransfer
     Some part then stage-piece ((session, answer), checked-source? ((part, request read), answer))
 
-no-transfer is fn () -> Record (part : Optional (Int, Int, Int, Int, Int, Int, Boolean), bytes : Optional List Int)
+no-transfer is fn () -> Record (part : Optional (Int, Int, Int, Int, Int, Int, Boolean), bytes : Optional List Int, destination : Optional (Int, Int, Int, Int))
   missing : Optional (Int, Int, Int, Int, Int, Int, Boolean) is None
   absent : Optional List Int is None
-  (part is missing, bytes is absent)
+  nowhere : Optional (Int, Int, Int, Int) is None
+  (part is missing, bytes is absent, destination is nowhere)
 
 current-transfer is fn (
   (session : LoadSession, ticket : Optional (Int, Int, Int, Int, Int), data : Optional List Int),
   live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))
-) -> Record (part : Optional (Int, Int, Int, Int, Int, Int, Boolean), bytes : Optional List Int)
+) -> Record (part : Optional (Int, Int, Int, Int, Int, Int, Boolean), bytes : Optional List Int, destination : Optional (Int, Int, Int, Int))
   request is load-next (session, live)
   request part
     None then no-transfer ()
-    Some fields then (part is Some fields, bytes is data)
+    Some fields then (part is Some fields, bytes is data, destination is request destination)
 
 pub load-transfer is fn (
   transfer : LoadTransfer, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))
-) -> Record (part : Optional (Int, Int, Int, Int, Int, Int, Boolean), bytes : Optional List Int)
+) -> Record (part : Optional (Int, Int, Int, Int, Int, Int, Boolean), bytes : Optional List Int, destination : Optional (Int, Int, Int, Int))
   transfer
     NoLoadTransfer then no-transfer ()
     StagingPiece data then current-transfer (data, live)
@@ -1152,3 +1153,202 @@ pub load-receive is fn (
   transfer
     NoLoadTransfer then NoLoadSession
     StagingPiece data then receive-transfer (data, (live, receipt))
+
+# TK-DEC-589. The previous confirmed page belongs to this session.
+# Its key is the successor, the page's first ticket and the placed base.
+pub PageLoad is Union
+  NoPageLoad
+  LoadingPages : (LoadSession, Optional ((Int, Int, Int, Int), List Int))
+
+pub PageChange is Union
+  NoPageChange
+  StagedPage : (LoadTransfer, (Int, Int, Int, Int), List Int)
+
+retain-page is fn (session : LoadSession, previous : Optional ((Int, Int, Int, Int), List Int)) -> PageLoad
+  session
+    NoLoadSession then NoPageLoad
+    otherwise LoadingPages (session, previous)
+
+pub page-load-begin is fn (
+  (reserved : ReservedProgram, request : Record (selection : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int), arguments : List Int, environment : List Int, filename : List Int)),
+  (live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int)), first : Int, stop : Int, limit : Int)
+) -> PageLoad
+  absent : Optional ((Int, Int, Int, Int), List Int) is None
+  retain-page (load-begin ((reserved, request), (live, first, stop, limit)), absent)
+
+page-session is fn ((session : LoadSession, previous : Optional ((Int, Int, Int, Int), List Int))) -> LoadSession
+  session
+
+current-session is fn (pages : PageLoad) -> LoadSession
+  pages
+    NoPageLoad then NoLoadSession
+    LoadingPages fields then page-session fields
+
+pub page-load-next is fn (
+  pages : PageLoad, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))
+) -> Record (part : Optional (Int, Int, Int, Int, Int, Int, Boolean), read : Optional (Int, Int, Int, Int, Int), destination : Optional (Int, Int, Int, Int))
+  load-next (current-session pages, live)
+
+piece-ticket is fn ((tag : Int, object : Int, description : Int, index : Int, used : Int, count : Int, zero : Boolean)) -> Int
+  tag
+
+page-key is fn ((life : Int, generation : Int), (tag : Int, base : Int)) -> (Int, Int, Int, Int)
+  (life, generation, tag, base)
+
+page-base is fn ((life : Int, generation : Int, tag : Int, base : Int)) -> Int
+  base
+
+fresh-page? is fn (
+  expected : (Int, Int, Int, Int), (key : (Int, Int, Int, Int), data : List Int)
+) -> Boolean
+  (key = expected) and (data fold true { ok, byte } ok and (byte = 0))
+
+continued-page? is fn (
+  (key : (Int, Int, Int, Int), data : List Int),
+  (expected : (Int, Int, Int, Int), current : ((Int, Int, Int, Int), List Int))
+) -> Boolean
+  (page-base key) = (page-base expected)
+    true then current = (key, data)
+    false then fresh-page? (expected, current)
+
+matches-page? is fn (
+  previous : Optional ((Int, Int, Int, Int), List Int),
+  (expected : (Int, Int, Int, Int), current : ((Int, Int, Int, Int), List Int))
+) -> Boolean
+  previous
+    None then fresh-page? (expected, current)
+    Some fields then continued-page? (fields, (expected, current))
+
+replace-piece is fn (
+  (data : List Int, start : Int, stop : Int, width : Int), source : Optional List Int
+) -> List Int
+  source
+    None then data
+    Some bytes then ((data select-index (0 .. start)) concat bytes) concat (data select-index (stop .. width))
+
+build-page is fn (
+  (transfer : LoadTransfer, key : (Int, Int, Int, Int), data : List Int, source : Optional List Int),
+  (start : Int, count : Int, width : Int, accepted : Boolean)
+) -> PageChange
+  stop is start + count
+  inside is (start >= 0) and ((count > 0) and (stop <= width))
+  accepted and (inside and ((entry-count data) = width))
+    false then NoPageChange
+    true then StagedPage (transfer, key, replace-piece ((data, start, stop, width), source))
+
+check-page is fn (
+  (base : Int, width : Int, start : Int, flags : Int),
+  (transfer : LoadTransfer, previous : Optional ((Int, Int, Int, Int), List Int), key : (Int, Int, Int, Int), data : List Int, source : Optional List Int, owner : (Int, Int), part : (Int, Int, Int, Int, Int, Int, Boolean))
+) -> PageChange
+  expected is page-key (owner, (piece-ticket part, base))
+  matches is matches-page? (previous, (expected, (key, data)))
+  build-page ((transfer, key, data, source), (start, segment-count part, width, matches))
+
+place-piece is fn (
+  (transfer : LoadTransfer, previous : Optional ((Int, Int, Int, Int), List Int), key : (Int, Int, Int, Int), data : List Int, owner : (Int, Int), part : (Int, Int, Int, Int, Int, Int, Boolean)),
+  (source : Optional List Int, destination : Optional (Int, Int, Int, Int))
+) -> PageChange
+  destination
+    None then NoPageChange
+    Some fields then check-page (fields, (transfer, previous, key, data, source, owner, part))
+
+stage-page is fn (
+  (key : (Int, Int, Int, Int), data : List Int),
+  (transfer : LoadTransfer, previous : Optional ((Int, Int, Int, Int), List Int), owner : (Int, Int), live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int)))
+) -> PageChange
+  piece is load-transfer (transfer, live)
+  piece part
+    None then NoPageChange
+    Some fields then place-piece ((transfer, previous, key, data, owner, fields), (piece bytes, piece destination))
+
+prepare-page is fn (
+  (session : LoadSession, previous : Optional ((Int, Int, Int, Int), List Int)),
+  (live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int)), answer : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int), current : ((Int, Int, Int, Int), List Int))
+) -> PageChange
+  live successor
+    None then NoPageChange
+    Some owner then stage-page (current, (load-stage ((session, live), answer), previous, owner, live))
+
+pub page-load-stage is fn (
+  (pages : PageLoad, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))),
+  (answer : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int), current : ((Int, Int, Int, Int), List Int))
+) -> PageChange
+  pages
+    NoPageLoad then NoPageChange
+    LoadingPages fields then prepare-page (fields, (live, answer, current))
+
+no-page-offer is fn () -> Optional ((Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Boolean), (Int, Int, Int, Int), List Int)
+  absent : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Boolean), (Int, Int, Int, Int), List Int) is None
+  absent
+
+offer-destination is fn (
+  (key : (Int, Int, Int, Int), part : (Int, Int, Int, Int, Int, Int, Boolean), data : List Int),
+  destination : Optional (Int, Int, Int, Int)
+) -> Optional ((Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Boolean), (Int, Int, Int, Int), List Int)
+  destination
+    None then no-page-offer ()
+    Some fields then Some (key, part, fields, data)
+
+offer-page is fn (
+  (transfer : LoadTransfer, key : (Int, Int, Int, Int), data : List Int),
+  live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Boolean), (Int, Int, Int, Int), List Int)
+  piece is load-transfer (transfer, live)
+  piece part
+    None then no-page-offer ()
+    Some fields then offer-destination ((key, fields, data), piece destination)
+
+pub page-load-offer is fn (
+  change : PageChange, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Boolean), (Int, Int, Int, Int), List Int)
+  change
+    NoPageChange then no-page-offer ()
+    StagedPage fields then offer-page (fields, live)
+
+page-piece is fn ((base : Int, width : Int, start : Int, flags : Int), (data : List Int, count : Int)) -> List Int
+  data select-index (start .. (start + count))
+
+receive-page is fn (
+  (transfer : LoadTransfer, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))),
+  (key : (Int, Int, Int, Int), part : (Int, Int, Int, Int, Int, Int, Boolean), destination : (Int, Int, Int, Int), data : List Int)
+) -> PageLoad
+  observed is page-piece (destination, (data, segment-count part))
+  next is load-receive ((transfer, live), (part is Some part, observed is Some observed))
+  retain-page (next, Some (key, data))
+
+matching-page? is fn (
+  expected : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Boolean), (Int, Int, Int, Int), List Int),
+  observed : ((Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Boolean), (Int, Int, Int, Int), List Int)
+) -> Boolean
+  expected
+    None then false
+    Some fields then fields = observed
+
+confirm-page is fn (
+  (transfer : LoadTransfer, key : (Int, Int, Int, Int), data : List Int),
+  (live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int)), observed : ((Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Boolean), (Int, Int, Int, Int), List Int))
+) -> PageLoad
+  matching-page? (offer-page ((transfer, key, data), live), observed)
+    false then NoPageLoad
+    true then receive-page ((transfer, live), observed)
+
+confirmed-change is fn (
+  (change : PageChange, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))),
+  observed : ((Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Boolean), (Int, Int, Int, Int), List Int)
+) -> PageLoad
+  change
+    NoPageChange then NoPageLoad
+    StagedPage fields then confirm-page (fields, (live, observed))
+
+pub page-load-confirm is fn (
+  (change : PageChange, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))),
+  receipt : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Boolean), (Int, Int, Int, Int), List Int)
+) -> PageLoad
+  receipt
+    None then NoPageLoad
+    Some observed then confirmed-change ((change, live), observed)
+
+pub page-load-result is fn (
+  pages : PageLoad, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))
+) -> Record (proposal : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int)), low : Int, high : Int, arguments : List Int, environment : List Int, filename : List Int)
+  load-result (current-session pages, live)

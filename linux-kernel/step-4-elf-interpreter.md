@@ -723,6 +723,39 @@ passed both interpreter modes and hosted x86-64 at `-O0` and `-O2`
 under 512 MiB with swap disabled. I reviewed displacement, source
 and page boundaries and ticket exhaustion as high risk.
 
+### Building private pages
+
+[TK-DEC-589](design/elf-placement.md#tk-linux-elf-private-page-001)
+checks each [private page](kernel/policy/elf-loads.t) before returning
+a startup proposal. The [small page comparison](tools/device-tree/test_elf_pages.py)
+places 122 text bytes at offset four of a 128-byte page. The first
+64 bytes leave a zero prefix of four bytes and 60 trailing zeros.
+The next 58 text bytes leave two zeros. A separate ticket confirms
+those two and the final ticket confirms five more on the next page.
+Only the first two tickets request file data.
+
+The first page keeps ticket 21 in its key through ticket 23.
+The next page needs a fresh zeroed list and ticket 24. Substituting
+another key, changing an earlier byte, modifying the current interval
+or leaving a nonzero byte in the padding invalidates the construction.
+The caller supplies expected pages independently of the offers.
+An expired successor withholds both the offer and the result.
+
+The interpreter rejected an earlier nested parameter. The helper now
+unpacks the transfer directly. Two combined comparisons stopped after
+the `-O0` result with status 241. The cause is unknown. The compiler
+also rejected equality on a complete load state. The final caller
+checks the actual rejection values in separate identity and contents
+cases. All [five cases](tools/device-tree/README.md#check-private-page-construction)
+and [four transfer controls](tools/device-tree/README.md#check-what-can-be-staged)
+passed both interpreter modes and hosted x86-64 at `-O0` and `-O2`
+under 512 MiB with swap disabled.
+
+I reviewed page ownership, stale observations and byte preservation
+as high risk. These checks cover one previous page and the current
+piece. They cannot establish that an allocator keeps earlier pages
+private, preserves their contents or releases them on failure.
+
 ### Checking both mounted segments
 
 The [mounted caller](tools/device-tree/test_mounted_interpreter.py)
