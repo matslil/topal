@@ -145,6 +145,42 @@ pub plan-entry is fn (
     None then NoEntryProposal
     Some data then with-placement ((request, report), data)
 
+# TK-DEC-582. The load session retains the same three byte lists
+# that the caller supplied to the copy and inspection checks.
+load-copy is fn (
+  (source : (Int, Int, Int, Int, Int, Int), target : (Int, Int, Int), args : List Int, env : List Int, filename : List Int)
+) -> Record (selection : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int), arguments : List Int, environment : List Int, filename : List Int)
+  (selection is file-selection (source, target), arguments is args, environment is env, filename is filename)
+
+pub request-load is fn (
+  request : OrdinaryRequest
+) -> Record (selection : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int), arguments : List Int, environment : List Int, filename : List Int)
+  empty : List Int is Empty
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
+  request
+    CopiedRequest data then load-copy data
+    otherwise (selection is absent, arguments is empty, environment is empty, filename is empty)
+
+same-load-copy? is fn (
+  (source : (Int, Int, Int, Int, Int, Int), target : (Int, Int, Int), args : List Int, env : List Int, filename : List Int),
+  (original : List Int, variables : List Int, name : List Int)
+) -> Boolean
+  (args = original) and ((env = variables) and (filename = name))
+
+loaded-request? is fn (request : OrdinaryRequest, copy : (List Int, List Int, List Int)) -> Boolean
+  request
+    CopiedRequest data then same-load-copy? (data, copy)
+    otherwise false
+
+pub plan-loaded-entry is fn (
+  (request : OrdinaryRequest, loaded : Record (proposal : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int)), low : Int, high : Int, arguments : List Int, environment : List Int, filename : List Int)),
+  report : Record (owner : (Int, Int), adjustment : Int, machine : Optional (Int, Int, Int, Optional Int, Boolean), task : Optional (Int, Int, Int, Int, Boolean, Boolean, Optional Int), entropy : List Int)
+) -> EntryProposal
+  stack is (owner is report owner, low is loaded low, high is loaded high, adjustment is report adjustment, machine is report machine, task is report task, entropy is report entropy)
+  loaded-request? (request, (loaded arguments, loaded environment, loaded filename))
+    false then NoEntryProposal
+    true then plan-entry ((request, loaded proposal), stack)
+
 # TK-VFS-PROGRAM-IMAGE-001. A proposal identifies the change for the
 # descriptor owner. An independent owner still has to approve it.
 stack-owner is fn (

@@ -2421,6 +2421,25 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   MountedInterpreter.test_pair
 ```
 
+## Check entry after loading
+
+Before refreshing the tools, check the [hosted interpreter profile](../../step-4-device-tree.md#hosted-verification).
+The default Rust development build exhausted its stack in the
+[combined case](../../step-4-runtime-environments.md#checking-the-entry-after-loading).
+The interpreter build profile and the two compiler levels for the
+Topal caller are independent.
+
+Review the [entry cases](test_exec_loaded.py), [load receipts](test_elf_session.py)
+and [shared copies and machine reports](test_exec_image.py). The five
+modules cover input copy, file and stack layout, auxiliary encoding,
+the native stack and the entry proposal. All positions, byte lists and
+process observations are invented. The caller uses no guest program.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_exec_loaded.py -f -v \
+  ExecLoaded.test_entry ExecLoaded.test_copy ExecLoaded.test_owners ExecLoaded.test_last_byte
+```
+
 ## Check ordinary ELF input and replacement
 
 Read the [fixed input cases](test_exec_input.py), [placement and

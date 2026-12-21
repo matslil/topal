@@ -526,6 +526,9 @@ byte window for the target.
 The [load session](step-4-elf-interpreter.md#keeping-one-caller-through-all-segment-reads)
 binds both files to one caller, successor and copied input. It
 withholds the startup proposal until all receipts agree.
+The [x86-64 adapter](step-4-runtime-environments.md#checking-the-entry-after-loading)
+uses those exact bounds and rechecks the name and both vectors.
+One missing byte of usable stack prevents the entry proposal.
 The [ordinary startup module](step-4-runtime-environments.md#checking-the-process-limit-before-search)
 orders the name copy, process limit recheck, directory search and
 open decision. It directs the owner to clear the pending flag before

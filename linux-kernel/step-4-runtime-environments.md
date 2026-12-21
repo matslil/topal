@@ -340,6 +340,39 @@ verify live access, thread teardown, mapping, stack installation,
 erasure or actual startup. No guest ran. The [paused diagnostic](step-4-status.md#diagnostic-handoff)
 remains separate.
 
+## Checking the entry after loading
+
+[TK-DEC-582](design/exec-input.md#tk-x64-exec-loaded-001) connects
+the [segment receipts](step-4-elf-interpreter.md#keeping-one-caller-through-all-segment-reads)
+to the [x86-64 entry proposal](kernel/arch/x86_64/startup/exec.t).
+The original request supplies the selected file and all three lists.
+After completion the adapter rechecks the entire copy. Changing only
+the name, arguments or environment prevents entry even if the source
+and selected file are unchanged.
+
+The [combined cases](tools/device-tree/README.md#check-entry-after-loading)
+use the same two arguments, two environment entries and `/bin/demo`
+as the earlier entry case. The computed position is 65040. With
+the lower bound at 65040 the complete stack fits. With 65041 both
+files and all receipts still agree, but the stack no longer fits.
+The target receives no second set of bounds. A missing machine
+report, mismatched successor or missing last piece supplies no key
+for descriptor preparation.
+
+The first directory comparison exposed an unused binding named
+`startup` that shadowed the library. The shared fixture now declares
+only the required inputs. A default, unoptimized Rust build of the
+interpreter then exhausted its stack before the first answer. The
+file and compiler checks had not run. After restoring the [documented
+interpreter build](step-4-device-tree.md#hosted-verification), all four
+cases passed both interpreter modes and hosted x86-64 at `-O0` and
+`-O2` under 512 MiB with swap disabled. Inputs and command deadlines
+were unchanged. This leaves the general interpreter stack bound open.
+
+I reviewed the source and file checks, exact byte comparison and
+usable stack bounds as high risk. The cases compare ordinary values.
+No live reservation, stack installation or process startup was tested.
+
 ## Looking up the main executable
 
 [TK-DEC-437 and 438](design/exec-input.md#tk-x64-exec-lookup-001) use

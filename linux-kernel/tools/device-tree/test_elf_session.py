@@ -6,7 +6,7 @@ from published_directory import PublishedComparison
 from test_device_tree import Some, display
 from test_elf_interpreter import POLICY
 from test_elf_loads import LOADS
-from test_elf_placement import BASE, MAIN, PEER, source_rows
+from test_elf_placement import MAIN, PEER, source_rows
 from test_elf_reservation import OFFERS
 
 
@@ -17,7 +17,11 @@ PEER_ROWS = [(0, 5, 0, 8192, 2, 4, 4096)]
 PAIR = Some((SOURCE, *TARGET, (31, 8, 4096, 20481, 12352, 3, 28674, 20480)))
 DIRECT = Some((SOURCE, *TARGET, (31, 8, 4096, 20481, 12352, 3, 20481, 0)))
 FAILED = "NoLoadSession"
-FILES = BASE + f"""
+FILES = f"""
+empty-rows : List (Int, Int, Int, Int, Int, Int, Int) is Empty
+unused : List (Int, Int) is Empty
+no-offer : Optional (Int, Int, Int) is None
+no-input : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)) is None
 main is {source_rows(MAIN, MAIN_ROWS)}
 peer is {source_rows(PEER, PEER_ROWS)}
 one is unused append (8, 41)
@@ -25,13 +29,13 @@ both is one append (5, 42)
 first is Some (8, 41, 12288)
 second is Some (5, 42, 28672)
 """ + OFFERS + """
-reserved is joint (inputs, space)
 start-load is policy elf-loads load-begin
 next-load is policy elf-loads load-next
 accept-load is policy elf-loads load-confirm
 finish-load is policy elf-loads load-result
 live is (running is original, successor is Some (31, 8), files is files)
 """
+RESERVED = "reserved is joint (inputs, space)\n"
 COPY = f"""
 original is {display(Some(SOURCE))}
 choice is {display(Some((SOURCE, *TARGET)))}
@@ -71,7 +75,7 @@ class ElfSession(PublishedComparison):
 
     def compare_rows(self, cases, setup=""):
         calls, expected = zip(*cases, strict=True)
-        body = COPY + FILES + PIECES + setup + "\n(\n  " + ",\n  ".join(calls) + "\n)\n"
+        body = COPY + FILES + RESERVED + PIECES + setup + "\n(\n  " + ",\n  ".join(calls) + "\n)\n"
         self.compare_text(body, POLICY, [LOADS], "(" + ", ".join(expected) + ")", check_file=True)
 
     def test_pair(self):

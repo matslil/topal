@@ -250,6 +250,24 @@ controls the transition and confirms startup separately. Other targets
 can supply their own word and page dimensions, error representation
 and [entry layout](../knowledge/x86_64/abi-and-entry.md#lk-x64-stack-001--ordinary-process-entry).
 
+## TK-X64-EXEC-LOADED-001
+
+TK-DEC-582 connects the original copy to the [load session](elf-placement.md#tk-linux-elf-load-session-001).
+Supply the source, selected main file and three complete byte lists
+from one successful copy. A failed or unconfirmed copy supplies no
+selection and no bytes. Preserve the existing error decision for
+the caller.
+
+For a completed load compare arguments, environment and filename
+byte for byte with that same request, including all terminators.
+Use the retained usable bounds without accepting new bounds in
+the processor and task report. Reapply the source, main file,
+successor and [target stack checks](elf-auxiliary.md#tk-x64-elf-stack-001).
+Withhold the entire entry proposal on any difference. A placement
+check alone still serves planning but cannot establish content
+completion. Only the owner can keep a single session current and
+authorize the [subsequent transition](#tk-vfs-program-image-001).
+
 ## TK-VFS-PROGRAM-IMAGE-001
 
 TK-DEC-435 extends [image replacement](repeated-static-exec.md#tk-vfs-process-image-001)
