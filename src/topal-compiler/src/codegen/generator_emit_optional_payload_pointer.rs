@@ -376,7 +376,7 @@ impl Generator<'_> {
                 );
                 LlValue::Rational(value)
             }
-            CompilerBinary::Modulo => {
+            CompilerBinary::Modulo | CompilerBinary::QuotientModulo => {
                 // Kernel components retain their certified runtime and allocation bound.
                 let runtime = if self.kernel_library_mode {
                     "runtime"
@@ -384,20 +384,20 @@ impl Generator<'_> {
                     self.needs_hosted_modulo = true;
                     "hosted"
                 };
-                LlValue::Int(body.instruction(
-                    &format!(
-                        "call ptr @topal.{runtime}.int.modulo(ptr {}, ptr {})",
-                        left.integer(),
-                        right.integer()
-                    ),
-                    span,
-                    &mut self.debug,
-                ))
-            }
-            CompilerBinary::QuotientModulo => {
+                if operation == CompilerBinary::Modulo {
+                    return LlValue::Int(body.instruction(
+                        &format!(
+                            "call ptr @topal.{runtime}.int.modulo(ptr {}, ptr {})",
+                            left.integer(),
+                            right.integer()
+                        ),
+                        span,
+                        &mut self.debug,
+                    ));
+                }
                 let pair = body.instruction(
                     &format!(
-                        "call ptr @topal.runtime.int.quotient.modulo(ptr {}, ptr {})",
+                        "call ptr @topal.{runtime}.int.quotient.modulo(ptr {}, ptr {})",
                         left.integer(),
                         right.integer()
                     ),
