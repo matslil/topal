@@ -19,6 +19,16 @@ load lab helpers without adding evidence about those fields.
 For an interrupted validation, [match the report to the runner](../topal-debug/references/toolchain.md#check-one-validation-scope).
 Require evidence from the workload before reporting that it started.
 
+Before rebuilding a hosted tool, check the selected comparison's
+documented build profile and the last confirmed build. A newer source
+file can establish that a binary needs attention. Timestamps alone
+cannot identify its profile. For the [kernel policy comparisons](../../../linux-kernel/tools/device-tree/README.md#check-entry-after-loading),
+check the [interpreter build](../../../linux-kernel/step-4-device-tree.md#hosted-verification)
+separately from the caller's `-O0` and `-O2` builds. Rebuild only the
+required tools. If a profile is unknown, record that gap. For a
+[stack failure](../topal-debug/references/toolchain.md#interpreter-stack-failures),
+identify which process stopped before changing any input or limit.
+
 Before a test run, review the selected methods and their helpers for
 builds, guest launches, external effects and writes. A suite can
 exercise more than its name suggests.
