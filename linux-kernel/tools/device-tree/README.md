@@ -940,6 +940,19 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4ProgramRanges.test_interleave
 ```
 
+### Check a private read across a hole
+
+Inspect the [sparse window](test_ext4_program_ranges.py) and the
+[fixed one-block inode](test_ext4_path_stat.py). Use the same
+five modules as the interleaved comparison. Check [both receipts
+and the complete answer](../../step-4-root-block.md#completing-one-private-read-across-a-hole).
+The hole requires no block report.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_program_ranges.py -f -v \
+  Ext4ProgramRanges.test_sparse_window
+```
+
 ### Check a directory stat result
 
 Review the [inode cases](test_ext4_path_stat.py) and [mount grants](test_range_file.py).

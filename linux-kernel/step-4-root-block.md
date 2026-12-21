@@ -1956,6 +1956,8 @@ first ticket from 21 through 25 against the original interval.
 Both cases passed in 332 seconds under 512 MiB with swap disabled.
 Both interpreter modes, hosted x86-64 builds, artifact checks and
 results agreed at `-O0` and `-O2`.
+The three single-file comparisons passed again on the paired
+implementation in 457 seconds with the same limits and checks.
 
 ### Alternating the two VFS readers
 
@@ -1993,6 +1995,29 @@ before the last response as well as the final state.
 The revised five-module comparison passed both interpreter modes,
 hosted x86-64 builds, artifact checks and result comparisons at
 `-O0` and `-O2` in 210 seconds under 512 MiB with swap disabled.
+
+### Completing one private read across a hole
+
+The [two-piece case](tools/device-tree/README.md#check-a-private-read-across-a-hole)
+uses a synthetic 1,027-byte member with a single mapped block.
+A 64-byte request at offset 1,022 has five bytes available. The
+allocation and data reads consume tickets 21 and 22. The first
+receipt confirms `AB` and requests three more bytes from offset
+1,024. The [VFS](kernel/vfs/immutable-file.t) withholds the answer.
+Starting another provider request would discard the partial data.
+
+The [file loader](kernel/filesystems/ext4.t) supplies the remaining
+three zeros from the hole. The second receipt must still name the
+original five-byte interval on description 41. Repeating the first
+receipt cannot complete the VFS read. Storage must reject premature
+completion, the final piece alone and a changed last byte. The
+whole VFS answer resumes the grant at ticket 23. This separates
+the VFS check on the accumulated bytes from the storage check on
+the last piece and the final length.
+
+The five-module case passed both interpreter modes, hosted x86-64
+builds, artifact checks and result comparisons at `-O0` and `-O2`
+in 162 seconds under 512 MiB with swap disabled.
 
 ### Observing a short link
 

@@ -520,6 +520,8 @@ must be disjoint even from tickets the first file already used.
 The [combined reader](step-4-root-block.md#alternating-the-two-vfs-readers)
 alternates two descriptions of one object and checks their actual
 VFS requests, ext4 confirmations and returned byte lists together.
+A [two-piece read](step-4-root-block.md#completing-one-private-read-across-a-hole)
+crosses from stored bytes into a hole under one VFS ticket.
 The [load inputs](step-4-elf-interpreter.md#checking-the-complete-set-of-files)
 keep both current versions in order. A lost interpreter invalidates
 the complete set even when the main file is still available.

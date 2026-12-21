@@ -7,7 +7,7 @@ from test_device_tree import Some, display
 from test_exec_lookup import CALLER
 from test_ext4_interpreter import DATA, PATH, VIEW
 from test_ext4_iteration import plan
-from test_ext4_storage import StorageComparison
+from test_ext4_storage import STORAGE, StorageComparison
 from test_ext4_storage_pair import PAIR
 from test_immutable_file import FILE as IMMUTABLE
 from test_program_ranges import CLOSED, READERS
@@ -95,6 +95,65 @@ last-keys is keys end-next
 closed is close-files end-next
 released is closed-keys closed
 """)
+
+    def test_sparse_window(self):
+        # Only the first block is mapped. The remaining three bytes
+        # belong to a hole at the end of the file.
+        view = (*VIEW[:6], 1027, *VIEW[7:])
+        ticket = (5, 101, 41, 1022, 64)
+        key = Some((41, 1022, 5))
+        first = Some((view, 1022, b"AB"))
+        last = Some((view, 1024, bytes(3)))
+        setup = self.child(mode=0o555, size=1027) + self.bind("submitted", SUBMITTED)
+        setup += self.bind("suffix", b"AB") + STORAGE + READERS
+        self.compare_path([
+            ("ask-read window", display(Some((41, view, 1022, 5)))),
+            ("select-block (load reading)", plan(21, 3)),
+            ("select-block (load blocks)", plan(22, 30)),
+            ("front", display(first)),
+            ("confirm partial", display((key, first, Some((view, 1024, 3))))),
+            ("ask-read continued", "None"),
+            ("incomplete bytes", "None"),
+            ("absent? (finish (partial, answer))", "true"),
+            ("select-block (load partial)", "None"),
+            ("tail", display(last)),
+            ("confirm final", display((key, last, None))),
+            ("answer ticket", display(Some(ticket))),
+            ("answer bytes", display(Some(b"AB" + bytes(3)))),
+            ("wrong bytes", "None"),
+            ("absent? (finish (final, altered))", "true"),
+            ("absent? (finish (final, short))", "true"),
+            ("absent? resumed", "false"),
+            ("select-block (load next-load)", plan(23, 3)),
+        ], setup + f"""
+pin is vfs immutable-file range-pin-member
+acquire is vfs immutable-file range-open-main
+member-stat is filesystems ext4 component-stat ((complete, Some q), (Some file-id, true))
+details is filesystems ext4 path-stat-fields member-stat
+member is pin (details, Some (Some (31, 7, submitted), q, 8, file-id, 101))
+approved is Some ({display(CALLER)}, submitted, 101, 1027, 365, 41)
+owner is (confirmed is approved, query is q, view is file-id, maximum is 4096, capacity is 256)
+direct is single-file (acquire ((member, approved), owner))
+window is begin-read (direct, (64, Some {display(ticket)}))
+reading is start-read (storage, (answer-read window, ask-read window))
+blocks is deliver (reading, (waiting is false, delivered is Some (facts, 21, 3072, 1024, bitmap)))
+payload is (pad9 select-index (0 .. 1022)) concat suffix
+offered is deliver (blocks, (waiting is false, delivered is Some (facts, 22, 30720, 1024, payload)))
+front is piece (load offered)
+partial is collect-piece (offered, offer-read (window, front))
+continued is confirm-read ((window, front), confirm partial)
+incomplete is answer-read continued
+tail is piece (load partial)
+final is collect-piece (partial, offer-read (continued, tail))
+received is confirm-read ((continued, tail), confirm final)
+answer is answer-read received
+wrong is answer-read (confirm-read ((continued, tail), confirm partial))
+altered is answer with (bytes is Some ((suffix concat pad0) append 1))
+short is answer with (bytes is Some (pad0 append 0))
+resumed is finish (final, answer)
+again is begin-read (stop-read received, (64, Some (6, 101, 41, 0, 64)))
+next-load is start-read (resumed, (answer-read again, ask-read again))
+""", mount=8, follow=True, allowance=40, file_id=view)
 
 
 if __name__ == "__main__":
