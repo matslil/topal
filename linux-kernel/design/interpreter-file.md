@@ -67,6 +67,23 @@ application slot. Release each independently. The owner pins both
 views, permissions and contents, serializes replies and prevents
 identifier reuse. Matching numbers alone cannot establish those facts.
 
+## TK-VFS-RANGE-RETAINED-WINDOW-001
+
+TK-DEC-575 applies the [private window rules](exec-input.md#tk-vfs-range-main-window-001)
+to the [second description](#tk-vfs-range-retained-001). Match the
+ticket against the selected object and its own description. Keep the
+seven-field key with every active reply, including a confirmed empty
+read. Never use the original program as a substitute byte source.
+The storage request uses the selected description and pinned view.
+Only a complete sequence of matching provider confirmations can
+supply nonempty bytes.
+
+Finishing or cancelling the window retains the file for the next
+consumer. Release discards both the file and any pending read. Keep
+the program and interpreter lifetimes independent. The ABI owner
+chooses the phase and width, checks both key and ticket, and translates
+short transfers and read failures according to the current phase.
+
 ## TK-X64-ELF-HEADER-001
 
 TK-DEC-408 adds a request for the interpreter header. Generate the

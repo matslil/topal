@@ -496,6 +496,9 @@ read and release. It uses text bytes and simulated owner reports.
 The [mounted interpreter reference](step-4-elf-interpreter.md#retaining-a-mounted-interpreter)
 checks the live main file, selected member and separate owner grant
 before acquiring a second private description.
+Its [private reads](step-4-elf-interpreter.md#reading-the-mounted-interpreter)
+retain the selection and ticket through a short transfer and reject
+replies for the original description.
 The [ordinary startup module](step-4-runtime-environments.md#checking-the-process-limit-before-search)
 orders the name copy, process limit recheck, directory search and
 open decision. It directs the owner to clear the pending flag before

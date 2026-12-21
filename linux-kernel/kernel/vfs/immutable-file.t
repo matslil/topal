@@ -1839,6 +1839,7 @@ pub range-release-main is fn (main : RangeMain) -> RangeMain
 pub RangeRetention is Union
   NoRangeRetention
   HoldingRangeFile : ((Int, Int, List Int, Int, Int, Int, Int), RangeDescription, (Int, Int))
+  ReadingRetained : ((Int, Int, List Int, Int, Int, Int, Int), RangeDescription, (Int, Int), (Int, Int, Int, Int, Int), RangeCall)
   RangeRetentionReleased
 
 range-version is fn (
@@ -1942,9 +1943,19 @@ retained-range-key is fn (
 ) -> Optional (Int, Int, List Int, Int, Int, Int, Int)
   Some key
 
+idle-retained is fn (
+  (key : (Int, Int, List Int, Int, Int, Int, Int), state : RangeDescription, reference : (Int, Int), ticket : (Int, Int, Int, Int, Int), call : RangeCall)
+) -> RangeRetention
+  HoldingRangeFile (key, state, reference)
+
+pub range-retained-stop is fn (hold : RangeRetention) -> RangeRetention
+  hold
+    ReadingRetained fields then idle-retained fields
+    otherwise hold
+
 pub range-retained-key is fn (hold : RangeRetention) -> Optional (Int, Int, List Int, Int, Int, Int, Int)
   absent : Optional (Int, Int, List Int, Int, Int, Int, Int) is None
-  hold
+  range-retained-stop hold
     HoldingRangeFile fields then retained-range-key fields
     otherwise absent
 
@@ -1956,7 +1967,7 @@ release-range-retained is fn (
     otherwise HoldingRangeFile (key, state, reference)
 
 pub range-release-retained is fn (hold : RangeRetention) -> RangeRetention
-  hold
+  range-retained-stop hold
     HoldingRangeFile fields then release-range-retained fields
     otherwise NoRangeRetention
 
@@ -2241,9 +2252,9 @@ pub range-provider-advance is fn (
   proposal
     AwaitingProvider collection then advance-proposal (collection, confirmed)
 
-# TK-DEC-572. The caller has authorized one private positional read.
+# TK-DEC-572, TK-DEC-575. The caller authorized one positional read.
 # Check space for the actual result before admitting the range call.
-main-window-fits? is fn (
+private-window-fits? is fn (
   (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), position : Int, next : Int, live : List Int, maximum : Int, capacity : Int),
   (offset : Int, count : Int, limit : Int)
 ) -> Boolean
@@ -2251,10 +2262,16 @@ main-window-fits? is fn (
   fits is file-advance-fits? (offset, count, maximum)
   (bounded and fits) and ((file-read-size (range-size view, offset, count, limit)) <= capacity)
 
-available-main? is fn (state : RangeDescription, interval : (Int, Int, Int)) -> Boolean
+private-window-available? is fn (state : RangeDescription, interval : (Int, Int, Int)) -> Boolean
   state
     NoRangeFile then false
-    LiveRange fields then main-window-fits? (fields, interval)
+    LiveRange fields then private-window-fits? (fields, interval)
+
+private-window-call is fn (
+  (state : RangeDescription, reference : (Int, Int)), (offset : Int, count : Int, limit : Int)
+) -> RangeCall
+  request is (reference is Some reference, offset is Some offset, count is count)
+  range-call (state, (request, Some limit))
 
 main-ticket? is fn (
   (source : (Int, Int, Int, Int, Int, Int), name : List Int, object : Int, size : Int, mode : Int, id : Int),
@@ -2266,11 +2283,10 @@ start-main-window is fn (
   (key : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), state : RangeDescription, reference : (Int, Int)),
   (limit : Int, tag : Int, object : Int, id : Int, offset : Int, count : Int)
 ) -> RangeMain
-  request is (reference is Some reference, offset is Some offset, count is count)
-  valid is (main-ticket? (key, (object, id))) and (available-main? (state, (offset, count, limit)))
-  valid
+  interval is (offset, count, limit)
+  (main-ticket? (key, (object, id))) and (private-window-available? (state, interval))
     false then HoldingRangeMain (key, state, reference)
-    true then ReadingMain (key, state, reference, (tag, object, id, offset, count), range-call (state, (request, Some limit)))
+    true then ReadingMain (key, state, reference, (tag, object, id, offset, count), private-window-call ((state, reference), interval))
 
 apply-main-ticket is fn (
   (main : RangeMain, limit : Int), (tag : Int, object : Int, id : Int, offset : Int, count : Int)
@@ -2297,15 +2313,20 @@ pub range-main-request is fn (main : RangeMain) -> Optional (Int, (Int, Int, Int
     ReadingMain fields then range-provider-request (main-read-call fields)
     otherwise absent
 
-pub range-main-report is fn (
-  main : RangeMain, piece : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)
+missing-window-report is fn (
+  piece : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)
 ) -> (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
   origin : Optional (Int, Int, Int) is None
   missing : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int) is None
   remaining : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+  (origin, missing, remaining)
+
+pub range-main-report is fn (
+  main : RangeMain, piece : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)
+) -> (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
   main
     ReadingMain fields then range-provider-report (range-provider-collect (main-read-call fields, piece))
-    otherwise (origin, missing, remaining)
+    otherwise missing-window-report piece
 
 advance-main-window is fn (
   (key : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), state : RangeDescription, reference : (Int, Int), ticket : (Int, Int, Int, Int, Int), call : RangeCall),
@@ -2322,15 +2343,18 @@ pub range-main-advance is fn (
     ReadingMain fields then advance-main-window (fields, (piece, confirmation))
     otherwise main
 
-empty-main-answer is fn ((state : RangeDescription, reply : FileReply)) -> Optional List Int
+empty-window-answer is fn ((state : RangeDescription, reply : FileReply)) -> Optional List Int
   reply-bytes reply
+
+private-window-bytes is fn (call : RangeCall) -> Optional List Int
+  call-stage call
+    NoRangeTransfer fields then empty-window-answer fields
+    ReadingRange fields then range-offer fields
 
 main-answer is fn (
   (key : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), state : RangeDescription, reference : (Int, Int), ticket : (Int, Int, Int, Int, Int), call : RangeCall)
 ) -> Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
-  call-stage call
-    NoRangeTransfer fields then (ticket is Some ticket, bytes is empty-main-answer fields)
-    ReadingRange fields then (ticket is Some ticket, bytes is range-offer fields)
+  (ticket is Some ticket, bytes is private-window-bytes call)
 
 pub range-main-answer is fn (main : RangeMain) -> Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
   absent : Optional (Int, Int, Int, Int, Int) is None
@@ -2338,6 +2362,81 @@ pub range-main-answer is fn (main : RangeMain) -> Record (ticket : Optional (Int
   main
     ReadingMain fields then main-answer fields
     otherwise (ticket is absent, bytes is missing)
+
+# The interpreter reader also needs the entire selection on reply.
+retained-ticket? is fn (
+  (object : Int, version : Int, name : List Int, selected : Int, size : Int, mode : Int, id : Int),
+  (number : Int, description : Int)
+) -> Boolean
+  (selected = number) and (id = description)
+
+start-retained-window is fn (
+  (key : (Int, Int, List Int, Int, Int, Int, Int), state : RangeDescription, reference : (Int, Int)),
+  (limit : Int, tag : Int, object : Int, id : Int, offset : Int, count : Int)
+) -> RangeRetention
+  interval is (offset, count, limit)
+  (retained-ticket? (key, (object, id))) and (private-window-available? (state, interval))
+    false then HoldingRangeFile (key, state, reference)
+    true then ReadingRetained (key, state, reference, (tag, object, id, offset, count), private-window-call ((state, reference), interval))
+
+apply-retained-ticket is fn (
+  (hold : RangeRetention, limit : Int), (tag : Int, object : Int, id : Int, offset : Int, count : Int)
+) -> RangeRetention
+  hold
+    HoldingRangeFile held then start-retained-window (held, (limit, tag, object, id, offset, count))
+    otherwise range-retained-stop hold
+
+pub range-retained-window is fn (
+  hold : RangeRetention, (limit : Int, ticket : Optional (Int, Int, Int, Int, Int))
+) -> RangeRetention
+  ticket
+    None then range-retained-stop hold
+    Some request then apply-retained-ticket ((hold, limit), request)
+
+retained-read-call is fn (
+  (key : (Int, Int, List Int, Int, Int, Int, Int), state : RangeDescription, reference : (Int, Int), ticket : (Int, Int, Int, Int, Int), call : RangeCall)
+) -> RangeCall
+  call
+
+pub range-retained-request is fn (hold : RangeRetention) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+  absent : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+  hold
+    ReadingRetained fields then range-provider-request (retained-read-call fields)
+    otherwise absent
+
+pub range-retained-report is fn (
+  hold : RangeRetention, piece : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)
+) -> (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+  hold
+    ReadingRetained fields then range-provider-report (range-provider-collect (retained-read-call fields, piece))
+    otherwise missing-window-report piece
+
+advance-retained-window is fn (
+  (key : (Int, Int, List Int, Int, Int, Int, Int), state : RangeDescription, reference : (Int, Int), ticket : (Int, Int, Int, Int, Int), call : RangeCall),
+  (piece : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), confirmation : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)))
+) -> RangeRetention
+  proposal is range-provider-collect (call, piece)
+  ReadingRetained (key, state, reference, ticket, range-provider-advance (proposal, confirmation))
+
+pub range-retained-advance is fn (
+  (hold : RangeRetention, piece : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)),
+  confirmation : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+) -> RangeRetention
+  hold
+    ReadingRetained fields then advance-retained-window (fields, (piece, confirmation))
+    otherwise hold
+
+retained-answer is fn (
+  (key : (Int, Int, List Int, Int, Int, Int, Int), state : RangeDescription, reference : (Int, Int), ticket : (Int, Int, Int, Int, Int), call : RangeCall)
+) -> Record (selection : Optional (Int, Int, List Int, Int, Int, Int, Int), ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+  (selection is Some key, ticket is Some ticket, bytes is private-window-bytes call)
+
+pub range-retained-answer is fn (hold : RangeRetention) -> Record (selection : Optional (Int, Int, List Int, Int, Int, Int, Int), ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  missing : Optional List Int is None
+  hold
+    ReadingRetained fields then retained-answer fields
+    otherwise (selection is range-retained-key hold, ticket is absent, bytes is missing)
 
 confirm-range is fn (
   (state : RangeDescription, stage : RangeStage, reference : Optional (Int, Int), supplied : Optional Int, count : Int),

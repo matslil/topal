@@ -3367,6 +3367,14 @@ changes the immutable file module. Only the source identities were checked.
 | Publication | `81138070e1eb8fbb34de7282691d8e6620da4754bc39edcca5fac0459b4b105e` |
 | Retry | `5a377f878a6dfee075975cc86207b6a5b23ca4a4610a88c53a976bbdd404365c` |
 
+The [interpreter windows](step-4-elf-interpreter.md#reading-the-mounted-interpreter)
+change the immutable file module. Only the source identities were checked.
+
+| Caller | Input SHA-256 with interpreter windows |
+| --- | --- |
+| Publication | `33b88b573aebc6ef89bb02ba84a27c389e46e485226e4b13fb8a89f965fbffa8` |
+| Retry | `39273df00ca229f284095af42056d63a631a371cb13c2883ee3698145a853b68` |
+
 #### Hosted compiler resources
 
 The initial `bin` case passed both interpreter modes. The unoptimized

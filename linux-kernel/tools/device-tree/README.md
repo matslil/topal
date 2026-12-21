@@ -1464,7 +1464,7 @@ It refuses workspace creation and tool execution through the harness.
 rtk proxy python3 -B linux-kernel/tools/device-tree/ext4_queue_inputs.py
 ```
 
-Compare the two lines to the [inputs with interpreter retention](../../step-4-root-block.md#retrying-a-child-read-after-a-failed-copy).
+Compare the two lines to the [inputs with interpreter windows](../../step-4-root-block.md#retrying-a-child-read-after-a-failed-copy).
 The earlier [publication](../../step-4-root-block.md#joining-whole-hosted-unions)
 and [retry](../../step-4-root-block.md#initializing-inactive-union-fields)
 measurements used a different version of the file owner. A missing
@@ -2376,6 +2376,19 @@ The busy case starts a window without fetching bytes.
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_range_retention.py -f -v \
   RangeRetention.test_acquire RangeRetention.test_confirmation RangeRetention.test_source RangeRetention.test_alias
+```
+
+## Check mounted interpreter reads
+
+Review the [five-byte transfer](test_range_retained_window.py)
+and [reference](test_range_retention.py). The immutable file module
+receives fixed byte lists and owner reports. Compare the [short
+transfer and retirement](../../step-4-elf-interpreter.md#reading-the-mounted-interpreter)
+and the [main window controls](#check-a-private-mounted-window).
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_range_retained_window.py -f -v \
+  RetainedWindow.test_delivery RetainedWindow.test_admission RetainedWindow.test_confirmation
 ```
 
 ## Check ordinary ELF input and replacement

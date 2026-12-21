@@ -238,6 +238,27 @@ I reviewed identity reuse and inconsistent snapshots as high risk.
 These cases supply the policy and storage decisions. They establish
 neither live writer exclusion nor actual file permissions.
 
+## Reading the mounted interpreter
+
+[TK-DEC-575](design/interpreter-file.md#tk-vfs-range-retained-window-001)
+shares interval admission, positional calls, provider confirmation
+and complete byte delivery with the [main file](step-4-runtime-environments.md#reading-a-private-mounted-window).
+The interpreter reply additionally carries the full selection.
+
+The [second reader](tools/device-tree/test_range_retained_window.py)
+requests 56 bytes at offset 115 in a 120-byte file. It asks for five
+bytes from description 42. The first two bytes stay private until the
+last three arrive with a matching report. The reply returns all five
+with the original 56-byte ticket. A new request after retirement of
+that window can start at zero on the same description.
+
+All [three reader cases](tools/device-tree/README.md#check-mounted-interpreter-reads)
+and four main window controls passed in both interpreter modes and
+hosted x86-64 at `-O0` and `-O2` under 512 MiB with swap disabled.
+I checked partial publication, cross-file replies and late delivery
+after release as high risk. The cases use synthetic owner reports.
+Storage scheduling and actual delivery remain open.
+
 ## Checking the interpreter table
 
 [TK-DEC-409 and 410](design/interpreter-file.md#tk-x64-elf-interpreter-table-001)
