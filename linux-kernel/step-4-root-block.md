@@ -2046,6 +2046,30 @@ x86-64 builds, artifact checks and results at `-O0` and `-O2` in
 The [three-window comparison](#alternating-the-two-vfs-readers) also
 passed with the shared delivery helper in 209 seconds.
 
+### Reading a name across the prefix boundary
+
+The [name case](tools/device-tree/README.md#check-elf-inspection-on-ext4)
+starts at the root member `shell` on mount 8. Its synthetic file
+contains 265 bytes. The table at offset 64 names a 17-byte window
+at offset 248. The 256-byte prefix contains only `/disk/bi`.
+Neither the prefix nor the completed table supplies a lookup.
+
+The [inspection](design/elf-files.md#tk-x64-elf-inspection-001)
+requests all 17 bytes through description 41. The first two windows
+used tickets 21–24. The last checks the allocation bitmap with
+ticket 25 and reads block 30 with ticket 26. The VFS reply includes
+the terminator and excludes the marker after EOF. The format owner
+checks the eight repeated bytes and returns the original spelling
+`/disk/bin//shell` with object 101, description 41 and a fresh
+40-link allowance. No direct file result is available.
+
+This case stops at the search request. The caller releases its main
+reference. It neither looks up the second name nor opens a second file.
+Both the name case and the direct file control passed in 356 seconds
+under 512 MiB with swap disabled. Each passed both interpreter modes
+and hosted x86-64 builds, artifact checks and results at `-O0` and
+`-O2`.
+
 ### Observing a short link
 
 [TK-DEC-564](design/root-block.md#tk-ext4-stat-link-001) keeps

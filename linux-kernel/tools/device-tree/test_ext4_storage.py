@@ -8,7 +8,7 @@ from test_ext4_iteration import plan
 from test_ext4_path_stat import StatComparison
 
 
-STORAGE = """
+STORAGE_SOURCE = """
 program is filesystems ext4 component-program-file
 store is filesystems ext4 program-storage
 absent? is filesystems ext4 program-storage-absent?
@@ -21,8 +21,8 @@ finish is filesystems ext4 program-storage-finish
 select-block is filesystems ext4 file-load-request
 piece is filesystems ext4 file-load-piece
 provider is program (complete, (Some (q, 41, file-id), true))
-storage is store (provider, (101, 21, 25, 1024))
 """
+STORAGE = STORAGE_SOURCE + "storage is store (provider, (101, 21, 25, 1024))\n"
 START = """
 no-bytes : Optional List Int is None
 pending is (ticket is Some (6, 101, 41, 0, 256), bytes is no-bytes)

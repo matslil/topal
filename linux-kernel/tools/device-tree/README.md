@@ -962,10 +962,14 @@ modules are joined by the x86-64 metadata reader and interpreter
 selection policy. Compare the [requests and read-only row](../../step-4-root-block.md#reading-elf-metadata-from-an-ext4-member)
 with the fixed header and table. The caller reads metadata as data
 and checks the result again after the reference is released.
+For the [name case](../../step-4-root-block.md#reading-a-name-across-the-prefix-boundary),
+check the 256-byte prefix, the complete 17-byte reply and both
+separators in the returned spelling. The root member and its table
+contain no load segments. Both cases use the same seven modules.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_inspection.py -f -v \
-  Ext4Inspection.test_direct
+  Ext4Inspection.test_name Ext4Inspection.test_direct
 ```
 
 ### Check a directory stat result

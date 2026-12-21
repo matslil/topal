@@ -536,6 +536,9 @@ crosses from stored bytes into a hole under one VFS ticket.
 The [direct metadata comparison](step-4-root-block.md#reading-elf-metadata-from-an-ext4-member)
 connects inspection, both private windows and one read-only load
 row to the same ext4 file. Release removes the current version.
+The [name comparison](step-4-root-block.md#reading-a-name-across-the-prefix-boundary)
+reads a name spanning the prefix boundary from an ext4 member.
+It stops at the interpreter search request.
 The [load inputs](step-4-elf-interpreter.md#checking-the-complete-set-of-files)
 keep both current versions in order. A lost interpreter invalidates
 the complete set even when the main file is still available.
