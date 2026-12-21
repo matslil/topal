@@ -1372,6 +1372,112 @@ pub inspection-direct is fn (state : MainInspection) -> ProgramFiles
     InspectedMain fields then inspected-direct fields
     otherwise UnknownFiles
 
+# TK-DEC-600. Only the name from these main records can start the
+# second reader. Keep both records until the current key is checked.
+pub InterpreterInspection is Union
+  NoInterpreterInspection
+  InspectHeader : (MainFormat, MainProgram, InterpreterHeader)
+  InspectInterpreterTable : (MainFormat, MainProgram, InterpreterTable)
+  InspectedInterpreter : (MainFormat, MainProgram, InterpreterTable)
+  InterpreterInspectionError : Int
+
+inspection-identity is fn (
+  (format : MainFormat, records : MainProgram, header : InterpreterHeader),
+  key : (Int, Int, List Int, Int, Int, Int, Int)
+) -> InterpreterInspection
+  same-main? (key, interpreter-lookup (program-progress records))
+    false then NoInterpreterInspection
+    true then InspectHeader (format, records, header)
+
+inspection-header is fn (
+  (format : MainFormat, records : MainProgram), header : InterpreterHeader
+) -> InterpreterInspection
+  header
+    ReadInterpreterHeader key then inspection-identity ((format, records, header), key)
+    otherwise NoInterpreterInspection
+
+pub inspection-attach is fn (
+  state : MainInspection,
+  (authorized : InterpreterResolution, description : Int, retained : Optional (Int, Int, List Int, Int, Int, Int, Int))
+) -> InterpreterInspection
+  state
+    InspectedMain fields then inspection-header (fields, interpreter-header-start (authorized, (description, retained)))
+    otherwise NoInterpreterInspection
+
+inspection-header-ticket is fn (
+  (format : MainFormat, records : MainProgram, header : InterpreterHeader)
+) -> Optional (Int, Int, Int, Int, Int)
+  interpreter-header-request header
+
+inspection-table-ticket is fn (
+  (format : MainFormat, records : MainProgram, table : InterpreterTable)
+) -> Optional (Int, Int, Int, Int, Int)
+  interpreter-table-request table
+
+pub inspection-peer-request is fn (state : InterpreterInspection) -> Optional (Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  state
+    InspectHeader fields then inspection-header-ticket fields
+    InspectInterpreterTable fields then inspection-table-ticket fields
+    otherwise absent
+
+consistent-interpreter? is fn (
+  (key : (Int, Int, List Int, Int, Int, Int, Int), header : List Int, table : List Int)
+) -> Boolean
+  same-overlap? (header, (little (header, 32, 8), table))
+
+complete-interpreter is fn (
+  (format : MainFormat, records : MainProgram, table : InterpreterTable), same : Boolean
+) -> InterpreterInspection
+  same
+    false then NoInterpreterInspection
+    true then InspectedInterpreter (format, records, table)
+
+inspection-table is fn (
+  (format : MainFormat, records : MainProgram), table : InterpreterTable
+) -> InterpreterInspection
+  table
+    UnknownInterpreterTable then NoInterpreterInspection
+    InterpreterTableFailure code then InterpreterInspectionError code
+    ReadInterpreterTable fields then InspectInterpreterTable (format, records, table)
+    InterpreterTableData data then complete-interpreter ((format, records, table), consistent-interpreter? data)
+
+inspect-header-reply is fn (
+  (format : MainFormat, records : MainProgram, header : InterpreterHeader),
+  (report : Record (selection : Optional (Int, Int, List Int, Int, Int, Int, Int), ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int), error : Optional Int)
+) -> InterpreterInspection
+  observed is interpreter-header-read (header, (report, error))
+  inspection-table ((format, records), program-interpreter-table (records, observed))
+
+inspect-table-reply is fn (
+  (format : MainFormat, records : MainProgram, table : InterpreterTable),
+  (report : Record (selection : Optional (Int, Int, List Int, Int, Int, Int, Int), ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int), error : Optional Int)
+) -> InterpreterInspection
+  inspection-table ((format, records), interpreter-table-read (table, (report, error)))
+
+pub inspection-peer-return is fn (
+  state : InterpreterInspection,
+  (report : Record (selection : Optional (Int, Int, List Int, Int, Int, Int, Int), ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int), error : Optional Int)
+) -> InterpreterInspection
+  state
+    InspectHeader fields then inspect-header-reply (fields, (report, error))
+    InspectInterpreterTable fields then inspect-table-reply (fields, (report, error))
+    otherwise NoInterpreterInspection
+
+inspected-pair is fn (
+  (format : MainFormat, records : MainProgram, table : InterpreterTable),
+  (retained : Optional (Int, Int, List Int, Int, Int, Int, Int), hooks : Optional (Int, Int, Int))
+) -> ProgramFiles
+  program-files (format, (program-paired-tables (records, (table, retained)), hooks))
+
+pub inspection-pair is fn (
+  state : InterpreterInspection,
+  (retained : Optional (Int, Int, List Int, Int, Int, Int, Int), hooks : Optional (Int, Int, Int))
+) -> ProgramFiles
+  state
+    InspectedInterpreter fields then inspected-pair (fields, (retained, hooks))
+    otherwise UnknownFiles
+
 # TK-X64-ELF-LOAD-INPUT-001. Decode the accepted table in file order.
 # The seven fields are original index, flags, offset, virtual start,
 # file length, memory length and alignment. No physical field is used.

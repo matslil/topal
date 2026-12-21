@@ -2975,6 +2975,19 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   ElfInspection.test_prefix_overlap ElfInspection.test_table_overlap ElfInspection.test_inside_table
 ```
 
+## Check the paired inspection
+
+Review the [paired cases](test_elf_paired_inspection.py) and the
+[main inspection setup](test_elf_inspection.py). Only the x86-64
+metadata reader and interpreter selection policy are staged.
+Check the [two names, two approvals and overlapping header](../../step-4-elf-interpreter.md#continuing-inspection-with-the-interpreter)
+with the fixed decisions and byte lists.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_elf_paired_inspection.py -f -v \
+  PairedInspection.test_pair PairedInspection.test_attach PairedInspection.test_reports PairedInspection.test_overlap
+```
+
 ## Check the main prefix and file types
 
 Review the [fixed inputs](test_elf_files.py), [table fixtures](test_program_records.py)

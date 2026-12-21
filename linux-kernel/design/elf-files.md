@@ -89,3 +89,29 @@ selection through the later file checks. The caller must retain
 the references, confirm current approvals, serialize replies, retire
 abandoned work and release the files on every exit. The transaction
 cannot establish permissions, pin storage or start a process.
+
+## TK-X64-ELF-PAIRED-INSPECTION-001
+
+TK-DEC-600 continues a [completed main inspection](#tk-x64-elf-inspection-001)
+with one [authorized interpreter](interpreter-lookup.md#tk-x64-elf-search-001).
+Before issuing the [header ticket](interpreter-file.md#tk-x64-elf-header-001),
+check the original main object, description and spelling against the
+authorized selection. Require the exact retained key, including a
+distinct description for the second file. An unrelated authorization
+cannot trigger a read even when the file selected by it is identical.
+
+Keep the main format and records with the outstanding header or
+[table](interpreter-file.md#tk-x64-elf-interpreter-table-001). Require
+each report to identify that same selection and request. Run the
+main checks after the header. Require repeated bytes of the header
+and complete interpreter table to agree. Preserve the earlier read
+failure or invalid interpreter result. An inconsistent observation
+gives no decision. The second table cannot trigger another search.
+
+Only a completed table and a still-current interpreter key can
+supply [both file records](#tk-x64-elf-files-001). Check the later
+interpreter type and mapping support separately. A failure never
+downgrades to a direct choice. The owner must maintain both pins
+and check [both current readers](elf-loads.md#tk-x64-elf-load-set-001)
+before placement, throughout loading and on release. The inspection
+does not validate the live source of a permission or storage reply.

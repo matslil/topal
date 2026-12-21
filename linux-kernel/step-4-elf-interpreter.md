@@ -489,6 +489,34 @@ The caller now checks a fixed name through that module. All six
 cases passed both interpreter modes, hosted x86-64 builds, artifact
 checks and results at `-O0` and `-O2` under 512 MiB with swap disabled.
 
+## Continuing inspection with the interpreter
+
+[TK-DEC-600](design/elf-files.md#tk-x64-elf-paired-inspection-001)
+retains the original format and records across both interpreter
+reads. The [four cases](tools/device-tree/README.md#check-the-paired-inspection)
+give `/ld` and `/xx` separate approvals to the same file. Each
+can start its own inspection. An approval for the other spelling
+cannot supply the first ticket. Neither can a pending or refused
+permission, a reused description or a different retained key.
+
+The [reader](kernel/arch/x86_64/linux/elf64-programs.t) checks
+the selection on both replies. The header starts at zero and the
+ordinary table starts at 64. A second example puts the table at
+60, overlapping the header by four bytes. Changing only the last
+shared byte withholds both records. A short header gives `-5`.
+A short table gives `-80`. A changed selection or a simultaneous
+error and byte list supplies no decision.
+
+With the current key, the final file check distinguishes missing
+support evidence from the reported absence of mapping support.
+Releasing or reopening the second description withdraws the pair.
+The [live reader check](#rechecking-both-readers) remains necessary
+for placement. The fixtures contain no load segments.
+
+Both interpreter modes, hosted x86-64 builds, artifact checks and
+results at `-O0` and `-O2` passed in 38 seconds under 512 MiB with
+swap disabled.
+
 ## Checking both files through a mount
 
 The [combined caller](tools/device-tree/test_mounted_interpreter.py)
