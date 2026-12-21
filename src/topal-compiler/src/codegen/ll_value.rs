@@ -27,7 +27,7 @@ enum LlValue {
     Int(String),
     Modular {
         value: String,
-        modular: CompilerModularType,
+        modular: std::sync::Arc<CompilerModularType>,
     },
     Rational(String),
     Comparison(String),

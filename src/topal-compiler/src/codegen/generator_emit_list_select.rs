@@ -1195,7 +1195,7 @@ impl Generator<'_> {
     fn emit_modular_validation(
         &mut self,
         value: &CompilerExpression,
-        modular: &CompilerModularType,
+        modular: &std::sync::Arc<CompilerModularType>,
         error_span: Span,
         body: &mut FunctionBody,
         environment: &BTreeMap<String, LlValue>,

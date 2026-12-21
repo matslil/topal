@@ -3867,6 +3867,41 @@ and reversible execution history. They exercise
 `TOPAL-FUNCTION-NESTED-001` and `TOPAL-FUNCTION-RECURSION-OVERLOAD-IDENTITY-001`.
 The shared library test build ran under 1,455 MiB with swap disabled.
 
+#### Sharing checked modular declarations
+
+The [compiler model](../src/topal-language/src/compiler_model/model.rs)
+stores a checked type for every tuple and record field. Even a field
+in a file view used to reserve room for two arbitrary precision
+integer bounds, a sign flag and a name. The [declaration table](../src/topal-language/src/compiler_model/analyzer_install_modular_types.rs)
+now allocates these once per modular declaration. The type, its
+construction, validation and reduction expressions and the hosted
+compiler's operands share that declaration. Equality still compares
+the name, signedness and bounds. Rust code constructing
+`CompilerType::Modular`, `IntToModular`, `ModularValidate` or
+`ModularReduce` now supplies an `Arc<CompilerModularType>`.
+
+| Rust value on the x86-64 build host | Before (`73442ffbcdd3`) | After |
+| --- | ---: | ---: |
+| `CompilerType` | 96 bytes | 56 bytes |
+| `CompilerParameter` | 208 bytes | 168 bytes |
+| `CompilerExpression` | 496 bytes | 456 bytes |
+| `CompilerExpressionKind` | 256 bytes | 256 bytes |
+| `CompilerModularType` | 96 bytes | 96 bytes |
+
+These are `std::mem::size_of` measurements in the same arithmetic
+test. They exclude referenced allocations and cannot establish
+peak memory or the cause of an interrupted comparison.
+
+Seven [compiler model tests](../src/topal-language/src/compiler_model/tests/models_fundamental_layout_policy_values_as_distinct_nominal_enums.rs)
+passed, including a check that two types with the same bounds
+keep distinct declarations and reject a mixed sum. They also cover
+dynamic validation, lists and early returns. Two [emission tests](../src/topal-compiler/src/codegen/tests/emits_recursive_nominal_values_across_custom_generator_directions.rs)
+checked the LLVM arithmetic, validation branches and debug types for
+`TOPAL-COMPILER-MODULAR-001` and `TOPAL-COMPILER-MODULAR-CONSTRUCTION-001`.
+Three [library tests](../src/topal-compiler/src/codegen/hosted_definitions_tests.rs)
+compared emitted text for repeated calls, nested helpers and product
+arguments. All five passed. No public Topal ABI or language rule changed.
+
 #### Hosted compiler resources
 
 The initial `bin` case passed both interpreter modes. The unoptimized

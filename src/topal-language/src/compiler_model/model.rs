@@ -337,7 +337,10 @@ pub enum CompilerType {
     ErrorCode,
     ErrorDomain,
     SourceLocation,
-    Modular(CompilerModularType),
+    /// Share the checked declaration with its operations. Keeping both
+    /// integer bounds inline would reserve their space in every field
+    /// of every tuple and record, including nonnumeric ones.
+    Modular(std::sync::Arc<CompilerModularType>),
     Enum(CompilerEnumType),
     Sum(CompilerSumType),
     Range(Box<Self>),
@@ -836,15 +839,15 @@ pub enum CompilerExpressionKind {
     ErrorCode(u32),
     IntToModular {
         value: Box<CompilerExpression>,
-        modular: CompilerModularType,
+        modular: std::sync::Arc<CompilerModularType>,
     },
     ModularReduce {
         value: Box<CompilerExpression>,
-        modular: CompilerModularType,
+        modular: std::sync::Arc<CompilerModularType>,
     },
     ModularValidate {
         value: Box<CompilerExpression>,
-        modular: CompilerModularType,
+        modular: std::sync::Arc<CompilerModularType>,
         error_span: Span,
     },
     Enum(u32),
@@ -1367,7 +1370,7 @@ type EnumTypes = BTreeMap<String, (CompilerEnumType, Span)>;
 type EnumAlternativeBindings = BTreeMap<String, (CompilerEnumType, u32, Span)>;
 type SumTypes = BTreeMap<String, (CompilerSumType, Span)>;
 type SumAlternativeBindings = BTreeMap<String, (CompilerSumType, u32, Span)>;
-type ModularTypes = BTreeMap<String, (CompilerModularType, Span)>;
+type ModularTypes = BTreeMap<String, (std::sync::Arc<CompilerModularType>, Span)>;
 type TaskTypes = BTreeMap<String, TaskTypeSource>;
 type TaskDefinitions = BTreeMap<String, TaskDefinitionSource>;
 type InterfaceTypes = BTreeMap<String, (CompilerInterface, Span)>;
