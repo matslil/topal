@@ -17,7 +17,7 @@ PEER_ROWS = [(0, 5, 0, 8192, 2, 4, 4096)]
 PAIR = Some((SOURCE, *TARGET, (31, 8, 4096, 20481, 12352, 3, 28674, 20480)))
 DIRECT = Some((SOURCE, *TARGET, (31, 8, 4096, 20481, 12352, 3, 20481, 0)))
 FAILED = "NoLoadSession"
-FILES = f"""
+FILE_INPUTS = f"""
 empty-rows : List (Int, Int, Int, Int, Int, Int, Int) is Empty
 unused : List (Int, Int) is Empty
 no-offer : Optional (Int, Int, Int) is None
@@ -28,7 +28,8 @@ one is unused append (8, 41)
 both is one append (5, 42)
 first is Some (8, 41, 12288)
 second is Some (5, 42, 28672)
-""" + OFFERS + """
+""" + OFFERS
+FILES = FILE_INPUTS + """
 start-load is policy elf-loads load-begin
 next-load is policy elf-loads load-next
 accept-load is policy elf-loads load-confirm

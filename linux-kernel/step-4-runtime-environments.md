@@ -401,6 +401,13 @@ omitting the last pair of zeros prevents the entry proposal.
 With every receipt the computed position is 65040 and the interpreter
 entry is 28674. Both private descriptions can be released.
 
+The [owner check](#checking-the-current-load-owners) now derives
+each current version list from the private readers. The numeric
+rows supply only the versions expected at admission. Closing the
+readers after ticket 13 prevents the last zero request, staging,
+offer, receipt and completion. No file read would have been needed
+for those two bytes.
+
 Before approval the [storage handoff](step-4-elf-interpreter.md#checking-the-final-storage-report)
 checks two main rows and the interpreter row in order. Omitting
 the zero-only row, changing the first row's flags, moving the
@@ -414,7 +421,9 @@ at 61440. The caller supplies an independent observation of all
 4096 bytes. Changing only the filename terminator at 65535 keeps
 the current process, descriptor zero and an empty release list.
 The same holds for the incomplete proposal and stale file report
-even with the correct stack. The [approved transition](#rechecking-the-prepared-entry)
+even with the correct stack. Changing only the interpreter mode
+from 0555 to 0755 in the final reader observation also withholds
+approval. The [approved transition](#rechecking-the-prepared-entry)
 releases descriptor zero.
 The [procfs view](kernel/linux/boot-namespace.t) supplies the expected
 384 auxiliary bytes only after startup confirmation and an access

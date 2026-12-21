@@ -2455,11 +2455,15 @@ and [publication decision](test_loaded_commit.py). The first three cases
 use six modules. The last adds the descriptor and boot namespace owners.
 Compare the [four whole-page observations](../../step-4-runtime-environments.md#from-private-reads-to-an-entry-proposal)
 and the [separate read-only admission check](#check-mounted-file-placement).
+Check that each current owner report comes from the reader keys
+and original decisions. Closing both readers before ticket 14 must
+block even the final zero fill, which requests no bytes.
 Check that a storage report through ticket 13 cannot approve the
 construction completed at ticket 14, even with identical page bytes.
 For ticket 15 review the [independent stack observation](test_stack_load.py).
-Check that changing the last filename byte preserves the marked
-descriptor and denies the successor's procfs data.
+Check that changing the last filename byte or just the retained
+interpreter mode preserves the marked descriptor and denies the
+successor's procfs data.
 The providers use only synthetic records and lists. No program is installed.
 
 ```sh
