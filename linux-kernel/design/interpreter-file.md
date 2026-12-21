@@ -115,6 +115,28 @@ ticket and data. A main read cannot supply either field for the
 interpreter. Check file identities after close against the two
 actual outcomes. Never reuse a pre-close selection for this check.
 
+## TK-VFS-PROGRAM-ATTACH-001
+
+TK-DEC-601 lets a [single reader](#tk-vfs-program-ranges-001)
+retain its interpreter after the [name read](elf-files.md#tk-x64-elf-inspection-001).
+Use the current completed window and the exact answer accepted by
+the format owner. Match all five ticket fields and the entire
+nonempty byte list. A missing, partial, retired or crossed answer
+cannot transfer the reference. Never replace a second description.
+
+On agreement, retire that window and use its own main reference for
+the [second acquisition](#tk-vfs-range-retained-001). Keep the
+original spelling and both private keys. Return the pair idle, with
+no outstanding request or bytes. On refusal supply no pair. The
+owner still holds the original state for cleanup and must retire
+storage before release. Never fall back to a direct load on refusal.
+
+Only the format owner interprets the phase and the name bytes.
+It must check the spelling, resolution, permission and [retained
+key](elf-files.md#tk-x64-elf-paired-inspection-001) before issuing
+another read. This VFS step cannot establish those facts from a
+matching receipt.
+
 ## TK-X64-ELF-HEADER-001
 
 TK-DEC-408 adds a request for the interpreter header. Generate the

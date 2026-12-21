@@ -37,6 +37,56 @@ CLOSED = "ProgramCloseResults (RangeMainReleased, RangeRetentionReleased)"
 
 
 class ProgramRanges(MainComparison):
+    def test_attach(self):
+        chosen = (101, 41, b"/lib", 102, 120, 0o555, 42)
+        refused = "NoProgramRanges"
+        self.compare_main([
+            ("ask-read reading", MAIN),
+            ("answer bytes", display(Some(b"/lib\0"))),
+            ("joined main", OPEN),
+            ("joined retained", display(Some(chosen))),
+            ("ask-read attached", "None"),
+            ("idle ticket", "None"),
+            ("idle bytes", "None"),
+            ("ask-read (begin-read (attached, secondary))", OTHER),
+            ("ask-read (begin-read (attached, primary))", MAIN),
+            ("attach ((direct, pinned, choice), (answer, permit))", refused),
+            ("attach ((reading, pinned, choice), (answer, permit))", refused),
+            ("attach ((partial, pinned, choice), (answer, permit))", refused),
+            ("attach ((stop-read whole, pinned, choice), (answer, permit))", refused),
+            ("attach ((eof, pinned, choice), (answer-read eof, permit))", refused),
+            ("attach ((whole, pinned, choice), (changed, permit))", refused),
+            ("attach ((whole, pinned, choice), (moved, permit))", refused),
+            ("attach ((whole, pinned, choice), (lost, permit))", refused),
+            ("attach ((whole, pinned, choice), (idle, permit))", refused),
+            ("attach ((whole, pinned, choice), (answer, grant))", refused),
+            ("attach ((whole, other, choice), (answer, permit))", refused),
+            ("attach ((again, pinned, choice), (answer, permit))", refused),
+            ("close-files attached", CLOSED),
+            ("close-files whole", "ProgramCloseResults (RangeMainReleased, NoRangeRetention)"),
+        ], f"""
+attach is vfs immutable-file range-program-attach
+path : List Int is {display(chosen[2])}
+choice is Some (101, 41, path, 102, 120, 365, 42)
+pinned is pin (observed, Some (Some (101, 41, path), final, 8, peer, 102))
+permit is grant with (confirmed is choice)
+reading is begin-read (direct, primary)
+piece is Some (backing, 0, path append 0)
+front is Some (backing, 0, path)
+origin-key is Some (41, 0, 5)
+partial is confirm-read ((reading, front), (origin-key, front, Some (backing, 4, 1)))
+whole is confirm-read ((reading, piece), (origin-key, piece, done))
+answer is answer-read whole
+attached is attach ((whole, pinned, choice), (answer, permit))
+joined is keys attached
+idle is answer-read attached
+eof is begin-read (direct, (5, Some (7, 101, 41, 5, 5)))
+changed is answer with (bytes is Some (path append 1))
+moved is answer with (ticket is Some (7, 101, 41, 0, 6))
+lost is answer with (ticket is empty-ticket)
+again is confirm-read ((begin-read (attached, primary), piece), (origin-key, piece, done))
+""", source=SETUP)
+
     def test_selection(self):
         self.compare_main([
             ("direct-keys main", OPEN),

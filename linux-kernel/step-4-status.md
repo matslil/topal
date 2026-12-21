@@ -512,6 +512,9 @@ replies for the original description.
 The [VFS reader selection](step-4-elf-interpreter.md#choosing-the-private-reader)
 keeps both references together. A single ticket picks the description
 even when both names refer to the same file.
+The [attachment step](step-4-elf-interpreter.md#attaching-to-the-completed-name-read)
+acquires the interpreter from the completed main window and its exact
+answer, so the owner can discard earlier reader states.
 The [combined comparison](step-4-elf-interpreter.md#checking-both-files-through-a-mount)
 follows two links and five reads from the submitted name through
 both file tables. Its synthetic records contain no load segments.

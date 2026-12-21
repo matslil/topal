@@ -2458,6 +2458,57 @@ pub range-program-pair is fn (
     HoldingRangeFile fields then PrivateRanges (main, held)
     otherwise NoProgramRanges
 
+# TK-DEC-601. Attach from the current answer without a second copy
+# of the main handle. The format owner interprets the ticket and data.
+attachment-ticket? is fn (
+  received : Optional (Int, Int, Int, Int, Int), approved : Optional (Int, Int, Int, Int, Int)
+) -> Boolean
+  received
+    None then false
+    Some ticket then same-attachment-ticket? (ticket, approved)
+
+same-attachment-ticket? is fn (ticket : (Int, Int, Int, Int, Int), approved : Optional (Int, Int, Int, Int, Int)) -> Boolean
+  approved
+    None then false
+    Some expected then ticket = expected
+
+attachment-bytes? is fn (received : Optional List Int, approved : Optional List Int) -> Boolean
+  received
+    None then false
+    Some bytes then (not (empty? bytes)) and (same-bytes? (bytes, approved))
+
+attachment-answer? is fn (
+  actual : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int),
+  accepted : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+) -> Boolean
+  (attachment-ticket? (actual ticket, accepted ticket)) and (attachment-bytes? (actual bytes, accepted bytes))
+
+attachment-main is fn (
+  (main : RangeMain, held : RangeRetention),
+  accepted : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+) -> RangeMain
+  held
+    NoRangeRetention then completed-main (main, attachment-answer? (range-main-answer main, accepted))
+    otherwise NoRangeMain
+
+completed-main is fn (main : RangeMain, same : Boolean) -> RangeMain
+  same
+    true then range-main-stop main
+    false then NoRangeMain
+
+attached-main is fn (
+  files : ProgramRanges, accepted : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+) -> RangeMain
+  files
+    NoProgramRanges then NoRangeMain
+    PrivateRanges readers then attachment-main (readers, accepted)
+
+pub range-program-attach is fn (
+  (files : ProgramRanges, member : RangeMember, approved : Optional (Int, Int, List Int, Int, Int, Int, Int)),
+  (accepted : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int), owner : Record (confirmed : Optional (Int, Int, List Int, Int, Int, Int, Int), query : (Int, List Int, Boolean, Int), view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), maximum : Int, capacity : Int))
+) -> ProgramRanges
+  range-program-pair ((attached-main (files, accepted), member, approved), owner)
+
 reader-keys is fn (
   (main : RangeMain, held : RangeRetention)
 ) -> Record (main : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), retained : Optional (Int, Int, List Int, Int, Int, Int, Int))

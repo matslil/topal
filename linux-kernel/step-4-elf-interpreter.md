@@ -284,6 +284,26 @@ records after `one` was interpreted as an operation. I reviewed
 aliasing and cancellation as high risk. The cases use synthetic
 confirmations and cannot establish storage quiescence or live pins.
 
+## Attaching to the completed name read
+
+[TK-DEC-601](design/interpreter-file.md#tk-vfs-program-attach-001)
+transfers the [current main reference](kernel/vfs/immutable-file.t)
+to a pair. The [reader comparison](tools/device-tree/README.md#check-private-reader-selection)
+confirms five bytes for `/lib` including the terminator. Only that
+answer and the exact second grant produce two idle descriptions.
+An earlier four-byte prefix, EOF, a changed count or terminator,
+a retired window and a different member cannot complete attachment.
+Repeating the five-byte read on a pair cannot replace its interpreter.
+
+The original single reader remains available for cleanup on refusal.
+Both references can be released together after success. This VFS
+decision checks the answered window and leaves interpretation of
+the name and approval to the format and namespace owners.
+The attachment, selection, alias and delivery cases passed in 47
+seconds under 512 MiB with swap disabled. Both interpreter modes,
+hosted x86-64 builds, artifact checks and results at `-O0` and `-O2`
+agreed.
+
 ## Checking the interpreter table
 
 [TK-DEC-409 and 410](design/interpreter-file.md#tk-x64-elf-interpreter-table-001)
