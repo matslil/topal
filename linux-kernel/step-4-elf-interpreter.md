@@ -1075,5 +1075,38 @@ and the first nine [stack controls](tools/device-tree/README.md#check-the-ordina
 passed both interpreter modes and hosted x86-64 at `-O0` and `-O2`
 under 512 MiB with swap disabled. I reviewed ordering, clipping and
 integer boundaries as high risk. The results concern invented words.
+
+### Constructing initial stack pages
+
+[TK-DEC-592](design/elf-auxiliary.md#tk-x64-elf-stack-page-001)
+combines the [initial words](#encoding-the-initial-words), saved
+auxiliary vector and five payloads of one [entry proposal](kernel/arch/x86_64/startup/exec.t).
+The [independent calculation](tools/device-tree/test_stack_pages.py)
+uses the worked offsets and fixed shifts. The hosted caller checks
+the exact length and both outer zero runs, then returns the intervening
+bytes for comparison, including the internal padding.
+
+| Shift in upper bound | What crosses position 65536 |
+| ---: | --- |
+| 0 | Nothing. The filename ends exactly at the boundary. |
+| 480 | The first two words fit below the boundary. The last five follow. |
+| 160 | The first 280 auxiliary bytes fit below the boundary. The last 104 follow. |
+| 48 | Seven of the sixteen supplied octets fit below the boundary. |
+| 16 | Three of the four argument bytes fit below the boundary. |
+
+With adjustment 8191 and no shift the entry moves to 56848.
+The entire page beginning at 57344 is zero. The packed strings
+retain their original positions. Stale owners, absent proposals,
+out-of-range or unaligned pages and dirty or incorrectly sized
+backing lists must supply no page.
+
+The compiler rejected a nested optional result, a scalar fold over
+payload rows and a fixture reference outside its function. The final
+code returns four fields together and folds both bounds. The caller
+checks the length before comparing padding directly with zero.
+All [seven page cases](tools/device-tree/README.md#check-complete-initial-stack-pages)
+passed both interpreter modes and hosted x86-64 at `-O0` and `-O2`
+under 512 MiB with swap disabled. I reviewed bounds, owner identity,
+padding and byte order as high risk. The lists are candidates only.
 The [private diagnostic](step-4-status.md#diagnostic-handoff) stays
 paused.

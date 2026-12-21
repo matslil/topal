@@ -266,6 +266,105 @@ keep-approval is fn (
     false then absent
     true then Some key
 
+# TK-DEC-592. The final payload is the terminated filename. Use the
+# computed bounds of this exact proposal, including any alignment gap.
+end-of-payload is fn ((first : Int, stop : Int), (at : Int, data : List Int)) -> (Int, Int)
+  top is (at + (entry-count data)) + 4095
+  (first, top - (top % 4096))
+
+stack-area is fn (
+  (owner : (Int, Int), position : Int, words : List Int, vector : List Int, payloads : List (Int, List Int))
+) -> (Int, Int)
+  first is position - (position % 4096)
+  payloads fold (first, first) { area, item } end-of-payload (area, item)
+
+owned-area is fn ((life : Int, generation : Int), (first : Int, stop : Int)) -> Optional (Int, Int, Int, Int)
+  Some (life, generation, first, stop)
+
+entry-area is fn (
+  (source : (Int, Int, Int, Int, Int, Int), target : (Int, Int, Int), initial : Int, stack : ((Int, Int), Int, List Int, List Int, List (Int, List Int)))
+) -> Optional (Int, Int, Int, Int)
+  owned-area (stack-owner stack, stack-area stack)
+
+pub entry-stack-pages is fn (entry : EntryProposal) -> Optional (Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int) is None
+  entry
+    NoEntryProposal then absent
+    PreparedEntry fields then entry-area fields
+
+in-stack? is fn ((first : Int, stop : Int), base : Int) -> Boolean
+  ((base % 4096) = 0) and ((first <= base) and (base < stop))
+
+clip-start is fn (at : Int, base : Int) -> Int
+  at < base
+    true then base
+    false then at
+
+clip-end is fn (end : Int, stop : Int) -> Int
+  end > stop
+    true then stop
+    false then end
+
+place-bytes is fn (
+  (base : Int, page : List Int), (at : Int, data : List Int)
+) -> (Int, List Int)
+  low is clip-start (at, base)
+  high is clip-end (at + (entry-count data), base + 4096)
+  low < high
+    false then (base, page)
+    true then (base, replace-bytes ((page, low - base, high - base), (data, low - at, high - at)))
+
+replace-bytes is fn (
+  (page : List Int, first : Int, stop : Int), (data : List Int, start : Int, end : Int)
+) -> List Int
+  part is data select-index (start .. end)
+  ((page select-index (0 .. first)) concat part) concat (page select-index (stop .. 4096))
+
+page-data is fn ((base : Int, page : List Int)) -> Optional List Int
+  Some page
+
+fill-stack is fn (
+  (base : Int, blank : List Int, prefix : (Int, List Int)),
+  (at : Int, vector : List Int, payloads : List (Int, List Int))
+) -> Optional List Int
+  slots is place-bytes ((base, blank), prefix)
+  saved is place-bytes (slots, (at, vector))
+  result is payloads fold saved { state, item } place-bytes (state, item)
+  page-data result
+
+build-stack is fn (
+  (owner : (Int, Int), position : Int, words : List Int, vector : List Int, payloads : List (Int, List Int)),
+  (base : Int, blank : List Int)
+) -> Optional List Int
+  missing : Optional List Int is None
+  at is position + (8 * (entry-count words))
+  policy exec-auxiliary stack-word-page ((position, words), base)
+    None then missing
+    Some prefix then fill-stack ((base, blank, prefix), (at, vector, payloads))
+
+stack-backing? is fn (blank : List Int) -> Boolean
+  (entry-count blank) = 4096
+    false then false
+    true then blank fold true { ok, byte } ok and (byte = 0)
+
+proposal-page is fn (
+  (source : (Int, Int, Int, Int, Int, Int), target : (Int, Int, Int), initial : Int, stack : ((Int, Int), Int, List Int, List Int, List (Int, List Int))),
+  (owner : (Int, Int), base : Int, blank : List Int)
+) -> Optional List Int
+  missing : Optional List Int is None
+  valid is (owner = (stack-owner stack)) and (in-stack? (stack-area stack, base))
+  valid and (stack-backing? blank)
+    false then missing
+    true then build-stack (stack, (base, blank))
+
+pub entry-stack-page is fn (
+  entry : EntryProposal, (owner : (Int, Int), base : Int, blank : List Int)
+) -> Optional List Int
+  missing : Optional List Int is None
+  entry
+    NoEntryProposal then missing
+    PreparedEntry fields then proposal-page (fields, (owner, base, blank))
+
 # Project only the saved vector after matching every visible field.
 # The transient payloads must not become part of the procfs file.
 no-vector is fn () -> Optional (Int, Int, List Int)

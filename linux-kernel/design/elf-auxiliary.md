@@ -113,3 +113,27 @@ The caller supplies the original complete vector. A successful slice
 cannot attest to the contents of another page or authorize access
 at a computed position. Page size, alignment and byte order belong
 to the target. Other targets can select different encodings.
+
+## TK-X64-ELF-STACK-PAGE-001
+
+TK-DEC-592 builds a candidate private stack page for an
+[entry proposal](exec-input.md#tk-x64-exec-loaded-001). Use its
+original image identity, position, words, saved vector and ordered
+payloads. Round the entry down and the exclusive end of the last
+payload up to 4096-byte boundaries. This describes the initial
+contents only. A larger reservation may include pages below the
+entry that require separate initialization and growth checks.
+
+Require the matching lifetime and successor generation, a page in
+this interval and a complete zeroed backing list. Place the
+[word bytes](#tk-x64-elf-stack-words-001), then the saved vector
+beginning immediately after the final word, then each addressed
+payload. Copy only each intersection with this page. The caller
+cannot choose replacement positions or bytes. Leave the leading
+and trailing space, alignment gaps and any whole intervening pages
+zero. An empty environment contributes no payload bytes.
+
+The private owner must retain the page through the decision,
+exclude other uses and keep it non-executable. A candidate is a
+list of expected bytes. Its presence cannot establish installation,
+contents of live storage, approval or permission to expose the stack.

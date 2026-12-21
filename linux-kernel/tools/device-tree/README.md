@@ -2586,6 +2586,22 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   StackWords.test_orders StackWords.test_bounds StackWords.test_values StackWords.test_full_page
 ```
 
+## Check complete initial stack pages
+
+Review the [synthetic pages](test_stack_pages.py), [entry inputs](test_exec_image.py)
+and [worked layout](test_elf_stack.py). The five Topal modules cover
+load placement, input copying, the word encoder, auxiliary layout
+and [entry planning](../../kernel/arch/x86_64/startup/exec.t).
+Compare the [boundary cases](../../step-4-elf-interpreter.md#constructing-initial-stack-pages)
+and a complete zero page between payloads. The caller operates
+only on lists and integers. It never uses an address to read memory.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_stack_pages.py -f -v \
+  StackPages.test_exact StackPages.test_words StackPages.test_vector StackPages.test_entropy \
+  StackPages.test_arguments StackPages.test_gap StackPages.test_refusal
+```
+
 ## Check the ordinary x86-64 auxiliary vector
 
 Review the [fixed inputs](test_elf_auxiliary.py), [shared procfs

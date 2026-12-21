@@ -465,6 +465,8 @@ image. The [entry calculation](step-4-elf-interpreter.md#planning-the-ordinary-e
 now derives the payload locations and the saved bytes from one copy.
 The [word encoder](step-4-elf-interpreter.md#encoding-the-initial-words)
 selects and encodes the initial slots one page at a time.
+The [stack page builder](step-4-elf-interpreter.md#constructing-initial-stack-pages)
+combines those bytes with the saved vector, payloads and zero padding.
 The [ordinary replacement](step-4-runtime-environments.md#replacing-an-ordinary-program)
 checks stack-dependent input limits, changes the main file and
 descriptor table together, then waits for startup confirmation
