@@ -283,6 +283,37 @@ still checks the actual reservations, installed bytes, protection and
 file identities and serializes the final transition. Equality cannot
 make an observation fresh or supply that independent decision.
 
+## TK-X64-EXEC-STACK-001
+
+TK-DEC-593 tracks [private stack pages](elf-auxiliary.md#tk-x64-elf-stack-page-001)
+for a single prepared entry. Start with an unused range of positive
+tickets with an exclusive limit. Reject insufficient capacity before
+offering any work. Visit the occupied pages in increasing order,
+including any page containing only alignment space. Bind the lifetime,
+successor generation, next ticket and page base together.
+
+Recheck the [complete proposal](#tk-x64-exec-loaded-001) for every
+request, candidate, observation and final decision. Require the exact
+key for the supplied fresh zero page. Retain the expected contents
+privately. The owner returns the same key and an independent observation
+of all 4096 bytes. No omitted page, shorter observation, wrong byte,
+duplicate or stale key may advance the session. A failed stage or
+failed confirmation cannot supply subsequent work or approval.
+
+After confirming the last page, require a separate current report
+that the owner still holds the whole private stack through this
+final key. Reapply the full entry comparison and independent approval
+decision before forwarding the change to the descriptor owner.
+The [file handoff](elf-placement.md#tk-linux-elf-page-handoff-001)
+must still be current. A descriptor key alone cannot attest to
+either construction.
+
+The owner serializes the operation, prevents ticket reuse, discards
+superseded values, verifies actual storage, and frees all temporary
+pages on refusal. The comparisons cannot create those guarantees.
+The stack remains private and non-executable. Guards, unused storage,
+live initialization and the transition remain separate obligations.
+
 ## TK-VFS-PROGRAM-IMAGE-001
 
 TK-DEC-435 extends [image replacement](repeated-static-exec.md#tk-vfs-process-image-001)

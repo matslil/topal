@@ -365,6 +365,136 @@ pub entry-stack-page is fn (
     NoEntryProposal then missing
     PreparedEntry fields then proposal-page (fields, (owner, base, blank))
 
+# TK-DEC-593. One ticket per stack page, including alignment gaps.
+pub StackLoad is Union
+  NoStackLoad
+  PendingStack : (EntryProposal, (Int, Int, Int, Int), Int)
+  HeldStack : (EntryProposal, (Int, Int, Int, Int))
+
+pub StackChange is Union
+  NoStackChange
+  StagedStack : (EntryProposal, (Int, Int, Int, Int), Int, List Int)
+
+start-stack is fn (
+  (entry : EntryProposal, first : Int, limit : Int),
+  (life : Int, generation : Int, base : Int, stop : Int)
+) -> StackLoad
+  fits is ((limit - first) * 4096) >= (stop - base)
+  (first > 0) and ((stop > base) and fits)
+    false then NoStackLoad
+    true then PendingStack (entry, (life, generation, first, base), stop)
+
+pub stack-begin is fn (entry : EntryProposal, (first : Int, limit : Int)) -> StackLoad
+  entry-stack-pages entry
+    None then NoStackLoad
+    Some area then start-stack ((entry, first, limit), area)
+
+same-proposal? is fn (entry : EntryProposal, current : EntryProposal) -> Boolean
+  entry
+    NoEntryProposal then false
+    PreparedEntry fields then current-entry? (fields, current)
+
+stack-ticket is fn (
+  (entry : EntryProposal, key : (Int, Int, Int, Int), stop : Int), current : EntryProposal
+) -> Optional (Int, Int, Int, Int)
+  missing : Optional (Int, Int, Int, Int) is None
+  same-proposal? (entry, current)
+    false then missing
+    true then Some key
+
+pub stack-next is fn (load : StackLoad, current : EntryProposal) -> Optional (Int, Int, Int, Int)
+  missing : Optional (Int, Int, Int, Int) is None
+  load
+    PendingStack fields then stack-ticket (fields, current)
+    otherwise missing
+
+stage-stack is fn (
+  (entry : EntryProposal, stop : Int, blank : List Int),
+  (life : Int, generation : Int, tag : Int, base : Int)
+) -> StackChange
+  entry-stack-page (entry, ((life, generation), base, blank))
+    None then NoStackChange
+    Some bytes then StagedStack (entry, (life, generation, tag, base), stop, bytes)
+
+check-stack-key is fn (
+  (entry : EntryProposal, key : (Int, Int, Int, Int), stop : Int),
+  (current : EntryProposal, supplied : (Int, Int, Int, Int), blank : List Int)
+) -> StackChange
+  (key = supplied) and (same-proposal? (entry, current))
+    false then NoStackChange
+    true then stage-stack ((entry, stop, blank), key)
+
+pub stack-stage is fn (
+  (load : StackLoad, current : EntryProposal), (key : (Int, Int, Int, Int), blank : List Int)
+) -> StackChange
+  load
+    PendingStack fields then check-stack-key (fields, (current, key, blank))
+    otherwise NoStackChange
+
+stack-data is fn (
+  (entry : EntryProposal, key : (Int, Int, Int, Int), stop : Int, bytes : List Int),
+  (current : EntryProposal, supplied : (Int, Int, Int, Int))
+) -> Optional List Int
+  missing : Optional List Int is None
+  (key = supplied) and (same-proposal? (entry, current))
+    false then missing
+    true then Some bytes
+
+pub stack-offer is fn (
+  change : StackChange, (current : EntryProposal, key : (Int, Int, Int, Int))
+) -> Optional List Int
+  missing : Optional List Int is None
+  change
+    NoStackChange then missing
+    StagedStack fields then stack-data (fields, (current, key))
+
+advance-stack is fn (
+  (entry : EntryProposal, stop : Int), (life : Int, generation : Int, tag : Int, base : Int)
+) -> StackLoad
+  next is base + 4096
+  next = stop
+    true then HeldStack (entry, (life, generation, tag, base))
+    false then PendingStack (entry, (life, generation, tag + 1, next), stop)
+
+confirm-stack is fn (
+  (entry : EntryProposal, key : (Int, Int, Int, Int), stop : Int, bytes : List Int),
+  (current : EntryProposal, supplied : (Int, Int, Int, Int), observed : List Int)
+) -> StackLoad
+  same is (key = supplied) and (same-proposal? (entry, current))
+  same and (observed = bytes)
+    false then NoStackLoad
+    true then advance-stack ((entry, stop), key)
+
+pub stack-confirm is fn (
+  (change : StackChange, current : EntryProposal), (key : (Int, Int, Int, Int), observed : List Int)
+) -> StackLoad
+  change
+    NoStackChange then NoStackLoad
+    StagedStack fields then confirm-stack (fields, (current, key, observed))
+
+stack-held? is fn (key : (Int, Int, Int, Int), held : Optional (Int, Int, Int, Int)) -> Boolean
+  held
+    None then false
+    Some reported then key = reported
+
+held-approval is fn (
+  (entry : EntryProposal, key : (Int, Int, Int, Int)),
+  (current : EntryProposal, held : Optional (Int, Int, Int, Int), approval : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int) is None
+  stack-held? (key, held)
+    false then absent
+    true then entry-approval ((entry, current), approval)
+
+pub stack-approval is fn (
+  (load : StackLoad, current : EntryProposal),
+  (held : Optional (Int, Int, Int, Int), approval : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int) is None
+  load
+    HeldStack fields then held-approval (fields, (current, held, approval))
+    otherwise absent
+
 # Project only the saved vector after matching every visible field.
 # The transient payloads must not become part of the procfs file.
 no-vector is fn () -> Optional (Int, Int, List Int)

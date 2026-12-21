@@ -555,6 +555,9 @@ One missing byte of usable stack prevents the entry proposal.
 The [final comparison](step-4-runtime-environments.md#rechecking-the-prepared-entry)
 withholds descriptor approval on a changed payload, vector or
 interpreter position even when the descriptor key matches.
+The [stack session](step-4-runtime-environments.md#confirming-every-stack-page)
+also requires independent observations of every initial page
+and a current holding report for the entire stack.
 The [ordinary startup module](step-4-runtime-environments.md#checking-the-process-limit-before-search)
 orders the name copy, process limit recheck, directory search and
 open decision. It directs the owner to clear the pending flag before

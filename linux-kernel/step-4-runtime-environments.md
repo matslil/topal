@@ -460,6 +460,29 @@ disabled. I reviewed identity, stale observations, approval and
 disclosure as high risk. The calculations use synthetic inputs.
 No live descriptor, process or procfs file was accessed.
 
+### Confirming every stack page
+
+[TK-DEC-593](design/exec-input.md#tk-x64-exec-stack-001) takes a
+prepared entry through [stack construction](kernel/arch/x86_64/startup/exec.t).
+For the [three-page case](tools/device-tree/test_stack_load.py)
+the adjustment is 8191 and the entry position is 56848. The
+owner supplies tickets 71 through 73 for pages beginning at
+53248, 57344 and 61440. Two tickets cannot begin the operation.
+The [independent page calculation](step-4-elf-interpreter.md#constructing-initial-stack-pages)
+supplies the observations, including the blank middle page.
+
+The original unadjusted entry has the same descriptor key.
+Substituting it during a request, preparation, offer, reply or
+approval fails. No page can be skipped, duplicated or confirmed
+with changed contents. A missing final holding report or missing
+independent approval withholds the descriptor decision.
+
+All [four cases](tools/device-tree/README.md#check-stack-confirmation-and-approval)
+passed both interpreter modes and hosted x86-64 at `-O0` and `-O2`
+under 512 MiB with swap disabled. I reviewed ticket reuse, stale
+entries and early approval as high risk. The owner reports remain
+synthetic. Live storage and release obligations are still open.
+
 ## Looking up the main executable
 
 [TK-DEC-437 and 438](design/exec-input.md#tk-x64-exec-lookup-001) use

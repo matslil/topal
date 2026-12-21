@@ -2602,6 +2602,21 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   StackPages.test_arguments StackPages.test_gap StackPages.test_refusal
 ```
 
+## Check stack confirmation and approval
+
+Review the [three-page caller](test_stack_load.py), its independent
+[page observations](test_stack_pages.py) and the same five modules
+used for [stack construction](#check-complete-initial-stack-pages).
+Check all [three tickets](../../step-4-runtime-environments.md#confirming-every-stack-page)
+against the expected page contents. The wrong current proposal
+has the right descriptor key. The owner decisions, pages and
+positions are synthetic.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_stack_load.py -f -v \
+  StackLoad.test_delivery StackLoad.test_receipt StackLoad.test_keys StackLoad.test_current
+```
+
 ## Check the ordinary x86-64 auxiliary vector
 
 Review the [fixed inputs](test_elf_auxiliary.py), [shared procfs
