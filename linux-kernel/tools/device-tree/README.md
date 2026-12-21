@@ -2406,6 +2406,18 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   RetainedWindow.test_delivery RetainedWindow.test_admission RetainedWindow.test_confirmation
 ```
 
+## Check private reader selection
+
+Review the [selection and byte lists](test_program_ranges.py),
+[two grants](test_range_retention.py) and [private file owner](../../kernel/vfs/immutable-file.t).
+Check the [alias and cancellation results](../../step-4-elf-interpreter.md#choosing-the-private-reader).
+Only the immutable file module is staged. No storage is opened.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_program_ranges.py -f -v \
+  ProgramRanges.test_selection ProgramRanges.test_alias ProgramRanges.test_delivery
+```
+
 ## Check both mounted file tables
 
 Review the [paired metadata](test_mounted_interpreter.py), [two mount

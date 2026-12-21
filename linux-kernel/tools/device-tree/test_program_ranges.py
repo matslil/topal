@@ -1,0 +1,129 @@
+"""TK-VFS-PROGRAM-RANGES-001. One positional ticket across private descriptions."""
+
+import unittest
+
+from test_device_tree import Some, display
+from test_range_main import BACKING, MainComparison, OPEN
+from test_range_retention import CHOICE, KEY, PEER
+
+
+READERS = """
+single-file is vfs immutable-file range-program-direct
+both-files is vfs immutable-file range-program-pair
+keys is vfs immutable-file range-program-keys
+begin-read is vfs immutable-file range-program-window
+ask-read is vfs immutable-file range-program-request
+offer-read is vfs immutable-file range-program-report
+confirm-read is vfs immutable-file range-program-advance
+answer-read is vfs immutable-file range-program-answer
+stop-read is vfs immutable-file range-program-stop
+close-files is vfs immutable-file range-program-release
+"""
+SETUP = CHOICE + READERS + """
+direct is single-file main
+pair is both-files ((main, other, key), grant)
+primary is (5, Some (7, 101, 41, 0, 5))
+secondary is (5, Some (8, 102, 42, 115, 5))
+first is begin-read (pair, primary)
+second is begin-read (pair, secondary)
+empty-ticket : Optional (Int, Int, Int, Int, Int) is None
+done : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+"""
+MAIN = display(Some((41, BACKING, 0, 5)))
+OTHER = display(Some((42, PEER, 115, 5)))
+CLOSED = "ProgramCloseResults (RangeMainReleased, RangeRetentionReleased)"
+
+
+class ProgramRanges(MainComparison):
+    def test_selection(self):
+        self.compare_main([
+            ("direct-keys main", OPEN),
+            ("direct-keys retained", "None"),
+            ("paired-keys main", OPEN),
+            ("paired-keys retained", display(Some(KEY))),
+            ("ask-read (begin-read (direct, primary))", MAIN),
+            ("ask-read (begin-read (direct, secondary))", "None"),
+            ("ask-read first", MAIN),
+            ("ask-read second", OTHER),
+            ("ask-read (begin-read (pair, (5, Some (7, 101, 42, 0, 5))))", "None"),
+            ("ask-read (begin-read (pair, (5, Some (7, 102, 41, 0, 5))))", "None"),
+            ("ask-read (begin-read (pair, (4, Some (7, 101, 41, 0, 5))))", "None"),
+            ("ask-read (begin-read (pair, (5, empty-ticket)))", "None"),
+            ("both-files ((busy, other, key), grant)", "NoProgramRanges"),
+            ("single-file busy", "NoProgramRanges"),
+            ("single-file closed", "NoProgramRanges"),
+            ("failed", "NoProgramRanges"),
+            ("ask-read (begin-read (failed, primary))", "None"),
+            ("close-files direct", "ProgramCloseResults (RangeMainReleased, NoRangeRetention)"),
+            ("close-files first", CLOSED),
+            ("close-files second", CLOSED),
+        ], """
+direct-keys is keys direct
+paired-keys is keys second
+busy is vfs immutable-file range-main-window (main, primary)
+failed is both-files ((main, other, key), grant with (view is backing))
+""", source=SETUP)
+
+    def test_alias(self):
+        self.compare_main([
+            ("ask-read (begin-read (aliases, primary))", MAIN),
+            ("ask-read next", display(Some((42, BACKING, 0, 5)))),
+            ("wrong bytes", "None"),
+            ("right ticket", display(Some((8, 101, 42, 0, 5)))),
+            ("right bytes", display(Some(b"hello"))),
+            ("close-files aliases", CLOSED),
+        ], f"""
+alias is pin (seen, Some (source, final, 8, backing, 101))
+request is Some (101, 41, spelling, 101, 5, 493, 42)
+aliases is both-files ((main, alias, request), grant with (confirmed is request, view is backing))
+next is begin-read (aliases, (5, Some (8, 101, 42, 0, 5)))
+data : List Int is {display(b"hello")}
+piece is Some (backing, 0, data)
+wrong is answer-read (confirm-read ((next, piece), (Some (41, 0, 5), piece, done)))
+right is answer-read (confirm-read ((next, piece), (Some (42, 0, 5), piece, done)))
+""", source=SETUP)
+
+    def test_delivery(self):
+        self.compare_main([
+            ("offer-read (first, start)", display((Some((41, 0, 5)), Some((BACKING, 0, b"hello")), None))),
+            ("answer ticket", display(Some((7, 101, 41, 0, 5)))),
+            ("answer bytes", display(Some(b"hello"))),
+            ("ask-read next", OTHER),
+            ("offer-read (next, front)", display((Some((42, 115, 5)), Some((PEER, 115, b"ab")),
+                                                 Some((PEER, 117, 3))))),
+            ("ask-read partial", "None"),
+            ("waiting bytes", "None"),
+            ("received ticket", display(Some((8, 102, 42, 115, 5)))),
+            ("received bytes", display(Some(b"abcde"))),
+            ("lost ticket", "None"),
+            ("lost bytes", "None"),
+            ("cancelled ticket", "None"),
+            ("cancelled bytes", "None"),
+            ("late bytes", "None"),
+            ("close-files partial", CLOSED),
+            ("close-files complete", CLOSED),
+        ], f"""
+initial : List Int is {display(b"hello")}
+start is Some (backing, 0, initial)
+whole is confirm-read ((first, start), (Some (41, 0, 5), start, done))
+answer is answer-read whole
+next is begin-read (stop-read whole, secondary)
+left : List Int is {display(b"ab")}
+right : List Int is {display(b"cde")}
+front is Some (peer, 115, left)
+tail is Some (peer, 117, right)
+origin-key is Some (42, 115, 5)
+rest is Some (peer, 117, 3)
+partial is confirm-read ((next, front), (origin-key, front, rest))
+waiting is answer-read partial
+complete is confirm-read ((partial, tail), (origin-key, tail, done))
+received is answer-read complete
+lost is answer-read (begin-read (whole, secondary))
+interrupted is begin-read (partial, primary)
+cancelled is answer-read interrupted
+late is answer-read (confirm-read ((interrupted, tail), (origin-key, tail, done)))
+""", source=SETUP)
+
+
+if __name__ == "__main__":
+    unittest.main()

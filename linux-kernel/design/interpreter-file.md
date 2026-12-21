@@ -84,6 +84,31 @@ the program and interpreter lifetimes independent. The ABI owner
 chooses the phase and width, checks both key and ticket, and translates
 short transfers and read failures according to the current phase.
 
+## TK-VFS-PROGRAM-RANGES-001
+
+TK-DEC-584 keeps the private descriptions for one program in a
+single VFS state. Accept an idle [main file](exec-input.md#tk-vfs-range-main-001)
+alone for a direct program. For a pair acquire the [second file](#tk-vfs-range-retained-001)
+against that same idle main file. A failed acquisition returns no
+state. The caller still owns the original reference in that case.
+Never downgrade a failed pair to a direct load.
+
+Expose both selection keys from the current state. Admit only one
+[positional ticket](#tk-vfs-range-retained-window-001) at a time.
+The object and description together select the reader, even when
+both names refer to the same inode. A missing ticket requests no
+storage. A second submission before retirement cancels the old
+window and admits neither request. Preserve both references.
+
+Forward the original provider request, piece reports and confirmations
+through the active reader. Only that reader can supply the ticket and
+bytes. Stopping a window discards its partial or completed answer.
+Release cancels any outstanding read and returns both close outcomes.
+The owner serializes calls, keeps only the current state, checks the
+keys with the format owner and retires any outstanding provider work
+before reusing storage. The [segment policy](elf-placement.md#tk-linux-elf-segments-001)
+checks sequence, completeness and zero tails separately.
+
 ## TK-X64-ELF-HEADER-001
 
 TK-DEC-408 adds a request for the interpreter header. Generate the

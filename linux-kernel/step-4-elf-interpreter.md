@@ -259,6 +259,31 @@ I checked partial publication, cross-file replies and late delivery
 after release as high risk. The cases use synthetic owner reports.
 Storage scheduling and actual delivery remain open.
 
+## Choosing the private reader
+
+[TK-DEC-584](design/interpreter-file.md#tk-vfs-program-ranges-001)
+moves file selection into the [VFS](kernel/vfs/immutable-file.t).
+The [comparisons](tools/device-tree/test_program_ranges.py) use
+descriptions 41 and 42. A direct load cannot read 42. In a pair,
+crossing the two objects and descriptions leaves no request. When
+both names refer to object 101 and the same storage, a reply for
+41 cannot supply bytes for 42.
+
+After a complete five-byte main read, the second reader accepts
+two bytes and then three. The first two stay private. A new ticket
+before retirement cancels the old window, even across files. The
+late reply supplies no bytes. Both close outcomes remain observable
+on cancellation.
+
+All [three cases](tools/device-tree/README.md#check-private-reader-selection)
+passed both interpreter modes and hosted x86-64 at `-O0` and `-O2`
+under 512 MiB with swap disabled. The interpreter rejected an initial
+tuple result containing two unions. A named result now carries both
+close outcomes. The fixture also uses explicit names for the two key
+records after `one` was interpreted as an operation. I reviewed
+aliasing and cancellation as high risk. The cases use synthetic
+confirmations and cannot establish storage quiescence or live pins.
+
 ## Checking the interpreter table
 
 [TK-DEC-409 and 410](design/interpreter-file.md#tk-x64-elf-interpreter-table-001)

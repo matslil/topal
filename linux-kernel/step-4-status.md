@@ -499,6 +499,9 @@ before acquiring a second private description.
 Its [private reads](step-4-elf-interpreter.md#reading-the-mounted-interpreter)
 retain the selection and ticket through a short transfer and reject
 replies for the original description.
+The [VFS reader selection](step-4-elf-interpreter.md#choosing-the-private-reader)
+keeps both references together. A single ticket picks the description
+even when both names refer to the same file.
 The [combined comparison](step-4-elf-interpreter.md#checking-both-files-through-a-mount)
 follows two links and five reads from the submitted name through
 both file tables. Its synthetic records contain no load segments.

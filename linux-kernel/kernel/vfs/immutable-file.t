@@ -2438,6 +2438,133 @@ pub range-retained-answer is fn (hold : RangeRetention) -> Record (selection : O
     ReadingRetained fields then retained-answer fields
     otherwise (selection is range-retained-key hold, ticket is absent, bytes is missing)
 
+# TK-DEC-584. Acquire the second description here so the original
+# reference cannot be replaced between selection and dispatch.
+pub ProgramRanges is Union
+  NoProgramRanges
+  PrivateRanges : (RangeMain, RangeRetention)
+
+pub range-program-direct is fn (main : RangeMain) -> ProgramRanges
+  main
+    HoldingRangeMain fields then PrivateRanges (main, NoRangeRetention)
+    otherwise NoProgramRanges
+
+pub range-program-pair is fn (
+  (main : RangeMain, member : RangeMember, approved : Optional (Int, Int, List Int, Int, Int, Int, Int)),
+  owner : Record (confirmed : Optional (Int, Int, List Int, Int, Int, Int, Int), query : (Int, List Int, Boolean, Int), view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), maximum : Int, capacity : Int)
+) -> ProgramRanges
+  held is range-retain ((main, member, approved), owner)
+  held
+    HoldingRangeFile fields then PrivateRanges (main, held)
+    otherwise NoProgramRanges
+
+reader-keys is fn (
+  (main : RangeMain, held : RangeRetention)
+) -> Record (main : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), retained : Optional (Int, Int, List Int, Int, Int, Int, Int))
+  (main is range-main-key main, retained is range-retained-key held)
+
+pub range-program-keys is fn (
+  files : ProgramRanges
+) -> Record (main : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), retained : Optional (Int, Int, List Int, Int, Int, Int, Int))
+  files
+    NoProgramRanges then reader-keys (NoRangeMain, NoRangeRetention)
+    PrivateRanges readers then reader-keys readers
+
+stop-readers is fn ((main : RangeMain, held : RangeRetention)) -> ProgramRanges
+  PrivateRanges (range-main-stop main, range-retained-stop held)
+
+pub range-program-stop is fn (files : ProgramRanges) -> ProgramRanges
+  files
+    NoProgramRanges then NoProgramRanges
+    PrivateRanges readers then stop-readers readers
+
+pub ProgramClose is Union
+  ProgramCloseResults : (RangeMain, RangeRetention)
+
+release-readers is fn ((main : RangeMain, held : RangeRetention)) -> ProgramClose
+  ProgramCloseResults (range-release-main main, range-release-retained held)
+
+pub range-program-release is fn (files : ProgramRanges) -> ProgramClose
+  files
+    NoProgramRanges then ProgramCloseResults (NoRangeMain, NoRangeRetention)
+    PrivateRanges readers then release-readers readers
+
+reading-main? is fn (main : RangeMain) -> Boolean
+  main
+    ReadingMain fields then true
+    otherwise false
+
+reading-retained? is fn (held : RangeRetention) -> Boolean
+  held
+    ReadingRetained fields then true
+    otherwise false
+
+select-reader is fn (
+  (main : RangeMain, held : RangeRetention), request : (Int, Optional (Int, Int, Int, Int, Int))
+) -> ProgramRanges
+  # Distinct description identities make the two ticket checks exclusive.
+  (reading-main? main) or (reading-retained? held)
+    true then stop-readers (main, held)
+    false then PrivateRanges (range-main-window (main, request), range-retained-window (held, request))
+
+pub range-program-window is fn (
+  files : ProgramRanges, request : (Int, Optional (Int, Int, Int, Int, Int))
+) -> ProgramRanges
+  files
+    NoProgramRanges then NoProgramRanges
+    PrivateRanges readers then select-reader (readers, request)
+
+reader-request is fn ((main : RangeMain, held : RangeRetention)) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+  reading-main? main
+    true then range-main-request main
+    false then range-retained-request held
+
+pub range-program-request is fn (files : ProgramRanges) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+  files
+    NoProgramRanges then range-main-request NoRangeMain
+    PrivateRanges readers then reader-request readers
+
+reader-report is fn (
+  (main : RangeMain, held : RangeRetention), piece : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)
+) -> (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+  reading-main? main
+    true then range-main-report (main, piece)
+    false then range-retained-report (held, piece)
+
+pub range-program-report is fn (
+  files : ProgramRanges, piece : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)
+) -> (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+  files
+    NoProgramRanges then missing-window-report piece
+    PrivateRanges readers then reader-report (readers, piece)
+
+advance-reader is fn (
+  (main : RangeMain, held : RangeRetention),
+  (piece : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), confirmation : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)))
+) -> ProgramRanges
+  reading-main? main
+    true then PrivateRanges (range-main-advance ((main, piece), confirmation), held)
+    false then PrivateRanges (main, range-retained-advance ((held, piece), confirmation))
+
+pub range-program-advance is fn (
+  (files : ProgramRanges, piece : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)),
+  confirmation : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+) -> ProgramRanges
+  files
+    NoProgramRanges then NoProgramRanges
+    PrivateRanges readers then advance-reader (readers, (piece, confirmation))
+
+reader-answer is fn ((main : RangeMain, held : RangeRetention)) -> Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+  other is range-retained-answer held
+  reading-main? main
+    true then range-main-answer main
+    false then (ticket is other ticket, bytes is other bytes)
+
+pub range-program-answer is fn (files : ProgramRanges) -> Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+  files
+    NoProgramRanges then range-main-answer NoRangeMain
+    PrivateRanges readers then reader-answer readers
+
 confirm-range is fn (
   (state : RangeDescription, stage : RangeStage, reference : Optional (Int, Int), supplied : Optional Int, count : Int),
   receipt : Optional List Int
