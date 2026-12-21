@@ -907,6 +907,24 @@ provides no usable pair. Do not silently continue with one file.
 The owner serializes both readers and also reserves disjoint tickets
 for search and any other operations on the same queue.
 
+## TK-EXT4-PROGRAM-HISTORY-001
+
+TK-DEC-609 checks the [storage grant](#tk-ext4-program-storage-001)
+against the ticket history retained by the [file reader](#tk-ext4-file-load-001).
+Reject an interval containing any prior ticket, from the original
+root observations through the selected file's inode read. Compare
+the actual tickets with the inclusive start and exclusive stop.
+An empty interval consumes nothing. A gap between observations can
+still supply tickets.
+
+On [joining two files](#tk-ext4-program-pair-001), check each original
+grant against the other file's history too. Include tickets spent
+before the join. A shared observation such as the verified root can
+appear in both histories. Neither reader may allocate its ticket.
+These checks use one queue's ticket domain. They cannot rule out
+reuse by operations outside the two histories. That remains the
+live owner's responsibility.
+
 ## TK-EXT4-FILE-COLLECTION-001
 
 TK-DEC-549 binds [each piece](#tk-ext4-file-load-001) to the

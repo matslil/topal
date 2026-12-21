@@ -4417,12 +4417,25 @@ pub program-storage-absent? is fn (storage : ProgramStorage) -> Boolean
     NoProgramStorage then true
     otherwise false
 
+# TK-DEC-609. Compare the whole grant with the same history the file
+# reader uses. A second walk may have spent tickets in a different range.
+outside-search? is fn (
+  (layout : RootLayout, containing : (List Int, List (Int, Int)), tickets : List Int),
+  (first : Int, stop : Int)
+) -> Boolean
+  tickets fold true { clear, ticket } clear and ((ticket < first) or (ticket >= stop))
+
+fresh-program-grant? is fn (target : MemberTarget, interval : (Int, Int)) -> Boolean
+  file-source target
+    NoFileSource then false
+    FileOrigin fields then outside-search? (fields, interval)
+
 store-program is fn (
   (target : MemberTarget, id : Int, observed : (Int, Int, Int, Int, Int, Int, Int, Int, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
   (object : Int, first : Int, stop : Int, space : Int)
 ) -> ProgramStorage
   grant is ((object > 0) and (first > 0)) and ((first <= stop) and (space >= 0))
-  grant and (granted-file? (target, (id, observed, allowed)))
+  (grant and (granted-file? (target, (id, observed, allowed)))) and (fresh-program-grant? (target, (first, stop)))
     false then NoProgramStorage
     true then StoredProgram (PrivateBacking (target, object, id, first, first, stop, space), NoProgramBacking)
 
@@ -4467,7 +4480,8 @@ independent-grants? is fn (
 ) -> Boolean
   empty is (first = stop) or (start = end)
   separate is empty or ((stop <= start) or (end <= first))
-  ((not (id = description)) and separate) and (compatible-targets? ((object = other, peer), member-view target))
+  fresh is (fresh-program-grant? (target, (start, end))) and (fresh-program-grant? (peer, (first, stop)))
+  ((not (id = description)) and (separate and fresh)) and (compatible-targets? ((object = other, peer), member-view target))
 
 independent-peer? is fn (
   (target : MemberTarget, object : Int, id : Int, first : Int, next : Int, stop : Int, space : Int),

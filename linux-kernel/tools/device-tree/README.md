@@ -944,7 +944,10 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
 ### Check paired ext4 grants
 
 Review the [paired storage cases](test_ext4_storage_pair.py) and the
-[single file setup](test_ext4_storage.py). Check the [two ticket
+[single file setup](test_ext4_storage.py). Follow the [two searches](../../step-4-root-block.md#excluding-both-searches-from-storage-grants)
+for `shell` and `alt` through the same [root directory](test_ext4_lookup.py).
+Compare both grants against both histories, including an empty
+interval and a gap in one history. Then check the [two ticket
 intervals](../../step-4-root-block.md#retaining-both-storage-grants)
 after the first file has already spent two tickets. The conflicting
 size comes from a second synthetic inode observation. The VFS replies
@@ -952,7 +955,7 @@ are fixed values.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_storage_pair.py -f -v \
-  Ext4StoragePair.test_grants Ext4StoragePair.test_pair
+  Ext4StoragePair.test_pair Ext4StoragePair.test_grants Ext4StoragePair.test_search_tickets
 ```
 
 ### Check interleaved VFS and ext4 reads

@@ -2030,6 +2030,44 @@ results agreed at `-O0` and `-O2`.
 The three single-file comparisons passed again on the paired
 implementation in 457 seconds with the same limits and checks.
 
+### Excluding both searches from storage grants
+
+[TK-DEC-609](design/root-block.md#tk-ext4-program-history-001)
+closes a gap in the [storage owner](kernel/filesystems/ext4.t).
+Even with disjoint storage grants, a read on one file could reuse
+a ticket from the other file's lookup. The owner now checks the
+entire grant against the retained history at acquisition and against
+the second history when joining. It checks recorded tickets without
+enumerating the proposed interval.
+
+The [two-name case](tools/device-tree/README.md#check-paired-ext4-grants)
+starts from the same verified root on mount 8. Both paths lead to
+inode 13. The shared observations use tickets 11 through 14.
+
+| Name | Bitmap, directory and inode tickets | Accepted storage interval |
+| --- | --- | --- |
+| `shell` | 15, 16, 17 | [18, 20) |
+| `alt` | 20, 21, 22 | [23, 25) |
+
+The interval [17, 18) is available to `alt` alone. It conflicts with
+the last `shell` observation at the join. Likewise, [22, 23) is
+available to `shell` alone and conflicts with the last `alt` observation.
+A grant ending at 11 includes no root observation, but
+extending it to 12 reuses 11. An empty grant at 14 takes no ticket.
+The live owner must also account for operations outside these walks.
+
+With the history checks, the paired read through `bin//shell` passed
+both interpreter modes and the hosted `-O0` comparison. The `-O2`
+build exceeded the 60-second deadline twice, including with a
+shorter fixture generating the same numbered bytes in Topal.
+The paired cases now use the root entry for the same inode.
+The data, ticket grants and expected replies are unchanged.
+The three paired cases passed in 437 seconds. The nested single-file
+case passed in 179 seconds. The five-read storage case passed again
+in 172 seconds. Each checked both interpreter modes and hosted
+x86-64 builds, manifests and replies at `-O0` and `-O2` under
+512 MiB with swap disabled and 60 seconds per invocation.
+
 ### Alternating the two VFS readers
 
 The [combined comparison](tools/device-tree/README.md#check-interleaved-vfs-and-ext4-reads)
@@ -3679,6 +3717,15 @@ The earlier resource measurements still refer to the earlier inputs.
 | --- | --- |
 | Publication | `a34b32a1d1b0701d098c3faa2880e871f377b36c775d91fa324b1621b8528479` |
 | Retry | `1ddaa13ceb7b1ae343e64d34f291ecaf42c7e2819a5c18880b6dd151761d55fd` |
+
+After [checking both histories](#excluding-both-searches-from-storage-grants)
+the [source comparison](tools/device-tree/ext4_queue_inputs.py)
+identified these inputs. Resource measurements were not repeated.
+
+| Caller | Input SHA-256 with storage history checks |
+| --- | --- |
+| Publication | `3dd04eeaa873e7b68eb8c5b225bf56e82ea877e3a9e14fe209d594f55b1e8109` |
+| Retry | `70b5470d1f0beed10704d8293f27da97fab0811b5c03d24eddc3388244ba6500` |
 
 #### Hosted compiler resources
 

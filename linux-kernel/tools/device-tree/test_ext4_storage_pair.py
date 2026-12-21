@@ -7,7 +7,7 @@ from test_ext4_extents import leaf
 from test_ext4_inode import inode
 from test_ext4_interpreter import DATA, VIEW
 from test_ext4_iteration import plan
-from test_ext4_storage import DELIVERY, START, StorageComparison, refusals
+from test_ext4_storage import DELIVERY, START, STORAGE, STORAGE_SOURCE, StorageComparison, refusals
 
 
 PAIR = """
@@ -18,11 +18,63 @@ second-store is store (peer, (101, 25, 27, 1024))
 
 
 class Ext4StoragePair(StorageComparison):
+    def compare_root_file(self, cases, extra):
+        # All three comparisons use the root entry for inode 13.
+        # The single-file and interleaved controls use bin//shell.
+        data = inode(13, mode=0o100555, size=120, sectors=2, mapping=leaf((0, 1, 30)))
+        setup = self.bind("data", data) + """
+complete is accept (searched, (waiting is false, delivered is Some (facts, 17, 11264, 256, data)))
+"""
+        self.compare_path(cases, setup + extra, path=b"shell", stop=18, mount=8,
+                          follow=True, allowance=40, file_id=VIEW)
+
+    def test_search_tickets(self):
+        # Two names for inode 13 share the original root observation.
+        # The walks spend 15..17 and 20..22. Both storage grants may use
+        # gaps, but neither can reuse even the other walk's final ticket.
+        setup = self.bind("alternate", b"alt") + """
+alias is (8, alternate, true, 40)
+second-walk is start-stat (entry, (Some alias, Some (alias, root-id)))
+second is begin (second-walk, (20, 23, 1024))
+got-map is accept (second, (waiting is false, delivered is Some (facts, 20, 3072, 1024, bitmap)))
+got-page is accept (got-map, (waiting is false, delivered is Some (facts, 21, 25600, 1024, first)))
+got-file is accept (got-page, (waiting is false, delivered is Some (facts, 22, 11264, 256, data)))
+""" + STORAGE_SOURCE + """
+peer is program (got-file, (Some (alias, 42, file-id), true))
+join-files is filesystems ext4 program-storage-pair
+main is store (provider, (101, 18, 20, 1024))
+other is store (peer, (101, 23, 25, 1024))
+early is store (peer, (101, 17, 18, 1024))
+late is store (provider, (101, 22, 23, 1024))
+gap is store (peer, (101, 15, 20, 1024))
+"""
+        self.compare_root_file([
+            ("phase complete", "ComponentReady"),
+            ("phase got-file", "ComponentReady"),
+            ("absent? (store (provider, (101, 10, 11, 1024)))", "false"),
+            ("absent? (store (provider, (101, 14, 14, 1024)))", "false"),
+            ("absent? gap", "false"),
+            ("absent? early", "false"),
+            ("absent? late", "false"),
+            ("absent? (join-files (main, other))", "false"),
+            *refusals(
+                "store (provider, (101, 10, 12, 1024))",
+                "store (provider, (101, 14, 15, 1024))",
+                "store (provider, (101, 15, 16, 1024))",
+                "store (provider, (101, 16, 17, 1024))",
+                "store (provider, (101, 17, 18, 1024))",
+                "store (peer, (101, 19, 21, 1024))",
+                "join-files (main, early)",
+                "join-files (late, other)",
+                "join-files (late, gap)",
+            ),
+        ], setup)
+
     def test_grants(self):
         # A second observation of the same inode version claims a
         # different size. Give it its own matching search and grant.
         changed = inode(13, mode=0o100555, size=119, sectors=2, mapping=leaf((0, 1, 30)))
-        self.compare_storage([
+        self.compare_root_file([
             ("absent? third", "false"),
             ("absent? paired", "false"),
             ("rejected", display([True] * 4 + [False])),
@@ -38,8 +90,8 @@ class Ext4StoragePair(StorageComparison):
             ("absent? same-object", "false"),
             ("absent? (join-files (storage, same-version))", "true"),
             ("absent? (join-files (storage, same-object))", "true"),
-        ], START + PAIR + self.bind("changed-file", changed) + f"""
-different is accept (found, (waiting is false, delivered is Some (facts, 20, 11264, 256, changed-file)))
+        ], STORAGE + START + PAIR + self.bind("changed-file", changed) + f"""
+different is accept (searched, (waiting is false, delivered is Some (facts, 17, 11264, 256, changed-file)))
 different-view is {display((*VIEW[:6], 119, *VIEW[7:]))}
 different-file is program (different, (Some (q, 42, different-view), true))
 same-object is store (different-file, (101, 25, 27, 1024))
@@ -54,7 +106,7 @@ rejected is starts fold answers {{ seen, n }} seen append (absent? (join-files (
 """)
 
     def test_pair(self):
-        self.compare_storage([
+        self.compare_root_file([
             *refusals(
                 "join-files (resumed, spent)",
                 "start-read (paired, (peer-ticket, tail-window))",
@@ -69,7 +121,7 @@ rejected is starts fold answers {{ seen, n }} seen append (absent? (join-files (
             *refusals("finish (peer-end, later with (bytes is Some tail))"),
             ("select-block (load (start-read (both-idle, (peer-ticket, peer-window))))", "None"),
             ("select-block (load (start-read (both-idle, (later, tail-window))))", plan(23, 3)),
-        ], START + DELIVERY + PAIR + """
+        ], self.numbered_block() + STORAGE + START + DELIVERY + PAIR + """
 spent is store (peer, (101, 21, 23, 1024))
 empty-pair is join-files (resumed, store (peer, (101, 24, 24, 1024)))
 paired is join-files (resumed, second-store)

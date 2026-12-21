@@ -52,10 +52,17 @@ def refusals(*expressions):
 
 
 class StorageComparison(StatComparison):
+    def numbered_block(self):
+        # Generate the sequence once in Topal. The Python oracle still
+        # compares the delivered slices with independent byte strings.
+        self.assertEqual(DATA, bytes(range(120)))
+        return self.bind("beyond", b"TAIL") + """
+numbered is collect (0 iterate ({ i } i + 1) take-while ({ i } i < 120))
+payload is (numbered concat beyond) concat (pad9 select-index (124 .. 1024))
+"""
+
     def compare_storage(self, cases, extra):
-        setup = self.child(mode=0o555, size=len(DATA))
-        setup += self.bind("numbered", DATA + b"TAIL")
-        setup += "payload is numbered concat (pad9 select-index (124 .. 1024))\n"
+        setup = self.child(mode=0o555, size=len(DATA)) + self.numbered_block()
         self.compare_path(cases, setup + STORAGE + extra, mount=8, follow=True,
                           allowance=40, file_id=VIEW)
 

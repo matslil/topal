@@ -551,6 +551,8 @@ checks the original VFS ticket across a read clipped at EOF and
 carries only unused block tickets to the next window.
 The [second grant](step-4-root-block.md#retaining-both-storage-grants)
 must be disjoint even from tickets the first file already used.
+The storage owner also excludes [both lookup histories](step-4-root-block.md#excluding-both-searches-from-storage-grants)
+from each original grant when the second reader joins.
 The [combined reader](step-4-root-block.md#alternating-the-two-vfs-readers)
 alternates two descriptions of one object and checks their actual
 VFS requests, ext4 confirmations and returned byte lists together.
