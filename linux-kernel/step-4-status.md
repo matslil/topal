@@ -511,6 +511,9 @@ the complete set even when the main file is still available.
 The [mounted placement case](step-4-elf-interpreter.md#placing-both-mounted-files)
 checks two read-only intervals, including a 114-byte zero tail.
 Neither interval qualifies for entry.
+The [segment policy](step-4-elf-interpreter.md#checking-segment-contents)
+requests bounded pieces in file order. It checks matching byte
+observations and a separate zero tail before reporting completion.
 The [ordinary startup module](step-4-runtime-environments.md#checking-the-process-limit-before-search)
 orders the name copy, process limit recheck, directory search and
 open decision. It directs the owner to clear the pending flag before

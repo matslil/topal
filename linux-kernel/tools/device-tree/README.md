@@ -2574,6 +2574,21 @@ Stop at these [observations](../../step-4-elf-interpreter.md#checking-proposed-p
 The final page check cannot establish a temporary reservation or
 the owner's right to publish a mapping.
 
+## Check segment content receipts
+
+Review the [numeric intervals and byte observations](test_elf_segments.py).
+These cases select only the [load policy](../../kernel/policy/elf-loads.t).
+The large interval supplies one row and asks for its first piece.
+Compare the [paired sequence](../../step-4-elf-interpreter.md#checking-segment-contents),
+the separate zero-only case and the rejected replies. All positions
+are integers. These callers perform no file or memory installation.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_elf_segments.py -f -v \
+  ElfSegments.test_pair ElfSegments.test_bounds ElfSegments.test_receipt ElfSegments.test_zeros \
+  ElfSegments.test_zero_only ElfSegments.test_large_interval
+```
+
 ## Check mounted file placement
 
 Review the [paired caller](test_mounted_interpreter.py) and [read-only

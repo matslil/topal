@@ -64,3 +64,38 @@ startup values. Keep a signed displacement as an exact number until
 the target decides whether and how to represent it. A native
 auxiliary vector, stack, relocation, TLS, RELRO and transfer of
 control require separate qualification.
+
+## TK-LINUX-ELF-SEGMENTS-001
+
+TK-DEC-577 derives work for the [declared file bytes and zero tails](elf-loads.md#tk-linux-elf-intervals-001)
+from a successful placement. Match the [current file versions](elf-loads.md#tk-x64-elf-load-set-001)
+in order before starting. Visit the program first, then its interpreter
+if present. Within each file retain the original table indices. Describe
+positions relative to the start of each segment. Keep the placement
+private to the owner. A position carries no address or write authority.
+
+The owner supplies a positive maximum piece size and an unused range
+of positive tickets with an exclusive end. Request one piece at a time.
+Bound it by the remaining file bytes or the remaining zero tail and
+the owner's limit. Never cross between the two or into another segment.
+Only a file piece requests a [private read](exec-input.md#tk-vfs-range-main-window-001).
+A zero-only segment starts with a zero request. Issue a new ticket
+for every piece, including zeros. Exhaustion before completion fails
+the plan. No list proportional to a declared byte size is needed.
+
+TK-DEC-578 checks the current versions and the entire piece on reply.
+Require the ticket, object, description, table index, displacement,
+count and source kind. For a file piece require a matching positional
+read ticket, a complete byte result and an identical independent
+observation of the staged data. For a zero piece require no read
+ticket or source bytes and an observation of exactly that many zeros.
+Only a matching receipt can advance. Reject stale, partial, excess
+and contradictory replies. A failed plan cannot resume. Recheck
+both versions when observing completion.
+
+This is a portable check on logical content. The live owner must
+serialize work, bind each ticket to the same placement and pins,
+verify actual storage and abandon partial work on failure. Page
+padding, gaps, allocation, erasure, permissions, cache maintenance
+and publication remain separate obligations. No receipt activates
+a mapping, authorizes entry or changes the [bounded static copy](bounded-static-elf-payload-copy.md).

@@ -617,6 +617,40 @@ The [bounded static requirements](../spec/systems-profile.md#topal-systems-stati
 remain unchanged. The [private diagnostic](step-4-status.md#diagnostic-handoff)
 stays paused. This evidence does not establish a current boot.
 
+## Checking segment contents
+
+[TK-DEC-577 and TK-DEC-578](design/elf-placement.md#tk-linux-elf-segments-001)
+add a [portable plan](kernel/policy/elf-loads.t) for the bytes declared
+by placed segments. Each request identifies one description and one
+original table row. The [paired case](tools/device-tree/test_elf_segments.py)
+uses a three-byte limit and five tickets. The second main row has
+index two and no file data.
+
+| Ticket | Description | Row | Position within row | Source | Observed |
+| --- | --- | --- | --- | --- | --- |
+| 7 | 41 | 0 | 0 | File offset 3 | `abc` |
+| 8 | 41 | 0 | 3 | File offset 6 | `de` |
+| 9 | 41 | 0 | 5 | Zero tail | Three zeros |
+| 10 | 41 | 2 | 0 | Zero-only segment | Two zeros |
+| 11 | 42 | 0 | 0 | File offset 1 | `z` |
+
+Each accepted piece consumes a positive byte count and a ticket.
+The remaining declared length decreases by that count. At a row
+boundary the next row starts at displacement zero. Completion
+requires the last row to be exhausted and both versions to match.
+The plan stores the remaining rows without expanding their lengths
+into byte lists. A 16 KiB page example with a file offset above
+2³² requests just four bytes. A separate nine-byte zero-only
+interval uses three requests and no file reads.
+
+The [six cases](tools/device-tree/README.md#check-segment-content-receipts)
+passed both interpreter modes and hosted x86-64 at `-O0` and `-O2`
+under 512 MiB with swap disabled. I checked stale identities, ticket
+exhaustion, overlap, malformed bytes and false completion as high
+risk. These are numeric layouts and synthetic byte observations.
+The owner must still verify actual contents, padding and permissions.
+No live storage or memory was accessed by this policy.
+
 ## Retaining the native auxiliary vector
 
 [TK-DEC-425](design/elf-auxiliary.md#tk-x64-elf-auxv-001) keeps
