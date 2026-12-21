@@ -237,3 +237,34 @@ binds the key to unique storage, retains all completed pages and
 discards the construction on failure. Live allocation, revocation,
 permissions, rollback and installation still require owner evidence.
 These byte lists cannot serve as mapping capabilities.
+
+## TK-LINUX-ELF-PAGE-HANDOFF-001
+
+TK-DEC-590 distinguishes [page construction](#tk-linux-elf-private-page-001)
+from the ownership check for [entry approval](exec-input.md#tk-x64-exec-loaded-001).
+The completed construction supplies a planning result. To use it
+again at approval, obtain a separate report from the storage owner.
+The owner supplies this report only if it still holds the complete
+private construction and the stack reservation for this operation.
+It must check the actual pages and their identities and keep them
+stable through the decision. Missing evidence means no receipt,
+even when the owner can still name the rows.
+
+Check the last confirmed page key and the last confirmed piece
+ticket separately. The key names the first ticket on that page.
+The last piece can be a zero tail that changes neither the key
+nor the bytes. A report from before that tail cannot suffice.
+Require the exact usable stack bounds and one row per segment in
+the original [load order](#tk-linux-elf-segments-001). Compare the
+object, description, table index, file offset, stored length, total
+length, placed start, page width and flags in every row. This
+preserves gaps and zero-only segments. A single row can describe
+many pages. Do not expand an untrusted length into a list of pages.
+
+Derive the expected rows from the completed placement, never from
+the owner's report. Recheck the caller, successor and file versions.
+On any discrepancy withhold the entire result, including copied
+data. An agreeing report permits rechecking the entry. Independent
+approval and the live checks on storage, protection and publication
+remain necessary. A tuple cannot establish actual possession of
+the pages or prove a report fresh.

@@ -1158,25 +1158,25 @@ pub load-receive is fn (
 # Its key is the successor, the page's first ticket and the placed base.
 pub PageLoad is Union
   NoPageLoad
-  LoadingPages : (LoadSession, Optional ((Int, Int, Int, Int), List Int))
+  LoadingPages : (LoadSession, Optional ((Int, Int, Int, Int), List Int), Int)
 
 pub PageChange is Union
   NoPageChange
   StagedPage : (LoadTransfer, (Int, Int, Int, Int), List Int)
 
-retain-page is fn (session : LoadSession, previous : Optional ((Int, Int, Int, Int), List Int)) -> PageLoad
+retain-page is fn ((session : LoadSession, previous : Optional ((Int, Int, Int, Int), List Int), last : Int)) -> PageLoad
   session
     NoLoadSession then NoPageLoad
-    otherwise LoadingPages (session, previous)
+    otherwise LoadingPages (session, previous, last)
 
 pub page-load-begin is fn (
   (reserved : ReservedProgram, request : Record (selection : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int), arguments : List Int, environment : List Int, filename : List Int)),
   (live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int)), first : Int, stop : Int, limit : Int)
 ) -> PageLoad
   absent : Optional ((Int, Int, Int, Int), List Int) is None
-  retain-page (load-begin ((reserved, request), (live, first, stop, limit)), absent)
+  retain-page (load-begin ((reserved, request), (live, first, stop, limit)), absent, 0)
 
-page-session is fn ((session : LoadSession, previous : Optional ((Int, Int, Int, Int), List Int))) -> LoadSession
+page-session is fn ((session : LoadSession, previous : Optional ((Int, Int, Int, Int), List Int), last : Int)) -> LoadSession
   session
 
 current-session is fn (pages : PageLoad) -> LoadSession
@@ -1262,7 +1262,7 @@ stage-page is fn (
     Some fields then place-piece ((transfer, previous, key, data, owner, fields), (piece bytes, piece destination))
 
 prepare-page is fn (
-  (session : LoadSession, previous : Optional ((Int, Int, Int, Int), List Int)),
+  (session : LoadSession, previous : Optional ((Int, Int, Int, Int), List Int), last : Int),
   (live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int)), answer : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int), current : ((Int, Int, Int, Int), List Int))
 ) -> PageChange
   live successor
@@ -1314,7 +1314,7 @@ receive-page is fn (
 ) -> PageLoad
   observed is page-piece (destination, (data, segment-count part))
   next is load-receive ((transfer, live), (part is Some part, observed is Some observed))
-  retain-page (next, Some (key, data))
+  retain-page (next, Some (key, data), piece-ticket part)
 
 matching-page? is fn (
   expected : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Boolean), (Int, Int, Int, Int), List Int),
@@ -1352,3 +1352,73 @@ pub page-load-result is fn (
   pages : PageLoad, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))
 ) -> Record (proposal : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int)), low : Int, high : Int, arguments : List Int, environment : List Int, filename : List Int)
   load-result (current-session pages, live)
+
+# TK-DEC-590. The owner checks actual storage. Compare its independent
+# report with the retained plan, including rows on earlier pages.
+match-held-row is fn (
+  (remaining : List (Int, Int, Int, Int, Int, Int, Int, Int, Int), valid : Boolean),
+  expected : (Int, Int, Int, Int, Int, Int, Int, Int, Int)
+) -> (List (Int, Int, Int, Int, Int, Int, Int, Int, Int), Boolean)
+  remaining
+    Empty then (remaining, false)
+    Entry (row, rest) then (rest, valid and (row = expected))
+
+all-held? is fn ((remaining : List (Int, Int, Int, Int, Int, Int, Int, Int, Int), valid : Boolean)) -> Boolean
+  valid and (empty? remaining)
+
+held-rows? is fn (layout : ProgramPlacement, rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int)) -> Boolean
+  expected is placed-segments layout
+  start is (rows, true)
+  result is expected fold start { state, row } match-held-row (state, row)
+  all-held? result
+
+held-layout? is fn (
+  (plan : SegmentPlan, choice : ((Int, Int, Int, Int, Int, Int), Int, Int, Int), owner : (Int, Int), low : Int, high : Int, copy : (List Int, List Int, List Int)),
+  (window : (Int, Int), rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> Boolean
+  plan
+    CompletedSegments layout then (window = (low, high)) and (held-rows? (layout, rows))
+    otherwise false
+
+held-session? is fn (
+  session : LoadSession,
+  (window : (Int, Int), rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> Boolean
+  session
+    NoLoadSession then false
+    BoundLoad fields then held-layout? (fields, (window, rows))
+
+last-page? is fn ((key : (Int, Int, Int, Int), data : List Int), reported : (Int, Int, Int, Int)) -> Boolean
+  key = reported
+
+held-pages? is fn (
+  (session : LoadSession, previous : Optional ((Int, Int, Int, Int), List Int), last : Int),
+  (key : (Int, Int, Int, Int), ticket : Int, window : (Int, Int), rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> Boolean
+  previous
+    None then false
+    Some fields then ((last = ticket) and (last-page? (fields, key))) and (held-session? (session, (window, rows)))
+
+reported-pages? is fn (
+  (pages : PageLoad, rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  (key : (Int, Int, Int, Int), ticket : Int, low : Int, high : Int)
+) -> Boolean
+  pages
+    NoPageLoad then false
+    LoadingPages fields then held-pages? (fields, (key, ticket, (low, high), rows))
+
+current-pages? is fn (
+  pages : PageLoad,
+  report : Record (receipt : Optional ((Int, Int, Int, Int), Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> Boolean
+  report receipt
+    None then false
+    Some observed then reported-pages? ((pages, report rows), observed)
+
+pub page-load-handoff is fn (
+  (pages : PageLoad, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))),
+  report : Record (receipt : Optional ((Int, Int, Int, Int), Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> Record (proposal : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int)), low : Int, high : Int, arguments : List Int, environment : List Int, filename : List Int)
+  current-pages? (pages, report)
+    false then no-loaded-program ()
+    true then page-load-result (pages, live)

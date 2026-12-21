@@ -2705,12 +2705,14 @@ Compare the [two pages](../../step-4-elf-interpreter.md#building-private-pages)
 against the expected text and padding. Check the original page key
 on continuation and the new key at the next base. Reject altered
 observations even when all bytes of the current piece agree.
+Check the [handoff](../../step-4-elf-interpreter.md#checking-the-final-storage-report)
+with one row covering both pages, then with missing and changed fields.
 These lists describe synthetic storage. The test maps no pages.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_elf_pages.py -f -v \
   ElfPages.test_build ElfPages.test_previous ElfPages.test_identity \
-  ElfPages.test_confirmation ElfPages.test_owner
+  ElfPages.test_confirmation ElfPages.test_owner ElfPages.test_handoff ElfPages.test_layout
 ```
 
 ## Check mounted file placement

@@ -756,6 +756,35 @@ as high risk. These checks cover one previous page and the current
 piece. They cannot establish that an allocator keeps earlier pages
 private, preserves their contents or releases them on failure.
 
+### Checking the final storage report
+
+[TK-DEC-590](design/elf-placement.md#tk-linux-elf-page-handoff-001)
+requires the [storage report](kernel/policy/elf-loads.t) for a
+second check of the entry. In the [direct case](tools/device-tree/test_elf_pages.py)
+the owner reports page key `(31, 8, 24, 384)`, ticket 24 and the
+usable stack window from 512 to 640. One row describes both pages.
+It names object 8, description 41, index zero, file offset four,
+122 stored bytes, 129 total bytes, placed start 260, width 128
+and flags 5.
+
+The comparison changes each of those nine values separately.
+It also omits or duplicates the row, changes either stack bound
+and supplies an earlier page or ticket. An incomplete construction
+fails even with a matching last receipt. Missing receipt, lost
+files and stale successor all withhold the result. For a missing
+receipt the test also checks both bounds and all three byte lists.
+
+The first helper exceeded the operand limit. The interpreter then
+rejected a nested classifier. The compiler rejected the combined
+optional payload and equality on lists of these rows. The final
+helper unpacks the page state, checks the receipt and compares one
+row per expected segment, requiring both lists to end together.
+All [seven cases](tools/device-tree/README.md#check-private-page-construction)
+passed both interpreter modes and hosted x86-64 at `-O0` and `-O2`
+under 512 MiB with swap disabled. I reviewed ordering, stale
+ownership and disclosure as high risk. The report is synthetic.
+It cannot establish that the pages remain allocated or unchanged.
+
 ### Checking both mounted segments
 
 The [mounted caller](tools/device-tree/test_mounted_interpreter.py)

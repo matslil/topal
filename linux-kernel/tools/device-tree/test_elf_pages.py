@@ -17,6 +17,7 @@ stage-page is policy elf-loads page-load-stage
 offer-page is policy elf-loads page-load-offer
 confirm-page is policy elf-loads page-load-confirm
 finish-pages is policy elf-loads page-load-result
+handoff is policy elf-loads page-load-handoff
 """
 START = f"""
 position is {source_rows((*TARGET, 3, 12, 64, 1), [(0, 5, 4, 4, 122, 129, 128)])}
@@ -35,6 +36,15 @@ PAGE = bytes(4) + LEFT + RIGHT + bytes(2)
 PROPOSAL = Some((SOURCE, *TARGET, (31, 8, 128, 268, 320, 1, 268, 0)))
 KEY = (31, 8, 21, 256)
 LAST = (31, 8, 24, 384)
+ROW = (8, 41, 0, 4, 122, 129, 260, 128, 5)
+HELD = f"""
+empty-set : List (Int, Int, Int, Int, Int, Int, Int, Int, Int) is Empty
+last is {display(LAST)}
+extent is {display(ROW)}
+rows is empty-set append extent
+held is (receipt is Some (last, 24, 512, 640), rows is rows)
+accepted is handoff ((after3, current), held)
+"""
 PARTS = [
     (21, 8, 41, 0, 0, 64, False),
     (22, 8, 41, 0, 64, 58, False),
@@ -178,6 +188,53 @@ failed is finish-pages (rejected, current)
 next is next-page (rejected, current)
 gone is finish-pages (after3, stale)
 """)
+
+    def test_handoff(self):
+        self.compare_rows([
+            ("accepted proposal", display(PROPOSAL)),
+            ("accepted low", "512"),
+            ("accepted high", "640"),
+            ("accepted arguments", display(b"x\0")),
+            ("accepted environment", display(b"K=A\0")),
+            ("accepted filename", display(b"/bin/demo\0")),
+            ("pending proposal", "None"),
+            ("expired proposal", "None"),
+            ("lost proposal", "None"),
+            ("failed proposal", "None"),
+            ("denied proposal", "None"),
+            ("denied low", "0"),
+            ("denied high", "0"),
+            ("denied arguments", "Empty"),
+            ("denied environment", "Empty"),
+            ("denied filename", "Empty"),
+        ], HELD + """
+none : Optional ((Int, Int, Int, Int), Int, Int, Int) is None
+pending is handoff ((after2, current), held with (receipt is Some ((31, 8, 21, 256), 23, 512, 640)))
+expired is handoff ((after3, current with (successor is Some (31, 9))), held)
+lost is handoff ((after3, live), held)
+rejected is confirm-page ((change3, current), observed2)
+failed is handoff ((rejected, current), held)
+denied is handoff ((after3, current), held with (receipt is none))
+""")
+
+    def test_layout(self):
+        setup = [HELD]
+        cases = []
+        reports = [
+            "receipt is Some (last, 23, 512, 640)",
+            "receipt is Some ((31, 8, 21, 256), 24, 512, 640)",
+            "receipt is Some (last, 24, 513, 640)",
+            "receipt is Some (last, 24, 512, 639)",
+            "rows is empty-set",
+            "rows is rows append extent",
+        ]
+        for i, value in enumerate(ROW):
+            changed = (*ROW[:i], value + 1, *ROW[i + 1:])
+            reports.append(f"rows is empty-set append {display(changed)}")
+        for i, report in enumerate(reports):
+            setup.append(f"changed{i} is handoff ((after3, current), held with ({report}))")
+            cases.append((f"changed{i} proposal", "None"))
+        self.compare_rows(cases + [("accepted proposal", display(PROPOSAL))], "\n".join(setup))
 
 
 if __name__ == "__main__":

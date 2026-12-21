@@ -522,6 +522,9 @@ also splits stored bytes and zeros at the placed page boundary.
 The [private page check](step-4-elf-interpreter.md#building-private-pages)
 compares the whole page, including earlier bytes and zero padding,
 before advancing to the next piece.
+The [owner report](step-4-elf-interpreter.md#checking-the-final-storage-report)
+must cover the original rows, last page and ticket, and usable
+stack bounds before the storage handoff.
 The [mounted pair](step-4-elf-interpreter.md#checking-both-mounted-segments)
 supplies those file pieces through two private readers. The caller
 checks 420 logical bytes and withdraws completion on release.
