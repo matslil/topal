@@ -14,17 +14,21 @@ from test_search_member import BACKING
 
 SUBMITTED = b"/tmp/sh"
 CHECK = (CALLER, SUBMITTED, 101, 5, 0o755)
-MOUNTED = START + BASE + DECIDE + f"""
+
+
+def mounted_source(backing, destination):
+    return START + BASE + DECIDE + f"""
 submitted : List Int is {display(SUBMITTED)}
 sh : List Int is {display(b"sh")}
+linked-name : List Int is {display(destination)}
 admitted is admit ((caller, Some (submitted append 0)), normal)
 start-search is startup lookup program-admitted-search
 end-search is startup lookup program-finish-search
 task is start-search (admitted, caller)
 first-walk is vfs namespace namespace-begin-search (ready, (task origin, task budget))
-next-walk is vfs namespace namespace-resume-search (first-walk, Some ((7, sh, true, 40), ld, blank))
-prior is (7, ld, true, 39)
-backing is {display(BACKING)}
+next-walk is vfs namespace namespace-resume-search (first-walk, Some ((7, sh, true, 40), linked-name, blank))
+prior is (7, linked-name, true, 39)
+backing is {display(backing)}
 seen is Some (prior, 8, backing, (10, 11, 1024, 2), (0, 0, 0, 0, 0, 0))
 member is vfs immutable-file range-pin-member (seen, Some (task origin, prior, 8, backing, 101))
 choice is vfs immutable-file range-member-choice member
@@ -36,6 +40,9 @@ grant is (checked is check, status is Some 0, description is Some 41)
 refuse is (checked is check, status is Some (-13), description is absent)
 opening is finish ((target, caller), grant)
 """
+
+
+MOUNTED = mounted_source(BACKING, b"ld")
 
 
 class ProgramMount(PublishedComparison):

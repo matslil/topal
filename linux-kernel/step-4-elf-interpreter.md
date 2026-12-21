@@ -101,8 +101,8 @@ two links.
 An absent inventory, a duplicate key or a link under a delegated
 directory invalidates the view. A refused directory search takes
 priority over a missing or overlong name. The walk returns a delegated
-suffix intact with the remaining budget. The interpreter adapter cannot
-complete that handoff yet.
+suffix intact with the remaining budget. The [mounted comparison](#checking-both-files-through-a-mount)
+continues that handoff with the original interpreter request.
 
 [TK-DEC-406](design/interpreter-lookup.md#tk-x64-elf-search-001)
 connects the [three reads](#reading-through-the-owner) to this walk.
@@ -427,6 +427,38 @@ The fixtures have no loadable segments. Live acquisition, access
 control, memory layout, deployment of either file and guest startup
 remain open. The [private diagnostic](step-4-status.md#diagnostic-handoff)
 stays paused.
+
+## Checking both files through a mount
+
+The [combined caller](tools/device-tree/test_mounted_interpreter.py)
+starts at program admission. A mounted link takes `/tmp/sh` to `app`.
+The original spelling survives argument copying. After inspection
+approval the [ELF reader](kernel/arch/x86_64/linux/elf64-programs.t)
+and [file owner](kernel/vfs/immutable-file.t) exchange five windows.
+
+| Phase | Object and description | Offset | Requested | Received |
+| --- | --- | --- | --- | --- |
+| 6, program prefix | 101 and 41 | 0 | 256 | 130 |
+| 2, program table | 101 and 41 | 64 | 56 | 56 |
+| 3, interpreter name | 101 and 41 | 120 | 10 | 10 |
+| 4, interpreter header | 102 and 42 | 0 | 64 | 64 |
+| 5, interpreter table | 102 and 42 | 64 | 56 | 56 |
+
+The name read starts a new [search](design/interpreter-lookup.md#tk-vfs-file-search-001)
+for `/tmp/link` with 40 follows. A link to `ld` leaves 39.
+An unresolved delegation yields no permission request. A denial
+returns `-13` and cannot acquire a second file. With approval, the
+[two file records](design/elf-files.md#tk-x64-elf-files-001) preserve
+the interpreter spelling and both complete tables. The interpreter
+entry field exceeds 32 bits. A fresh pairing after release fails.
+
+The [comparison](tools/device-tree/README.md#check-both-mounted-file-tables)
+passed both interpreter modes and hosted x86-64 at `-O0` and `-O2`
+under 512 MiB with swap disabled. I checked the separate grants,
+read order and lifetimes as high risk. The nine modules consume
+synthetic reports. Neither sample contains code or load segments.
+This stops at metadata. Live file access, mappings and execution
+remain open.
 
 ## Checking load intervals
 

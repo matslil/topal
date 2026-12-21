@@ -2391,6 +2391,21 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   RetainedWindow.test_delivery RetainedWindow.test_admission RetainedWindow.test_confirmation
 ```
 
+## Check both mounted file tables
+
+Review the [paired metadata](test_mounted_interpreter.py), [two mount
+targets](test_program_mount.py) and [input copy](test_program_input.py).
+The nine selected modules cover input and auxiliary data, startup,
+ELF selection, immutable files and the namespace. Compare all [five
+windows](../../step-4-elf-interpreter.md#checking-both-files-through-a-mount),
+the two link budgets and the rejected pairing after release. These
+inputs contain fields, a name and a null row. Nothing is mapped.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_mounted_interpreter.py -f -v \
+  MountedInterpreter.test_pair
+```
+
 ## Check ordinary ELF input and replacement
 
 Read the [fixed input cases](test_exec_input.py), [placement and

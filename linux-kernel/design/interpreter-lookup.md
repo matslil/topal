@@ -98,8 +98,10 @@ this operation changes the executable name in the auxiliary vector.
 
 The [ABI adapter](../kernel/arch/x86_64/linux/elf64-programs.t)
 supplies the spelling, budget and error numbers in `interpreter-search`.
-Pass this request unchanged to [`namespace-search-report`](../kernel/vfs/namespace.t).
-Keep the original program step for `interpreter-resolve`. The empty
+For a local path, pass this request unchanged to [`namespace-search-report`](../kernel/vfs/namespace.t).
+For a [mounted path](#tk-vfs-file-search-001), pass its origin and budget
+to `namespace-begin-search`, then use the original request with
+`namespace-end-search`. Keep the original program step for `interpreter-resolve`. The empty
 name case translates ordinary absence only when this walk returned
 that answer. A missing view still leaves the result unknown.
 
