@@ -2437,15 +2437,17 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
 
 Review the [private reads](test_exec_ranges.py), [numeric rows](test_elf_session.py),
 [page calls](test_elf_pages.py), [copied inputs](test_exec_loaded.py)
-and [publication decision](test_loaded_commit.py). The first two cases
+and [publication decision](test_loaded_commit.py). The first three cases
 use six modules. The last adds the descriptor and boot namespace owners.
 Compare the [four whole-page observations](../../step-4-runtime-environments.md#from-private-reads-to-an-entry-proposal)
 and the [separate read-only admission check](#check-mounted-file-placement).
+Check that a storage report through ticket 13 cannot approve the
+construction completed at ticket 14, even with identical page bytes.
 The providers use only synthetic records and lists. No program is installed.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_exec_ranges.py -f -v \
-  ExecRanges.test_delivery ExecRanges.test_failed ExecRanges.test_publication
+  ExecRanges.test_delivery ExecRanges.test_failed ExecRanges.test_storage ExecRanges.test_publication
 ```
 
 ## Check entry after loading

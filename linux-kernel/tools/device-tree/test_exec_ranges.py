@@ -96,6 +96,20 @@ after-d is confirm-page ((fourth-piece, live), Some fourth-reply)
 loaded is finish-pages (after-d, live)
 """
 PROGRAM = COPY + FILES + CONTENT + READERS + PAGES + PIN + PADDING + PRIVATE + READY
+STORAGE = """
+empty-set : List (Int, Int, Int, Int, Int, Int, Int, Int, Int) is Empty
+header-row is (8, 41, 0, 0, 232, 232, 12288, 4096, 4)
+zero-row is (8, 41, 2, 4097, 0, 2, 20481, 4096, 5)
+other-row is (5, 42, 0, 0, 2, 4, 28672, 4096, 5)
+main-rows is (empty-set append header-row) append zero-row
+all-rows is main-rows append other-row
+last-key is (31, 8, 13, 28672)
+held is (receipt is Some (last-key, 14, 65040, 65536), rows is all-rows)
+earlier is held with (receipt is Some (last-key, 13, 65040, 65536))
+incomplete is handoff ((after-c, live), earlier)
+outdated is handoff ((after-d, live), earlier)
+latest is handoff ((after-d, live), held)
+"""
 
 
 class ExecRanges(PublishedComparison):
@@ -162,6 +176,29 @@ damaged is finish-pages (confirm-page ((fourth-piece, live), changed), live)
 pending is finish-pages (after-c, live)
 """)
 
+    def test_storage(self):
+        self.compare_rows([
+            ("latest proposal", display(PROPOSAL)),
+            ("key-of (stage ((program, latest), machine-report))", display(KEY)),
+            ("stage ((program, incomplete), machine-report)", NO_ENTRY),
+            ("stage ((program, outdated), machine-report)", NO_ENTRY),
+            ("stage ((program, lost), machine-report)", NO_ENTRY),
+            ("stage ((program, switched), machine-report)", NO_ENTRY),
+            ("stage ((program, altered), machine-report)", NO_ENTRY),
+            ("stage ((program, replaced), machine-report)", NO_ENTRY),
+            ("stage ((program, stale), machine-report)", NO_ENTRY),
+        ], STORAGE + """
+without-zero is (empty-set append header-row) append other-row
+reversed is ((empty-set append other-row) append header-row) append zero-row
+changed is (8, 41, 0, 0, 232, 232, 12288, 4096, 5)
+different is ((empty-set append changed) append zero-row) append other-row
+lost is handoff ((after-d, live), held with (rows is without-zero))
+switched is handoff ((after-d, live), held with (rows is reversed))
+altered is handoff ((after-d, live), held with (rows is different))
+replaced is handoff ((after-d, live), held with (receipt is Some ((31, 8, 14, 28672), 14, 65040, 65536)))
+stale is handoff ((after-d, live with (files is main-key)), held)
+""")
+
     def test_publication(self):
         self.compare_rows([
             ("approved", display(KEY)),
@@ -175,16 +212,23 @@ pending is finish-pages (after-c, live)
             ("visible (after refusal)", display(ORIGINAL)),
             ("entry (table kept, 0)", display(MARKED)),
             ("drops kept", "Empty"),
+            ("answer old-plan", "OwnerMismatch"),
+            ("visible (after old-result)", display(ORIGINAL)),
+            ("entry (table old-plan, 0)", display(MARKED)),
+            ("drops old-plan", "Empty"),
             ("close-files peer-tail", CLOSED),
-        ], "latest is finish-pages (after-d, live)\n" + DECISION + CALLER + f"""
+        ], STORAGE + DECISION + CALLER + f"""
 access is Some ({display(GROUP)}, (31, 8, 72, true))
 active is visible running
 published is retain (ready, active)
-incomplete is finish-pages (after-c, live)
 early is stage ((program, incomplete), machine-report)
 denied is approval ((ready, early), received)
 refusal is finish (before, (change, closed, denied))
 kept is plan refusal
+old-entry is stage ((program, outdated), machine-report)
+old-decision is approval ((ready, old-entry), received)
+old-result is finish (before, (change, closed, old-decision))
+old-plan is plan old-result
 """, publication=True)
 
 

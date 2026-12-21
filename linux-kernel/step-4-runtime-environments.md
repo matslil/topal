@@ -401,16 +401,25 @@ omitting the last pair of zeros prevents the entry proposal.
 With every receipt the computed position is 65040 and the interpreter
 entry is 28674. Both private descriptions can be released.
 
+Before approval the [storage handoff](step-4-elf-interpreter.md#checking-the-final-storage-report)
+checks two main rows and the interpreter row in order. Omitting
+the zero-only row, changing the first row's flags, moving the
+interpreter first or losing its current description prevents entry.
+The key still names ticket 13 when ticket 14 completes. A report
+with ticket 13 as its last confirmation is stale even though that
+page has the expected contents.
+
 With the same [independent decision](#rechecking-the-prepared-entry),
-the incomplete proposal leaves descriptor zero and the original
-process intact. The approved transition releases that descriptor.
+both the incomplete proposal and the stale report leave descriptor
+zero and the original process intact. The approved transition releases
+that descriptor.
 The [procfs view](kernel/linux/boot-namespace.t) supplies the expected
 384 auxiliary bytes only after startup confirmation and an access
 decision.
 
 The native compiler rejected equality on an optional page. The
 caller now checks for a present offer and compares its full tuple.
-All [three cases](tools/device-tree/README.md#check-entry-from-private-reads)
+All [four cases](tools/device-tree/README.md#check-entry-from-private-reads)
 and [five approval controls](tools/device-tree/README.md#check-approval-after-loading)
 passed both interpreter modes and hosted x86-64 at `-O0` and `-O2`
 under 512 MiB with swap disabled. I reviewed delivery, failed
