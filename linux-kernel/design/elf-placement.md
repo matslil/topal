@@ -77,7 +77,8 @@ private to the owner. A position carries no address or write authority.
 The owner supplies a positive maximum piece size and an unused range
 of positive tickets with an exclusive end. Request one piece at a time.
 Bound it by the remaining file bytes or the remaining zero tail and
-the owner's limit. Never cross between the two or into another segment.
+the owner's limit. Also stop at the [destination page boundary](#tk-linux-elf-page-piece-001).
+Never cross between the two or into another segment.
 Only a file piece requests a [private read](exec-input.md#tk-vfs-range-main-window-001).
 A zero-only segment starts with a zero request. Issue a new ticket
 for every piece, including zeros. Exhaustion before completion fails
@@ -182,3 +183,20 @@ and current owners. The reply cannot replace the original source.
 Discard the transfer after one reply. The owner must serialize
 delivery, retire earlier values, abandon failed sessions and check
 the actual staging destination separately.
+
+## TK-LINUX-ELF-PAGE-PIECE-001
+
+TK-DEC-588 keeps the placed segment start, page width and original
+flags with each [segment row](#tk-linux-elf-segments-001). For the
+next byte at segment displacement `used`, let `position = start + used`.
+Round that position down to the containing page. Retain its base,
+width, the offset within it and the original flags with the piece.
+The offset is independent of the file offset used by the reader.
+Stop at the earliest of the owner's limit, the page end and the
+remaining bytes of the current source kind. Consume a separate ticket
+for every piece, including a continuation on the next page.
+
+Use the retained placement for both direct and paired programs.
+An unavailable piece has no destination. No address or page
+permission follows from these numbers. The [bounded static loader](bounded-static-elf-payload-copy.md)
+continues to use its own qualified plan.

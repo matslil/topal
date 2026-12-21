@@ -661,42 +661,44 @@ pub proposed-startup is fn (
     None then no-proposal ()
     Some choice then with-successor ((layout, choice, receipt files, receipt running), receipt successor)
 
-# TK-DEC-577. Each row keeps the object, description, original table
-# index, file offset, stored length and total length. Work is relative
-# to the segment. No position here identifies a memory resource.
+# TK-DEC-577 and TK-DEC-588. Keep file coordinates and the original
+# placed start together. No position here identifies a memory resource.
 pub SegmentPlan is Union
   NoSegmentPlan
-  PendingSegments : (ProgramPlacement, List (Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)
+  PendingSegments : (ProgramPlacement, List (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)
   CompletedSegments : ProgramPlacement
 
+segment-file is fn ((object : Int, description : Int, size : Int), page : Int) -> (Int, Int, Int)
+  (object, description, page)
+
 segment-row is fn (
-  (object : Int, description : Int, size : Int),
+  (object : Int, description : Int, page : Int),
   (index : Int, flags : Int, offset : Int, stop : Int, start : Int, zero : Int, end : Int, low : Int, high : Int, alignment : Int)
-) -> (Int, Int, Int, Int, Int, Int)
-  (object, description, index, offset, stop - offset, end - start)
+) -> (Int, Int, Int, Int, Int, Int, Int, Int, Int)
+  (object, description, index, offset, stop - offset, end - start, start, page, flags)
 
 append-segments is fn (
-  prior : List (Int, Int, Int, Int, Int, Int),
+  prior : List (Int, Int, Int, Int, Int, Int, Int, Int, Int),
   (info : (Int, Int, Int, Int, Int, Int, Int), page : Int, shift : Int, entry : Optional Int, table : Optional (Int, Boolean), rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int))
-) -> List (Int, Int, Int, Int, Int, Int)
-  key is file-key info
+) -> List (Int, Int, Int, Int, Int, Int, Int, Int, Int)
+  key is segment-file (file-key info, page)
   rows fold prior { result, row } result append (segment-row (key, row))
 
 file-segments is fn (
-  prior : List (Int, Int, Int, Int, Int, Int), file : FilePlacement
-) -> List (Int, Int, Int, Int, Int, Int)
+  prior : List (Int, Int, Int, Int, Int, Int, Int, Int, Int), file : FilePlacement
+) -> List (Int, Int, Int, Int, Int, Int, Int, Int, Int)
   file
     FilePages fields then append-segments (prior, fields)
     otherwise prior
 
 paired-segments is fn (
   (main : FilePlacement, peer : FilePlacement)
-) -> List (Int, Int, Int, Int, Int, Int)
-  initial : List (Int, Int, Int, Int, Int, Int) is Empty
+) -> List (Int, Int, Int, Int, Int, Int, Int, Int, Int)
+  initial : List (Int, Int, Int, Int, Int, Int, Int, Int, Int) is Empty
   file-segments (file-segments (initial, main), peer)
 
-placed-segments is fn (layout : ProgramPlacement) -> List (Int, Int, Int, Int, Int, Int)
-  initial : List (Int, Int, Int, Int, Int, Int) is Empty
+placed-segments is fn (layout : ProgramPlacement) -> List (Int, Int, Int, Int, Int, Int, Int, Int, Int)
+  initial : List (Int, Int, Int, Int, Int, Int, Int, Int, Int) is Empty
   layout
     DirectPages main then file-segments (initial, main)
     PairedPages files then paired-segments files
@@ -712,10 +714,11 @@ pub segment-start is fn (
     false then NoSegmentPlan
     true then PendingSegments (layout, placed-segments layout, 0, first, stop, limit)
 
-no-segment is fn () -> Record (part : Optional (Int, Int, Int, Int, Int, Int, Boolean), read : Optional (Int, Int, Int, Int, Int))
+no-segment is fn () -> Record (part : Optional (Int, Int, Int, Int, Int, Int, Boolean), read : Optional (Int, Int, Int, Int, Int), destination : Optional (Int, Int, Int, Int))
   empty : Optional (Int, Int, Int, Int, Int, Int, Boolean) is None
   absent : Optional (Int, Int, Int, Int, Int) is None
-  (part is empty, read is absent)
+  missing : Optional (Int, Int, Int, Int) is None
+  (part is empty, read is absent, destination is missing)
 
 piece-size is fn (left : Int, limit : Int) -> Int
   left < limit
@@ -723,34 +726,42 @@ piece-size is fn (left : Int, limit : Int) -> Int
     false then limit
 
 segment-piece is fn (
-  (object : Int, description : Int, index : Int, offset : Int, stored : Int, total : Int),
+  (object : Int, description : Int, index : Int, offset : Int, stored : Int, total : Int, start : Int, page : Int, flags : Int),
   (used : Int, tag : Int, limit : Int)
-) -> Record (part : Optional (Int, Int, Int, Int, Int, Int, Boolean), read : Optional (Int, Int, Int, Int, Int))
+) -> Record (part : Optional (Int, Int, Int, Int, Int, Int, Boolean), read : Optional (Int, Int, Int, Int, Int), destination : Optional (Int, Int, Int, Int))
   absent : Optional (Int, Int, Int, Int, Int) is None
-  count is piece-size (stored - used, limit)
-  zeros is piece-size (total - used, limit)
+  position is start + used
+  base is page-start (position, page)
+  within is position - base
+  available is piece-size (page - within, limit)
+  target is Some (base, page, within, flags)
   used < stored
-    true then (part is Some (tag, object, description, index, used, count, false), read is Some (tag, object, description, offset + used, count))
-    false then (part is Some (tag, object, description, index, used, zeros, true), read is absent)
+    true then file-piece ((tag, object, description, index, used, offset, target), piece-size (stored - used, available))
+    false then (part is Some (tag, object, description, index, used, piece-size (total - used, available), true), read is absent, destination is target)
+
+file-piece is fn (
+  (tag : Int, object : Int, description : Int, index : Int, used : Int, offset : Int, target : Optional (Int, Int, Int, Int)), count : Int
+) -> Record (part : Optional (Int, Int, Int, Int, Int, Int, Boolean), read : Optional (Int, Int, Int, Int, Int), destination : Optional (Int, Int, Int, Int))
+  (part is Some (tag, object, description, index, used, count, false), read is Some (tag, object, description, offset + used, count), destination is target)
 
 segment-front is fn (
-  rows : List (Int, Int, Int, Int, Int, Int), request : (Int, Int, Int)
-) -> Record (part : Optional (Int, Int, Int, Int, Int, Int, Boolean), read : Optional (Int, Int, Int, Int, Int))
+  rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int), request : (Int, Int, Int)
+) -> Record (part : Optional (Int, Int, Int, Int, Int, Int, Boolean), read : Optional (Int, Int, Int, Int, Int), destination : Optional (Int, Int, Int, Int))
   rows
     Empty then no-segment ()
     Entry (row, rest) then segment-piece (row, request)
 
 next-segment is fn (
-  (layout : ProgramPlacement, rows : List (Int, Int, Int, Int, Int, Int), used : Int, tag : Int, stop : Int, limit : Int),
+  (layout : ProgramPlacement, rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int), used : Int, tag : Int, stop : Int, limit : Int),
   current : List (Int, Int, Int)
-) -> Record (part : Optional (Int, Int, Int, Int, Int, Int, Boolean), read : Optional (Int, Int, Int, Int, Int))
+) -> Record (part : Optional (Int, Int, Int, Int, Int, Int, Boolean), read : Optional (Int, Int, Int, Int, Int), destination : Optional (Int, Int, Int, Int))
   ((placement-keys layout) = current) and (tag < stop)
     false then no-segment ()
     true then segment-front (rows, (used, tag, limit))
 
 pub segment-next is fn (
   plan : SegmentPlan, current : List (Int, Int, Int)
-) -> Record (part : Optional (Int, Int, Int, Int, Int, Int, Boolean), read : Optional (Int, Int, Int, Int, Int))
+) -> Record (part : Optional (Int, Int, Int, Int, Int, Int, Boolean), read : Optional (Int, Int, Int, Int, Int), destination : Optional (Int, Int, Int, Int))
   plan
     PendingSegments fields then next-segment (fields, current)
     otherwise no-segment ()
@@ -811,26 +822,26 @@ matching-count is fn (
     true then segment-count part
 
 segment-length is fn (
-  (object : Int, description : Int, index : Int, offset : Int, stored : Int, total : Int)
+  (object : Int, description : Int, index : Int, offset : Int, stored : Int, total : Int, start : Int, page : Int, flags : Int)
 ) -> Int
   total
 
 remaining-segments is fn (
-  (layout : ProgramPlacement, rows : List (Int, Int, Int, Int, Int, Int), used : Int, tag : Int, stop : Int, limit : Int)
+  (layout : ProgramPlacement, rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int), used : Int, tag : Int, stop : Int, limit : Int)
 ) -> SegmentPlan
   empty? rows
     true then CompletedSegments layout
     false then pending-segments (layout, rows, used, tag, stop, limit)
 
 pending-segments is fn (
-  (layout : ProgramPlacement, rows : List (Int, Int, Int, Int, Int, Int), used : Int, tag : Int, stop : Int, limit : Int)
+  (layout : ProgramPlacement, rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int), used : Int, tag : Int, stop : Int, limit : Int)
 ) -> SegmentPlan
   tag < stop
     true then PendingSegments (layout, rows, used, tag, stop, limit)
     false then NoSegmentPlan
 
 advance-segment is fn (
-  (layout : ProgramPlacement, rows : List (Int, Int, Int, Int, Int, Int), used : Int, tag : Int, stop : Int, limit : Int),
+  (layout : ProgramPlacement, rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int), used : Int, tag : Int, stop : Int, limit : Int),
   count : Int
 ) -> SegmentPlan
   end is used + count
@@ -839,8 +850,8 @@ advance-segment is fn (
     Entry (row, rest) then finish-piece ((layout, rows, end, tag + 1, stop, limit), (segment-length row, rest))
 
 finish-piece is fn (
-  (layout : ProgramPlacement, rows : List (Int, Int, Int, Int, Int, Int), used : Int, tag : Int, stop : Int, limit : Int),
-  (length : Int, rest : List (Int, Int, Int, Int, Int, Int))
+  (layout : ProgramPlacement, rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int), used : Int, tag : Int, stop : Int, limit : Int),
+  (length : Int, rest : List (Int, Int, Int, Int, Int, Int, Int, Int, Int))
 ) -> SegmentPlan
   used = length
     true then remaining-segments (layout, rest, 0, tag, stop, limit)
@@ -866,7 +877,7 @@ inspect-segment is fn (
     true then accept-segment ((plan, count), segment-content? ((read, observed), (ticket, bytes)))
 
 verify-segment is fn (
-  (plan : SegmentPlan, request : Record (part : Optional (Int, Int, Int, Int, Int, Int, Boolean), read : Optional (Int, Int, Int, Int, Int))),
+  (plan : SegmentPlan, request : Record (part : Optional (Int, Int, Int, Int, Int, Int, Boolean), read : Optional (Int, Int, Int, Int, Int), destination : Optional (Int, Int, Int, Int))),
   (observed : List Int, reply : Record (part : Optional (Int, Int, Int, Int, Int, Int, Boolean), ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int, observed : Optional List Int))
 ) -> SegmentPlan
   request part
@@ -1007,14 +1018,14 @@ same-load? is fn (
 load-piece is fn (
   (plan : SegmentPlan, choice : ((Int, Int, Int, Int, Int, Int), Int, Int, Int), owner : (Int, Int), low : Int, high : Int, copy : (List Int, List Int, List Int)),
   live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))
-) -> Record (part : Optional (Int, Int, Int, Int, Int, Int, Boolean), read : Optional (Int, Int, Int, Int, Int))
+) -> Record (part : Optional (Int, Int, Int, Int, Int, Int, Boolean), read : Optional (Int, Int, Int, Int, Int), destination : Optional (Int, Int, Int, Int))
   same-load? ((choice, owner), live)
     false then no-segment ()
     true then segment-next (plan, live files)
 
 pub load-next is fn (
   session : LoadSession, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))
-) -> Record (part : Optional (Int, Int, Int, Int, Int, Int, Boolean), read : Optional (Int, Int, Int, Int, Int))
+) -> Record (part : Optional (Int, Int, Int, Int, Int, Int, Boolean), read : Optional (Int, Int, Int, Int, Int), destination : Optional (Int, Int, Int, Int))
   session
     NoLoadSession then no-segment ()
     BoundLoad data then load-piece (data, live)

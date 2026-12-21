@@ -84,6 +84,11 @@ class ElfSegments(PublishedComparison):
         self.compare_segments([
             ("a part", display(Some(FIRST))),
             ("a read", display(Some(READ))),
+            ("a destination", display(Some((4096, 4096, 3, 4)))),
+            ("b destination", display(Some((4096, 4096, 6, 4)))),
+            ("c destination", display(Some((4096, 4096, 8, 4)))),
+            ("d destination", display(Some((8192, 4096, 120, 4)))),
+            ("e destination", display(Some((12288, 4096, 1, 4)))),
             ("b part", display(Some((8, 8, 41, 0, 3, 2, False)))),
             ("b read", display(Some((8, 8, 41, 6, 2)))),
             ("c part", display(Some((9, 8, 41, 0, 5, 3, True)))),
@@ -100,8 +105,68 @@ class ElfSegments(PublishedComparison):
             ("result (end, files)", f"PairedPages ({main}, {peer})"),
             ("remaining part", "None"),
             ("remaining read", "None"),
+            ("remaining destination", "None"),
             ("accept ((end, files), last)", MISSING),
         ], PIECES)
+
+    def test_file_boundary(self):
+        # Five stored bytes starting two bytes before a 16 KiB boundary.
+        info = (8, 41, 16387, 3, 0, 64, 1)
+        rows = [(0, 6, 16382, 32766, 5, 5, 16384)]
+        self.compare_segments([
+            ("p part", display(Some((11, 8, 41, 0, 0, 2, False)))),
+            ("p read", display(Some((11, 8, 41, 16382, 2)))),
+            ("p destination", display(Some((49152, 16384, 16382, 6)))),
+            ("q part", display(Some((12, 8, 41, 0, 2, 3, False)))),
+            ("q read", display(Some((12, 8, 41, 16384, 3)))),
+            ("q destination", display(Some((65536, 16384, 0, 6)))),
+            ("finished? (both-pages, only)", "true"),
+            ("changed destination", "None"),
+            ("accept ((limited, only), left)", MISSING),
+            ("accept ((start, only), joined)", MISSING),
+        ], f"""
+only is initial append (8, 41, 16387)
+input is {source_rows(info, rows)}
+chosen is place ((one, input, no-input), (Some (8, 41, 49152), no-offer, 16384, 0, 81920, unused))
+start is begin (chosen, (only, 11, 13, 64))
+limited is begin (chosen, (only, 11, 12, 64))
+p is ask (start, only)
+left is (part is p part, ticket is p read, bytes is Some de, observed is Some de)
+joined is (part is Some (11, 8, 41, 0, 0, 5, false), ticket is Some (11, 8, 41, 16382, 5), bytes is Some (de concat abc), observed is Some (de concat abc))
+one-page is accept ((start, only), left)
+q is ask (one-page, only)
+changed is ask (one-page, first)
+both-pages is accept ((one-page, only), reply with (part is q part, ticket is q read))
+""")
+
+    def test_zero_boundary(self):
+        # A downward displacement. The first page ends inside the zero tail.
+        info = (8, 41, 4094, 3, 0, 64, 1)
+        rows = [(0, 4, 4092, 12284, 2, 7, 4096)]
+        self.compare_segments([
+            ("p read", display(Some((1, 8, 41, 4092, 2)))),
+            ("p destination", display(Some((4096, 4096, 4092, 4)))),
+            ("q part", display(Some((2, 8, 41, 0, 2, 2, True)))),
+            ("q destination", display(Some((4096, 4096, 4094, 4)))),
+            ("r part", display(Some((3, 8, 41, 0, 4, 3, True)))),
+            ("r destination", display(Some((8192, 4096, 0, 4)))),
+            ("q read", "None"),
+            ("r read", "None"),
+            ("finished? (complete, only)", "true"),
+        ], f"""
+only is initial append (8, 41, 4094)
+input is {source_rows(info, rows)}
+chosen is place ((one, input, no-input), (Some (8, 41, 4096), no-offer, 4096, 4096, 16384, unused))
+start is begin (chosen, (only, 1, 4, 8))
+p is ask (start, only)
+left is (part is p part, ticket is p read, bytes is Some de, observed is Some de)
+loaded is accept ((start, only), left)
+q is ask (loaded, only)
+fill is (part is q part, ticket is no-ticket, bytes is absent, observed is Some two)
+after is accept ((loaded, only), fill)
+r is ask (after, only)
+complete is accept ((after, only), fill with (part is r part, observed is Some zeros))
+""")
 
     def test_positions(self):
         # Same file, row and byte values. Only the positions and tickets differ.

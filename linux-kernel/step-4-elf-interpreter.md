@@ -701,6 +701,28 @@ risk. These are numeric layouts and synthetic byte observations.
 The owner must still verify actual contents, padding and permissions.
 No live storage or memory was accessed by this policy.
 
+### Splitting work at page boundaries
+
+[TK-DEC-588](design/elf-placement.md#tk-linux-elf-page-piece-001)
+keeps the [placed start](kernel/policy/elf-loads.t) with each row.
+In the [16 KiB comparison](tools/device-tree/test_elf_segments.py),
+the first two bytes land at offset 16382 on the proposed page
+starting at 49152. The next three begin at offset zero on page
+65536. The file offsets are 16382 and 16384. One five-byte reply
+cannot cover both tickets. A one-ticket budget cannot finish.
+
+The 4 KiB case moves a segment down one page. Two file bytes
+and two zeros finish the first page. Three zeros start the next.
+The last two tickets have destinations and no storage requests.
+The paired case checks both files, a gap between segments and
+the absence of a destination after completion. These are numeric
+positions only.
+
+All [nine cases](tools/device-tree/README.md#check-segment-content-receipts)
+passed both interpreter modes and hosted x86-64 at `-O0` and `-O2`
+under 512 MiB with swap disabled. I reviewed displacement, source
+and page boundaries and ticket exhaustion as high risk.
+
 ### Checking both mounted segments
 
 The [mounted caller](tools/device-tree/test_mounted_interpreter.py)
