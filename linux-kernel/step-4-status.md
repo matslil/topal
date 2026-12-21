@@ -529,6 +529,9 @@ withholds the startup proposal until all receipts agree.
 The [x86-64 adapter](step-4-runtime-environments.md#checking-the-entry-after-loading)
 uses those exact bounds and rechecks the name and both vectors.
 One missing byte of usable stack prevents the entry proposal.
+The [final comparison](step-4-runtime-environments.md#rechecking-the-prepared-entry)
+withholds descriptor approval on a changed payload, vector or
+interpreter position even when the descriptor key matches.
 The [ordinary startup module](step-4-runtime-environments.md#checking-the-process-limit-before-search)
 orders the name copy, process limit recheck, directory search and
 open decision. It directs the owner to clear the pending flag before

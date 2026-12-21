@@ -268,6 +268,21 @@ check alone still serves planning but cannot establish content
 completion. Only the owner can keep a single session current and
 authorize the [subsequent transition](#tk-vfs-program-image-001).
 
+TK-DEC-583 checks that the current entry still matches the proposal
+used to prepare the descriptor filter. Recompute the entry from the
+same completed session and current reports. Require the exact source,
+main file, initial entry, successor identity, stack position, words,
+auxiliary bytes and ordered payload addresses and contents. For
+example, a new set of random bytes can change a payload while every
+descriptor key field stays the same.
+
+Forward an independent positive owner decision only if it names that
+entry and both proposals agree. Missing or changed evidence withholds
+approval. Discard transient copies after commit or refusal. The owner
+still checks the actual reservations, installed bytes, protection and
+file identities and serializes the final transition. Equality cannot
+make an observation fresh or supply that independent decision.
+
 ## TK-VFS-PROGRAM-IMAGE-001
 
 TK-DEC-435 extends [image replacement](repeated-static-exec.md#tk-vfs-process-image-001)

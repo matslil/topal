@@ -2440,6 +2440,23 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   ExecLoaded.test_entry ExecLoaded.test_copy ExecLoaded.test_owners ExecLoaded.test_last_byte
 ```
 
+## Check approval after loading
+
+Review the [five comparisons](test_loaded_commit.py) and the [preceding
+entry case](#check-entry-after-loading). The first four comparisons add
+the [descriptor owner](../../kernel/vfs/descriptors.t). The last adds
+the [namespace](../../kernel/linux/boot-namespace.t) and [fixed access
+reports](auxiliary_records.py). Compare the [key, full entry, releases
+and saved vector](../../step-4-runtime-environments.md#rechecking-the-prepared-entry).
+The modeled tables are ordinary values. No guest or host process is
+the subject of these checks.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_loaded_commit.py -f -v \
+  LoadedCommit.test_confirm LoadedCommit.test_compare LoadedCommit.test_refusal \
+  LoadedCommit.test_initial_position LoadedCommit.test_visible_bytes
+```
+
 ## Check ordinary ELF input and replacement
 
 Read the [fixed input cases](test_exec_input.py), [placement and

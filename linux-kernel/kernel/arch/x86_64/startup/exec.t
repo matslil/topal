@@ -209,6 +209,63 @@ pub entry-key is fn (proposal : EntryProposal) -> Optional ((Int, Int, Int, Int,
     NoEntryProposal then absent
     PreparedEntry data then prepared-key data
 
+# TK-DEC-583. A descriptor key omits the startup fields and bytes.
+# Recheck the whole prepared entry before forwarding owner approval.
+same-stack? is fn (
+  (owner : (Int, Int), position : Int, words : List Int, vector : List Int, payloads : List (Int, List Int)),
+  (current : (Int, Int), at : Int, entries : List Int, saved : List Int, data : List (Int, List Int))
+) -> Boolean
+  same is (owner = current) and (position = at)
+  same and ((words = entries) and ((vector = saved) and (payloads = data)))
+
+same-entry? is fn (
+  (source : (Int, Int, Int, Int, Int, Int), target : (Int, Int, Int), initial : Int, stack : ((Int, Int), Int, List Int, List Int, List (Int, List Int))),
+  (running : (Int, Int, Int, Int, Int, Int), file : (Int, Int, Int), start : Int, observed : ((Int, Int), Int, List Int, List Int, List (Int, List Int)))
+) -> Boolean
+  same is (source = running) and (target = file)
+  same and ((initial = start) and (same-stack? (stack, observed)))
+
+current-entry? is fn (
+  prepared : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int), Int, ((Int, Int), Int, List Int, List Int, List (Int, List Int))),
+  current : EntryProposal
+) -> Boolean
+  current
+    NoEntryProposal then false
+    PreparedEntry observed then same-entry? (prepared, observed)
+
+approved-key? is fn (
+  prepared : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int),
+  approved : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)
+) -> Boolean
+  prepared
+    None then false
+    Some key then key = approved
+
+matches-approval? is fn (
+  (proposal : EntryProposal, current : EntryProposal),
+  approved : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)
+) -> Boolean
+  proposal
+    NoEntryProposal then false
+    PreparedEntry data then (approved-key? (prepared-key data, approved)) and (current-entry? (data, current))
+
+pub entry-approval is fn (
+  (proposal : EntryProposal, current : EntryProposal),
+  approval : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int) is None
+  approval
+    None then absent
+    Some key then keep-approval (key, matches-approval? ((proposal, current), key))
+
+keep-approval is fn (
+  key : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int), same : Boolean
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int) is None
+  same
+    false then absent
+    true then Some key
+
 # Project only the saved vector after matching every visible field.
 # The transient payloads must not become part of the procfs file.
 no-vector is fn () -> Optional (Int, Int, List Int)

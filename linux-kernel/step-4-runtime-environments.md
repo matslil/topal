@@ -373,6 +373,35 @@ I reviewed the source and file checks, exact byte comparison and
 usable stack bounds as high risk. The cases compare ordinary values.
 No live reservation, stack installation or process startup was tested.
 
+### Rechecking the prepared entry
+
+[TK-DEC-583](design/exec-input.md#tk-x64-exec-loaded-001) compares
+the [whole entry](kernel/arch/x86_64/startup/exec.t) once more before
+forwarding an independent approval to the [descriptor owner](kernel/vfs/descriptors.t).
+The key names the source, main object 8, description 41, length
+32768 and proposed generation 8. It stays the same in three of
+the [rejection cases](tools/device-tree/test_loaded_commit.py).
+
+| Changed observation | What the comparison catches |
+| --- | --- |
+| Last supplied random byte | Payload contents differ at the same address. |
+| Effective group ID | Auxiliary bytes differ while the key still matches. |
+| Interpreter entry 28675 instead of 28674 | The initial position changes while all 384 auxiliary bytes still agree. |
+
+With the original proposal, the decision releases descriptor zero
+and waits for startup. Only a confirmed successor and a separate
+positive procfs check yield the expected 384 bytes. Refusing the
+changed payload, changed vector or lost interpreter preserves the
+old process and marked descriptor with no releases. The independent
+owner approval is required even for identical entries.
+
+The [five comparisons](tools/device-tree/README.md#check-approval-after-loading)
+and four previous entry and commit controls passed both interpreter
+modes and hosted x86-64 at `-O0` and `-O2` under 512 MiB with swap
+disabled. I reviewed identity, stale observations, approval and
+disclosure as high risk. The calculations use synthetic inputs.
+No live descriptor, process or procfs file was accessed.
+
 ## Looking up the main executable
 
 [TK-DEC-437 and 438](design/exec-input.md#tk-x64-exec-lookup-001) use
