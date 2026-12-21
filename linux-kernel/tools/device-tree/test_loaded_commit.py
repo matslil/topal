@@ -12,7 +12,7 @@ from test_exec_image import DESCRIPTORS, LIBRARIES, PLANS, SOURCE, TARGET
 from test_exec_loaded import KEY, PROGRAM
 
 
-COMMIT = PROGRAM + OPERATIONS + f"""
+DECISION = OPERATIONS + f"""
 approval is startup exec entry-approval
 retain is startup exec confirmed-auxv
 received is {display(KEY)}
@@ -27,6 +27,7 @@ waiting is after outcome
 filtered is plan outcome
 running is confirm (waiting, (31, 8, true))
 """
+COMMIT = PROGRAM + DECISION
 
 CHANGES = f"""
 changed : List Int is {display(RANDOM[:-1] + bytes(1))}

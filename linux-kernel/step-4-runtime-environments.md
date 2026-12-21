@@ -373,6 +373,47 @@ I reviewed the source and file checks, exact byte comparison and
 usable stack bounds as high risk. The cases compare ordinary values.
 No live reservation, stack installation or process startup was tested.
 
+### From private reads to an entry proposal
+
+The [hosted comparison](tools/device-tree/test_exec_ranges.py)
+connects the [two private readers](step-4-elf-interpreter.md#choosing-the-private-reader)
+to the [staging check](step-4-elf-interpreter.md#checking-the-source-before-staging)
+and the x86-64 stack calculation. The format owner supplies invented
+numeric rows and current versions. The storage owner supplies text.
+These fixtures contain no program files or instructions.
+
+| Ticket | Source | Staging observation |
+| --- | --- | --- |
+| 11 | Description 41, pieces of 128 and 104 bytes | 29 copies of `abcdefgh` |
+| 12 | No read | Two zeros |
+| 13 | Description 42, two bytes | `ok` |
+| 14 | No read | Two zeros |
+
+The first 128 bytes alone cannot supply staging data. A main reply,
+a confirmation for 41 on the second read and a cancelled window
+all fail to supply interpreter bytes. A changed observation or
+omitting the last pair of zeros prevents the entry proposal.
+With every receipt the computed position is 65040 and the interpreter
+entry is 28674. Both private descriptions can be released.
+
+With the same [independent decision](#rechecking-the-prepared-entry),
+the incomplete proposal leaves descriptor zero and the original
+process intact. The approved transition releases that descriptor.
+The [procfs view](kernel/linux/boot-namespace.t) supplies the expected
+384 auxiliary bytes only after startup confirmation and an access
+decision.
+
+All [three cases](tools/device-tree/README.md#check-entry-from-private-reads)
+passed both interpreter modes and hosted x86-64 at `-O0` and `-O2`
+under 512 MiB with swap disabled. I reviewed delivery, failed
+commit and visibility as high risk. The cases use simulated owner
+reports throughout.
+
+The separate [mounted table comparison](step-4-elf-interpreter.md#placing-both-mounted-files)
+decodes actual fields from synthetic read-only data. Those tables
+cannot support entry. Generating the numeric rows and owner decisions
+from a live source remains open.
+
 ### Rechecking the prepared entry
 
 [TK-DEC-583](design/exec-input.md#tk-x64-exec-loaded-001) compares

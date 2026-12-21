@@ -641,8 +641,11 @@ the [complete inputs](#checking-the-complete-set-of-files) to the
 | Interpreter | 102, 42, 120 | 120 | 0 | 8256 |
 
 Both proposed page intervals fit. Neither has a covered executable
-entry, so startup stays unavailable. A changed caller or a dropped
-reference invalidates the inputs. Both hosted comparisons passed
+entry, so startup stays unavailable. The [combined admission check](#checking-the-source-before-staging)
+also fits a stack from 12288 through 16383 beside these files.
+The copied request selects object 101 on description 41. The
+reservation succeeds but no load session starts. A changed caller
+or a dropped reference invalidates the inputs. Both hosted comparisons passed
 in the two interpreter modes and at `-O0` and `-O2` under 512 MiB
 with swap disabled. I checked the identity change, offsets and
 coverage as high risk. No address was accessed.

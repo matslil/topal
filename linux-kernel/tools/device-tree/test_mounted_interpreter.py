@@ -8,7 +8,7 @@ from test_elf_files import UNKNOWN_FILES, header
 from test_elf_interpreter import FILE, row
 from test_elf_loads import LOADS, load_data
 from test_elf_placement import pages
-from test_exec_lookup import LOOKUP, TREE
+from test_exec_lookup import CALLER, LOOKUP, TREE
 from test_program_input import AUXILIARY, COPY, LIBRARIES, READ_MODULES
 from test_program_mount import SUBMITTED, mounted_source
 from test_program_ranges import CLOSED, READERS
@@ -185,12 +185,20 @@ late is files (format, (pair (named, (completed, gone retained)), Some (102, 42,
             ("current versions", display([(101, 41, 186), (102, 42, 120)])),
             ("layout", read_only_layout()),
             ("policy elf-loads program-startup layout", "None"),
+            ("for-load selection", display(Some((CALLER, 101, 41, 186)))),
+            ("reserved", f"ReservedPages ({read_only_layout()}, 12288, 16384)"),
+            ("attempt", "NoLoadSession"),
             ("changed versions", "Empty"),
             ("no-main versions", "Empty"),
             ("no-peer versions", "Empty"),
             ("place ((no-peer order, no-peer main, no-peer interpreter), offers)", "InvalidFileOrder"),
             ("close-files readers", CLOSED),
         ], PLACEMENT + """
+space is (main is Some (101, 41, 4096), interpreter is Some (102, 42, 8192), page is 4096, minimum is 4096, ceiling is 16384, occupied is unoccupied, low is 12288, high is 16384)
+for-load is startup exec request-load copied
+reserved is policy elf-loads reserve-program (current, space)
+owners is (running is caller, successor is Some (31, 8), files is current versions)
+attempt is policy elf-loads load-program ((current, space), (for-load, owners, 7, 14, 64))
 later is still-current (opening, (held-now main, other))
 changed is inputs (result, (later, held-now))
 no-main is inputs (result, (fresh, held-now with (main is gone main)))

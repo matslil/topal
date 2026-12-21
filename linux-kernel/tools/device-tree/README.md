@@ -2433,6 +2433,21 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   MountedInterpreter.test_pair
 ```
 
+## Check entry from private reads
+
+Review the [private reads](test_exec_ranges.py), [numeric rows](test_elf_session.py),
+[staging calls](test_elf_transfer.py), [copied inputs](test_exec_loaded.py)
+and [publication decision](test_loaded_commit.py). The first two cases
+use six modules. The last adds the descriptor and boot namespace owners.
+Compare the [two file requests and two zero pieces](../../step-4-runtime-environments.md#from-private-reads-to-an-entry-proposal)
+and the [separate read-only admission check](#check-mounted-file-placement).
+The providers use only synthetic records and lists. No program is installed.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_exec_ranges.py -f -v \
+  ExecRanges.test_delivery ExecRanges.test_failed ExecRanges.test_publication
+```
+
 ## Check entry after loading
 
 Before refreshing the tools, check the [hosted interpreter profile](../../step-4-device-tree.md#hosted-verification).
