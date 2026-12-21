@@ -2535,3 +2535,63 @@ pub namespace-select-search is fn (
   lookup
     NoFileLookup then NoFileLookup
     SearchingFile fields then search-member-reply (fields, reply)
+
+# TK-DEC-603. A mount's suffix and remaining budget can change while
+# the submitted name and starting allowance stay the same.
+search-request is fn (
+  (view : SearchView, origin : (Int, Int, List Int), budget : Int, result : FileSearch)
+) -> Optional (Optional (Int, Int, List Int), Int, (Int, List Int, Boolean, Int))
+  absent : Optional (Optional (Int, Int, List Int), Int, (Int, List Int, Boolean, Int)) is None
+  result
+    OtherOwner fields then Some (Some origin, budget, search-query fields)
+    otherwise absent
+
+pub namespace-search-request is fn (
+  lookup : FileLookup
+) -> Optional (Optional (Int, Int, List Int), Int, (Int, List Int, Boolean, Int))
+  absent : Optional (Optional (Int, Int, List Int), Int, (Int, List Int, Boolean, Int)) is None
+  lookup
+    NoFileLookup then absent
+    SearchingFile fields then search-request fields
+
+search-failure is fn (
+  (owner : Int, suffix : List Int, follow : Boolean, left : Int),
+  (missing : Boolean, required : Boolean, exhausted : Boolean)
+) -> FileSearch
+  missing and (not (required or exhausted))
+    true then NameAbsent
+    false then search-obstruction ((missing, required, exhausted), left)
+
+search-obstruction is fn ((missing : Boolean, required : Boolean, exhausted : Boolean), left : Int) -> FileSearch
+  required and (not (missing or exhausted))
+    true then DirectoryRequired
+    false then exhausted-search (exhausted and (not (missing or required)), left)
+
+exhausted-search is fn (exhausted : Boolean, left : Int) -> FileSearch
+  exhausted and (left = 0)
+    true then TooManyLinks
+    false then UnknownSearch
+
+checked-search-failure is fn (
+  (view : SearchView, origin : (Int, Int, List Int), budget : Int, result : FileSearch),
+  report : Record (request : Optional (Optional (Int, Int, List Int), Int, (Int, List Int, Boolean, Int)), missing : Boolean, not-directory : Boolean, exhausted : Boolean)
+) -> FileLookup
+  report request
+    None then NoFileLookup
+    Some key then match-search-failure ((view, origin, budget, result, report missing, report not-directory, report exhausted), key)
+
+match-search-failure is fn (
+  (view : SearchView, origin : (Int, Int, List Int), budget : Int, result : FileSearch, missing : Boolean, required : Boolean, exhausted : Boolean),
+  (returned : Optional (Int, Int, List Int), initial : Int, query : (Int, List Int, Boolean, Int))
+) -> FileLookup
+  ((same-search-origin? (origin, returned)) and (budget = initial)) and (pending-search? (result, query))
+    false then NoFileLookup
+    true then SearchingFile (view, origin, budget, search-failure (query, (missing, required, exhausted)))
+
+pub namespace-fail-search is fn (
+  lookup : FileLookup,
+  report : Record (request : Optional (Optional (Int, Int, List Int), Int, (Int, List Int, Boolean, Int)), missing : Boolean, not-directory : Boolean, exhausted : Boolean)
+) -> FileLookup
+  lookup
+    NoFileLookup then NoFileLookup
+    SearchingFile fields then checked-search-failure (fields, report)

@@ -595,6 +595,31 @@ passed. The filesystem replies were fixed data. The owner must
 serialize replies for the same path and pin the permission view.
 These checks do not authorize a program or load file contents.
 
+### Returning a mounted search error
+
+[TK-DEC-603](design/interpreter-lookup.md#tk-vfs-search-failure-001)
+adds a failure reply to the [namespace](kernel/vfs/namespace.t).
+For `/tmp/a//ld` on mount 7 with no link allowance left, the
+[fixed reports](tools/device-tree/README.md#check-a-program-search-at-a-mount)
+give `-2` for absence, `-20` for a file before a separator and
+`-40` for a link requiring expansion. Changing only the caller's
+directory error number changes just that result.
+
+After a link changes the suffix from `alias` to `ld`, the starting
+allowance stays at two and the remaining allowance falls to one.
+The old request cannot report a miss for the new suffix. Changing
+any origin field, either allowance, the mount, suffix or follow
+choice also withholds the result. A late reply cannot supply a
+second outcome.
+
+The first request used a nested tuple rejected by the hosted compiler
+at `-O0` after both interpreter checks. The request now carries the
+same optional origin as a [member selection](#selecting-the-mounted-member).
+An absent origin is explicitly rejected. All six cases passed both
+interpreter modes and hosted x86-64 builds, artifact checks and results
+at `-O0` and `-O2` in 35 seconds under 512 MiB with swap disabled.
+These cases supply invented filesystem replies.
+
 ### Selecting the mounted member
 
 [TK-DEC-569](design/immutable-file-description.md#tk-vfs-search-member-001)

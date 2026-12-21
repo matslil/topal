@@ -23,6 +23,13 @@ result is fn (report : Record (origin : Optional (Int, Int, List Int), selected 
 """
 UNKNOWN = "(None, None)"
 FOUND = "(Some (5, 64, 365), None)"
+FAILURE = """
+request is vfs namespace namespace-search-request
+failed is vfs namespace namespace-fail-search
+missing is (request is request pending, missing is true, not-directory is false, exhausted is false)
+required is missing with (missing is false, not-directory is true)
+exhausted is missing with (missing is false, exhausted is true)
+"""
 
 
 class MountComparison(PublishedComparison):
@@ -42,6 +49,58 @@ limit is {budget}
 
 
 class MountedSearch(MountComparison):
+    def test_failure(self):
+        # A zero allowance still admits a non-link lookup.
+        self.observe(b"a//ld", 0, FAILURE + """
+absent is failed (pending, missing)
+obstructed is failed (pending, required)
+looped is failed (pending, exhausted)
+answer is finish (absent, task)
+no-key : Optional (Optional (Int, Int, List Int), Int, (Int, List Int, Boolean, Int)) is None
+""", [
+            ("request pending", display(Some((Some((31, 7, b"/tmp/a//ld")), 0, (7, b"a//ld", True, 0))))),
+            ("answer origin", display(Some((31, 7, b"/tmp/a//ld")))),
+            ("result answer", "(None, Some -2)"),
+            ("result (finish (obstructed, task))", "(None, Some -20)"),
+            ("result (finish (looped, task))", "(None, Some -40)"),
+            ("result (finish (obstructed, task with (not-directory is -99)))", "(None, Some -99)"),
+            ("request absent", "None"),
+            ("handoff looped", "None"),
+            ("result (finish (failed (absent, missing), task))", UNKNOWN),
+            ("result (finish (absent, task with (budget is 1)))", UNKNOWN),
+            *[(f"result (finish (failed (pending, missing with ({change})), task))", UNKNOWN)
+              for change in ("request is no-key", "missing is false", "exhausted is true",
+                             "not-directory is true", "not-directory is true, exhausted is true",
+                             "missing is false, not-directory is true, exhausted is true")],
+        ])
+
+    def test_failure_binding(self):
+        # A mounted link consumes the first expansion. The original
+        # name and budget still distinguish lookups of the same suffix.
+        changed = [
+            "(Some (32, 7, spelling), 2, next)", "(Some (31, 8, spelling), 2, next)",
+            "(Some (31, 7, ld), 2, next)", "(origin, 1, next)", "(absent, 2, next)",
+            "(origin, 2, (8, ld, true, 1))", "(origin, 2, (7, suffix, true, 1))",
+            "(origin, 2, (7, ld, false, 1))", "(origin, 2, (7, ld, true, 2))",
+        ]
+        self.observe(b"alias", 2, FAILURE + """
+absent : Optional (Int, Int, List Int) is None
+next is (7, ld, true, 1)
+linked is resume (pending, Some (prior, ld, blank))
+updated is missing with (request is request linked)
+answer is finish (failed (linked, updated), task)
+local is begin (ready, (Some (31, 7, ld), limit))
+""", [
+            ("request linked", display(Some((Some((31, 7, b"/tmp/alias")), 2, (7, b"ld", True, 1))))),
+            ("answer origin", display(Some((31, 7, b"/tmp/alias")))),
+            ("result answer", "(None, Some -2)"),
+            ("result (finish (failed (linked, missing), task))", UNKNOWN),
+            ("result (finish (failed (pending, exhausted), task))", UNKNOWN),
+            ("request local", "None"),
+            *[(f"result (finish (failed (linked, missing with (request is Some {key})), task))", UNKNOWN)
+              for key in changed],
+        ])
+
     def test_return(self):
         # A local link consumes the last expansion after two mounted links.
         self.observe(b"a//ld", 3, """

@@ -75,6 +75,35 @@ Neither searching nor seeing metadata admits execution or supplies
 file contents. An immutable view cannot establish live credentials,
 writer exclusion or a mount's execution policy.
 
+## TK-VFS-SEARCH-FAILURE-001
+
+TK-DEC-603 completes a [delegated program search](#tk-vfs-file-search-001)
+when the filesystem establishes a pathname error. Issue the original
+identities and spelling, initial link allowance and current delegation
+together. The delegation contains the mount, unmodified suffix, final
+follow choice and remaining allowance. A link can change the delegation
+without changing the original request.
+
+Accept exactly one of three observations for that entire pending request.
+
+| Filesystem observation | Namespace outcome |
+| --- | --- |
+| A checked directory search found no matching component | Name absent |
+| A verified regular file has a remaining separator | Directory required |
+| A checked link requires following with no allowance left | Too many links |
+
+A zero allowance still permits an ordinary search. Require the link
+observation as well as a remaining allowance of zero for the last
+outcome. Do not spend a link or begin another search on failure.
+Missing, contradictory, stale, unexpected or late replies supply no
+decision. A terminal result has no further delegation.
+
+Preserve the frozen view and original request for the final identity
+check. Only the ABI owner supplies error numbers. No failure supplies
+a selected file, permission request or private reference. The live
+owner must keep traversal decisions and media stable, serialize the
+lookup and retire old replies before reusing an identical request.
+
 ## TK-X64-ELF-SEARCH-001
 
 TK-DEC-406 binds this search to the [ELF file version and spelling](elf-interpreter.md#tk-x64-elf-window-001).

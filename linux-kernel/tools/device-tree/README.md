@@ -2372,9 +2372,14 @@ and [local entries and search rights](test_path_search.py). Compare
 the [original spelling, selected file and refusal cases](../../step-4-runtime-environments.md#continuing-a-program-search-at-a-mount).
 Only the namespace module is staged. All names are byte lists.
 No application named in the records is opened or started.
+For [failure reports](../../step-4-runtime-environments.md#returning-a-mounted-search-error),
+check the original spelling, both budgets and the pending suffix.
+At zero remaining follows, an ordinary miss still differs from
+a verified link that needs another expansion.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_mounted_search.py -f -v \
+  MountedSearch.test_failure MountedSearch.test_failure_binding \
   MountedSearch.test_return MountedSearch.test_rights MountedSearch.test_budget MountedSearch.test_binding
 ```
 

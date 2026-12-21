@@ -475,7 +475,9 @@ comparisons on synthetic observations. [Main file lookup](step-4-runtime-environ
 now carries the caller and original spelling through local link
 traversal to a proposed execution check. A [mounted search](step-4-runtime-environments.md#continuing-a-program-search-at-a-mount)
 can resume through a link on the same permission snapshot and
-link budget. The [mount confirmation](step-4-runtime-environments.md#selecting-the-mounted-member)
+link budget. Its [error reply](step-4-runtime-environments.md#returning-a-mounted-search-error)
+must identify both the original search and the current delegation.
+The [mount confirmation](step-4-runtime-environments.md#selecting-the-mounted-member)
 maps verified storage metadata to an object number disjoint from
 the local namespace. [Startup](step-4-runtime-environments.md#completing-the-admitted-search)
 can use that number and the original name to request an execution
