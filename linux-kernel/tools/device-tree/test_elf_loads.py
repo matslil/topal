@@ -155,6 +155,45 @@ stale is Some (8, 41, empty, 5, 120, 365, 42)
              display(Some((5, 42, 120, 3, 0, 64, 1, [(0, 4, 0, 8192, 120, 120, 4096)]))),
              "None", "None", "None", "RetentionReleased"], paired=True)
 
+    def test_direct_set(self):
+        # A table without a load row still supplies a complete input.
+        data = header() + row(0, 0, 0)
+        self.compare_files(self.opened(data) + DIRECT + """
+inputs is linux elf64-programs program-load-inputs
+no-peer : Optional (Int, Int, List Int, Int, Int, Int, Int) is None
+another is Some (8, 41, empty, 5, 120, 365, 42)
+direct-set is inputs (ready, (owner, no-peer))
+extra is inputs (ready, (owner, another))
+short is inputs (ready, (Some (8, 41, 119), no-peer))
+(
+  direct-set order, direct-set main, direct-set interpreter, direct-set versions,
+  extra order, extra main, extra interpreter, extra versions, short versions
+)
+""", [display([(8, 41)]), display(Some((8, 41, 120, 2, 0, 64, 1, []))), "None",
+             display([(8, 41, 120)]), "Empty", "None", "None", "Empty", "Empty"])
+
+    def test_paired_set(self):
+        self.compare_files(self.two_files() + """
+inputs is linux elf64-programs program-load-inputs
+both is inputs (ready, (owner, current))
+closed is state (drop (live, ref))
+lost-main is inputs (ready, (measure (closed, ref), current))
+lost-peer is inputs (ready, (owner, held-key (release held)))
+stale is Some (8, 41, empty, 5, 120, 365, 42)
+changed is inputs (ready, (owner, stale))
+wrong is inputs (ready, (Some (8, 42, 179), current))
+(
+  both order, both main, both interpreter, both versions,
+  lost-main order, lost-main main, lost-main interpreter, lost-main versions,
+  lost-peer order, lost-peer main, lost-peer interpreter, lost-peer versions,
+  changed versions, wrong versions
+)
+""", [display([(8, 41), (5, 42)]),
+             display(Some((8, 41, 179, 3, 0, 64, 2, [(1, 4, 0, 0, 179, 300, 4096)]))),
+             display(Some((5, 42, 120, 3, 0, 64, 1, [(0, 4, 0, 8192, 120, 120, 4096)]))),
+             display([(8, 41, 179), (5, 42, 120)]),
+             *(["Empty", "None", "None", "Empty"] * 2), "Empty", "Empty"], paired=True)
+
     def test_bounds(self):
         full = (8, 41, 2**64 - 1, 3, 4097, 64, 5)
         high = (4096, 2**64 - 4096)

@@ -1355,3 +1355,38 @@ pub program-file-order is fn (files : ProgramFiles) -> List (Int, Int)
     SingleFile data then single-order data
     TwoFiles data then two-file-order data
     otherwise initial
+
+# TK-DEC-576. Keep the two readers and the placement receipt together.
+# The current main observation comes from the checked program opening.
+load-version is fn (
+  (object : Int, description : Int, size : Int, kind : Int, entry : Int, offset : Int, count : Int, rows : List (Int, Int, Int, Int, Int, Int, Int))
+) -> (Int, Int, Int)
+  (object, description, size)
+
+include-version is fn (
+  versions : List (Int, Int, Int),
+  input : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int))
+) -> List (Int, Int, Int)
+  input
+    None then versions
+    Some fields then versions append (load-version fields)
+
+file-count is fn (retained : Optional (Int, Int, List Int, Int, Int, Int, Int)) -> Int
+  retained
+    None then 1
+    Some key then 2
+
+pub program-load-inputs is fn (
+  files : ProgramFiles,
+  (current : Optional (Int, Int, Int), retained : Optional (Int, Int, List Int, Int, Int, Int, Int))
+) -> Record (order : List (Int, Int), main : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)), interpreter : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)), versions : List (Int, Int, Int))
+  none : List (Int, Int) is Empty
+  initial : List (Int, Int, Int) is Empty
+  order is program-file-order files
+  main is program-main-loads (files, current)
+  peer is program-interpreter-loads (files, retained)
+  versions is include-version (include-version (initial, main), peer)
+  expected is file-count retained
+  ((entry-count order) = expected) and ((entry-count versions) = expected)
+    false then (order is none, main is no-load-input (), interpreter is no-load-input (), versions is initial)
+    true then (order is order, main is main, interpreter is peer, versions is versions)

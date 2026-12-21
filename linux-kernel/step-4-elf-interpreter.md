@@ -519,6 +519,24 @@ relocation, storage, permissions, TLS, RELRO and startup remain open.
 The [private diagnostic](step-4-status.md#diagnostic-handoff) stays
 paused. The current kernel boot remains unverified.
 
+## Checking the complete set of files
+
+[TK-DEC-576](design/elf-loads.md#tk-x64-elf-load-set-001) makes the
+[reader](kernel/arch/x86_64/linux/elf64-programs.t) produce the file
+order, both load inputs and the ordered file versions together. In
+the [paired case](tools/device-tree/test_elf_loads.py), the main table
+selects object 8 on description 41 with length 179. The interpreter
+has object 5, description 42 and length 120. Closing either file,
+changing the interpreter spelling or substituting a description
+withholds the whole observation. A direct table with no load rows
+keeps its version. An unexpected interpreter invalidates that set.
+
+The [two cases and two reader controls](tools/device-tree/README.md#check-the-complete-set-of-files)
+passed both interpreter modes and hosted x86-64 at `-O0` and `-O2`
+under 512 MiB with swap disabled. I checked stale observations and
+partial results as high risk. The owner still supplies current
+references and keeps each immutable file pinned.
+
 ## Checking proposed positions
 
 [TK-DEC-421](design/elf-placement.md#tk-linux-elf-placement-001) keeps

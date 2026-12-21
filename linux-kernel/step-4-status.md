@@ -505,6 +505,9 @@ both file tables. Its synthetic records contain no load segments.
 The [ext4 comparison](step-4-root-block.md#reading-two-interpreter-windows-on-ext4)
 separately checks delivery of two interpreter windows, including
 fresh allocation checks when both use the same data block.
+The [load inputs](step-4-elf-interpreter.md#checking-the-complete-set-of-files)
+keep both current versions in order. A lost interpreter invalidates
+the complete set even when the main file is still available.
 The [ordinary startup module](step-4-runtime-environments.md#checking-the-process-limit-before-search)
 orders the name copy, process limit recheck, directory search and
 open decision. It directs the owner to clear the pending flag before

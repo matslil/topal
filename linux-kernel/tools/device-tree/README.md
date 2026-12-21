@@ -2574,6 +2574,19 @@ Stop at these [observations](../../step-4-elf-interpreter.md#checking-proposed-p
 The final page check cannot establish a temporary reservation or
 the owner's right to publish a mapping.
 
+## Check the complete set of files
+
+Review the [direct and paired cases](test_elf_loads.py). Both use
+the format reader, interpreter selection and immutable file modules.
+Check the [ordered versions and failed observations](../../step-4-elf-interpreter.md#checking-the-complete-set-of-files)
+over fixed, non-executable metadata. The two controls check the
+individual readers.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_elf_loads.py -f -v \
+  ElfLoads.test_direct_set ElfLoads.test_paired_set ElfLoads.test_owner ElfLoads.test_two_files
+```
+
 ## Check file and memory intervals
 
 Review the [numeric cases](test_elf_loads.py), [hosted comparison](published_directory.py)

@@ -23,6 +23,27 @@ index, flags, file offset, virtual start, file size, memory size and
 alignment in order. Never use a physical address field. A complete
 table with no loads is distinct from an unavailable table.
 
+## TK-X64-ELF-LOAD-SET-001
+
+TK-DEC-576 supplies the [placement owner](elf-placement.md#tk-linux-elf-program-001)
+with one consistent observation of the [selected files](elf-files.md#tk-x64-elf-files-001).
+Derive file order from the accepted tables. Recheck the main file against
+the current opening and the original caller. For an interpreted program
+require the [full interpreter key](interpreter-file.md#tk-vfs-range-retained-001)
+again. A direct program must have no second reference.
+
+Collect the checked load inputs and derive each object, description
+and size from that same input in file order. Withhold the entire set
+when a reference or table is missing, unexpected or inconsistent.
+Never turn a failed pair into a single file. An observed table with
+no load rows still has an identity. The interval policy decides whether
+its rows suffice for placement.
+
+Pass the ordered versions to the [startup check](exec-input.md#tk-x64-exec-input-001)
+only while the files remain pinned. Use a fresh observation after any
+change. The owner must serialize reports and prevent identifier reuse.
+These records convey no permission to read storage or publish an image.
+
 ## TK-LINUX-ELF-INTERVALS-001
 
 TK-DEC-418 applies the same arithmetic to both files. Use exact
