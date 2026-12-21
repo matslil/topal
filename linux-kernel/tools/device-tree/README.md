@@ -912,6 +912,22 @@ rtk scripts/run_bounded.py --memory-limit 1455M -- env RUST_MIN_STACK=16777216 C
 rtk scripts/run_bounded.py --memory-limit 1455M -- env RUST_MIN_STACK=16777216 CARGO_PROFILE_DEV_OPT_LEVEL=2 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_DEV_CODEGEN_UNITS=1024 CARGO_INCREMENTAL=0 cargo build --offline --locked -j1 -p topal-compiler --bin topalc
 ```
 
+### Check the interpreter storage attachment
+
+Use the [paired read builds](#build-the-tools-for-paired-ext4-reads).
+Review the [selection and grant cases](test_ext4_program_attach.py),
+[single-file delivery](test_ext4_storage.py) and [root observations](test_ext4_blocks.py).
+The caller supplies a retained key and provider binding. It stages
+CRC32C, ext4 and the two filesystem helpers. Check the [two next
+tickets](../../step-4-root-block.md#attaching-a-second-search-to-existing-storage)
+and the field changes independently. The spelling and final component
+differ even in the passing case.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_program_attach.py -f -v \
+  Ext4ProgramAttach.test_selection
+```
+
 ### Check the interpreter from name to storage
 
 Use the [paired read builds](#build-the-tools-for-paired-ext4-reads).

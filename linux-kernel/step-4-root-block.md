@@ -1895,6 +1895,37 @@ artifacts and results at `-O0` and `-O2`, including 15 refusals.
 The owner must enforce live rights, preserve a stable medium and
 keep all ticket intervals disjoint.
 
+### Attaching a second search to existing storage
+
+[TK-DEC-610](design/root-block.md#tk-ext4-program-attach-001)
+connects the [VFS attachment](step-4-elf-interpreter.md#attaching-to-the-completed-name-read)
+to the [ext4 owner](kernel/filesystems/ext4.t). Independent grants
+can be valid for files unrelated to the active load. Before joining,
+`program-search-attach` checks the main object and description against
+idle storage. It checks the original name and both identities against
+the second search's origin, and the remaining four fields against the
+second provider. The same provider must pass storage acquisition.
+
+The [attachment case](tools/device-tree/README.md#check-the-interpreter-storage-attachment)
+uses two descriptions of inode 13. The simulated namespace kept
+`/tmp/link` and delegated `shell` with 39 of 40 links remaining.
+Changing only the retained name to the final component must fail.
+Each other field changes independently too. The first grant spans
+[21, 25) and has already consumed 21 and 22. The second spans
+[25, 27). Starting from the joined state, description 41 must next
+request 23, while description 42 must request 25.
+
+The first directory evaluation rejected a payload name in a multiline
+branch. After moving the match into a helper, it rejected an untyped
+nested list constructor in the caller. Using the two typed names
+directly fixed the fixture. The seven key changes and ten other
+refusals passed, including a busy, substituted or already paired
+main file, an incomplete search, a changed allowance, missing key
+or provider, unstable media and overlapping grants. Both interpreter
+modes and the hosted x86-64 builds, manifests and replies at `-O0`
+and `-O2` passed in 166 seconds under 512 MiB with swap disabled
+and 60 seconds per invocation.
+
 ### Reading the interpreter selected by the main file
 
 The [two comparisons](tools/device-tree/README.md#check-the-interpreter-from-name-to-storage)
@@ -3749,6 +3780,16 @@ identified these inputs. Resource measurements were not repeated.
 | --- | --- |
 | Publication | `3dd04eeaa873e7b68eb8c5b225bf56e82ea877e3a9e14fe209d594f55b1e8109` |
 | Retry | `70b5470d1f0beed10704d8293f27da97fab0811b5c03d24eddc3388244ba6500` |
+
+After [adding the attachment](#attaching-a-second-search-to-existing-storage)
+the [source comparison](tools/device-tree/ext4_queue_inputs.py)
+identified these inputs. The earlier measurements cover their recorded
+revisions only.
+
+| Caller | Input SHA-256 with interpreter storage attachment |
+| --- | --- |
+| Publication | `87dc00ab6832eaa0e68440da28b20ad187796934222365a2f75866da6e2e07a4` |
+| Retry | `5527138b560155ea2ab8b5b60a95044b40c711ad50755e8f82dbf0299f20c999` |
 
 #### Limiting lookahead in large modules
 

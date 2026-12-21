@@ -5272,6 +5272,63 @@ pub program-search-storage is fn (
     None then NoProgramStorage
     Some observed then storage-reader ((search, request), (observed, grant))
 
+# TK-DEC-610. The interpreter request belongs to the file which
+# supplied its spelling. Keep the main grant at its current position.
+attachment-owner? is fn (
+  (target : MemberTarget, object : Int, id : Int, first : Int, next : Int, stop : Int, space : Int),
+  (source : Int, description : Int)
+) -> Boolean
+  (object = source) and (id = description)
+
+attachment-file? is fn (
+  (device : Int, generation : Int, base : Int, span : Int, number : Int, version : Int, size : Int, mode : Int, links : Int),
+  (length : Int, permissions : Int)
+) -> Boolean
+  (size = length) and (mode = permissions)
+
+attachment-key? is fn (
+  (source : Int, description : Int, spelling : List Int, selected : Int, length : Int, permissions : Int, other : Int),
+  (main : ProgramBacking, origin : Optional (Int, Int, List Int), object : Int, id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> Boolean
+  named is same-program-source? ((source, description, spelling), origin)
+  interpreter is (selected = object) and (other = id)
+  matches is (named and interpreter) and (attachment-file? (view, (length, permissions)))
+  main
+    NoProgramBacking then false
+    PrivateBacking fields then matches and (attachment-owner? (fields, (source, description)))
+
+attachment-reader? is fn (
+  (main : ProgramBacking, key : (Int, Int, List Int, Int, Int, Int, Int)),
+  (origin : Optional (Int, Int, List Int), query : (Int, List Int, Boolean, Int), object : Int, id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> Boolean
+  attachment-key? (key, (main, origin, object, id, view))
+
+attachment-selection? is fn (
+  (main : ProgramBacking, key : (Int, Int, List Int, Int, Int, Int, Int)),
+  reader : Optional (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> Boolean
+  reader
+    None then false
+    Some observed then attachment-reader? ((main, key), observed)
+
+attachment-ready? is fn (
+  (main : ProgramStorage, retained : Optional (Int, Int, List Int, Int, Int, Int, Int)),
+  reader : Optional (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> Boolean
+  retained
+    None then false
+    Some key then attachment-selection? ((single-backing main, key), reader)
+
+pub program-search-attach is fn (
+  (main : ProgramStorage, retained : Optional (Int, Int, List Int, Int, Int, Int, Int)),
+  (search : ProgramSearch, request : Optional (Optional (Int, Int, List Int), Int, (Int, List Int, Boolean, Int)),
+   reader : Optional (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+   grant : Record (confirmed : Optional (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), stable : Boolean, first : Int, stop : Int, capacity : Int))
+) -> ProgramStorage
+  attachment-ready? ((main, retained), reader)
+    false then NoProgramStorage
+    true then program-storage-pair (main, program-search-storage ((search, request), (reader, grant)))
+
 same-opening? is fn (
   (mount : Int, path : Optional List Int, id : Int, write : Boolean, required : Boolean, follow : Boolean, limit : Int),
   (owner : Int, name : Optional List Int, proposal : Int, writing : Boolean, directory : Boolean, following : Boolean, left : Int)

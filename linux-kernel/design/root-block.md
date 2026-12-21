@@ -1191,6 +1191,29 @@ No application descriptor is involved. The owner must still protect
 the media, enforce permission and serialize ticket allocation and
 release across searches and readers.
 
+## TK-EXT4-PROGRAM-ATTACH-001
+
+TK-DEC-610 joins the interpreter's [completed search](#tk-ext4-program-acquire-001)
+to the idle storage left by the main file's name read. Require the
+current seven-field key from the [attached VFS pair](interpreter-file.md#tk-vfs-program-attach-001).
+Its first object and description must identify the sole stored file.
+Together with the interpreter spelling they must equal the origin
+of the second [provider](interpreter-file.md#tk-vfs-program-provider-001).
+Compare the interpreter object, size, mode and description with that
+provider. A redirected path may differ from the original spelling.
+
+Acquire the second file using that same provider, namespace request
+and independent storage grant. Apply the [pair checks](#tk-ext4-program-pair-001)
+to both original intervals and [lookup histories](#tk-ext4-program-history-001).
+Preserve the main file's next unused ticket. On any failure return
+no pair. Never reopen the main file, retry as a direct program or
+discard the owner's cleanup obligations.
+
+The storage transition cannot authenticate the key or observe a
+permission change. The caller must take both the key and provider
+from the same live pair, retain the original main mapping, keep
+the volume stable and serialize outstanding transfers.
+
 ## TK-EXT4-STAT-DIRECTORY-001
 
 TK-DEC-560 extends the [stat result](#tk-ext4-stat-result-001) to
