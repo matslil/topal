@@ -2602,6 +2602,21 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   MountedInterpreter.test_pair MountedInterpreter.test_placement
 ```
 
+## Check both mounted segment readers
+
+Review the [fixed caller](test_mounted_interpreter.py) and the modules
+used for [placement](#check-mounted-file-placement). The contents case
+uses the same ten modules. It compares five slices of read-only data
+and two zero pieces with [separate observations](../../step-4-elf-interpreter.md#checking-both-mounted-segments).
+Check the provider identity, offset and count for each request. The
+zero pieces need no provider. All inputs are constants in the caller.
+There is no guest, page installation or third-party program.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_mounted_interpreter.py -f -v \
+  MountedInterpreter.test_contents MountedInterpreter.test_pair MountedInterpreter.test_placement
+```
+
 ## Check the complete set of files
 
 Review the [direct and paired cases](test_elf_loads.py). Both use

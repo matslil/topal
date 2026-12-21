@@ -514,6 +514,9 @@ Neither interval qualifies for entry.
 The [segment policy](step-4-elf-interpreter.md#checking-segment-contents)
 requests bounded pieces in file order. It checks matching byte
 observations and a separate zero tail before reporting completion.
+The [mounted pair](step-4-elf-interpreter.md#checking-both-mounted-segments)
+supplies those file pieces through two private readers. The caller
+checks 420 logical bytes and withdraws completion on release.
 The [ordinary startup module](step-4-runtime-environments.md#checking-the-process-limit-before-search)
 orders the name copy, process limit recheck, directory search and
 open decision. It directs the owner to clear the pending flag before

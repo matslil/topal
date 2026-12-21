@@ -1,4 +1,4 @@
-"""TK-X64-ELF-FILES-001. Invented metadata and read-only interval arithmetic."""
+"""TK-X64-ELF-FILES-001. Read-only metadata and contents without mappings."""
 
 import unittest
 
@@ -191,6 +191,85 @@ lost is derive ((opening, identity (drop original)), limits)
 no-main is inputs (result, (lost target, held-key peer-now))
 no-peer is inputs (result, (fresh target, held-key released))
 """, read_only=True)
+
+    def test_contents(self):
+        # TK-LINUX-ELF-SEGMENTS-001. Slice the provider data from each
+        # whole file. Build the observations separately from its fields.
+        bindings = [PLACEMENT, """
+request-part is policy elf-loads segment-next
+confirm-part is policy elf-loads segment-confirm
+finished? is policy elf-loads segments-complete?
+versions is current versions
+after6 is policy elf-loads segment-start (layout, (versions, 7, 14, 64))
+peer-data is sampleheader concat sampletable
+no-content : Optional List Int is None
+"""]
+        self.bind_bytes("expected", header(3, count=2), bindings)
+        self.bind_bytes("zeros", bytes(64), bindings)
+        cases = []
+        main, held = "original", "peer-now"
+        for tag, offset, count, observed in [
+            (7, 0, 64, "sampleexpected"),
+            (8, 64, 64, "samplerecord select-index (0 .. 64)"),
+            (9, 128, 58, "(samplerecord select-index (64 .. 112)) concat samplespelling"),
+            (10, 186, 64, "samplezeros"),
+            (11, 250, 50, "samplezeros select-index (0 .. 50)"),
+            (12, 0, 64, "sampleheader"),
+            (13, 64, 56, "sampletable"),
+        ]:
+            previous = f"after{tag - 1}"
+            bindings.append(f"part{tag} is request-part ({previous}, versions)")
+            zero = tag in (10, 11)
+            if tag < 12:
+                obj, desc, row_index, backing = 101, 41, 1, main_view(186)
+                reader, begin, state = "main", "begin-main", main
+                view, data = "backing", "samplefront"
+            else:
+                obj, desc, row_index, backing = 102, 42, 0, PEER
+                reader, begin, state = "held", "inspect-held", held
+                view, data = "peer", "peer-data"
+            part = (tag, obj, desc, row_index, offset, count, zero)
+            cases.append((f"part{tag} part", display(Some(part))))
+            if zero:
+                cases.append((f"part{tag} read", "None"))
+                source = f"ticket is part{tag} read, bytes is no-content"
+            else:
+                bindings.extend([
+                    f"window{tag} is {begin} ({state}, (64, part{tag} read))",
+                    f"bytes{tag} is {data} select-index ({offset} .. {offset + count})",
+                    f"piece{tag} is Some ({view}, {offset}, bytes{tag})",
+                    f"got{tag} is advance-{reader} ((window{tag}, piece{tag}), "
+                    f"(Some ({desc}, {offset}, {count}), piece{tag}, done))",
+                    f"answer{tag} is answer-{reader} got{tag}",
+                ])
+                cases.append((f"ask-{reader} window{tag}", display(Some((desc, backing, offset, count)))))
+                source = f"ticket is answer{tag} ticket, bytes is answer{tag} bytes"
+                if reader == "main":
+                    main = f"stop-main got{tag}"
+                else:
+                    held = f"stop-held got{tag}"
+            bindings.extend([
+                f"reply{tag} is (part is part{tag} part, {source}, observed is Some ({observed}))",
+                f"after{tag} is confirm-part (({previous}, versions), reply{tag})",
+            ])
+        bindings.append(f"""
+last-main is {main}
+last-peer is {held}
+active is derive ((opening, identity last-main), limits)
+both is inputs (result, (active target, held-key last-peer))
+gone is release last-peer
+lost is inputs (result, (active target, held-key gone))
+wrong is reply12 with (ticket is answer7 ticket, bytes is answer7 bytes, observed is answer7 bytes)
+""")
+        cases.extend([
+            ("confirm-part ((after11, versions), wrong)", "NoSegmentPlan"),
+            ("finished? (after12, both versions)", "false"),
+            ("finished? (after13, both versions)", "true"),
+            ("finished? (after13, lost versions)", "false"),
+            ("gone", "RangeRetentionReleased"),
+            ("drop last-main", "RangeMainReleased"),
+        ])
+        self.compare_pair(cases, "\n".join(bindings), read_only=True)
 
 
 if __name__ == "__main__":

@@ -651,6 +651,35 @@ risk. These are numeric layouts and synthetic byte observations.
 The owner must still verify actual contents, padding and permissions.
 No live storage or memory was accessed by this policy.
 
+### Checking both mounted segments
+
+The [mounted caller](tools/device-tree/test_mounted_interpreter.py)
+continues from [placement](#placing-both-mounted-files). It sends
+each file request to the corresponding private reader. The provider
+slices the whole synthetic file. The caller constructs the expected
+contents separately from header, table and name fields. A 64-byte
+limit splits the main table across two reads and the zero tail
+across two observations.
+
+| Tickets | Description | Positions within the segment | Piece sizes | Source |
+| --- | --- | --- | --- | --- |
+| 7–9 | 41 | 0, 64, 128 | 64, 64, 58 | Main reader |
+| 10–11 | 41 | 186, 250 | 64, 50 | Explicit zeros |
+| 12–13 | 42 | 0, 64 | 64, 56 | Interpreter reader |
+
+The [comparison](tools/device-tree/README.md#check-both-mounted-segment-readers)
+checks each piece and all five provider requests. Substituting
+the first main reply for the interpreter header fails even when
+the observed bytes agree with that reply. The last 56 bytes are
+required. Completion covers 420 bytes with both current references
+and becomes unavailable on interpreter release.
+
+Both interpreter modes and the hosted x86-64 builds and results
+at `-O0` and `-O2` passed under 512 MiB with swap disabled. I
+reviewed the file transition and reference lifetime as high risk.
+All observations are invented. The caller establishes no live
+backing, page permissions, application entry or boot evidence.
+
 ## Retaining the native auxiliary vector
 
 [TK-DEC-425](design/elf-auxiliary.md#tk-x64-elf-auxv-001) keeps
