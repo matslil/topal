@@ -270,22 +270,17 @@ fn is_token_boundary(character: char) -> bool {
 }
 
 fn take_string(text: &str) -> Option<usize> {
-    let opening = text.find('"')?;
-    let tag = &text[..opening];
-    if !tag.chars().all(valid_tag_character) {
-        return None;
-    }
-    let after_opening = &text[opening + 1..];
+    // TOPAL-SYN-STRING-001. A quote must immediately follow the
+    // possible tag. Never search unrelated tokens for an opening.
+    let opening = take_while(text, is_identifier_character);
+    let (tag, rest) = text.split_at(opening);
+    let after_opening = rest.strip_prefix('"')?;
     let closing = format!("\"{tag}");
     Some(
         after_opening
             .find(&closing)
             .map_or(text.len(), |offset| opening + 1 + offset + closing.len()),
     )
-}
-
-fn valid_tag_character(character: char) -> bool {
-    is_identifier_character(character)
 }
 
 fn string_is_terminated(text: &str) -> bool {
@@ -553,6 +548,35 @@ mod tests {
         assert_eq!(
             kinds("text\"a \"quote\" and\nnewline\"text"),
             vec![TokenKind::String]
+        );
+    }
+
+    #[test]
+    fn string_tags_stop_at_the_first_non_tag_character() {
+        // TOPAL-SYN-STRING-001, TOPAL-SYN-LEX-001. A digit may begin
+        // a tag. Neither a preceding name nor punctuation may cross
+        // intervening layout or a structural delimiter to join it.
+        let input = "name (٧λ\"a \"b\"\nc\"٧λ)\n12 , ---\"x\"---";
+        let source = SourceText::new(input).unwrap();
+        let lexed = lex(&source);
+        assert!(lexed.diagnostics.is_empty());
+        let tokens: Vec<_> = lexed
+            .tokens
+            .iter()
+            .filter(|t| !t.kind.is_trivia())
+            .map(|t| (t.kind, source.slice(t.span)))
+            .collect();
+        assert_eq!(
+            tokens,
+            [
+                (TokenKind::Identifier, "name"),
+                (TokenKind::LeftParen, "("),
+                (TokenKind::String, "٧λ\"a \"b\"\nc\"٧λ"),
+                (TokenKind::RightParen, ")"),
+                (TokenKind::Integer, "12"),
+                (TokenKind::Comma, ","),
+                (TokenKind::String, "---\"x\"---"),
+            ]
         );
     }
 

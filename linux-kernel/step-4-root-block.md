@@ -3727,6 +3727,45 @@ identified these inputs. Resource measurements were not repeated.
 | Publication | `3dd04eeaa873e7b68eb8c5b225bf56e82ea877e3a9e14fe209d594f55b1e8109` |
 | Retry | `70b5470d1f0beed10704d8293f27da97fab0811b5c03d24eddc3388244ba6500` |
 
+#### Limiting lookahead in large modules
+
+The interpreter and compiler share the [lexer](../src/topal-syntax/src/lib.rs)
+and [statement parser](../src/topal-syntax/src/parser/statements.rs).
+Both could repeatedly scan the rest of a module. In a file without
+string literals the lexer searched to the end for a quote at each
+potential token. For every ordinary statement the parser looked for
+the next `foreach` before checking whether it belonged to a later line.
+
+The lexer now stops at the first character outside the tag alphabet
+and checks for an opening quote there. Closing tags still match
+exactly. The parser stops at the first layout newline and reuses
+the separator position when parsing a traversal. A newline inside
+a string stays inside its token. These changes preserve
+`TOPAL-SYN-LEX-001`, `TOPAL-SYN-STRING-001`, `TOPAL-SYN-INDENT-001`
+and `TOPAL-GENERATOR-FOREACH-RESULT-001`.
+
+The [regression](../src/topal-syntax/src/parser/tests/retains_generic_application_order.rs)
+has 1,800 short functions, a multiline tagged string, a comment,
+a traversal with a result binding and a final expression. Both
+versions produced 57,630 tokens from the same 110,588 bytes.
+
+| One local observation, Rust test optimization level 1 | Lexer | Parser |
+| --- | ---: | ---: |
+| Before | 93.9 ms | 199.8 ms |
+| After | 16.6 ms | 5.6 ms |
+
+These are individual measurements of the two calls. The test checks
+structure and diagnostics without a timing threshold. All 15 selected
+syntax tests passed under 512 MiB, including string spans, malformed
+tags, comments, layout, operators and both forms of result binding.
+The hosted interpreter and compiler were rebuilt with the
+[documented profile](step-4-device-tree.md#hosted-verification).
+At Rust optimization level 1 the [nested paired read](#excluding-both-searches-from-storage-grants)
+passed both interpreter modes and the hosted `-O0` checks. The `-O2`
+build still exceeded 60 seconds. The run stopped after 212 seconds
+before the root control. The parser timings alone cannot predict
+the cost of this comparison.
+
 #### Hosted compiler resources
 
 The initial `bin` case passed both interpreter modes. The unoptimized
