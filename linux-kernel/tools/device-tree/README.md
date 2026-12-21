@@ -928,6 +928,23 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4ProgramAttach.test_selection
 ```
 
+### Check both program files on one volume
+
+Use the [paired read builds](#build-the-tools-for-paired-ext4-reads).
+Inspect the [caller](test_ext4_program_files.py), [initial admission](test_ext4_program_search.py),
+[main grant](test_ext4_program_acquire.py), [ELF fields](test_ext4_interpreter_acquire.py)
+and [window delivery](test_ext4_program_ranges.py). The workspace
+contains CRC32C, three ext4 modules, the x86-64 ELF reader, interpreter
+policy, startup lookup, immutable files and the namespace. The two
+invented files contain only metadata. Follow the [directory, inode
+and data requests](../../step-4-root-block.md#reading-both-files-on-one-volume)
+from the admitted main name through release.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_program_files.py -f -v \
+  Ext4ProgramFiles.test_files
+```
+
 ### Check the interpreter from name to storage
 
 Use the [paired read builds](#build-the-tools-for-paired-ext4-reads).

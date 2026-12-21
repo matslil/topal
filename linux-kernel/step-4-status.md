@@ -549,6 +549,13 @@ the interpreter on ext4. Both metadata windows come from the selected
 inode. The version check sees both files until the references close.
 The combined case passed both interpreter modes and both hosted
 compiler profiles.
+The [single volume comparison](step-4-root-block.md#reading-both-files-on-one-volume)
+starts at admission of `/tmp/app`. It obtains all five windows from
+two distinct ext4 inodes. The interpreter name returned by the first
+file selects `/tmp/shell` on the same mount. Both interpreter modes
+and hosted x86-64 builds and results at `-O0` and `-O2` passed.
+Both files contain only ELF metadata and the caller supplies the
+block replies.
 The [storage owner](step-4-root-block.md#keeping-storage-between-private-reads)
 checks the original VFS ticket across a read clipped at EOF and
 carries only unused block tickets to the next window.

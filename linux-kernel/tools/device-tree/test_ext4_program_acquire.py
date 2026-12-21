@@ -17,9 +17,13 @@ from test_program_ranges import READERS
 
 VIEW = (*FILE[:7], 0o555, 2)
 NAME = b"/tmp/shell"
-ROOT_FILE = """
+SELECTED = """
 selected is accept (searched, (waiting is false, delivered is Some (facts, 17, 11264, 256, data)))
-details is filesystems ext4 program-search-member ((selected, requested), (Some file-id, true))
+"""
+
+
+def root_file(*, stop=20):
+    return f"""details is filesystems ext4 program-search-member ((selected, requested), (Some file-id, true))
 pin is vfs immutable-file range-pin-member
 member is pin (details, Some (task origin, q, 8, file-id, 101))
 choice is vfs immutable-file range-member-choice member
@@ -36,7 +40,7 @@ readers is single-file (acquire ((member, approved), owner))
 provider is vfs immutable-file range-program-provider
 binding is provider (readers, 41)
 reserve is filesystems ext4 program-search-storage
-grant is (confirmed is Some (101, 41, file-id), stable is true, first is 18, stop is 20, capacity is 1024)
+grant is (confirmed is Some (101, 41, file-id), stable is true, first is 18, stop is {stop}, capacity is 1024)
 storage is reserve ((selected, requested), (binding, grant))
 """
 
@@ -47,7 +51,7 @@ class Ext4ProgramAcquire(ProgramSearchComparison):
 
     def compare_file(self, cases, extra):
         target = inode(13, mode=0o100555, size=5, sectors=2, mapping=leaf((0, 1, 30)))
-        self.compare_search(b"shell", cases, self.bind("data", target) + ROOT_FILE + extra,
+        self.compare_search(b"shell", cases, self.bind("data", target) + SELECTED + root_file() + extra,
                             file_id=VIEW, resolve="", finish="")
 
     def test_read(self):

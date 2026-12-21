@@ -1982,6 +1982,76 @@ Both cases kept the 512 MiB limit, disabled swap and used the same
 60-second deadline for each invocation. Only the interpreter file
 gets its bytes from ext4 in this comparison.
 
+### Reading both files on one volume
+
+The [single volume comparison](tools/device-tree/README.md#check-both-program-files-on-one-volume)
+starts with admission of `/tmp/app`. The process namespace delegates
+`app` to mount 7. Both lookups use one verified root and directory
+block 25. Each uses its own bitmap, page and inode tickets.
+
+| Name | Lookup tickets | Inode and byte offset | Object and description | Data block |
+| --- | --- | --- | --- | --- |
+| `/tmp/app` | 15–17 | 13 at 11,264 | 101 and 41 | 27 |
+| `/tmp/shell` | 24–26 | 11 at 10,752 | 102 and 42 | 30 |
+
+The [main grant](#acquiring-storage-from-the-program-search)
+covers tickets 18 through 23. The 256-byte prefix request yields
+131 bytes. Inspection requests the 56-byte row at offset 64 and
+the 11-byte name at offset 120. Only the resulting interpreter
+request starts the second lookup. The namespace returns the
+selected regular file. Both the reader and [storage attachment](#attaching-a-second-search-to-existing-storage)
+consume the retained VFS key. Tickets 27 through 30 supply the
+interpreter header and table. Each window first checks allocation
+and then receives a complete block from the invented volume.
+
+The oracle checks the requests, actual slice lengths, original
+tickets, every returned byte and both interpreter selections. It
+expects both versions while the files are held and none after
+release. Permissions and block replies are supplied. Neither file
+contains loadable segments. This cannot demonstrate live disk I/O,
+mapping, execution or a guest boot.
+
+The first directory evaluation exceeded 60 seconds. After [sharing
+function tables](#sharing-interpreted-function-declarations), both
+interpreter results matched. The comparison then exited with code
+241 before a confirmed first build. With [smaller checked types](#sharing-checked-modular-declarations)
+the same caller reached the same point. Neither exit establishes
+its cause. No compiled answer was confirmed in those runs.
+
+Folding just the bitmap, directory and inode replies for each
+lookup left another exit of 241 after both interpreter results and
+before a confirmed build. The next caller also folded the main
+table and name windows, then the interpreter header and table.
+Each iteration issues its own VFS request from the current inspection,
+uses two fresh block tickets and keeps both the earlier and latest
+observations for comparison. An initial record pair failed the
+interpreter's fold state check. The caller now carries the inspection,
+readers, storage and observations in a tuple and names the fields
+after each fold. That version passed both interpreters and the
+`-O0` build, artifact and result checks, then exited with code 241
+before a confirmed `-O2` build.
+
+The final caller uses one window loop for each file. The first
+main window now participates in the same loop. Only the prefix
+receives a format decision. A nested decision block failed with
+a discarded value, and an inline list constructor failed name
+resolution. The caller supplies one zero status for the prefix
+and typed empty lists for the table and name.
+
+The expected output, nine module identities and interpreter entry
+points were unchanged. A source comparison also checked that the
+shared helpers preserve the generated callers and
+oracles for both main acquisition cases, the separate interpreter
+acquisition and the interleaved reader case.
+
+The two-file case passed in 119 seconds under 512 MiB with swap
+disabled and 60 seconds per invocation. Both directory and file
+interpretation matched. Both hosted x86-64 builds, the artifact
+checks and the results passed at `-O0` and `-O2`. This timing
+is a local observation for the entire comparison. The same tools
+also passed the attachment case, including all 17 refusals and
+both next tickets, in 110 seconds under the same limits.
+
 ### Reading two interpreter windows on ext4
 
 The [storage comparison](tools/device-tree/README.md#check-interpreter-reads-on-ext4)

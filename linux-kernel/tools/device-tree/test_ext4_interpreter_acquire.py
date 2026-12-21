@@ -116,7 +116,7 @@ def main_window(window, readers, contents, inspection):
 """
 
 
-class Ext4InterpreterAcquire(ProgramSearchComparison):
+class InterpreterComparison(ProgramSearchComparison):
     libraries = LINUX_LIBRARY + POLICY + VFS_LIBRARY
     sources = [TABLE, SELECTION, FILE, TREE]
     operations = ""
@@ -136,7 +136,7 @@ no-links : List (Int, List Int, List Int) is Empty
 ready is vfs namespace namespace-search-view ((home, Some no-links), (rights, blank))
 """
 
-    def bind_target(self, data):
+    def bind_target(self, data, *, name="data", chunks="file"):
         # Both supplied inodes have one initialized extent. Verify all
         # bytes before sharing any of the root record in the caller.
         root = inode(mapping=leaf((0, 1, 25)), size=1024, sectors=2)
@@ -147,12 +147,14 @@ ready is vfs namespace namespace-search-view ((home, Some no-links), (rights, bl
             if at < start:
                 self.assertEqual(data[at:start], root[at:start])
                 parts.append(f"(item select-index ({at} .. {start}))")
-            parts.append(self.bind_bytes(f"file{start}", data[start:stop], bindings))
+            parts.append(self.bind_bytes(f"{chunks}{start}", data[start:stop], bindings))
             at = stop
         self.assertEqual(at, len(data))
-        bindings.append("data is " + " concat ".join(parts))
+        bindings.append(f"{name} is " + " concat ".join(parts))
         return "\n".join(bindings) + "\n"
 
+
+class Ext4InterpreterAcquire(InterpreterComparison):
     def main_read(self):
         view = (*BACKING[:6], len(PREFIX), *BACKING[7:])
         setup = (READERS + STORAGE_CALLS + self.bind("submitted", APPROVAL[1])
