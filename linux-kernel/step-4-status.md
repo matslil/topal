@@ -517,7 +517,9 @@ acquires the interpreter from the completed main window and its exact
 answer, so the owner can discard earlier reader states.
 The [combined comparison](step-4-elf-interpreter.md#checking-both-files-through-a-mount)
 follows two links and five reads from the submitted name through
-both file tables. Its synthetic records contain no load segments.
+both file tables. Both inspection states now supply the read requests.
+The metadata case has no load segments. Two further cases use the
+same handoff for read-only intervals and their contents.
 The [ext4 comparison](step-4-root-block.md#reading-two-interpreter-windows-on-ext4)
 separately checks delivery of two interpreter windows, including
 fresh allocation checks when both use the same data block.

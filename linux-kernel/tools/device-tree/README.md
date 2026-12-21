@@ -2498,6 +2498,11 @@ ELF selection, immutable files and the namespace. Compare all [five
 windows](../../step-4-elf-interpreter.md#checking-both-files-through-a-mount),
 the two link budgets and the rejected pairing after release. These
 inputs contain fields, a name and a null row. Nothing is mapped.
+Check that the main and interpreter inspections issue all five tickets.
+The table reply must fail in place of the name reply when attaching
+the second file. The [placement](#check-mounted-file-placement) and
+[segment](#check-both-mounted-segment-readers) cases repeat the sequence
+with read-only intervals.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_mounted_interpreter.py -f -v \

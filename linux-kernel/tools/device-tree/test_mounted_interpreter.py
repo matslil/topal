@@ -12,7 +12,6 @@ from test_exec_lookup import CALLER, LOOKUP, TREE
 from test_program_input import AUXILIARY, COPY, LIBRARIES, READ_MODULES
 from test_program_mount import SUBMITTED, mounted_source
 from test_program_ranges import CLOSED, READERS
-from test_program_records import CAPTURE
 from test_range_main import BACKING, MainComparison, PRIVATE
 from test_range_retention import KEY, PATH, PEER
 
@@ -64,11 +63,12 @@ class MountedInterpreter(MainComparison):
         self.compare_pair([
             ("admission filename", display(SUBMITTED + bytes(1))),
             ("prefix-ticket", display(Some((6, 101, 41, 0, 256)))),
-            ("ask-main prefix-window", display(Some((41, view, 0, len(MAIN))))),
+            ("ask-read prefix-window", display(Some((41, view, 0, len(MAIN))))),
+            ("ticket-for prefix", "None"),
             ("ticket-for table-step", display(Some((2, 101, 41, 64, 56)))),
-            ("ask-main table-window", display(Some((41, view, 64, 56)))),
+            ("ask-read table-window", display(Some((41, view, 64, 56)))),
             ("ticket-for name-step", display(Some((3, 101, 41, 120, len(SPELLING))))),
-            ("ask-main name-window", display(Some((41, view, 120, len(SPELLING))))),
+            ("ask-read name-window", display(Some((41, view, 120, len(SPELLING))))),
             ("walk origin", display(Some(KEY[:3]))),
             ("handoff link-walk", display(Some((7, b"link", True, 40)))),
             ("handoff last-walk", display(Some((7, b"ld", True, 39)))),
@@ -77,6 +77,9 @@ class MountedInterpreter(MainComparison):
             ("denial", "InterpreterFailure -13"),
             ("denied-key", "None"),
             ("rejected", "NoProgramRanges"),
+            ("crossed", "NoProgramRanges"),
+            ("ask-read held", "None"),
+            ("acquired main", display(Some((CALLER, SUBMITTED, 101, len(MAIN), 493, 41)))),
             ("acquired retained", display(Some(KEY))),
             ("header-ticket", display(Some((4, 102, 42, 0, 64)))),
             ("ask-read header-window", display(Some((42, PEER, 0, 64)))),
@@ -105,38 +108,34 @@ class MountedInterpreter(MainComparison):
                             ("header", head), ("table", table)]:
             self.bind_bytes(label, data, bindings)
         source = (mounted_source(main_view(len(main)), b"app") + "approved is selection opening\n"
-                  + PRIVATE + COPY + CAPTURE + READERS + "\n".join(bindings))
+                  + PRIVATE + COPY + READERS + "\n".join(bindings))
         self.compare_main(cases, f"""
 permit is startup exec request-inspect
 file-for is startup exec inspection-file
 permitted is file-for (permit ((copied, bound), (checked is approved, status is Some 0)))
 select-name is policy elf-interpreter select-interpreter
-ticket-for is linux elf64-programs program-request
-begin-main is vfs immutable-file range-main-window
-ask-main is vfs immutable-file range-main-request
-advance-main is vfs immutable-file range-main-advance
-answer-main is vfs immutable-file range-main-answer
-stop-main is vfs immutable-file range-main-stop
+ticket-for is linux elf64-programs inspection-request
+accept-window is linux elf64-programs inspection-return
+attach is vfs immutable-file range-program-attach
 done : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
-prefix-ticket is linux elf64-programs program-prefix-for permitted
-prefix-window is begin-main (main, (256, prefix-ticket))
+inspecting is linux elf64-programs inspection-begin permitted
+prefix-ticket is ticket-for inspecting
+prefix-window is begin-read (single-file main, (256, prefix-ticket))
 first-piece is Some (backing, 0, samplefront)
-front is advance-main ((prefix-window, first-piece), (Some (41, 0, {len(main)}), first-piece, done))
-prefix is linux elf64-programs program-observe-for (permitted, (answer-main front, absent))
-checked is linux elf64-programs program-prefix-check prefix
-format is linux elf64-programs program-format (prefix, (checked, Some 0, Some (101, 41, 1)))
-table-step is linux elf64-programs program-format-step format
-table-window is begin-main (stop-main front, ({len(record)}, ticket-for table-step))
+front is confirm-read ((prefix-window, first-piece), (Some (41, 0, {len(main)}), first-piece, done))
+prefix is accept-window (inspecting, (answer-read front, absent))
+checked is linux elf64-programs inspection-policy prefix
+table-step is linux elf64-programs inspection-decide (prefix, (checked, Some 0, Some (101, 41, 1)))
+table-window is begin-read (stop-read front, ({len(record)}, ticket-for table-step))
 row-piece is Some (backing, 64, samplerecord)
-first-table is advance-main ((table-window, row-piece), (Some (41, 64, {len(record)}), row-piece, done))
-records is capture (table-step, answer-main first-table)
-name-step is progress records
-name-window is begin-main (stop-main first-table, (256, ticket-for name-step))
+first-table is confirm-read ((table-window, row-piece), (Some (41, 64, {len(record)}), row-piece, done))
+name-step is accept-window (table-step, (answer-read first-table, absent))
+name-window is begin-read (stop-read first-table, (256, ticket-for name-step))
 name-piece is Some (backing, {64 + len(record)}, samplespelling)
-name-read is advance-main ((name-window, name-piece), (Some (41, {64 + len(record)}, {len(SPELLING)}), name-piece, done))
-named is finish-name (records, answer-main name-read)
-original is stop-main name-read
-step is progress named
+name-read is confirm-read ((name-window, name-piece), (Some (41, {64 + len(record)}, {len(SPELLING)}), name-piece, done))
+name-answer is answer-read name-read
+named is accept-window (name-step, (name-answer, absent))
+step is linux elf64-programs inspection-main named
 walk is linux elf64-programs interpreter-search step
 handoff is vfs namespace namespace-search-delegation
 link-walk is vfs namespace namespace-begin-search (ready, (walk origin, walk budget))
@@ -158,33 +157,35 @@ denied-key is retention (denial, 42)
 accepted is authorize (found, (permission found, Some 0))
 key is retention (accepted, 42)
 peer-grant is (confirmed is key, query is final, view is peer, maximum is 4096, capacity is 64)
-rejected is both-files ((original, pinned, denied-key), peer-grant)
-held is both-files ((original, pinned, key), peer-grant)
+rejected is attach ((name-read, pinned, denied-key), (name-answer, peer-grant))
+crossed is attach ((name-read, pinned, key), (answer-read first-table, peer-grant))
+held is attach ((name-read, pinned, key), (name-answer, peer-grant))
 acquired is keys held
-prepared is linux elf64-programs interpreter-header-start (accepted, (42, acquired retained))
-header-ticket is linux elf64-programs interpreter-header-request prepared
+prepared is linux elf64-programs inspection-attach (named, (accepted, 42, acquired retained))
+ask-peer is linux elf64-programs inspection-peer-request
+advance-peer is linux elf64-programs inspection-peer-return
+header-ticket is ask-peer prepared
 header-window is begin-read (held, (64, header-ticket))
 second-piece is Some (peer, 0, sampleheader)
 header-read is confirm-read ((header-window, second-piece), (Some (42, 0, 64), second-piece, done))
-first-read is linux elf64-programs interpreter-header-read (prepared, (peer-answer header-read, absent))
-next is plan (named, first-read)
-table-ticket is ask next
+next is advance-peer (prepared, (peer-answer header-read, absent))
+table-ticket is ask-peer next
 second-window is begin-read (stop-read header-read, (56, table-ticket))
 last-piece is Some (peer, 64, sampletable)
 second is confirm-read ((second-window, last-piece), (Some (42, 64, 56), last-piece, done))
-completed is linux elf64-programs interpreter-table-read (next, (peer-answer second, absent))
-files is linux elf64-programs program-files
+completed is advance-peer (next, (peer-answer second, absent))
+files is linux elf64-programs inspection-pair
 read-keys is keys second
-result is files (format, (pair (named, (completed, read-keys retained)), Some (102, 42, 1)))
+result is files (completed, (read-keys retained, Some (102, 42, 1)))
 released is close-files second
 gone is closed-keys released
-late is files (format, (pair (named, (completed, gone retained)), Some (102, 42, 1)))
+late is files (completed, (gone retained, Some (102, 42, 1)))
 """ + extra, source=source, libraries=LIBRARIES + VFS_LIBRARY, modules=(*modules, LOOKUP, FILE, TREE))
 
     def test_placement(self):
         # Neither interval is executable. A layout alone supplies no entry.
         self.compare_pair([
-            ("ask-main table-window", display(Some((41, main_view(186), 64, 112)))),
+            ("ask-read table-window", display(Some((41, main_view(186), 64, 112)))),
             ("ticket-for name-step", display(Some((3, 101, 41, 176, 10)))),
             ("current order", display([(101, 41), (102, 42)])),
             ("current versions", display([(101, 41, 186), (102, 42, 120)])),

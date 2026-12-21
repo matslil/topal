@@ -575,6 +575,20 @@ synthetic reports. Neither sample contains code or load segments.
 This stops at metadata. Live file access, mappings and execution
 remain open.
 
+The [main inspection](#keeping-the-main-inspection-together) now
+requests the first three windows. It waits for approval after the
+prefix. The [VFS attachment](#attaching-to-the-completed-name-read)
+uses the name reply accepted by that inspection. Substituting the
+earlier table reply fails even with a valid second grant. On success
+the first description stays open, with no pending read. The
+[interpreter inspection](#continuing-inspection-with-the-interpreter)
+then requests the last two windows.
+
+The same sequence supplies [read-only placement](#placing-both-mounted-files)
+and [segment observations](#checking-both-mounted-segments). All three
+cases passed together in 139 seconds in both interpreter modes and on
+hosted x86-64 at `-O0` and `-O2` under 512 MiB with swap disabled.
+
 ## Checking load intervals
 
 [TK-DEC-417](design/elf-loads.md#tk-x64-elf-load-input-001) takes
