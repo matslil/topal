@@ -542,10 +542,13 @@ same handoff for read-only intervals and their contents.
 The [ext4 comparison](step-4-root-block.md#reading-two-interpreter-windows-on-ext4)
 separately checks delivery of two interpreter windows, including
 fresh allocation checks when both use the same data block.
-The [ELF and storage comparisons](step-4-root-block.md#reading-the-interpreter-selected-by-the-main-file)
-check the same five VFS requests and replies separately. The storage
-case uses the main name receipt to acquire the interpreter on ext4,
-read both metadata windows and release both private references.
+The [ELF and storage comparison](step-4-root-block.md#reading-the-interpreter-selected-by-the-main-file)
+now feeds all five VFS replies back to the reader in one caller.
+The main file uses supplied bytes. The completed name read selects
+the interpreter on ext4. Both metadata windows come from the selected
+inode. The version check sees both files until the references close.
+The combined case passed both interpreter modes and both hosted
+compiler profiles.
 The [storage owner](step-4-root-block.md#keeping-storage-between-private-reads)
 checks the original VFS ticket across a read clipped at EOF and
 carries only unused block tickets to the next window.

@@ -1898,12 +1898,12 @@ keep all ticket intervals disjoint.
 ### Reading the interpreter selected by the main file
 
 The [two comparisons](tools/device-tree/README.md#check-the-interpreter-from-name-to-storage)
-share five expected VFS requests and responses. The x86-64 ELF
-reader consumes the fixed responses and must issue all five tickets.
-The storage case consumes those tickets and must return the same
-bytes and identities. It starts with a main file on mount 8.
-Its three VFS windows supply
-an invented 131-byte prefix, one program table row and the name
+share five expected VFS requests and responses. In the first,
+the x86-64 ELF reader consumes fixed responses and must issue all
+five tickets. In the second the reader's current inspection state
+supplies each ticket directly to the VFS. Each VFS reply advances
+that inspection. The main file is on mount 8. Its three windows
+supply an invented 131-byte prefix, one program table row and the name
 `/tmp/shell` with its terminator. The caller supplies the main file
 metadata, access decisions and those three provider replies.
 
@@ -1919,17 +1919,20 @@ obtain storage from this completed search.
 | Header at offset 0 | 18 and 19 | 64 header bytes |
 | Table at offset 64 | 20 and 21 | 56 zero bytes |
 
-Both cases check the selection for the same name. The storage case
-checks each interpreter response and the live and released keys.
-The ELF case checks the file order and both versions against the
-live keys. The released keys supply no versions. Neither table
-contains a loadable segment. No file is mapped or executed.
+Both cases check the same selection, file order and versions.
+In the combined case the ELF reader supplies the search origin
+and link budget. It receives the namespace result and the caller's
+permission decision. The completed name window and retained VFS
+selection must match that decision before the first interpreter
+read. Offering the main binding to the interpreter's storage grant
+fails. The live versions are `(101, 41, 131)` and `(102, 42, 120)`.
+The released keys supply no versions. Neither table contains a
+loadable segment. No file is mapped or executed.
 
 The initial combined caller reused two binding names. After renaming
 them, both interpreter modes and the hosted `-O0` comparison passed.
 The `-O2` build exceeded 60 seconds, even after sharing identical
-inode and header bytes. A single optimized caller connecting the
-two sides remains unverified.
+inode and header bytes. This led to the separate comparisons below.
 
 The two separate cases passed in 179 seconds. The existing storage
 window and missing-path controls passed in 176 and 74 seconds.
@@ -1938,6 +1941,15 @@ and results at `-O0` and `-O2` under 512 MiB with swap disabled and
 60 seconds per invocation. Three focused compiler tests embedding
 the updated VFS source passed for file read size, seek bounds and
 dense extents under 1,455 MiB.
+
+After [bounding parser lookahead and rebuilding both tools](#limiting-lookahead-in-large-modules)
+the fixed-reply and combined cases passed together in 169 seconds.
+The eight-module caller passed directory and file evaluation, then
+hosted x86-64 builds, artifact checks and result comparisons at
+`-O0` and `-O2`. The builds took 31 and 55 seconds respectively.
+Both cases kept the 512 MiB limit, disabled swap and used the same
+60-second deadline for each invocation. Only the interpreter file
+gets its bytes from ext4 in this comparison.
 
 ### Reading two interpreter windows on ext4
 

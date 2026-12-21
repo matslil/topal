@@ -25,7 +25,7 @@ RAW_NAME = NAME + b"\0"
 RECORD = row(3, 120, len(RAW_NAME))
 PREFIX = header() + RECORD + RAW_NAME
 APPROVAL = (CALLER, b"/disk/app", 101, len(PREFIX), 0o755, 41)
-# The two callers check the same boundary in opposite directions.
+# The oracle and the mounted reader must agree on every ticket and byte.
 # The prefix keeps its original count even when the file is shorter.
 WINDOWS = (
     ("front", (6, 101, 41, 0, 256), PREFIX),
@@ -34,6 +34,29 @@ WINDOWS = (
     ("head", (4, 102, 42, 0, 64), header(3)),
     ("last", (5, 102, 42, 64, 56), bytes(56)),
 )
+INSPECTION = """
+select-name is policy elf-interpreter select-interpreter
+no-error : Optional Int is None
+ask-window is linux elf64-programs inspection-request
+inspect-window is linux elf64-programs inspection-return
+inspect-file is linux elf64-programs inspection-begin (Some (101, 41))
+"""
+DECIDE = """
+review is linux elf64-programs inspection-policy front-state
+permitted is linux elf64-programs inspection-decide (front-state, (review, Some 0, Some (101, 41, 1)))
+"""
+SEARCH = """
+step is linux elf64-programs inspection-main name-state
+task is linux elf64-programs interpreter-search step
+"""
+RESOLVE = """
+found is linux elf64-programs interpreter-resolve (step, result)
+permission is linux elf64-programs interpreter-check found
+approved-peer is linux elf64-programs interpreter-authorize (found, (permission, Some 0))
+selection is linux elf64-programs interpreter-retention-key (approved-peer, 42)
+peer-ticket is linux elf64-programs inspection-peer-request
+advance-peer is linux elf64-programs inspection-peer-return
+"""
 
 
 class InterpreterRequests(HeaderComparison):
@@ -42,12 +65,7 @@ class InterpreterRequests(HeaderComparison):
     def test_requests(self):
         # Feed fixed VFS reports to the x86-64 reader. Check each issued
         # ticket independently before accepting the resulting file order.
-        setup = self.bind("spelling", NAME) + self.bind("submitted", APPROVAL[1]) + f"""
-select-name is policy elf-interpreter select-interpreter
-no-error : Optional Int is None
-ask is linux elf64-programs inspection-request
-inspect-window is linux elf64-programs inspection-return
-inspect-file is linux elf64-programs inspection-begin (Some (101, 41))
+        setup = self.bind("spelling", NAME) + self.bind("submitted", APPROVAL[1]) + INSPECTION + f"""
 approved is Some ({display(CALLER)}, submitted, 101, {len(PREFIX)}, 493, 41)
 """
         for label, ticket, data in WINDOWS:
@@ -55,21 +73,14 @@ approved is Some ({display(CALLER)}, submitted, 101, {len(PREFIX)}, 493, 41)
             setup += f"{label}-answer is (ticket is {display(Some(ticket))}, bytes is Some {label})\n"
         setup += """
 front-state is inspect-window (inspect-file, (front-answer, no-error))
-review is linux elf64-programs inspection-policy front-state
-permitted is linux elf64-programs inspection-decide (front-state, (review, Some 0, Some (101, 41, 1)))
+""" + DECIDE + """
 rows-state is inspect-window (permitted, (rows-answer, no-error))
 name-state is inspect-window (rows-state, (name-answer, no-error))
-step is linux elf64-programs inspection-main name-state
-task is linux elf64-programs interpreter-search step
+""" + SEARCH + """
 result is (origin is Some (101, 41, spelling), selected is Some (102, 120, 365), error is no-error)
-found is linux elf64-programs interpreter-resolve (step, result)
-permission is linux elf64-programs interpreter-check found
-approved-peer is linux elf64-programs interpreter-authorize (found, (permission, Some 0))
-selection is linux elf64-programs interpreter-retention-key (approved-peer, 42)
+""" + RESOLVE + """
 retained is Some (101, 41, spelling, 102, 120, 365, 42)
 paired is linux elf64-programs inspection-attach (name-state, (approved-peer, 42, retained))
-peer-ticket is linux elf64-programs inspection-peer-request
-advance-peer is linux elf64-programs inspection-peer-return
 next is advance-peer (paired, ((selection is retained, ticket is head-answer ticket, bytes is head-answer bytes), no-error))
 complete is advance-peer (next, ((selection is retained, ticket is last-answer ticket, bytes is last-answer bytes), no-error))
 files is linux elf64-programs inspection-pair (complete, (retained, Some (102, 42, 1)))
@@ -79,7 +90,7 @@ gone : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int) i
 dropped : Optional (Int, Int, List Int, Int, Int, Int, Int) is None
 closed is (main is gone, retained is dropped)
 (
-  ask inspect-file, ask permitted, ask rows-state, peer-ticket paired, peer-ticket next,
+  ask-window inspect-file, ask-window permitted, ask-window rows-state, peer-ticket paired, peer-ticket next,
   task origin, task budget, selection, linux elf64-programs program-file-order files,
   versions (files, (approved, live)), versions (files, (approved, closed))
 )
@@ -91,22 +102,23 @@ closed is (main is gone, retained is dropped)
                           display(expected), check_file=True)
 
 
-def main_window(window, readers, contents):
+def main_window(window, readers, contents, inspection):
     # The main file is on a different mount. Supply its three VFS
     # observations directly. The second file must use the ext4 owner.
     label, ticket, data = window
     offset = ticket[3]
     return f"""
-{label}-call is begin-read ({readers}, (256, {display(Some(ticket))}))
+{label}-call is begin-read ({readers}, (256, ask-window {inspection}))
 {label}-piece is Some (backing, {offset}, {contents})
 {label}-done is confirm-read (({label}-call, {label}-piece), (Some (41, {offset}, {len(data)}), {label}-piece, end-of-read))
 {label}-answer is answer-read {label}-done
+{label}-state is inspect-window ({inspection}, ({label}-answer, no-error))
 """
 
 
 class Ext4InterpreterAcquire(ProgramSearchComparison):
-    libraries = VFS_LIBRARY
-    sources = [FILE, TREE]
+    libraries = LINUX_LIBRARY + POLICY + VFS_LIBRARY
+    sources = [TABLE, SELECTION, FILE, TREE]
     operations = ""
     # The caller searches only the two mounts. Keep both in the same
     # frozen view and avoid constructing unrelated local aliases.
@@ -159,12 +171,10 @@ end-of-read : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
 raw-name is spelling append 0
 main-prefix is (main-head concat record) concat raw-name
 """)
-        setup += main_window(WINDOWS[0], "direct", "main-prefix")
-        setup += main_window(WINDOWS[1], "stop-read front-done", "record")
-        setup += main_window(WINDOWS[2], "stop-read rows-done", "raw-name")
-        return setup + """
-task is (origin is Some (101, 41, spelling), budget is 40, denied is -13, missing is -2, not-directory is -20, too-long is -36, loop-code is -40, directory is -13)
-"""
+        setup += INSPECTION + main_window(WINDOWS[0], "direct", "main-prefix", "inspect-file")
+        setup += DECIDE + main_window(WINDOWS[1], "stop-read front-done", "record", "permitted")
+        setup += main_window(WINDOWS[2], "stop-read rows-done", "raw-name", "rows-state")
+        return setup + SEARCH
 
     def test_pair(self):
         # Header and a zero table row only. Neither fixture has load segments.
@@ -181,7 +191,7 @@ member is pin (details, Some (task origin, q, 8, file-id, 102))
 choice is vfs immutable-file range-member-choice member
 chosen is vfs namespace namespace-select-search (pending, choice)
 result is vfs namespace namespace-end-search (chosen, task)
-selection is Some (101, 41, spelling, 102, 120, 365, 42)
+""" + RESOLVE + """
 permit is (confirmed is selection, query is q, view is file-id, maximum is 4096, capacity is 256)
 attach is vfs immutable-file range-program-attach
 readers is attach ((name-done, member, selection), (name-answer, permit))
@@ -192,13 +202,18 @@ reserve is filesystems ext4 program-search-storage
 grant is (confirmed is Some (102, 42, file-id), stable is true, first is 18, stop is 22, capacity is 1024)
 storage is reserve ((selected, requested), (binding, grant))
 wrong is reserve ((selected, requested), (provider (readers, 41), grant))
+paired is linux elf64-programs inspection-attach (name-state, (approved-peer, 42, acquired retained))
 """
-        setup += read_window("head", "readers", "storage", display(Some(WINDOWS[3][1])), 18)
-        setup += read_window("last", "stop-read head-next", "head-idle", display(Some(WINDOWS[4][1])), 20)
+        setup += read_window("head", "readers", "storage", "peer-ticket paired", 18)
+        setup += "head-state is advance-peer (paired, (peer-answer head-next, no-error))\n"
+        setup += read_window("last", "stop-read head-next", "head-idle", "peer-ticket head-state", 20)
         setup += """
 live is keys last-next
 head-peer is peer-answer head-next
 last-peer is peer-answer last-next
+complete is advance-peer (head-state, (last-peer, no-error))
+files is linux elf64-programs inspection-pair (complete, (live retained, Some (102, 42, 1)))
+versions is linux elf64-programs program-reader-versions
 released is close-files last-next
 closed is closed-keys released
 """
@@ -223,9 +238,12 @@ closed is closed-keys released
             ("absent? last-idle", "false"),
             ("live main", display(Some(APPROVAL))),
             ("live retained", display(Some(SELECTION_KEY))),
+            ("linux elf64-programs program-file-order files", display([(101, 41), (102, 42)])),
+            ("versions (files, (approved, live))", display([(101, 41, len(PREFIX)), (102, 42, 120)])),
             ("released", CLOSED),
             ("closed main", "None"),
             ("closed retained", "None"),
+            ("versions (files, (approved, closed))", "Empty"),
         ], setup, start=self.main_read(), file_id=VIEW, resolve="", finish="")
 
 

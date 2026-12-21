@@ -914,14 +914,17 @@ rtk scripts/run_bounded.py --memory-limit 1455M -- env RUST_MIN_STACK=16777216 C
 
 ### Check the interpreter from name to storage
 
+Use the [paired read builds](#build-the-tools-for-paired-ext4-reads).
 Inspect the [two callers](test_ext4_interpreter_acquire.py), [header fields](test_elf_files.py),
 [single table row](test_elf_interpreter.py) and [program search](test_ext4_program_search.py).
 Check both sides of the [five VFS reads](../../step-4-root-block.md#reading-the-interpreter-selected-by-the-main-file)
-against the same fixed tickets and contents. The ELF case stages the
-x86-64 reader and interpreter policy. The storage case stages CRC32C,
-ext4 with both helpers, immutable files and the namespace. It supplies
-three main provider replies and uses the [ext4 window helper](test_ext4_program_ranges.py)
-twice for the selected interpreter. Each case gets a fresh workspace.
+against the same fixed tickets and contents. The first caller supplies
+fixed replies to the x86-64 reader and interpreter policy. The second
+adds CRC32C, ext4 with both helpers, immutable files and the namespace.
+It uses the reader's requests directly, supplies three main provider
+replies and uses the [ext4 window helper](test_ext4_program_ranges.py)
+twice for the selected interpreter. Check file order and the versions
+before and after release. Each case gets a fresh workspace.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_interpreter_acquire.py -f -v \
