@@ -897,6 +897,21 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4ProgramAcquire.test_read Ext4ProgramAcquire.test_binding
 ```
 
+### Build the tools for paired ext4 reads
+
+The [nested comparison](../../step-4-root-block.md#limiting-lookahead-in-large-modules)
+uses a higher Rust optimization level than the [small hosted checks](../../step-4-device-tree.md#hosted-verification).
+Build both tools in order from the repository root. Stop on failure.
+This keeps the Rust development profile, including debug assertions.
+The comparison still builds each Topal caller at both `-O0` and `-O2`
+and checks each artifact before running it. Keep the 60-second
+timeout per invocation and the 512 MiB comparison limit.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 1455M -- env RUST_MIN_STACK=16777216 CARGO_PROFILE_DEV_OPT_LEVEL=2 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_DEV_CODEGEN_UNITS=1024 CARGO_INCREMENTAL=0 cargo build --offline --locked -j1 -p topal-interpreter --bin topal &&
+rtk scripts/run_bounded.py --memory-limit 1455M -- env RUST_MIN_STACK=16777216 CARGO_PROFILE_DEV_OPT_LEVEL=2 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_DEV_CODEGEN_UNITS=1024 CARGO_INCREMENTAL=0 cargo build --offline --locked -j1 -p topal-compiler --bin topalc
+```
+
 ### Check the interpreter from name to storage
 
 Inspect the [two callers](test_ext4_interpreter_acquire.py), [header fields](test_elf_files.py),
@@ -943,19 +958,22 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
 
 ### Check paired ext4 grants
 
+Use the [paired read builds](#build-the-tools-for-paired-ext4-reads).
 Review the [paired storage cases](test_ext4_storage_pair.py) and the
 [single file setup](test_ext4_storage.py). Follow the [two searches](../../step-4-root-block.md#excluding-both-searches-from-storage-grants)
 for `shell` and `alt` through the same [root directory](test_ext4_lookup.py).
 Compare both grants against both histories, including an empty
 interval and a gap in one history. Then check the [two ticket
 intervals](../../step-4-root-block.md#retaining-both-storage-grants)
-after the first file has already spent two tickets. The conflicting
-size comes from a second synthetic inode observation. The VFS replies
-are fixed values.
+after the first file has already spent two tickets. Compare the same
+reads and refusals for `bin//shell` and the root entry `shell`.
+The conflicting size comes from a second synthetic inode observation.
+The VFS replies are fixed values.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_storage_pair.py -f -v \
-  Ext4StoragePair.test_pair Ext4StoragePair.test_grants Ext4StoragePair.test_search_tickets
+  Ext4StoragePair.test_nested_pair Ext4StoragePair.test_pair \
+  Ext4StoragePair.test_grants Ext4StoragePair.test_search_tickets
 ```
 
 ### Check interleaved VFS and ext4 reads

@@ -2060,13 +2060,24 @@ With the history checks, the paired read through `bin//shell` passed
 both interpreter modes and the hosted `-O0` comparison. The `-O2`
 build exceeded the 60-second deadline twice, including with a
 shorter fixture generating the same numbered bytes in Topal.
-The paired cases now use the root entry for the same inode.
+The first passing paired cases used the root entry for the same inode.
 The data, ticket grants and expected replies are unchanged.
 The three paired cases passed in 437 seconds. The nested single-file
 case passed in 179 seconds. The five-read storage case passed again
 in 172 seconds. Each checked both interpreter modes and hosted
 x86-64 builds, manifests and replies at `-O0` and `-O2` under
 512 MiB with swap disabled and 60 seconds per invocation.
+
+The [nested case](#limiting-lookahead-in-large-modules) now runs the
+same checks through the child directory, including resumption after
+the second reader has exhausted its grant. Both use the same numbered
+data and reject a crossed description, a changed object and a stale
+reply. The lookup histories differ. The nested search spends 15 through
+20, so ticket 21 remains the first available storage ticket in that case.
+The nested and root cases passed together in 360 seconds. Both
+interpreter modes and both hosted x86-64 builds, manifests and
+results agreed under 512 MiB with swap disabled and 60 seconds
+per invocation.
 
 ### Alternating the two VFS readers
 
@@ -3765,6 +3776,13 @@ passed both interpreter modes and the hosted `-O0` checks. The `-O2`
 build still exceeded 60 seconds. The run stopped after 212 seconds
 before the root control. The parser timings alone cannot predict
 the cost of this comparison.
+
+With the same sources and [both hosted tools built at Rust level 2](tools/device-tree/README.md#build-the-tools-for-paired-ext4-reads),
+the nested read passed. Its directory and file evaluations each took
+about 55 seconds. The `-O0` build took 32 seconds and `-O2` took 56.
+Each compiled result took under a tenth of a second. These individual
+observations include process startup. A slower host can still exceed
+the deadline.
 
 #### Hosted compiler resources
 

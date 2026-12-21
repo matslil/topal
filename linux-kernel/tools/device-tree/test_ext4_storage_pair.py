@@ -19,8 +19,7 @@ second-store is store (peer, (101, 25, 27, 1024))
 
 class Ext4StoragePair(StorageComparison):
     def compare_root_file(self, cases, extra):
-        # All three comparisons use the root entry for inode 13.
-        # The single-file and interleaved controls use bin//shell.
+        # The root and nested paths both lead to inode 13.
         data = inode(13, mode=0o100555, size=120, sectors=2, mapping=leaf((0, 1, 30)))
         setup = self.bind("data", data) + """
 complete is accept (searched, (waiting is false, delivered is Some (facts, 17, 11264, 256, data)))
@@ -106,7 +105,13 @@ rejected is starts fold answers {{ seen, n }} seen append (absent? (join-files (
 """)
 
     def test_pair(self):
-        self.compare_root_file([
+        self.paired(self.compare_root_file, self.numbered_block() + STORAGE)
+
+    def test_nested_pair(self):
+        self.paired(self.compare_storage, "")
+
+    def paired(self, compare, setup):
+        compare([
             *refusals(
                 "join-files (resumed, spent)",
                 "start-read (paired, (peer-ticket, tail-window))",
@@ -121,7 +126,7 @@ rejected is starts fold answers {{ seen, n }} seen append (absent? (join-files (
             *refusals("finish (peer-end, later with (bytes is Some tail))"),
             ("select-block (load (start-read (both-idle, (peer-ticket, peer-window))))", "None"),
             ("select-block (load (start-read (both-idle, (later, tail-window))))", plan(23, 3)),
-        ], self.numbered_block() + STORAGE + START + DELIVERY + PAIR + """
+        ], setup + START + DELIVERY + PAIR + """
 spent is store (peer, (101, 21, 23, 1024))
 empty-pair is join-files (resumed, store (peer, (101, 24, 24, 1024)))
 paired is join-files (resumed, second-store)
