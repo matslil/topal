@@ -1895,6 +1895,50 @@ artifacts and results at `-O0` and `-O2`, including 15 refusals.
 The owner must enforce live rights, preserve a stable medium and
 keep all ticket intervals disjoint.
 
+### Reading the interpreter selected by the main file
+
+The [two comparisons](tools/device-tree/README.md#check-the-interpreter-from-name-to-storage)
+share five expected VFS requests and responses. The x86-64 ELF
+reader consumes the fixed responses and must issue all five tickets.
+The storage case consumes those tickets and must return the same
+bytes and identities. It starts with a main file on mount 8.
+Its three VFS windows supply
+an invented 131-byte prefix, one program table row and the name
+`/tmp/shell` with its terminator. The caller supplies the main file
+metadata, access decisions and those three provider replies.
+
+The [name answer](step-4-elf-interpreter.md#attaching-to-the-completed-name-read)
+remains with object 101 and description 41 during lookup. Mount 7
+checks inode 13 and maps the 120-byte regular file to object 102.
+The [private pair](step-4-elf-interpreter.md#keeping-the-mount-selection-with-a-private-reader)
+now owns description 42 for the interpreter. Only that reader can
+obtain storage from this completed search.
+
+| Interpreter request | Allocation and data tickets | Bytes from block 30 |
+| --- | --- | --- |
+| Header at offset 0 | 18 and 19 | 64 header bytes |
+| Table at offset 64 | 20 and 21 | 56 zero bytes |
+
+Both cases check the selection for the same name. The storage case
+checks each interpreter response and the live and released keys.
+The ELF case checks the file order and both versions against the
+live keys. The released keys supply no versions. Neither table
+contains a loadable segment. No file is mapped or executed.
+
+The initial combined caller reused two binding names. After renaming
+them, both interpreter modes and the hosted `-O0` comparison passed.
+The `-O2` build exceeded 60 seconds, even after sharing identical
+inode and header bytes. A single optimized caller connecting the
+two sides remains unverified.
+
+The two separate cases passed in 179 seconds. The existing storage
+window and missing-path controls passed in 176 and 74 seconds.
+Each checked both interpreter modes, hosted x86-64 builds, manifests
+and results at `-O0` and `-O2` under 512 MiB with swap disabled and
+60 seconds per invocation. Three focused compiler tests embedding
+the updated VFS source passed for file read size, seek bounds and
+dense extents under 1,455 MiB.
+
 ### Reading two interpreter windows on ext4
 
 The [storage comparison](tools/device-tree/README.md#check-interpreter-reads-on-ext4)
@@ -3624,6 +3668,17 @@ to different inputs. No resource measurement was repeated.
 | --- | --- |
 | Publication | `b9b0fb37ebb68152c2c984f9c864f029bf7b91bd6baa719c492b36ce7159fb35` |
 | Retry | `1f151e988fb55a44ddc2564cd9b01e2846175584bd8ddb92da39a3c337285710` |
+
+Keeping the [reader's selection](step-4-elf-interpreter.md#keeping-the-mount-selection-with-a-private-reader)
+and [acquiring storage](#acquiring-storage-from-the-program-search)
+changes the immutable file and ext4 dependencies. These are
+[source identities](tools/device-tree/ext4_queue_inputs.py) only.
+The earlier resource measurements still refer to the earlier inputs.
+
+| Caller | Input SHA-256 with private storage acquisition |
+| --- | --- |
+| Publication | `a34b32a1d1b0701d098c3faa2880e871f377b36c775d91fa324b1621b8528479` |
+| Retry | `1ddaa13ceb7b1ae343e64d34f291ecaf42c7e2819a5c18880b6dd151761d55fd` |
 
 #### Hosted compiler resources
 

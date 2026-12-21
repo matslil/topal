@@ -57,6 +57,7 @@ opening is startup lookup program-complete ((target, caller), refuse)
 class ProgramSearchComparison(StatComparison):
     libraries = LIBRARIES
     sources = [LOOKUP, TREE]
+    namespace = BASE
     operations = "load is filesystems ext4 program-search-load\n"
 
     def compare_text(self, body, libraries, modules, answer, *, check_file=False):
@@ -67,7 +68,7 @@ class ProgramSearchComparison(StatComparison):
                        start=ADMIT, pending="pending is first-walk\n", resolve=FINISH,
                        finish=MAIN, file_id=FILE):
         setup = (self.bind("spelling", b"/tmp/" + path) + self.bind("path", path)
-                 + self.bind_block("first", block) + BASE + start + START + pending + f"""
+                 + self.bind_block("first", block) + self.namespace + start + START + pending + f"""
 q is (7, path, true, {left})
 budget is (15, {stop}, 1024)
 root-id is {display(ROOT)}
