@@ -556,6 +556,10 @@ file selects `/tmp/shell` on the same mount. Both interpreter modes
 and hosted x86-64 builds and results at `-O0` and `-O2` passed.
 Both files contain only ELF metadata and the caller supplies the
 block replies.
+The [second case](step-4-root-block.md#returning-both-load-inputs-from-one-volume)
+includes a read-only load row in each file. It checks both pinned
+views against the exhausted grants before returning the two rows.
+Placement, content transfer and live admission remain separate.
 The [storage owner](step-4-root-block.md#keeping-storage-between-private-reads)
 checks the original VFS ticket across a read clipped at EOF and
 carries only unused block tickets to the next window.

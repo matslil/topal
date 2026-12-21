@@ -2052,6 +2052,50 @@ is a local observation for the entire comparison. The same tools
 also passed the attachment case, including all 17 refusals and
 both next tickets, in 110 seconds under the same limits.
 
+### Returning both load inputs from one volume
+
+The [second case](tools/device-tree/README.md#check-both-program-files-on-one-volume)
+uses the same directory, inode numbers and five request tickets
+as the [metadata case](#reading-both-files-on-one-volume). The
+table and name use different byte ranges. The main prefix now
+holds 187 bytes. Its 112-byte table starts at 64. Row zero names
+the 11 bytes at 176 that select `/tmp/shell`. Row one describes
+the main file's read-only data. The interpreter has a single row.
+
+| File | Version (object, description, bytes) | Table index | Virtual start | Stored bytes | Memory bytes |
+| --- | --- | --- | --- | --- | --- |
+| Main | (101, 41, 187) | 1 | 0 | 187 | 300 |
+| Interpreter | (102, 42, 120) | 0 | 8192 | 120 | 120 |
+
+After retiring the final answer the caller rechecks the opening
+against the current task. The [idle VFS views](step-4-elf-interpreter.md#observing-all-idle-file-views)
+come from the actual reader pair. Both grants have spent their last
+ticket and the interpreter comes first in storage. The [ext4 check](#checking-idle-storage-against-both-file-versions)
+confirms both versions in main-first order. The [format reader](step-4-elf-interpreter.md#confirming-storage-before-returning-load-inputs)
+compares those versions with the decoded inputs. Closing the pair
+removes the reader versions.
+
+Both cases use invented block data and permission decisions.
+Neither maps memory, copies the 113-byte zero tail or runs an
+application.
+
+The initial load case passed directory and file interpretation,
+the hosted `-O0` build, artifact checks and result. The comparison
+then exited with code 241 before a confirmed `-O2` build. The exit
+code alone does not establish a cause. The original control did
+not start.
+
+The revised fold keeps a list of the observations for each file.
+It replaces the fixed slots for the oldest, earlier and latest
+replies. For each case a source comparison confirmed that the 15
+expected fields for the main file and the 12 for the interpreter
+are unchanged. They include every request, reply byte and ticket.
+
+The revised load case and the metadata-only control both passed
+directory and file interpretation, hosted x86-64 builds, artifact
+checks and results at `-O0` and `-O2`. Together they took 239 seconds
+under 512 MiB with swap disabled and 60 seconds per invocation.
+
 ### Reading two interpreter windows on ext4
 
 The [storage comparison](tools/device-tree/README.md#check-interpreter-reads-on-ext4)

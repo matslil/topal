@@ -935,14 +935,17 @@ Inspect the [caller](test_ext4_program_files.py), [initial admission](test_ext4_
 [main grant](test_ext4_program_acquire.py), [ELF fields](test_ext4_interpreter_acquire.py)
 and [window delivery](test_ext4_program_ranges.py). The workspace
 contains CRC32C, three ext4 modules, the x86-64 ELF reader, interpreter
-policy, startup lookup, immutable files and the namespace. The two
-invented files contain only metadata. Follow the [directory, inode
+policy, startup lookup, immutable files and the namespace. Follow the [directory, inode
 and data requests](../../step-4-root-block.md#reading-both-files-on-one-volume)
-from the admitted main name through release.
+from the admitted main name through release. For the [read-only load rows](../../step-4-root-block.md#returning-both-load-inputs-from-one-volume),
+review the [fixed table fields](test_elf_loads.py) and compare the
+two full inode views, ordered versions, row indices and lengths.
+The original control has no load rows. Both cases compare all five
+windows as data and stop after release.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_program_files.py -f -v \
-  Ext4ProgramFiles.test_files
+  Ext4ProgramFiles.test_load_inputs Ext4ProgramFiles.test_files
 ```
 
 ### Check the interpreter from name to storage

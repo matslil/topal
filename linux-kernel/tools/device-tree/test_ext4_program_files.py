@@ -6,16 +6,17 @@ from textwrap import indent
 from published_directory import LINUX_LIBRARY
 from test_device_tree import Some, display
 from test_elf_files import header
-from test_elf_interpreter import FILE, POLICY, SELECTION, TABLE
+from test_elf_interpreter import FILE, POLICY, SELECTION, TABLE, row
+from test_elf_loads import load_data
 from test_exec_lookup import CALLER, LIBRARIES, LOOKUP, TREE
+from test_ext4 import REGION
 from test_ext4_directory import record, sealed_leaf
 from test_ext4_extents import leaf
 from test_ext4_inode import GENERATION, inode
 from test_ext4_interpreter import VIEW
 from test_ext4_interpreter_acquire import (
-    INSPECTION, PREFIX, RAW_NAME, RECORD, SELECTION_KEY, WINDOWS, InterpreterComparison,
+    INSPECTION, PREFIX, RAW_NAME, SELECTION_KEY, WINDOWS, InterpreterComparison,
 )
-from test_ext4_iteration import plan
 from test_ext4_program_acquire import root_file
 from test_ext4_program_ranges import BLOCK_REPORTS, read_window
 from test_ext4_storage import STORAGE_CALLS
@@ -24,9 +25,7 @@ from test_program_ranges import CLOSED, READERS
 
 DIRECTORY = sealed_leaf(record(2, b".", 2) + record(2, b"..", 2) + record(13, b"app", 1)
                         + record(11, b"shell", 1, 976))
-APP = (*VIEW[:4], 13, GENERATION, len(PREFIX), 0o755, 2)
 PEER = (*VIEW[:4], 11, GENERATION, 120, 0o555, 2)
-APPROVAL = (CALLER, b"/tmp/app", 101, len(PREFIX), 0o755, 41)
 START_MAIN = """
 requested is vfs namespace namespace-search-request pending
 open-search is filesystems ext4 program-search-begin
@@ -57,17 +56,13 @@ PEER_PROGRESS = """
 
 
 def file_windows(label, readers, storage, inspection, blocks, *, peer=False):
-    # Keep the last three observations but only the latest owners.
+    # Keep one ordered list of observations and only the latest owners.
     # The next request depends on inspection of the preceding reply.
-    ask, answer = ("peer-ticket", "peer-answer") if peer else ("ask-window", "answer-read")
+    ask = "peer-ticket" if peer else "ask-window"
     delivery = read_window("part", "stop-read held", "available",
                            f"{ask} inspection", "number", physical=30 if peer else 27,
                            payload="payload" if peer else "app-block")
-    blank_key = f", {label}-initial selection" if peer else ""
-    reply_key = ", part-reply selection" if peer else ""
-    fields = ", selected-key" if peer else ""
-    selection = ", selection is selected-key" if peer else ""
-    prefix = "" if peer else f"{label}-front is {label}-report ({label}-end oldest)"
+    reply_key = "part-reply selection" if peer else "no-peer"
     # One successful format decision follows the prefix. The table
     # and name replies advance inspection without another decision.
     if peer:
@@ -83,21 +78,14 @@ no-windows : List (Int, List Int) is Empty
     pattern = "number" if peer else "(number, decisions)"
     return f"""
 {steps}
-{label}-initial is {answer} {readers}
-{label}-blank is (ask-read {readers}, no-block, no-block, {label}-initial ticket, {label}-initial bytes{blank_key})
-{label}-start is ({readers}, {storage}, {inspection}, {label}-blank, {label}-blank, {label}-blank)
-{label}-reads is {label}-blocks fold {label}-start {{ (held, available, inspection, oldest, earlier, latest), {pattern} }} {{
+{label}-start is ({readers}, {storage}, {inspection}, no-windows-seen)
+{label}-reads is {label}-blocks fold {label}-start {{ (held, available, inspection, seen), {pattern} }} {{
 {indent(delivery.strip(), "  ")}
 {(PEER_PROGRESS if peer else MAIN_PROGRESS).rstrip()}
-  observation is (part-request, part-allocation, before-last part-returned, part-reply ticket, part-reply bytes{reply_key})
-  (part-next, part-idle, progress, earlier, latest, observation)
+  observation is (part-request, part-allocation, before-last part-returned, part-reply ticket, part-reply bytes, {reply_key})
+  (part-next, part-idle, progress, seen append observation)
 }}
-{label}-result : Function is {{ (r, s, p, f, a, b) }} (files is r, stores is s, phase is p, oldest is f, earlier is a, latest is b)
-{label}-report : Function is {{ (q, m, d, t, b{fields}) }} (query is q, allocation is m, transfer is d, ticket is t, bytes is b{selection})
-{label}-end is {label}-result {label}-reads
-{prefix}
-{label}-one is {label}-report ({label}-end earlier)
-{label}-two is {label}-report ({label}-end latest)
+{label}-end is window-result {label}-reads
 {label}-next is {label}-end files
 {label}-idle is {label}-end stores
 {label}-state is {label}-end phase
@@ -105,18 +93,15 @@ no-windows : List (Int, List Int) is Empty
 """
 
 
-def observations(label, windows, first, view, physical):
-    labels = ("one", "two") if label == "last" else ("front", "one", "two")
-    for index, (suffix, (_, ticket, data)) in enumerate(zip(labels, windows, strict=True)):
+def observations(windows, first, view, physical, *, selection=None):
+    for index, (_, ticket, data) in enumerate(windows):
         block = first + 2 * index
-        state = f"{label}-{suffix}"
-        yield f"{state} query", display(Some((ticket[2], view, ticket[3], len(data))))
-        yield f"{state} allocation", plan(block, 3)
-        yield f"{state} transfer", plan(block + 1, physical)
-        yield f"{state} ticket", display(Some(ticket))
-        yield f"{state} bytes", display(Some(data))
-        if label == "last":
-            yield f"{state} selection", display(Some(SELECTION_KEY))
+        yield (
+            Some((ticket[2], view, ticket[3], len(data))),
+            Some((REGION, (block, 3072, 1024, 1024))),
+            Some((REGION, (block + 1, 1024 * physical, 1024, 1024))),
+            Some(ticket), Some(data), selection,
+        )
 
 
 class Ext4ProgramFiles(InterpreterComparison):
@@ -124,35 +109,51 @@ class Ext4ProgramFiles(InterpreterComparison):
     sources = [TABLE, SELECTION, LOOKUP, FILE, TREE]
     operations = STORAGE_CALLS + READERS + BLOCK_REPORTS
 
-    def records(self):
-        # Neither file contains a loadable segment. Only the object
-        # type differs between the two 64-byte headers.
-        self.assertEqual(header(3), header()[:16] + bytes([3]) + header()[17:])
-        main = inode(13, mode=0o100755, size=len(PREFIX), sectors=2, mapping=leaf((0, 1, 27)))
+    def records(self, windows):
+        prefix, table, name, peer_head, peer_table = (data for _, _, data in windows)
+        main_head = prefix[:64]
+        self.assertEqual(prefix, main_head + table + name)
+        self.assertEqual(len(peer_head + peer_table), PEER[6])
+        main = inode(13, mode=0o100755, size=len(prefix), sectors=2, mapping=leaf((0, 1, 27)))
         peer = inode(11, mode=0o100555, size=120, sectors=2, mapping=leaf((0, 1, 30)))
+        # Share the fixed header bytes. The two cases differ in the
+        # object kind or the number of main program headers.
+        differences = [i for i, (a, b) in enumerate(zip(main_head, peer_head, strict=True)) if a != b]
+        self.assertIn(differences, ([16], [56]))
+        index, = differences
+        if any(peer_table):
+            payload = (self.bind("peer-table", peer_table)
+                       + "payload is (peer-head concat peer-table) concat (pad9 select-index (120 .. 1024))")
+        else:
+            payload = "payload is peer-head concat (pad9 select-index (64 .. 1024))"
         return (self.bind_target(main) + self.bind_target(peer, name="second", chunks="peer")
-                + self.bind("main-head", header()) + self.bind("record", RECORD)
-                + self.bind("raw-name", RAW_NAME) + self.bind("shell", b"shell") + f"""
+                + self.bind("main-head", main_head) + self.bind("record", table)
+                + self.bind("raw-name", name) + self.bind("shell", b"shell") + f"""
 main-prefix is (main-head concat record) concat raw-name
-app-block is main-prefix concat (pad9 select-index ({len(PREFIX)} .. 1024))
-peer-head is ((main-head select-index (0 .. 16)) append 3) concat (main-head select-index (17 .. 64))
-payload is peer-head concat (pad9 select-index (64 .. 1024))
+app-block is main-prefix concat (pad9 select-index ({len(prefix)} .. 1024))
+peer-head is ((main-head select-index (0 .. {index})) append {peer_head[index]}) concat (main-head select-index ({index + 1} .. 64))
+{payload}
 other-view is {display(PEER)}
 """)
 
-    def test_files(self):
+    def compare_files(self, windows, finish, checks):
         # Main lookup 15..17, reads 18..23. The interpreter lookup may
         # start only after the actual name reply advances inspection.
-        setup = (self.records() + search_replies("selected", "initial", 15, 11264, "data")
+        size = len(windows[0][2])
+        app = (*VIEW[:4], 13, GENERATION, size, 0o755, 2)
+        approval = (CALLER, b"/tmp/app", 101, size, 0o755, 41)
+        setup = (self.records(windows) + search_replies("selected", "initial", 15, 11264, "data")
                  + root_file(stop=24) + INSPECTION)
         cases = [
-            ("approved", display(Some(APPROVAL))),
-            ("binding", display(Some((Some((31, 7, b"/tmp/app")), (7, b"app", True, 40), 101, 41, APP)))),
+            ("approved", display(Some(approval))),
+            ("binding", display(Some((Some((31, 7, b"/tmp/app")), (7, b"app", True, 40), 101, 41, app)))),
         ]
         setup += """
-no-block : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+no-peer : Optional (Int, Int, List Int, Int, Int, Int, Int) is None
+no-windows-seen : List (Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int), Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)), Optional (Int, Int, Int, Int, Int), Optional List Int, Optional (Int, Int, List Int, Int, Int, Int, Int)) is Empty
+window-result : Function is { (r, s, p, history) } (files is r, stores is s, phase is p, replies is history)
 """ + file_windows("name", "readers", "storage", "inspect-file", [18, 20, 22])
-        cases.extend(observations("name", WINDOWS[:3], 18, APP, 27))
+        cases.append(("name-end replies", display(list(observations(windows[:3], 18, app, 27)))))
         setup += """
 step is linux elf64-programs inspection-main name-state
 peer-task is linux elf64-programs interpreter-search step
@@ -186,22 +187,61 @@ advance-peer is linux elf64-programs inspection-peer-return
             ("absent? stores", "false"),
         ])
         setup += file_windows("last", "both", "stores", "paired", [27, 29], peer=True)
-        cases.extend(observations("last", WINDOWS[3:], 27, PEER, 30))
-        setup += """
+        replies = observations(windows[3:], 27, PEER, 30, selection=Some(SELECTION_KEY))
+        cases.append(("last-end replies", display(list(replies))))
+        self.compare_search(b"app", [
+            *cases,
+            ("absent? last-idle", "false"),
+            *checks,
+            ("released", CLOSED),
+            ("versions (files, (approved, closed))", "Empty"),
+        ], setup + finish, block=DIRECTORY, file_id=app, walk=START_MAIN, resolve="", finish="")
+
+    def test_files(self):
+        self.compare_files(WINDOWS, """
 live is keys last-next
 files is linux elf64-programs inspection-pair (last-state, (live retained, Some (102, 42, 1)))
 versions is linux elf64-programs program-reader-versions
 released is close-files last-next
 closed is closed-keys released
-"""
-        self.compare_search(b"app", [
-            *cases,
-            ("absent? last-idle", "false"),
+""", [
             ("linux elf64-programs program-file-order files", display([(101, 41), (102, 42)])),
             ("versions (files, (approved, live))", display([(101, 41, len(PREFIX)), (102, 42, 120)])),
-            ("released", CLOSED),
-            ("versions (files, (approved, closed))", "Empty"),
-        ], setup, block=DIRECTORY, file_id=APP, walk=START_MAIN, resolve="", finish="")
+        ])
+
+    def test_load_inputs(self):
+        # TK-X64-ELF-BACKED-INPUTS-001. Both rows describe read-only
+        # data. Compare the inputs to placement without mapping them.
+        table = row(3, 176, len(RAW_NAME)) + load_data(0, 0, 187, 300, 4096)
+        windows = (
+            ("front", (6, 101, 41, 0, 256), header(3, count=2) + table + RAW_NAME),
+            ("rows", (2, 101, 41, 64, 112), table),
+            ("name", (3, 101, 41, 176, 11), RAW_NAME),
+            ("head", (4, 102, 42, 0, 64), header(3)),
+            ("last", (5, 102, 42, 64, 56), load_data(0, 8192, 120, 120, 4096)),
+        )
+        app = (*VIEW[:4], 13, GENERATION, 187, 0o755, 2)
+        confirmed = display([(101, 41, 187), (102, 42, 120)])
+        self.compare_files(windows, """
+idle is stop-read last-next
+live is keys idle
+fresh is startup lookup program-current (opening, (live main, caller))
+files is linux elf64-programs inspection-pair (last-state, (live retained, Some (102, 42, 1)))
+versions is linux elf64-programs program-reader-versions
+current-files is versions (files, (fresh, live))
+pins is vfs immutable-file range-program-views idle
+confirmed is filesystems ext4 program-storage-versions (last-idle, (pins, current-files))
+inputs is linux elf64-programs program-backed-inputs (files, (fresh, live, confirmed))
+released is close-files idle
+closed is closed-keys released
+""", [
+            ("pins", display([(101, 41, app), (102, 42, PEER)])),
+            ("confirmed", confirmed),
+            ("inputs order", display([(101, 41), (102, 42)])),
+            ("inputs versions", confirmed),
+            ("inputs main", display(Some((101, 41, 187, 3, 0, 64, 2, [(1, 4, 0, 0, 187, 300, 4096)])))),
+            ("inputs interpreter", display(Some((102, 42, 120, 3, 0, 64, 1, [(0, 4, 0, 8192, 120, 120, 4096)])))),
+        ])
 
 
 if __name__ == "__main__":
