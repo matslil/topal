@@ -2573,6 +2573,19 @@ from 65104 to 65040. In the capacity case, 64864 fits and 64865 leaves
 too little space. The procfs comparison checks the saved auxiliary
 bytes alone. No actual stack installation or file transfer occurs.
 
+## Check entry words by page
+
+Review the [numeric inputs](test_stack_words.py), the [seven
+words](test_elf_stack.py) and the [only selected module](../../kernel/arch/x86_64/policy/exec-auxiliary.t).
+Check [the byte order and split](../../step-4-elf-interpreter.md#encoding-the-initial-words),
+including the highest unsigned word and an exclusive end at the
+word limit. All positions are integers and no pointer is followed.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_stack_words.py -f -v \
+  StackWords.test_orders StackWords.test_bounds StackWords.test_values StackWords.test_full_page
+```
+
 ## Check the ordinary x86-64 auxiliary vector
 
 Review the [fixed inputs](test_elf_auxiliary.py), [shared procfs

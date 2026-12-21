@@ -92,3 +92,24 @@ offset of 544 still applies to the nineteen-pair profile. Other
 architectures can consume the same copied data with their own entry
 rules. No result authorizes a memory access or establishes that a
 stack has been installed.
+
+## TK-X64-ELF-STACK-WORDS-001
+
+TK-DEC-591 encodes the [planned words](#tk-x64-elf-stack-001) for
+one x86-64 page. The vector starts at a positive multiple of 16.
+Require a nonempty vector and a 4096-byte aligned page base. Both
+intervals must fit the unsigned 64-bit domain, including a possible
+exclusive end of 2 to the power 64. Use exact arithmetic throughout.
+
+Take the intersection in whole eight-byte slots. Check each selected
+value as an unsigned word and encode it least significant byte first
+with the [auxiliary encoder](../kernel/arch/x86_64/policy/exec-auxiliary.t).
+Zero slots are ordinary words here. Return the first covered position
+and at most one page of bytes. A disjoint page receives its base
+and an empty list. Invalid geometry or an invalid selected word
+withholds the entire result.
+
+The caller supplies the original complete vector. A successful slice
+cannot attest to the contents of another page or authorize access
+at a computed position. Page size, alignment and byte order belong
+to the target. Other targets can select different encodings.

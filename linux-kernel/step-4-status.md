@@ -463,6 +463,8 @@ vector](step-4-elf-interpreter.md#retaining-the-native-auxiliary-vector)
 connects those observations to the procfs snapshot offer for the same
 image. The [entry calculation](step-4-elf-interpreter.md#planning-the-ordinary-entry-stack)
 now derives the payload locations and the saved bytes from one copy.
+The [word encoder](step-4-elf-interpreter.md#encoding-the-initial-words)
+selects and encodes the initial slots one page at a time.
 The [ordinary replacement](step-4-runtime-environments.md#replacing-an-ordinary-program)
 checks stack-dependent input limits, changes the main file and
 descriptor table together, then waits for startup confirmation

@@ -1046,5 +1046,34 @@ The window, bytes and reports are invented. The calculation relies
 on a consistent reservation and copy from the owner. It cannot
 establish actual permissions, address selection, copy provenance,
 randomness, stack initialization, erasure, delivery or execution.
+
+### Encoding the initial words
+
+[TK-DEC-591](design/elf-auxiliary.md#tk-x64-elf-stack-words-001)
+selects only the argument count, pointer and null slots that land
+on the requested page. The [encoder](kernel/arch/x86_64/policy/exec-auxiliary.t)
+returns 56 bytes starting at 65040 for the seven words in the
+worked example. The first auxiliary tag therefore belongs at 65096.
+
+In the [boundary case](tools/device-tree/test_stack_words.py) two
+words fit before 4096. The remaining four start on the next page.
+The first word there has all 64 bits set. The zero following it
+occupies a full slot. Each expected word uses an independent
+little-endian encoding. Negative and oversized values fail on
+their own page. Only a complete traversal can check every word.
+
+Two earlier full-page comparisons stopped with status 241 after
+the `-O0` artifact check. Neither supplied a compiled answer.
+The cause is unknown. The final implementation concatenates one
+eight-byte word at a time onto the completed suffix. With the
+[hosted quotient improvement](step-4-device-tree.md#cost-of-extracting-eight-bytes),
+512 copies of the eight distinct octets matched the first page
+and word 513 appeared alone on the next page.
+
+All [four encoding cases](tools/device-tree/README.md#check-entry-words-by-page)
+and the first nine [stack controls](tools/device-tree/README.md#check-the-ordinary-x86-64-entry-stack)
+passed both interpreter modes and hosted x86-64 at `-O0` and `-O2`
+under 512 MiB with swap disabled. I reviewed ordering, clipping and
+integer boundaries as high risk. The results concern invented words.
 The [private diagnostic](step-4-status.md#diagnostic-handoff) stays
 paused.
