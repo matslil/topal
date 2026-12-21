@@ -517,6 +517,9 @@ checks the original VFS ticket across a read clipped at EOF and
 carries only unused block tickets to the next window.
 The [second grant](step-4-root-block.md#retaining-both-storage-grants)
 must be disjoint even from tickets the first file already used.
+The [combined reader](step-4-root-block.md#alternating-the-two-vfs-readers)
+alternates two descriptions of one object and checks their actual
+VFS requests, ext4 confirmations and returned byte lists together.
 The [load inputs](step-4-elf-interpreter.md#checking-the-complete-set-of-files)
 keep both current versions in order. A lost interpreter invalidates
 the complete set even when the main file is still available.

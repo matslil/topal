@@ -925,6 +925,21 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4StoragePair.test_grants Ext4StoragePair.test_pair
 ```
 
+### Check interleaved VFS and ext4 reads
+
+Review the [three windows](test_ext4_program_ranges.py), [storage
+setup](test_ext4_storage.py), [grants](test_ext4_storage_pair.py)
+and [VFS readers](test_program_ranges.py). This caller adds the
+immutable file module to the four ext4 comparison modules. Check
+the [order of block tickets and confirmations](../../step-4-root-block.md#alternating-the-two-vfs-readers).
+The caller supplies numbered bytes and two approved selections
+of one member. It does not interpret file contents.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_program_ranges.py -f -v \
+  Ext4ProgramRanges.test_interleave
+```
+
 ### Check a directory stat result
 
 Review the [inode cases](test_ext4_path_stat.py) and [mount grants](test_range_file.py).

@@ -1957,6 +1957,43 @@ Both cases passed in 332 seconds under 512 MiB with swap disabled.
 Both interpreter modes, hosted x86-64 builds, artifact checks and
 results agreed at `-O0` and `-O2`.
 
+### Alternating the two VFS readers
+
+The [combined comparison](tools/device-tree/README.md#check-interleaved-vfs-and-ext4-reads)
+pins one ext4 member twice, for object 101 with two different
+descriptions. Each [VFS window](kernel/vfs/immutable-file.t)
+supplies its own ticket, provider request and receipt. The [ext4
+owner](kernel/filesystems/ext4.t) selects the file and checks the
+receipt. The VFS checks the resulting confirmation. Only its final
+answer can resume storage.
+
+| Reader | Description | Requested bytes | Returned bytes | Block tickets |
+| --- | --- | --- | --- | --- |
+| Main | 41 | 64 from 0 | 0 through 63 | 21, 22 |
+| Interpreter | 42 | 64 from 0 | 0 through 63 | 25, 26 |
+| Main | 41 | 128 from 64 | 64 through 119 | 23, 24 |
+
+Both first requests use the same tag, object, offset and count.
+The byte lists also agree. Applying the first confirmation to the
+second request must still withhold the bytes. The last window
+retains the original 128-byte request while the provider supplies
+56 bytes. Both keys must remain available until close and disappear
+from the two actual release results.
+
+The names and approval records are supplied as data. This case
+checks the private read protocol on a shared member. It does not
+perform name resolution for both spellings, establish permission,
+interpret an ELF file or run a guest.
+
+The first caller used six explicit block deliveries. Both interpreter
+modes and the hosted `-O0` checks passed. The `-O2` build exceeded
+the 60-second command deadline. The revised caller folds each pair
+of reports through one transition, retaining the selected request
+before the last response as well as the final state.
+The revised five-module comparison passed both interpreter modes,
+hosted x86-64 builds, artifact checks and result comparisons at
+`-O0` and `-O2` in 210 seconds under 512 MiB with swap disabled.
+
 ### Observing a short link
 
 [TK-DEC-564](design/root-block.md#tk-ext4-stat-link-001) keeps
