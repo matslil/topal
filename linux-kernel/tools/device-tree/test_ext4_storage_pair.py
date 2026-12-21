@@ -127,6 +127,7 @@ rejected is changes fold answers {{ seen, row }} seen append (empty? (snapshot (
             ("absent? third", "false"),
             ("absent? paired", "false"),
             ("rejected", display([True] * 4 + [False])),
+            ("boundaries", display([False, True, True, False, False, False])),
             *refusals(
                 "join-files (reading, second-store)",
                 "join-files (second-store, reading)",
@@ -152,6 +153,8 @@ paired is join-files (storage, second-store)
 starts : List Int is {display([21, 22, 23, 24, 25])}
 answers : List Boolean is Empty
 rejected is starts fold answers {{ seen, n }} seen append (absent? (join-files (storage, store (peer, (101, n, 27, 1024)))))
+limits : List (Int, Int) is {display([(18, 21), (18, 22), (18, 26), (23, 23), (25, 27), (27, 28)])}
+boundaries is limits fold answers {{ seen, (low, high) }} seen append (absent? (join-files (store (peer, (101, low, high, 1024)), storage)))
 """)
 
     def test_pair(self):

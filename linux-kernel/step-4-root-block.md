@@ -2236,6 +2236,32 @@ interpreter modes and both hosted x86-64 builds, manifests and
 results agreed under 512 MiB with swap disabled and 60 seconds
 per invocation.
 
+### Keeping the original ticket intervals
+
+[TK-DEC-614](design/root-block.md#tk-ext4-program-history-001) keeps
+the granted intervals with the [storage owner](kernel/filesystems/ext4.t).
+The active read still takes tickets from a single cursor. Completing
+that read advances the cursor without shortening the recorded interval.
+The history costs one pair of bounds per grant. Joining two files
+checks each interval on one file against each on the other, plus the
+two checks against the opposite lookup history.
+
+The [boundary case](tools/device-tree/README.md#check-paired-ext4-grants)
+uses [21, 25) for description 41. Description 42 can hold [18, 21),
+[23, 23), [25, 27) or [27, 28). Extending the first proposal to 22
+would share one ticket. Extending it to 26 would contain the entire
+original grant. Both must fail, including when the owner presents
+description 42 first.
+
+The initial caller passed both interpreter checks. The hosted
+compiler rejected `prepend` on a list of integer pairs at `-O0`.
+The storage owner now uses the typed `Entry` constructor covered by
+[the pair list rule](../spec/compiler.md#topal-compiler-list-int-pair-core-001--ordinary-int-pair-lists).
+The revised grant case, the two searches and the root read pair
+passed both interpreter modes, hosted x86-64 builds, artifact checks
+and results at `-O0` and `-O2` in 241 seconds under 512 MiB without
+swap. These cases use one grant per file.
+
 ### Checking idle storage against both file versions
 
 [TK-DEC-612](design/root-block.md#tk-ext4-program-versions-001)
@@ -3958,6 +3984,15 @@ remain specific to their recorded revisions.
 | --- | --- |
 | Publication | `2f2115af2f25416b7dffa471b5e81a5f2f26175ff4ee0bc6b0598378bce3f929` |
 | Retry | `3b9fa81ba637e16a184cd811244f64325ad2d3a0c42c040714dadb91950a4d84` |
+
+After [retaining the ticket intervals](#keeping-the-original-ticket-intervals),
+the [source comparison](tools/device-tree/ext4_queue_inputs.py)
+identified these inputs without building or running either caller.
+
+| Caller | Input SHA-256 with the grant history |
+| --- | --- |
+| Publication | `3050448b0a69c8d4e16e2bc6dff211afc7e9a5460f07179d112b444414257f06` |
+| Retry | `675f2a90d53f20bdec63d565fb97775b4a388395745b8f8f380f8bb90055e675` |
 
 #### Limiting lookahead in large modules
 

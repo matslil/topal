@@ -1006,6 +1006,9 @@ interval and a gap in one history. Then check the [two ticket
 intervals](../../step-4-root-block.md#retaining-both-storage-grants)
 after the first file has already spent two tickets. Compare the same
 reads and refusals for `bin//shell` and the root entry `shell`.
+For the [interval checks](../../step-4-root-block.md#keeping-the-original-ticket-intervals)
+try both file orders. Check adjacency, overlap, full containment,
+an empty grant inside a nonempty one and a disjoint gap.
 The conflicting size comes from a second synthetic inode observation.
 The VFS replies are fixed values. The [idle storage comparison](../../step-4-root-block.md#checking-idle-storage-against-both-file-versions)
 checks each field of the second view, the length of both lists

@@ -952,6 +952,19 @@ These checks use one queue's ticket domain. They cannot rule out
 reuse by operations outside the two histories. That remains the
 live owner's responsibility.
 
+TK-DEC-614 retains the original bounds of **every** block grant
+on each private file. The active cursor still has a single next
+ticket and exclusive end. Store one half-open interval per grant,
+independent of its width. Carry that history through block replies,
+VFS confirmation and return to idle. Neither consumption nor
+retirement frees an earlier ticket for reuse.
+
+On joining two files compare every interval with the other file's
+search and every interval on that file. Check both directions for
+the searches. An empty interval contains no ticket. Adjacent grants
+and unused gaps between disjoint intervals remain available. Do
+not replace the history with a single span across a gap.
+
 ## TK-EXT4-FILE-COLLECTION-001
 
 TK-DEC-549 binds [each piece](#tk-ext4-file-load-001) to the
