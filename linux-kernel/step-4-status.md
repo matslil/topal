@@ -477,6 +477,9 @@ traversal to a proposed execution check. A [mounted search](step-4-runtime-envir
 can resume through a link on the same permission snapshot and
 link budget. Its [error reply](step-4-runtime-environments.md#returning-a-mounted-search-error)
 must identify both the original search and the current delegation.
+The [ext4 walk](step-4-runtime-environments.md#returning-an-ext4-search-error)
+retains that request from the first directory read through a missing
+component, a regular file before a separator or an exhausted link.
 The [mount confirmation](step-4-runtime-environments.md#selecting-the-mounted-member)
 maps verified storage metadata to an object number disjoint from
 the local namespace. [Startup](step-4-runtime-environments.md#completing-the-admitted-search)

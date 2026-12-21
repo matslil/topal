@@ -620,6 +620,37 @@ interpreter modes and hosted x86-64 builds, artifact checks and results
 at `-O0` and `-O2` in 35 seconds under 512 MiB with swap disabled.
 These cases supply invented filesystem replies.
 
+### Returning an ext4 search error
+
+[TK-DEC-604](design/root-block.md#tk-ext4-program-search-001) keeps
+the [namespace request](#returning-a-mounted-search-error) with the
+[ext4 search](kernel/filesystems/ext4.t). The [hosted comparisons](tools/device-tree/README.md#check-a-program-search-on-ext4)
+start with an admitted main name on mount 7. The caller supplies
+the error numbers. No permission request follows a confirmed error.
+
+| Name | Last observation | Startup result |
+| --- | --- | --- |
+| `/tmp/lost/child` | Checked root listing lacks `lost` | `ENOENT` (`-2`) |
+| `/tmp/bin//shell/` | Child inode 13 is regular and a separator remains | `ENOTDIR` (`-20`) |
+| `/tmp/sh` | Forty supplied link replies followed by a verified short link | `ELOOP` (`-40`) |
+
+The first walk reads bitmap 3 and directory 25. An incomplete walk,
+a repeated bitmap reply, cancellation, an unexpected grant or a
+changed view cannot report absence. The second walk also reads inode
+11, bitmap 3, directory 27 and inode 13. A root grant cannot authorize
+the descent to inode 11. In the last walk only the final link comes
+from an ext4 inode. The version and stable view are required even
+when the allowance has reached zero.
+
+The first two cases passed in 181 seconds. The request and link
+cases passed in 145 seconds. Each passed both interpreter modes,
+hosted x86-64 builds, artifact checks and results at `-O0` and `-O2`
+under 512 MiB with swap disabled. Missing or invalid original names,
+changed traversal grants, an excessive remaining allowance and a
+request without final following all withheld the first block read.
+These are synthetic records. The live owner must still confirm rights,
+serialize reads and hold the mount and medium stable through the reply.
+
 ### Selecting the mounted member
 
 [TK-DEC-569](design/immutable-file-description.md#tk-vfs-search-member-001)

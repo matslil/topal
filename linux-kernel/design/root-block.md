@@ -1092,6 +1092,30 @@ regular file result. Missing permission evidence supplies no
 application error. The live owner must still enforce credentials,
 handle denials and keep the pending operation and reply together.
 
+## TK-EXT4-PROGRAM-SEARCH-001
+
+TK-DEC-604 starts a [metadata walk](#tk-ext4-stat-path-001) for a
+[mounted program request](interpreter-lookup.md#tk-vfs-search-failure-001).
+Retain the original identities, spelling and initial allowance with the
+exact delegation before the first block request. Require a present
+origin with two positive identities and nonempty pathname bytes,
+final following and a remaining allowance between zero and the initial
+allowance. Keep the existing root and child traversal checks and
+block ticket history. Only the current walk can consume replies.
+
+On stable media a [confirmed miss or regular-file obstruction](#tk-ext4-stat-result-001)
+supplies its own outcome with the retained request. Neither accepts
+an attribute grant. Report link exhaustion only on a [verified short
+link](#tk-ext4-stat-follow-001) with a matching version, a required
+follow and zero remaining allowance. A pending, failed, cancelled or
+unsupported lookup, an unexpected grant, a changed view or an ordinary
+member supplies no failure report. Leave error numbering to the
+caller. Never open a descriptor to establish failure.
+
+The owner serializes reads, confirms traversal rights for the current
+caller and keeps the namespace, object mapping and medium pinned.
+Retaining a request does not authenticate a filesystem or a grant.
+
 ## TK-EXT4-STAT-DIRECTORY-001
 
 TK-DEC-560 extends the [stat result](#tk-ext4-stat-result-001) to

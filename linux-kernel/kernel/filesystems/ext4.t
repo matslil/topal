@@ -4867,6 +4867,128 @@ pub stat-continuation is fn (result : StatFollow) -> Optional ((Int, List Int, B
     StatLinkAbsolute fields then stat-absolute-reply fields
     otherwise absent
 
+# TK-DEC-604. Retain the namespace request before the first block.
+# No operation accepts a substitute walk for a completed search.
+pub ProgramSearch is Union
+  NoProgramSearch
+  SearchingProgram : (ComponentLoad, (Int, Int, List Int), Int, (Int, List Int, Boolean, Int))
+
+search-origin? is fn ((owner : Int, version : Int, path : List Int)) -> Boolean
+  valid is path fold (not (empty? path)) { ok, b } ok and ((b > 0) and (b < 256))
+  valid and ((owner > 0) and (version > 0))
+
+search-allowance? is fn ((mount : Int, path : List Int, follow : Boolean, left : Int), initial : Int) -> Boolean
+  follow and ((left >= 0) and (left <= initial))
+
+start-program-search is fn (
+  (entry : RootEntry, origin : (Int, Int, List Int), initial : Int, query : (Int, List Int, Boolean, Int)),
+  (grant : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)), budget : (Int, Int, Int))
+) -> ProgramSearch
+  (search-origin? origin) and (search-allowance? (query, initial))
+    false then NoProgramSearch
+    true then SearchingProgram (component-load (stat-root (entry, (Some query, grant)), budget), origin, initial, query)
+
+requested-search is fn (
+  (entry : RootEntry, grant : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)), budget : (Int, Int, Int)),
+  (origin : Optional (Int, Int, List Int), initial : Int, query : (Int, List Int, Boolean, Int))
+) -> ProgramSearch
+  origin
+    None then NoProgramSearch
+    Some key then start-program-search ((entry, key, initial, query), (grant, budget))
+
+pub program-search-begin is fn (
+  (entry : RootEntry, request : Optional (Optional (Int, Int, List Int), Int, (Int, List Int, Boolean, Int))),
+  (grant : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)), budget : (Int, Int, Int))
+) -> ProgramSearch
+  request
+    None then NoProgramSearch
+    Some fields then requested-search ((entry, grant, budget), fields)
+
+program-component is fn (
+  (load : ComponentLoad, origin : (Int, Int, List Int), initial : Int, query : (Int, List Int, Boolean, Int))
+) -> ComponentLoad
+  load
+
+pub program-search-load is fn (search : ProgramSearch) -> ComponentLoad
+  search
+    NoProgramSearch then UnusableComponent
+    SearchingProgram fields then program-component fields
+
+search-progress is fn (
+  (load : ComponentLoad, origin : (Int, Int, List Int), initial : Int, query : (Int, List Int, Boolean, Int)),
+  report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
+) -> ProgramSearch
+  SearchingProgram (component-return (load, report), origin, initial, query)
+
+pub program-search-return is fn (
+  search : ProgramSearch,
+  report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
+) -> ProgramSearch
+  search
+    NoProgramSearch then NoProgramSearch
+    SearchingProgram fields then search-progress (fields, report)
+
+pub program-search-cancel is fn (search : ProgramSearch) -> ProgramSearch
+  search
+    NoProgramSearch then NoProgramSearch
+    SearchingProgram fields then cancel-program-search fields
+
+cancel-program-search is fn (
+  (load : ComponentLoad, origin : (Int, Int, List Int), initial : Int, query : (Int, List Int, Boolean, Int))
+) -> ProgramSearch
+  SearchingProgram (cancel-component load, origin, initial, query)
+
+search-descent is fn (
+  (load : ComponentLoad, origin : (Int, Int, List Int), initial : Int, query : (Int, List Int, Boolean, Int)),
+  grant : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> ProgramSearch
+  SearchingProgram (component-stat-descend (load, grant), origin, initial, query)
+
+pub program-search-descend is fn (
+  search : ProgramSearch,
+  grant : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> ProgramSearch
+  search
+    NoProgramSearch then NoProgramSearch
+    SearchingProgram fields then search-descent (fields, grant)
+
+no-search-error is fn () -> Record (request : Optional (Optional (Int, Int, List Int), Int, (Int, List Int, Boolean, Int)), missing : Boolean, not-directory : Boolean, exhausted : Boolean)
+  absent : Optional (Optional (Int, Int, List Int), Int, (Int, List Int, Boolean, Int)) is None
+  (request is absent, missing is false, not-directory is false, exhausted is false)
+
+search-stat-error is fn (
+  (origin : (Int, Int, List Int), initial : Int, query : (Int, List Int, Boolean, Int)), result : PathStat
+) -> Record (request : Optional (Optional (Int, Int, List Int), Int, (Int, List Int, Boolean, Int)), missing : Boolean, not-directory : Boolean, exhausted : Boolean)
+  absent is no-search-error ()
+  report is absent with (request is Some (Some origin, initial, query))
+  result
+    MissingStatMember then report with (missing is true)
+    StatBaseFile then report with (not-directory is true)
+    otherwise absent
+
+search-link-error is fn (
+  (origin : (Int, Int, List Int), initial : Int, query : (Int, List Int, Boolean, Int)), step : StatFollow
+) -> Record (request : Optional (Optional (Int, Int, List Int), Int, (Int, List Int, Boolean, Int)), missing : Boolean, not-directory : Boolean, exhausted : Boolean)
+  absent is no-search-error ()
+  step
+    StatLinkLimit then absent with (request is Some (Some origin, initial, query), exhausted is true)
+    otherwise absent
+
+program-search-error is fn (
+  (load : ComponentLoad, origin : (Int, Int, List Int), initial : Int, query : (Int, List Int, Boolean, Int)),
+  (grant : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int), stable : Boolean)
+) -> Record (request : Optional (Optional (Int, Int, List Int), Int, (Int, List Int, Boolean, Int)), missing : Boolean, not-directory : Boolean, exhausted : Boolean)
+  grant
+    None then search-stat-error ((origin, initial, query), component-stat ((load, Some query), (grant, stable)))
+    Some link then search-link-error ((origin, initial, query), component-stat-follow (load, (Some (query, link), stable)))
+
+pub program-search-failure is fn (
+  search : ProgramSearch, confirmation : (Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int), Boolean)
+) -> Record (request : Optional (Optional (Int, Int, List Int), Int, (Int, List Int, Boolean, Int)), missing : Boolean, not-directory : Boolean, exhausted : Boolean)
+  search
+    NoProgramSearch then no-search-error ()
+    SearchingProgram fields then program-search-error (fields, confirmation)
+
 pub component-descend is fn (
   load : ComponentLoad,
   grant : Optional ((Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int))

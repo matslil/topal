@@ -2388,6 +2388,22 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   PathSearch.test_follow PathSearch.test_delegation PathSearch.test_order PathSearch.test_search_right
 ```
 
+## Check a program search on ext4
+
+Review the [fixed records and calls](test_ext4_program_search.py),
+[root entry](test_ext4_blocks.py), [directory and inode fixtures](test_ext4_path_stat.py)
+and [namespace](test_path_search.py). The [hosted comparison](published_directory.py)
+stages CRC32C, ext4 with its directory and extent helpers, startup
+lookup and the namespace. Compare the [result and missing evidence](../../step-4-runtime-environments.md#returning-an-ext4-search-error).
+All paths and block replies are values. The named applications and
+host storage are outside the test.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_program_search.py -f -v \
+  Ext4ProgramSearch.test_missing Ext4ProgramSearch.test_obstruction \
+  Ext4ProgramSearch.test_request Ext4ProgramSearch.test_exhaustion
+```
+
 ## Check a mounted program member
 
 Review the [mount reports](test_search_member.py) and [synthetic
