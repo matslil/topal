@@ -2019,6 +2019,33 @@ The five-module case passed both interpreter modes, hosted x86-64
 builds, artifact checks and result comparisons at `-O0` and `-O2`
 in 162 seconds under 512 MiB with swap disabled.
 
+### Reading ELF metadata from an ext4 member
+
+The [combined caller](tools/device-tree/README.md#check-elf-inspection-on-ext4)
+starts from the synthetic `bin//shell` search. The [main inspection](step-4-elf-interpreter.md#keeping-the-main-inspection-together)
+chooses both windows. The VFS supplies the requests and confirms
+the pieces from the retained ext4 file. The caller supplies the
+inspection identity, the policy and file support decisions, and
+invented storage reports.
+
+| Phase | Request | Result | Allocation and data tickets |
+| --- | --- | --- | --- |
+| Prefix | 256 bytes from 0 | All 120 bytes, excluding the marker past EOF | 21, 22 |
+| Table | 56 bytes from 64 | One read-only row already seen in the prefix | 23, 24 |
+
+No table request exists before policy approval. With the original
+reader still held, the file report supplies object 101, description
+41 and a single interval at 4,096 with 120 stored bytes and 180
+declared bytes. The release result supplies no current version.
+The synthetic file has no executable segment. This observes the
+input to placement and performs no mapping or program execution.
+
+The seven-module comparison passed both interpreter modes, hosted
+x86-64 builds, artifact checks and results at `-O0` and `-O2` in
+183 seconds under 512 MiB with swap disabled.
+The [three-window comparison](#alternating-the-two-vfs-readers) also
+passed with the shared delivery helper in 209 seconds.
+
 ### Observing a short link
 
 [TK-DEC-564](design/root-block.md#tk-ext4-stat-link-001) keeps

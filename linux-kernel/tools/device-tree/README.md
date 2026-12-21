@@ -953,6 +953,21 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4ProgramRanges.test_sparse_window
 ```
 
+### Check ELF inspection on ext4
+
+Review the [synthetic file](test_ext4_inspection.py), the [two
+block observations per window](test_ext4_program_ranges.py) and
+the [private grant](test_ext4_storage.py). The five storage and VFS
+modules are joined by the x86-64 metadata reader and interpreter
+selection policy. Compare the [requests and read-only row](../../step-4-root-block.md#reading-elf-metadata-from-an-ext4-member)
+with the fixed header and table. The caller reads metadata as data
+and checks the result again after the reference is released.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_inspection.py -f -v \
+  Ext4Inspection.test_direct
+```
+
 ### Check a directory stat result
 
 Review the [inode cases](test_ext4_path_stat.py) and [mount grants](test_range_file.py).

@@ -30,33 +30,19 @@ grant is (confirmed is key, query is q, view is file-id, maximum is 4096, capaci
 main is acquire ((member, approved), owner)
 readers is both-files ((main, other, key), grant)
 stores is join-files (storage, second-store)
-""" + """
+"""
+BLOCK_REPORTS = """
 no-reports : List ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int) is Empty
 after-pair : Function is { (state, selection) } state
 before-last : Function is { (state, selection) } selection
 """
 
 
-class Ext4ProgramRanges(StorageComparison):
-    def compare_text(self, body, libraries, modules, answer, *, check_file=False):
-        super().compare_text(body, libraries + VFS_LIBRARY, [*modules, IMMUTABLE],
-                             answer, check_file=check_file)
-
-    def test_interleave(self):
-        # The second window repeats the same prefix through a different
-        # description. Both readers must agree with the provider at each step.
-        setup = self.bind("submitted", SUBMITTED) + self.bind("spelling", PATH) + ACQUIRE
-        cases = []
-        readers, stores = "readers", "stores"
-        for label, tag, description, offset, count, block in (
-            ("front", 4, 41, 0, 64, 21),
-            ("alias", 4, 42, 0, 64, 25),
-            ("end", 5, 41, 64, 128, 23),
-        ):
-            ticket = (tag, 101, description, offset, count)
-            data = DATA[offset:offset + count]
-            setup += f"""
-{label}-read is begin-read ({readers}, (256, Some {display(ticket)}))
+def read_window(label, readers, stores, ticket, block):
+    # All callers use fixed Topal bindings and two complete block
+    # observations. The file reader selects the actual transfer sizes.
+    return f"""
+{label}-read is begin-read ({readers}, (256, {ticket}))
 {label}-request is ask-read {label}-read
 {label}-load is start-read ({stores}, (answer-read {label}-read, {label}-request))
 {label}-allocation is select-block (load {label}-load)
@@ -69,6 +55,28 @@ class Ext4ProgramRanges(StorageComparison):
 {label}-answer is answer-read {label}-next
 {label}-idle is finish ({label}-collection, {label}-answer)
 """
+
+
+class Ext4ProgramRanges(StorageComparison):
+    def compare_text(self, body, libraries, modules, answer, *, check_file=False):
+        super().compare_text(body, libraries + VFS_LIBRARY, [*modules, IMMUTABLE],
+                             answer, check_file=check_file)
+
+    def test_interleave(self):
+        # The second window repeats the same prefix through a different
+        # description. Both readers must agree with the provider at each step.
+        setup = self.bind("submitted", SUBMITTED) + self.bind("spelling", PATH) + ACQUIRE
+        setup += BLOCK_REPORTS
+        cases = []
+        readers, stores = "readers", "stores"
+        for label, tag, description, offset, count, block in (
+            ("front", 4, 41, 0, 64, 21),
+            ("alias", 4, 42, 0, 64, 25),
+            ("end", 5, 41, 64, 128, 23),
+        ):
+            ticket = (tag, 101, description, offset, count)
+            data = DATA[offset:offset + count]
+            setup += read_window(label, readers, stores, display(Some(ticket)), block)
             cases.extend([
                 (f"{label}-request", display(Some((description, VIEW, offset, len(data))))),
                 (f"{label}-allocation", plan(block, 3)),
