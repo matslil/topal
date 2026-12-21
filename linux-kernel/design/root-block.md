@@ -840,6 +840,13 @@ The owner authorizes inspection before the request, consumes the
 initial grant once and retires the storage state on release. No
 metadata report by itself permits a read.
 
+For a [mounted interpreter](interpreter-file.md#tk-vfs-range-retained-001)
+retain its own completed search and private grant. Use its description
+for both the first [window](interpreter-file.md#tk-vfs-range-retained-window-001)
+and all subsequent collections. Each file keeps its own storage state.
+The same block may supply both reads. Require a fresh ticket and
+allocation check for each.
+
 ## TK-EXT4-FILE-COLLECTION-001
 
 TK-DEC-549 binds [each piece](#tk-ext4-file-load-001) to the

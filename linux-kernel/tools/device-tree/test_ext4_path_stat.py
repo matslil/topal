@@ -42,10 +42,10 @@ class StatComparison(LookupComparison):
     show_stages = True
 
     def compare_path(self, cases, extra="", *, path=b"bin//shell", stop=21,
-                     block=ONE, follow=False, allowance=3, file_id=FILE):
+                     block=ONE, follow=False, allowance=3, file_id=FILE, mount=7):
         setup = self.bind("path", path) + self.bind_block("first", block)
         setup += LOAD + f"""
-q is (7, path, {display(follow)}, {allowance})
+q is ({mount}, path, {display(follow)}, {allowance})
 budget is (15, {stop}, 1024)
 root-id is {display(ROOT)}
 folder-id is {display(FOLDER)}
@@ -57,13 +57,13 @@ file-id is {display(file_id)}
         item = inode(11, size=1024, sectors=sectors, flags=flags, mapping=leaf((0, 1, 27)))
         return self.bind("directory", item) + RECORD
 
-
-class Ext4PathStat(StatComparison):
-    def child(self, *, mode=0o644):
-        item = inode(13, mode=0o100000 | mode, size=5, sectors=2, mapping=leaf((0, 1, 30)))
+    def child(self, *, mode=0o644, size=5):
+        item = inode(13, mode=0o100000 | mode, size=size, sectors=2, mapping=leaf((0, 1, 30)))
         return (self.folder() + self.bind_block("second", directory())
                 + self.bind("file-data", item) + CHILD + END)
 
+
+class Ext4PathStat(StatComparison):
     def test_child(self):
         request = display(Some((7, b"bin//shell", False, 3)))
         self.compare_path([

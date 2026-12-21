@@ -1868,6 +1868,37 @@ pathname metadata and application open controls passed again
 in 91 and 75 seconds respectively. These inputs consist of
 synthetic records, byte lists and receipts.
 
+### Reading two interpreter windows on ext4
+
+The [storage comparison](tools/device-tree/README.md#check-interpreter-reads-on-ext4)
+holds the original on mount 7. A completed ext4 search on mount 8
+returns the metadata for `bin//shell`. The caller supplies the approved
+interpreter selection and two tickets with the same shape as the
+[header and table requests](step-4-elf-interpreter.md#checking-both-files-through-a-mount).
+The [VFS](kernel/vfs/immutable-file.t) retains the second file as
+object 102 on description 42. The [provider](kernel/filesystems/ext4.t)
+checks that identity against the pin and carries the completed
+collection into the next read.
+
+| File interval | Allocation block 3 | Data block 30 | Returned bytes |
+| --- | --- | --- | --- |
+| 0 through 63 | Ticket 21 | Ticket 22 | 0 through 63 |
+| 64 through 119 | Ticket 23 | Ticket 24 | 64 through 119 |
+
+The same block contains `TAIL` after the file. Neither reply includes
+it. A provider with description 41 cannot start the first read.
+The earlier response for ticket 22 cannot satisfy ticket 24, even
+for identical block bytes. The exclusive ticket limit of 25 prevents
+a third read from that collection.
+
+The [five-module caller](tools/device-tree/test_ext4_interpreter.py)
+passed both interpreter modes, hosted x86-64 builds, artifact checks
+and result comparisons at `-O0` and `-O2` under 512 MiB with swap
+disabled. I checked file identity, ticket reuse and byte boundaries
+as high risk. The numbered bytes and block observations are synthetic.
+This tests storage delivery separately from ELF interpretation.
+It does not establish a live mount or guest execution.
+
 ### Observing a short link
 
 [TK-DEC-564](design/root-block.md#tk-ext4-stat-link-001) keeps

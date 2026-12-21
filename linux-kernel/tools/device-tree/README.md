@@ -883,6 +883,21 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4Open.test_open_load
 ```
 
+### Check interpreter reads on ext4
+
+Review the [two-window caller](test_ext4_interpreter.py), [synthetic
+component walk](test_ext4_path_stat.py) and [second reader](test_range_retained_window.py).
+This adds the immutable file module to the four ext4 comparison
+dependencies. Check the [four block tickets and two byte lists](../../step-4-root-block.md#reading-two-interpreter-windows-on-ext4).
+All storage observations come from fixed data. The separate [file
+table comparison](#check-both-mounted-file-tables) checks who issues
+the interpreter requests.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_interpreter.py -f -v \
+  Ext4Interpreter.test_windows
+```
+
 ### Check a directory stat result
 
 Review the [inode cases](test_ext4_path_stat.py) and [mount grants](test_range_file.py).
