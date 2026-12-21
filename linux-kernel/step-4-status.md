@@ -499,6 +499,8 @@ ELF handler's decline of a five-byte text file.
 One [main inspection](step-4-elf-interpreter.md#keeping-the-main-inspection-together)
 now carries the prefix approval through the table and optional
 interpreter name. It checks overlapping bytes before lookup.
+A [missing interpreter on ext4](step-4-elf-interpreter.md#looking-up-a-missing-interpreter-on-ext4)
+returns a search error bound to the main description.
 The [paired inspection](step-4-elf-interpreter.md#continuing-inspection-with-the-interpreter)
 checks the selected name before requesting the second header and
 keeps the original main records through the interpreter table.

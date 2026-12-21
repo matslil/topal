@@ -149,6 +149,25 @@ pinning the interpreter, file verification and dynamic loading remain
 open. All inputs were synthetic. The [private diagnostic](step-4-status.md#diagnostic-handoff)
 remains paused.
 
+### Looking up a missing interpreter on ext4
+
+The [mounted comparison](tools/device-tree/README.md#check-the-interpreter-name-on-ext4)
+starts with a single `PT_INTERP` record at offset 64. Its ten bytes
+at offset 120 spell `/tmp/lost` and a terminating zero. Object 101
+and description 41 identify the main file. The two metadata replies
+carry that identity and distinct read tickets.
+
+The [ext4 directory search](step-4-runtime-environments.md#returning-an-ext4-search-error)
+confirms that `lost` is absent under mount 7. The [interpreter resolver](kernel/arch/x86_64/linux/elf64-programs.t)
+returns `ENOENT` without requesting execution permission or retaining
+a second description. An error for description 42 or for caller 31
+and image 7 leaves the outcome unknown even with identical spelling.
+The comparison supplies invented metadata and directory bytes. It
+does not establish an executable image or launch an interpreter.
+Both interpreter modes, hosted x86-64 builds, artifact checks and
+results at `-O0` and `-O2` passed in 61 seconds under 512 MiB with
+swap disabled.
+
 ## Holding the selected file
 
 [TK-DEC-407](design/interpreter-file.md#tk-vfs-retained-file-001)

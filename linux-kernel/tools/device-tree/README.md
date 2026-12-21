@@ -2404,6 +2404,18 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4ProgramSearch.test_request Ext4ProgramSearch.test_exhaustion
 ```
 
+## Check the interpreter name on ext4
+
+Inspect the [caller](test_ext4_interpreter_search.py), [table row](test_elf_interpreter.py)
+and [ext4 setup](#check-a-program-search-on-ext4). This case stages
+the Linux ELF reader and interpreter policy in place of startup lookup.
+Compare the [missing name and mismatched identities](../../step-4-elf-interpreter.md#looking-up-a-missing-interpreter-on-ext4).
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_interpreter_search.py -f -v \
+  Ext4InterpreterSearch.test_missing
+```
+
 ## Check a mounted program member
 
 Review the [mount reports](test_search_member.py) and [synthetic
