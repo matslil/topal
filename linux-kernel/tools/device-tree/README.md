@@ -2648,6 +2648,19 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   ElfSession.test_pair ElfSession.test_direct ElfSession.test_admission ElfSession.test_freshness ElfSession.test_withheld
 ```
 
+## Check what can be staged
+
+Review the [transfer cases](test_elf_transfer.py), [text and numeric
+rows](test_elf_session.py) and [load policy](../../kernel/policy/elf-loads.t).
+Check the [retained answer and observed bytes](../../step-4-elf-interpreter.md#checking-the-source-before-staging)
+for the main file and interpreter, including both zero pieces.
+The comparisons use ordinary list values throughout.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_elf_transfer.py -f -v \
+  ElfTransfer.test_pair ElfTransfer.test_direct ElfTransfer.test_admission ElfTransfer.test_receipt
+```
+
 ## Check segment content receipts
 
 Review the [numeric intervals and byte observations](test_elf_segments.py).

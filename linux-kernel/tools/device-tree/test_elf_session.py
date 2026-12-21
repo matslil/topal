@@ -44,9 +44,7 @@ env : List Int is {display(b"K=A" + bytes(1))}
 path : List Int is {display(b"/bin/demo" + bytes(1))}
 copied is (selection is choice, arguments is arg, environment is env, filename is path)
 """
-PIECES = f"""
-phase is start-load ((reserved, copied), (live, 11, 15, 256))
-a is next-load (phase, live)
+CONTENT = f"""
 eight : List Int is {display(b"abcdefgh")}
 sixteen is eight concat eight
 chunk32 is sixteen concat sixteen
@@ -55,6 +53,10 @@ body is (block concat block) concat (block concat (chunk32 concat eight))
 ok : List Int is {display(b"ok")}
 zeros : List Int is {display(bytes(2))}
 missing-bytes : Optional List Int is None
+"""
+PIECES = CONTENT + """
+phase is start-load ((reserved, copied), (live, 11, 15, 256))
+a is next-load (phase, live)
 first-report is (part is a part, ticket is a read, bytes is Some body, observed is Some body)
 after-a is accept-load ((phase, live), first-report)
 b is next-load (after-a, live)

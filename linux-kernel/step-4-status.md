@@ -531,6 +531,8 @@ byte window for the target.
 The [load session](step-4-elf-interpreter.md#keeping-one-caller-through-all-segment-reads)
 binds both files to one caller, successor and copied input. It
 withholds the startup proposal until all receipts agree.
+The [staging check](step-4-elf-interpreter.md#checking-the-source-before-staging)
+retains the confirmed file bytes separately from the owner's observation.
 The [x86-64 adapter](step-4-runtime-environments.md#checking-the-entry-after-loading)
 uses those exact bounds and rechecks the name and both vectors.
 One missing byte of usable stack prevents the entry proposal.

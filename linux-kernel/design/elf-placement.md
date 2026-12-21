@@ -156,3 +156,29 @@ The owner serializes the operation. It discards superseded values,
 keeps the original approvals and reservations current, prevents ticket
 and identity reuse and erases rejected copies. No record can attest
 to its own freshness or authorize a process transition.
+
+## TK-LINUX-ELF-TRANSFER-001
+
+TK-DEC-587 starts one [session](#tk-linux-elf-load-session-001) from
+the current load inputs, reservation offer, copied request and
+owner observations. Use the same file versions for reservation and
+the first piece. A successful placement without entry coverage
+still cannot start this operation.
+
+Before offering data for private staging, check the current session
+and the [reader answer](interpreter-file.md#tk-vfs-program-ranges-001).
+Require the exact ticket and a full list of octets for a file piece.
+For a zero tail require both fields absent. Keep the session, ticket
+and checked bytes together. Never synthesize a file response or
+allocate a list of zeros from the declared size. A missing or
+invalid answer leaves no transfer.
+
+Recheck the current owners before exposing the piece and its bytes.
+The zero flag and count specify a zero piece. An absent piece permits
+no staging at all. The owner returns the complete piece identifier
+and an independent observation of the staged data. Compare against
+the retained source using the [segment receipt rules](#tk-linux-elf-segments-001)
+and current owners. The reply cannot replace the original source.
+Discard the transfer after one reply. The owner must serialize
+delivery, retire earlier values, abandon failed sessions and check
+the actual staging destination separately.

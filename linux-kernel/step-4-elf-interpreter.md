@@ -792,6 +792,32 @@ both interpreter modes and hosted x86-64 at `-O0` and `-O2` under
 512 MiB with swap disabled. I reviewed page rounding, occupied
 ranges, boundary equality and file identity as high risk.
 
+## Checking the source before staging
+
+[TK-DEC-587](design/elf-placement.md#tk-linux-elf-transfer-001)
+connects the [reservation](#checking-file-and-stack-reservations-together)
+and [session](#keeping-one-caller-through-all-segment-reads) to the
+private reader answer. The [four cases](tools/device-tree/test_elf_transfer.py)
+use the same numeric positions and invented text as the session cases.
+The [load policy](kernel/policy/elf-loads.t) now retains the original
+ticket and data through a separate staging observation. The receipt
+supplies only the piece identity and observed bytes.
+
+The direct load has two pieces. The pair adds two more. An absent
+reader answer is valid for zeros only. Supplying even an empty byte
+list for zeros fails. A short, long or non-octet result for the
+two-byte file request supplies no data for staging. Losing the second
+file hides an accepted piece and its bytes. Changing the successor
+or the observed data prevents advancement.
+
+The [four comparisons](tools/device-tree/README.md#check-what-can-be-staged),
+five [session cases](tools/device-tree/test_elf_session.py) and seven
+[segment controls](tools/device-tree/test_elf_segments.py) passed
+both interpreter modes and hosted x86-64 at `-O0` and `-O2`
+under 512 MiB with swap disabled. I checked the retained source,
+premature disclosure and exact receipt as high risk. The cases
+provide no evidence of actual memory installation.
+
 ## Keeping one caller through all segment reads
 
 [TK-DEC-581](design/elf-placement.md#tk-linux-elf-load-session-001)

@@ -768,11 +768,13 @@ no-data? is fn (data : Optional List Int) -> Boolean
     None then true
     Some bytes then false
 
+segment-octets? is fn (data : List Int) -> Boolean
+  data fold true { ok, byte } ok and ((byte >= 0) and (byte <= 255))
+
 same-source? is fn (data : Optional List Int, observed : List Int) -> Boolean
-  valid is observed fold true { ok, byte } ok and ((byte >= 0) and (byte <= 255))
   data
     None then false
-    Some bytes then valid and (bytes = observed)
+    Some bytes then (segment-octets? observed) and (bytes = observed)
 
 source-ticket? is fn (
   expected : (Int, Int, Int, Int, Int), ticket : Optional (Int, Int, Int, Int, Int)
@@ -1061,3 +1063,81 @@ pub load-result is fn (
   session
     NoLoadSession then no-loaded-program ()
     BoundLoad data then finish-load (data, live)
+
+# TK-DEC-587. Admit the placement and the copied request together.
+pub load-program is fn (
+  (inputs : Record (order : List (Int, Int), main : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)), interpreter : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)), versions : List (Int, Int, Int)), offer : Record (main : Optional (Int, Int, Int), interpreter : Optional (Int, Int, Int), page : Int, minimum : Int, ceiling : Int, occupied : List (Int, Int), low : Int, high : Int)),
+  (request : Record (selection : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int), arguments : List Int, environment : List Int, filename : List Int), live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int)), first : Int, stop : Int, limit : Int)
+) -> LoadSession
+  reserved is reserve-program (inputs, offer)
+  load-begin ((reserved, request), (live, first, stop, limit))
+
+# Retain the reader's answer until the independent staging receipt.
+pub LoadTransfer is Union
+  NoLoadTransfer
+  StagingPiece : (LoadSession, Optional (Int, Int, Int, Int, Int), Optional List Int)
+
+full-source? is fn (data : Optional List Int, count : Int) -> Boolean
+  data
+    None then false
+    Some bytes then ((entry-count bytes) = count) and (segment-octets? bytes)
+
+checked-source? is fn (
+  (part : (Int, Int, Int, Int, Int, Int, Boolean), read : Optional (Int, Int, Int, Int, Int)),
+  answer : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+) -> Boolean
+  read
+    None then no-source? (answer ticket, answer bytes)
+    Some expected then (source-ticket? (expected, answer ticket)) and (full-source? (answer bytes, segment-count part))
+
+stage-piece is fn (
+  (session : LoadSession, answer : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)), valid : Boolean
+) -> LoadTransfer
+  valid
+    false then NoLoadTransfer
+    true then StagingPiece (session, answer ticket, answer bytes)
+
+pub load-stage is fn (
+  (session : LoadSession, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))),
+  answer : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+) -> LoadTransfer
+  request is load-next (session, live)
+  request part
+    None then NoLoadTransfer
+    Some part then stage-piece ((session, answer), checked-source? ((part, request read), answer))
+
+no-transfer is fn () -> Record (part : Optional (Int, Int, Int, Int, Int, Int, Boolean), bytes : Optional List Int)
+  missing : Optional (Int, Int, Int, Int, Int, Int, Boolean) is None
+  absent : Optional List Int is None
+  (part is missing, bytes is absent)
+
+current-transfer is fn (
+  (session : LoadSession, ticket : Optional (Int, Int, Int, Int, Int), data : Optional List Int),
+  live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))
+) -> Record (part : Optional (Int, Int, Int, Int, Int, Int, Boolean), bytes : Optional List Int)
+  request is load-next (session, live)
+  request part
+    None then no-transfer ()
+    Some fields then (part is Some fields, bytes is data)
+
+pub load-transfer is fn (
+  transfer : LoadTransfer, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))
+) -> Record (part : Optional (Int, Int, Int, Int, Int, Int, Boolean), bytes : Optional List Int)
+  transfer
+    NoLoadTransfer then no-transfer ()
+    StagingPiece data then current-transfer (data, live)
+
+receive-transfer is fn (
+  (session : LoadSession, ticket : Optional (Int, Int, Int, Int, Int), data : Optional List Int),
+  (live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int)), receipt : Record (part : Optional (Int, Int, Int, Int, Int, Int, Boolean), observed : Optional List Int))
+) -> LoadSession
+  reply is (part is receipt part, ticket is ticket, bytes is data, observed is receipt observed)
+  load-confirm ((session, live), reply)
+
+pub load-receive is fn (
+  (transfer : LoadTransfer, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))),
+  receipt : Record (part : Optional (Int, Int, Int, Int, Int, Int, Boolean), observed : Optional List Int)
+) -> LoadSession
+  transfer
+    NoLoadTransfer then NoLoadSession
+    StagingPiece data then receive-transfer (data, (live, receipt))
