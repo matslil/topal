@@ -189,6 +189,31 @@ a separate byte list. Both interpreter modes and hosted x86-64 builds,
 artifact checks and results at `-O0` and `-O2` passed in 112 seconds
 under 512 MiB with swap disabled.
 
+### Returning an absolute interpreter link to the process root
+
+[TK-DEC-606](design/root-block.md#tk-ext4-program-restart-001)
+continues the same search after the namespace resolves an absolute
+link. In the [hosted case](tools/device-tree/README.md#check-the-interpreter-name-on-ext4),
+the main file requests `/tmp/sh//busybox`. Inode 13 returns `/tmp`
+and the untouched suffix `//busybox`. The process root selects
+mount 7 again with 39 expansions left. No relative search is available.
+
+The root owner grants the new delegation. Reusing the link inode
+ticket 17, the original request or another main description cannot
+start that walk. Tickets 18 through 20 read the bitmap, directory
+and inode 11. The mount maps the verified regular file to object
+102. A changed request, unstable metadata or the old link version
+cannot supply the fields for this mapping.
+
+The permission request keeps main object 101, description 41 and the
+original spelling alongside object 102, size 5 and mode `0755`. Only
+approval for that request produces the key for description 42. The
+five-byte fixture tests selection only. It supplies no interpreter
+contents, live access decision or proof of writer exclusion.
+The comparison passed both interpreter modes, hosted x86-64 builds,
+artifact checks and results at `-O0` and `-O2` in 131 seconds under
+512 MiB with swap disabled.
+
 ## Holding the selected file
 
 [TK-DEC-407](design/interpreter-file.md#tk-vfs-retained-file-001)

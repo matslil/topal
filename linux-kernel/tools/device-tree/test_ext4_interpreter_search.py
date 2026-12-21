@@ -4,8 +4,10 @@ import unittest
 
 from published_directory import LINUX_LIBRARY, VFS_LIBRARY
 from test_device_tree import Some, display
-from test_elf_interpreter import POLICY, SELECTION, TABLE, row
-from test_ext4_follow import NAMES
+from test_elf_interpreter import FILE, POLICY, SELECTION, TABLE, row
+from test_ext4_extents import leaf
+from test_ext4_follow import DESTINATION, NAMES
+from test_ext4_inode import inode
 from test_ext4_iteration import plan
 from test_ext4_link import link_inode
 from test_ext4_program_search import ProgramSearchComparison, TREE
@@ -101,6 +103,64 @@ decision is observe (checked, stable)
         ], setup, start=self.metadata(path), block=NAMES, stop=20, finish=RESOLVE + """
 returned is vfs namespace namespace-fail-search (revised, decision)
 answer is vfs namespace namespace-end-search (returned, task)
+""")
+
+    def test_absolute(self):
+        self.sources = [TABLE, SELECTION, FILE, TREE]
+        path, text = b"sh//busybox", b"/tmp"
+        origin = (101, 41, b"/tmp/sh//busybox")
+        prior = (7, path, True, 40)
+        next_query = (7, b"busybox", True, 39)
+        expected = (*origin, 102, 5, 0o755)
+        target = inode(11, mode=0o100755, size=5, links=1, sectors=2, mapping=leaf((0, 1, 30)))
+        setup = (self.bind("link-data", link_inode(text)) + redirect(text)
+                 + self.bind("target-data", target) + self.bind("key", next_query[1]) + f"""
+start-again is filesystems ext4 program-search-restart
+new-query is (7, key, true, 39)
+new-grant is Some (new-query, root-id)
+inputs is (new-grant, (18, 21, 1024))
+changed is Some (Some (101, 42, spelling), 40, new-query)
+continued is start-again ((redirected, entry, delegated), inputs)
+read-again is accept (continued, (waiting is false, delivered is Some (facts, 18, 3072, 1024, bitmap)))
+matched is accept (read-again, (waiting is false, delivered is Some (facts, 19, 25600, 1024, first)))
+selected is accept (matched, (waiting is false, delivered is Some (facts, 20, 10752, 256, target-data)))
+decision is observe (selected, stable)
+member is filesystems ext4 program-search-member
+dest-id is {display(DESTINATION)}
+confirmed is (Some dest-id, true)
+details is member ((selected, delegated), confirmed)
+pin is vfs immutable-file range-pin-member
+map-file is vfs immutable-file range-member-choice
+pinned is pin (details, Some (task origin, new-query, 8, dest-id, 102))
+choice is map-file pinned
+chosen is vfs namespace namespace-select-search (revised, choice)
+answer is vfs namespace namespace-end-search (chosen, task)
+""")
+        self.compare_search(path, [
+            ("replacement", display(Some((prior, text, b"//busybox")))),
+            ("delegated", display(Some((Some(origin), 40, next_query)))),
+            ("query (load restarted)", "None"),
+            ("query (load (start-again ((redirected, entry, changed), inputs)))", "None"),
+            ("query (load (start-again ((redirected, entry, requested), (root-grant, (18, 21, 1024)))))", "None"),
+            ("query (load (start-again ((redirected, entry, delegated), (new-grant, (17, 21, 1024)))))", "None"),
+            ("query (load continued)", plan(18, 3)),
+            ("query (load read-again)", plan(19, 25)),
+            ("decision request", "None"),
+            ("member ((selected, changed), confirmed)", "None"),
+            ("member ((selected, requested), confirmed)", "None"),
+            ("member ((selected, delegated), (Some dest-id, false))", "None"),
+            ("member ((selected, delegated), (Some link-id, true))", "None"),
+            ("permission", display(Some(expected))),
+            ("retain (resolution, 42)", "None"),
+            ("retain (approved, 42)", display(Some((*expected, 42)))),
+            ("retain (refused, 42)", "None"),
+        ], setup, start=self.metadata(path), block=NAMES, finish="""
+resolution is linux elf64-programs interpreter-resolve (step, answer)
+permission is linux elf64-programs interpreter-check resolution
+authorize is linux elf64-programs interpreter-authorize
+approved is authorize (resolution, (permission, Some 0))
+refused is authorize (resolution, (permission, Some (-13)))
+retain is linux elf64-programs interpreter-retention-key
 """)
 
 

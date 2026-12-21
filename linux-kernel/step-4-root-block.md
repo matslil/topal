@@ -3587,6 +3587,17 @@ were checked for these two callers.
 | Publication | `54ba5288a0b6bf0984a68362caf7218a32118a52fc46660edba329265cc44711` |
 | Retry | `936d66c43dbdd5cbf63bd499f526272fe5fce0ac6389685578fbb0dc109b7779` |
 
+The [program search](step-4-runtime-environments.md#returning-an-ext4-search-error)
+and [link continuations](step-4-elf-interpreter.md#following-an-interpreter-link-on-ext4)
+change the namespace and ext4 dependencies. The [source comparison](tools/device-tree/ext4_queue_inputs.py)
+gave these new identities. The earlier resource measurements refer
+to different inputs. No resource measurement was repeated.
+
+| Caller | Input SHA-256 with program search and link continuations |
+| --- | --- |
+| Publication | `b9b0fb37ebb68152c2c984f9c864f029bf7b91bd6baa719c492b36ce7159fb35` |
+| Retry | `1f151e988fb55a44ddc2564cd9b01e2846175584bd8ddb92da39a3c337285710` |
+
 #### Hosted compiler resources
 
 The initial `bin` case passed both interpreter modes. The unoptimized

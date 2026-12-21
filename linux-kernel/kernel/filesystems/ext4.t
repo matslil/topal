@@ -5161,6 +5161,51 @@ pub stat-restart-root is fn (
     StatLinkAbsolute fields then stat-restart-absolute (fields, (entry, request, grant))
     otherwise UnavailableWalk
 
+# TK-DEC-606. A return to the process root can select a different
+# mount. Only the namespace can supply its new delegation.
+restart-program-root is fn (
+  (source : StatFollow, origin : (Int, Int, List Int), initial : Int),
+  (entry : RootEntry, request : Optional (Optional (Int, Int, List Int), Int, (Int, List Int, Boolean, Int)),
+   grant : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)), budget : (Int, Int, Int))
+) -> ProgramSearch
+  request
+    None then NoProgramSearch
+    Some pending then restart-program-request ((source, origin, initial, entry, grant, budget), pending)
+
+restart-program-request is fn (
+  (source : StatFollow, origin : (Int, Int, List Int), initial : Int, entry : RootEntry,
+   grant : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)), budget : (Int, Int, Int)),
+  (returned : Optional (Int, Int, List Int), allowance : Int, query : (Int, List Int, Boolean, Int))
+) -> ProgramSearch
+  same-program-origin? ((origin, initial), (returned, allowance))
+    false then NoProgramSearch
+    true then SearchingProgram (component-load (stat-restart-root ((source, entry), (Some query, grant)), budget), origin, initial, query)
+
+pub program-search-restart is fn (
+  (redirect : ProgramRedirect, entry : RootEntry, request : Optional (Optional (Int, Int, List Int), Int, (Int, List Int, Boolean, Int))),
+  (grant : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)), budget : (Int, Int, Int))
+) -> ProgramSearch
+  redirect
+    NoProgramRedirect then NoProgramSearch
+    RedirectedProgram fields then restart-program-root (fields, (entry, request, grant, budget))
+
+checked-search-member is fn (
+  (load : ComponentLoad, origin : (Int, Int, List Int), initial : Int, query : (Int, List Int, Boolean, Int)),
+  (request : Optional (Optional (Int, Int, List Int), Int, (Int, List Int, Boolean, Int)),
+   grant : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int), stable : Boolean)
+) -> PathStat
+  matches-program-request? ((origin, initial, query), request)
+    false then UnavailablePathStat
+    true then component-stat ((load, Some query), (grant, stable))
+
+pub program-search-member is fn (
+  (search : ProgramSearch, request : Optional (Optional (Int, Int, List Int), Int, (Int, List Int, Boolean, Int))),
+  (grant : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int), stable : Boolean)
+) -> Optional ((Int, List Int, Boolean, Int), Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  search
+    NoProgramSearch then path-stat-fields UnavailablePathStat
+    SearchingProgram fields then path-stat-fields (checked-search-member (fields, (request, grant, stable)))
+
 same-opening? is fn (
   (mount : Int, path : Optional List Int, id : Int, write : Boolean, required : Boolean, follow : Boolean, limit : Int),
   (owner : Int, name : Optional List Int, proposal : Int, writing : Boolean, directory : Boolean, following : Boolean, left : Int)

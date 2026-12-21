@@ -1133,6 +1133,26 @@ initial allowance again. A failure at the new location belongs only
 to the new delegation. Never resume the relative search for an
 absolute replacement or a terminal result.
 
+## TK-EXT4-PROGRAM-RESTART-001
+
+TK-DEC-606 handles an [absolute program link](#tk-ext4-program-link-001).
+Return the replacement and suffix to the namespace for traversal
+from the process root. If the namespace delegates again, require the
+same original identities, spelling and initial allowance. The owner
+provides a fresh grant for the exact destination and its root version.
+Use the [absolute metadata restart](#tk-ext4-stat-restart-001) to
+preserve earlier ticket exclusions, final following and a strictly
+reduced allowance. The namespace may have consumed additional links.
+Never treat the grant alone as a namespace reply.
+
+Before handing a selected member to the [VFS](immutable-file-description.md#tk-vfs-search-member-001),
+check the entire pending request against the retained walk. Require
+a stable metadata grant for the selected version. Only a verified
+member can supply fields for the mount's independent object mapping.
+Keep the submitted spelling and main file identity through the
+[interpreter permission check](interpreter-lookup.md#tk-x64-elf-search-001).
+The live owner still has to pin the mount and validate the grant.
+
 ## TK-EXT4-STAT-DIRECTORY-001
 
 TK-DEC-560 extends the [stat result](#tk-ext4-stat-result-001) to

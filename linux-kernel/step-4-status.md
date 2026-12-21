@@ -501,6 +501,10 @@ now carries the prefix approval through the table and optional
 interpreter name. It checks overlapping bytes before lookup.
 A [missing interpreter on ext4](step-4-elf-interpreter.md#looking-up-a-missing-interpreter-on-ext4)
 returns a search error bound to the main description.
+The [relative link](step-4-elf-interpreter.md#following-an-interpreter-link-on-ext4)
+keeps that identity through a second directory search. An
+[absolute link](step-4-elf-interpreter.md#returning-an-absolute-interpreter-link-to-the-process-root)
+returns to the process root before the new member is selected.
 The [paired inspection](step-4-elf-interpreter.md#continuing-inspection-with-the-interpreter)
 checks the selected name before requesting the second header and
 keeps the original main records through the interpreter table.
