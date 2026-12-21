@@ -2587,6 +2587,19 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   ElfReservation.test_rounding ElfReservation.test_bounds ElfReservation.test_joint ElfReservation.test_versions
 ```
 
+## Check one load session
+
+Review the [five comparisons](test_elf_session.py), the [reservation
+inputs](test_elf_reservation.py) and the [policy](../../kernel/policy/elf-loads.t).
+Check the [four paired receipts](../../step-4-elf-interpreter.md#keeping-one-caller-through-all-segment-reads)
+and the two direct receipts. Input consists of invented numbers,
+text and zeros. No file or guest supplies the data.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_elf_session.py -f -v \
+  ElfSession.test_pair ElfSession.test_direct ElfSession.test_admission ElfSession.test_freshness ElfSession.test_withheld
+```
+
 ## Check segment content receipts
 
 Review the [numeric intervals and byte observations](test_elf_segments.py).

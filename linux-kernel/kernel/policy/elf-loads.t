@@ -941,3 +941,123 @@ pub reserve-program is fn (
   pages
     None then NoReservedProgram
     Some stack then retain-reservation (place-program (files, (offer main, offer interpreter, offer page, offer minimum, offer ceiling, (offer occupied) append stack)), keep)
+
+# TK-DEC-581. The immutable request stays with the reserved placement.
+# Only a completed segment plan can supply the final startup fields.
+pub LoadSession is Union
+  NoLoadSession
+  BoundLoad : (SegmentPlan, ((Int, Int, Int, Int, Int, Int), Int, Int, Int), (Int, Int), Int, Int, (List Int, List Int, List Int))
+
+hold-load is fn (
+  plan : SegmentPlan,
+  (choice : ((Int, Int, Int, Int, Int, Int), Int, Int, Int), successor : (Int, Int), low : Int, high : Int, copy : (List Int, List Int, List Int))
+) -> LoadSession
+  plan
+    NoSegmentPlan then NoLoadSession
+    otherwise BoundLoad (plan, choice, successor, low, high, copy)
+
+proposal-owner is fn (
+  (life : Int, generation : Int, page : Int, main : Int, table : Int, count : Int, initial : Int, bias : Int)
+) -> (Int, Int)
+  (life, generation)
+
+begin-pieces is fn (
+  (source : (Int, Int, Int, Int, Int, Int), object : Int, description : Int, size : Int, facts : (Int, Int, Int, Int, Int, Int, Int, Int)),
+  (layout : ProgramPlacement, low : Int, high : Int, copy : (List Int, List Int, List Int), files : List (Int, Int, Int), first : Int, stop : Int, limit : Int)
+) -> LoadSession
+  plan is segment-start (layout, (files, first, stop, limit))
+  hold-load (plan, ((source, object, description, size), proposal-owner facts, low, high, copy))
+
+begin-reserved is fn (
+  (layout : ProgramPlacement, low : Int, high : Int),
+  (request : Record (selection : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int), arguments : List Int, environment : List Int, filename : List Int), live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int)), first : Int, stop : Int, limit : Int)
+) -> LoadSession
+  receipt is (selection is request selection, running is live running, successor is live successor, files is live files)
+  copy is (request arguments, request environment, request filename)
+  proposed-startup (layout, receipt)
+    None then NoLoadSession
+    Some fields then begin-pieces (fields, (layout, low, high, copy, live files, first, stop, limit))
+
+pub load-begin is fn (
+  (reserved : ReservedProgram, request : Record (selection : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int), arguments : List Int, environment : List Int, filename : List Int)),
+  (live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int)), first : Int, stop : Int, limit : Int)
+) -> LoadSession
+  reserved
+    NoReservedProgram then NoLoadSession
+    ReservedPages fields then begin-reserved (fields, (request, live, first, stop, limit))
+
+same-source-image? is fn (
+  (source : (Int, Int, Int, Int, Int, Int), object : Int, description : Int, size : Int),
+  running : Optional (Int, Int, Int, Int, Int, Int)
+) -> Boolean
+  running
+    None then false
+    Some current then source = current
+
+same-load? is fn (
+  (choice : ((Int, Int, Int, Int, Int, Int), Int, Int, Int), owner : (Int, Int)),
+  live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))
+) -> Boolean
+  live successor
+    None then false
+    Some fresh then (owner = fresh) and (same-source-image? (choice, live running))
+
+load-piece is fn (
+  (plan : SegmentPlan, choice : ((Int, Int, Int, Int, Int, Int), Int, Int, Int), owner : (Int, Int), low : Int, high : Int, copy : (List Int, List Int, List Int)),
+  live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))
+) -> Record (part : Optional (Int, Int, Int, Int, Int, Int, Boolean), read : Optional (Int, Int, Int, Int, Int))
+  same-load? ((choice, owner), live)
+    false then no-segment ()
+    true then segment-next (plan, live files)
+
+pub load-next is fn (
+  session : LoadSession, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))
+) -> Record (part : Optional (Int, Int, Int, Int, Int, Int, Boolean), read : Optional (Int, Int, Int, Int, Int))
+  session
+    NoLoadSession then no-segment ()
+    BoundLoad data then load-piece (data, live)
+
+advance-load is fn (
+  (plan : SegmentPlan, choice : ((Int, Int, Int, Int, Int, Int), Int, Int, Int), owner : (Int, Int), low : Int, high : Int, copy : (List Int, List Int, List Int)),
+  (live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int)), reply : Record (part : Optional (Int, Int, Int, Int, Int, Int, Boolean), ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int, observed : Optional List Int))
+) -> LoadSession
+  same-load? ((choice, owner), live)
+    false then NoLoadSession
+    true then hold-load (segment-confirm ((plan, live files), reply), (choice, owner, low, high, copy))
+
+pub load-confirm is fn (
+  (session : LoadSession, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))),
+  reply : Record (part : Optional (Int, Int, Int, Int, Int, Int, Boolean), ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int, observed : Optional List Int)
+) -> LoadSession
+  session
+    NoLoadSession then NoLoadSession
+    BoundLoad data then advance-load (data, (live, reply))
+
+no-loaded-program is fn () -> Record (proposal : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int)), low : Int, high : Int, arguments : List Int, environment : List Int, filename : List Int)
+  empty : List Int is Empty
+  (proposal is no-proposal (), low is 0, high is 0, arguments is empty, environment is empty, filename is empty)
+
+loaded-program is fn (
+  (proposal : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int)), low : Int, high : Int),
+  (args : List Int, env : List Int, name : List Int)
+) -> Record (proposal : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int)), low : Int, high : Int, arguments : List Int, environment : List Int, filename : List Int)
+  proposal
+    None then no-loaded-program ()
+    Some facts then (proposal is proposal, low is low, high is high, arguments is args, environment is env, filename is name)
+
+finish-load is fn (
+  (plan : SegmentPlan, choice : ((Int, Int, Int, Int, Int, Int), Int, Int, Int), owner : (Int, Int), low : Int, high : Int, copy : (List Int, List Int, List Int)),
+  live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))
+) -> Record (proposal : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int)), low : Int, high : Int, arguments : List Int, environment : List Int, filename : List Int)
+  receipt is (selection is Some choice, running is live running, successor is live successor, files is live files)
+  layout is segment-result (plan, live files)
+  same-load? ((choice, owner), live)
+    false then no-loaded-program ()
+    true then loaded-program ((proposed-startup (layout, receipt), low, high), copy)
+
+pub load-result is fn (
+  session : LoadSession, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))
+) -> Record (proposal : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int)), low : Int, high : Int, arguments : List Int, environment : List Int, filename : List Int)
+  session
+    NoLoadSession then no-loaded-program ()
+    BoundLoad data then finish-load (data, live)

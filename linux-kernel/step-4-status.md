@@ -523,6 +523,9 @@ same files. Completion cannot confer entry rights.
 The [joint reservation check](step-4-elf-interpreter.md#checking-file-and-stack-reservations-together)
 excludes all stack pages from both files while retaining the exact
 byte window for the target.
+The [load session](step-4-elf-interpreter.md#keeping-one-caller-through-all-segment-reads)
+binds both files to one caller, successor and copied input. It
+withholds the startup proposal until all receipts agree.
 The [ordinary startup module](step-4-runtime-environments.md#checking-the-process-limit-before-search)
 orders the name copy, process limit recheck, directory search and
 open decision. It directs the owner to clear the pending flag before

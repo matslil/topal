@@ -738,6 +738,41 @@ both interpreter modes and hosted x86-64 at `-O0` and `-O2` under
 512 MiB with swap disabled. I reviewed page rounding, occupied
 ranges, boundary equality and file identity as high risk.
 
+## Keeping one caller through all segment reads
+
+[TK-DEC-581](design/elf-placement.md#tk-linux-elf-load-session-001)
+connects the [combined placement](#checking-file-and-stack-reservations-together)
+to a proposed successor and one immutable input copy. The [comparison](tools/device-tree/test_elf_session.py)
+uses numbers for both file tables and list values for the contents.
+The positions lie in a model. No application file or instructions
+are constructed from these values.
+
+| Ticket | Description | Table index | Required observation |
+| --- | --- | --- | --- |
+| 11 | 41 | 0 | 232 text bytes, covering the main table through its last byte |
+| 12 | 41 | 2 | Two zeros, no read |
+| 13 | 42 | 0 | Two text bytes |
+| 14 | 42 | 0 | Two zeros, no read |
+
+With the fourth receipt, the proposal keeps main entry 20481 and
+initial entry 28674 for successor (31, 8). The direct case uses
+tickets 21 and 22, reports the main position for both entries and
+has zero bias.
+These are coverage observations. Neither case establishes valid
+instructions, live backing or permission to enter.
+
+Shortening the first interval by one stored byte leaves the table
+incomplete. No session starts. During a load the [policy](kernel/policy/elf-loads.t)
+rechecks all six source fields, both successor fields and ordered
+versions. A changed reply fails the session. A pending, stale or
+failed result withholds the proposal, both bounds and all three
+lists. The owner must discard obsolete values and prevent replay.
+
+The [five cases](tools/device-tree/README.md#check-one-load-session)
+passed both interpreter modes and hosted x86-64 at `-O0` and `-O2`
+under 512 MiB with swap disabled. I reviewed stale owners, mixed
+receipts, terminal failure and early disclosure as high risk.
+
 ## Retaining the native auxiliary vector
 
 [TK-DEC-425](design/elf-auxiliary.md#tk-x64-elf-auxv-001) keeps

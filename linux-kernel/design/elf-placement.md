@@ -131,3 +131,28 @@ guards and target limits. The result describes proposed positions.
 Live reservation, protection, initialization and rollback remain with
 the owner. Other targets can supply a different page size and stack
 layout. No target-specific alignment or payload sizes enter this check.
+
+## TK-LINUX-ELF-LOAD-SESSION-001
+
+TK-DEC-581 binds the [reserved program](#tk-linux-elf-reservation-001)
+to a complete [copied request](exec-input.md#tk-x64-exec-input-001)
+and the proposed process generation. Retain the source identity,
+selected main file, copied arguments, environment and name, usable
+stack bounds and distinct successor in that lifetime. Require the
+same source, ordered file versions and a complete startup proposal
+before requesting the first [segment piece](#tk-linux-elf-segments-001).
+This path needs a covered entry and table. The separate content
+inspection path can check a read-only layout without entry coverage.
+
+On each request, reply and final observation require a fresh report
+of the same source, successor and file versions. An unavailable or
+stale observation grants no request or result. A mismatched reply
+ends the session. At completion derive startup fields from the retained
+placement. Return the proposal, exact stack window and copies together.
+Withhold every field on failure or while work remains. The target still
+checks the copied request and its own entry rules.
+
+The owner serializes the operation. It discards superseded values,
+keeps the original approvals and reservations current, prevents ticket
+and identity reuse and erases rejected copies. No record can attest
+to its own freshness or authorize a process transition.
