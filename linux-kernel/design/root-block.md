@@ -1153,6 +1153,26 @@ Keep the submitted spelling and main file identity through the
 [interpreter permission check](interpreter-lookup.md#tk-x64-elf-search-001).
 The live owner still has to pin the mount and validate the grant.
 
+## TK-EXT4-PROGRAM-ACQUIRE-001
+
+TK-DEC-608 acquires [private storage](#tk-ext4-program-storage-001)
+directly from the completed [program search](#tk-ext4-program-search-001).
+Require the exact namespace request retained at selection and the
+[idle VFS reader](interpreter-file.md#tk-vfs-program-provider-001).
+Both must identify the same origin, spelling and final delegation
+as the completed walk. Check the initial allowance against the
+namespace request. Keep the two readers separate even for aliases.
+
+The storage owner independently confirms the object, description
+and complete view and grants a block ticket interval and capacity.
+Require stable media and metadata. Recheck the terminal regular file
+and build its [private reference](#tk-ext4-program-load-001) from that
+walk. A substituted component load, changed query, wrong description,
+directory, miss, incomplete search or stale grant supplies no storage.
+No application descriptor is involved. The owner must still protect
+the media, enforce permission and serialize ticket allocation and
+release across searches and readers.
+
 ## TK-EXT4-STAT-DIRECTORY-001
 
 TK-DEC-560 extends the [stat result](#tk-ext4-stat-result-001) to

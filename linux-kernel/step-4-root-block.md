@@ -1868,6 +1868,33 @@ pathname metadata and application open controls passed again
 in 91 and 75 seconds respectively. These inputs consist of
 synthetic records, byte lists and receipts.
 
+### Acquiring storage from the program search
+
+[TK-DEC-608](design/root-block.md#tk-ext4-program-acquire-001)
+uses the [idle reader's selection](step-4-elf-interpreter.md#keeping-the-mount-selection-with-a-private-reader)
+to acquire storage from the completed [ext4 search](kernel/filesystems/ext4.t).
+The [hosted main file comparison](tools/device-tree/README.md#check-the-main-file-from-lookup-to-storage)
+starts at admission for `/tmp/shell`. It reads the directory and
+inode 13, maps the regular file to object 101 and checks a supplied
+execution decision before opening private description 41.
+
+The storage grant confirms that object, description and view. A
+256-byte prefix ticket requests five bytes from the provider. Tickets
+18 and 19 read the allocation bitmap and data block 30. Only
+`hello` reaches the VFS. Four more bytes in the block lie beyond
+the recorded size. Retirement restores the same binding and release
+closes the main reference.
+
+The refusal case changes the search, namespace receipt, reader or
+owner grant independently. Even when the reader and grant agree on
+the root directory's view, it cannot replace the selected inode.
+Missing, stale or inconsistent evidence supplies no storage.
+Both cases passed in 251 seconds under 512 MiB with swap disabled.
+They checked both interpreter modes and hosted x86-64 builds,
+artifacts and results at `-O0` and `-O2`, including 15 refusals.
+The owner must enforce live rights, preserve a stable medium and
+keep all ticket intervals disjoint.
+
 ### Reading two interpreter windows on ext4
 
 The [storage comparison](tools/device-tree/README.md#check-interpreter-reads-on-ext4)

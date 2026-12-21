@@ -30,7 +30,6 @@ first-walk is vfs namespace namespace-begin-search (ready, (task origin, task bu
 WALK = """
 requested is vfs namespace namespace-search-request pending
 open-search is filesystems ext4 program-search-begin
-load is filesystems ext4 program-search-load
 query is filesystems ext4 component-request
 phase is filesystems ext4 component-phase
 accept is filesystems ext4 program-search-return
@@ -58,21 +57,23 @@ opening is startup lookup program-complete ((target, caller), refuse)
 class ProgramSearchComparison(StatComparison):
     libraries = LIBRARIES
     sources = [LOOKUP, TREE]
+    operations = "load is filesystems ext4 program-search-load\n"
 
     def compare_text(self, body, libraries, modules, answer, *, check_file=False):
         super().compare_text(body, libraries + self.libraries, [*modules, *self.sources],
                              answer, check_file=check_file)
 
     def compare_search(self, path, cases, extra, *, block=ONE, stop=18, left=40,
-                       start=ADMIT, pending="pending is first-walk\n", finish=MAIN):
+                       start=ADMIT, pending="pending is first-walk\n", resolve=FINISH,
+                       finish=MAIN, file_id=FILE):
         setup = (self.bind("spelling", b"/tmp/" + path) + self.bind("path", path)
                  + self.bind_block("first", block) + BASE + start + START + pending + f"""
 q is (7, path, true, {left})
 budget is (15, {stop}, 1024)
 root-id is {display(ROOT)}
 folder-id is {display(FOLDER)}
-file-id is {display(FILE)}
-""" + WALK + extra + FINISH + finish)
+file-id is {display(file_id)}
+""" + WALK + self.operations + extra + resolve + finish)
         self.root_entry(cases, bits=MEMBERS, prefix=marked(USED | {27, 30}), extra=setup)
 
 

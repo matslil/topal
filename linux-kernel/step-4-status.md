@@ -514,6 +514,9 @@ the raw name field.
 The [ext4 reader](step-4-root-block.md#reading-a-private-program-from-the-completed-search)
 can use the retained lookup and a private grant to serve that
 window without installing a descriptor.
+The [storage acquisition](step-4-root-block.md#acquiring-storage-from-the-program-search)
+compares the retained search, idle VFS reader and storage grant
+before reading five bytes of text.
 The [19-submission queue comparison](step-4-root-block.md#from-the-program-search-to-the-first-file-bytes)
 connects the original name, mount, input copy, inspection, private
 read and release. It uses text bytes and simulated owner reports.

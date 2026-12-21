@@ -883,6 +883,20 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4Open.test_open_load
 ```
 
+### Check the main file from lookup to storage
+
+Review the [caller](test_ext4_program_acquire.py), [directory setup](test_ext4_program_search.py),
+[reader](test_program_ranges.py) and [two block replies](test_ext4_program_ranges.py).
+The caller stages CRC32C, ext4 with its directory and extent helpers,
+startup lookup, immutable files and the namespace. Compare the
+[five-byte read and refusal cases](../../step-4-root-block.md#acquiring-storage-from-the-program-search).
+The path, file text, permissions and all storage replies are invented.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_program_acquire.py -f -v \
+  Ext4ProgramAcquire.test_read Ext4ProgramAcquire.test_binding
+```
+
 ### Check interpreter reads on ext4
 
 Review the [two-window caller](test_ext4_interpreter.py), [synthetic

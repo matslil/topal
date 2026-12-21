@@ -4995,13 +4995,16 @@ pub ProgramRedirect is Union
   NoProgramRedirect
   RedirectedProgram : (StatFollow, (Int, Int, List Int), Int)
 
+same-program-source? is fn (origin : (Int, Int, List Int), returned : Optional (Int, Int, List Int)) -> Boolean
+  returned
+    None then false
+    Some key then origin = key
+
 same-program-origin? is fn (
   (origin : (Int, Int, List Int), initial : Int),
   (returned : Optional (Int, Int, List Int), budget : Int)
 ) -> Boolean
-  returned
-    None then false
-    Some key then (origin = key) and (initial = budget)
+  (same-program-source? (origin, returned)) and (initial = budget)
 
 same-program-request? is fn (
   (origin : (Int, Int, List Int), initial : Int, query : (Int, List Int, Boolean, Int)),
@@ -5205,6 +5208,55 @@ pub program-search-member is fn (
   search
     NoProgramSearch then path-stat-fields UnavailablePathStat
     SearchingProgram fields then path-stat-fields (checked-search-member (fields, (request, grant, stable)))
+
+# TK-DEC-608. The mount confirms the idle VFS reader independently.
+# Derive the target and its ticket history only from the retained walk.
+storage-confirmed? is fn (
+  expected : (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  confirmed : Optional (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> Boolean
+  confirmed
+    None then false
+    Some key then expected = key
+
+bind-program-storage is fn (
+  (load : ComponentLoad, origin : (Int, Int, List Int), query : (Int, List Int, Boolean, Int),
+   grant : Record (confirmed : Optional (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), stable : Boolean, first : Int, stop : Int, capacity : Int)),
+  (returned : Optional (Int, Int, List Int), delegated : (Int, List Int, Boolean, Int), object : Int, id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> ProgramStorage
+  selected is (same-program-source? (origin, returned)) and (query = delegated)
+  confirmed is storage-confirmed? ((object, id, view), grant confirmed)
+  selected and confirmed
+    false then NoProgramStorage
+    true then program-storage (component-program-file (load, (Some (query, id, view), grant stable)), (object, grant first, grant stop, grant capacity))
+
+acquire-program-storage is fn (
+  (load : ComponentLoad, origin : (Int, Int, List Int), initial : Int, query : (Int, List Int, Boolean, Int)),
+  (request : Optional (Optional (Int, Int, List Int), Int, (Int, List Int, Boolean, Int)),
+   reader : (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+   grant : Record (confirmed : Optional (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), stable : Boolean, first : Int, stop : Int, capacity : Int))
+) -> ProgramStorage
+  matches-program-request? ((origin, initial, query), request)
+    false then NoProgramStorage
+    true then bind-program-storage ((load, origin, query, grant), reader)
+
+storage-reader is fn (
+  (search : ProgramSearch, request : Optional (Optional (Int, Int, List Int), Int, (Int, List Int, Boolean, Int))),
+  (reader : (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+   grant : Record (confirmed : Optional (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), stable : Boolean, first : Int, stop : Int, capacity : Int))
+) -> ProgramStorage
+  search
+    NoProgramSearch then NoProgramStorage
+    SearchingProgram fields then acquire-program-storage (fields, (request, reader, grant))
+
+pub program-search-storage is fn (
+  (search : ProgramSearch, request : Optional (Optional (Int, Int, List Int), Int, (Int, List Int, Boolean, Int))),
+  (reader : Optional (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+   grant : Record (confirmed : Optional (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), stable : Boolean, first : Int, stop : Int, capacity : Int))
+) -> ProgramStorage
+  reader
+    None then NoProgramStorage
+    Some observed then storage-reader ((search, request), (observed, grant))
 
 same-opening? is fn (
   (mount : Int, path : Optional List Int, id : Int, write : Boolean, required : Boolean, follow : Boolean, limit : Int),
