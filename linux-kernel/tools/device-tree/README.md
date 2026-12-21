@@ -911,6 +911,20 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4Storage.test_windows Ext4Storage.test_selection Ext4Storage.test_reply
 ```
 
+### Check paired ext4 grants
+
+Review the [paired storage cases](test_ext4_storage_pair.py) and the
+[single file setup](test_ext4_storage.py). Check the [two ticket
+intervals](../../step-4-root-block.md#retaining-both-storage-grants)
+after the first file has already spent two tickets. The conflicting
+size comes from a second synthetic inode observation. The VFS replies
+are fixed values.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_storage_pair.py -f -v \
+  Ext4StoragePair.test_grants Ext4StoragePair.test_pair
+```
+
 ### Check a directory stat result
 
 Review the [inode cases](test_ext4_path_stat.py) and [mount grants](test_range_file.py).

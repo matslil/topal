@@ -1928,6 +1928,35 @@ All three revised comparisons passed both interpreter modes, hosted
 x86-64 builds, artifact checks and result comparisons at `-O0` and
 `-O2` in 392 seconds under 512 MiB with swap disabled.
 
+### Retaining both storage grants
+
+[TK-DEC-598](design/root-block.md#tk-ext4-program-pair-001)
+allows the interpreter to join after the first private read. The
+[pair comparison](tools/device-tree/README.md#check-paired-ext4-grants)
+uses descriptions 41 and 42 for object 101. The first grant spans
+21 through 24. The first read has already consumed 21 and 22 when
+the second grant arrives. It cannot use either spent ticket or overlap
+at 24. Tickets 25 and 26 can serve the second file. Finishing that
+file leaves 23 and 24 available to the first.
+
+The two observations of inode 13 with different sizes are each valid
+alone. Their common storage version prevents pairing them even with
+distinct object numbers. An active read, reused description, third
+file, delayed block or receipt from the other description also fails.
+A grant with no tickets contributes no overlap and permits no block
+request.
+
+The interpreter rejected an intermediate result classifier containing
+two backing unions. Dispatch now returns the storage state directly.
+No language change was required. A combined comparison passed both
+interpreters and exited with code 241 before a confirmed build.
+The cause is unknown. The two smaller cases separate grant admission
+from byte delivery. The admission case also checks every proposed
+first ticket from 21 through 25 against the original interval.
+Both cases passed in 332 seconds under 512 MiB with swap disabled.
+Both interpreter modes, hosted x86-64 builds, artifact checks and
+results agreed at `-O0` and `-O2`.
+
 ### Observing a short link
 
 [TK-DEC-564](design/root-block.md#tk-ext4-stat-link-001) keeps

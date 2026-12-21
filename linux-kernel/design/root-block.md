@@ -882,6 +882,31 @@ serializes operations, verifies fresh approvals and media, and
 prevents reuse of tickets and superseded values. These computations
 perform no I/O and cannot establish those live guarantees.
 
+## TK-EXT4-PROGRAM-PAIR-001
+
+TK-DEC-598 admits a second [private file](#tk-ext4-program-storage-001)
+only while holding one idle file. The caller can discover the
+interpreter after reading the main file. Keep all earlier ticket
+use in force. Each file has an independent verified target, object,
+description, block capacity and half-open ticket interval. Reject
+overlap between the original intervals, including tickets already
+spent on the first file. Empty intervals contribute no tickets.
+
+Require distinct descriptions. As in the [VFS pair](interpreter-file.md#tk-vfs-range-retained-001),
+if the two files share an object or the same version of an inode on
+the same volume, their complete views must agree. Distinct names
+can identify the same file. The owner checks both object mappings
+and permissions against the VFS selections before joining them.
+Joining cannot establish the namespace mapping or authorize access.
+
+Select by description and check the object, provider and complete
+window on that file. Keep the other file idle and unchanged until
+the read finishes. Never retry a failed selection on the other file.
+On success advance only the selected grant. A failed join or window
+provides no usable pair. Do not silently continue with one file.
+The owner serializes both readers and also reserves disjoint tickets
+for search and any other operations on the same queue.
+
 ## TK-EXT4-FILE-COLLECTION-001
 
 TK-DEC-549 binds [each piece](#tk-ext4-file-load-001) to the

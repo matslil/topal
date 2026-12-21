@@ -4401,12 +4401,16 @@ pub program-file-load is fn (
     None then NoFileLoad
     Some window then read-program ((program, grant), window)
 
-# TK-DEC-597. Keep the private backing between windows. A caller
-# cannot replace the target or reset the remaining block grant.
+# TK-DEC-597, TK-DEC-598. Keep the original first ticket as well
+# as the next unused one. A second grant can arrive after a read.
+pub ProgramBacking is Union
+  NoProgramBacking
+  PrivateBacking : (MemberTarget, Int, Int, Int, Int, Int, Int)
+
 pub ProgramStorage is Union
   NoProgramStorage
-  StoredProgram : (MemberTarget, Int, Int, Int, Int, Int)
-  ServingProgram : (FileCollection, (Int, Int, Int, Int, Int))
+  StoredProgram : (ProgramBacking, ProgramBacking)
+  ServingProgram : (FileCollection, (Int, Int, Int, Int, Int), Int, ProgramBacking)
 
 pub program-storage-absent? is fn (storage : ProgramStorage) -> Boolean
   storage
@@ -4420,12 +4424,70 @@ store-program is fn (
   grant is ((object > 0) and (first > 0)) and ((first <= stop) and (space >= 0))
   grant and (granted-file? (target, (id, observed, allowed)))
     false then NoProgramStorage
-    true then StoredProgram (target, object, id, first, stop, space)
+    true then StoredProgram (PrivateBacking (target, object, id, first, first, stop, space), NoProgramBacking)
 
 pub program-storage is fn (program : ProgramFile, grant : (Int, Int, Int, Int)) -> ProgramStorage
   program
     NoProgramFile then NoProgramStorage
     PrivateProgram fields then store-program (fields, grant)
+
+only-backing is fn ((file : ProgramBacking, peer : ProgramBacking)) -> ProgramBacking
+  peer
+    NoProgramBacking then file
+    otherwise NoProgramBacking
+
+single-backing is fn (storage : ProgramStorage) -> ProgramBacking
+  storage
+    StoredProgram files then only-backing files
+    otherwise NoProgramBacking
+
+backing-version is fn (
+  (device : Int, generation : Int, base : Int, span : Int, number : Int, version : Int, size : Int, mode : Int, links : Int)
+) -> (Int, Int, Int, Int, Int, Int)
+  (device, generation, base, span, number, version)
+
+compatible-backing? is fn (
+  (same : Boolean, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  observed : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int)
+) -> Boolean
+  observed
+    None then false
+    Some other then (view = other) or (not (same or ((backing-version view) = (backing-version other))))
+
+compatible-targets? is fn (
+  (same : Boolean, peer : MemberTarget), actual : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int)
+) -> Boolean
+  actual
+    None then false
+    Some view then compatible-backing? ((same, view), member-view peer)
+
+independent-grants? is fn (
+  (target : MemberTarget, object : Int, id : Int, first : Int, next : Int, stop : Int, space : Int),
+  (peer : MemberTarget, other : Int, description : Int, start : Int, current : Int, end : Int, capacity : Int)
+) -> Boolean
+  empty is (first = stop) or (start = end)
+  separate is empty or ((stop <= start) or (end <= first))
+  ((not (id = description)) and separate) and (compatible-targets? ((object = other, peer), member-view target))
+
+independent-peer? is fn (
+  (target : MemberTarget, object : Int, id : Int, first : Int, next : Int, stop : Int, space : Int),
+  peer : ProgramBacking
+) -> Boolean
+  peer
+    NoProgramBacking then false
+    PrivateBacking other then independent-grants? ((target, object, id, first, next, stop, space), other)
+
+independent-files? is fn (file : ProgramBacking, peer : ProgramBacking) -> Boolean
+  file
+    NoProgramBacking then false
+    PrivateBacking fields then independent-peer? (fields, peer)
+
+pub program-storage-pair is fn (main : ProgramStorage, interpreter : ProgramStorage) -> ProgramStorage
+  file is single-backing main
+  peer is single-backing interpreter
+  independent-files? (file, peer)
+    false then NoProgramStorage
+    true then StoredProgram (file, peer)
 
 program-count is fn (
   (device : Int, generation : Int, base : Int, span : Int, number : Int, version : Int, size : Int, mode : Int, links : Int),
@@ -4443,33 +4505,63 @@ program-window? is fn (
   same and ((offset = start) and (amount = (program-count (view, (offset, count)))))
 
 begin-program-read is fn (
-  (target : MemberTarget, object : Int, id : Int, first : Int, stop : Int, space : Int, ticket : (Int, Int, Int, Int, Int)),
+  (target : MemberTarget, object : Int, id : Int, first : Int, next : Int, stop : Int, space : Int, peer : ProgramBacking, ticket : (Int, Int, Int, Int, Int)),
   (owner : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), offset : Int, amount : Int)
 ) -> ProgramStorage
   valid is program-window? (ticket, (object, id, owner, view, offset, amount))
   valid
     false then NoProgramStorage
-    true then serving-program (start-open-window ((target, id, view, offset, amount), (first, stop, space)), ticket)
+    true then serving-program (start-open-window ((target, id, view, offset, amount), (next, stop, space)), (ticket, first, peer))
 
-serving-program is fn (load : FileLoad, ticket : (Int, Int, Int, Int, Int)) -> ProgramStorage
+serving-program is fn (load : FileLoad, (ticket : (Int, Int, Int, Int, Int), first : Int, peer : ProgramBacking)) -> ProgramStorage
   load
     NoFileLoad then NoProgramStorage
-    otherwise ServingProgram (unconfirmed-file load, ticket)
+    otherwise ServingProgram (unconfirmed-file load, ticket, first, peer)
 
 requested-program-read is fn (
-  (target : MemberTarget, object : Int, id : Int, first : Int, stop : Int, space : Int),
-  (ticket : (Int, Int, Int, Int, Int), request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+  (target : MemberTarget, object : Int, id : Int, first : Int, next : Int, stop : Int, space : Int),
+  (peer : ProgramBacking, ticket : (Int, Int, Int, Int, Int), request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
 ) -> ProgramStorage
   request
     None then NoProgramStorage
-    Some window then begin-program-read ((target, object, id, first, stop, space, ticket), window)
+    Some window then begin-program-read ((target, object, id, first, next, stop, space, peer, ticket), window)
+
+backing-owner? is fn (
+  (target : MemberTarget, object : Int, id : Int, first : Int, next : Int, stop : Int, space : Int),
+  (tag : Int, selected : Int, owner : Int, offset : Int, amount : Int)
+) -> Boolean
+  id = owner
+
+select-backing is fn (
+  (file : ProgramBacking, peer : ProgramBacking),
+  (ticket : (Int, Int, Int, Int, Int), request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+) -> ProgramStorage
+  file
+    NoProgramBacking then NoProgramStorage
+    PrivateBacking fields then dispatch-program-read ((file, peer, backing-owner? (fields, ticket)), (ticket, request))
+
+dispatch-program-read is fn (
+  (file : ProgramBacking, peer : ProgramBacking, selected : Boolean),
+  (ticket : (Int, Int, Int, Int, Int), request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+) -> ProgramStorage
+  selected
+    true then selected-program-read ((file, peer), (ticket, request))
+    false then selected-program-read ((peer, file), (ticket, request))
+
+selected-program-read is fn (
+  (file : ProgramBacking, peer : ProgramBacking),
+  (ticket : (Int, Int, Int, Int, Int), request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+) -> ProgramStorage
+  file
+    NoProgramBacking then NoProgramStorage
+    PrivateBacking fields then requested-program-read (fields, (peer, ticket, request))
 
 idle-program-read is fn (
   (storage : ProgramStorage, ticket : (Int, Int, Int, Int, Int)),
   request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
 ) -> ProgramStorage
   storage
-    StoredProgram fields then requested-program-read (fields, (ticket, request))
+    StoredProgram files then select-backing (files, (ticket, request))
     otherwise NoProgramStorage
 
 pending-program-read is fn (
@@ -4488,7 +4580,7 @@ pub program-storage-start is fn (
     None then pending-program-read ((storage, answer ticket), request)
     Some bytes then NoProgramStorage
 
-program-collection is fn ((collection : FileCollection, ticket : (Int, Int, Int, Int, Int))) -> FileCollection
+program-collection is fn ((collection : FileCollection, ticket : (Int, Int, Int, Int, Int), first : Int, peer : ProgramBacking)) -> FileCollection
   collection
 
 stored-collection is fn (storage : ProgramStorage) -> FileCollection
@@ -4500,10 +4592,10 @@ pub program-storage-load is fn (storage : ProgramStorage) -> FileLoad
   file-collected-load (stored-collection storage)
 
 return-program-block is fn (
-  (collection : FileCollection, ticket : (Int, Int, Int, Int, Int)),
+  (collection : FileCollection, ticket : (Int, Int, Int, Int, Int), first : Int, peer : ProgramBacking),
   report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
 ) -> ProgramStorage
-  serving-program (file-load-return (file-collected-load collection, report), ticket)
+  serving-program (file-load-return (file-collected-load collection, report), (ticket, first, peer))
 
 pub program-storage-return is fn (
   storage : ProgramStorage,
@@ -4514,10 +4606,10 @@ pub program-storage-return is fn (
     otherwise NoProgramStorage
 
 collect-program-piece is fn (
-  (collection : FileCollection, ticket : (Int, Int, Int, Int, Int)),
+  (collection : FileCollection, ticket : (Int, Int, Int, Int, Int), first : Int, peer : ProgramBacking),
   report : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
 ) -> ProgramStorage
-  ServingProgram (file-load-collect (file-collected-load collection, report), ticket)
+  ServingProgram (file-load-collect (file-collected-load collection, report), ticket, first, peer)
 
 pub program-storage-collect is fn (
   storage : ProgramStorage,
@@ -4552,26 +4644,26 @@ program-delivered? is fn (
 
 resume-program is fn (
   (target : MemberTarget, next : Int, stop : Int, space : Int, key : (Int, Int, Int), receipt : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)),
-  (object : Int, data : List Int)
+  (object : Int, data : List Int, first : Int, peer : ProgramBacking)
 ) -> ProgramStorage
   program-delivered? (key, (data, receipt))
     false then NoProgramStorage
-    true then StoredProgram (target, object, collected-owner key, next, stop, space)
+    true then StoredProgram (PrivateBacking (target, object, collected-owner key, first, next, stop, space), peer)
 
 completed-program is fn (
-  (collection : FileCollection, data : List Int),
+  (collection : FileCollection, data : List Int, first : Int, peer : ProgramBacking),
   (tag : Int, object : Int, id : Int, offset : Int, count : Int)
 ) -> ProgramStorage
   collection
-    FinalCollection fields then resume-program (fields, (object, data))
+    FinalCollection fields then resume-program (fields, (object, data, first, peer))
     otherwise NoProgramStorage
 
 confirm-program-ticket is fn (
-  (collection : FileCollection, ticket : (Int, Int, Int, Int, Int)), (observed : (Int, Int, Int, Int, Int), data : List Int)
+  (collection : FileCollection, ticket : (Int, Int, Int, Int, Int), first : Int, peer : ProgramBacking), (observed : (Int, Int, Int, Int, Int), data : List Int)
 ) -> ProgramStorage
   ticket = observed
     false then NoProgramStorage
-    true then completed-program ((collection, data), ticket)
+    true then completed-program ((collection, data, first, peer), ticket)
 
 confirm-program-answer is fn (
   storage : ProgramStorage, (observed : (Int, Int, Int, Int, Int), data : List Int)
