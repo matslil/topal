@@ -2443,6 +2443,9 @@ Compare the [four whole-page observations](../../step-4-runtime-environments.md#
 and the [separate read-only admission check](#check-mounted-file-placement).
 Check that a storage report through ticket 13 cannot approve the
 construction completed at ticket 14, even with identical page bytes.
+For ticket 15 review the [independent stack observation](test_stack_load.py).
+Check that changing the last filename byte preserves the marked
+descriptor and denies the successor's procfs data.
 The providers use only synthetic records and lists. No program is installed.
 
 ```sh

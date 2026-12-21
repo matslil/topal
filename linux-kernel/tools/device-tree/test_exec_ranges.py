@@ -13,10 +13,12 @@ from test_exec_commit import DROP, MARKED, NEW, ORIGINAL
 from test_exec_image import DESCRIPTORS, LIBRARIES, NO_ENTRY, PLANS, PREPARED, PROPOSAL, SOURCE
 from test_exec_loaded import COPY, KEY, READY
 from test_immutable_file import FILE
-from test_loaded_commit import DECISION
+from test_loaded_commit import PREPARE, PUBLISH
 from test_program_ranges import CLOSED, READERS
 from test_range_main import BACKING
 from test_range_retention import PEER
+from test_stack_load import OPERATIONS, bind_observation
+from test_stack_pages import expected_pages
 
 
 FIRST = (*BACKING[:6], 32768, *BACKING[7:])
@@ -200,7 +202,20 @@ stale is handoff ((after-d, live with (files is main-key)), held)
 """)
 
     def test_publication(self):
+        bindings = [STORAGE, PREPARE, OPERATIONS]
+        first, stop, memory = expected_pages(0, 0)
+        self.assertEqual((first, stop), (61440, 65536))
+        observed = bind_observation(self, "stack", bytes(memory), bindings)
+        bindings.append(f"""
+stack-key is (31, 8, 15, 61440)
+stack-start is begin-stack (ready, (15, 16))
+candidate is write-stack ((stack-start, current), (stack-key, pad4096))
+stack-copy is {observed}
+confirmed is accept-stack ((candidate, current), (stack-key, stack-copy))
+approved is approve-stack ((confirmed, current), (Some stack-key, received))
+""")
         self.compare_rows([
+            ("ask-stack (stack-start, current)", display(Some((31, 8, 15, 61440)))),
             ("approved", display(KEY)),
             ("drops filtered", display(DROP)),
             ("visible waiting", "None"),
@@ -216,19 +231,29 @@ stale is handoff ((after-d, live with (files is main-key)), held)
             ("visible (after old-result)", display(ORIGINAL)),
             ("entry (table old-plan, 0)", display(MARKED)),
             ("drops old-plan", "Empty"),
+            ("answer bad-plan", "OwnerMismatch"),
+            ("visible (after bad-result)", display(ORIGINAL)),
+            ("entry (table bad-plan, 0)", display(MARKED)),
+            ("drops bad-plan", "Empty"),
+            ("backing (authorize (selected, (visible (after bad-result), access, published)))", "None"),
             ("close-files peer-tail", CLOSED),
-        ], STORAGE + DECISION + CALLER + f"""
+        ], "\n".join(bindings) + PUBLISH + CALLER + f"""
 access is Some ({display(GROUP)}, (31, 8, 72, true))
 active is visible running
 published is retain (ready, active)
 early is stage ((program, incomplete), machine-report)
-denied is approval ((ready, early), received)
+denied is approve-stack ((confirmed, early), (Some stack-key, received))
 refusal is finish (before, (change, closed, denied))
 kept is plan refusal
 old-entry is stage ((program, outdated), machine-report)
-old-decision is approval ((ready, old-entry), received)
+old-decision is approve-stack ((confirmed, old-entry), (Some stack-key, received))
 old-result is finish (before, (change, closed, old-decision))
 old-plan is plan old-result
+dirty is (stack-copy select-index (0 .. 4095)) append 1
+bad-stack is accept-stack ((candidate, current), (stack-key, dirty))
+bad-decision is approve-stack ((bad-stack, current), (Some stack-key, received))
+bad-result is finish (before, (change, closed, bad-decision))
+bad-plan is plan bad-result
 """, publication=True)
 
 

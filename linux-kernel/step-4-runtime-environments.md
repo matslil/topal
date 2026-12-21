@@ -409,13 +409,17 @@ The key still names ticket 13 when ticket 14 completes. A report
 with ticket 13 as its last confirmation is stale even though that
 page has the expected contents.
 
-With the same [independent decision](#rechecking-the-prepared-entry),
-both the incomplete proposal and the stale report leave descriptor
-zero and the original process intact. The approved transition releases
-that descriptor.
+Ticket 15 covers the [private stack](#confirming-every-stack-page)
+at 61440. The caller supplies an independent observation of all
+4096 bytes. Changing only the filename terminator at 65535 keeps
+the current process, descriptor zero and an empty release list.
+The same holds for the incomplete proposal and stale file report
+even with the correct stack. The [approved transition](#rechecking-the-prepared-entry)
+releases descriptor zero.
 The [procfs view](kernel/linux/boot-namespace.t) supplies the expected
 384 auxiliary bytes only after startup confirmation and an access
-decision.
+decision. The old process left by a failed stack comparison cannot
+read those bytes using the proposed successor's grant.
 
 The native compiler rejected equality on an optional page. The
 caller now checks for a present offer and compares its full tuple.

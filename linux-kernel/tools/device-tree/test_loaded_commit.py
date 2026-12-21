@@ -12,21 +12,24 @@ from test_exec_image import DESCRIPTORS, LIBRARIES, PLANS, SOURCE, TARGET
 from test_exec_loaded import KEY, PROGRAM
 
 
-DECISION = OPERATIONS + f"""
-approval is startup exec entry-approval
+PREPARE = OPERATIONS + f"""
 retain is startup exec confirmed-auxv
 received is {display(KEY)}
 key is key-of ready
 before is (initial, saved)
 change is offer (before, key)
 current is stage ((program, latest), machine-report)
-approved is approval ((ready, current), received)
+"""
+PUBLISH = """
 outcome is finish (before, (change, closed, approved))
 waiting is after outcome
 filtered is plan outcome
 running is confirm (waiting, (31, 8, true))
 """
-COMMIT = PROGRAM + "latest is finish-load (after-d, live)\n" + DECISION
+COMMIT = PROGRAM + "latest is finish-load (after-d, live)\n" + PREPARE + """
+approval is startup exec entry-approval
+approved is approval ((ready, current), received)
+""" + PUBLISH
 
 CHANGES = f"""
 changed : List Int is {display(RANDOM[:-1] + bytes(1))}
