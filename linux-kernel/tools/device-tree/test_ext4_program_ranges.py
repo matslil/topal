@@ -67,7 +67,13 @@ class Ext4ProgramRanges(StorageComparison):
         # The second window repeats the same prefix through a different
         # description. Both readers must agree with the provider at each step.
         setup = self.bind("submitted", SUBMITTED) + self.bind("spelling", PATH) + ACQUIRE
-        setup += BLOCK_REPORTS
+        setup += BLOCK_REPORTS + """
+views is vfs immutable-file range-program-views
+snapshot is filesystems ext4 program-storage-versions
+expected : List (Int, Int, Int) is Empty
+versions is expected append (101, 41, 120) append (101, 42, 120)
+"""
+        versions = display([(101, 41, 120), (101, 42, 120)])
         cases = []
         readers, stores = "readers", "stores"
         for label, tag, description, offset, count, block in (
@@ -89,6 +95,11 @@ class Ext4ProgramRanges(StorageComparison):
             readers, stores = f"stop-read {label}-next", f"{label}-idle"
         self.compare_storage([
             *cases,
+            ("snapshot (stores, (views readers, versions))", versions),
+            ("snapshot (front-idle, (views front-next, versions))", "Empty"),
+            ("snapshot (alias-load, (views (stop-read front-next), versions))", "Empty"),
+            ("snapshot (alias-idle, (views (stop-read alias-next), versions))", versions),
+            ("snapshot (end-idle, (views (stop-read end-next), versions))", versions),
             ("crossed bytes", "None"),
             ("interpreter selection", display(Some(OTHER))),
             ("interpreter bytes", display(Some(DATA[:64]))),

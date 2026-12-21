@@ -583,6 +583,9 @@ the complete set even when the main file is still available.
 The [VFS observation](step-4-elf-interpreter.md#observing-all-idle-file-views)
 returns the full pinned views in that order only while both readers
 are idle. A direct load gets a single view.
+The [ext4 comparison](step-4-root-block.md#checking-idle-storage-against-both-file-versions)
+withholds the versions if the complete VFS views and all stored
+files disagree, even if the object numbers and sizes still match.
 The [mounted placement case](step-4-elf-interpreter.md#placing-both-mounted-files)
 checks two read-only intervals, including a 114-byte zero tail.
 Neither interval qualifies for entry.

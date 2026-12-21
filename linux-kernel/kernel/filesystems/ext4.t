@@ -4503,6 +4503,112 @@ pub program-storage-pair is fn (main : ProgramStorage, interpreter : ProgramStor
     false then NoProgramStorage
     true then StoredProgram (file, peer)
 
+# TK-DEC-612. The last selected backing comes first after a window.
+# Keep the format owner's order and compare every field of each pin.
+stored-program-view is fn (
+  (target : MemberTarget, object : Int, id : Int, first : Int, next : Int, stop : Int, space : Int)
+) -> Optional (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+  none : Optional (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)) is None
+  member-view target
+    None then none
+    Some view then Some (object, id, view)
+
+stored-program-size is fn (
+  (device : Int, media : Int, base : Int, span : Int, inode : Int, generation : Int, size : Int, mode : Int, links : Int)
+) -> Int
+  size
+
+stored-version is fn (
+  (object : Int, id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> (Int, Int, Int)
+  (object, id, stored-program-size view)
+
+distinct-versions? is fn ((object : Int, id : Int, size : Int), (other : Int, description : Int, length : Int)) -> Boolean
+  not (id = description)
+
+one-program-view? is fn (
+  views : List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  row : (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> Boolean
+  views
+    Empty then false
+    Entry (first, rest) then (first = row) and (empty? rest)
+
+two-program-views? is fn (
+  views : List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  (row : (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), peer : (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)))
+) -> Boolean
+  views
+    Empty then false
+    Entry (first, rest) then (first = row) and (one-program-view? (rest, peer))
+
+both-program-versions is fn (
+  (row : (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), peer : (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))),
+  (views : List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), versions : List (Int, Int, Int))
+) -> List (Int, Int, Int)
+  missing : List (Int, Int, Int) is Empty
+  initial is stored-version row
+  original is missing append initial
+  additional is stored-version peer
+  forward is (two-program-views? (views, (row, peer))) and (versions = (original append additional))
+  backward is (two-program-views? (views, (peer, row))) and (versions = (original prepend additional))
+  (distinct-versions? (initial, additional)) and (forward or backward)
+    false then missing
+    true then versions
+
+second-program-version is fn (
+  (row : (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), second : Optional (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))),
+  current : (List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), List (Int, Int, Int))
+) -> List (Int, Int, Int)
+  missing : List (Int, Int, Int) is Empty
+  second
+    None then missing
+    Some peer then both-program-versions ((row, peer), current)
+
+single-program-version is fn (
+  row : (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  (views : List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), versions : List (Int, Int, Int))
+) -> List (Int, Int, Int)
+  missing : List (Int, Int, Int) is Empty
+  (one-program-view? (views, row)) and (versions = (missing append (stored-version row)))
+    false then missing
+    true then versions
+
+stored-program-versions is fn (
+  (row : (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), peer : ProgramBacking),
+  current : (List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), List (Int, Int, Int))
+) -> List (Int, Int, Int)
+  peer
+    NoProgramBacking then single-program-version (row, current)
+    PrivateBacking fields then second-program-version ((row, stored-program-view fields), current)
+
+first-program-version is fn (
+  (observed : Optional (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), peer : ProgramBacking),
+  current : (List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), List (Int, Int, Int))
+) -> List (Int, Int, Int)
+  missing : List (Int, Int, Int) is Empty
+  observed
+    None then missing
+    Some row then stored-program-versions ((row, peer), current)
+
+idle-program-versions is fn (
+  (file : ProgramBacking, peer : ProgramBacking),
+  current : (List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), List (Int, Int, Int))
+) -> List (Int, Int, Int)
+  missing : List (Int, Int, Int) is Empty
+  file
+    NoProgramBacking then missing
+    PrivateBacking fields then first-program-version ((stored-program-view fields, peer), current)
+
+pub program-storage-versions is fn (
+  storage : ProgramStorage,
+  current : (List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), List (Int, Int, Int))
+) -> List (Int, Int, Int)
+  missing : List (Int, Int, Int) is Empty
+  storage
+    StoredProgram files then idle-program-versions (files, current)
+    otherwise missing
+
 program-count is fn (
   (device : Int, generation : Int, base : Int, span : Int, number : Int, version : Int, size : Int, mode : Int, links : Int),
   (offset : Int, count : Int)

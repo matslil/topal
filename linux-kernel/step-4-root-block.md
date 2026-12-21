@@ -2192,6 +2192,42 @@ interpreter modes and both hosted x86-64 builds, manifests and
 results agreed under 512 MiB with swap disabled and 60 seconds
 per invocation.
 
+### Checking idle storage against both file versions
+
+[TK-DEC-612](design/root-block.md#tk-ext4-program-versions-001)
+requires agreement between the [current VFS views](step-4-elf-interpreter.md#observing-all-idle-file-views),
+the object, description and size triples in file order, and all idle
+[ext4 backings](kernel/filesystems/ext4.t). A completed window puts
+the selected backing first. The comparison accepts either internal
+order but requires the VFS and format owner to name the same file
+in each position. It consumes no tickets. A file can still be
+identified after using its last ticket.
+
+The [storage test](tools/device-tree/README.md#check-paired-ext4-grants)
+uses descriptions 41 and 42 of object 101 on inode 13. It changes each
+of the nine fields on the second view, the object and the description
+one at a time. It checks a matching control and direct, paired and
+reordered storage. The other cases cover absent or busy storage,
+missing and extra rows, a repeated reference, reversed views or
+versions and a changed size. All failures return an empty list.
+
+Both interpreters accepted whole-list comparison. The compiler
+reported unsupported equality on the list of nested views at
+`-O0`. Checking the first row and then the exact remaining length
+and contents kept the same oracle. The revised case passed both
+interpreters, hosted x86-64 builds, artifact checks and results at
+`-O0` and `-O2` in 55 seconds under 512 MiB with swap disabled.
+
+The [three-window test](#alternating-the-two-vfs-readers) takes the
+views from the VFS itself. The first idle pair yields both versions.
+An unretired VFS answer or an active storage read withholds both.
+After the interpreter consumes its last ticket, the storage order is
+42 then 41. The result remains 41 then 42. It stays in that order
+after the main file consumes its last ticket too. Both interpreter
+modes and the hosted builds, artifacts and results at both compiler
+levels passed in 121 seconds under the same limit. The caller supplies
+the expected versions. Live permissions and media remain unverified.
+
 ### Alternating the two VFS readers
 
 The [combined comparison](tools/device-tree/README.md#check-interleaved-vfs-and-ext4-reads)
@@ -3860,6 +3896,16 @@ revisions only.
 | --- | --- |
 | Publication | `87dc00ab6832eaa0e68440da28b20ad187796934222365a2f75866da6e2e07a4` |
 | Retry | `5527138b560155ea2ab8b5b60a95044b40c711ad50755e8f82dbf0299f20c999` |
+
+After [checking both file versions](#checking-idle-storage-against-both-file-versions),
+the source comparison identified the following caller and module
+sets. This only checks source identity. The earlier measurements
+remain specific to their recorded revisions.
+
+| Caller | Input SHA-256 with idle view checks |
+| --- | --- |
+| Publication | `2f2115af2f25416b7dffa471b5e81a5f2f26175ff4ee0bc6b0598378bce3f929` |
+| Retry | `3b9fa81ba637e16a184cd811244f64325ad2d3a0c42c040714dadb91950a4d84` |
 
 #### Limiting lookahead in large modules
 

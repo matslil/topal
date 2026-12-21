@@ -907,6 +907,33 @@ provides no usable pair. Do not silently continue with one file.
 The owner serializes both readers and also reserves disjoint tickets
 for search and any other operations on the same queue.
 
+## TK-EXT4-PROGRAM-VERSIONS-001
+
+TK-DEC-612 reconciles three observations at an idle boundary before
+using a program's file versions for a storage-backed load.
+
+1. Take the current ordered object, description and size triples
+   from the format owner after its approval and reader checks.
+2. Obtain the [full VFS views](interpreter-file.md#tk-vfs-program-views-001)
+   from the same readers, with the main file first.
+3. Check every object, description and complete view against the
+   [idle storage](#tk-ext4-program-storage-001). Require the same
+   number of files and the same sizes as the current triples.
+
+The [paired store](#tk-ext4-program-pair-001) keeps the last reader
+first. Allow either internal order. The VFS views and current triples
+must agree in file order. Distinct descriptions of the same file
+still need two rows. On success return the original ordered triples.
+A missing, extra, repeated or changed row, no storage or an outstanding
+transfer withholds every version. A spent grant still identifies the
+file. This check neither consumes tickets nor allocates more.
+
+Repeat the check after a window has been accepted and retired and
+before accepting completion, including work with no file reads.
+Only the live owner can ensure that all observations are current,
+derive from the same transaction, and still have stable media and
+permission. Do not use a previous list to recover from a failed check.
+
 ## TK-EXT4-PROGRAM-HISTORY-001
 
 TK-DEC-609 checks the [storage grant](#tk-ext4-program-storage-001)

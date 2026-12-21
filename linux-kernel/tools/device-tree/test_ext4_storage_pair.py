@@ -69,6 +69,56 @@ gap is store (peer, (101, 15, 20, 1024))
             ),
         ], setup)
 
+    def test_versions(self):
+        # TK-EXT4-PROGRAM-VERSIONS-001. Two private descriptions of inode
+        # 13 have the same object and size. Compare every pin field too.
+        versions = [(101, 41, 120), (101, 42, 120)]
+        setup = STORAGE + START + PAIR + """
+snapshot is filesystems ext4 program-storage-versions
+paired is join-files (storage, second-store)
+reordered is join-files (second-store, storage)
+absent is join-files (storage, storage)
+no-views : List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)) is Empty
+no-files : List (Int, Int, Int) is Empty
+first-view is (101, 41, file-id)
+last-view is (101, 42, file-id)
+one is no-views append first-view
+both is one append last-view
+single is no-files append (101, 41, 120)
+versions is single append (101, 42, 120)
+observations is (both, versions)
+answers : List Boolean is Empty
+"""
+        previous = "no-views"
+        for i, value in enumerate(VIEW):
+            changed = display((*VIEW[:i], value + 1, *VIEW[i + 1:]))
+            setup += f"edit{i} is {previous} append (101, 42, {changed})\n"
+            previous = f"edit{i}"
+        setup += f"""
+changes is {previous} append (102, 42, file-id) append (101, 43, file-id) append last-view
+rejected is changes fold answers {{ seen, row }} seen append (empty? (snapshot (paired, (one append row, versions))))
+"""
+        self.compare_root_file([
+            ("snapshot (storage, (one, single))", display(versions[:1])),
+            ("snapshot (paired, observations)", display(versions)),
+            ("snapshot (reordered, observations)", display(versions)),
+            ("rejected", display([True] * 11 + [False])),
+            ("snapshot (absent, observations)", "Empty"),
+            ("snapshot (reading, (one, single))", "Empty"),
+            ("snapshot (storage, observations)", "Empty"),
+            ("snapshot (paired, (one, single))", "Empty"),
+            ("snapshot (paired, (both, single))", "Empty"),
+            ("snapshot (paired, (one, versions))", "Empty"),
+            ("snapshot (paired, (both, no-files))", "Empty"),
+            ("snapshot (paired, (no-views, versions))", "Empty"),
+            ("snapshot (paired, (both append last-view, versions))", "Empty"),
+            ("snapshot (paired, (both, versions append (101, 42, 120)))", "Empty"),
+            ("snapshot (paired, (one append first-view, single append (101, 41, 120)))", "Empty"),
+            ("snapshot (paired, (one prepend last-view, versions))", "Empty"),
+            ("snapshot (paired, (both, single prepend (101, 42, 120)))", "Empty"),
+            ("snapshot (paired, (both, single append (101, 42, 119)))", "Empty"),
+        ], setup)
+
     def test_grants(self):
         # A second observation of the same inode version claims a
         # different size. Give it its own matching search and grant.

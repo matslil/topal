@@ -1004,12 +1004,14 @@ intervals](../../step-4-root-block.md#retaining-both-storage-grants)
 after the first file has already spent two tickets. Compare the same
 reads and refusals for `bin//shell` and the root entry `shell`.
 The conflicting size comes from a second synthetic inode observation.
-The VFS replies are fixed values.
+The VFS replies are fixed values. The [idle storage comparison](../../step-4-root-block.md#checking-idle-storage-against-both-file-versions)
+checks each field of the second view, the length of both lists
+and the distinction between file order and storage order.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_storage_pair.py -f -v \
   Ext4StoragePair.test_nested_pair Ext4StoragePair.test_pair \
-  Ext4StoragePair.test_grants Ext4StoragePair.test_search_tickets
+  Ext4StoragePair.test_grants Ext4StoragePair.test_search_tickets Ext4StoragePair.test_versions
 ```
 
 ### Check interleaved VFS and ext4 reads
@@ -1018,7 +1020,8 @@ Review the [three windows](test_ext4_program_ranges.py), [storage
 setup](test_ext4_storage.py), [grants](test_ext4_storage_pair.py)
 and [VFS readers](test_program_ranges.py). This caller adds the
 immutable file module to the four ext4 comparison modules. Check
-the [order of block tickets and confirmations](../../step-4-root-block.md#alternating-the-two-vfs-readers).
+the [order of block tickets and confirmations](../../step-4-root-block.md#alternating-the-two-vfs-readers)
+and both versions after each reader has used its last ticket.
 The caller supplies numbered bytes and two approved selections
 of one member. It does not interpret file contents.
 
