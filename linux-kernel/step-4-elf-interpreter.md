@@ -453,6 +453,42 @@ control, memory layout, deployment of either file and guest startup
 remain open. The [private diagnostic](step-4-status.md#diagnostic-handoff)
 stays paused.
 
+## Keeping the main inspection together
+
+[TK-DEC-599](design/elf-files.md#tk-x64-elf-inspection-001) keeps
+the prefix decision, main table and optional name in the [x86-64
+reader](kernel/arch/x86_64/linux/elf64-programs.t). It takes the
+inspection identity and returns the first ticket. Only a policy
+decision for those exact bytes can advance to the table. The stored
+format and records determine each later request. The direct result
+uses the original format decision. A name awaiting resolution never
+produces a direct result.
+
+The [six cases](tools/device-tree/README.md#check-the-main-inspection)
+include a policy refusal of `-8`, a format decline and a table read
+failure translated to `-8`. A name read failure preserves `-13`.
+Missing, contradictory and late responses cannot issue another
+request. Synthetic inputs have no loadable segments.
+
+| Repeated bytes | Independent change | Expected observation |
+| --- | --- | --- |
+| Table inside prefix | Last table byte | No name request |
+| Name inside prefix | Byte after first NUL | No lookup |
+| Name starting two bytes before table | First shared byte | No lookup |
+| Name inside table at a large offset | First name byte | No lookup |
+
+The last comparison uses a numeric table offset of 2^63 + 44
+and a two-byte slice. No file or allocation uses that offset.
+These checks do not establish live file stability or authorize
+inspection.
+
+The first fixture used a positional argument for a keyword-only
+expected value. After correction the directory interpreter passed,
+but the file interpreter needed an explicit policy module selection.
+The caller now checks a fixed name through that module. All six
+cases passed both interpreter modes, hosted x86-64 builds, artifact
+checks and results at `-O0` and `-O2` under 512 MiB with swap disabled.
+
 ## Checking both files through a mount
 
 The [combined caller](tools/device-tree/test_mounted_interpreter.py)

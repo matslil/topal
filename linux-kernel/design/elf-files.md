@@ -56,3 +56,36 @@ The [qualified static plan](bounded-static-elf-load-plan.md),
 and all existing memory protections stay in force. This independent
 path processes data only. Another architecture can share the decisions
 about read outcomes and policy binding with its own native field decoder.
+
+## TK-X64-ELF-INSPECTION-001
+
+TK-DEC-599 keeps the main file observations in one transaction. Start
+only with the object and description approved for [inspection](exec-input.md#tk-x64-exec-inspect-001).
+Issue the [prefix ticket](#tk-x64-elf-prefix-001) once. A successful
+answer pauses reads until the policy owner confirms the actual bytes
+and the [format owner](#tk-x64-elf-format-001) requests a table. Keep
+the prefix decision with the table and optional name. The caller
+supplies no replacement plan between reads.
+
+Accept data or a read error only for the current five-field ticket.
+Apply the [main file rules](elf-interpreter.md#tk-x64-elf-table-001)
+for short reads and errors. A format decline leaves other handlers
+available. Preserve it separately from a negative error and from
+missing evidence. A contradictory report, missing decision or wrong
+transition gives no inspection result and no further request.
+
+The [pinned view](interpreter-file.md#tk-vfs-program-ranges-001)
+must describe one immutable file. Before requesting the interpreter
+name, compare all shared bytes of the table and prefix. Before
+returning a name for lookup, compare the raw name window with both
+earlier windows, including bytes after its first NUL. The name can
+start before, inside or after a table. A disagreement supplies no
+decision even if the spelling would be unchanged. Compare only the
+intersection. Never expand a file offset into padding.
+
+Only [completed records](program-records.md#tk-x64-elf-main-records-001)
+can supply a direct file result or a lookup step. Keep the main
+selection through the later file checks. The caller must retain
+the references, confirm current approvals, serialize replies, retire
+abandoned work and release the files on every exit. The transaction
+cannot establish permissions, pin storage or start a process.

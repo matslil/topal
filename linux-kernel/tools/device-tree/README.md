@@ -2946,6 +2946,20 @@ The two-file case must lose the interpreter input after release.
 Stop at these observations. The [scope and remaining checks](../../step-4-elf-interpreter.md#checking-load-intervals)
 include the distinction between declared spans and actual placement.
 
+## Check the main inspection
+
+Review the [transaction cases](test_elf_inspection.py), [header](test_elf_files.py)
+and [row](test_elf_interpreter.py) as fixed data. The caller stages
+only the x86-64 program reader and interpreter selection policy.
+Check the [phase transitions and overlapping windows](../../step-4-elf-interpreter.md#keeping-the-main-inspection-together)
+against the original ticket and the complete byte list.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_elf_inspection.py -f -v \
+  ElfInspection.test_direct ElfInspection.test_policy ElfInspection.test_errors \
+  ElfInspection.test_prefix_overlap ElfInspection.test_table_overlap ElfInspection.test_inside_table
+```
+
 ## Check the main prefix and file types
 
 Review the [fixed inputs](test_elf_files.py), [table fixtures](test_program_records.py)

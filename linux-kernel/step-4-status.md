@@ -491,6 +491,9 @@ provider confirms each piece. EOF needs no storage request.
 The [mounted prefix comparison](step-4-runtime-environments.md#checking-the-first-bytes-of-a-mounted-program)
 follows argument copying and both policy decisions through the
 ELF handler's decline of a five-byte text file.
+One [main inspection](step-4-elf-interpreter.md#keeping-the-main-inspection-together)
+now carries the prefix approval through the table and optional
+interpreter name. It checks overlapping bytes before lookup.
 The [ext4 reader](step-4-root-block.md#reading-a-private-program-from-the-completed-search)
 can use the retained lookup and a private grant to serve that
 window without installing a descriptor.

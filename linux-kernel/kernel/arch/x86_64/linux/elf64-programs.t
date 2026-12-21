@@ -1193,6 +1193,185 @@ pub program-files is fn (
     MainTablePlan plan then file-tables (plan, (tables, hooks))
     otherwise UnknownFiles
 
+# TK-DEC-599. Retain the checked prefix until the program records
+# are complete. Only the current state can select the next window.
+pub MainInspection is Union
+  NoInspection
+  InspectPrefix : (Int, Int)
+  CheckInspection : ProgramPrefix
+  InspectTable : MainFormat
+  InspectName : (MainFormat, MainProgram)
+  InspectedMain : (MainFormat, MainProgram)
+  InspectionDeclined
+  InspectionFailure : Int
+
+pub inspection-begin is fn (approved : Optional (Int, Int)) -> MainInspection
+  approved
+    None then NoInspection
+    Some image then inspection-open image
+
+inspection-open is fn (image : (Int, Int)) -> MainInspection
+  program-prefix-request image
+    None then NoInspection
+    Some issued then InspectPrefix image
+
+inspection-step is fn ((format : MainFormat, records : MainProgram)) -> ProgramStep
+  program-progress records
+
+pub inspection-request is fn (state : MainInspection) -> Optional (Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  state
+    InspectPrefix image then program-prefix-request image
+    InspectTable format then program-request (program-format-step format)
+    InspectName fields then program-request (inspection-step fields)
+    otherwise absent
+
+pub inspection-policy is fn (state : MainInspection) -> Optional (Int, Int, List Int)
+  absent : Optional (Int, Int, List Int) is None
+  state
+    CheckInspection prefix then program-prefix-check prefix
+    otherwise absent
+
+inspection-format is fn (format : MainFormat) -> MainInspection
+  format
+    MainTablePlan plan then InspectTable format
+    DeclinedMainFormat then InspectionDeclined
+    MainFormatFailure code then InspectionFailure code
+    UnknownMainFormat then NoInspection
+
+pub inspection-decide is fn (
+  state : MainInspection, decision : (Optional (Int, Int, List Int), Optional Int, Optional (Int, Int, Int))
+) -> MainInspection
+  state
+    CheckInspection prefix then inspection-format (program-format (prefix, decision))
+    otherwise NoInspection
+
+inspection-prefix is fn (prefix : ProgramPrefix) -> MainInspection
+  prefix
+    UnknownPrefix then NoInspection
+    PrefixReadFailure code then InspectionFailure code
+    ObservedPrefix data then CheckInspection prefix
+
+inspection-records is fn (format : MainFormat, records : MainProgram) -> MainInspection
+  records
+    NoMainRecords step then inspection-error step
+    MainNeedsName fields then InspectName (format, records)
+    MainReady fields then InspectedMain (format, records)
+
+inspection-error is fn (step : ProgramStep) -> MainInspection
+  step
+    ProgramError code then InspectionFailure code
+    otherwise NoInspection
+
+inspection-bytes is fn (
+  state : MainInspection, report : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+) -> MainInspection
+  state
+    InspectTable format then inspection-records (format, program-table-records (program-format-step format, report))
+    InspectName fields then inspection-name (fields, report)
+    otherwise NoInspection
+
+inspection-name is fn (
+  (format : MainFormat, records : MainProgram), report : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+) -> MainInspection
+  inspection-records (format, program-name-records (records, report))
+
+# Compare the raw intervals before parsing. A name may even overlap
+# a row that follows its own declaration in the table.
+shared-bytes? is fn ((start : Int, prior : List Int), (offset : Int, data : List Int)) -> Boolean
+  start <= offset
+    true then same-overlap? (prior, (offset - start, data))
+    false then same-overlap? (data, (start - offset, prior))
+
+prefix-agrees? is fn (format : MainFormat, block : (Int, List Int)) -> Boolean
+  format
+    MainTablePlan plan then same-overlap? (planned-prefix plan, block)
+    otherwise false
+
+table-agrees? is fn ((step : ProgramStep, table : (Int, List Int)), block : (Int, List Int)) -> Boolean
+  shared-bytes? (table, block)
+
+name-agrees? is fn ((format : MainFormat, records : MainProgram), block : (Int, List Int)) -> Boolean
+  records
+    MainNeedsName fields then (prefix-agrees? (format, block)) and (table-agrees? (fields, block))
+    otherwise false
+
+inspection-agrees? is fn (state : MainInspection, block : (Int, List Int)) -> Boolean
+  state
+    InspectTable format then prefix-agrees? (format, block)
+    InspectName fields then name-agrees? (fields, block)
+    otherwise false
+
+inspection-data is fn (
+  (state : MainInspection, data : List Int),
+  (tag : Int, object : Int, id : Int, offset : Int, count : Int)
+) -> MainInspection
+  (entry-count data) <= count
+    false then NoInspection
+    true then consistent-inspection ((state, data, inspection-agrees? (state, (offset, data))), (tag, object, id, offset, count))
+
+consistent-inspection is fn (
+  (state : MainInspection, data : List Int, same : Boolean), issued : (Int, Int, Int, Int, Int)
+) -> MainInspection
+  same
+    false then NoInspection
+    true then inspection-bytes (state, (ticket is Some issued, bytes is Some data))
+
+inspection-outcome is fn (
+  (state : MainInspection, issued : (Int, Int, Int, Int, Int)), (bytes : Optional List Int, error : Optional Int)
+) -> MainInspection
+  bytes
+    None then inspection-read-error (state, error)
+    Some data then inspection-result ((state, issued, data), error)
+
+inspection-read-error is fn (state : MainInspection, error : Optional Int) -> MainInspection
+  state
+    InspectTable format then inspection-error (error-only (false, error))
+    InspectName fields then inspection-error (error-only (true, error))
+    otherwise NoInspection
+
+inspection-result is fn (
+  (state : MainInspection, issued : (Int, Int, Int, Int, Int), data : List Int), error : Optional Int
+) -> MainInspection
+  error
+    None then inspection-data ((state, data), issued)
+    Some code then NoInspection
+
+inspection-match is fn (
+  (state : MainInspection, bytes : Optional List Int, error : Optional Int), issued : (Int, Int, Int, Int, Int)
+) -> MainInspection
+  prefix-ticket? (inspection-request state, issued)
+    false then NoInspection
+    true then inspection-outcome ((state, issued), (bytes, error))
+
+inspection-report is fn (
+  (state : MainInspection, bytes : Optional List Int, error : Optional Int), ticket : Optional (Int, Int, Int, Int, Int)
+) -> MainInspection
+  ticket
+    None then NoInspection
+    Some issued then inspection-match ((state, bytes, error), issued)
+
+pub inspection-return is fn (
+  state : MainInspection, (report : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int), error : Optional Int)
+) -> MainInspection
+  state
+    InspectPrefix image then inspection-prefix (program-prefix-read (image, (report, error)))
+    otherwise inspection-report ((state, report bytes, error), report ticket)
+
+pub inspection-main is fn (state : MainInspection) -> ProgramStep
+  state
+    InspectedMain fields then inspection-step fields
+    otherwise MissingProgramEvidence
+
+inspected-direct is fn ((format : MainFormat, records : MainProgram)) -> ProgramFiles
+  absent : Optional (Int, Int, Int) is None
+  program-files (format, (program-direct-tables records, absent))
+
+pub inspection-direct is fn (state : MainInspection) -> ProgramFiles
+  state
+    InspectedMain fields then inspected-direct fields
+    otherwise UnknownFiles
+
 # TK-X64-ELF-LOAD-INPUT-001. Decode the accepted table in file order.
 # The seven fields are original index, flags, offset, virtual start,
 # file length, memory length and alignment. No physical field is used.
