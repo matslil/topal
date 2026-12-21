@@ -1220,12 +1220,33 @@ retain-page is fn ((session : LoadSession, previous : Optional ((Int, Int, Int, 
     NoLoadSession then NoPageLoad
     otherwise LoadingPages (session, previous, last)
 
+# TK-DEC-596. Admit the entire construction before starting a read.
+# Confine the session to precisely the tickets in the calculation.
+page-ticket-end is fn (
+  (pages : Int, reads : Int, zeros : Int), (first : Int, stop : Int)
+) -> Int
+  end is first + reads + zeros
+  ((pages > 0) and (first > 0)) and ((first < end) and (end <= stop))
+    false then 0
+    true then end
+
+page-ticket-limit is fn (
+  demand : Optional (Int, Int, Int), grant : (Int, Int)
+) -> Int
+  demand
+    None then 0
+    Some counts then page-ticket-end (counts, grant)
+
 pub page-load-begin is fn (
   (reserved : ReservedProgram, request : Record (selection : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int), arguments : List Int, environment : List Int, filename : List Int)),
   (live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int)), first : Int, stop : Int, limit : Int)
 ) -> PageLoad
   absent : Optional ((Int, Int, Int, Int), List Int) is None
-  retain-page (load-begin ((reserved, request), (live, first, stop, limit)), absent, 0)
+  demand is page-load-demand (reserved, (live files, limit))
+  bound is page-ticket-limit (demand, (first, stop))
+  bound = 0
+    true then NoPageLoad
+    false then retain-page (load-begin ((reserved, request), (live, first, bound, limit)), absent, 0)
 
 page-session is fn ((session : LoadSession, previous : Optional ((Int, Int, Int, Int), List Int), last : Int)) -> LoadSession
   session

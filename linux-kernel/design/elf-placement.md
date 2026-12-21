@@ -220,10 +220,25 @@ final remainder. For each portion of length `n` count
 `ceil(n / limit)` tickets. Multiply the whole-page count by
 `ceil(page / limit)` even when the limit does not divide the page.
 
-Use exact integers and work proportional to the number of retained
-segments. A declared memory span cannot require allocating one
+Use exact integers and count each retained segment once. A
+declared memory span cannot require allocating one
 record per page or ticket. A size estimate does not confirm delivery,
 actual allocation or sufficient space in the live owner.
+
+TK-DEC-596 checks the private page builder's ticket grant before
+requesting any data. Given a positive first ticket and exclusive
+stop, add the file and zero piece counts to the first ticket.
+Reject missing demand, a nonpositive total or a sum above the stop.
+Use that sum as the exclusive bound of the construction even when
+the grant has space left. A larger grant cannot hide a missed
+boundary in the calculation. The per-piece checks and the separate
+[entry requirements](#tk-linux-elf-load-session-001) still apply.
+
+This admission rule concerns the private page builder. A standalone
+logical [segment comparison](#tk-linux-elf-segments-001) can still
+inspect a prefix with a short grant and must refuse completion on
+exhaustion. The owner retains control of unused tickets and supplies
+a separate grant for [stack construction](exec-input.md#tk-x64-exec-stack-001).
 
 ## TK-LINUX-ELF-PRIVATE-PAGE-001
 

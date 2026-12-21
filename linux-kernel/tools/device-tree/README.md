@@ -2772,10 +2772,15 @@ cases independently walk one piece at a time. The large case uses
 the [worked counts](../../step-4-elf-interpreter.md#counting-pages-and-piece-tickets)
 with one input row and no page data. Expect no estimate on a
 failed reservation, changed files or nonpositive piece limit.
+Check the initial state as well as the first request. Even one
+missing zero ticket must give `NoPageLoad` before any file read.
+The [construction case](#check-private-page-construction) then uses
+exactly the four tickets needed for the two-page example.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_elf_demand.py -f -v \
-  ElfDemand.test_sets ElfDemand.test_boundaries ElfDemand.test_large
+  ElfDemand.test_sets ElfDemand.test_boundaries ElfDemand.test_large \
+  ElfDemand.test_grants ElfDemand.test_page_crossing
 ```
 
 ## Check private page construction

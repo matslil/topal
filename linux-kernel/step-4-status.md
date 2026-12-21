@@ -525,7 +525,8 @@ The [destination check](step-4-elf-interpreter.md#splitting-work-at-page-boundar
 also splits stored bytes and zeros at the placed page boundary.
 The [resource calculation](step-4-elf-interpreter.md#counting-pages-and-piece-tickets)
 counts segment pages, reads and zero pieces without expanding the
-declared memory intervals.
+declared memory intervals. A short ticket grant stops private page
+construction before its first read.
 The [private page check](step-4-elf-interpreter.md#building-private-pages)
 compares the whole page, including earlier bytes and zero padding,
 before advancing to the next piece.

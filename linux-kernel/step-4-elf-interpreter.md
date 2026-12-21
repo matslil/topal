@@ -742,12 +742,31 @@ bytes then leave 2^48 minus 17 zero bytes. At four bytes per ticket
 the calculation returns two reads and 2^46 minus four zero pieces.
 The comparison expands neither the pages nor the tickets.
 
-All three cases passed both interpreter paths and hosted x86-64 at
+The three arithmetic cases passed both interpreter paths and hosted x86-64 at
 `-O0` and `-O2` under 512 MiB with swap disabled. I checked the
 two independent rounding boundaries, file order, stale reports
 and arithmetic for very large spans. The 16 KiB case checks only
 the portable calculation. No actual storage was allocated for the
 described segments.
+
+[TK-DEC-596](design/elf-placement.md#tk-linux-elf-page-demand-001)
+requires the whole ticket grant up front. The 129-byte example
+can begin at ticket 21 with exclusive stop 25. An exclusive stop
+of 24 supplies neither a session nor a first request. The
+[paired example](step-4-runtime-environments.md#from-private-reads-to-an-entry-proposal)
+also needs four tickets. A limit of 231 instead of 256 splits
+the first read and makes the same grant insufficient. A surplus
+grant leaves the first 232-byte request unchanged.
+
+The two grant cases check the initial state directly and the
+absence of a first read after refusal. Both passed along with
+the three arithmetic cases, the [seven page cases](tools/device-tree/README.md#check-private-page-construction)
+and the [four reader cases](tools/device-tree/README.md#check-entry-from-private-reads).
+The [logical segment controls](tools/device-tree/README.md#check-segment-content-receipts)
+still allow inspection of the first piece of a large interval and
+reject an incomplete plan when the tickets run out. These checks
+used both interpreter paths and both hosted profiles under the
+same resource limits. They do not measure live page availability.
 
 ### Building private pages
 
