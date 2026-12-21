@@ -3837,6 +3837,36 @@ Each compiled result took under a tenth of a second. These individual
 observations include process startup. A slower host can still exceed
 the deadline.
 
+#### Sharing interpreted function declarations
+
+The first hosted comparison with both files on one volume exceeded
+60 seconds during directory evaluation. The standalone interpreter
+and compiler stages never started. The timeout alone cannot establish
+which part of evaluation took the most time.
+
+The [interpreter](../src/topal-language/src/source/session_evaluate_block.rs)
+used to copy all function declarations in the selected module for
+each user function invocation. A call to a small helper in ext4
+copied the declarations of unrelated operations too. The interpreter
+now shares an immutable [function table](../src/topal-language/src/source/value.rs)
+across calls, namespaces, snapshots and suspended generators. A local
+declaration, a named call alias or a binding that shadows a function
+detaches the table before changing it. An unrelated value binding
+leaves it shared. Published declarations still keep their own
+module's private scope. Captured values, call arguments and task
+state retain their existing handling.
+
+The [regression](../src/topal-language/src/source/tests/evaluate.rs)
+checks sharing through an ordinary call and a named alias. Adding
+a Boolean overload or shadowing an inherited function leaves the
+original session and root snapshot intact. Seventeen exact tests
+passed, including forward references, private helpers, overload
+identity, generator resumption and close, task messages, streams
+and reversible execution history. They exercise
+`TOPAL-FUNCTION-FORWARD-DECLARATION-001`, `TOPAL-FUNCTION-OVERLOAD-001`,
+`TOPAL-FUNCTION-NESTED-001` and `TOPAL-FUNCTION-RECURSION-OVERLOAD-IDENTITY-001`.
+The shared library test build ran under 1,455 MiB with swap disabled.
+
 #### Hosted compiler resources
 
 The initial `bin` case passed both interpreter modes. The unoptimized

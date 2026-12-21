@@ -4,7 +4,7 @@ impl Session {
             Rc::new(NamespaceValue {
                 name: "root".into(),
                 bindings: self.bindings.clone(),
-                functions: (*self.functions).clone(),
+                functions: Rc::clone(&self.functions),
                 generators: (*self.generators).clone(),
             })
         })
@@ -666,7 +666,7 @@ impl Session {
         });
         let mut scope = Self {
             bindings: generator.bindings.clone(),
-            functions: Box::new(snapshot.definition.handlers.clone()),
+            functions: Rc::new(snapshot.definition.handlers.clone()),
             generators: Box::new(snapshot.definition.streams.clone()),
             root_namespace: Some(self.effective_root_namespace()),
             defining_context: self.defining_context.clone(),
@@ -717,7 +717,7 @@ impl Session {
             cursor,
             bindings: Box::new(scope.bindings),
             scope_state: Box::new(GeneratorScopeState {
-                functions: *scope.functions,
+                functions: scope.functions,
                 declared_names: scope.declared_names,
                 local_function_names: scope.local_function_names,
                 enum_types: scope.enum_types,
@@ -745,7 +745,7 @@ impl Session {
     ) -> Result<(Value, BTreeMap<String, Value>), Diagnostic> {
         let mut scope = Self {
             bindings: function.bindings.clone(),
-            functions: Box::new(definition.handlers.clone()),
+            functions: Rc::new(definition.handlers.clone()),
             generators: self.generators.clone(),
             root_namespace: Some(self.effective_root_namespace()),
             defining_context: function_defining_context(function),
@@ -1142,7 +1142,7 @@ impl Session {
                     Ok(Value::Namespace(Rc::new(NamespaceValue {
                         name: "lang lint".into(),
                         bindings: BTreeMap::new(),
-                        functions: BTreeMap::new(),
+                        functions: FunctionTable::default(),
                         generators: BTreeMap::new(),
                     })))
                 }
@@ -1395,7 +1395,7 @@ impl Session {
         // TOPAL-FUNCTION-FORWARD-DECLARATION-001. Only the exported copies
         // point back to the completed declarations, so there is no Rc cycle.
         let module = Rc::new(ModuleDeclarations {
-            functions: *self.functions,
+            functions: self.functions,
             declared_libraries: self.declared_libraries,
             enum_types: self.enum_types,
             union_types: *self.union_types,
@@ -1435,7 +1435,7 @@ impl Session {
         Value::Namespace(Rc::new(NamespaceValue {
             name: name.to_owned(),
             bindings,
-            functions,
+            functions: Rc::new(functions),
             generators,
         }))
     }

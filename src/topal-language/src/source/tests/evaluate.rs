@@ -5,6 +5,51 @@ fn evaluate(source: &str) -> Result<Value, Diagnostic> {
 }
 
 #[test]
+fn function_tables_detach_only_for_declarations_and_shadowing() {
+    // TOPAL-FUNCTION-OVERLOAD-001, TOPAL-FUNCTION-NESTED-001.
+    let mut trace = std::io::sink();
+    let mut original = Session::new();
+    original
+        .evaluate("pick is fn (n : Int) -> Int\n  n + 1\n", &mut trace)
+        .unwrap();
+    let root = original.effective_root_namespace();
+    let mut child = original.clone();
+    let result = child
+        .evaluate("saved is pick\nanswer is saved 41\nanswer", &mut trace)
+        .unwrap();
+    assert_eq!(result, Value::Int(BigInt::from(42)));
+    assert!(Rc::ptr_eq(&root.functions, &child.functions));
+    assert!(Rc::ptr_eq(&original.functions, &child.functions));
+
+    child
+        .evaluate("pick is fn (b : Boolean) -> Int\n  7\n", &mut trace)
+        .unwrap();
+    assert!(!Rc::ptr_eq(&original.functions, &child.functions));
+    assert_eq!(child.functions["pick"].len(), 2);
+    assert_eq!(root.functions["pick"].len(), 1);
+    assert_eq!(original.functions["pick"].len(), 1);
+    assert_eq!(
+        child
+            .evaluate("(pick true, saved 41)", &mut trace)
+            .unwrap()
+            .to_string(),
+        "(7, 42)"
+    );
+    assert_eq!(
+        original.evaluate("pick true", &mut trace).unwrap_err().code,
+        "E-FUNCTION-ARGUMENT-TYPE"
+    );
+
+    let mut scope = original.clone();
+    scope.declared_names.clear();
+    scope.local_function_names.clear();
+    scope.evaluate("pick is 9", &mut trace).unwrap();
+    assert!(!scope.functions.contains_key("pick"));
+    assert_eq!(original.evaluate("pick 41", &mut trace).unwrap(), result);
+    assert!(Rc::ptr_eq(&original.functions, &root.functions));
+}
+
+#[test]
 fn evaluates_qualified_static_introspection() {
     assert!(matches!(
         evaluate("lang context\n").unwrap(),
