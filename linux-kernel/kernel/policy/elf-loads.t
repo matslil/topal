@@ -955,6 +955,57 @@ pub reserve-program is fn (
     None then NoReservedProgram
     Some stack then retain-reservation (place-program (files, (offer main, offer interpreter, offer page, offer minimum, offer ceiling, (offer occupied) append stack)), keep)
 
+# TK-DEC-595. Count pieces with the same page and source boundaries
+# as segment-next. No per-page or per-ticket list is constructed.
+rounded-count is fn ((quotient : Int, remainder : Int)) -> Int
+  remainder = 0
+    true then quotient
+    false then quotient + 1
+
+units is fn (amount : Int, width : Int) -> Int
+  width = 0
+    true then 0
+    false then rounded-count (amount /% width)
+
+remaining-pieces is fn ((pages : Int, tail : Int), (width : Int, limit : Int)) -> Int
+  (pages * (units (width, limit))) + (units (tail, limit))
+
+source-pieces is fn ((start : Int, amount : Int), (width : Int, limit : Int)) -> Int
+  first is piece-size (amount, width - (start - (page-start (start, width))))
+  width = 0
+    true then 0
+    false then (units (first, limit)) + (remaining-pieces ((amount - first) /% width, (width, limit)))
+
+row-demand is fn (
+  (pages : Int, reads : Int, zeros : Int, limit : Int),
+  (object : Int, description : Int, index : Int, offset : Int, stored : Int, total : Int, start : Int, page : Int, flags : Int)
+) -> (Int, Int, Int)
+  count is units ((start - (page-start (start, page))) + total, page)
+  file is source-pieces ((start, stored), (page, limit))
+  tail is source-pieces ((start + stored, total - stored), (page, limit))
+  (pages + count, reads + file, zeros + tail)
+
+reserved-demand is fn (
+  (layout : ProgramPlacement, low : Int, high : Int),
+  (files : List (Int, Int, Int), limit : Int)
+) -> Optional (Int, Int, Int)
+  absent : Optional (Int, Int, Int) is None
+  same is (not (empty? files)) and (files = (placement-keys layout))
+  same and (limit > 0)
+    false then absent
+    true then Some (layout-demand (placed-segments layout, limit))
+
+layout-demand is fn (rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int), limit : Int) -> (Int, Int, Int)
+  rows fold (0, 0, 0) { (pages, reads, zeros), row } row-demand ((pages, reads, zeros, limit), row)
+
+pub page-load-demand is fn (
+  reserved : ReservedProgram, current : (List (Int, Int, Int), Int)
+) -> Optional (Int, Int, Int)
+  absent : Optional (Int, Int, Int) is None
+  reserved
+    NoReservedProgram then absent
+    ReservedPages fields then reserved-demand (fields, current)
+
 # TK-DEC-581. The immutable request stays with the reserved placement.
 # Only a completed segment plan can supply the final startup fields.
 pub LoadSession is Union

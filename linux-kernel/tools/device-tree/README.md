@@ -2764,6 +2764,20 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   ElfSegments.test_zero_only ElfSegments.test_large_interval
 ```
 
+## Check page and ticket counts
+
+Review the [numeric cases](test_elf_demand.py), [input rows](test_elf_session.py)
+and [portable policy](../../kernel/policy/elf-loads.t). The small
+cases independently walk one piece at a time. The large case uses
+the [worked counts](../../step-4-elf-interpreter.md#counting-pages-and-piece-tickets)
+with one input row and no page data. Expect no estimate on a
+failed reservation, changed files or nonpositive piece limit.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_elf_demand.py -f -v \
+  ElfDemand.test_sets ElfDemand.test_boundaries ElfDemand.test_large
+```
+
 ## Check private page construction
 
 Review the [fixed caller](test_elf_pages.py) and the

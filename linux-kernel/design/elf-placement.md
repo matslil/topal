@@ -201,6 +201,30 @@ An unavailable piece has no destination. No address or page
 permission follows from these numbers. The [bounded static loader](bounded-static-elf-payload-copy.md)
 continues to use its own qualified plan.
 
+## TK-LINUX-ELF-PAGE-DEMAND-001
+
+TK-DEC-595 counts the private pages and [piece tickets](#tk-linux-elf-page-piece-001)
+for one [reservation](#tk-linux-elf-reservation-001). Require the
+same ordered file versions and a positive maximum piece size. Report
+three numbers in order, the distinct segment pages, file pieces and
+zero pieces. The separate stack reservation and storage block tickets
+are outside these totals. Counts alone grant no storage or entry.
+
+For each placed segment, count the pages touched by its whole
+memory interval once. Segments in this profile have disjoint page
+sets. Count pieces separately for the file interval and the zero
+interval. Each starts at its own position in the destination page.
+An empty interval needs no tickets. Split a nonempty interval into
+its portion of the first page, any whole subsequent pages and the
+final remainder. For each portion of length `n` count
+`ceil(n / limit)` tickets. Multiply the whole-page count by
+`ceil(page / limit)` even when the limit does not divide the page.
+
+Use exact integers and work proportional to the number of retained
+segments. A declared memory span cannot require allocating one
+record per page or ticket. A size estimate does not confirm delivery,
+actual allocation or sufficient space in the live owner.
+
 ## TK-LINUX-ELF-PRIVATE-PAGE-001
 
 TK-DEC-589 builds private page contents from the [checked reader answer](#tk-linux-elf-transfer-001).

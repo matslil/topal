@@ -723,6 +723,32 @@ passed both interpreter modes and hosted x86-64 at `-O0` and `-O2`
 under 512 MiB with swap disabled. I reviewed displacement, source
 and page boundaries and ticket exhaustion as high risk.
 
+### Counting pages and piece tickets
+
+[TK-DEC-595](design/elf-placement.md#tk-linux-elf-page-demand-001)
+computes the resources needed by the [private page builder](#building-private-pages)
+without walking every page. For example, 122 file bytes starting
+four bytes into a 128-byte page leave two bytes on that page.
+With a limit of 64, two tickets cover the file bytes. A seven-byte
+zero tail needs two more tickets, one for those two bytes and one
+for the remaining five. The construction touches just two pages.
+
+The [comparisons](tools/device-tree/README.md#check-page-and-ticket-counts)
+walk 40 small examples independently. A limit of 37 requires four
+tickets per complete 128-byte page. A limit of 257 still cannot
+cross a page. A separate 16 KiB example describes 2^34 pages with
+one row. Its first nine bytes precede the segment. Eight stored
+bytes then leave 2^48 minus 17 zero bytes. At four bytes per ticket
+the calculation returns two reads and 2^46 minus four zero pieces.
+The comparison expands neither the pages nor the tickets.
+
+All three cases passed both interpreter paths and hosted x86-64 at
+`-O0` and `-O2` under 512 MiB with swap disabled. I checked the
+two independent rounding boundaries, file order, stale reports
+and arithmetic for very large spans. The 16 KiB case checks only
+the portable calculation. No actual storage was allocated for the
+described segments.
+
 ### Building private pages
 
 [TK-DEC-589](design/elf-placement.md#tk-linux-elf-private-page-001)

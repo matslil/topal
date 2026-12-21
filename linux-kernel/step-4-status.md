@@ -523,6 +523,9 @@ requests bounded pieces in file order. It checks matching byte
 observations and a separate zero tail before reporting completion.
 The [destination check](step-4-elf-interpreter.md#splitting-work-at-page-boundaries)
 also splits stored bytes and zeros at the placed page boundary.
+The [resource calculation](step-4-elf-interpreter.md#counting-pages-and-piece-tickets)
+counts segment pages, reads and zero pieces without expanding the
+declared memory intervals.
 The [private page check](step-4-elf-interpreter.md#building-private-pages)
 compares the whole page, including earlier bytes and zero padding,
 before advancing to the next piece.
