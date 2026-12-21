@@ -2635,6 +2635,75 @@ pub range-program-provider is fn (
     NoProgramRanges then provider-pin (NoRangeMember, id)
     PrivateRanges readers then provider-pin (reader-pin (readers, id), id)
 
+# TK-DEC-611. Snapshot all the idle readers together, in file order.
+# A pending or completed window still belongs to its consumer.
+append-private-view is fn (
+  (origin : (Int, Int, List Int), query : (Int, List Int, Boolean, Int), object : Int, directory : Boolean, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  (expected : Int, id : Int, size : Int, mode : Int, prior : List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)))
+) -> List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+  empty : List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)) is Empty
+  (object = expected) and (main-view? (view, (size, mode)))
+    false then empty
+    true then prior append (object, id, view)
+
+private-reader-view is fn (
+  member : RangeMember,
+  expected : (Int, Int, Int, Int, List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)))
+) -> List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+  empty : List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)) is Empty
+  member
+    NoRangeMember then empty
+    PinnedMember fields then append-private-view (fields, expected)
+
+primary-reader-view is fn (
+  (source : (Int, Int, Int, Int, Int, Int), name : List Int, object : Int, size : Int, mode : Int, id : Int),
+  (state : RangeDescription, reference : (Int, Int), member : RangeMember)
+) -> List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+  empty : List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)) is Empty
+  private-reader-view (private-pin ((state, id), (reference, member)), (object, id, size, mode, empty))
+
+peer-reader-view is fn (
+  (source : Int, description : Int, name : List Int, object : Int, size : Int, mode : Int, id : Int),
+  (state : RangeDescription, reference : (Int, Int), member : RangeMember, prior : List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)))
+) -> List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+  private-reader-view (private-pin ((state, id), (reference, member)), (object, id, size, mode, prior))
+
+additional-view is fn (
+  (key : (Int, Int, List Int, Int, Int, Int, Int), state : RangeDescription, reference : (Int, Int), member : RangeMember),
+  prior : List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+  peer-reader-view (key, (state, reference, member, prior))
+
+idle-reader-views is fn (
+  (key : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), state : RangeDescription, reference : (Int, Int), member : RangeMember),
+  held : RangeRetention
+) -> List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+  prior is primary-reader-view (key, (state, reference, member))
+  empty? prior
+    true then prior
+    false then remaining-reader-views (held, prior)
+
+remaining-reader-views is fn (
+  held : RangeRetention, prior : List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+  empty : List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)) is Empty
+  held
+    NoRangeRetention then prior
+    HoldingRangeFile fields then additional-view (fields, prior)
+    otherwise empty
+
+reader-views is fn ((main : RangeMain, held : RangeRetention)) -> List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+  empty : List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)) is Empty
+  main
+    HoldingRangeMain fields then idle-reader-views (fields, held)
+    otherwise empty
+
+pub range-program-views is fn (files : ProgramRanges) -> List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+  empty : List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)) is Empty
+  files
+    NoProgramRanges then empty
+    PrivateRanges readers then reader-views readers
+
 select-reader is fn (
   (main : RangeMain, held : RangeRetention), request : (Int, Optional (Int, Int, Int, Int, Int))
 ) -> ProgramRanges

@@ -403,6 +403,31 @@ Each passed both interpreter modes, hosted x86-64 builds, artifact
 checks and results at `-O0` and `-O2` under 512 MiB with swap disabled.
 Live pin lifetime and permission enforcement remain open.
 
+## Observing all idle file views
+
+[TK-DEC-611](design/interpreter-file.md#tk-vfs-program-views-001)
+adds one observation of all [private readers](kernel/vfs/immutable-file.t).
+The program's file versions identify the object, description and size.
+Storage also needs to compare the volume, inode, generation, permissions
+and link count. The VFS takes that view from each regular file's pin,
+after checking the live reference to its description. A missing or
+busy reader withholds the entire result. Observing the views cannot
+retire a read or grant access.
+
+The [provider comparison](tools/device-tree/README.md#check-private-reader-selection)
+checks one direct file, two different files and two descriptions of
+one file. Object 101 on description 41 always comes first. The peer
+uses description 42 even when both refer to the same object. Pending
+main and peer windows and a completed peer answer all withhold the
+views. Stopping the respective windows restores the original order.
+A released main file supplies no views.
+
+The provider case passed directory and file evaluation and hosted
+x86-64 builds, artifact checks and results at `-O0` and `-O2` in
+nine seconds under 512 MiB with swap disabled. This checks the
+observations on synthetic state. The live owner must prevent use
+of saved views after a release.
+
 ## Checking the interpreter table
 
 [TK-DEC-409 and 410](design/interpreter-file.md#tk-x64-elf-interpreter-table-001)

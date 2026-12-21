@@ -46,7 +46,21 @@ class ProgramRanges(MainComparison):
         main = display(Some((original, query, 101, 41, BACKING)))
         other = display(Some((origin, query, 102, 42, PEER)))
         alias = display(Some((origin, (8, b"target", True, 38), 101, 42, BACKING)))
+        # TK-VFS-PROGRAM-VIEWS-001. A read on either description must
+        # withhold both views until the consumer retires the window.
+        original_view = (101, 41, BACKING)
+        paired = display([original_view, (102, 42, PEER)])
+        shared = display([original_view, (101, 42, BACKING)])
         self.compare_main([
+            ("views direct", display([original_view])),
+            ("views pair", paired),
+            ("views aliases", shared),
+            ("views (single-file closed)", "Empty"),
+            ("views first", "Empty"),
+            ("views second", "Empty"),
+            ("views whole", "Empty"),
+            ("views (stop-read first)", paired),
+            ("views (stop-read whole)", shared),
             ("provider (direct, 41)", main),
             ("provider (direct, 42)", "None"),
             ("provider (single-file closed, 41)", "None"),
@@ -64,6 +78,7 @@ class ProgramRanges(MainComparison):
             ("close-files whole", CLOSED),
         ], f"""
 provider is vfs immutable-file range-program-provider
+views is vfs immutable-file range-program-views
 target : List Int is {display(b"target")}
 dest is (8, target, true, 38)
 alt is pin (Some (dest, 8, backing, storage, times), Some (source, dest, 8, backing, 101))

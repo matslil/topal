@@ -2615,8 +2615,10 @@ Review the [selection and byte lists](test_program_ranges.py),
 Check the [alias and cancellation results](../../step-4-elf-interpreter.md#choosing-the-private-reader)
 and [attachment from a completed answer](../../step-4-elf-interpreter.md#attaching-to-the-completed-name-read).
 Check the [retained mount selections](../../step-4-elf-interpreter.md#keeping-the-mount-selection-with-a-private-reader)
-for two descriptions of the same object. Only the immutable file
-module is staged. No storage is opened.
+for two descriptions of the same object. The provider case also
+checks [all idle views](../../step-4-elf-interpreter.md#observing-all-idle-file-views)
+before and after a read on either description. Only the immutable
+file module is staged. No storage is opened.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_program_ranges.py -f -v \

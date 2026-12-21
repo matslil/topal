@@ -159,6 +159,26 @@ its own grant and the current namespace request. The binding
 identifies an acquisition. It cannot itself authorize a read or
 establish that the media or permissions remain unchanged.
 
+## TK-VFS-PROGRAM-VIEWS-001
+
+TK-DEC-611 reports the storage views of all [private readers](#tk-vfs-program-ranges-001)
+at one idle boundary. The owner needs this comparison even when no
+file read is due, for example before accepting a zero-filled tail.
+Use the main file first, then the interpreter if attached. For each
+held reference require a live serial, an exact description and the
+same complete view as its regular-file pin. Check the pinned object,
+size and mode against the corresponding approval. Report the object,
+description and nine view fields. Keep two rows when the descriptions
+refer to the same file.
+
+An unavailable reader or a pending or completed window on either
+description withholds the entire list. Do not stop a read to produce
+this observation. Retire a completed answer only after its consumer
+has accepted it. Release ends the right to use these views. The owner
+must obtain them from the current state and separately establish the
+current approvals and [program identities](elf-files.md#tk-x64-elf-files-001).
+The list confers no authority to open, read or map a file.
+
 ## TK-X64-ELF-HEADER-001
 
 TK-DEC-408 adds a request for the interpreter header. Generate the
