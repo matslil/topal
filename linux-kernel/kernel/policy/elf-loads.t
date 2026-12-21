@@ -319,11 +319,14 @@ reservation? is fn (
   inside is (minimum <= low) and ((low < high) and (high <= ceiling))
   inside and ((congruent? ((low, 0), page)) and (congruent? ((high, 0), page)))
 
+free-pages? is fn (occupied : List (Int, Int), (low : Int, high : Int)) -> Boolean
+  occupied fold true { free, (left, right) } free and ((right <= low) or (high <= left))
+
 available? is fn (
   occupied : List (Int, Int),
   (index : Int, flags : Int, offset : Int, stop : Int, start : Int, zero : Int, end : Int, low : Int, high : Int, alignment : Int)
 ) -> Boolean
-  occupied fold true { free, (left, right) } free and ((right <= low) or (high <= left))
+  free-pages? (occupied, (low, high))
 
 check-reservations is fn (
   (rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), page : Int, minimum : Int, ceiling : Int),
@@ -894,3 +897,47 @@ pub segments-complete? is fn (plan : SegmentPlan, current : List (Int, Int, Int)
     DirectPages main then true
     PairedPages pair then true
     otherwise false
+
+# TK-DEC-580. Reserve every page touched by the stack. Retain only
+# the original usable window for the target's stack calculation.
+pub ReservedProgram is Union
+  NoReservedProgram
+  ReservedPages : (ProgramPlacement, Int, Int)
+
+free-stack is fn (
+  (page : Int, minimum : Int, ceiling : Int, occupied : List (Int, Int)),
+  pages : (Int, Int)
+) -> Optional (Int, Int)
+  missing : Optional (Int, Int) is None
+  valid is occupied fold true { ok, pair } ok and (reservation? ((page, minimum, ceiling), pair))
+  valid and (free-pages? (occupied, pages))
+    false then missing
+    true then Some pages
+
+pub stack-reservation is fn (
+  (page : Int, minimum : Int, ceiling : Int, occupied : List (Int, Int)),
+  (low : Int, high : Int)
+) -> Optional (Int, Int)
+  missing : Optional (Int, Int) is None
+  domain is (envelope? (page, ceiling)) and ((minimum >= 0) and (congruent? ((minimum, 0), page)))
+  inside is ((minimum <= low) and (low > 0)) and ((low < high) and (high <= ceiling))
+  domain and inside
+    false then missing
+    true then free-stack ((page, minimum, ceiling, occupied), (page-start (low, page), page-end (high, page)))
+
+retain-reservation is fn (layout : ProgramPlacement, (files : List (Int, Int, Int), low : Int, high : Int)) -> ReservedProgram
+  (not (empty? files)) and (files = (placement-keys layout))
+    false then NoReservedProgram
+    true then ReservedPages (layout, low, high)
+
+pub reserve-program is fn (
+  inputs : Record (order : List (Int, Int), main : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)), interpreter : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)), versions : List (Int, Int, Int)),
+  offer : Record (main : Optional (Int, Int, Int), interpreter : Optional (Int, Int, Int), page : Int, minimum : Int, ceiling : Int, occupied : List (Int, Int), low : Int, high : Int)
+) -> ReservedProgram
+  domain is (offer page, offer minimum, offer ceiling, offer occupied)
+  pages is stack-reservation (domain, (offer low, offer high))
+  files is (inputs order, inputs main, inputs interpreter)
+  keep is (inputs versions, offer low, offer high)
+  pages
+    None then NoReservedProgram
+    Some stack then retain-reservation (place-program (files, (offer main, offer interpreter, offer page, offer minimum, offer ceiling, (offer occupied) append stack)), keep)

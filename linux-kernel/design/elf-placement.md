@@ -108,3 +108,26 @@ verify actual storage and abandon partial work on failure. Page
 padding, gaps, allocation, erasure, permissions, cache maintenance
 and publication remain separate obligations. No receipt activates
 a mapping, authorizes entry or changes the [bounded static copy](bounded-static-elf-payload-copy.md).
+
+## TK-LINUX-ELF-RESERVATION-001
+
+TK-DEC-580 checks the proposed [stack window](elf-auxiliary.md#tk-x64-elf-stack-001)
+and both files in one domain. Supply the existing occupied pages
+before adding the stack. The usable window has a positive first
+byte and an exclusive upper bound. It can start or end inside a
+page. Require a nonempty window inside the domain. Round its bounds
+outwards using the supplied page size. Reject an intersection with
+any occupied page. Adjacency is allowed.
+
+Add these pages to the exclusions for [both placements](#tk-linux-elf-program-001).
+A gap between file pages can hold the stack when it is otherwise
+free. A page containing even one declared byte of a segment or its
+zero tail cannot. Recheck the ordered versions against the result.
+Retain the complete placement and the exact usable bounds together.
+Page rounding cannot add usable bytes to the stack.
+
+The owner supplies a consistent snapshot including other reservations,
+guards and target limits. The result describes proposed positions.
+Live reservation, protection, initialization and rollback remain with
+the owner. Other targets can supply a different page size and stack
+layout. No target-specific alignment or payload sizes enter this check.

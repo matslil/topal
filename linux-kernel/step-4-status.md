@@ -520,6 +520,9 @@ checks 420 logical bytes and withdraws completion on release.
 The [completed plan](step-4-elf-interpreter.md#retaining-the-original-placement)
 returns the original layout even when another layout could fit the
 same files. Completion cannot confer entry rights.
+The [joint reservation check](step-4-elf-interpreter.md#checking-file-and-stack-reservations-together)
+excludes all stack pages from both files while retaining the exact
+byte window for the target.
 The [ordinary startup module](step-4-runtime-environments.md#checking-the-process-limit-before-search)
 orders the name copy, process limit recheck, directory search and
 open decision. It directs the owner to clear the pending flag before

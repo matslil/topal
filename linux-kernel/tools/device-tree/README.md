@@ -2574,6 +2574,19 @@ Stop at these [observations](../../step-4-elf-interpreter.md#checking-proposed-p
 The final page check cannot establish a temporary reservation or
 the owner's right to publish a mapping.
 
+## Check file and stack reservations
+
+Review the [numeric cases](test_elf_reservation.py), the [shared file
+facts](test_elf_placement.py) and the [placement policy](../../kernel/policy/elf-loads.t).
+Compare the [whole pages and usable bytes](../../step-4-elf-interpreter.md#checking-file-and-stack-reservations-together)
+separately. Check the same gap with and without a second file.
+No actual allocator or stack is involved.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_elf_reservation.py -f -v \
+  ElfReservation.test_rounding ElfReservation.test_bounds ElfReservation.test_joint ElfReservation.test_versions
+```
+
 ## Check segment content receipts
 
 Review the [numeric intervals and byte observations](test_elf_segments.py).

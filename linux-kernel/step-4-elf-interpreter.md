@@ -713,6 +713,31 @@ passed both interpreter modes and hosted x86-64 at `-O0` and `-O2`
 under 512 MiB with swap disabled. I reviewed layout substitution,
 stale versions and treatment of the new alternative as high risk.
 
+## Checking file and stack reservations together
+
+[TK-DEC-580](design/elf-placement.md#tk-linux-elf-reservation-001)
+adds the stack to the [placement check](kernel/policy/elf-loads.t)
+before either file can claim pages. The [four cases](tools/device-tree/README.md#check-file-and-stack-reservations)
+use the following half-open intervals on 4096-byte pages.
+
+| Usable bytes | Reserved pages | Result |
+| --- | --- | --- |
+| [65040, 65536) | [61440, 65536) | Both files fit. The stack keeps exactly 496 bytes. |
+| [16384, 20480) | [16384, 20480) | The main file has a gap here. The interpreter would occupy it. |
+| [16383, 20480) | [12288, 20480) | One byte in the preceding page conflicts with the main file. |
+| [28671, 65536) | [24576, 65536) | The last byte of a zero tail needs the first page. |
+
+The numeric tests also cover 16 KiB pages, stale versions, invalid
+ranges, adjacent pages and a preexisting reservation. A direct file
+fits with the stack in the gap. A selected pair cannot fall back to
+that result on overlap. The live owner must still acquire and keep
+the reservations. These comparisons allocate no guest memory.
+
+The four new cases and five existing placement controls passed
+both interpreter modes and hosted x86-64 at `-O0` and `-O2` under
+512 MiB with swap disabled. I reviewed page rounding, occupied
+ranges, boundary equality and file identity as high risk.
+
 ## Retaining the native auxiliary vector
 
 [TK-DEC-425](design/elf-auxiliary.md#tk-x64-elf-auxv-001) keeps
