@@ -3359,6 +3359,14 @@ changes the ext4 dependency. Only the source identities were checked.
 | Publication | `8f989708ec6ea57c5889cb3fcced48d575e1b68f03a98b6db3a16d15413ab1b7` |
 | Retry | `796bbe8ac8fe23e70abcc648c3ffef2c4ecf03dca3371b4f94b67238bce2aa05` |
 
+The [second private reference](step-4-elf-interpreter.md#retaining-a-mounted-interpreter)
+changes the immutable file module. Only the source identities were checked.
+
+| Caller | Input SHA-256 with interpreter retention |
+| --- | --- |
+| Publication | `81138070e1eb8fbb34de7282691d8e6620da4754bc39edcca5fac0459b4b105e` |
+| Retry | `5a377f878a6dfee075975cc86207b6a5b23ca4a4610a88c53a976bbdd404365c` |
+
 #### Hosted compiler resources
 
 The initial `bin` case passed both interpreter modes. The unoptimized

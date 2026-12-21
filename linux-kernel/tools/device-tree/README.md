@@ -1464,7 +1464,7 @@ It refuses workspace creation and tool execution through the harness.
 rtk proxy python3 -B linux-kernel/tools/device-tree/ext4_queue_inputs.py
 ```
 
-Compare the two lines to the [inputs with private ext4 reads](../../step-4-root-block.md#retrying-a-child-read-after-a-failed-copy).
+Compare the two lines to the [inputs with interpreter retention](../../step-4-root-block.md#retrying-a-child-read-after-a-failed-copy).
 The earlier [publication](../../step-4-root-block.md#joining-whole-hosted-unions)
 and [retry](../../step-4-root-block.md#initializing-inactive-union-fields)
 measurements used a different version of the file owner. A missing
@@ -2364,6 +2364,18 @@ The text stays data throughout the comparison.
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_program_input.py -f -v \
   ProgramInput.test_mounted_prefix ProgramInput.test_prefix ProgramInput.test_attempt
+```
+
+## Check a mounted interpreter reference
+
+Review the [two pins](test_range_retention.py) and [original file](test_range_main.py).
+These cases use the immutable file module with fixed metadata. Compare
+the [identities, aliases and independent releases](../../step-4-elf-interpreter.md#retaining-a-mounted-interpreter).
+The busy case starts a window without fetching bytes.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_range_retention.py -f -v \
+  RangeRetention.test_acquire RangeRetention.test_confirmation RangeRetention.test_source RangeRetention.test_alias
 ```
 
 ## Check ordinary ELF input and replacement

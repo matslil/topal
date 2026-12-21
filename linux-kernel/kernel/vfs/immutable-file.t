@@ -1834,6 +1834,132 @@ pub range-release-main is fn (main : RangeMain) -> RangeMain
     HoldingRangeMain fields then release-range-main fields
     otherwise NoRangeMain
 
+# TK-DEC-574. Keep the name from the program table separate from
+# the main file name and the last query sent to the mount.
+pub RangeRetention is Union
+  NoRangeRetention
+  HoldingRangeFile : ((Int, Int, List Int, Int, Int, Int, Int), RangeDescription, (Int, Int))
+  RangeRetentionReleased
+
+range-version is fn (
+  (device : Int, media : Int, base : Int, span : Int, inode : Int, generation : Int, size : Int, mode : Int, links : Int)
+) -> (Int, Int, Int, Int, Int, Int)
+  (device, media, base, span, inode, generation)
+
+consistent-range? is fn (
+  (object : Int, selected : Int, description : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  original : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> Boolean
+  original
+    None then false
+    Some fields then same-range-version? ((object = selected, description, view), fields)
+
+same-range-version? is fn (
+  (same : Boolean, description : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  (id : Int, before : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> Boolean
+  shared is same or ((range-version before) = (range-version view))
+  (description = id) and ((not shared) or (before = view))
+
+retain-range-opened is fn (
+  key : (Int, Int, List Int, Int, Int, Int, Int), opened : RangeTransition
+) -> RangeRetention
+  range-acquired opened
+    None then NoRangeRetention
+    Some reference then HoldingRangeFile (key, range-state opened, reference)
+
+retain-range-source is fn (
+  (main : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), state : RangeDescription, reference : (Int, Int)),
+  (key : (Int, Int, List Int, Int, Int, Int, Int), object : Int, version : Int, selected : Int, description : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), maximum : Int, capacity : Int)
+) -> RangeRetention
+  current is (main-ticket? (main, (object, version))) and (not (description = version))
+  same is consistent-range? ((object, selected, version, view), selected-view (state, reference))
+  current and same
+    false then NoRangeRetention
+    true then retain-range-opened (key, start-range ((description, maximum, capacity), view))
+
+retain-range-idle is fn (
+  main : RangeMain,
+  request : ((Int, Int, List Int, Int, Int, Int, Int), Int, Int, Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+) -> RangeRetention
+  main
+    HoldingRangeMain fields then retain-range-source (fields, request)
+    otherwise NoRangeRetention
+
+retain-range-choice is fn (
+  (object : Int, version : Int, name : List Int, selected : Int, size : Int, mode : Int, description : Int),
+  (main : RangeMain, origin : (Int, Int, List Int), number : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), maximum : Int, capacity : Int)
+) -> RangeRetention
+  key is (object, version, name, selected, size, mode, description)
+  valid is name fold (not (empty? name)) { ok, b } ok and ((b > 0) and (b < 256))
+  source is valid and (origin = (object, version, name))
+  target is (number = selected) and (main-view? (view, (size, mode)))
+  source and target
+    false then NoRangeRetention
+    true then retain-range-idle (main, (key, object, version, selected, description, view, maximum, capacity))
+
+retain-range-member is fn (
+  (origin : (Int, Int, List Int), query : (Int, List Int, Boolean, Int), number : Int, directory : Boolean, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  (main : RangeMain, key : (Int, Int, List Int, Int, Int, Int, Int), expected : (Int, List Int, Boolean, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int), maximum : Int, capacity : Int)
+) -> RangeRetention
+  (not directory) and ((query = expected) and (view = allowed))
+    false then NoRangeRetention
+    true then retain-range-choice (key, (main, origin, number, view, maximum, capacity))
+
+confirmed-retention? is fn (
+  key : (Int, Int, List Int, Int, Int, Int, Int), confirmed : Optional (Int, Int, List Int, Int, Int, Int, Int)
+) -> Boolean
+  confirmed
+    None then false
+    Some choice then key = choice
+
+retain-range-pin is fn (
+  member : RangeMember,
+  (main : RangeMain, key : (Int, Int, List Int, Int, Int, Int, Int), query : (Int, List Int, Boolean, Int), view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), maximum : Int, capacity : Int)
+) -> RangeRetention
+  member
+    NoRangeMember then NoRangeRetention
+    PinnedMember fields then retain-range-member (fields, (main, key, query, view, maximum, capacity))
+
+retain-range-confirmed is fn (
+  (main : RangeMain, member : RangeMember, key : (Int, Int, List Int, Int, Int, Int, Int)),
+  owner : Record (confirmed : Optional (Int, Int, List Int, Int, Int, Int, Int), query : (Int, List Int, Boolean, Int), view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), maximum : Int, capacity : Int)
+) -> RangeRetention
+  confirmed-retention? (key, owner confirmed)
+    false then NoRangeRetention
+    true then retain-range-pin (member, (main, key, owner query, owner view, owner maximum, owner capacity))
+
+pub range-retain is fn (
+  (main : RangeMain, member : RangeMember, approved : Optional (Int, Int, List Int, Int, Int, Int, Int)),
+  owner : Record (confirmed : Optional (Int, Int, List Int, Int, Int, Int, Int), query : (Int, List Int, Boolean, Int), view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), maximum : Int, capacity : Int)
+) -> RangeRetention
+  approved
+    None then NoRangeRetention
+    Some key then retain-range-confirmed ((main, member, key), owner)
+
+retained-range-key is fn (
+  (key : (Int, Int, List Int, Int, Int, Int, Int), state : RangeDescription, reference : (Int, Int))
+) -> Optional (Int, Int, List Int, Int, Int, Int, Int)
+  Some key
+
+pub range-retained-key is fn (hold : RangeRetention) -> Optional (Int, Int, List Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, List Int, Int, Int, Int, Int) is None
+  hold
+    HoldingRangeFile fields then retained-range-key fields
+    otherwise absent
+
+release-range-retained is fn (
+  (key : (Int, Int, List Int, Int, Int, Int, Int), state : RangeDescription, reference : (Int, Int))
+) -> RangeRetention
+  range-reply (range-close (state, reference))
+    FileReleased then RangeRetentionReleased
+    otherwise HoldingRangeFile (key, state, reference)
+
+pub range-release-retained is fn (hold : RangeRetention) -> RangeRetention
+  hold
+    HoldingRangeFile fields then release-range-retained fields
+    otherwise NoRangeRetention
+
 # TK-DEC-561. Only an observed external directory can select the
 # mount itself. Its inode belongs to the filesystem owner.
 directory-stat-visible is fn (

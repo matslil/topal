@@ -42,6 +42,31 @@ also has to apply the process policy for a file that cannot be read
 by the application. No application read permission follows from this
 internal operation.
 
+## TK-VFS-RANGE-RETAINED-001
+
+TK-DEC-574 extends the [second reference](#tk-vfs-retained-file-001)
+to a [mounted main file](exec-input.md#tk-vfs-range-main-001) and a
+separately [pinned member](immutable-file-description.md#tk-vfs-search-member-001).
+Finish the main file's name read before acquisition. Check its live
+reference, object and description against the interpreter selection.
+The search origin contains those two identities and the spelling from
+the program table. The program's own submitted name stays with the
+main file.
+
+Require the execution owner's seven-field selection and a matching
+confirmation from the storage owner. Check the final mount query,
+all nine storage fields, regular kind, VFS object, size and mode against
+the pin. The new description must be positive and distinct. Require
+the same complete view for two names of one VFS object. Two observations
+of one storage version (device, medium, partition, inode and generation)
+must also agree on size, mode and link count.
+
+Acquire a separate [range description](immutable-file-description.md#tk-vfs-range-read-001)
+with its own offset and capacity bounds. Neither file acquires an
+application slot. Release each independently. The owner pins both
+views, permissions and contents, serializes replies and prevents
+identifier reuse. Matching numbers alone cannot establish those facts.
+
 ## TK-X64-ELF-HEADER-001
 
 TK-DEC-408 adds a request for the interpreter header. Generate the

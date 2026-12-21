@@ -214,6 +214,30 @@ and architecture validation, mapping and startup remain open.
 The [private diagnostic](step-4-status.md#diagnostic-handoff) remains
 paused.
 
+## Retaining a mounted interpreter
+
+[TK-DEC-574](design/interpreter-file.md#tk-vfs-range-retained-001)
+adds a second private reference in the [file owner](kernel/vfs/immutable-file.t).
+The [synthetic comparison](tools/device-tree/test_range_retention.py)
+starts with main object 101 on description 41. The interpreter request
+names `/tmp/link`. Its final mount query names `ld` and the pin identifies
+object 102 on inode 14. The owner confirms the selection on description
+42. The first file keeps its own name, reference and view.
+
+The [four acquisition comparisons](tools/device-tree/README.md#check-a-mounted-interpreter-reference)
+passed both interpreter modes and hosted x86-64 at `-O0` and `-O2`
+under 512 MiB with swap disabled. A closed main or pending main read
+could not supply a reference. Changing any selection or storage field
+in the confirmation prevented acquisition. Even two agreeing reports
+failed when they disagreed with the live original or the selected
+member. A second name for the same object succeeded with identical
+storage and failed with a different generation. A different VFS number
+could not change the metadata for the same storage version.
+
+I reviewed identity reuse and inconsistent snapshots as high risk.
+These cases supply the policy and storage decisions. They establish
+neither live writer exclusion nor actual file permissions.
+
 ## Checking the interpreter table
 
 [TK-DEC-409 and 410](design/interpreter-file.md#tk-x64-elf-interpreter-table-001)
