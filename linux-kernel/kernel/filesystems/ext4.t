@@ -4401,6 +4401,199 @@ pub program-file-load is fn (
     None then NoFileLoad
     Some window then read-program ((program, grant), window)
 
+# TK-DEC-597. Keep the private backing between windows. A caller
+# cannot replace the target or reset the remaining block grant.
+pub ProgramStorage is Union
+  NoProgramStorage
+  StoredProgram : (MemberTarget, Int, Int, Int, Int, Int)
+  ServingProgram : (FileCollection, (Int, Int, Int, Int, Int))
+
+pub program-storage-absent? is fn (storage : ProgramStorage) -> Boolean
+  storage
+    NoProgramStorage then true
+    otherwise false
+
+store-program is fn (
+  (target : MemberTarget, id : Int, observed : (Int, Int, Int, Int, Int, Int, Int, Int, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  (object : Int, first : Int, stop : Int, space : Int)
+) -> ProgramStorage
+  grant is ((object > 0) and (first > 0)) and ((first <= stop) and (space >= 0))
+  grant and (granted-file? (target, (id, observed, allowed)))
+    false then NoProgramStorage
+    true then StoredProgram (target, object, id, first, stop, space)
+
+pub program-storage is fn (program : ProgramFile, grant : (Int, Int, Int, Int)) -> ProgramStorage
+  program
+    NoProgramFile then NoProgramStorage
+    PrivateProgram fields then store-program (fields, grant)
+
+program-count is fn (
+  (device : Int, generation : Int, base : Int, span : Int, number : Int, version : Int, size : Int, mode : Int, links : Int),
+  (offset : Int, count : Int)
+) -> Int
+  count < (size - offset)
+    true then count
+    false then size - offset
+
+program-window? is fn (
+  (tag : Int, object : Int, description : Int, offset : Int, count : Int),
+  (selected : Int, id : Int, owner : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), start : Int, amount : Int)
+) -> Boolean
+  same is (object = selected) and ((description = id) and (id = owner))
+  same and ((offset = start) and (amount = (program-count (view, (offset, count)))))
+
+begin-program-read is fn (
+  (target : MemberTarget, object : Int, id : Int, first : Int, stop : Int, space : Int, ticket : (Int, Int, Int, Int, Int)),
+  (owner : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), offset : Int, amount : Int)
+) -> ProgramStorage
+  valid is program-window? (ticket, (object, id, owner, view, offset, amount))
+  valid
+    false then NoProgramStorage
+    true then serving-program (start-open-window ((target, id, view, offset, amount), (first, stop, space)), ticket)
+
+serving-program is fn (load : FileLoad, ticket : (Int, Int, Int, Int, Int)) -> ProgramStorage
+  load
+    NoFileLoad then NoProgramStorage
+    otherwise ServingProgram (unconfirmed-file load, ticket)
+
+requested-program-read is fn (
+  (target : MemberTarget, object : Int, id : Int, first : Int, stop : Int, space : Int),
+  (ticket : (Int, Int, Int, Int, Int), request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+) -> ProgramStorage
+  request
+    None then NoProgramStorage
+    Some window then begin-program-read ((target, object, id, first, stop, space, ticket), window)
+
+idle-program-read is fn (
+  (storage : ProgramStorage, ticket : (Int, Int, Int, Int, Int)),
+  request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+) -> ProgramStorage
+  storage
+    StoredProgram fields then requested-program-read (fields, (ticket, request))
+    otherwise NoProgramStorage
+
+pending-program-read is fn (
+  (storage : ProgramStorage, ticket : Optional (Int, Int, Int, Int, Int)),
+  request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+) -> ProgramStorage
+  ticket
+    None then NoProgramStorage
+    Some original then idle-program-read ((storage, original), request)
+
+pub program-storage-start is fn (
+  storage : ProgramStorage,
+  (answer : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int), request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+) -> ProgramStorage
+  answer bytes
+    None then pending-program-read ((storage, answer ticket), request)
+    Some bytes then NoProgramStorage
+
+program-collection is fn ((collection : FileCollection, ticket : (Int, Int, Int, Int, Int))) -> FileCollection
+  collection
+
+stored-collection is fn (storage : ProgramStorage) -> FileCollection
+  storage
+    ServingProgram fields then program-collection fields
+    otherwise unconfirmed-file NoFileLoad
+
+pub program-storage-load is fn (storage : ProgramStorage) -> FileLoad
+  file-collected-load (stored-collection storage)
+
+return-program-block is fn (
+  (collection : FileCollection, ticket : (Int, Int, Int, Int, Int)),
+  report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
+) -> ProgramStorage
+  serving-program (file-load-return (file-collected-load collection, report), ticket)
+
+pub program-storage-return is fn (
+  storage : ProgramStorage,
+  report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
+) -> ProgramStorage
+  storage
+    ServingProgram fields then return-program-block (fields, report)
+    otherwise NoProgramStorage
+
+collect-program-piece is fn (
+  (collection : FileCollection, ticket : (Int, Int, Int, Int, Int)),
+  report : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+) -> ProgramStorage
+  ServingProgram (file-load-collect (file-collected-load collection, report), ticket)
+
+pub program-storage-collect is fn (
+  storage : ProgramStorage,
+  report : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+) -> ProgramStorage
+  storage
+    ServingProgram fields then collect-program-piece (fields, report)
+    otherwise NoProgramStorage
+
+pub program-storage-reply is fn (
+  storage : ProgramStorage
+) -> (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+  file-collection-reply (stored-collection storage)
+
+program-suffix? is fn (
+  (id : Int, offset : Int, amount : Int, data : List Int),
+  (view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), start : Int, bytes : List Int)
+) -> Boolean
+  at is start - offset
+  exact is (amount = (entry-count data)) and ((at >= 0) and ((at + (entry-count bytes)) = amount))
+  exact
+    false then false
+    true then (data select-index (at .. amount)) = bytes
+
+program-delivered? is fn (
+  (id : Int, offset : Int, amount : Int),
+  (data : List Int, receipt : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int))
+) -> Boolean
+  receipt
+    None then false
+    Some piece then program-suffix? ((id, offset, amount, data), piece)
+
+resume-program is fn (
+  (target : MemberTarget, next : Int, stop : Int, space : Int, key : (Int, Int, Int), receipt : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)),
+  (object : Int, data : List Int)
+) -> ProgramStorage
+  program-delivered? (key, (data, receipt))
+    false then NoProgramStorage
+    true then StoredProgram (target, object, collected-owner key, next, stop, space)
+
+completed-program is fn (
+  (collection : FileCollection, data : List Int),
+  (tag : Int, object : Int, id : Int, offset : Int, count : Int)
+) -> ProgramStorage
+  collection
+    FinalCollection fields then resume-program (fields, (object, data))
+    otherwise NoProgramStorage
+
+confirm-program-ticket is fn (
+  (collection : FileCollection, ticket : (Int, Int, Int, Int, Int)), (observed : (Int, Int, Int, Int, Int), data : List Int)
+) -> ProgramStorage
+  ticket = observed
+    false then NoProgramStorage
+    true then completed-program ((collection, data), ticket)
+
+confirm-program-answer is fn (
+  storage : ProgramStorage, (observed : (Int, Int, Int, Int, Int), data : List Int)
+) -> ProgramStorage
+  storage
+    ServingProgram fields then confirm-program-ticket (fields, (observed, data))
+    otherwise NoProgramStorage
+
+confirm-program-bytes is fn (
+  (storage : ProgramStorage, observed : (Int, Int, Int, Int, Int)), bytes : Optional List Int
+) -> ProgramStorage
+  bytes
+    None then NoProgramStorage
+    Some data then confirm-program-answer (storage, (observed, data))
+
+pub program-storage-finish is fn (
+  storage : ProgramStorage, answer : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+) -> ProgramStorage
+  answer ticket
+    None then NoProgramStorage
+    Some observed then confirm-program-bytes ((storage, observed), answer bytes)
+
 # TK-DEC-565 and TK-DEC-567. Only the namespace can select the root.
 # Keep the prior request, replacement and untouched tail together.
 StatLinkStep is Union

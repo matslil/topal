@@ -847,6 +847,41 @@ and all subsequent collections. Each file keeps its own storage state.
 The same block may supply both reads. Require a fresh ticket and
 allocation check for each.
 
+## TK-EXT4-PROGRAM-STORAGE-001
+
+TK-DEC-597 keeps the [private file](#tk-ext4-program-load-001) and
+its unused block tickets with the storage owner between VFS reads.
+At acquisition the owner confirms the mapping from the VFS object
+to that private file. Require a positive object and description,
+matching observed and granted views, a positive first ticket, an
+exclusive stop at or above it and nonnegative block capacity.
+
+Start a nonempty window only on idle storage. Match the pending
+[VFS ticket](interpreter-file.md#tk-vfs-program-ranges-001) and
+provider request. Require the same object, description and offset,
+the complete pinned view and exactly the requested count clipped
+at file end. Keep the original unclipped ticket. A completed answer
+cannot start another read. The VFS alone handles empty reads and
+EOF. Zero fills need no storage transition.
+
+Use the [file loader](#tk-ext4-file-load-001) for block responses
+and its [identified collection](#tk-ext4-file-collection-001) for
+each VFS receipt. Only the matching transition can acknowledge
+that piece. After the last one, wait for the VFS to confirm the
+same original ticket and return the assembled byte list. Check the
+delivered length and the final acknowledged slice. The VFS retains
+and checks all earlier pieces. Never reconstruct the file from the
+final slice alone.
+
+Only then return idle storage with the verified target, description,
+first unused block ticket, stop and capacity from that final
+collection. A crossed window, cancelled transfer, incomplete reply
+or mismatched confirmation permits no continuation. Discard failed
+storage and retire outstanding work before release. The owner
+serializes operations, verifies fresh approvals and media, and
+prevents reuse of tickets and superseded values. These computations
+perform no I/O and cannot establish those live guarantees.
+
 ## TK-EXT4-FILE-COLLECTION-001
 
 TK-DEC-549 binds [each piece](#tk-ext4-file-load-001) to the

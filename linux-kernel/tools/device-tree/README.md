@@ -898,6 +898,19 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4Interpreter.test_windows
 ```
 
+### Check private storage between reads
+
+Review the [storage cases](test_ext4_storage.py), [invented path](test_ext4_path_stat.py)
+and [numbered file](test_ext4_interpreter.py). The caller uses the
+four ext4 modules with synthetic VFS and block replies. Check the
+[original ticket and clipped byte count](../../step-4-root-block.md#keeping-storage-between-private-reads)
+separately. A later window uses only the remaining block tickets.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_storage.py -f -v \
+  Ext4Storage.test_windows Ext4Storage.test_selection Ext4Storage.test_reply
+```
+
 ### Check a directory stat result
 
 Review the [inode cases](test_ext4_path_stat.py) and [mount grants](test_range_file.py).

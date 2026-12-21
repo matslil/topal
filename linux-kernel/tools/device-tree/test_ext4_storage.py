@@ -1,0 +1,145 @@
+"""TK-EXT4-PROGRAM-STORAGE-001. Reuse an invented file across positional reads."""
+
+import unittest
+
+from test_device_tree import Some, display
+from test_ext4_interpreter import DATA, VIEW
+from test_ext4_iteration import plan
+from test_ext4_path_stat import StatComparison
+
+
+STORAGE = """
+program is filesystems ext4 component-program-file
+store is filesystems ext4 program-storage
+absent? is filesystems ext4 program-storage-absent?
+start-read is filesystems ext4 program-storage-start
+load is filesystems ext4 program-storage-load
+deliver is filesystems ext4 program-storage-return
+collect-piece is filesystems ext4 program-storage-collect
+confirm is filesystems ext4 program-storage-reply
+finish is filesystems ext4 program-storage-finish
+select-block is filesystems ext4 file-load-request
+piece is filesystems ext4 file-load-piece
+provider is program (complete, (Some (q, 41, file-id), true))
+storage is store (provider, (101, 21, 25, 1024))
+"""
+START = """
+no-bytes : Optional List Int is None
+pending is (ticket is Some (6, 101, 41, 0, 256), bytes is no-bytes)
+window is Some (41, file-id, 0, 120)
+reading is start-read (storage, (pending, window))
+"""
+DELIVERY = """
+blocks is deliver (reading, (waiting is false, delivered is Some (facts, 21, 3072, 1024, bitmap)))
+earlier is (waiting is false, delivered is Some (facts, 22, 30720, 1024, payload))
+offered is deliver (blocks, earlier)
+no-more : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+observed-piece is piece (load offered)
+collected is collect-piece (offered, (Some (41, 0, 120), observed-piece, no-more))
+answer is pending with (bytes is Some (payload select-index (0 .. 120)))
+resumed is finish (collected, answer)
+later is pending with (ticket is Some (2, 101, 41, 64, 56))
+tail-window is Some (41, file-id, 64, 56)
+tail-read is start-read (resumed, (later, tail-window))
+"""
+
+
+def refusals(*expressions):
+    # Check the failed state without rendering every possible file tree.
+    return [(f"absent? ({expression})", "true") for expression in expressions]
+
+
+class StorageComparison(StatComparison):
+    def compare_storage(self, cases, extra):
+        setup = self.child(mode=0o555, size=len(DATA))
+        setup += self.bind("numbered", DATA + b"TAIL")
+        setup += "payload is numbered concat (pad9 select-index (124 .. 1024))\n"
+        self.compare_path(cases, setup + STORAGE + extra, mount=8, follow=True,
+                          allowance=40, file_id=VIEW)
+
+
+class Ext4Storage(StorageComparison):
+    def test_windows(self):
+        self.compare_storage([
+            ("select-block (load reading)", plan(21, 3)),
+            ("select-block (load (deliver (reading, waiting)))", plan(21, 3)),
+            ("select-block (load blocks)", plan(22, 30)),
+            ("observed-piece", display(Some((VIEW, 0, DATA)))),
+            ("confirm collected", display((Some((41, 0, 120)), Some((VIEW, 0, DATA)), None))),
+            ("select-block (load tail-read)", plan(23, 3)),
+            ("select-block (load tail-blocks)", plan(24, 30)),
+            ("piece (load stale)", "None"),
+            ("tail-piece", display(Some((VIEW, 64, DATA[64:])))),
+            ("confirm last", display((Some((41, 64, 56)), Some((VIEW, 64, DATA[64:])), None))),
+            ("select-block (load (start-read (exhausted, (pending, window))))", "None"),
+        ], START + DELIVERY + """
+tail-blocks is deliver (tail-read, (waiting is false, delivered is Some (facts, 23, 3072, 1024, bitmap)))
+stale is deliver (tail-blocks, earlier)
+ready is deliver (tail-blocks, (waiting is false, delivered is Some (facts, 24, 30720, 1024, payload)))
+tail-piece is piece (load ready)
+last is collect-piece (ready, (Some (41, 64, 56), tail-piece, no-more))
+exhausted is finish (last, later with (bytes is Some (payload select-index (64 .. 120))))
+""")
+
+    def test_selection(self):
+        self.compare_storage([
+            ("absent? storage", "false"),
+            ("absent? reading", "false"),
+            *refusals(
+                "store (unstable, (101, 21, 25, 1024))",
+                "store (provider, (0, 21, 25, 1024))",
+                "store (provider, (101, 0, 25, 1024))",
+                "store (provider, (101, 26, 25, 1024))",
+                "store (provider, (101, 21, 25, -1))",
+                "start-read (reading, (pending, window))",
+                "start-read (storage, (completed, window))",
+                "start-read (storage, (pending with (ticket is absent), window))",
+                "start-read (storage, (pending, absent-window))",
+                "start-read (storage, (wrong-object, window))",
+                "start-read (storage, (wrong-id, window))",
+                "start-read (storage, (pending, Some (42, file-id, 0, 120)))",
+                "start-read (storage, (pending, Some (41, other-view, 0, 120)))",
+                "start-read (storage, (pending, Some (41, file-id, 1, 119)))",
+                "start-read (storage, (pending, Some (41, file-id, 0, 119)))",
+                "start-read (storage, (shorter, window))",
+                "start-read (storage, (empty, Some (41, file-id, 0, 0)))",
+            ),
+            ("select-block (load reading)", plan(21, 3)),
+        ], START + f"""
+unstable is program (complete, (Some (q, 41, file-id), false))
+completed is pending with (bytes is Some payload)
+absent : Optional (Int, Int, Int, Int, Int) is None
+absent-window : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+wrong-object is pending with (ticket is Some (6, 102, 41, 0, 256))
+wrong-id is pending with (ticket is Some (6, 101, 42, 0, 256))
+other-view is {display((*VIEW[:5], VIEW[5] + 1, *VIEW[6:]))}
+shorter is pending with (ticket is Some (6, 101, 41, 0, 119))
+empty is pending with (ticket is Some (6, 101, 41, 0, 0))
+""")
+
+    def test_reply(self):
+        self.compare_storage([
+            ("absent? resumed", "false"),
+            *refusals(
+                "finish (storage, answer)",
+                "finish (offered, answer)",
+                "finish (deliver (reading, failure), answer)",
+                "finish (crossed, answer)",
+                "finish (collected, pending)",
+                "finish (collected, answer with (ticket is absent))",
+                "finish (collected, answer with (ticket is Some (7, 101, 41, 0, 256)))",
+                "finish (collected, answer with (ticket is Some (6, 101, 41, 0, 120)))",
+                "finish (collected, answer with (bytes is Some payload))",
+                "finish (collected, answer with (bytes is Some (payload select-index (0 .. 119))))",
+                "finish (collected, answer with (bytes is Some (payload select-index (1 .. 121))))",
+                "finish (resumed, answer)",
+            ),
+            ("select-block (load tail-read)", plan(23, 3)),
+        ], START + DELIVERY + """
+crossed is collect-piece (offered, (Some (42, 0, 120), observed-piece, no-more))
+absent : Optional (Int, Int, Int, Int, Int) is None
+""")
+
+
+if __name__ == "__main__":
+    unittest.main()

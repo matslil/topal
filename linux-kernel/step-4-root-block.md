@@ -1899,6 +1899,35 @@ as high risk. The numbered bytes and block observations are synthetic.
 This tests storage delivery separately from ELF interpretation.
 It does not establish a live mount or guest execution.
 
+### Keeping storage between private reads
+
+[TK-DEC-597](design/root-block.md#tk-ext4-program-storage-001)
+keeps the [verified member](kernel/filesystems/ext4.t) and
+unused tickets through each VFS confirmation. The [storage cases](tools/device-tree/README.md#check-private-storage-between-reads)
+use a 120-byte file with a four-byte marker outside its extent
+of valid data. A request for 256 bytes from offset zero needs
+exactly 120 bytes. Confirming a new ticket for 120 bytes would
+lose the original request, even with identical contents.
+
+The first window uses block tickets 21 and 22. Only after the
+original ticket and bytes agree can a second window at offset
+64 use tickets 23 and 24. A delayed block, early or repeated
+confirmation, altered description, changed inode generation or
+changed final byte list cannot advance the read. The fixture
+supplies the provider requests, receipts and assembled answers
+independently. The owner still has to pin the live mapping and
+retire outstanding transfers.
+
+The original selection comparison printed the storage state for
+each rejection. It passed both interpreter checks and exited with
+code 241 before a confirmed build. The report does not explain the
+exit. The revised caller checks absence directly, includes positive
+controls for idle and active storage, and shares the existing padding
+with the numbered block. It retains all 17 rejected selections.
+All three revised comparisons passed both interpreter modes, hosted
+x86-64 builds, artifact checks and result comparisons at `-O0` and
+`-O2` in 392 seconds under 512 MiB with swap disabled.
+
 ### Observing a short link
 
 [TK-DEC-564](design/root-block.md#tk-ext4-stat-link-001) keeps
