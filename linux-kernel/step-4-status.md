@@ -508,6 +508,9 @@ fresh allocation checks when both use the same data block.
 The [load inputs](step-4-elf-interpreter.md#checking-the-complete-set-of-files)
 keep both current versions in order. A lost interpreter invalidates
 the complete set even when the main file is still available.
+The [mounted placement case](step-4-elf-interpreter.md#placing-both-mounted-files)
+checks two read-only intervals, including a 114-byte zero tail.
+Neither interval qualifies for entry.
 The [ordinary startup module](step-4-runtime-environments.md#checking-the-process-limit-before-search)
 orders the name copy, process limit recheck, directory search and
 open decision. It directs the owner to clear the pending flag before

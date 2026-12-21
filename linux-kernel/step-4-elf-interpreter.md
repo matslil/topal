@@ -578,6 +578,28 @@ agrees on the page size, main entry, table address and count, and
 zero interpreter base. The tests use numbers from the existing
 record and synthetic file identities. They never open BusyBox.
 
+### Placing both mounted files
+
+The [mounted placement case](tools/device-tree/README.md#check-mounted-file-placement)
+continues the [five reads](#checking-both-files-through-a-mount)
+with one read-only load in each file. The main table now occupies
+112 bytes and the name starts at offset 176. The caller rechecks
+the current opening and the interpreter reference before passing
+the [complete inputs](#checking-the-complete-set-of-files) to the
+[placement policy](kernel/policy/elf-loads.t).
+
+| File | Version | Declared data bytes | Zero tail | Table position |
+| --- | --- | --- | --- | --- |
+| Main | 101, 41, 186 | 186 | 114 | 4160 |
+| Interpreter | 102, 42, 120 | 120 | 0 | 8256 |
+
+Both proposed page intervals fit. Neither has a covered executable
+entry, so startup stays unavailable. A changed caller or a dropped
+reference invalidates the inputs. Both hosted comparisons passed
+in the two interpreter modes and at `-O0` and `-O2` under 512 MiB
+with swap disabled. I checked the identity change, offsets and
+coverage as high risk. No address was accessed.
+
 ### Reviewing the layout decisions
 
 All [17 placement cases](tools/device-tree/README.md#check-elf-placement-and-startup-values)

@@ -2574,6 +2574,19 @@ Stop at these [observations](../../step-4-elf-interpreter.md#checking-proposed-p
 The final page check cannot establish a temporary reservation or
 the owner's right to publish a mapping.
 
+## Check mounted file placement
+
+Review the [paired caller](test_mounted_interpreter.py) and [read-only
+fields](test_elf_loads.py). The placement case adds the portable
+load policy to the [five-window comparison](#check-both-mounted-file-tables).
+Compare the [file identities, zero tail and absent startup](../../step-4-elf-interpreter.md#placing-both-mounted-files).
+The proposed positions are integers only.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_mounted_interpreter.py -f -v \
+  MountedInterpreter.test_pair MountedInterpreter.test_placement
+```
+
 ## Check the complete set of files
 
 Review the [direct and paired cases](test_elf_loads.py). Both use
