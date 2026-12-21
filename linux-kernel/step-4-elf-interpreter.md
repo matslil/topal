@@ -809,11 +809,21 @@ the observed bytes agree with that reply. The last 56 bytes are
 required. Completion covers 420 bytes with both current references
 and becomes unavailable on interpreter release.
 
-The [current key check](#rechecking-both-readers) now runs before
+The [current key check](#rechecking-both-readers) runs before
 every request and again at confirmation and completion. Changing
 the caller after the first 64 bytes withholds the next ticket and
 rejects an otherwise correct second reply. The three mounted cases
 passed again with these checks.
+
+The [startup check](step-4-runtime-environments.md#checking-the-current-load-owners)
+uses the original main and interpreter decisions and the versions
+decoded from the two tables. Its file list supplies the segment
+requests and confirmations. The format owner derives its list
+separately. The lists must agree before and after each piece, on
+completion, on a changed caller and after release. Substituting
+the link destination `app` for `/tmp/sh` in the copy preserves
+the numeric choice of object 101, description 41 and size 186.
+It still withholds the reader list, as does a refused interpreter.
 
 Both interpreter modes and the hosted x86-64 builds and results
 at `-O0` and `-O2` passed under 512 MiB with swap disabled. I

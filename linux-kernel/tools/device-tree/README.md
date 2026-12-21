@@ -2788,6 +2788,9 @@ Review the [paired caller](test_mounted_interpreter.py) and [read-only
 fields](test_elf_loads.py). The placement case adds the portable
 load policy to the [five-window comparison](#check-both-mounted-file-tables).
 Compare the [file identities, zero tail and absent startup](../../step-4-elf-interpreter.md#placing-both-mounted-files).
+Expect the startup owner check to preserve both versions from the
+decoded tables. Replacing the submitted name with the link destination
+keeps the same numeric selection but withholds all current versions.
 The proposed positions are integers only.
 
 ```sh
@@ -2804,6 +2807,8 @@ and two zero pieces with [separate observations](../../step-4-elf-interpreter.md
 Check the provider identity, offset and count for each request through
 the [shared reader](#check-private-reader-selection). Both zero pieces
 pass through the same interface and issue no storage request.
+Compare the startup and format owners' version lists on both sides
+of each of the seven tickets, on a caller change and after release.
 All inputs are constants in the caller.
 There is no guest, page installation or third-party program.
 

@@ -43,6 +43,11 @@ readers is stop-read second
 held-now is keys readers
 fresh is still-current (opening, (held-now main, caller))
 current is inputs (result, (fresh, held-now))
+observe is startup exec request-owners
+approval is (main is approved, retained is key, versions is current versions)
+original-choices is (copied, approval)
+successor is Some (31, 8)
+owners is observe (original-choices, (held-now, caller, successor))
 place is policy elf-loads place-program
 unoccupied : List (Int, Int) is Empty
 offers is (Some (101, 41, 4096), Some (102, 42, 8192), 4096, 4096, 12288, unoccupied)
@@ -186,6 +191,12 @@ late is files (format, (pair (named, (completed, gone retained)), Some (102, 42,
             ("layout", read_only_layout()),
             ("policy elf-loads program-startup layout", "None"),
             ("for-load selection", display(Some((CALLER, 101, 41, 186)))),
+            ("owners running", display(Some(CALLER))),
+            ("owners successor", display(Some((31, 8)))),
+            ("owners files", display([(101, 41, 186), (102, 42, 120)])),
+            ("refused files", "Empty"),
+            ("startup exec request-selection replacement-copy", display(Some((CALLER, 101, 41, 186)))),
+            ("renamed files", "Empty"),
             ("reserved", f"ReservedPages ({read_only_layout()}, 12288, 16384)"),
             ("attempt", "NoLoadSession"),
             ("changed versions", "Empty"),
@@ -197,7 +208,9 @@ late is files (format, (pair (named, (completed, gone retained)), Some (102, 42,
 space is (main is Some (101, 41, 4096), interpreter is Some (102, 42, 8192), page is 4096, minimum is 4096, ceiling is 16384, occupied is unoccupied, low is 12288, high is 16384)
 for-load is startup exec request-load copied
 reserved is policy elf-loads reserve-program (current, space)
-owners is (running is caller, successor is Some (31, 8), files is current versions)
+refused is observe ((copied, approval with (retained is denied-key)), (held-now, caller, successor))
+replacement-copy is submit (admission with (filename is linked-name append 0), minimal)
+renamed is observe ((replacement-copy, approval), (held-now, caller, successor))
 attempt is policy elf-loads load-program ((current, space), (for-load, owners, 7, 14, 64))
 later is still-current (opening, (held-now main, other))
 changed is inputs (result, (later, held-now))
@@ -212,7 +225,7 @@ no-peer is inputs (result, (fresh, held-now with (retained is gone retained)))
 request-part is policy elf-loads segment-next
 confirm-part is policy elf-loads segment-confirm
 finished? is policy elf-loads segments-complete?
-versions is current versions
+versions is owners files
 after6 is policy elf-loads segment-start (layout, (versions, 7, 14, 64))
 peer-data is sampleheader concat sampletable
 """]
@@ -234,7 +247,8 @@ peer-data is sampleheader concat sampletable
                 f"before{tag} is keys ({state})",
                 f"open{tag} is still-current (opening, (before{tag} main, caller))",
                 f"now{tag} is versions-for (result, (open{tag}, before{tag}))",
-                f"part{tag} is request-part ({previous}, now{tag})",
+                f"task{tag} is observe (original-choices, (before{tag}, caller, successor))",
+                f"part{tag} is request-part ({previous}, task{tag} files)",
             ])
             zero = tag in (10, 11)
             if tag < 12:
@@ -244,6 +258,7 @@ peer-data is sampleheader concat sampletable
                 obj, desc, row_index, backing = 102, 42, 0, PEER
                 view, data = "peer", "peer-data"
             part = (tag, obj, desc, row_index, offset, count, zero)
+            cases.append((f"(task{tag} files) = now{tag}", "true"))
             cases.append((f"part{tag} part", display(Some(part))))
             bindings.append(f"window{tag} is begin-read ({state}, (64, part{tag} read))")
             latest = f"window{tag}"
@@ -265,10 +280,12 @@ peer-data is sampleheader concat sampletable
                 f"read{tag} is keys {latest}",
                 f"checked{tag} is still-current (opening, (read{tag} main, caller))",
                 f"live{tag} is versions-for (result, (checked{tag}, read{tag}))",
+                f"check{tag} is observe (original-choices, (read{tag}, caller, successor))",
                 f"reply{tag} is (part is part{tag} part, ticket is answer{tag} ticket, "
                 f"bytes is answer{tag} bytes, observed is Some ({observed}))",
-                f"after{tag} is confirm-part (({previous}, live{tag}), reply{tag})",
+                f"after{tag} is confirm-part (({previous}, check{tag} files), reply{tag})",
             ])
+            cases.append((f"(check{tag} files) = live{tag}", "true"))
         bindings.append(f"""
 last-readers is {state}
 last-keys is keys last-readers
@@ -277,21 +294,27 @@ both is versions-for (result, (active, last-keys))
 closed-pair is close-files last-readers
 after-close is closed-keys closed-pair
 lost is versions-for (result, (active, after-close))
+final-owners is observe (original-choices, (last-keys, caller, successor))
+retired is observe (original-choices, (after-close, caller, successor))
 retained is policy elf-loads segment-result
-confirmed is retained (after13, both)
+confirmed is retained (after13, final-owners files)
 wrong is reply12 with (ticket is answer7 ticket, bytes is answer7 bytes, observed is answer7 bytes)
 stale is still-current (opening, (read8 main, other))
 revoked is versions-for (result, (stale, read8))
-forbidden is request-part (after7, revoked)
+switched is observe (original-choices, (read8, other, successor))
+forbidden is request-part (after7, switched files)
 """)
         cases.extend([
             ("forbidden part", "None"),
             ("forbidden read", "None"),
-            ("confirm-part ((after7, revoked), reply8)", "NoSegmentPlan"),
+            ("(switched files) = revoked", "true"),
+            ("confirm-part ((after7, switched files), reply8)", "NoSegmentPlan"),
             ("confirm-part ((after11, live12), wrong)", "NoSegmentPlan"),
             ("finished? (after12, both)", "false"),
             ("finished? (after13, both)", "true"),
             ("finished? (after13, lost)", "false"),
+            ("(final-owners files) = both", "true"),
+            ("(retired files) = lost", "true"),
             ("confirmed", read_only_layout()),
             ("policy elf-loads program-startup confirmed", "None"),
             ("retained (after13, lost)", "UnconfirmedSegments"),
