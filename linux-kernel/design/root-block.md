@@ -1116,6 +1116,23 @@ The owner serializes reads, confirms traversal rights for the current
 caller and keeps the namespace, object mapping and medium pinned.
 Retaining a request does not authenticate a filesystem or a grant.
 
+## TK-EXT4-PROGRAM-LINK-001
+
+TK-DEC-605 continues the [program search](#tk-ext4-program-search-001)
+when the checked component is a link. Before releasing a [link reply](#tk-ext4-stat-restart-001),
+match the pending namespace request against the retained origin,
+initial allowance and current delegation. Require a stable grant for
+that delegation and the link version. Keep the prior delegation,
+replacement and untouched suffix separate for the [namespace](interpreter-lookup.md#tk-vfs-file-search-001).
+
+For a relative target, keep the continued search at the containing
+directory with its remaining read tickets. The namespace must agree
+on the replacement path, mount, final following and reduced allowance
+before the next read. Match the original identities, spelling and
+initial allowance again. A failure at the new location belongs only
+to the new delegation. Never resume the relative search for an
+absolute replacement or a terminal result.
+
 ## TK-EXT4-STAT-DIRECTORY-001
 
 TK-DEC-560 extends the [stat result](#tk-ext4-stat-result-001) to

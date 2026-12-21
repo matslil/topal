@@ -4989,6 +4989,86 @@ pub program-search-failure is fn (
     NoProgramSearch then no-search-error ()
     SearchingProgram fields then program-search-error (fields, confirmation)
 
+# TK-DEC-605. Keep the link reply and the matching continued walk
+# together until the namespace has resolved the replacement.
+pub ProgramRedirect is Union
+  NoProgramRedirect
+  RedirectedProgram : (StatFollow, (Int, Int, List Int), Int)
+
+same-program-origin? is fn (
+  (origin : (Int, Int, List Int), initial : Int),
+  (returned : Optional (Int, Int, List Int), budget : Int)
+) -> Boolean
+  returned
+    None then false
+    Some key then (origin = key) and (initial = budget)
+
+same-program-request? is fn (
+  (origin : (Int, Int, List Int), initial : Int, query : (Int, List Int, Boolean, Int)),
+  (returned : Optional (Int, Int, List Int), budget : Int, delegated : (Int, List Int, Boolean, Int))
+) -> Boolean
+  (same-program-origin? ((origin, initial), (returned, budget))) and (query = delegated)
+
+matches-program-request? is fn (
+  key : ((Int, Int, List Int), Int, (Int, List Int, Boolean, Int)),
+  request : Optional (Optional (Int, Int, List Int), Int, (Int, List Int, Boolean, Int))
+) -> Boolean
+  request
+    None then false
+    Some pending then same-program-request? (key, pending)
+
+redirect-program is fn (
+  (load : ComponentLoad, origin : (Int, Int, List Int), initial : Int, query : (Int, List Int, Boolean, Int)),
+  (pending : Optional (Optional (Int, Int, List Int), Int, (Int, List Int, Boolean, Int)),
+   grant : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)), stable : Boolean)
+) -> ProgramRedirect
+  matches-program-request? ((origin, initial, query), pending)
+    false then NoProgramRedirect
+    true then RedirectedProgram (component-stat-follow (load, (grant, stable)), origin, initial)
+
+pub program-search-redirect is fn (
+  (search : ProgramSearch, request : Optional (Optional (Int, Int, List Int), Int, (Int, List Int, Boolean, Int))),
+  (grant : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)), stable : Boolean)
+) -> ProgramRedirect
+  search
+    NoProgramSearch then NoProgramRedirect
+    SearchingProgram fields then redirect-program (fields, (request, grant, stable))
+
+redirect-reply is fn (
+  (step : StatFollow, origin : (Int, Int, List Int), initial : Int)
+) -> Optional ((Int, List Int, Boolean, Int), List Int, List Int)
+  stat-continuation step
+
+pub program-search-continuation is fn (redirect : ProgramRedirect) -> Optional ((Int, List Int, Boolean, Int), List Int, List Int)
+  absent : Optional ((Int, List Int, Boolean, Int), List Int, List Int) is None
+  redirect
+    NoProgramRedirect then absent
+    RedirectedProgram fields then redirect-reply fields
+
+agree-program-link is fn (
+  (step : StatFollow, origin : (Int, Int, List Int), initial : Int, query : (Int, List Int, Boolean, Int)),
+  request : Optional (Optional (Int, Int, List Int), Int, (Int, List Int, Boolean, Int))
+) -> ProgramSearch
+  matches-program-request? ((origin, initial, query), request)
+    false then NoProgramSearch
+    true then SearchingProgram (stat-follow-load step, origin, initial, query)
+
+resume-program-link is fn (
+  (step : StatFollow, origin : (Int, Int, List Int), initial : Int),
+  request : Optional (Optional (Int, Int, List Int), Int, (Int, List Int, Boolean, Int))
+) -> ProgramSearch
+  stat-follow-request step
+    None then NoProgramSearch
+    Some query then agree-program-link ((step, origin, initial, query), request)
+
+pub program-search-resume is fn (
+  redirect : ProgramRedirect,
+  request : Optional (Optional (Int, Int, List Int), Int, (Int, List Int, Boolean, Int))
+) -> ProgramSearch
+  redirect
+    NoProgramRedirect then NoProgramSearch
+    RedirectedProgram fields then resume-program-link (fields, request)
+
 pub component-descend is fn (
   load : ComponentLoad,
   grant : Optional ((Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int))

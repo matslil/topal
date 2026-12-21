@@ -2410,10 +2410,13 @@ Inspect the [caller](test_ext4_interpreter_search.py), [table row](test_elf_inte
 and [ext4 setup](#check-a-program-search-on-ext4). This case stages
 the Linux ELF reader and interpreter policy in place of startup lookup.
 Compare the [missing name and mismatched identities](../../step-4-elf-interpreter.md#looking-up-a-missing-interpreter-on-ext4).
+For the [relative case](../../step-4-elf-interpreter.md#following-an-interpreter-link-on-ext4),
+check the [short link bytes](test_ext4_link.py), [directory](test_ext4_follow.py)
+and both delegations, including the two separators after the link.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_interpreter_search.py -f -v \
-  Ext4InterpreterSearch.test_missing
+  Ext4InterpreterSearch.test_missing Ext4InterpreterSearch.test_relative
 ```
 
 ## Check a mounted program member

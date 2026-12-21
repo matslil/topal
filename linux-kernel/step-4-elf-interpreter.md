@@ -168,6 +168,27 @@ Both interpreter modes, hosted x86-64 builds, artifact checks and
 results at `-O0` and `-O2` passed in 61 seconds under 512 MiB with
 swap disabled.
 
+### Following an interpreter link on ext4
+
+[TK-DEC-605](design/root-block.md#tk-ext4-program-link-001) ties the
+[link expansion](kernel/filesystems/ext4.t) to both namespace requests.
+In the [relative case](tools/device-tree/README.md#check-the-interpreter-name-on-ext4),
+the main file asks for `/tmp/sh//ld`. Inode 13 supplies `gone`.
+The original request retains the spelling and initial allowance
+of 40. Both owners must agree on `gone//ld` and 39 remaining follows
+before the bitmap and directory reads at tickets 18 and 19.
+The checked absence of `gone` supplies `ENOENT` only for that second
+delegation. The first request cannot consume the error.
+
+An unstable link, a grant for the root or another main description
+withholds the replacement. Changing the description, initial allowance
+or revised path withholds the next read. The caller initially embedded
+an untyped list in a nested tuple. The interpreter reported
+`E-UNBOUND-NAME` for `Entry`. The caller now binds the pathname as
+a separate byte list. Both interpreter modes and hosted x86-64 builds,
+artifact checks and results at `-O0` and `-O2` passed in 112 seconds
+under 512 MiB with swap disabled.
+
 ## Holding the selected file
 
 [TK-DEC-407](design/interpreter-file.md#tk-vfs-retained-file-001)
