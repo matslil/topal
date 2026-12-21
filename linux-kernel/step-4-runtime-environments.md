@@ -435,6 +435,29 @@ decodes actual fields from synthetic read-only data. Those tables
 cannot support entry. Generating the numeric rows and owner decisions
 from a live source remains open.
 
+### Checking the current load owners
+
+[TK-DEC-594](design/exec-input.md#tk-x64-exec-readers-001) connects
+the [copy](kernel/arch/x86_64/startup/exec.t) and original decisions
+to the current reader keys. The [three comparisons](tools/device-tree/README.md#check-the-current-load-owners)
+use source generation 7 and proposed generation 8. The direct case
+selects object 8 at description 41. The pair adds object 5 at
+description 42. A changed thread, a filename with an extra slash
+or a mode change can leave those numbers intact. In each case the
+result withholds both process identities and all file versions.
+Removing both interpreter keys still disagrees with a two-file
+admission. Reusing the main description for the interpreter fails
+even with corresponding version numbers.
+
+The interpreter rejected a packaged type containing the request
+union. Naming the request directly in the parameter pattern preserved
+the existing interface. The first caller also needed typed lists
+for embedded pathnames and a distinct name for the direct decision.
+All three corrected comparisons passed both interpreter paths and
+hosted x86-64 at `-O0` and `-O2` under 512 MiB with swap disabled.
+I reviewed selection and stale observations as high risk. The cases
+assume the owner actually holds the stated files and decisions.
+
 ### Rechecking the prepared entry
 
 [TK-DEC-583](design/exec-input.md#tk-x64-exec-loaded-001) compares

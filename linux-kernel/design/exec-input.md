@@ -283,6 +283,35 @@ still checks the actual reservations, installed bytes, protection and
 file identities and serializes the final transition. Equality cannot
 make an observation fresh or supply that independent decision.
 
+## TK-X64-EXEC-READERS-001
+
+TK-DEC-594 derives the [load session's current owners](elf-placement.md#tk-linux-elf-load-session-001)
+from the copied request, original file decisions and a fresh observation
+of the [private readers](interpreter-file.md#tk-vfs-program-ranges-001).
+Keep the approved main key, optional approved interpreter key and
+[ordered versions](elf-loads.md#tk-x64-elf-load-set-001) from admission.
+Never replace those decisions with the latest reader observation.
+
+Require the running source, target and terminated filename of the
+copy to agree with the main opening. Match the entire main key,
+including the mode and original spelling. Check the successor belongs
+to the same lifetime and has a fresh generation. For a pair require
+the exact interpreter key, including its link to the main description
+and its own distinct description. A direct load requires both records
+to omit that key.
+
+Project the observed object, description and size in main-first order.
+Compare the whole list with the admitted versions before returning
+any owner fields. Missing or inconsistent evidence yields no caller,
+successor or versions. In particular losing both interpreter keys
+cannot turn an admitted pair into a direct load.
+
+Repeat this check for each request and response, even for zero fill,
+and again before the final handoff. The session still checks its
+original successor and placement. The owner must serialize reports,
+hold the original approvals current, prevent reuse and retire failed
+work. Equality of records cannot prove these conditions.
+
 ## TK-X64-EXEC-STACK-001
 
 TK-DEC-593 tracks [private stack pages](elf-auxiliary.md#tk-x64-elf-stack-page-001)

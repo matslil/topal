@@ -2433,6 +2433,20 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   MountedInterpreter.test_pair
 ```
 
+## Check the current load owners
+
+Review the [synthetic observations](test_exec_readers.py) and [input
+vectors](test_exec_image.py). Both the one-file and two-file controls
+must preserve the complete caller, proposed successor and ordered
+versions. Check every field of the private keys in turn. Expect three
+empty results on failure, even if a changed spelling reaches the same
+object or a missing interpreter leaves an apparently valid main file.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_exec_readers.py -f -v \
+  ExecReaders.test_decisions ExecReaders.test_copy ExecReaders.test_keys
+```
+
 ## Check entry from private reads
 
 Review the [private reads](test_exec_ranges.py), [numeric rows](test_elf_session.py),

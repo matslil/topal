@@ -545,6 +545,9 @@ binds both files to one caller, successor and copied input. It
 withholds the startup proposal until all receipts agree.
 The [staging check](step-4-elf-interpreter.md#checking-the-source-before-staging)
 retains the confirmed file bytes separately from the owner's observation.
+The [owner comparison](step-4-runtime-environments.md#checking-the-current-load-owners)
+checks the copied spelling, original decisions and current private
+reader keys before returning a caller, successor or file versions.
 The [combined reader case](step-4-runtime-environments.md#from-private-reads-to-an-entry-proposal)
 checks 4 KiB text and zero pages against a numeric layout through entry planning.
 An earlier storage report for the same final file page or a

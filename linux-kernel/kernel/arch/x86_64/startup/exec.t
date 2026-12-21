@@ -607,3 +607,109 @@ pub inspection-file is fn (decision : ProgramInspection) -> Optional (Int, Int)
   decision
     InspectFile file then Some file
     otherwise absent
+
+# TK-X64-EXEC-READERS-001. A version omits the spelling, mode and
+# caller. Compare the full reader keys before projecting any versions.
+main-version is fn (
+  (source : (Int, Int, Int, Int, Int, Int), name : List Int, object : Int, size : Int, mode : Int, description : Int),
+  (approved : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), request : OrdinaryRequest, running : (Int, Int, Int, Int, Int, Int), owner : (Int, Int))
+) -> List (Int, Int, Int)
+  empty : List (Int, Int, Int) is Empty
+  key is (source, name, object, size, mode, description)
+  current is (key = approved) and ((source = running) and (same-lifetime? (source, owner)))
+  request
+    CopiedRequest copy then include-main (current and (matching-copy? (key, copy)), (object, description, size))
+    otherwise empty
+
+include-main is fn (valid : Boolean, version : (Int, Int, Int)) -> List (Int, Int, Int)
+  empty : List (Int, Int, Int) is Empty
+  valid
+    false then empty
+    true then empty append version
+
+current-main is fn (
+  (approved : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), observed : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int)),
+  (request : OrdinaryRequest, running : (Int, Int, Int, Int, Int, Int), owner : (Int, Int))
+) -> List (Int, Int, Int)
+  empty : List (Int, Int, Int) is Empty
+  approved
+    None then empty
+    Some key then observed-main ((key, observed), (request, running, owner))
+
+observed-main is fn (
+  (key : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), observed : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int)),
+  (request : OrdinaryRequest, running : (Int, Int, Int, Int, Int, Int), owner : (Int, Int))
+) -> List (Int, Int, Int)
+  empty : List (Int, Int, Int) is Empty
+  observed
+    None then empty
+    Some held then main-version (held, (key, request, running, owner))
+
+origin-matches? is fn ((object : Int, description : Int, size : Int), origin : (Int, Int)) -> Boolean
+  (object, description) = origin
+
+include-peer is fn (
+  (main : List (Int, Int, Int), approved : (Int, Int, List Int, Int, Int, Int, Int)),
+  (object : Int, version : Int, path : List Int, selected : Int, size : Int, mode : Int, description : Int)
+) -> List (Int, Int, Int)
+  empty : List (Int, Int, Int) is Empty
+  same is approved = (object, version, path, selected, size, mode, description)
+  linked is main fold false { found, row } found or (origin-matches? (row, (object, version)))
+  same and (linked and (not (description = version)))
+    false then empty
+    true then main append (selected, description, size)
+
+observed-peer is fn (
+  (main : List (Int, Int, Int), approved : (Int, Int, List Int, Int, Int, Int, Int)),
+  held : Optional (Int, Int, List Int, Int, Int, Int, Int)
+) -> List (Int, Int, Int)
+  empty : List (Int, Int, Int) is Empty
+  held
+    None then empty
+    Some key then include-peer ((main, approved), key)
+
+current-files is fn (
+  main : List (Int, Int, Int),
+  (approved : Optional (Int, Int, List Int, Int, Int, Int, Int), held : Optional (Int, Int, List Int, Int, Int, Int, Int))
+) -> List (Int, Int, Int)
+  approved
+    None then direct-files (main, held)
+    Some key then observed-peer ((main, key), held)
+
+direct-files is fn (main : List (Int, Int, Int), held : Optional (Int, Int, List Int, Int, Int, Int, Int)) -> List (Int, Int, Int)
+  empty : List (Int, Int, Int) is Empty
+  held
+    None then main
+    Some key then empty
+
+missing-owners is fn () -> Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))
+  running : Optional (Int, Int, Int, Int, Int, Int) is None
+  successor : Optional (Int, Int) is None
+  empty : List (Int, Int, Int) is Empty
+  (running is running, successor is successor, files is empty)
+
+reader-owners is fn (
+  (request : OrdinaryRequest, approved : Record (main : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), retained : Optional (Int, Int, List Int, Int, Int, Int, Int), versions : List (Int, Int, Int))),
+  (keys : Record (main : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), retained : Optional (Int, Int, List Int, Int, Int, Int, Int)), running : (Int, Int, Int, Int, Int, Int), owner : (Int, Int))
+) -> Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))
+  main is current-main ((approved main, keys main), (request, running, owner))
+  files is current-files (main, (approved retained, keys retained))
+  (not (empty? files)) and (files = (approved versions))
+    false then missing-owners ()
+    true then (running is Some running, successor is Some owner, files is files)
+
+pub request-owners is fn (
+  (request : OrdinaryRequest, approved : Record (main : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), retained : Optional (Int, Int, List Int, Int, Int, Int, Int), versions : List (Int, Int, Int))),
+  (keys : Record (main : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), retained : Optional (Int, Int, List Int, Int, Int, Int, Int)), running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int))
+) -> Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))
+  running
+    None then missing-owners ()
+    Some source then proposed-owners ((request, approved), (keys, source, successor))
+
+proposed-owners is fn (
+  (request : OrdinaryRequest, approved : Record (main : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), retained : Optional (Int, Int, List Int, Int, Int, Int, Int), versions : List (Int, Int, Int))),
+  (keys : Record (main : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), retained : Optional (Int, Int, List Int, Int, Int, Int, Int)), running : (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int))
+) -> Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))
+  successor
+    None then missing-owners ()
+    Some owner then reader-owners ((request, approved), (keys, running, owner))
