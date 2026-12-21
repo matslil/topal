@@ -1479,7 +1479,7 @@ It refuses workspace creation and tool execution through the harness.
 rtk proxy python3 -B linux-kernel/tools/device-tree/ext4_queue_inputs.py
 ```
 
-Compare the two lines to the [inputs with interpreter windows](../../step-4-root-block.md#retrying-a-child-read-after-a-failed-copy).
+Compare the two lines to the [inputs with private reader selection](../../step-4-root-block.md#retrying-a-child-read-after-a-failed-copy).
 The earlier [publication](../../step-4-root-block.md#joining-whole-hosted-unions)
 and [retry](../../step-4-root-block.md#initializing-inactive-union-fields)
 measurements used a different version of the file owner. A missing
@@ -2707,6 +2707,15 @@ individual readers.
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_elf_loads.py -f -v \
   ElfLoads.test_direct_set ElfLoads.test_paired_set ElfLoads.test_owner ElfLoads.test_two_files
+```
+
+For the [current reader checks](../../step-4-elf-interpreter.md#rechecking-both-readers)
+use the same three modules. Check the original spelling, caller and
+description before comparing the [mounted sequence](#check-both-mounted-segment-readers).
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_elf_loads.py -f -v \
+  ElfLoads.test_direct_reader ElfLoads.test_paired_readers ElfLoads.test_direct_set ElfLoads.test_paired_set
 ```
 
 ## Check file and memory intervals

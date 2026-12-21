@@ -3406,6 +3406,16 @@ change the immutable file module. Only the source identities were checked.
 | Publication | `33b88b573aebc6ef89bb02ba84a27c389e46e485226e4b13fb8a89f965fbffa8` |
 | Retry | `39273df00ca229f284095af42056d63a631a371cb13c2883ee3698145a853b68` |
 
+The [shared reader](step-4-elf-interpreter.md#choosing-the-private-reader)
+and interpreter metadata reply change the immutable file module.
+Only the [source identities](tools/device-tree/ext4_queue_inputs.py)
+were checked for these two callers.
+
+| Caller | Input SHA-256 with private reader selection |
+| --- | --- |
+| Publication | `54ba5288a0b6bf0984a68362caf7218a32118a52fc46660edba329265cc44711` |
+| Retry | `936d66c43dbdd5cbf63bd499f526272fe5fce0ac6389685578fbb0dc109b7779` |
+
 #### Hosted compiler resources
 
 The initial `bin` case passed both interpreter modes. The unoptimized

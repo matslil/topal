@@ -520,6 +520,8 @@ observations and a separate zero tail before reporting completion.
 The [mounted pair](step-4-elf-interpreter.md#checking-both-mounted-segments)
 supplies those file pieces through two private readers. The caller
 checks 420 logical bytes and withdraws completion on release.
+The [freshness comparison](step-4-elf-interpreter.md#rechecking-both-readers)
+uses the original tables to recheck the reader keys on every piece.
 The [completed plan](step-4-elf-interpreter.md#retaining-the-original-placement)
 returns the original layout even when another layout could fit the
 same files. Completion cannot confer entry rights.

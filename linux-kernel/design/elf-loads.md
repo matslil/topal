@@ -44,6 +44,21 @@ only while the files remain pinned. Use a fresh observation after any
 change. The owner must serialize reports and prevent identifier reuse.
 These records convey no permission to read storage or publish an image.
 
+TK-DEC-586 checks the [current private readers](interpreter-file.md#tk-vfs-program-ranges-001)
+at each segment request, reply and completion. Compare the complete
+main key with the [opening rechecked for this caller](exec-input.md#tk-x64-exec-open-001).
+Match the original table's object and description. For a pair compare
+the entire interpreter selection, including its spelling and mode,
+with the one in the accepted tables. Reject an unexpected second
+reference for a direct program.
+
+Return the ordered versions only on full agreement. This check can
+read the retained identities without decoding the program tables
+again. At admission also require the versions derived from the
+decoded rows to agree. The owner must use the same opening, tables
+and private state throughout. A changed caller or release withholds
+the complete version list, even between two pieces of the same file.
+
 ## TK-LINUX-ELF-INTERVALS-001
 
 TK-DEC-418 applies the same arithmetic to both files. Use exact

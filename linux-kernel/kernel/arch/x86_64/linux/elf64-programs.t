@@ -1376,11 +1376,15 @@ file-count is fn (retained : Optional (Int, Int, List Int, Int, Int, Int, Int)) 
     None then 1
     Some key then 2
 
+no-load-inputs is fn () -> Record (order : List (Int, Int), main : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)), interpreter : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)), versions : List (Int, Int, Int))
+  none : List (Int, Int) is Empty
+  initial : List (Int, Int, Int) is Empty
+  (order is none, main is no-load-input (), interpreter is no-load-input (), versions is initial)
+
 pub program-load-inputs is fn (
   files : ProgramFiles,
   (current : Optional (Int, Int, Int), retained : Optional (Int, Int, List Int, Int, Int, Int, Int))
 ) -> Record (order : List (Int, Int), main : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)), interpreter : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)), versions : List (Int, Int, Int))
-  none : List (Int, Int) is Empty
   initial : List (Int, Int, Int) is Empty
   order is program-file-order files
   main is program-main-loads (files, current)
@@ -1388,5 +1392,95 @@ pub program-load-inputs is fn (
   versions is include-version (include-version (initial, main), peer)
   expected is file-count retained
   ((entry-count order) = expected) and ((entry-count versions) = expected)
-    false then (order is none, main is no-load-input (), interpreter is no-load-input (), versions is initial)
+    false then no-load-inputs ()
     true then (order is order, main is main, interpreter is peer, versions is versions)
+
+# TK-DEC-586. Use the checked opening and the keys from one VFS state.
+# Recheck identities without decoding the tables for every small read.
+direct-reader-version is fn (
+  (facts : (Int, Int, Int, Int), tables : ProgramTables),
+  readers : ((Int, Int, Int), Optional (Int, Int, List Int, Int, Int, Int, Int))
+) -> List (Int, Int, Int)
+  empty : List (Int, Int, Int) is Empty
+  tables
+    DirectTables fields then checked-direct-version (fields, readers)
+    otherwise empty
+
+checked-direct-version is fn (
+  (image : (Int, Int), block : (Int, List Int), stack : StackDeclaration),
+  (owner : (Int, Int, Int), retained : Optional (Int, Int, List Int, Int, Int, Int, Int))
+) -> List (Int, Int, Int)
+  empty : List (Int, Int, Int) is Empty
+  (same-owner? (image, owner)) and ((file-count retained) = 1)
+    false then empty
+    true then empty append owner
+
+checked-pair-versions is fn (
+  (key : (Int, Int, List Int, Int, Int, Int, Int), block : (Int, List Int), header : List Int, table : List Int, stack : StackDeclaration),
+  (owner : (Int, Int, Int), retained : Optional (Int, Int, List Int, Int, Int, Int, Int))
+) -> List (Int, Int, Int)
+  empty : List (Int, Int, Int) is Empty
+  (matching-key? (key, retained)) and (same-owner? (origin-image key, owner))
+    false then empty
+    true then empty append owner append (private-owner key)
+
+paired-reader-versions is fn (
+  (first : (Int, Int, Int, Int), second : (Int, Int, Int, Int), tables : ProgramTables),
+  readers : ((Int, Int, Int), Optional (Int, Int, List Int, Int, Int, Int, Int))
+) -> List (Int, Int, Int)
+  empty : List (Int, Int, Int) is Empty
+  tables
+    PairedTables fields then checked-pair-versions (fields, readers)
+    otherwise empty
+
+reader-versions is fn (
+  files : ProgramFiles, readers : ((Int, Int, Int), Optional (Int, Int, List Int, Int, Int, Int, Int))
+) -> List (Int, Int, Int)
+  empty : List (Int, Int, Int) is Empty
+  files
+    SingleFile data then direct-reader-version (data, readers)
+    TwoFiles data then paired-reader-versions (data, readers)
+    otherwise empty
+
+checked-main-reader is fn (
+  (source : (Int, Int, Int, Int, Int, Int), name : List Int, object : Int, size : Int, mode : Int, description : Int),
+  held : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int)
+) -> Optional (Int, Int, Int)
+  missing : Optional (Int, Int, Int) is None
+  held
+    None then missing
+    Some key then same-reader (key = (source, name, object, size, mode, description), (object, description, size))
+
+same-reader is fn (matches : Boolean, owner : (Int, Int, Int)) -> Optional (Int, Int, Int)
+  absent : Optional (Int, Int, Int) is None
+  matches
+    true then Some owner
+    false then absent
+
+current-reader is fn (
+  checked : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int),
+  held : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int)
+) -> Optional (Int, Int, Int)
+  missing : Optional (Int, Int, Int) is None
+  checked
+    None then missing
+    Some key then checked-main-reader (key, held)
+
+pub program-reader-versions is fn (
+  files : ProgramFiles,
+  (checked : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), keys : Record (main : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), retained : Optional (Int, Int, List Int, Int, Int, Int, Int)))
+) -> List (Int, Int, Int)
+  empty : List (Int, Int, Int) is Empty
+  current-reader (checked, keys main)
+    None then empty
+    Some owner then reader-versions (files, (owner, keys retained))
+
+pub program-reader-inputs is fn (
+  files : ProgramFiles,
+  (checked : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), keys : Record (main : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), retained : Optional (Int, Int, List Int, Int, Int, Int, Int)))
+) -> Record (order : List (Int, Int), main : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)), interpreter : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)), versions : List (Int, Int, Int))
+  versions is program-reader-versions (files, (checked, keys))
+  inputs is program-load-inputs (files, (current-reader (checked, keys main), keys retained))
+  versions = (inputs versions)
+    false then no-load-inputs ()
+    true then inputs

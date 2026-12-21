@@ -90,6 +90,54 @@ peer-rows is peer-input (ready, current)
 
 
 class ElfLoads(LoadComparison):
+    def test_direct_reader(self):
+        data = header() + row(0, 0, 0)
+        versions = display([(8, 41, 120)])
+        self.compare_files(self.opened(data) + DIRECT + """
+inputs is linux elf64-programs program-reader-inputs
+versions is linux elf64-programs program-reader-versions
+no-peer : Optional (Int, Int, List Int, Int, Int, Int, Int) is None
+missing : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int) is None
+task is (31, 7, 42, 42, 5, 2024544)
+name is empty append 97
+accepted is Some (task, name, 8, 120, 365, 41)
+active is (main is accepted, retained is no-peer)
+unexpected is active with (retained is Some (8, 41, name, 5, 120, 365, 42))
+changed is active with (main is Some (task, name, 8, 120, 493, 41))
+foreign is Some (task, name, 9, 120, 365, 41)
+available is inputs (ready, (accepted, active))
+invalid is inputs (ready, (accepted, changed))
+(
+  available versions, versions (ready, (accepted, active)),
+  versions (ready, (accepted, unexpected)), versions (ready, (accepted, changed)),
+  versions (ready, (foreign, active with (main is foreign))),
+  versions (ready, (missing, active)), versions (ready, (accepted, active with (main is missing))),
+  invalid order, invalid main, invalid interpreter, invalid versions
+)
+""", [versions, versions, *(["Empty"] * 6), "None", "None", "Empty"])
+
+    def test_paired_readers(self):
+        versions = display([(8, 41, 179), (5, 42, 120)])
+        self.compare_files(self.two_files() + """
+inputs is linux elf64-programs program-reader-inputs
+versions is linux elf64-programs program-reader-versions
+no-peer : Optional (Int, Int, List Int, Int, Int, Int, Int) is None
+task is (31, 7, 42, 42, 5, 2024544)
+accepted is Some (task, empty append 97, 8, 179, 365, 41)
+active is (main is accepted, retained is current)
+changed is active with (retained is Some (8, 41, empty append 97, 5, 120, 365, 42))
+foreign is Some (task, empty append 97, 8, 179, 365, 43)
+available is inputs (ready, (accepted, active))
+invalid is inputs (ready, (accepted, changed))
+(
+  available versions, versions (ready, (accepted, active)),
+  versions (ready, (accepted, active with (retained is no-peer))),
+  versions (ready, (accepted, changed)),
+  versions (ready, (foreign, active with (main is foreign))),
+  invalid order, invalid main, invalid interpreter, invalid versions
+)
+""", [versions, versions, *(["Empty"] * 4), "None", "None", "Empty"], paired=True)
+
     def compare_rows(self, cases, *, summary=False):
         # Only the fixed numeric records defined below are input literals.
         source, calls, expected = [INTERVALS], [], []

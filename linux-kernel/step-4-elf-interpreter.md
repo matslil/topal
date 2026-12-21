@@ -568,6 +568,22 @@ under 512 MiB with swap disabled. I checked stale observations and
 partial results as high risk. The owner still supplies current
 references and keeps each immutable file pinned.
 
+### Rechecking both readers
+
+[TK-DEC-586](design/elf-loads.md#tk-x64-elf-load-set-001) rechecks
+the current opening and the [private reader keys](#choosing-the-private-reader)
+against the original tables. The [format reader](kernel/arch/x86_64/linux/elf64-programs.t)
+decodes the load rows at admission. It can then check both identities
+without reading the table bytes again. A main mode change, different
+interpreter spelling or extra reference on a direct load fails the
+check even if the remaining object and description numbers match.
+
+The [two new cases and two controls](tools/device-tree/README.md#check-the-complete-set-of-files)
+passed both interpreter modes and hosted x86-64 at `-O0` and `-O2`
+under 512 MiB with swap disabled. I reviewed stale keys and cross-file
+substitution as high risk. The owner still supplies the original
+tables and serializes the operation.
+
 ## Checking proposed positions
 
 [TK-DEC-421](design/elf-placement.md#tk-linux-elf-placement-001) keeps
@@ -705,6 +721,12 @@ the first main reply for the interpreter header fails even when
 the observed bytes agree with that reply. The last 56 bytes are
 required. Completion covers 420 bytes with both current references
 and becomes unavailable on interpreter release.
+
+The [current key check](#rechecking-both-readers) now runs before
+every request and again at confirmation and completion. Changing
+the caller after the first 64 bytes withholds the next ticket and
+rejects an otherwise correct second reply. The three mounted cases
+passed again with these checks.
 
 Both interpreter modes and the hosted x86-64 builds and results
 at `-O0` and `-O2` passed under 512 MiB with swap disabled. I

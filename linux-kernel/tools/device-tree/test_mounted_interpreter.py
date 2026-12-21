@@ -37,11 +37,12 @@ def read_only_layout():
 
 
 PLACEMENT = """
-inputs is linux elf64-programs program-load-inputs
+inputs is linux elf64-programs program-reader-inputs
+versions-for is linux elf64-programs program-reader-versions
 readers is stop-read second
 held-now is keys readers
-fresh is derive ((opening, held-now main), limits)
-current is inputs (result, (fresh target, held-now retained))
+fresh is still-current (opening, (held-now main, caller))
+current is inputs (result, (fresh, held-now))
 place is policy elf-loads place-program
 unoccupied : List (Int, Int) is Empty
 offers is (Some (101, 41, 4096), Some (102, 42, 8192), 4096, 4096, 12288, unoccupied)
@@ -190,11 +191,10 @@ late is files (format, (pair (named, (completed, gone retained)), Some (102, 42,
             ("place ((no-peer order, no-peer main, no-peer interpreter), offers)", "InvalidFileOrder"),
             ("close-files readers", CLOSED),
         ], PLACEMENT + """
-later is derive ((opening, held-now main), (other, 8388608, 8388608))
-changed is inputs (result, (later target, held-now retained))
-lost is derive ((opening, gone main), limits)
-no-main is inputs (result, (lost target, held-now retained))
-no-peer is inputs (result, (fresh target, gone retained))
+later is still-current (opening, (held-now main, other))
+changed is inputs (result, (later, held-now))
+no-main is inputs (result, (fresh, held-now with (main is gone main)))
+no-peer is inputs (result, (fresh, held-now with (retained is gone retained)))
 """, read_only=True)
 
     def test_contents(self):
@@ -222,7 +222,12 @@ peer-data is sampleheader concat sampletable
             (13, 64, 56, "sampletable"),
         ]:
             previous = f"after{tag - 1}"
-            bindings.append(f"part{tag} is request-part ({previous}, versions)")
+            bindings.extend([
+                f"before{tag} is keys ({state})",
+                f"open{tag} is still-current (opening, (before{tag} main, caller))",
+                f"now{tag} is versions-for (result, (open{tag}, before{tag}))",
+                f"part{tag} is request-part ({previous}, now{tag})",
+            ])
             zero = tag in (10, 11)
             if tag < 12:
                 obj, desc, row_index, backing = 101, 41, 1, main_view(186)
@@ -249,30 +254,39 @@ peer-data is sampleheader concat sampletable
             state = f"stop-read {latest}"
             bindings.extend([
                 f"answer{tag} is answer-read {latest}",
+                f"read{tag} is keys {latest}",
+                f"checked{tag} is still-current (opening, (read{tag} main, caller))",
+                f"live{tag} is versions-for (result, (checked{tag}, read{tag}))",
                 f"reply{tag} is (part is part{tag} part, ticket is answer{tag} ticket, "
                 f"bytes is answer{tag} bytes, observed is Some ({observed}))",
-                f"after{tag} is confirm-part (({previous}, versions), reply{tag})",
+                f"after{tag} is confirm-part (({previous}, live{tag}), reply{tag})",
             ])
         bindings.append(f"""
 last-readers is {state}
 last-keys is keys last-readers
-active is derive ((opening, last-keys main), limits)
-both is inputs (result, (active target, last-keys retained))
+active is still-current (opening, (last-keys main, caller))
+both is versions-for (result, (active, last-keys))
 closed-pair is close-files last-readers
 after-close is closed-keys closed-pair
-lost is inputs (result, (active target, after-close retained))
+lost is versions-for (result, (active, after-close))
 retained is policy elf-loads segment-result
-confirmed is retained (after13, both versions)
+confirmed is retained (after13, both)
 wrong is reply12 with (ticket is answer7 ticket, bytes is answer7 bytes, observed is answer7 bytes)
+stale is still-current (opening, (read8 main, other))
+revoked is versions-for (result, (stale, read8))
+forbidden is request-part (after7, revoked)
 """)
         cases.extend([
-            ("confirm-part ((after11, versions), wrong)", "NoSegmentPlan"),
-            ("finished? (after12, both versions)", "false"),
-            ("finished? (after13, both versions)", "true"),
-            ("finished? (after13, lost versions)", "false"),
+            ("forbidden part", "None"),
+            ("forbidden read", "None"),
+            ("confirm-part ((after7, revoked), reply8)", "NoSegmentPlan"),
+            ("confirm-part ((after11, live12), wrong)", "NoSegmentPlan"),
+            ("finished? (after12, both)", "false"),
+            ("finished? (after13, both)", "true"),
+            ("finished? (after13, lost)", "false"),
             ("confirmed", read_only_layout()),
             ("policy elf-loads program-startup confirmed", "None"),
-            ("retained (after13, lost versions)", "UnconfirmedSegments"),
+            ("retained (after13, lost)", "UnconfirmedSegments"),
             ("closed-pair", CLOSED),
             ("after-close main", "None"),
             ("after-close retained", "None"),
