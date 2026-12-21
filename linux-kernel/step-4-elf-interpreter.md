@@ -643,7 +643,7 @@ into byte lists. A 16 KiB page example with a file offset above
 2³² requests just four bytes. A separate nine-byte zero-only
 interval uses three requests and no file reads.
 
-The [six cases](tools/device-tree/README.md#check-segment-content-receipts)
+The [six original cases](tools/device-tree/README.md#check-segment-content-receipts)
 passed both interpreter modes and hosted x86-64 at `-O0` and `-O2`
 under 512 MiB with swap disabled. I checked stale identities, ticket
 exhaustion, overlap, malformed bytes and false completion as high
@@ -679,6 +679,39 @@ at `-O0` and `-O2` passed under 512 MiB with swap disabled. I
 reviewed the file transition and reference lifetime as high risk.
 All observations are invented. The caller establishes no live
 backing, page permissions, application entry or boot evidence.
+
+### Retaining the original placement
+
+[TK-DEC-579](design/elf-placement.md#tk-linux-elf-segments-001)
+keeps the original placement in the segment plan. File versions
+alone cannot tell two proposed layouts apart. The [position case](tools/device-tree/test_elf_segments.py)
+uses the same object 8, description 41 and length 256 twice. Both
+plans request the three bytes `abc` at file offset 3.
+
+| Ticket | Proposed page | Returned segment |
+| --- | --- | --- |
+| 20 | 4096 | [4099, 4102) |
+| 21 | 8192 | [8195, 8198) |
+
+The [policy](kernel/policy/elf-loads.t) returns the complete original
+layout on success. A pending plan, a crossed ticket or stale versions
+produce `UnconfirmedSegments`. This case supplies neither a new plan
+nor startup data. The [mounted pair](#checking-both-mounted-segments)
+returns both read-only layouts before release and no layout after
+release. Even the completed pair has no entry.
+
+The hosted interpreter rejected `Optional ProgramPlacement` as an
+unsupported result classifier. The explicit alternative keeps this
+decision in the kernel policy and preserves the existing language.
+The owner must still keep the actual reservations and references
+current and prevent ticket reuse.
+
+All [seven segment cases](tools/device-tree/README.md#check-segment-content-receipts),
+[three mounted comparisons](tools/device-tree/README.md#check-both-mounted-segment-readers)
+and [17 placement checks](tools/device-tree/README.md#check-elf-placement-and-startup-values)
+passed both interpreter modes and hosted x86-64 at `-O0` and `-O2`
+under 512 MiB with swap disabled. I reviewed layout substitution,
+stale versions and treatment of the new alternative as high risk.
 
 ## Retaining the native auxiliary vector
 

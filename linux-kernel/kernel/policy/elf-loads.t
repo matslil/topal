@@ -362,6 +362,7 @@ pub ProgramPlacement is Union
   InterpreterNotPlaced : FilePlacement
   DirectPages : FilePlacement
   PairedPages : (FilePlacement, FilePlacement)
+  UnconfirmedSegments
 
 description-id is fn ((object : Int, description : Int)) -> Int
   description
@@ -662,8 +663,8 @@ pub proposed-startup is fn (
 # to the segment. No position here identifies a memory resource.
 pub SegmentPlan is Union
   NoSegmentPlan
-  PendingSegments : (List (Int, Int, Int), List (Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)
-  CompletedSegments : List (Int, Int, Int)
+  PendingSegments : (ProgramPlacement, List (Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)
+  CompletedSegments : ProgramPlacement
 
 segment-row is fn (
   (object : Int, description : Int, size : Int),
@@ -706,7 +707,7 @@ pub segment-start is fn (
   bounds is (limit > 0) and ((first > 0) and (first < stop))
   same and bounds
     false then NoSegmentPlan
-    true then PendingSegments (current, placed-segments layout, 0, first, stop, limit)
+    true then PendingSegments (layout, placed-segments layout, 0, first, stop, limit)
 
 no-segment is fn () -> Record (part : Optional (Int, Int, Int, Int, Int, Int, Boolean), read : Optional (Int, Int, Int, Int, Int))
   empty : Optional (Int, Int, Int, Int, Int, Int, Boolean) is None
@@ -737,10 +738,10 @@ segment-front is fn (
     Entry (row, rest) then segment-piece (row, request)
 
 next-segment is fn (
-  (files : List (Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int), used : Int, tag : Int, stop : Int, limit : Int),
+  (layout : ProgramPlacement, rows : List (Int, Int, Int, Int, Int, Int), used : Int, tag : Int, stop : Int, limit : Int),
   current : List (Int, Int, Int)
 ) -> Record (part : Optional (Int, Int, Int, Int, Int, Int, Boolean), read : Optional (Int, Int, Int, Int, Int))
-  (files = current) and (tag < stop)
+  ((placement-keys layout) = current) and (tag < stop)
     false then no-segment ()
     true then segment-front (rows, (used, tag, limit))
 
@@ -810,35 +811,35 @@ segment-length is fn (
   total
 
 remaining-segments is fn (
-  (files : List (Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int), used : Int, tag : Int, stop : Int, limit : Int)
+  (layout : ProgramPlacement, rows : List (Int, Int, Int, Int, Int, Int), used : Int, tag : Int, stop : Int, limit : Int)
 ) -> SegmentPlan
   empty? rows
-    true then CompletedSegments files
-    false then pending-segments (files, rows, used, tag, stop, limit)
+    true then CompletedSegments layout
+    false then pending-segments (layout, rows, used, tag, stop, limit)
 
 pending-segments is fn (
-  (files : List (Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int), used : Int, tag : Int, stop : Int, limit : Int)
+  (layout : ProgramPlacement, rows : List (Int, Int, Int, Int, Int, Int), used : Int, tag : Int, stop : Int, limit : Int)
 ) -> SegmentPlan
   tag < stop
-    true then PendingSegments (files, rows, used, tag, stop, limit)
+    true then PendingSegments (layout, rows, used, tag, stop, limit)
     false then NoSegmentPlan
 
 advance-segment is fn (
-  (files : List (Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int), used : Int, tag : Int, stop : Int, limit : Int),
+  (layout : ProgramPlacement, rows : List (Int, Int, Int, Int, Int, Int), used : Int, tag : Int, stop : Int, limit : Int),
   count : Int
 ) -> SegmentPlan
   end is used + count
   rows
     Empty then NoSegmentPlan
-    Entry (row, rest) then finish-piece ((files, rows, end, tag + 1, stop, limit), (segment-length row, rest))
+    Entry (row, rest) then finish-piece ((layout, rows, end, tag + 1, stop, limit), (segment-length row, rest))
 
 finish-piece is fn (
-  (files : List (Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int), used : Int, tag : Int, stop : Int, limit : Int),
+  (layout : ProgramPlacement, rows : List (Int, Int, Int, Int, Int, Int), used : Int, tag : Int, stop : Int, limit : Int),
   (length : Int, rest : List (Int, Int, Int, Int, Int, Int))
 ) -> SegmentPlan
   used = length
-    true then remaining-segments (files, rest, 0, tag, stop, limit)
-    false then pending-segments (files, rows, used, tag, stop, limit)
+    true then remaining-segments (layout, rest, 0, tag, stop, limit)
+    false then pending-segments (layout, rows, used, tag, stop, limit)
 
 accept-segment is fn ((plan : SegmentPlan, count : Int), matches : Boolean) -> SegmentPlan
   matches
@@ -875,7 +876,21 @@ pub segment-confirm is fn (
     None then NoSegmentPlan
     Some data then verify-segment ((plan, segment-next (plan, current)), (data, reply))
 
-pub segments-complete? is fn (plan : SegmentPlan, current : List (Int, Int, Int)) -> Boolean
+# TK-DEC-579. The same files may fit at different positions. Only
+# the placement that supplied the rows can accompany completion.
+current-placement is fn (layout : ProgramPlacement, current : List (Int, Int, Int)) -> ProgramPlacement
+  (placement-keys layout) = current
+    false then UnconfirmedSegments
+    true then layout
+
+pub segment-result is fn (plan : SegmentPlan, current : List (Int, Int, Int)) -> ProgramPlacement
   plan
-    CompletedSegments files then files = current
+    CompletedSegments layout then current-placement (layout, current)
+    otherwise UnconfirmedSegments
+
+pub segments-complete? is fn (plan : SegmentPlan, current : List (Int, Int, Int)) -> Boolean
+  result is segment-result (plan, current)
+  result
+    DirectPages main then true
+    PairedPages pair then true
     otherwise false

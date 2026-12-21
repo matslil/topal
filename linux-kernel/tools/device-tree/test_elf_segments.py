@@ -6,7 +6,7 @@ from published_directory import PublishedComparison
 from test_device_tree import Some, display
 from test_elf_interpreter import POLICY
 from test_elf_loads import LOADS
-from test_elf_placement import source_rows
+from test_elf_placement import pages, source_rows
 
 
 MAIN = (8, 41, 256, 3, 0, 64, 3)
@@ -14,6 +14,7 @@ PEER = (5, 42, 120, 3, 0, 64, 1)
 ROWS = [(0, 4, 3, 4099, 5, 8, 4096), (2, 4, 120, 8312, 0, 2, 4096)]
 OTHER = [(0, 4, 1, 1, 1, 1, 4096)]
 MISSING = "NoSegmentPlan"
+UNCONFIRMED = "UnconfirmedSegments"
 FIRST = (7, 8, 41, 0, 0, 3, False)
 READ = (7, 8, 41, 3, 3)
 BASE = f"""
@@ -22,6 +23,7 @@ begin is policy elf-loads segment-start
 ask is policy elf-loads segment-next
 accept is policy elf-loads segment-confirm
 finished? is policy elf-loads segments-complete?
+result is policy elf-loads segment-result
 empty-rows : List (Int, Int, Int, Int, Int, Int, Int) is Empty
 unused : List (Int, Int) is Empty
 initial : List (Int, Int, Int) is Empty
@@ -72,6 +74,13 @@ class ElfSegments(PublishedComparison):
         self.compare_text(body, POLICY, [LOADS], "(" + ", ".join(expected) + ")", check_file=True)
 
     def test_pair(self):
+        main = pages(MAIN, 0, None, None, [
+            (0, 4, 3, 8, 4099, 4104, 4107, 4096, 8192, 4096),
+            (2, 4, 120, 120, 8312, 8312, 8314, 8192, 12288, 4096),
+        ])
+        peer = pages(PEER, 12288, None, None, [
+            (0, 4, 1, 2, 12289, 12290, 12290, 12288, 16384, 4096),
+        ])
         self.compare_segments([
             ("a part", display(Some(FIRST))),
             ("a read", display(Some(READ))),
@@ -86,10 +95,49 @@ class ElfSegments(PublishedComparison):
             ("finished? (after-d, files)", "false"),
             ("finished? (end, files)", "true"),
             ("finished? (end, first)", "false"),
+            ("result (after-d, files)", UNCONFIRMED),
+            ("result (end, first)", UNCONFIRMED),
+            ("result (end, files)", f"PairedPages ({main}, {peer})"),
             ("remaining part", "None"),
             ("remaining read", "None"),
             ("accept ((end, files), last)", MISSING),
         ], PIECES)
+
+    def test_positions(self):
+        # Same file, row and byte values. Only the positions and tickets differ.
+        info = (8, 41, 256, 3, 0, 64, 1)
+        rows = [(0, 4, 3, 3, 3, 3, 4096)]
+
+        def direct(position):
+            row = (0, 4, 3, 6, position + 3, position + 6, position + 6,
+                   position, position + 4096, 4096)
+            return "DirectPages " + pages(info, position, None, None, [row])
+
+        self.compare_segments([
+            ("low-part read", display(Some((20, 8, 41, 3, 3)))),
+            ("high-part read", display(Some((21, 8, 41, 3, 3)))),
+            ("result (low-plan, first)", UNCONFIRMED),
+            ("result (wrong, first)", UNCONFIRMED),
+            ("result (lower, first)", direct(4096)),
+            ("result (higher, first)", direct(8192)),
+            ("result (higher, files)", UNCONFIRMED),
+            ("result (lower, initial)", UNCONFIRMED),
+            ("begin (result (wrong, first), (first, 22, 23, 3))", MISSING),
+            ("policy elf-loads program-startup (result (wrong, first))", "None"),
+        ], f"""
+input is {source_rows(info, rows)}
+low is place ((one, input, no-input), (Some (8, 41, 4096), no-offer, 4096, 4096, 12288, unused))
+high is place ((one, input, no-input), (Some (8, 41, 8192), no-offer, 4096, 4096, 12288, unused))
+low-plan is begin (low, (first, 20, 21, 3))
+high-plan is begin (high, (first, 21, 22, 3))
+low-part is ask (low-plan, first)
+high-part is ask (high-plan, first)
+left is reply with (part is low-part part, ticket is low-part read)
+right is reply with (part is high-part part, ticket is high-part read)
+lower is accept ((low-plan, first), left)
+higher is accept ((high-plan, first), right)
+wrong is accept ((high-plan, first), left)
+""")
 
     def test_bounds(self):
         invalid = ["(files, 0, 12, 3)", "(files, 7, 7, 3)", "(files, 7, 6, 3)",

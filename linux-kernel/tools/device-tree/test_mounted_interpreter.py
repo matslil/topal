@@ -28,6 +28,14 @@ def main_view(size):
     return (*BACKING[:6], size, *BACKING[7:])
 
 
+def read_only_layout():
+    main = pages((101, 41, 186, 3, 0, 64, 2), 4096, None, (4160, True),
+                 [(1, 4, 0, 186, 4096, 4282, 4396, 4096, 8192, 4096)])
+    peer = pages((102, 42, 120, 3, 0, 64, 1), 0, None, (8256, True),
+                 [(0, 4, 0, 120, 8192, 8312, 8312, 8192, 12288, 4096)])
+    return f"PairedPages ({main}, {peer})"
+
+
 PLACEMENT = """
 inputs is linux elf64-programs program-load-inputs
 fresh is derive ((opening, identity original), limits)
@@ -167,16 +175,12 @@ late is files (format, (pair (named, (completed, held-key released)), Some (102,
 
     def test_placement(self):
         # Neither interval is executable. A layout alone supplies no entry.
-        main = pages((101, 41, 186, 3, 0, 64, 2), 4096, None, (4160, True),
-                     [(1, 4, 0, 186, 4096, 4282, 4396, 4096, 8192, 4096)])
-        peer = pages((102, 42, 120, 3, 0, 64, 1), 0, None, (8256, True),
-                     [(0, 4, 0, 120, 8192, 8312, 8312, 8192, 12288, 4096)])
         self.compare_pair([
             ("ask-main table-window", display(Some((41, main_view(186), 64, 112)))),
             ("ticket-for name-step", display(Some((3, 101, 41, 176, 10)))),
             ("current order", display([(101, 41), (102, 42)])),
             ("current versions", display([(101, 41, 186), (102, 42, 120)])),
-            ("layout", f"PairedPages ({main}, {peer})"),
+            ("layout", read_only_layout()),
             ("policy elf-loads program-startup layout", "None"),
             ("changed versions", "Empty"),
             ("no-main versions", "Empty"),
@@ -259,6 +263,8 @@ active is derive ((opening, identity last-main), limits)
 both is inputs (result, (active target, held-key last-peer))
 gone is release last-peer
 lost is inputs (result, (active target, held-key gone))
+retained is policy elf-loads segment-result
+confirmed is retained (after13, both versions)
 wrong is reply12 with (ticket is answer7 ticket, bytes is answer7 bytes, observed is answer7 bytes)
 """)
         cases.extend([
@@ -266,6 +272,9 @@ wrong is reply12 with (ticket is answer7 ticket, bytes is answer7 bytes, observe
             ("finished? (after12, both versions)", "false"),
             ("finished? (after13, both versions)", "true"),
             ("finished? (after13, lost versions)", "false"),
+            ("confirmed", read_only_layout()),
+            ("policy elf-loads program-startup confirmed", "None"),
+            ("retained (after13, lost versions)", "UnconfirmedSegments"),
             ("gone", "RangeRetentionReleased"),
             ("drop last-main", "RangeMainReleased"),
         ])

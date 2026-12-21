@@ -93,6 +93,15 @@ Only a matching receipt can advance. Reject stale, partial, excess
 and contradictory replies. A failed plan cannot resume. Recheck
 both versions when observing completion.
 
+TK-DEC-579 retains the original placement through every piece.
+Two valid placements may name the same file versions and request
+identical data while assigning different page ranges. Return the
+retained placement only after the final piece and a fresh version
+check. Never recover the layout from the versions or ask the caller
+to supply a replacement. A Boolean completion check answers only
+whether that result is available. The retained layout still depends
+on the owner keeping the files pinned and the placement current.
+
 This is a portable check on logical content. The live owner must
 serialize work, bind each ticket to the same placement and pins,
 verify actual storage and abandon partial work on failure. Page
