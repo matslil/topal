@@ -537,6 +537,40 @@ Both interpreter modes, hosted x86-64 builds, artifact checks and
 results at `-O0` and `-O2` passed in 38 seconds under 512 MiB with
 swap disabled.
 
+## Checking two descriptions of one object
+
+The [alias check](design/elf-files.md#tk-x64-elf-alias-001) keeps
+the raw name field with the main records. When both descriptions
+select the same object, all three original reads constrain the
+interpreter header and table. Distinct objects have no shared spans.
+
+The [first comparison](tools/device-tree/README.md#check-the-paired-inspection)
+uses descriptions 41 and 42 of object 8. The 64-byte main prefix,
+56-byte table at 320 and four-byte name at 400 fit a 404-byte file.
+Both descriptions appear in order. A size of 403 prevents even the
+header request. Changing just the entry field prevents a table
+request. Changing only the last table byte prevents pairing. A short
+header and a failed table read still give `-5` and `-80` respectively.
+
+The second case uses a 58-byte prefix. Only the name read observes
+positions 58 through 63 before the second header. Both header
+observations agree on `/x` up to the first NUL. Changing a later byte
+prevents the table request. Matching bytes allow the request but
+cannot turn the short main prefix into a complete header. Neither
+fixture contains load segments.
+
+The first directory comparison stopped at a nested tuple binding
+in the reader. A separate projection now extracts the table.
+The six paired checks passed in 64 seconds, the six main checks in
+47 seconds and the three mounted checks in 143 seconds. The two
+same-object cases passed again after sharing the file result in
+the caller. Each comparison covered both interpreter modes, hosted
+x86-64 builds, artifact checks and results at `-O0` and `-O2`
+under 512 MiB with swap disabled.
+Both [ext4 callers](step-4-root-block.md#reading-elf-metadata-from-an-ext4-member)
+also passed with the revised main inspection in 354 seconds under
+the same conditions.
+
 ## Checking both files through a mount
 
 The [combined caller](tools/device-tree/test_mounted_interpreter.py)

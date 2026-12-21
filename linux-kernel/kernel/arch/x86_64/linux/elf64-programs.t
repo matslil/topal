@@ -742,6 +742,9 @@ pub program-name-records is fn (
 captured-step is fn ((step : ProgramStep, block : (Int, List Int))) -> ProgramStep
   step
 
+captured-block is fn ((step : ProgramStep, block : (Int, List Int))) -> (Int, List Int)
+  block
+
 pub program-progress is fn (main : MainProgram) -> ProgramStep
   main
     NoMainRecords step then step
@@ -1202,6 +1205,7 @@ pub MainInspection is Union
   InspectTable : MainFormat
   InspectName : (MainFormat, MainProgram)
   InspectedMain : (MainFormat, MainProgram)
+  InspectedName : (MainFormat, MainProgram, (Int, List Int))
   InspectionDeclined
   InspectionFailure : Int
 
@@ -1264,17 +1268,22 @@ inspection-error is fn (step : ProgramStep) -> MainInspection
     otherwise NoInspection
 
 inspection-bytes is fn (
-  state : MainInspection, report : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+  (state : MainInspection, block : (Int, List Int)),
+  report : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
 ) -> MainInspection
   state
     InspectTable format then inspection-records (format, program-table-records (program-format-step format, report))
-    InspectName fields then inspection-name (fields, report)
+    InspectName fields then inspection-name (fields, (block, report))
     otherwise NoInspection
 
 inspection-name is fn (
-  (format : MainFormat, records : MainProgram), report : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+  (format : MainFormat, records : MainProgram),
+  (block : (Int, List Int), report : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int))
 ) -> MainInspection
-  inspection-records (format, program-name-records (records, report))
+  completed is program-name-records (records, report)
+  completed
+    MainReady fields then InspectedName (format, completed, block)
+    otherwise inspection-records (format, completed)
 
 # Compare the raw intervals before parsing. A name may even overlap
 # a row that follows its own declaration in the table.
@@ -1311,11 +1320,12 @@ inspection-data is fn (
     true then consistent-inspection ((state, data, inspection-agrees? (state, (offset, data))), (tag, object, id, offset, count))
 
 consistent-inspection is fn (
-  (state : MainInspection, data : List Int, same : Boolean), issued : (Int, Int, Int, Int, Int)
+  (state : MainInspection, data : List Int, same : Boolean), (tag : Int, object : Int, id : Int, offset : Int, count : Int)
 ) -> MainInspection
+  issued is (tag, object, id, offset, count)
   same
     false then NoInspection
-    true then inspection-bytes (state, (ticket is Some issued, bytes is Some data))
+    true then inspection-bytes ((state, (offset, data)), (ticket is Some issued, bytes is Some data))
 
 inspection-outcome is fn (
   (state : MainInspection, issued : (Int, Int, Int, Int, Int)), (bytes : Optional List Int, error : Optional Int)
@@ -1361,7 +1371,11 @@ pub inspection-return is fn (
 pub inspection-main is fn (state : MainInspection) -> ProgramStep
   state
     InspectedMain fields then inspection-step fields
+    InspectedName fields then named-step fields
     otherwise MissingProgramEvidence
+
+named-step is fn ((format : MainFormat, records : MainProgram, name : (Int, List Int))) -> ProgramStep
+  program-progress records
 
 inspected-direct is fn ((format : MainFormat, records : MainProgram)) -> ProgramFiles
   absent : Optional (Int, Int, Int) is None
@@ -1376,24 +1390,63 @@ pub inspection-direct is fn (state : MainInspection) -> ProgramFiles
 # second reader. Keep both records until the current key is checked.
 pub InterpreterInspection is Union
   NoInterpreterInspection
-  InspectHeader : (MainFormat, MainProgram, InterpreterHeader)
-  InspectInterpreterTable : (MainFormat, MainProgram, InterpreterTable)
+  InspectHeader : (MainFormat, MainProgram, InterpreterHeader, List (Int, List Int))
+  InspectInterpreterTable : (MainFormat, MainProgram, InterpreterTable, List (Int, List Int))
   InspectedInterpreter : (MainFormat, MainProgram, InterpreterTable)
   InterpreterInspectionError : Int
 
-inspection-identity is fn (
+# TK-DEC-602. Two independent descriptions can name the same object.
+# Retain only the observed spans, including the untrimmed name.
+alias-header is fn (
   (format : MainFormat, records : MainProgram, header : InterpreterHeader),
-  key : (Int, Int, List Int, Int, Int, Int, Int)
+  (plan : (((Int, Int), Int, Int), List Int), table : (Int, List Int), name : (Int, List Int), size : Int)
 ) -> InterpreterInspection
+  spans : List (Int, List Int) is Empty
+  observed is spans append (0, planned-prefix plan) append table append name
+  fits is observed fold true { ok, (offset, bytes) } ok and ((offset + (entry-count bytes)) <= size)
+  fits
+    true then InspectHeader (format, records, header, observed)
+    false then NoInterpreterInspection
+
+alias-records is fn (
+  (format : MainFormat, records : MainProgram, header : InterpreterHeader),
+  (plan : (((Int, Int), Int, Int), List Int), name : (Int, List Int), size : Int)
+) -> InterpreterInspection
+  records
+    MainReady fields then alias-header ((format, records, header), (plan, captured-block fields, name, size))
+    otherwise NoInterpreterInspection
+
+alias-plan is fn (
+  (format : MainFormat, records : MainProgram, header : InterpreterHeader),
+  (name : (Int, List Int), size : Int)
+) -> InterpreterInspection
+  format
+    MainTablePlan plan then alias-records ((format, records, header), (plan, name, size))
+    otherwise NoInterpreterInspection
+
+inspection-identity is fn (
+  (format : MainFormat, records : MainProgram, name : (Int, List Int), header : InterpreterHeader),
+  (object : Int, version : Int, path : List Int, selected : Int, size : Int, mode : Int, description : Int)
+) -> InterpreterInspection
+  key is (object, version, path, selected, size, mode, description)
   same-main? (key, interpreter-lookup (program-progress records))
     false then NoInterpreterInspection
-    true then InspectHeader (format, records, header)
+    true then inspection-source ((format, records, header), (object = selected, name, size))
+
+inspection-source is fn (
+  (format : MainFormat, records : MainProgram, header : InterpreterHeader),
+  (same : Boolean, name : (Int, List Int), size : Int)
+) -> InterpreterInspection
+  separate : List (Int, List Int) is Empty
+  same
+    false then InspectHeader (format, records, header, separate)
+    true then alias-plan ((format, records, header), (name, size))
 
 inspection-header is fn (
-  (format : MainFormat, records : MainProgram), header : InterpreterHeader
+  (format : MainFormat, records : MainProgram, name : (Int, List Int)), header : InterpreterHeader
 ) -> InterpreterInspection
   header
-    ReadInterpreterHeader key then inspection-identity ((format, records, header), key)
+    ReadInterpreterHeader key then inspection-identity ((format, records, name, header), key)
     otherwise NoInterpreterInspection
 
 pub inspection-attach is fn (
@@ -1401,16 +1454,16 @@ pub inspection-attach is fn (
   (authorized : InterpreterResolution, description : Int, retained : Optional (Int, Int, List Int, Int, Int, Int, Int))
 ) -> InterpreterInspection
   state
-    InspectedMain fields then inspection-header (fields, interpreter-header-start (authorized, (description, retained)))
+    InspectedName fields then inspection-header (fields, interpreter-header-start (authorized, (description, retained)))
     otherwise NoInterpreterInspection
 
 inspection-header-ticket is fn (
-  (format : MainFormat, records : MainProgram, header : InterpreterHeader)
+  (format : MainFormat, records : MainProgram, header : InterpreterHeader, observed : List (Int, List Int))
 ) -> Optional (Int, Int, Int, Int, Int)
   interpreter-header-request header
 
 inspection-table-ticket is fn (
-  (format : MainFormat, records : MainProgram, table : InterpreterTable)
+  (format : MainFormat, records : MainProgram, table : InterpreterTable, observed : List (Int, List Int))
 ) -> Optional (Int, Int, Int, Int, Int)
   interpreter-table-request table
 
@@ -1421,10 +1474,20 @@ pub inspection-peer-request is fn (state : InterpreterInspection) -> Optional (I
     InspectInterpreterTable fields then inspection-table-ticket fields
     otherwise absent
 
+agrees-with-main? is fn (observed : List (Int, List Int), block : (Int, List Int)) -> Boolean
+  observed fold true { ok, earlier } ok and (shared-bytes? (earlier, block))
+
+consistent-header? is fn (
+  observed : List (Int, List Int), (key : (Int, Int, List Int, Int, Int, Int, Int), header : List Int)
+) -> Boolean
+  agrees-with-main? (observed, (0, header))
+
 consistent-interpreter? is fn (
+  observed : List (Int, List Int),
   (key : (Int, Int, List Int, Int, Int, Int, Int), header : List Int, table : List Int)
 ) -> Boolean
-  same-overlap? (header, (little (header, 32, 8), table))
+  block is (little (header, 32, 8), table)
+  (same-overlap? (header, block)) and (agrees-with-main? (observed, block))
 
 complete-interpreter is fn (
   (format : MainFormat, records : MainProgram, table : InterpreterTable), same : Boolean
@@ -1434,26 +1497,36 @@ complete-interpreter is fn (
     true then InspectedInterpreter (format, records, table)
 
 inspection-table is fn (
-  (format : MainFormat, records : MainProgram), table : InterpreterTable
+  (format : MainFormat, records : MainProgram, observed : List (Int, List Int)), table : InterpreterTable
 ) -> InterpreterInspection
   table
     UnknownInterpreterTable then NoInterpreterInspection
     InterpreterTableFailure code then InterpreterInspectionError code
-    ReadInterpreterTable fields then InspectInterpreterTable (format, records, table)
-    InterpreterTableData data then complete-interpreter ((format, records, table), consistent-interpreter? data)
+    ReadInterpreterTable fields then InspectInterpreterTable (format, records, table, observed)
+    InterpreterTableData data then complete-interpreter ((format, records, table), consistent-interpreter? (observed, data))
+
+matching-header is fn (header : InterpreterHeader, same : Boolean) -> InterpreterHeader
+  same
+    true then header
+    false then UnknownHeader
+
+checked-header is fn (observed : List (Int, List Int), header : InterpreterHeader) -> InterpreterHeader
+  header
+    InterpreterHeaderData data then matching-header (header, consistent-header? (observed, data))
+    otherwise header
 
 inspect-header-reply is fn (
-  (format : MainFormat, records : MainProgram, header : InterpreterHeader),
+  (format : MainFormat, records : MainProgram, header : InterpreterHeader, spans : List (Int, List Int)),
   (report : Record (selection : Optional (Int, Int, List Int, Int, Int, Int, Int), ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int), error : Optional Int)
 ) -> InterpreterInspection
-  observed is interpreter-header-read (header, (report, error))
-  inspection-table ((format, records), program-interpreter-table (records, observed))
+  observed is checked-header (spans, interpreter-header-read (header, (report, error)))
+  inspection-table ((format, records, spans), program-interpreter-table (records, observed))
 
 inspect-table-reply is fn (
-  (format : MainFormat, records : MainProgram, table : InterpreterTable),
+  (format : MainFormat, records : MainProgram, table : InterpreterTable, spans : List (Int, List Int)),
   (report : Record (selection : Optional (Int, Int, List Int, Int, Int, Int, Int), ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int), error : Optional Int)
 ) -> InterpreterInspection
-  inspection-table ((format, records), interpreter-table-read (table, (report, error)))
+  inspection-table ((format, records, spans), interpreter-table-read (table, (report, error)))
 
 pub inspection-peer-return is fn (
   state : InterpreterInspection,

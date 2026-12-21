@@ -497,6 +497,9 @@ interpreter name. It checks overlapping bytes before lookup.
 The [paired inspection](step-4-elf-interpreter.md#continuing-inspection-with-the-interpreter)
 checks the selected name before requesting the second header and
 keeps the original main records through the interpreter table.
+When [two descriptions select one object](step-4-elf-interpreter.md#checking-two-descriptions-of-one-object),
+the interpreter must agree with all overlapping main reads, including
+the raw name field.
 The [ext4 reader](step-4-root-block.md#reading-a-private-program-from-the-completed-search)
 can use the retained lookup and a private grant to serve that
 window without installing a descriptor.

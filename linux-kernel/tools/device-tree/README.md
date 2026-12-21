@@ -2992,10 +2992,14 @@ Review the [paired cases](test_elf_paired_inspection.py) and the
 metadata reader and interpreter selection policy are staged.
 Check the [two names, two approvals and overlapping header](../../step-4-elf-interpreter.md#continuing-inspection-with-the-interpreter)
 with the fixed decisions and byte lists.
+In the [same-object cases](../../step-4-elf-interpreter.md#checking-two-descriptions-of-one-object),
+check the last byte of the table and a byte after the first NUL
+in the raw name. The prefix contains neither byte.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_elf_paired_inspection.py -f -v \
-  PairedInspection.test_pair PairedInspection.test_attach PairedInspection.test_reports PairedInspection.test_overlap
+  PairedInspection.test_alias PairedInspection.test_alias_name PairedInspection.test_pair \
+  PairedInspection.test_attach PairedInspection.test_reports PairedInspection.test_overlap
 ```
 
 ## Check the main prefix and file types

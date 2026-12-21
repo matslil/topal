@@ -115,3 +115,27 @@ downgrades to a direct choice. The owner must maintain both pins
 and check [both current readers](elf-loads.md#tk-x64-elf-load-set-001)
 before placement, throughout loading and on release. The inspection
 does not validate the live source of a permission or storage reply.
+
+## TK-X64-ELF-ALIAS-001
+
+TK-DEC-602 applies the [immutable file condition](interpreter-file.md#tk-vfs-range-retained-001)
+when the authorized interpreter and main file share one VFS object.
+The [paired inspection](#tk-x64-elf-paired-inspection-001) still
+requires two permissions and two descriptions. Retain the actual
+prefix, table and raw name spans, including bytes after the first
+NUL. The selected size must cover every observed span before issuing
+the second header request. A short prefix supplies only its actual
+bytes, even when the main handler interpreted absent high bytes as
+zero.
+
+Check a complete interpreter header against all three spans before
+using it to request the table. Check a complete interpreter table
+against the same spans before accepting the pair. Compare only the
+shared bytes at their file offsets. A disagreement withdraws the
+decision without assigning an application error. Keep existing
+read failures and short transfer outcomes.
+
+Two distinct objects may have different bytes at every offset.
+Object identity comes from the VFS owner. It remains responsible
+for matching the actual pins and contents, including any shared
+backing that the format owner cannot identify.

@@ -13,7 +13,7 @@ RECORD = row(3, 120, len(SPELLING))
 KEY = (8, 41, SPELLING[:-1], 9, 120, 0o555, 42)
 UNKNOWN = "NoInterpreterInspection"
 FILES = "UnknownFiles"
-PAIR = NAME + """
+RESOLVE = NAME + """
 resolve is linux elf64-programs interpreter-resolve
 permission is linux elf64-programs interpreter-check
 authorize is linux elf64-programs interpreter-authorize
@@ -24,7 +24,8 @@ confirm is linux elf64-programs inspection-peer-return
 pair is linux elf64-programs inspection-pair
 step is main-step named
 lookup is linux elf64-programs interpreter-search step
-selection is (origin is lookup origin, selected is Some (9, 120, 365), error is none)
+"""
+READ = """
 found is resolve (step, selection)
 accepted is authorize (found, (permission found, Some 0))
 key is retention (accepted, 42)
@@ -33,9 +34,20 @@ answer-header is (selection is key, ticket is ask pending-header, bytes is Some 
 pending-table is confirm (pending-header, (answer-header, none))
 answer-table is (selection is key, ticket is ask pending-table, bytes is Some rows)
 completed is confirm (pending-table, (answer-table, none))
+"""
+PAIR = RESOLVE + """
+selection is (origin is lookup origin, selected is Some (9, 120, 365), error is none)
+""" + READ + """
 peer-hooks is Some (9, 42, 1)
 released : Optional (Int, Int, List Int, Int, Int, Int, Int) is None
 reopened is retention (accepted, 43)
+"""
+ALIAS = RESOLVE + """
+selection is (origin is lookup origin, selected is Some (8, 404, 365), error is none)
+""" + READ + """
+different is answer-header with (bytes is Some changed)
+order is linux elf64-programs program-file-order
+files is pair (completed, (key, Some (8, 42, 1)))
 """
 
 
@@ -127,6 +139,45 @@ changed is answer-table with (bytes is Some conflict)
 order is linux elf64-programs program-file-order
 files is pair (completed, (key, peer-hooks))
 """, head=head, rows=rows, conflict=bytes(3) + b"x" + rows[4:])
+
+    def test_alias(self):
+        # Two descriptions of one object. No bytes of the table or
+        # the name are present in the short first prefix.
+        head = header(offset=320)
+        rows = row(3, 400, len(SPELLING))
+        extra = """
+different-row is answer-table with (bytes is Some altered)
+incomplete is selection with (selected is Some (8, 403, 365))
+small-file is resolve (step, incomplete)
+small is authorize (small-file, (permission small-file, Some 0))
+partial is answer-header with (bytes is Some (head select-index (0 .. 63)))
+failed is answer-table with (bytes is absent)
+"""
+        self.compare_inspection([
+            ("ask pending-header", display(Some((4, 8, 42, 0, 64)))),
+            ("ask pending-table", display(Some((5, 8, 42, 320, 56)))),
+            ("order files", display([(8, 41), (8, 42)])),
+            ("confirm (pending-header, (different, none))", UNKNOWN),
+            ("confirm (pending-table, (different-row, none))", UNKNOWN),
+            ("attach (named, (small, 42, retention (small, 42)))", UNKNOWN),
+            ("confirm (pending-header, (partial, none))", "InterpreterInspectionError -5"),
+            ("confirm (pending-table, (failed, Some (-13)))", "InterpreterInspectionError -80"),
+        ], ALIAS + extra, prefix=head, table=rows, spelling=SPELLING,
+            head=head, rows=rows, changed=header(offset=320, entry=1), altered=rows[:-1] + b"x")
+
+    def test_alias_name(self):
+        # Only the raw name observed bytes 58 through 63 before the
+        # second header. The two spellings agree up to the first NUL.
+        prefix = header()[:58]
+        spelling = b"/x\0ab\0"
+        rows = row(3, 58, len(spelling))
+        self.compare_inspection([
+            ("lookup origin", display(Some((8, 41, b"/x")))),
+            ("ask pending-table", display(Some((5, 8, 42, 64, 56)))),
+            ("confirm (pending-header, (different, none))", UNKNOWN),
+            ("files", "OutsideFileProfile"),
+        ], ALIAS, prefix=prefix, table=rows, spelling=spelling, head=prefix + spelling,
+            rows=rows, changed=prefix + b"/x\0ac\0")
 
 
 if __name__ == "__main__":
