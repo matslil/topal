@@ -90,6 +90,40 @@ peer-rows is peer-input (ready, current)
 
 
 class ElfLoads(LoadComparison):
+    def test_backing(self):
+        # TK-X64-ELF-BACKED-INPUTS-001. The caller has two current
+        # readers. Every provider defect must suppress both inputs.
+        versions = display([(8, 41, 179), (5, 42, 120)])
+        self.compare_files(self.two_files() + """
+backed is linux elf64-programs program-backed-inputs
+task is (31, 7, 42, 42, 5, 2024544)
+accepted is Some (task, empty append 97, 8, 179, 365, 41)
+active is (main is accepted, retained is current)
+changed is active with (retained is Some (8, 41, empty append 97, 5, 120, 365, 42))
+no-files : List (Int, Int, Int) is Empty
+single is no-files append (8, 41, 179)
+confirmed is single append (5, 42, 120)
+available is backed (ready, (accepted, active, confirmed))
+missing is backed (ready, (accepted, active, no-files))
+partial is backed (ready, (accepted, active, single))
+reordered is backed (ready, (accepted, active, single prepend (5, 42, 120)))
+short is backed (ready, (accepted, active, single append (5, 42, 119)))
+stale is backed (ready, (accepted, changed, confirmed))
+(
+  available order, available versions, available main, available interpreter,
+  missing order, missing versions, missing main, missing interpreter,
+  partial order, partial versions, partial main, partial interpreter,
+  reordered order, reordered versions, reordered main, reordered interpreter,
+  short order, short versions, short main, short interpreter,
+  stale order, stale versions, stale main, stale interpreter
+)
+""", [
+            display([(8, 41), (5, 42)]), versions,
+            display(Some((8, 41, 179, 3, 0, 64, 2, [(1, 4, 0, 0, 179, 300, 4096)]))),
+            display(Some((5, 42, 120, 3, 0, 64, 1, [(0, 4, 0, 8192, 120, 120, 4096)]))),
+            *(["Empty", "Empty", "None", "None"] * 5),
+        ], paired=True)
+
     def test_direct_reader(self):
         data = header() + row(0, 0, 0)
         versions = display([(8, 41, 120)])

@@ -59,6 +59,23 @@ decoded rows to agree. The owner must use the same opening, tables
 and private state throughout. A changed caller or release withholds
 the complete version list, even between two pieces of the same file.
 
+## TK-X64-ELF-BACKED-INPUTS-001
+
+TK-DEC-613 admits the [complete load set](#tk-x64-elf-load-set-001)
+from a storage provider only when that provider confirms the same
+ordered versions. Obtain the reader keys and the provider observations
+after retiring the final metadata answer. Give the ordered reader
+versions to the provider. For ext4 use the [idle backing check](root-block.md#tk-ext4-program-versions-001)
+with the current [VFS views](interpreter-file.md#tk-vfs-program-views-001).
+
+Recheck the approval and both keys against the accepted tables and
+derive the versions from the decoded inputs. Require a nonempty
+provider result equal to those versions. Otherwise withhold the
+order, both inputs and every version. Neither a missing interpreter
+nor a changed backing permits a direct load. The reader need not know
+the storage format or block sizes. The owner must use fresh evidence
+throughout, including the later segment and publication checks.
+
 ## TK-LINUX-ELF-INTERVALS-001
 
 TK-DEC-418 applies the same arithmetic to both files. Use exact

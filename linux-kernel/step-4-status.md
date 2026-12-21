@@ -586,6 +586,9 @@ are idle. A direct load gets a single view.
 The [ext4 comparison](step-4-root-block.md#checking-idle-storage-against-both-file-versions)
 withholds the versions if the complete VFS views and all stored
 files disagree, even if the object numbers and sizes still match.
+The [ELF reader](step-4-elf-interpreter.md#confirming-storage-before-returning-load-inputs)
+returns the load inputs only when the storage report agrees with
+the current readers and the versions derived from both tables.
 The [mounted placement case](step-4-elf-interpreter.md#placing-both-mounted-files)
 checks two read-only intervals, including a 114-byte zero tail.
 Neither interval qualifies for entry.

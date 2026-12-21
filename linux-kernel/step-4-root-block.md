@@ -2309,7 +2309,15 @@ declared bytes. The release result supplies no current version.
 The synthetic file has no executable segment. This observes the
 input to placement and performs no mapping or program execution.
 
-The seven-module comparison passed both interpreter modes, hosted
+With the [storage check](step-4-elf-interpreter.md#confirming-storage-before-returning-load-inputs),
+the same idle grant yields no version while the reader still
+holds the table answer. Retiring it yields `(101, 41, 120)`.
+The reader accepts that version and returns the original row.
+The updated case passed both interpreter modes, hosted x86-64
+builds, artifact checks and results at `-O0` and `-O2` in 101 seconds
+under 512 MiB with swap disabled.
+
+The original seven-module comparison passed both interpreter modes, hosted
 x86-64 builds, artifact checks and results at `-O0` and `-O2` in
 183 seconds under 512 MiB with swap disabled.
 The [three-window comparison](#alternating-the-two-vfs-readers) also

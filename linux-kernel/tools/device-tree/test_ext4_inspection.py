@@ -76,6 +76,8 @@ permitted is authorize (review, (observe review, Some 0, Some (101, 41, 1)))
             ("rows-answer ticket", display(Some((2, 101, 41, 64, 56)))),
             ("absent? rows-idle", "false"),
             ("ask inspected", "None"),
+            ("before-retirement", "Empty"),
+            ("confirmed", display([(101, 41, 120)])),
             ("inputs order", display([(101, 41)])),
             ("inputs main", display(Some(expected))),
             ("inputs interpreter", "None"),
@@ -84,8 +86,15 @@ permitted is authorize (review, (observe review, Some 0, Some (101, 41, 1)))
         ], setup + """
 inspected is accept-window (permitted, (rows-answer, none))
 files is linux elf64-programs inspection-direct inspected
-inputs is linux elf64-programs program-reader-inputs (files, (approved, keys rows-next))
-closed is closed-keys (close-files rows-next)
+views is vfs immutable-file range-program-views
+snapshot is filesystems ext4 program-storage-versions
+idle is stop-read rows-next
+live is keys idle
+versions is linux elf64-programs program-reader-versions (files, (approved, live))
+before-retirement is snapshot (rows-idle, (views rows-next, versions))
+confirmed is snapshot (rows-idle, (views idle, versions))
+inputs is linux elf64-programs program-backed-inputs (files, (approved, live, confirmed))
+closed is closed-keys (close-files idle)
 after-close is linux elf64-programs program-reader-versions (files, (approved, closed))
 """, mount=8, follow=True, allowance=40, file_id=VIEW)
 

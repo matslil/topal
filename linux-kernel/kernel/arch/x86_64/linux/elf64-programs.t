@@ -1842,3 +1842,14 @@ pub program-reader-inputs is fn (
   versions = (inputs versions)
     false then no-load-inputs ()
     true then inputs
+
+# TK-DEC-613. A storage-backed load also needs the provider's complete
+# current observation. Never disclose a partial set on disagreement.
+pub program-backed-inputs is fn (
+  files : ProgramFiles,
+  (checked : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), keys : Record (main : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), retained : Optional (Int, Int, List Int, Int, Int, Int, Int)), backing : List (Int, Int, Int))
+) -> Record (order : List (Int, Int), main : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)), interpreter : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)), versions : List (Int, Int, Int))
+  inputs is program-reader-inputs (files, (checked, keys))
+  (not (empty? backing)) and (backing = (inputs versions))
+    false then no-load-inputs ()
+    true then inputs

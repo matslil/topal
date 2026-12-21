@@ -1050,8 +1050,9 @@ block observations per window](test_ext4_program_ranges.py) and
 the [private grant](test_ext4_storage.py). The five storage and VFS
 modules are joined by the x86-64 metadata reader and interpreter
 selection policy. Compare the [requests and read-only row](../../step-4-root-block.md#reading-elf-metadata-from-an-ext4-member)
-with the fixed header and table. The caller reads metadata as data
-and checks the result again after the reference is released.
+with the fixed header and table. Check for an empty storage report
+before the final answer is retired, one confirmed version afterwards
+and no reader version after release.
 For the [name case](../../step-4-root-block.md#reading-a-name-across-the-prefix-boundary),
 check the 256-byte prefix, the complete 17-byte reply and both
 separators in the returned spelling. The root member and its table
@@ -3067,11 +3068,16 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
 
 For the [current reader checks](../../step-4-elf-interpreter.md#rechecking-both-readers)
 use the same three modules. Check the original spelling, caller and
-description before comparing the [mounted sequence](#check-both-mounted-segment-readers).
+description. The [storage case](../../step-4-elf-interpreter.md#confirming-storage-before-returning-load-inputs)
+supplies fixed version lists. Compare both inputs and their absence
+on disagreement. The [direct ext4 case](#check-elf-inspection-on-ext4)
+derives its list from a storage grant.
+Compare the [mounted sequence](#check-both-mounted-segment-readers)
+separately for the request and response checks.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_elf_loads.py -f -v \
-  ElfLoads.test_direct_reader ElfLoads.test_paired_readers ElfLoads.test_direct_set ElfLoads.test_paired_set
+  ElfLoads.test_backing ElfLoads.test_direct_reader ElfLoads.test_paired_readers
 ```
 
 ## Check file and memory intervals

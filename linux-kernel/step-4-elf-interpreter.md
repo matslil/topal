@@ -840,6 +840,24 @@ under 512 MiB with swap disabled. I reviewed stale keys and cross-file
 substitution as high risk. The owner still supplies the original
 tables and serializes the operation.
 
+### Confirming storage before returning load inputs
+
+[TK-DEC-613](design/elf-loads.md#tk-x64-elf-backed-inputs-001) requires
+the same ordered versions from the storage provider and from the
+decoded load inputs. This matters when the next piece contains
+only zeros and will issue no read. The [paired case](tools/device-tree/README.md#check-the-complete-set-of-files)
+keeps both rows with the complete report. An empty list, a missing
+second file, reversed order or an interpreter one byte shorter
+withholds the order, both inputs and all versions. A changed
+interpreter key fails even with the original storage report.
+
+The paired case and both reader controls passed in both interpreter
+modes and hosted x86-64 at `-O0` and `-O2` under 512 MiB with swap
+disabled. I reviewed stale reports and partial results as high risk.
+Only the [ext4 owner](step-4-root-block.md#checking-idle-storage-against-both-file-versions)
+can compare the pinned views with its grants. The format reader
+depends on the caller obtaining that report afresh.
+
 ## Checking proposed positions
 
 [TK-DEC-421](design/elf-placement.md#tk-linux-elf-placement-001) keeps
