@@ -989,6 +989,21 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4InspectedSegments.test_from_name
 ```
 
+### Measure the combined ext4 caller
+
+For a compiler output comparison, review the [ten modules and caller](#check-both-segments-from-the-original-name)
+and the [measurement](measure_ext4_queue.py). The `--segments` case
+intercepts that caller before either interpreter. It checks the source
+selection, emits only hosted `-O0` LLVM text, verifies the manifest
+and counts instructions as in the [child read measurement](#measure-the-child-read-llvm-text).
+Match the printed input digest to the [recorded input](../../step-4-root-block.md#from-program-name-to-segment-contents)
+before comparing sizes. This measurement cannot establish peak memory,
+explain a termination or verify the executable.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/measure_ext4_queue.py --segments
+```
+
 ### Check the interpreter from name to storage
 
 Use the [paired read builds](#build-the-tools-for-paired-ext4-reads).

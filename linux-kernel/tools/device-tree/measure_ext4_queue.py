@@ -1,4 +1,4 @@
-"""Measure hosted compiler output for a fixed child read or its retry."""
+"""Measure hosted LLVM text for fixed ext4 reads without running a caller."""
 
 import hashlib
 import json
@@ -22,10 +22,13 @@ class Measurement:
         self.assertEqual(modules, [BOARD, CRC, BLOCK, EXT4, DIRECTORY, EXTENTS, VIRTIO])
         self.assertEqual(self.vfs_modules, (queue.ADAPTER, queue.TABLE, queue.FILE,
                                             queue.TREE, queue.FLAGS))
+        self.measure(PREAMBLE + libraries + VFS_LIBRARY + body, [*modules, *self.vfs_modules])
+
+    def measure(self, caller, modules):
         self.assertEqual(list(self.app.iterdir()), [])
-        dependencies = self.stage_modules([*modules, *self.vfs_modules])
+        dependencies = self.stage_modules(modules)
         source = self.work / "records.t"
-        data = (PREAMBLE + libraries + VFS_LIBRARY + body).encode()
+        data = caller.encode()
         source.write_bytes(data)
         result = self.work / "records.ll"
         self.stage = "LLVM emission"
@@ -86,20 +89,46 @@ class Measurement:
         self.stage = "cleanup"
 
 
-if __name__ == "__main__":
+def segment_case():
+    from published_directory import LINUX_LIBRARY
+    from test_elf_interpreter import FILE, POLICY, SELECTION, TABLE
+    from test_elf_loads import LOADS
+    from test_exec_lookup import LIBRARIES, LOOKUP, TREE
+    from test_ext4 import CHECKSUMS, FILESYSTEMS
+    from test_ext4_segment_reads import Ext4InspectedSegments
+
+    class SegmentText(Measurement, Ext4InspectedSegments):
+        def compare_text(self, body, libraries, modules, answer, *, check_file=False):
+            self.assertFalse(self.measured)
+            self.assertTrue(check_file)
+            self.assertEqual(modules, [CRC, EXT4, DIRECTORY, EXTENTS])
+            self.assertEqual(self.sources, [TABLE, SELECTION, LOADS, LOOKUP, FILE, TREE])
+            self.assertEqual(libraries, CHECKSUMS + FILESYSTEMS)
+            self.assertEqual(self.libraries, LINUX_LIBRARY + POLICY + LIBRARIES)
+            self.measure(PREAMBLE + libraries + self.libraries + body, [*modules, *self.sources])
+
+    return SegmentText("test_from_name")
+
+
+def child_case(arguments):
     cases = {
         (): "test_child_read",
         ("--publication",): "test_child_publication",
         ("--retry",): "test_child_retry",
     }
-    method = cases.get(tuple(sys.argv[1:]))
+    method = cases.get(arguments)
     if method is None:
-        sys.exit("Expected no arguments, --publication or --retry.")
+        sys.exit("Expected no arguments, --publication, --retry or --segments.")
 
     class ReadText(Measurement, queue.Ext4QueuePath):
         pass
 
-    case = ReadText(method)
+    return ReadText(method)
+
+
+if __name__ == "__main__":
+    arguments = tuple(sys.argv[1:])
+    case = segment_case() if arguments == ("--segments",) else child_case(arguments)
     run = case.run(unittest.TestResult())
     if not (run.wasSuccessful() and run.testsRun == 1 and case.measured):
-        sys.exit(f"Child read measurement stopped during {case.stage}")
+        sys.exit(f"Ext4 measurement stopped during {case.stage}")

@@ -2211,6 +2211,23 @@ without swap and 60 seconds per invocation. High-risk self-review
 covered the handoff between owners, stale observations, reader order,
 the independent byte checks and the limits of the compiler evidence.
 
+### Measuring the combined ext4 caller
+
+The [text measurement](tools/device-tree/README.md#measure-the-combined-ext4-caller)
+matched the [ten-module input](#from-program-name-to-segment-contents).
+The source, dependency list, profile, target and LLVM digest matched
+the hosted artifact manifest under 512 MiB without swap. The compiler
+at `7e5c80716900` emitted 61,779,573 bytes of LLVM text at `-O0`.
+The 1,362 private `fastcc` definitions and the rest of the module
+contained 21,830 `phi`, 38,450 `insertvalue` and 34,550 `extractvalue`
+lines. The main function alone used 4,083,469 bytes.
+
+The measurement stops before assembly and linking. It does not show
+which stage ended the earlier comparison. A simulated emission failure
+made one compiler call, reported no measurement and left no workspace.
+The [publication and retry inputs](#retrying-a-child-read-after-a-failed-copy)
+still matched their recorded post-renewal digests in a source check.
+
 ### Reading two interpreter windows on ext4
 
 The [storage comparison](tools/device-tree/README.md#check-interpreter-reads-on-ext4)
