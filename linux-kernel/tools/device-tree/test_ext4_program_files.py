@@ -146,7 +146,20 @@ other-view is {display(PEER)}
 """)
 
 
-class Ext4ProgramFiles(ProgramVolumeComparison):
+BACKED_INPUTS = """
+idle is stop-read last-next
+live is keys idle
+fresh is startup lookup program-current (opening, (live main, caller))
+files is linux elf64-programs inspection-pair (last-state, (live retained, Some (102, 42, 1)))
+versions is linux elf64-programs program-reader-versions
+current-files is versions (files, (fresh, live))
+pins is vfs immutable-file range-program-views idle
+confirmed is filesystems ext4 program-storage-versions (last-idle, (pins, current-files))
+inputs is linux elf64-programs program-backed-inputs (files, (fresh, live, confirmed))
+"""
+
+
+class InspectedVolumeComparison(ProgramVolumeComparison):
     libraries = LINUX_LIBRARY + POLICY + LIBRARIES
     sources = [TABLE, SELECTION, LOOKUP, FILE, TREE]
 
@@ -211,6 +224,8 @@ advance-peer is linux elf64-programs inspection-peer-return
             ("versions (files, (approved, closed))", "Empty"),
         ], setup + finish, block=DIRECTORY, file_id=app, walk=START_MAIN, resolve="", finish="")
 
+
+class Ext4ProgramFiles(InspectedVolumeComparison):
     def test_files(self):
         self.compare_files(WINDOWS, """
 live is keys last-next
@@ -229,19 +244,8 @@ closed is closed-keys released
         windows = load_windows()
         app = (*VIEW[:4], 13, GENERATION, 187, 0o755, 2)
         confirmed = display([(101, 41, 187), (102, 42, 120)])
-        self.compare_files(windows, """
-idle is stop-read last-next
-live is keys idle
-fresh is startup lookup program-current (opening, (live main, caller))
-files is linux elf64-programs inspection-pair (last-state, (live retained, Some (102, 42, 1)))
-versions is linux elf64-programs program-reader-versions
-current-files is versions (files, (fresh, live))
-pins is vfs immutable-file range-program-views idle
-confirmed is filesystems ext4 program-storage-versions (last-idle, (pins, current-files))
-inputs is linux elf64-programs program-backed-inputs (files, (fresh, live, confirmed))
-released is close-files idle
-closed is closed-keys released
-""", [
+        finish = BACKED_INPUTS + "released is close-files idle\nclosed is closed-keys released\n"
+        self.compare_files(windows, finish, [
             ("pins", display([(101, 41, app), (102, 42, PEER)])),
             ("confirmed", confirmed),
             ("inputs order", display([(101, 41), (102, 42)])),

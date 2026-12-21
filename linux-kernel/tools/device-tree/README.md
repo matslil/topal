@@ -964,6 +964,31 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4SegmentReads.test_contents
 ```
 
+### Check both segments from the original name
+
+Review the [paired read builds](#build-the-tools-for-paired-ext4-reads)
+and the [nine inspection modules](#check-both-program-files-on-one-volume).
+The [combined comparison](test_ext4_segment_reads.py) adds only the
+[placement and segment policy](../../kernel/policy/elf-loads.t).
+Follow the five metadata requests from `/tmp/app` through the selected
+interpreter. Check that the [inspected inputs](test_ext4_program_files.py)
+supply the file order and both load rows. The caller must renew the
+same reader pair, check both content replies and account for the zero
+tail without a block request. Confirm that outstanding and released
+readers cannot supply a completed layout. All observations use invented
+data in a hosted comparison.
+
+The [verification record](../../step-4-root-block.md#from-program-name-to-segment-contents)
+confirms both interpreter results. The first build is still unconfirmed.
+Keep the complete comparison below as the acceptance check for a change
+to the workload or compiler. A successful interpreter result alone
+leaves the two hosted compiler profiles open.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_segment_reads.py -f -v \
+  Ext4InspectedSegments.test_from_name
+```
+
 ### Check the interpreter from name to storage
 
 Use the [paired read builds](#build-the-tools-for-paired-ext4-reads).

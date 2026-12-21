@@ -2150,6 +2150,67 @@ The [nine-module load input case](#returning-both-load-inputs-from-one-volume)
 also passed with the revised storage owner and shared fixture in
 121 seconds under the same limits.
 
+### From program name to segment contents
+
+The [combined comparison](tools/device-tree/README.md#check-both-segments-from-the-original-name)
+starts with the name `/tmp/app`. The [x86-64 inspection](#returning-both-load-inputs-from-one-volume)
+asks for the main prefix, table and interpreter name. The name reply
+leads to the second search on the same volume. Only after both
+interpreter replies does the caller retire the final metadata answer
+and check the two file versions against ext4.
+
+The caller gives the resulting order and rows directly to the
+[placement policy](design/elf-placement.md#tk-linux-elf-program-001).
+It renews both grants on the storage returned by inspection and
+continues with the same VFS readers. At each content observation
+it checks the main approval and both reader keys against the
+accepted tables, then compares their versions and views with storage.
+The [content checks](#reading-both-segments-after-grant-renewal)
+cover the same two file reads and zero tail as the separate case.
+An outstanding final reply withholds the layout. After release,
+the closed keys give no versions and the same completed plan
+again withholds the layout.
+
+This case uses synthetic block replies, permission decisions and
+placement offers. The fixture assembles the staged observations
+from the original header, table and name fields before content
+delivery. The Python comparison checks each returned byte separately.
+It checks read-only content. Live storage, actual page contents,
+startup and guest execution remain open.
+
+The interpreter first rejected a duplicate request name. With separate
+bindings both interpreter modes passed. The hosted compiler rejected
+selecting a field directly on the result of a key lookup at `-O0`.
+The revised caller names each key set before using it.
+With separate byte literals the comparison ended with code 241
+after both interpreter results. The version sharing fixed fields also
+passed both interpreter modes and ended with code 241. Neither run
+confirmed the first build. The exit code does not establish a cause.
+Both compiler profiles remain unverified for the combined comparison.
+
+A source check intercepted the three comparisons before staging.
+The ten-module case uses exactly the union of the two smaller module
+sets in identity order. Its inspection source through the return of
+the load rows matches the nine-module case with one additional
+newline. All nine content checks and expected observations appear in
+both the six-module and ten-module callers.
+
+The final ten-module file caller has 32,595 bytes including the
+preamble and library declarations. Using the [input digest format](tools/device-tree/ext4_queue_inputs.py)
+on that source and the ten dependencies gives
+`e22fd520008c790dd03fdcd07fd28106a30a54803694d9427a90962d71d3fb80`.
+The expected output including its final newline has SHA-256
+`e0c5343fef09a4792ac0c51199260df76271183c68be7db1afc246b55a662534`.
+These identify the comparison for future compiler work.
+
+The six-module content control passed in 133 seconds. The two
+nine-module inspection controls passed together in 238 seconds.
+Each passed both interpreter modes, hosted x86-64 builds, artifact
+checks and results at `-O0` and `-O2`. All comparisons used 512 MiB
+without swap and 60 seconds per invocation. High-risk self-review
+covered the handoff between owners, stale observations, reader order,
+the independent byte checks and the limits of the compiler evidence.
+
 ### Reading two interpreter windows on ext4
 
 The [storage comparison](tools/device-tree/README.md#check-interpreter-reads-on-ext4)

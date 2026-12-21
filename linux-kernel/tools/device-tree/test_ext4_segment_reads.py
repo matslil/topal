@@ -5,16 +5,17 @@ from textwrap import indent
 
 from published_directory import VFS_LIBRARY
 from test_device_tree import Some, display
-from test_elf_interpreter import FILE, POLICY
+from test_elf_interpreter import FILE, POLICY, SELECTION, TABLE
 from test_elf_loads import LOADS
 from test_elf_placement import pages, source_rows
-from test_exec_lookup import CALLER
+from test_exec_lookup import CALLER, LOOKUP, TREE
 from test_ext4 import REGION
 from test_ext4_inode import GENERATION
 from test_ext4_interpreter import VIEW
 from test_ext4_interpreter_acquire import SELECTION_KEY
 from test_ext4_program_files import (
-    DIRECTORY, PEER, ProgramVolumeComparison, load_windows, search_replies,
+    BACKED_INPUTS, DIRECTORY, PEER, InspectedVolumeComparison, ProgramVolumeComparison,
+    load_windows, search_replies,
 )
 from test_ext4_program_ranges import read_window
 from test_program_ranges import CLOSED
@@ -79,34 +80,59 @@ spent is before grants
 """
 
 
-PLACEMENT = f"""
+RENEW = """
 views is vfs immutable-file range-program-views
 snapshot is filesystems ext4 program-storage-versions
 renew is filesystems ext4 program-storage-renew
-versions : List (Int, Int, Int) is {display(VERSIONS)}
-evidence is (views idle, versions)
+evidence is (views idle, file-versions)
 more is renew ((spent, evidence), ((101, 41), (24, 24), (31, 33)))
-both is renew ((more, evidence), ((102, 42), (31, 31), (33, 35)))
-confirmed is snapshot (both, evidence)
+renewed is renew ((more, evidence), ((102, 42), (31, 31), (33, 35)))
+matched is snapshot (renewed, evidence)
 place is policy elf-loads place-program
 ask is policy elf-loads segment-next
 advance is policy elf-loads segment-confirm
-result is policy elf-loads segment-result
+placement is policy elf-loads segment-result
+"""
+SUPPLIED = f"""
+file-versions : List (Int, Int, Int) is {display(VERSIONS)}
 empty-rows : List (Int, Int, Int, Int, Int, Int, Int) is Empty
 main-input is {source_rows(MAIN_INFO, [(1, 4, 0, 0, 187, 300, 4096)])}
 peer-input is {source_rows(PEER_INFO, [(0, 4, 0, 8192, 120, 120, 4096)])}
 order : List (Int, Int) is {display([(101, 41), (102, 42)])}
+"""
+INSPECTED = BACKED_INPUTS + """
+spent is last-idle
+file-versions is inputs versions
+main-input is inputs main
+peer-input is inputs interpreter
+order is inputs order
+main-copy is main-head concat (record concat raw-name)
+peer-copy is peer-head concat peer-table
+"""
+PLACEMENT = RENEW + """
 unused : List (Int, Int) is Empty
 offers is (Some (101, 41, 4096), Some (102, 42, 8192), 4096, 4096, 12288, unused)
 layout is place ((order, main-input, peer-input), offers)
-initial-plan is policy elf-loads segment-start (layout, (confirmed, 7, 10, 256))
+initial-plan is policy elf-loads segment-start (layout, (matched, 7, 10, 256))
 """
 
 
-def segments():
+def segments(*, inspected):
+    def snapshot(name, grants, readers):
+        # Refresh the approval and both keys at each step of the inspected case.
+        lines = []
+        current = "file-versions"
+        if inspected:
+            lines.append(f"{name}-keys is keys {readers}")
+            lines.append(f"{name}-approval is startup lookup program-current "
+                         f"(opening, ({name}-keys main, caller))")
+            current = f"versions (files, ({name}-approval, {name}-keys))"
+        lines.append(f"{name} is snapshot ({grants}, (views {readers}, {current}))")
+        return "\n".join(lines)
+
     # Each file supplies one content window and a list of zero lengths.
     # Only the main file has a zero tail. The policy supplies every ticket.
-    delivery = read_window("body", "files", "storage", "requested read", "number",
+    delivery = read_window("body", "held", "grants", "piece-request read", "number",
                            physical="physical", payload="contents")
     return f"""
 no-tails : List Int is Empty
@@ -115,31 +141,31 @@ app-source is no-sources append (31, 27, app-block, main-copy, no-tails append 1
 sources is app-source append (33, 30, payload, peer-copy, no-tails)
 no-pieces : List (Optional (Int, Int, Int, Int, Int, Int, Boolean), Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int), Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)), Optional List Int) is Empty
 no-zeros : List (Optional (Int, Int, Int, Int, Int, Int, Boolean), Optional (Int, Int, Int, Int, Int), Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)) is Empty
-start-state is (idle, both, initial-plan, no-pieces, no-zeros, confirmed)
-checked is sources fold start-state {{ (files, storage, pending, pieces, zeros, prior), (number, physical, contents, expected-bytes, tails) }} {{
-  available is snapshot (storage, (views files, versions))
-  requested is ask (pending, available)
+start-state is (idle, renewed, initial-plan, no-pieces, no-zeros, matched)
+checked is sources fold start-state {{ (held, grants, plan, pieces, zeros, prior), (number, physical, contents, expected-bytes, tails) }} {{
+{indent(snapshot("available", "grants", "held"), "  ")}
+  piece-request is ask (plan, available)
 {indent(delivery.strip(), "  ")}
-  receipt is (part is requested part, ticket is body-answer ticket, bytes is body-answer bytes, observed is Some expected-bytes)
-  item-seen is (requested part, body-request, body-allocation, before-last body-returned, body-answer bytes)
-  outstanding is snapshot (body-idle, (views body-next, versions))
-  ready is stop-read body-next
-  live is snapshot (body-idle, (views ready, versions))
-  next-plan is advance ((pending, live), receipt)
-  following is ask (next-plan, live)
-  zero-reader is tails fold ready {{ r, length }} begin-read (r, (256, following read))
+  receipt is (part is piece-request part, ticket is body-answer ticket, bytes is body-answer bytes, observed is Some expected-bytes)
+  item-seen is (piece-request part, body-request, body-allocation, before-last body-returned, body-answer bytes)
+{indent(snapshot("outstanding", "body-idle", "body-next"), "  ")}
+  retired is stop-read body-next
+{indent(snapshot("after-read", "body-idle", "retired"), "  ")}
+  next-plan is advance ((plan, after-read), receipt)
+  following is ask (next-plan, after-read)
+  zero-reader is tails fold retired {{ r, length }} begin-read (r, (256, following read))
   no-source is answer-read zero-reader
   observation is (following part, following read, ask-read zero-reader)
-  after-zero is snapshot (body-idle, (views zero-reader, versions))
+{indent(snapshot("after-zero", "body-idle", "zero-reader"), "  ")}
   done is tails fold next-plan {{ p, length }} advance ((p, after-zero), (part is following part, ticket is no-source ticket, bytes is no-source bytes, observed is Some (pad9 select-index (0 .. length))))
   seen is tails fold zeros {{ prior-zeros, length }} prior-zeros append observation
   (zero-reader, body-idle, done, pieces append item-seen, seen, outstanding)
 }}
 finish-result : Function is {{ (r, s, p, a, z, old) }} (files is r, grants is s, progress is p, reads is a, zeros is z, stale is old)
 finished is finish-result checked
-after-peer is snapshot (finished grants, (views (finished files), versions))
+{snapshot("after-peer", "finished grants", "(finished files)")}
 completed is finished progress
-final is result (completed, after-peer)
+final is placement (completed, after-peer)
 stale is finished stale
 released is close-files (finished files)
 """
@@ -155,6 +181,27 @@ def expected_read(tag, object_id, description, view, index, block, physical, dat
     )
 
 
+def content_checks(main, peer):
+    first = pages(MAIN_INFO, 4096, None, (4160, True),
+                  [(1, 4, 0, 187, 4096, 4283, 4396, 4096, 8192, 4096)])
+    second = pages(PEER_INFO, 0, None, (8256, True),
+                   [(0, 4, 0, 120, 8192, 8312, 8312, 8192, 12288, 4096)])
+    return [
+        ("views idle", display([(101, 41, APP), (102, 42, PEER)])),
+        ("matched", display(VERSIONS)),
+        ("finished reads", display([
+            expected_read(7, 101, 41, APP, 1, 31, 27, main),
+            expected_read(9, 102, 42, PEER, 0, 33, 30, peer),
+        ])),
+        ("finished zeros", display([(Some((8, 101, 41, 1, 187, 113, True)), None, None)])),
+        ("after-peer", display(VERSIONS)),
+        ("final", f"PairedPages ({first}, {second})"),
+        ("policy elf-loads program-startup final", "None"),
+        ("stale", "Empty"),
+        ("placement (completed, stale)", "UnconfirmedSegments"),
+    ]
+
+
 class Ext4SegmentReads(ProgramVolumeComparison):
     libraries = POLICY + VFS_LIBRARY
     sources = [LOADS, FILE]
@@ -166,28 +213,34 @@ class Ext4SegmentReads(ProgramVolumeComparison):
         setup = (self.records(windows) + self.bind("submitted", b"/tmp/app")
                  + self.bind("spelling", SELECTION_KEY[2]) + self.bind("main-copy", main)
                  + self.bind("peer-copy", peer) + self.operations + acquire()
-                 + metadata(windows) + PLACEMENT + segments())
-        first = pages(MAIN_INFO, 4096, None, (4160, True),
-                      [(1, 4, 0, 187, 4096, 4283, 4396, 4096, 8192, 4096)])
-        second = pages(PEER_INFO, 0, None, (8256, True),
-                       [(0, 4, 0, 120, 8192, 8312, 8312, 8192, 12288, 4096)])
+                 + metadata(windows) + SUPPLIED + PLACEMENT + segments(inspected=False))
         self.compare_path([
             ("before replies", display([(Some(t), Some(data)) for _, t, data in windows])),
-            ("views idle", display([(101, 41, APP), (102, 42, PEER)])),
-            ("confirmed", display(VERSIONS)),
-            ("finished reads", display([
-                expected_read(7, 101, 41, APP, 1, 31, 27, main),
-                expected_read(9, 102, 42, PEER, 0, 33, 30, peer),
-            ])),
-            ("finished zeros", display([(Some((8, 101, 41, 1, 187, 113, True)), None, None)])),
-            ("after-peer", display(VERSIONS)),
-            ("final", f"PairedPages ({first}, {second})"),
-            ("policy elf-loads program-startup final", "None"),
-            ("stale", "Empty"),
-            ("result (completed, stale)", "UnconfirmedSegments"),
+            *content_checks(main, peer),
             ("released", CLOSED),
         ], setup, path=b"app", block=DIRECTORY, stop=18, mount=7,
            follow=True, allowance=40, file_id=APP)
+
+
+class Ext4InspectedSegments(InspectedVolumeComparison):
+    sources = [TABLE, SELECTION, LOADS, LOOKUP, FILE, TREE]
+
+    def test_from_name(self):
+        windows = load_windows()
+        main, peer = windows[0][2], windows[3][2] + windows[4][2]
+        # Assemble observations from the fixed fixture fields before
+        # delivery. Neither comes from the content reply. The Python
+        # oracle checks every byte of metadata and content separately.
+        finish = INSPECTED + PLACEMENT + segments(inspected=True) + """
+closed is closed-keys released
+expired is versions (files, (approved, closed))
+"""
+        self.compare_files(windows, finish, [
+            ("confirmed", display(VERSIONS)),
+            ("file-versions", display(VERSIONS)),
+            *content_checks(main, peer),
+            ("placement (completed, expired)", "UnconfirmedSegments"),
+        ])
 
 
 if __name__ == "__main__":
