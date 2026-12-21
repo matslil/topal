@@ -377,17 +377,22 @@ No live reservation, stack installation or process startup was tested.
 
 The [hosted comparison](tools/device-tree/test_exec_ranges.py)
 connects the [two private readers](step-4-elf-interpreter.md#choosing-the-private-reader)
-to the [staging check](step-4-elf-interpreter.md#checking-the-source-before-staging)
+to the [private page check](step-4-elf-interpreter.md#building-private-pages)
 and the x86-64 stack calculation. The format owner supplies invented
 numeric rows and current versions. The storage owner supplies text.
 These fixtures contain no program files or instructions.
 
-| Ticket | Source | Staging observation |
-| --- | --- | --- |
-| 11 | Description 41, pieces of 128 and 104 bytes | 29 copies of `abcdefgh` |
-| 12 | No read | Two zeros |
-| 13 | Description 42, two bytes | `ok` |
-| 14 | No read | Two zeros |
+| Ticket | Source | Page base | Position in page | Observed piece |
+| --- | --- | --- | --- | --- |
+| 11 | Description 41, pieces of 128 and 104 bytes | 12288 | 0 | 29 copies of `abcdefgh` |
+| 12 | No read | 20480 | 1 | Two zeros |
+| 13 | Description 42, two bytes | 28672 | 0 | `ok` |
+| 14 | No read | 28672 | 2 | Two zeros |
+
+Each observation covers 4096 bytes. The last two have the same
+contents and the same page key. They still need distinct piece
+receipts. The last piece fails on a blank page, a replacement key
+or a change at byte 4095, even though the two expected zeros agree.
 
 The first 128 bytes alone cannot supply staging data. A main reply,
 a confirmation for 41 on the second read and a cancelled window
@@ -403,7 +408,10 @@ The [procfs view](kernel/linux/boot-namespace.t) supplies the expected
 384 auxiliary bytes only after startup confirmation and an access
 decision.
 
+The native compiler rejected equality on an optional page. The
+caller now checks for a present offer and compares its full tuple.
 All [three cases](tools/device-tree/README.md#check-entry-from-private-reads)
+and [five approval controls](tools/device-tree/README.md#check-approval-after-loading)
 passed both interpreter modes and hosted x86-64 at `-O0` and `-O2`
 under 512 MiB with swap disabled. I reviewed delivery, failed
 commit and visibility as high risk. The cases use simulated owner

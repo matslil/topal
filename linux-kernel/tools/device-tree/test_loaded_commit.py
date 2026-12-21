@@ -19,7 +19,6 @@ received is {display(KEY)}
 key is key-of ready
 before is (initial, saved)
 change is offer (before, key)
-latest is finish-load (after-d, live)
 current is stage ((program, latest), machine-report)
 approved is approval ((ready, current), received)
 outcome is finish (before, (change, closed, approved))
@@ -27,7 +26,7 @@ waiting is after outcome
 filtered is plan outcome
 running is confirm (waiting, (31, 8, true))
 """
-COMMIT = PROGRAM + DECISION
+COMMIT = PROGRAM + "latest is finish-load (after-d, live)\n" + DECISION
 
 CHANGES = f"""
 changed : List Int is {display(RANDOM[:-1] + bytes(1))}

@@ -539,7 +539,7 @@ withholds the startup proposal until all receipts agree.
 The [staging check](step-4-elf-interpreter.md#checking-the-source-before-staging)
 retains the confirmed file bytes separately from the owner's observation.
 The [combined reader case](step-4-runtime-environments.md#from-private-reads-to-an-entry-proposal)
-checks text deliveries against a numeric layout through entry planning.
+checks 4 KiB text and zero pages against a numeric layout through entry planning.
 The [x86-64 adapter](step-4-runtime-environments.md#checking-the-entry-after-loading)
 uses those exact bounds and rechecks the name and both vectors.
 One missing byte of usable stack prevents the entry proposal.

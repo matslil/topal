@@ -1,4 +1,4 @@
-"""TK-LINUX-ELF-TRANSFER-001. Private text reads through a proposed x86-64 entry."""
+"""TK-LINUX-ELF-PRIVATE-PAGE-001. Private text pages through a proposed x86-64 entry."""
 
 import unittest
 
@@ -6,9 +6,9 @@ from auxiliary_records import CALLER, GROUP
 from published_directory import PublishedComparison, VFS_LIBRARY
 from test_device_tree import Some, display
 from test_elf_auxiliary import BOOT, FULL
+from test_elf_pages import NO_CHANGE, PAGES
 from test_elf_session import CONTENT, FILES
 from test_elf_stack import FILENAME, auxiliary
-from test_elf_transfer import NONE, TRANSFER
 from test_exec_commit import DROP, MARKED, NEW, ORIGINAL
 from test_exec_image import DESCRIPTORS, LIBRARIES, NO_ENTRY, PLANS, PREPARED, PROPOSAL, SOURCE
 from test_exec_loaded import COPY, KEY, READY
@@ -50,11 +50,15 @@ done : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is Non
 """
 # The format owner supplies numeric rows and current versions. There
 # are no file headers or instructions. The byte provider supplies text.
+PADDING = "pad2 is zeros\n" + "".join(
+    f"pad{2 * size} is pad{size} concat pad{size}\n" for size in (2**i for i in range(1, 12))
+)
 PRIVATE = """
 busy is unused append (32768, 36864)
 space-offer is space with (occupied is busy)
-session is admit-load ((inputs, space-offer), (copied, live, 11, 15, 256))
-first-read is next-load (session, live)
+reserved is joint (inputs, space-offer)
+session is begin-pages ((reserved, copied), (live, 11, 15, 256))
+first-read is next-page (session, live)
 front is begin-read (readers, (256, first-read read))
 left is Some (primary, 0, block concat block)
 right is Some (primary, 128, (block concat chunk32) concat eight)
@@ -62,30 +66,36 @@ start is Some (41, 0, 232)
 more is Some (primary, 128, 104)
 partial is confirm-read ((front, left), (start, left, more))
 whole is confirm-read ((partial, right), (start, right, done))
-first-piece is stage-read ((session, live), answer-read whole)
-first-copy is staging (first-piece, live)
-after-a is receive ((first-piece, live), (part is first-copy part, observed is Some body))
-second-read is next-load (after-a, live)
+first-blank is ((31, 8, 11, 12288), pad4096)
+first-piece is stage-page ((session, live), (answer-read whole, first-blank))
+first-page is body concat (pad4096 select-index (232 .. 4096))
+first-reply is ((31, 8, 11, 12288), (11, 8, 41, 0, 0, 232, false), (12288, 4096, 0, 4), first-page)
+after-a is confirm-page ((first-piece, live), Some first-reply)
+second-read is next-page (after-a, live)
 main-tail is begin-read (stop-read whole, (256, second-read read))
-second-piece is stage-read ((after-a, live), answer-read main-tail)
-second-copy is staging (second-piece, live)
-after-b is receive ((second-piece, live), (part is second-copy part, observed is Some zeros))
-third-read is next-load (after-b, live)
+second-blank is ((31, 8, 12, 20480), pad4096)
+second-piece is stage-page ((after-a, live), (answer-read main-tail, second-blank))
+second-reply is ((31, 8, 12, 20480), (12, 8, 41, 2, 0, 2, true), (20480, 4096, 1, 5), pad4096)
+after-b is confirm-page ((second-piece, live), Some second-reply)
+third-read is next-page (after-b, live)
 peer-window is begin-read (stop-read main-tail, (256, third-read read))
 text is (empty append 111) append 107
 source is Some (secondary, 0, text)
 short is confirm-read ((peer-window, source), (Some (42, 0, 2), source, done))
-third-piece is stage-read ((after-b, live), answer-read short)
-third-copy is staging (third-piece, live)
-after-c is receive ((third-piece, live), (part is third-copy part, observed is Some ok))
-fourth-read is next-load (after-c, live)
+third-blank is ((31, 8, 13, 28672), pad4096)
+third-piece is stage-page ((after-b, live), (answer-read short, third-blank))
+other-page is ok concat (pad4096 select-index (2 .. 4096))
+third-reply is ((31, 8, 13, 28672), (13, 5, 42, 0, 0, 2, false), (28672, 4096, 0, 5), other-page)
+after-c is confirm-page ((third-piece, live), Some third-reply)
+fourth-read is next-page (after-c, live)
 peer-tail is begin-read (stop-read short, (256, fourth-read read))
-fourth-piece is stage-read ((after-c, live), answer-read peer-tail)
-fourth-copy is staging (fourth-piece, live)
-after-d is receive ((fourth-piece, live), (part is fourth-copy part, observed is Some zeros))
-loaded is finish-load (after-d, live)
+retained is ((31, 8, 13, 28672), other-page)
+fourth-piece is stage-page ((after-c, live), (answer-read peer-tail, retained))
+fourth-reply is ((31, 8, 13, 28672), (14, 5, 42, 0, 2, 2, true), (28672, 4096, 2, 5), other-page)
+after-d is confirm-page ((fourth-piece, live), Some fourth-reply)
+loaded is finish-pages (after-d, live)
 """
-PROGRAM = COPY + FILES + CONTENT + READERS + TRANSFER + PIN + PRIVATE + READY
+PROGRAM = COPY + FILES + CONTENT + READERS + PAGES + PIN + PADDING + PRIVATE + READY
 
 
 class ExecRanges(PublishedComparison):
@@ -103,36 +113,53 @@ class ExecRanges(PublishedComparison):
             ("pinned main", display(Some((SOURCE, PATH, 8, 32768, 493, 41)))),
             ("pinned retained", display(Some((8, 41, LINK, 5, 4096, 365, 42)))),
             ("ask-read front", display(Some((41, FIRST, 0, 232)))),
-            ("stage-read ((session, live), answer-read partial)", NONE),
-            ("first-copy bytes", display(Some(b"abcdefgh" * 29))),
+            ("stage-page ((session, live), (answer-read partial, first-blank))", NO_CHANGE),
+            ("matches? (offer-page (first-piece, live), first-reply)", "true"),
             ("ask-read main-tail", "None"),
-            ("second-copy bytes", "None"),
+            ("matches? (offer-page (second-piece, live), second-reply)", "true"),
             ("ask-read peer-window", display(Some((42, SECOND, 0, 2)))),
-            ("third-copy bytes", display(Some(b"ok"))),
+            ("matches? (offer-page (third-piece, live), third-reply)", "true"),
             ("ask-read peer-tail", "None"),
-            ("fourth-copy bytes", "None"),
+            ("matches? (offer-page (fourth-piece, live), fourth-reply)", "true"),
+            ("matches? (offer-page (fourth-piece, live), third-reply)", "false"),
             ("loaded proposal", display(PROPOSAL)),
             ("ready", PREPARED),
             ("key-of ready", display(KEY)),
             ("close-files peer-tail", CLOSED),
-        ])
+        ], """
+matches? is fn (
+  offer : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Boolean), (Int, Int, Int, Int), List Int),
+  expected : ((Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Boolean), (Int, Int, Int, Int), List Int)
+) -> Boolean
+  offer
+    None then false
+    Some fields then fields = expected
+""")
 
     def test_failed(self):
         self.compare_rows([
-            ("stage-read ((after-b, live), answer-read whole)", NONE),
-            ("stage-read ((after-b, live), answer-read refused)", NONE),
-            ("stage-read ((after-b, live), answer-read cancelled)", NONE),
+            ("stage-page ((after-b, live), (answer-read whole, third-blank))", NO_CHANGE),
+            ("stage-page ((after-b, live), (answer-read refused, third-blank))", NO_CHANGE),
+            ("stage-page ((after-b, live), (answer-read cancelled, third-blank))", NO_CHANGE),
+            ("stage-page ((after-c, live), (answer-read peer-tail, third-blank))", NO_CHANGE),
+            ("stage-page ((after-c, live), (answer-read peer-tail, renamed))", NO_CHANGE),
             ("invalid proposal", "None"),
             ("stage ((program, invalid), machine-report)", NO_ENTRY),
+            ("stage ((program, damaged), machine-report)", NO_ENTRY),
             ("stage ((program, pending), machine-report)", NO_ENTRY),
             ("close-files refused", CLOSED),
             ("key-of ready", display(KEY)),
         ], """
 refused is confirm-read ((peer-window, source), (Some (41, 0, 2), source, done))
 cancelled is stop-read short
-bad is receive ((third-piece, live), (part is third-copy part, observed is Some zeros))
-invalid is finish-load (bad, live)
-pending is finish-load (after-c, live)
+renamed is ((31, 8, 14, 28672), other-page)
+wrong is Some ((31, 8, 13, 28672), (13, 5, 42, 0, 0, 2, false), (28672, 4096, 0, 5), pad4096)
+bad is confirm-page ((third-piece, live), wrong)
+invalid is finish-pages (bad, live)
+dirty is (other-page select-index (0 .. 4095)) append 1
+changed is Some ((31, 8, 13, 28672), (14, 5, 42, 0, 2, 2, true), (28672, 4096, 2, 5), dirty)
+damaged is finish-pages (confirm-page ((fourth-piece, live), changed), live)
+pending is finish-pages (after-c, live)
 """)
 
     def test_publication(self):
@@ -149,11 +176,11 @@ pending is finish-load (after-c, live)
             ("entry (table kept, 0)", display(MARKED)),
             ("drops kept", "Empty"),
             ("close-files peer-tail", CLOSED),
-        ], DECISION + CALLER + f"""
+        ], "latest is finish-pages (after-d, live)\n" + DECISION + CALLER + f"""
 access is Some ({display(GROUP)}, (31, 8, 72, true))
 active is visible running
 published is retain (ready, active)
-incomplete is finish-load (after-c, live)
+incomplete is finish-pages (after-c, live)
 early is stage ((program, incomplete), machine-report)
 denied is approval ((ready, early), received)
 refusal is finish (before, (change, closed, denied))
