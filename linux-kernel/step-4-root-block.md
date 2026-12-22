@@ -2349,6 +2349,54 @@ swap and 60 seconds per invocation. High-risk self-review checked
 the delivery order, both observations, isolation of the other file
 and preservation of every expected byte in the combined case.
 
+### Checking storage against a single reader observation
+
+The [inspection caller](tools/device-tree/test_ext4_program_files.py)
+now takes the [reader keys and views together](step-4-elf-interpreter.md#returning-private-keys-and-views-together)
+after retiring the last metadata answer. The current main approval,
+interpreter retention, ordered versions and ext4 comparison all use
+that observation. Renewing the two storage grants does not change
+the VFS state.
+
+The [segment caller](tools/device-tree/test_ext4_segment_reads.py)
+refreshes the observation before requesting a piece, while its answer
+is outstanding, after retirement, after handling the possible zero
+tail and at completion. Each check obtains the current approval from
+the main key, compares both keys to the inspected files and gives
+storage the views from that same observation. An outstanding answer
+withholds the whole set. The caller still checks that neither that
+observation nor the keys after release can confirm a completed layout.
+
+The source comparison found the same ten modules in identity order
+for measurement and execution. Both selected a 32,649-byte caller.
+The [input digest](tools/device-tree/ext4_queue_inputs.py) is
+`e647e0407870a8e3af5ba845b725e5c04ae15fa5a324565cc634e353e2d14c0d`.
+The [expected output digest](#from-program-name-to-segment-contents)
+is unchanged. Both interpreter modes passed the complete comparison.
+The command ended with code 241 before confirming the first build.
+The cause remains unknown. Neither compiled result is confirmed for
+this input.
+
+The inspection source through the return of both load inputs matched
+the nine-module control. All five later observation sites paired the
+views with keys from the same state. The nine content checks and
+their expected output matched the six-module control. These source
+comparisons took place before staging any modules.
+
+A separate hosted `-O0` emission confirmed the input digest and
+fresh LLVM manifest. It produced 21,270,573 bytes of text with
+1,363 private definitions. The main function used 3,750,030 bytes
+and 166 private calls. This check stops before LLVM assembly. It
+cannot identify the last compiler stage in the executable comparison.
+
+The nine-module inspection control passed in 122 seconds and the
+six-module content control in 133 seconds. Both passed directory and
+file interpretation, hosted x86-64 builds, manifest checks and result
+comparisons at `-O0` and `-O2`. The limit remained 512 MiB without
+swap and 60 seconds per invocation. High-risk self-review covered the
+idle state used for renewal, the outstanding reply, fresh approval
+checks on each reader transition and the separate release result.
+
 ### Reading two interpreter windows on ext4
 
 The [storage comparison](tools/device-tree/README.md#check-interpreter-reads-on-ext4)

@@ -84,7 +84,7 @@ RENEW = """
 views is vfs immutable-file range-program-views
 snapshot is filesystems ext4 program-storage-versions
 renew is filesystems ext4 program-storage-renew
-evidence is (views idle, file-versions)
+evidence is (pins, file-versions)
 more is renew ((spent, evidence), ((101, 41), (24, 24), (31, 33)))
 renewed is renew ((more, evidence), ((102, 42), (31, 31), (33, 35)))
 matched is snapshot (renewed, evidence)
@@ -94,6 +94,7 @@ advance is policy elf-loads segment-confirm
 placement is policy elf-loads segment-result
 """
 SUPPLIED = f"""
+pins is vfs immutable-file range-program-views idle
 file-versions : List (Int, Int, Int) is {display(VERSIONS)}
 empty-rows : List (Int, Int, Int, Int, Int, Int, Int) is Empty
 main-input is {source_rows(MAIN_INFO, [(1, 4, 0, 0, 187, 300, 4096)])}
@@ -119,15 +120,19 @@ initial-plan is policy elf-loads segment-start (layout, (matched, 7, 10, 256))
 
 def segments(*, inspected):
     def snapshot(name, grants, readers):
-        # Refresh the approval and both keys at each step of the inspected case.
+        # TK-DEC-617. Refresh the approval against keys from the same
+        # observation as the views given to storage at this boundary.
         lines = []
         current = "file-versions"
+        pins = f"views {readers}"
         if inspected:
-            lines.append(f"{name}-keys is keys {readers}")
+            lines.append(f"{name}-files is observe-files {readers}")
+            lines.append(f"{name}-keys is {name}-files keys")
             lines.append(f"{name}-approval is startup lookup program-current "
                          f"(opening, ({name}-keys main, caller))")
             current = f"versions (files, ({name}-approval, {name}-keys))"
-        lines.append(f"{name} is snapshot ({grants}, (views {readers}, {current}))")
+            pins = f"{name}-files views"
+        lines.append(f"{name} is snapshot ({grants}, ({pins}, {current}))")
         return "\n".join(lines)
 
     # Each file supplies one content window and a list of zero lengths.

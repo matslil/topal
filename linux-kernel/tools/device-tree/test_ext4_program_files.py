@@ -148,12 +148,14 @@ other-view is {display(PEER)}
 
 BACKED_INPUTS = """
 idle is stop-read last-next
-live is keys idle
+observe-files is vfs immutable-file range-program-observation
+idle-files is observe-files idle
+live is idle-files keys
 fresh is startup lookup program-current (opening, (live main, caller))
 files is linux elf64-programs inspection-pair (last-state, (live retained, Some (102, 42, 1)))
 versions is linux elf64-programs program-reader-versions
 current-files is versions (files, (fresh, live))
-pins is vfs immutable-file range-program-views idle
+pins is idle-files views
 confirmed is filesystems ext4 program-storage-versions (last-idle, (pins, current-files))
 inputs is linux elf64-programs program-backed-inputs (files, (fresh, live, confirmed))
 """
