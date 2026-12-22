@@ -3341,6 +3341,42 @@ identified these inputs without building or running either caller.
 | Publication | `56d60f26dab7e5ebbaac812f12d3c2e5493eaf75b748b164edb14c562a60fe89` |
 | Retry | `18799007d1922b23421141f27c35801439378f2471502707a2b891aaf888fe03` |
 
+### Sharing one ticket interval between two windows
+
+[TK-DEC-625](design/root-block.md#tk-ext4-program-renew-001) uses
+the [counts on the retained files](#counting-tickets-against-the-retained-file)
+to size replacement grants. The [storage owner](kernel/filesystems/ext4.t)
+checks both files against one observation. The first proposed window
+gets the first available tickets even if storage holds its file last.
+An adequate grant stays in place. A short one retires in full and
+remains excluded from future grants.
+
+The [paired cases](tools/device-tree/README.md#check-renewal-of-block-tickets)
+use descriptions 41 and 42. Each needs two tickets. With one ticket
+left on 41 and none on 42, the interval [25, 30) supplied [25, 27)
+and [27, 29). Ticket 29 stayed with the caller. Reversing the windows
+reversed the assignments. When 42 already held [23, 25), only 41
+needed a replacement. Two adequate grants needed no new tickets.
+
+A supply of three tickets failed. With an earlier grant of [26, 27)
+on 42, the second assignment from [23, 27) conflicted and withheld
+both files. The same pair accepted [27, 31). The cases also rejected
+invalid bounds, an incomplete observation, a repeated description,
+a missing file, a range past EOF and reuse of a retired ticket.
+
+Both comparisons passed in 124 seconds, including both interpreter
+modes, hosted x86-64 builds, manifests and exact results at `-O0`
+and `-O2` under 512 MiB without swap and 60 seconds per invocation.
+The caller still owns reservation and serialization with other work.
+
+The [source comparison](tools/device-tree/README.md#compare-the-child-read-inputs)
+identified both child inputs without building or running them.
+
+| Caller | Input SHA-256 |
+| --- | --- |
+| Publication | `239711afb7555f20f540908a9994d462d38586c1d57b2117951a57b5a5d225a5` |
+| Retry | `c2f95a1bb7834b824a0d3ace7e6b2b00ccc344ae6ed0aa0c61c7f85061534cd9` |
+
 ### Checking idle storage against both file versions
 
 [TK-DEC-612](design/root-block.md#tk-ext4-program-versions-001)

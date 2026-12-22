@@ -4844,6 +4844,58 @@ pub program-idle-renew-pair is fn (
     true then NoIdleProgram
     false then replace-idle-grant (renew-verified ((idle, current), left), right)
 
+# TK-DEC-625. A short grant is retired in full. An adequate one,
+# including a zero-ticket hole, consumes none of the new interval.
+replacement-size is fn ((object : Int, id : Int, next : Int, stop : Int, count : Int)) -> Int
+  count <= (stop - next)
+    true then 0
+    false then count
+
+cover-window is fn (
+  (idle : IdleProgram, first : Int, end : Int),
+  (object : Int, id : Int, next : Int, stop : Int, count : Int)
+) -> IdleProgram
+  first = end
+    true then idle
+    false then replace-idle-grant (idle, ((object, id), (next, stop), (first, end)))
+
+cover-windows is fn (
+  (idle : IdleProgram, first : Int, stop : Int),
+  (left : (Int, Int, Int, Int, Int), right : (Int, Int, Int, Int, Int))
+) -> IdleProgram
+  middle is first + (replacement-size left)
+  end is middle + (replacement-size right)
+  (first > 0) and (end <= stop)
+    false then NoIdleProgram
+    true then cover-window ((cover-window ((idle, first, middle), left), middle, end), right)
+
+cover-peer is fn (
+  (idle : IdleProgram, first : Int, stop : Int, left : (Int, Int, Int, Int, Int)),
+  right : Optional (Int, Int, Int, Int, Int)
+) -> IdleProgram
+  right
+    None then NoIdleProgram
+    Some other then cover-windows ((idle, first, stop), (left, other))
+
+cover-first is fn (
+  (idle : IdleProgram, first : Int, stop : Int, peer : ((Int, Int), (Int, Int))),
+  left : Optional (Int, Int, Int, Int, Int)
+) -> IdleProgram
+  left
+    None then NoIdleProgram
+    Some wanted then cover-peer ((idle, first, stop, wanted), observed-demand (idle, peer))
+
+window-description is fn ((owner : (Int, Int), window : (Int, Int))) -> Int
+  description-number owner
+
+pub program-idle-cover-pair is fn (
+  (idle : IdleProgram, current : (List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), List (Int, Int, Int))),
+  (left : ((Int, Int), (Int, Int)), right : ((Int, Int), (Int, Int)), first : Int, stop : Int)
+) -> IdleProgram
+  (window-description left) = (window-description right)
+    true then NoIdleProgram
+    false then cover-first ((idle, first, stop, right), program-idle-demand ((idle, current), left))
+
 program-count is fn (
   (device : Int, generation : Int, base : Int, span : Int, number : Int, version : Int, size : Int, mode : Int, links : Int),
   (offset : Int, count : Int)

@@ -42,8 +42,60 @@ left is (primary-id, (18, 20), (25, 27))
 right is (peer-id, (23, 25), (27, 29))
 """
 
+COVER_PAIR = RENEW_PAIR + """
+cover is filesystems ext4 program-idle-cover-pair
+need is filesystems ext4 program-idle-demand
+one-window is (primary-id, (0, 64))
+two-window is (peer-id, (64, 56))
+short-main is store (provider, (101, 18, 19, 1024))
+spent-peer is store (peer, (101, 23, 23, 1024))
+short-pair is as-idle (join-files (spent-peer, short-main))
+"""
+
 
 class Ext4Renewal(RootFileComparison):
+    def test_cover_pair(self):
+        # TK-DEC-625. Each read needs two tickets. Assign in request
+        # order, leave any surplus alone and keep a sufficient grant.
+        self.compare_root_file([
+            ("need ((ready, both), one-window)", display(Some((101, 41, 25, 27, 2)))),
+            ("need ((ready, both), two-window)", display(Some((101, 42, 27, 29, 2)))),
+            ("need ((backwards, both), one-window)", display(Some((101, 41, 27, 29, 2)))),
+            ("need ((backwards, both), two-window)", display(Some((101, 42, 25, 27, 2)))),
+            ("need ((unchanged, both), one-window)", display(Some((101, 41, 18, 20, 2)))),
+            ("need ((unchanged, both), two-window)", display(Some((101, 42, 23, 25, 2)))),
+            ("need ((only-one, both), one-window)", display(Some((101, 41, 25, 27, 2)))),
+            ("need ((only-one, both), two-window)", display(Some((101, 42, 23, 25, 2)))),
+            *refusals("renew ((restore-files ready, both), (peer-id, (27, 29), (18, 19)))"),
+        ], self.second_search() + COVER_PAIR + """
+ready is cover ((short-pair, both), (one-window, two-window, 25, 30))
+backwards is cover ((short-pair, both), (two-window, one-window, 25, 29))
+unchanged is cover ((files, both), (one-window, two-window, 25, 25))
+only-one is cover ((as-idle (join-files (other, short-main)), both), (one-window, two-window, 25, 27))
+""")
+
+    def test_cover_refusals(self):
+        # A three-ticket supply cannot top up the short grant. A
+        # conflict on the second replacement must withhold both files.
+        self.compare_root_file([
+            ("absent? (restore-files (cover ((short-pair, both), (one-window, two-window, 25, 29))))", "false"),
+            ("absent? (restore-files (cover ((late-pair, both), (one-window, two-window, 27, 31))))", "false"),
+            *refusals(
+                "restore-files (cover ((short-pair, both), (one-window, two-window, 25, 28)))",
+                "restore-files (cover ((files, both), (one-window, two-window, 0, 0)))",
+                "restore-files (cover ((files, both), (one-window, two-window, 26, 25)))",
+                "restore-files (cover ((files, single), (one-window, two-window, 25, 29)))",
+                "restore-files (cover ((files, both), (one-window, (primary-id, (64, 56)), 25, 29)))",
+                "restore-files (cover ((as-idle main, single), (one-window, two-window, 25, 29)))",
+                "restore-files (cover ((files, both), (one-window, (peer-id, (64, 57)), 25, 29)))",
+                "restore-files (cover ((short-pair, both), (one-window, two-window, 18, 22)))",
+                "restore-files (cover ((late-pair, both), (one-window, two-window, 23, 27)))",
+            ),
+        ], self.second_search() + COVER_PAIR + """
+late-peer is store (peer, (101, 26, 27, 1024))
+late-pair is as-idle (join-files (late-peer, short-main))
+""")
+
     def test_sparse_demand(self):
         # Two adjacent logical blocks use descending physical addresses.
         # The last two file bytes are in a hole. No tickets remain.

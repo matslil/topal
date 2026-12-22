@@ -1127,6 +1127,27 @@ files at all. Never expose a partially renewed pair. This is a pure
 decision over one observation. The queue owner must still reserve
 both intervals and serialize the change with other work.
 
+TK-DEC-625 takes two proposed file windows and one owner-supplied
+ticket interval. Require two different descriptions under the same
+complete idle observation. Compute [both counts](#tk-ext4-file-demand-001)
+from those retained files. Use the proposed window order even if
+the storage order differs. The interval must have a positive first
+ticket and an exclusive end at or above it.
+
+Keep a current grant when it covers the window, including a hole
+that needs no tickets. Otherwise replace the grant with the exact
+count starting at the first unassigned ticket of the supplied
+interval. Retire the entire old grant. A short remaining grant
+cannot be combined with part of a new one. Check each replacement
+against both search histories and all prior grants. Leave a surplus
+suffix with the owner. Never skip a conflicting ticket. A missing
+count, invalid interval, collision or shortage withholds both files.
+
+This decision sizes one read on each file. It neither consumes the
+read tickets nor promises coverage of later windows. The owner must
+reserve assigned tickets against other work before using the result.
+All [read checks](#tk-ext4-program-storage-001) still apply.
+
 ## TK-EXT4-FILE-COLLECTION-001
 
 TK-DEC-549 binds [each piece](#tk-ext4-file-load-001) to the

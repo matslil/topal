@@ -1262,11 +1262,18 @@ to the retained description and remaining grant. With no tickets
 left, expect no block request for a hole and refusal of a stored
 read. Check that counting leaves the next ticket unchanged.
 
+For [two windows](../../step-4-root-block.md#sharing-one-ticket-interval-between-two-windows),
+check both request orders against one supply of four tickets. A
+one-ticket remainder cannot pay for half a replacement. A full
+grant needs no replacement. Check that a collision on the second
+file withholds both files even when the first two tickets are free.
+
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_renewal.py -f -v \
   Ext4Renewal.test_history Ext4Renewal.test_searches \
   Ext4Renewal.test_pair Ext4Renewal.test_pair_refusals \
-  Ext4Renewal.test_demand Ext4Renewal.test_sparse_demand
+  Ext4Renewal.test_demand Ext4Renewal.test_sparse_demand \
+  Ext4Renewal.test_cover_pair Ext4Renewal.test_cover_refusals
 ```
 
 ### Check interleaved VFS and ext4 reads
@@ -1899,7 +1906,9 @@ It refuses workspace creation and tool execution through the harness.
 rtk proxy python3 -B linux-kernel/tools/device-tree/ext4_queue_inputs.py
 ```
 
-Compare the two lines to the [inputs after counting tickets](../../step-4-root-block.md#counting-tickets-against-the-retained-file).
+Compare the two lines to the [inputs after sizing both grants](../../step-4-root-block.md#sharing-one-ticket-interval-between-two-windows).
+The [ticket count](../../step-4-root-block.md#counting-tickets-against-the-retained-file)
+used an earlier storage module.
 The [paired renewal](../../step-4-root-block.md#renewing-both-grants-together)
 record predates the ticket calculation.
 The [shared cursor](../../step-4-root-block.md#sharing-a-cursor-between-file-interfaces)
