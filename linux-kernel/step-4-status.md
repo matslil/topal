@@ -562,10 +562,11 @@ views against the exhausted grants before returning the two rows.
 The [content case](step-4-root-block.md#reading-both-segments-after-grant-renewal)
 supplies those two rows and the five metadata requests. After
 renewal it checks both file reads and a 113-byte zero tail against
-the placement. The [combined case](step-4-root-block.md#renewing-both-files-before-the-segment-reads)
-connects both inspections to those content checks. Both callers use
-[paired renewal](step-4-root-block.md#renewing-both-grants-together)
-so an invalid grant for either file withholds the entire pair.
+the placement. The [combined case](step-4-root-block.md#sizing-both-grants-for-the-segment-reads)
+connects both inspections to those content checks. Both callers
+use the file lengths and [retained block maps](step-4-root-block.md#counting-tickets-against-the-retained-file)
+to [share four tickets](step-4-root-block.md#sharing-one-ticket-interval-between-two-windows)
+between two whole-file reads. A shortage or conflict withholds both files.
 Both interpreter modes, the separate LLVM text checks at `-O0`
 and `-O2` and the hosted x86-64 `-O0` executable comparison passed.
 The bounded runner reported signal 15 for its direct child before

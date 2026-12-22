@@ -79,15 +79,17 @@ spent is before grants
 """
 
 
-# TK-DEC-622. Keep the two idle files from inspection. Both replacements
-# must agree with the same pins and versions before either can be used.
+# TK-DEC-625. Each fixture has one read covering the whole file.
+# Use the two versions in file order, independently of the content
+# observations and the expected bitmap and data ticket numbers.
 RENEW = """
 views is vfs immutable-file range-program-views
-renew is filesystems ext4 program-idle-renew-pair
+cover is filesystems ext4 program-idle-cover-pair
 evidence is (pins, file-versions)
-main-grant is ((101, 41), (24, 24), (31, 33))
-peer-grant is ((102, 42), (31, 31), (33, 35))
-renewed is renew ((spent, evidence), (main-grant, peer-grant))
+no-window is ((0, 0), (0, 0))
+planned is file-versions fold (no-window, no-window) { (prior, last), (object, description, size) } (last, ((object, description), (0, size)))
+proposals : Function is { (one, two) } (one, two, 31, 35)
+renewed is cover ((spent, evidence), proposals planned)
 matched is idle-versions (renewed, evidence)
 place is policy elf-loads place-program
 ask is policy elf-loads segment-next

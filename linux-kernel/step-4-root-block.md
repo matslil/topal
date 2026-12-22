@@ -2948,6 +2948,60 @@ for its direct child (outer exit 241) before confirmation of the
 manifest and result remain unverified. All comparisons retained
 512 MiB without swap and 60 seconds per invocation.
 
+### Sizing both grants for the segment reads
+
+The [two callers](tools/device-tree/test_ext4_segment_reads.py)
+now give the [idle pair](#sharing-one-ticket-interval-between-two-windows)
+one supply of tickets, [31, 35). Each load row in this fixture reads
+the whole stored file in one window. The versions give the identities
+and lengths in file order. The independent content observations and
+the expected ticket numbers play no part in sizing the grants.
+
+The main file needs 187 bytes from block 27 and its interpreter needs
+120 bytes from block 30. Both grants are exhausted after inspection.
+Each file needs a fresh bitmap check and one data block. The expected
+ticket pairs remain 31 and 32, then 33 and 34. The main file also
+has 113 bytes of zero fill outside its stored range. They require no
+storage tickets. This fixture does not establish a budget for several
+windows per file or a live queue reservation.
+
+The [six-module control](tools/device-tree/README.md#check-segment-reads-after-renewal)
+passed both interpreter modes, hosted x86-64 builds, manifests and
+exact results at `-O0` and `-O2` in 85 seconds.
+
+All three [source and selection checks](tools/device-tree/README.md#compare-the-seven-window-inputs-and-expected-answer)
+passed for the ten-module case. The file caller had 32,831 bytes.
+The [original expected output](#from-program-name-to-segment-contents)
+was unchanged, including the final newline.
+
+| SHA-256 | Digest |
+| --- | --- |
+| Caller and ordered dependencies | `5422f580f6d9852d5f1c033449df2c9e04fec9f5108e9051154e3d27d0bc42a6` |
+| Expected output | `e0c5343fef09a4792ac0c51199260df76271183c68be7db1afc246b55a662534` |
+| Unoptimized private functions and main | `0e68b3c2f30d9e6706b5492e1425be54814c6579546efe0305b025c877ec0c37` |
+
+Both [text measurements](tools/device-tree/README.md#check-optimized-text-for-the-seven-reads)
+verified the input, profile, pipeline and complete output digest.
+The unoptimized module had 1,390 private definitions, 3,096 `phi`,
+14,365 `insertvalue` and 14,155 `extractvalue` lines. Main occupied
+2,330,237 bytes and made 155 private calls.
+
+| Hosted x86-64 text | Verified LLVM bytes | Completed child maximum RSS (KiB) |
+| --- | ---: | ---: |
+| `-O0` | 19,208,427 | 255,024 |
+| `-O2` | 21,732,009 | 254,924 |
+
+These counters cover the separate text builds only. All comparisons
+retained 512 MiB without swap and 60 seconds per invocation.
+
+The [complete comparison](tools/device-tree/README.md#check-both-segments-from-the-original-name)
+passed both interpreter modes and the hosted x86-64 `-O0` build,
+manifest and exact result. The [bounded runner](../scripts/run_bounded.py)
+reported signal 15 for its direct child (outer exit 241) before
+confirmation of the `-O2` build. The report identifies neither the
+sender nor the cause. The optimized executable, manifest and result
+remain unverified.
+
 ### Reading two interpreter windows on ext4
 
 The [storage comparison](tools/device-tree/README.md#check-interpreter-reads-on-ext4)
