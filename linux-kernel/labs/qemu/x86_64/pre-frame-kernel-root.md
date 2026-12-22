@@ -1,7 +1,7 @@
 # Pre-frame root regression fixture
 
 `pre-frame-kernel-root.t` retains the production profile before frame-library
-selection. The [original source](https://github.com/matslil/topal/blob/3dfc45b1c13534907b540ab654046367bfc8a186/linux-kernel/kernel/arch/x86_64/toolchain-gate.t)
+selection. The [original source](https://github.com/matslil/topal/blob/402469bf11823ad546ed3691f721715623fa7250/linux-kernel/kernel/arch/x86_64/toolchain-gate.t)
 has SHA-256 `40495fcdfa7c80fee6af4fb1c76b7b05303a2d0ab6db2039e1ab23bd9a794707`.
 [TK-DEC-359](../../../design/initial-descriptor-fstat.md) changes only the
 `console-special-device` declaration from 17408 to 1088. The corrected

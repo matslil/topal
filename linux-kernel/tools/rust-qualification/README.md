@@ -78,7 +78,8 @@ no memory safeguard or production behavior changed to obtain this pass. See the
 [namespace report](../../step-4-shared-namespace-transactions.md) for the separate
 native, syscall, lifecycle and VM qualification scopes.
 
-Archived logs use lossless `.log.gz` files to keep execution output compact and
+Archived logs are [external inputs](../../README.md#qualification-artifacts).
+They use lossless `.log.gz` files to keep execution output compact and
 preserve its exact bytes, including trailing blank lines. The unchanged driver
 records name the original `.log` files; their `log_sha256` digests apply to the
 decompressed bytes. The JSON records are retained verbatim.

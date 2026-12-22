@@ -11,6 +11,52 @@ kernel. Other architectures inform the abstraction of new Topal elements, but
 they do not receive code generation, a boot target, or conformance commitments
 in this phase.
 
+## Qualification artifacts
+
+Git holds text files only. Keep binary artifacts and compressed logs
+in ignored local storage or a separate artifact store, following
+[TK-BINARY-001](design/license-and-provenance.md#tk-binary-001--firmware-and-binary-material).
+Track the recipe, input identities, hashes and result summary.
+
+Older reports describe the archives available at the time of each
+experiment. The gzip files have been removed from Git history.
+The preserved manifests document those runs. A checkout alone cannot
+replay checks that require the archived bytes. Verify any independently
+retained inputs against their recorded hashes before use. If required
+inputs are missing, report that gap and leave the check unverified.
+Do not regenerate evidence from saved commands or run archived code.
+
+<details>
+<summary>Find the source revisions cited in earlier reports</summary>
+
+The original records keep their historical identifiers. The following
+commits have the corresponding source trees after archive removal.
+Their full tree hashes changed. A matching source file alone cannot
+establish that a recorded test ran on a new revision.
+
+| Historical commit | Corresponding commit |
+| --- | --- |
+| `05268e8aae6a` | `c065bbb01265` |
+| `18bcaf1a1c39` | `20d0f4448e29` |
+| `29d56bea5a46` | `fdd1ae6b2ddb` |
+| `327c685fc785` | `e22583d9ef53` |
+| `3dfc45b1c135` | `402469bf1182` |
+| `7041fe2c858d` | `0820a47c1435` |
+| `7449d65fa22d` | `22683f21ba29` |
+| `86c72c443be8` | `6a8de3663a5a` |
+| `9a06d4af2760` | `b9f6070248ee` |
+| `9c84c21a305f` | `8fc66041e49c` |
+| `9e3d0277c692` | `09c3a12adcb6` |
+| `9e7875eb9731` | `e4fe0840242b` |
+| `b1a2273d0fa9` | `ff0ef2039490` |
+| `dbd6d44bdfd9` | `e698286bce44` |
+| `f67760072002` | `8943a2ff5283` |
+| `fa98138eeafe` | `1c562a19ce77` |
+
+</details>
+
+## Implementation progress
+
 The [Device Tree input stage](step-4-device-tree.md) checks five board
 descriptions in the interpreter and hosted x86-64 builds.
 The [offline reader](tools/device-tree/README.md) shows raw properties,

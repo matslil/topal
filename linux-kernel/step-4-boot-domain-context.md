@@ -127,7 +127,7 @@ refusal remain intact.
 ## Included-module formatting and final image identity
 
 The frozen cohort's implementation is preserved in
-[commit `05268e8`](https://github.com/matslil/topal/commit/05268e8aae6aef9724c79091427f52fe522d9d0f).
+[commit `c065bbb`](https://github.com/matslil/topal/commit/c065bbb01265945a0eff13f22b384774cc46c00c).
 An additional direct formatter check exposed seven boot-test module files
 outside Cargo's `include!` module walk. The follow-up formats those files and
 adds the companion module to the explicit formatter gate. Six Rust files have

@@ -9,8 +9,8 @@ executable allocation shape, native provider or public Linux interface.
 
 ## Reproduced failures and repairs
 
-Four regression tests failed before the repair. Their retained
-[diagnostic log](tools/allocator-readiness/results/before-fix.log.gz) records
+Four regression tests failed before the repair. The original
+[external diagnostic log](README.md#qualification-artifacts) recorded
 one passing oracle test and four failures, including a checked-build overflow.
 This preliminary run was not a complete workspace qualification and did not
 freeze its complete test-source inputs. The final validation below separately

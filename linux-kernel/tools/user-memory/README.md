@@ -1,5 +1,10 @@
 # Owned user-memory model
 
+The [historical archives](../../README.md#qualification-artifacts)
+are external inputs. A missing snapshot leaves its verification open.
+Keep the safety pause in the [diagnostic handoff](../../step-4-status.md#diagnostic-handoff)
+in force independently of archive availability.
+
 The [double-fault snapshot reader](boot_domain_double_view.py) checks the
 [TK-DEC-319](../../design/double-fault-native-qualification.md) pool transition
 using immutable inputs. Run its six synthetic cases from the repository root.

@@ -172,6 +172,20 @@ For kernel, compiler systems features, and their validation:
   a materially safer approach consistent with the stated reason when possible;
   otherwise report the blocker and the remaining validation obligations.
 
+## Text files in Git
+
+Keep binary files and compressed archives out of commits, including
+first-party build products, test fixtures and logs. Keep the source,
+reproduction steps, concise text results and hashes in Git. Store
+generated artifacts outside version control. Do not encode a binary
+as text to commit it.
+
+Check [the staged content and the PR history](.agents/skills/topal-verify/SKILL.md#check-for-binary-files).
+Deleting a file in a later commit leaves the earlier copy in history.
+Report missing external evidence explicitly. Follow the [kernel artifact
+policy](linux-kernel/design/license-and-provenance.md#tk-binary-001--firmware-and-binary-material)
+for qualification records.
+
 ## Pull requests
 
 Every change ends in a PR and requires a human merge decision. Package PRs by

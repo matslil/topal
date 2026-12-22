@@ -1,5 +1,9 @@
 # Reproducible x86-64 Linux reference VM
 
+The [qualification archives](../../../README.md#qualification-artifacts)
+for older runs are external inputs. A text manifest alone cannot
+establish a fresh boot or replace missing compressed evidence.
+
 This lab is the Step 3 control environment for the Topal kernel project. It
 boots one pinned QEMU board in two ways:
 

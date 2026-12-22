@@ -1,5 +1,9 @@
 # Portable process memory model
 
+Historical checks that read gzip files require separately retained
+[qualification artifacts](../../README.md#qualification-artifacts).
+The text records alone cannot verify the original observations.
+
 The subsequent [rejected child-exec cohort](results/stage-3-exec-failures.md)
 checks sixteen ordinary `ENOENT`/`EFAULT` returns followed by four successful
 execs. Heap owners/bytes, signals, TLS, registrations, selected descriptor banks

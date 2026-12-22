@@ -1,5 +1,11 @@
 # Publishing qualification archives
 
+Publication here prepares a local evidence bundle. Keep binary outputs,
+compressed snapshots and any recipes containing encoded binary payloads
+outside version control. See [qualification artifacts](../../README.md#qualification-artifacts).
+Historical manifests describe the original archive layout. Hydrating
+a third-party dependency alone cannot recover missing first-party files.
+
 The VM runners retain complete raw artifacts locally. Some contain the pinned
 external BusyBox ELF directly or inside a generated initramfs. Those dependencies
 stay outside Git under [TK-BINARY-001](../../design/license-and-provenance.md).
@@ -9,7 +15,7 @@ file index verbatim as `raw-qualification.json` (or `raw-archive.json`) and
 `raw-files.json`. It verifies every indexed raw blob, then moves blobs containing
 the exact pinned external ELF to ignored `linux-kernel/.cache/qualification-external/`.
 The published index still names every original artifact and retains its exact
-length and SHA-256. First-party blobs remain in the archive.
+length and SHA-256. First-party blobs remain in the local archive.
 
 `publication-projection.json` records the external input's identity, the original
 record/index hashes, the publication tool hash and exact reconstruction recipes.

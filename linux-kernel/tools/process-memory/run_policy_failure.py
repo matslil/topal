@@ -35,7 +35,8 @@ VALIDATIONS = {
     'Rust-file-ceiling':['python3','scripts/check_rust_file_sizes.py'],
 }
 
-REFERENCE_COMMIT = '9c84c21a305f502a29aaa0cce974ba85fc879c59'
+# Same source as the original 9c84c21a305f, after removing compressed evidence.
+REFERENCE_COMMIT = '8fc66041e49cf2c42408ccb1b4188808c4e8a4e6'
 REFERENCE_KERNELS = dict(
     ordinary='b8212e5e9aca715d8db0d863cbc9655ed989c3884b938b57055c3e22e04d0a7c',
     allocate='541a0e59e0c03faec805e361fad01bccafcab16c8e3490cad77cba8cb169a2fb',

@@ -226,8 +226,8 @@ actual values/effects, controlled stopped guests and complete reclamation.
 
 The first cohort attempt stopped while writing a later RAM-page test artifact
 because the `/tmp` user quota was exhausted. The
-[failed attempt log](labs/qemu/x86_64/results/topal-tk279-ram-page-quota-attempt.log.gz)
-is retained separately. Approved cleanup removed only 1916 inactive generated
+[failed attempt log](README.md#qualification-artifacts)
+was archived separately. Approved cleanup removed only 1916 inactive generated
 region-test directories, freeing 875 MiB; pinned fixtures and qualification logs
 were preserved. No host quota, memory limit or security policy was changed.
 The complete retry passes; no partial first-attempt result is counted as a pass.
