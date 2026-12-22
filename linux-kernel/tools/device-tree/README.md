@@ -1051,6 +1051,21 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4Storage.test_windows Ext4Storage.test_selection Ext4Storage.test_reply
 ```
 
+### Check completed block deliveries
+
+Use the [paired read builds](#build-the-tools-for-paired-ext4-reads).
+Review the [storage caller](test_ext4_storage.py) and the [single
+window](#check-private-storage-between-reads) first. Compare the
+request before the final delivery with the resulting piece or
+refusal. Check an empty list against an existing receipt and a
+failed list against a later matching reply. All inputs are invented.
+See the [delivery report](../../step-4-root-block.md#applying-completed-block-deliveries).
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_storage.py -f -v \
+  Ext4Storage.test_deliveries
+```
+
 ### Check paired ext4 grants
 
 Use the [paired read builds](#build-the-tools-for-paired-ext4-reads).

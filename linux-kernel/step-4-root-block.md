@@ -2364,6 +2364,38 @@ All three revised comparisons passed both interpreter modes, hosted
 x86-64 builds, artifact checks and result comparisons at `-O0` and
 `-O2` in 392 seconds under 512 MiB with swap disabled.
 
+### Applying completed block deliveries
+
+[TK-DEC-616](design/root-block.md#tk-ext4-program-deliveries-001)
+keeps the original VFS ticket, grant history and idle peer outside
+the [file reader's](kernel/filesystems/ext4.t) loop. Each iteration
+uses the request from the current load and passes the completed
+delivery through the same transition as one block report. Between
+reports the single operation wraps the new load in an unconfirmed
+collection and the next step extracts exactly that load. An
+unavailable load remains unavailable. Restoring the wrapper only
+once at the end therefore preserves the result. An empty list skips
+both extraction and reconstruction to preserve any existing receipt.
+
+The [comparison](tools/device-tree/README.md#check-completed-block-deliveries)
+starts on ticket 21 for the allocation bitmap. Both the single and
+grouped paths then request ticket 22 for block 30 and return bytes
+0 through 119. Applying no deliveries to a confirmed collection
+preserves its receipt and allows the next read to request ticket 23.
+Repeating ticket 21 still reports that 22 was requested, but leaves
+no storage. A later correct ticket cannot restore it. An extra block
+after a piece and a delivery to idle storage are refused too.
+
+The interpreter rejected a tuple result containing a named union
+and an undivided tuple parameter containing a backing. The reader
+uses a named result and binds the parameter fields individually.
+Both interpreter modes, hosted x86-64 builds, artifact checks and
+results at `-O0` and `-O2` passed in 107 seconds under 512 MiB with
+swap disabled and 60 seconds per invocation. High-risk self-review
+covered receipt preservation, terminal states, the unchanged peer
+and the distinction between observing a request and accepting data.
+Live submission and cancellation remain with the storage owner.
+
 ### Retaining both storage grants
 
 [TK-DEC-598](design/root-block.md#tk-ext4-program-pair-001)
@@ -4241,6 +4273,15 @@ resource measurements remain specific to their recorded inputs.
 | --- | --- |
 | Publication | `6ba0dfb57eabbfcff7b4f1b38b94d9bb64c57d558e33072d99ca668ae884f0d9` |
 | Retry | `4f33159a94d7f1f6bff1844481940820988c38259822d4b6a9fb974db3e0eeff` |
+
+After [grouped deliveries](#applying-completed-block-deliveries) the
+ext4 module digest changed. The source comparison now gives the
+following identities without running the child callers.
+
+| Caller | Input SHA-256 with grouped deliveries |
+| --- | --- |
+| Publication | `711dbf185fc8bbbee4313ef97fad634a93045338444fa2532a6f579fc7d71fbb` |
+| Retry | `6fe84d5f875c63b52955a402eb01ab1cb67b24adc50eb90d98cf43d681151b95` |
 
 #### Limiting lookahead in large modules
 

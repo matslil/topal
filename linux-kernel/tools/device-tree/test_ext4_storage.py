@@ -68,6 +68,42 @@ payload is (numbered concat beyond) concat (pad9 select-index (124 .. 1024))
 
 
 class Ext4Storage(StorageComparison):
+    def test_deliveries(self):
+        # TK-DEC-616. Compare each boundary with the ordinary one-report
+        # path. The observation identifies the request, never its success.
+        self.compare_storage([
+            ("prior empty", "None"),
+            ("confirm (state empty)", display((Some((41, 0, 120)), Some((VIEW, 0, DATA)), None))),
+            ("prior first-report", plan(21, 3)),
+            ("select-block (load (state first-report))", plan(22, 30)),
+            ("select-block (load blocks)", plan(22, 30)),
+            ("prior both-reports", plan(22, 30)),
+            ("piece (load (state both-reports))", display(Some((VIEW, 0, DATA)))),
+            ("observed-piece", display(Some((VIEW, 0, DATA)))),
+            ("select-block (load following-read)", plan(23, 3)),
+            ("prior crossed", plan(22, 30)),
+            ("prior extra", "None"),
+            ("prior late", "None"),
+            *refusals("state crossed", "state extra", "state late", "state idle-report"),
+        ], START + DELIVERY + """
+apply-reports is filesystems ext4 program-storage-deliveries
+state is filesystems ext4 program-delivery-storage
+prior is filesystems ext4 program-delivery-request
+none-sent : List ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int) is Empty
+allocation is (facts, 21, 3072, 1024, bitmap)
+contents is (facts, 22, 30720, 1024, payload)
+one-report is none-sent append allocation
+two-reports is one-report append contents
+empty is apply-reports (collected, none-sent)
+first-report is apply-reports (reading, one-report)
+both-reports is apply-reports (reading, two-reports)
+following-read is start-read (finish (state empty, answer), (later, tail-window))
+crossed is apply-reports (reading, one-report append allocation)
+late is apply-reports (reading, one-report append allocation append contents)
+extra is apply-reports (reading, two-reports append contents)
+idle-report is apply-reports (storage, one-report)
+""")
+
     def test_windows(self):
         self.compare_storage([
             ("select-block (load reading)", plan(21, 3)),

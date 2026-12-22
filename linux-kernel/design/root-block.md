@@ -882,6 +882,24 @@ serializes operations, verifies fresh approvals and media, and
 prevents reuse of tickets and superseded values. These computations
 perform no I/O and cannot establish those live guarantees.
 
+## TK-EXT4-PROGRAM-DELIVERIES-001
+
+TK-DEC-616 lets the owner apply an ordered list of completed block
+deliveries to one [program window](#tk-ext4-program-storage-001).
+The result must agree with supplying each delivery in turn to the
+single-report operation with waiting false. Keep the ticket, grant
+history and other file unchanged. Only the active [file loader](#tk-ext4-file-load-001)
+processes reports. For an empty list preserve the entire state,
+including any receipt awaiting confirmation.
+
+Return the request immediately before the final delivery, or no
+request for an empty list. This observation is independent of whether
+that delivery matched. Only the resulting state can supply a piece.
+An invalid delivery cannot be repaired by a later one. An extra
+delivery while offering a piece invalidates the load. The owner still
+checks each request before submission, bounds the list and handles
+waiting, cancellation and VFS confirmation separately.
+
 ## TK-EXT4-PROGRAM-PAIR-001
 
 TK-DEC-598 admits a second [private file](#tk-ext4-program-storage-001)

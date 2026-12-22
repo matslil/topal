@@ -4809,6 +4809,60 @@ pub program-storage-return is fn (
     ServingProgram fields then return-program-block (fields, report)
     otherwise NoProgramStorage
 
+# TK-DEC-616. Only the active load changes between deliveries. Keep
+# the peer and grant history outside the fold, including on failure.
+pub ProgramDeliveries is Union
+  ReturnedBlocks : (ProgramStorage, Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))
+
+restore-program-load is fn (
+  (load : FileLoad, prior : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))),
+  (ticket : (Int, Int, Int, Int, Int), grants : List (Int, Int), peer : ProgramBacking)
+) -> ProgramDeliveries
+  ReturnedBlocks (serving-program (load, (ticket, grants, peer)), prior)
+
+apply-program-deliveries is fn (
+  (collection : FileCollection, ticket : (Int, Int, Int, Int, Int), grants : List (Int, Int), peer : ProgramBacking),
+  deliveries : List ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
+) -> ProgramDeliveries
+  absent : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+  initial is (file-collected-load collection, absent)
+  result is deliveries fold initial { (load, prior), delivery } (file-load-return (load, (waiting is false, delivered is Some delivery)), file-load-request load)
+  restore-program-load (result, (ticket, grants, peer))
+
+nonempty-program-deliveries is fn (
+  storage : ProgramStorage,
+  deliveries : List ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
+) -> ProgramDeliveries
+  absent : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+  storage
+    ServingProgram fields then apply-program-deliveries (fields, deliveries)
+    otherwise ReturnedBlocks (NoProgramStorage, absent)
+
+pub program-storage-deliveries is fn (
+  storage : ProgramStorage,
+  deliveries : List ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
+) -> ProgramDeliveries
+  absent : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+  empty? deliveries
+    true then ReturnedBlocks (storage, absent)
+    false then nonempty-program-deliveries (storage, deliveries)
+
+delivered-storage is fn ((storage : ProgramStorage, prior : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))) -> ProgramStorage
+  storage
+
+pub program-delivery-storage is fn (result : ProgramDeliveries) -> ProgramStorage
+  result
+    ReturnedBlocks fields then delivered-storage fields
+
+delivered-request is fn (
+  (storage : ProgramStorage, prior : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))
+) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  prior
+
+pub program-delivery-request is fn (result : ProgramDeliveries) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  result
+    ReturnedBlocks fields then delivered-request fields
+
 collect-program-piece is fn (
   (collection : FileCollection, ticket : (Int, Int, Int, Int, Int), grants : List (Int, Int), peer : ProgramBacking),
   report : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
