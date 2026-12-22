@@ -763,6 +763,18 @@ It cannot establish allocation, grant freshness, block capacity,
 media stability or successful delivery. Every actual read still
 requires the original selections and receipts.
 
+TK-DEC-624 binds the count to one [idle program file](#tk-ext4-program-idle-001).
+Require the [complete current observation](#tk-ext4-program-versions-001)
+and select the retained object and description, independently of
+storage order. Use the retained target's geometry and both leaves.
+The caller supplies only the identity and the proposed byte window.
+Return the identity, next ticket, exclusive end and number of tickets
+needed for that window. Preserve the count even for an exhausted grant.
+An unavailable observation, unknown identity or invalid range gives
+no result. Counting changes no cursor. The owner must bind any
+[renewal](#tk-ext4-program-renew-001) to the same observation and still
+check each request when reading.
+
 ## TK-EXT4-FILE-STAT-001
 
 TK-DEC-554 observes [file attributes](../knowledge/common/kernel-design.md#lk-core-ext4-015--regular-file-attributes)

@@ -4682,6 +4682,74 @@ pub program-storage-versions is fn (
 ) -> List (Int, Int, Int)
   program-idle-versions (program-storage-idle storage, current)
 
+# TK-DEC-624. Count from the retained target before choosing a grant.
+# The current interval may already be exhausted after inspection.
+leaf-demand is fn (
+  (limits : (Int, Int), bounds : (Int, Int, Int, Int), bytes : List Int, position : Int, count : Int),
+  (directory-map : List Int, ancestors : List (Int, Int))
+) -> Optional Int
+  filesystems ext4-extents member-read-tickets ((limits, bounds), ((bytes, directory-map, ancestors), position, count))
+
+file-demand is fn (
+  (context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), limits : (Int, Int), bounds : (Int, Int, Int, Int), bytes : List Int, containing : (List Int, List (Int, Int)), tickets : List Int),
+  (position : Int, count : Int)
+) -> Optional Int
+  leaf-demand ((limits, bounds, bytes, position, count), containing)
+
+target-demand is fn (target : MemberTarget, window : (Int, Int)) -> Optional Int
+  absent : Optional Int is None
+  prepare-file (file-source target)
+    NoWindow then absent
+    PreparedWindow fields then file-demand (fields, window)
+
+backing-demand is fn (
+  (target : MemberTarget, object : Int, id : Int, grants : List (Int, Int), next : Int, stop : Int, space : Int),
+  (wanted : (Int, Int), window : (Int, Int))
+) -> Optional (Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  (object, id) = wanted
+    false then absent
+    true then demand-result ((object, id, next, stop), target-demand (target, window))
+
+demand-result is fn (
+  (object : Int, id : Int, next : Int, stop : Int), required : Optional Int
+) -> Optional (Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  required
+    None then absent
+    Some count then Some (object, id, next, stop, count)
+
+selected-demand is fn (
+  backing : ProgramBacking, request : ((Int, Int), (Int, Int))
+) -> Optional (Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  backing
+    NoProgramBacking then absent
+    PrivateBacking fields then backing-demand (fields, request)
+
+idle-demand is fn (
+  (file : ProgramBacking, peer : ProgramBacking), request : ((Int, Int), (Int, Int))
+) -> Optional (Int, Int, Int, Int, Int)
+  result is selected-demand (file, request)
+  result
+    Some found then result
+    None then selected-demand (peer, request)
+
+pub program-idle-demand is fn (
+  (idle : IdleProgram, current : (List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), List (Int, Int, Int))),
+  request : ((Int, Int), (Int, Int))
+) -> Optional (Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  empty? (program-idle-versions (idle, current))
+    true then absent
+    false then observed-demand (idle, request)
+
+observed-demand is fn (idle : IdleProgram, request : ((Int, Int), (Int, Int))) -> Optional (Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  idle
+    NoIdleProgram then absent
+    IdleFiles files then idle-demand (files, request)
+
 # TK-DEC-615. A later grant can replace an idle interval, even if
 # the last metadata read left too few tickets for the next window.
 unused-interval? is fn (

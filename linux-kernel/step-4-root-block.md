@@ -4134,6 +4134,47 @@ then passed both interpreter modes, hosted x86-64 builds, manifests
 and exact results at `-O0` and `-O2` in five seconds under 512 MiB
 without swap and 60 seconds per invocation. No storage was reserved.
 
+#### Counting tickets against the retained file
+
+[TK-DEC-624](design/root-block.md#tk-ext4-file-demand-001) connects
+the [window count](#counting-storage-tickets-for-a-file-window) to
+the [idle program files](kernel/filesystems/ext4.t). The output
+identifies the object and description, the original cursor and
+exclusive end, and the number of tickets required. Checking the
+count does not spend a ticket or renew a grant.
+
+The [paired example](tools/device-tree/README.md#check-renewal-of-block-tickets)
+uses two names for inode 13. The first 64 bytes and the next 56
+each need two tickets from description 41. Its cursor stays at 18.
+Reading the whole file through description 42 needs two tickets
+from its distinct grant. Its cursor changes from 23 to 27 on
+renewal. An exhausted grant still gives a count. An active transfer,
+missing peer, mismatched object, unknown description or range past
+EOF gives no count. The first read still selected bitmap ticket 18.
+
+The [sparse example](tools/device-tree/test_ext4_renewal.py) starts
+with no tickets left. A two-byte window across blocks 0 and 1 needs
+four tickets. The actual loader refused it. A three-byte window from
+2047 includes one stored byte and needs two tickets. Both bytes at
+2048 lie in a hole. The count was zero and the loader offered two
+zeros without a block request.
+
+The paired count and renewal control passed in 114 seconds. The
+sparse case passed in 34 seconds. Each passed both interpreter
+modes, hosted x86-64 builds, manifests and exact results at `-O0`
+and `-O2` under 512 MiB without swap and 60 seconds per invocation.
+
+The [child](tools/device-tree/README.md#compare-the-child-read-inputs)
+and [seven-window](tools/device-tree/README.md#compare-the-seven-window-inputs-and-expected-answer)
+source comparisons identified the following inputs after the extent
+and storage changes. Neither command built or executed a caller.
+
+| Caller | Input SHA-256 |
+| --- | --- |
+| Publication | `78f52d3009da30e5023202af092cdc52ea43f7f94f75ee2aea46a0171bde5679` |
+| Retry | `2bbe8ce0164a90ee8533cacbe0144fedd36e19aba99fac59f55563fadd3c22df` |
+| Seven windows | `c780901beea3e0a607b0eb8bee24f0f61782de8472ac280ef9a72a2b22c1c57c` |
+
 #### Opening the same sparse inode twice
 
 The [sparse comparison](tools/device-tree/test_ext4_open.py) opens

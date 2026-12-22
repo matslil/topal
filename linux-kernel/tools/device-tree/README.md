@@ -1050,7 +1050,7 @@ and the [measurement](measure_ext4_queue.py). The `--segments` case
 intercepts that caller before either interpreter. It checks the source
 selection, builds verified hosted `-O0` LLVM text, checks the manifest
 and counts instructions as in the [child read measurement](#measure-the-child-read-llvm-text).
-Match the printed input digest to the [recorded input](../../step-4-root-block.md#renewing-both-files-before-the-segment-reads)
+Match the printed input digest to the [recorded input](../../step-4-root-block.md#counting-tickets-against-the-retained-file)
 before comparing sizes. The [completed child counter](#measure-the-child-read-llvm-text)
 cannot establish the whole command's peak memory, explain a termination
 or verify the executable.
@@ -1257,10 +1257,16 @@ proposal for the first description with its updated cursor. Even
 when two successive single renewals could succeed, the pair must
 be unavailable. Check both orders of overlapping new grants.
 
+Compare the [ticket count](../../step-4-root-block.md#counting-tickets-against-the-retained-file)
+to the retained description and remaining grant. With no tickets
+left, expect no block request for a hole and refusal of a stored
+read. Check that counting leaves the next ticket unchanged.
+
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_renewal.py -f -v \
   Ext4Renewal.test_history Ext4Renewal.test_searches \
-  Ext4Renewal.test_pair Ext4Renewal.test_pair_refusals
+  Ext4Renewal.test_pair Ext4Renewal.test_pair_refusals \
+  Ext4Renewal.test_demand Ext4Renewal.test_sparse_demand
 ```
 
 ### Check interleaved VFS and ext4 reads
@@ -1893,7 +1899,9 @@ It refuses workspace creation and tool execution through the harness.
 rtk proxy python3 -B linux-kernel/tools/device-tree/ext4_queue_inputs.py
 ```
 
-Compare the two lines to the [inputs after paired renewal](../../step-4-root-block.md#renewing-both-grants-together).
+Compare the two lines to the [inputs after counting tickets](../../step-4-root-block.md#counting-tickets-against-the-retained-file).
+The [paired renewal](../../step-4-root-block.md#renewing-both-grants-together)
+record predates the ticket calculation.
 The [shared cursor](../../step-4-root-block.md#sharing-a-cursor-between-file-interfaces)
 used an earlier ext4 module.
 The [idle file](../../step-4-root-block.md#retaining-only-idle-files-between-reads)

@@ -2,7 +2,10 @@
 
 import unittest
 
-from test_device_tree import display
+from test_device_tree import Some, display
+from test_ext4_extents import leaf
+from test_ext4_inode import inode
+from test_ext4_interpreter import VIEW
 from test_ext4_iteration import plan
 from test_ext4_storage import IDLE_CALLS, START, STORAGE, STORAGE_SOURCE, refusals
 from test_ext4_storage_pair import PAIR, RootFileComparison
@@ -41,6 +44,62 @@ right is (peer-id, (23, 25), (27, 29))
 
 
 class Ext4Renewal(RootFileComparison):
+    def test_sparse_demand(self):
+        # Two adjacent logical blocks use descending physical addresses.
+        # The last two file bytes are in a hole. No tickets remain.
+        view = (*VIEW[:6], 2050, *VIEW[7:])
+        data = inode(13, mode=0o100555, size=2050, sectors=4,
+                     mapping=leaf((0, 1, 30), (1, 1, 27)))
+        setup = self.bind("data", data) + """
+complete is accept (searched, (waiting is false, delivered is Some (facts, 17, 11264, 256, data)))
+""" + STORAGE_SOURCE + IDLE_CALLS + """
+need is filesystems ext4 program-idle-demand
+spent is store (provider, (101, 18, 18, 1024))
+no-views : List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)) is Empty
+no-files : List (Int, Int, Int) is Empty
+observation is (no-views append (101, 41, file-id), no-files append (101, 41, 2050))
+owner is (as-idle spent, observation)
+no-bytes : Optional List Int is None
+hole is (ticket is Some (6, 101, 41, 2048, 2), bytes is no-bytes)
+stored is (ticket is Some (7, 101, 41, 1023, 2), bytes is no-bytes)
+zeros is start-read (spent, (hole, Some (41, file-id, 2048, 2)))
+short is start-read (spent, (stored, Some (41, file-id, 1023, 2)))
+"""
+        self.compare_path([
+            ("need (owner, ((101, 41), (1023, 2)))", display(Some((101, 41, 18, 18, 4)))),
+            ("need (owner, ((101, 41), (2047, 3)))", display(Some((101, 41, 18, 18, 2)))),
+            ("need (owner, ((101, 41), (2048, 2)))", display(Some((101, 41, 18, 18, 0)))),
+            ("piece (load zeros)", display(Some((view, 2048, bytes(2))))),
+            ("select-block (load zeros)", "None"),
+            ("absent? short", "true"),
+        ], setup, path=b"shell", stop=18, mount=8, follow=True, allowance=40, file_id=view)
+
+    def test_demand(self):
+        # TK-DEC-624. Select by both IDs. A single block backs both
+        # windows but each read still needs its own bitmap and data.
+        self.compare_root_file([
+            ("need ((files, both), (primary-id, (0, 64)))", display(Some((101, 41, 18, 20, 2)))),
+            ("need ((files, both), (primary-id, (64, 56)))", display(Some((101, 41, 18, 20, 2)))),
+            ("need ((files, both), (peer-id, (0, 120)))", display(Some((101, 42, 23, 25, 2)))),
+            ("need ((files, both), ((102, 41), (0, 64)))", "None"),
+            ("need ((files, both), ((101, 43), (0, 64)))", "None"),
+            ("need ((files, both), (primary-id, (64, 57)))", "None"),
+            ("need ((files, single), (primary-id, (0, 64)))", "None"),
+            ("need ((files, (one-view, both-files)), (primary-id, (0, 64)))", "None"),
+            ("need ((as-idle main, single), (peer-id, (0, 64)))", "None"),
+            ("need ((as-idle active-file, single), (primary-id, (0, 64)))", "None"),
+            ("need ((spent, single), (primary-id, (0, 120)))", display(Some((101, 41, 18, 18, 2)))),
+            ("need ((ready, both), (peer-id, (0, 120)))", display(Some((101, 42, 27, 29, 2)))),
+            ("select-block (load active-file)", plan(18, 3)),
+        ], self.second_search() + RENEW_PAIR + """
+need is filesystems ext4 program-idle-demand
+ready is replace-both ((files, both), (left, right))
+spent is as-idle (store (provider, (101, 18, 18, 1024)))
+no-bytes : Optional List Int is None
+pending is (ticket is Some (6, 101, 41, 0, 256), bytes is no-bytes)
+active-file is start-read (main, (pending, Some (41, file-id, 0, 120)))
+""")
+
     def test_history(self):
         # All three intervals of the main file must remain excluded
         # at a late join, even though its current interval is [30, 34).
