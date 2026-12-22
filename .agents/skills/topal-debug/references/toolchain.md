@@ -534,21 +534,25 @@ To check whether a low memory budget stops validation, inspect the
 In `main`, budget calculation precedes the scope message and the only
 launch through `subprocess.run`. The tests replace that call and the
 memory reading before entering `main`. Only a temporary lock file is
-needed. Check that this is still true before selecting the three methods.
+needed. Check that this is still true before selecting the four methods.
 
 ```sh
 rtk proxy python3 -B scripts/run_bounded_test.py -f -v \
   MemoryBudgetTests.test_refused_budget_stops_before_launch \
   MemoryBudgetTests.test_budget_message_can_precede_a_failed_launch \
-  MemoryBudgetTests.test_budget_message_identifies_only_the_selected_scope
+  MemoryBudgetTests.test_budget_message_identifies_only_the_selected_scope \
+  MemoryBudgetTests.test_child_result_survives_exit_status_conversion
 ```
 
 With 8 GiB total and 1 GiB available, expect a refusal, no scope
 identifier and zero mock calls. With 4 GiB available, the mock raises
 `FileNotFoundError` in the second test. In the third, `main` returns
 the simulated exit code 17. Both capture a scope and call the mock
-once. Neither starts a process.
-Stop here. These tests cannot explain a prior interruption.
+once. Neither starts a process. The fourth test supplies signed child
+results through the mock. A simulated `-15` and an exit status of
+`241` must produce distinct reports. Success adds no result line.
+No signal is sent. Stop here. These tests cannot explain a prior
+interruption.
 
 ## Check one validation scope
 
@@ -561,8 +565,15 @@ original workload alone.
 | --- | --- |
 | The runner refused the budget with `insufficient available memory`. | The workload never started. |
 | Only the budget and `scope=` line is available. | The runner chose a budget. It prints this line before the launch attempt. Startup is unknown. |
+| The runner reported `direct child exited with status N`. | Its direct child exited with that status. The report alone does not establish that the workload started. |
+| The runner reported `direct child terminated by signal N`. | Its direct child ended on that signal. The sender, cause, and state of any other process are unknown. |
 | An interpreter comparison failed before compilation. | That comparison ran. Neither compiler profile is verified by it. |
 | A saved resource report records `oom-kill` for this exact scope. | Validation failed in that scope. A peak, a return code alone or another scope cannot establish this. |
+
+Read these messages only from the runner's own report. The outer
+status alone can represent more than one child result. Never infer a
+signal from a number in an older report. Keep a completed stage in
+the workload's report separate from the direct child's result.
 
 If evidence is missing, report the gap and stop. For a question about
 the runner itself, use the [mocked comparison](#check-a-refusal-without-starting-a-command).
