@@ -562,7 +562,10 @@ views against the exhausted grants before returning the two rows.
 The [content case](step-4-root-block.md#reading-both-segments-after-grant-renewal)
 supplies those two rows and the five metadata requests. After
 renewal it checks both file reads and a 113-byte zero tail against
-the placement. The inspection and content checks run separately.
+the placement. The [combined case](step-4-root-block.md#formatting-field-reads-after-selecting-uses)
+connects both inspections to those content checks. Both interpreter
+modes passed. The separate hosted LLVM text build passed assembly
+and verification. Both executable comparisons remain open.
 Live admission, page installation and execution remain open.
 The [storage owner](step-4-root-block.md#keeping-storage-between-private-reads)
 checks the original VFS ticket across a read clipped at EOF and

@@ -2429,6 +2429,41 @@ The 13,960 field extractions occupied 4,455,939 bytes. This separate
 build cannot locate the earlier executable failure or establish a
 compiled result for the combined read.
 
+### Formatting field reads after selecting uses
+
+The [compiler](../src/topal-compiler/src/codegen/ll_value.rs) previously
+formatted a complete `extractvalue` line for every possible field while
+lowering a product or union. Each line repeated the aggregate type,
+including on paths that would later discard the line.
+
+The function body now keeps one copy of each projected type. It
+reserves the value and source location immediately and records the
+position among the other instructions. Hosted emission starts with
+uses in those instructions, including debug records and loop inputs.
+It follows retained fields back to their parents in reverse definition
+order. Only then does it print the selected reads in forward order.
+The full renderer still prints every field. This changes temporary
+storage in the compiler and leaves the generated representation intact.
+
+The [source tests](../src/topal-compiler/src/codegen/hosted_definitions_tests.rs)
+compared the full text and debug nodes against eager instructions.
+Four reads of one type shared a single type entry. One read survived
+hosted selection. The checks included consecutive reads, a block
+boundary and a final read after the last ordinary line. The separate
+debug, loop, nested tag, union forwarding and location cases passed,
+as did both publication tests.
+
+With the same [ten-module measurement](#verifying-llvm-text-before-publication)
+as `142123c7bf23`, the input and function digests matched. The entire
+verified module again occupied 21,270,573 bytes with unchanged counts.
+The complete read passed directory and file interpretation, then
+ended with code 241 without confirming the first build. Neither
+compiled result is confirmed. The code does not establish a cause
+and matching text does not measure peak memory. Both VFS controls
+passed both interpreter modes, hosted builds, manifests and results
+at `-O0` and `-O2`. The comparisons retained 512 MiB without swap
+and 60 seconds per invocation.
+
 ### Reading two interpreter windows on ext4
 
 The [storage comparison](tools/device-tree/README.md#check-interpreter-reads-on-ext4)

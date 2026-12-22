@@ -189,6 +189,48 @@ fn hosted_locations_share_only_the_same_scope_and_source_start() {
 }
 
 #[test]
+fn deferred_fields_match_eager_text_and_debug_order() {
+    // TOPAL-COMPILER-O0-001, TOPAL-COMPILER-DEBUG-001. Include consecutive
+    // projections, a block boundary and a final projection after all lines.
+    let mut body = FunctionBody::new(1);
+    let mut eager = FunctionBody::new(1);
+    let mut debug = DebugInfo::new("order.t", false, false);
+    let mut reference = DebugInfo::new("order.t", false, false);
+    let span = Span::new(0, 0);
+    let ty = "{ i1, i1 }";
+    for (index, operand) in [(0, "%arg0"), (1, "%arg0"), (0, "%arg1"), (1, "%arg1")] {
+        let value = body.project_field(ty, operand, index, span, &mut debug);
+        assert_eq!(
+            value,
+            eager.instruction(
+                &format!("extractvalue {ty} {operand}, {index}"),
+                span,
+                &mut reference,
+            )
+        );
+        if value == "%v1" {
+            for builder in [&mut body, &mut eager] {
+                builder.terminator("br label %next", 2);
+                builder.start_block("next");
+                builder.instruction_without_debug("or i1 %v1, false");
+            }
+        }
+    }
+    assert_eq!(body.projection_types.len(), 1);
+    assert_eq!(body.projections.len(), 4);
+    assert_eq!(body.lines.len(), 4);
+    assert_eq!(debug.nodes, reference.nodes);
+    assert_eq!(body.render(), eager.render());
+    let live: Vec<_> = eager
+        .lines
+        .iter()
+        .filter(|line| !line.contains("extractvalue") || line.starts_with("  %v1 ="))
+        .cloned()
+        .collect();
+    assert_eq!(body.render_hosted(), live.join("\n"));
+}
+
+#[test]
 fn hosted_projections_retain_debug_ancestors_and_other_instructions() {
     // TOPAL-COMPILER-DEBUG-001, TOPAL-COMPILER-O0-001
     let mut body = FunctionBody::new(0);

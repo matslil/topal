@@ -776,11 +776,21 @@ fn numeric_domain(value_type: &CompilerType) -> &'static str {
     }
 }
 
+// A single projection can repeat the entire type of a large aggregate.
+// Retain the operands and original position until we know which ones to print.
+struct FieldProjection {
+    before_line: usize,
+    value: usize,
+    ty: std::rc::Rc<str>,
+    aggregate: Box<str>,
+    index: usize,
+    location: usize,
+}
+
 struct FunctionBody {
     lines: Vec<String>,
-    // (line, SSA number) in definition order. Only pure, compiler-created
-    // field projections are eligible for omission in a hosted function.
-    projections: Vec<(usize, usize)>,
+    projections: Vec<FieldProjection>,
+    projection_types: BTreeSet<std::rc::Rc<str>>,
     next_value: usize,
     next_label: usize,
     current_block: String,
@@ -792,6 +802,7 @@ impl FunctionBody {
         Self {
             lines: vec!["entry:".into()],
             projections: Vec::new(),
+            projection_types: BTreeSet::new(),
             next_value: 0,
             next_label: 0,
             current_block: "entry".into(),
@@ -819,12 +830,23 @@ impl FunctionBody {
         span: Span,
         debug: &mut DebugInfo,
     ) -> String {
-        self.projections.push((self.lines.len(), self.next_value));
-        self.instruction(
-            &format!("extractvalue {ty} {aggregate}, {index}"),
-            span,
-            debug,
-        )
+        let ty = if let Some(shared) = self.projection_types.get(ty) {
+            shared.clone()
+        } else {
+            let shared = std::rc::Rc::<str>::from(ty);
+            self.projection_types.insert(shared.clone());
+            shared
+        };
+        // Reserve both numbers even when the hosted body will omit the read.
+        self.projections.push(FieldProjection {
+            before_line: self.lines.len(),
+            value: self.next_value,
+            ty,
+            aggregate: aggregate.into(),
+            index,
+            location: debug.location(span, self.subprogram),
+        });
+        self.reserve_value()
     }
 
     const VALUE_PREFIX: &str = "%v";
@@ -936,7 +958,42 @@ impl FunctionBody {
     }
 
     fn render(&self) -> String {
-        self.lines.join("\n")
+        self.render_fields(|_| true)
+    }
+
+    fn render_fields(&self, keep: impl Fn(usize) -> bool) -> String {
+        if self.projections.is_empty() {
+            return self.lines.join("\n");
+        }
+        let mut output = String::new();
+        let mut next = 0;
+        for field in &self.projections {
+            if !keep(field.value) {
+                continue;
+            }
+            for line in &self.lines[next..field.before_line] {
+                output.push_str(line);
+                output.push('\n');
+            }
+            next = field.before_line;
+            writeln!(
+                output,
+                "  {}{} = extractvalue {} {}, {}, !dbg !{}",
+                Self::VALUE_PREFIX,
+                field.value,
+                field.ty,
+                field.aggregate,
+                field.index,
+                field.location,
+            )
+            .expect("writing to a string");
+        }
+        for line in &self.lines[next..] {
+            output.push_str(line);
+            output.push('\n');
+        }
+        output.pop();
+        output
     }
 
     fn render_hosted(&self) -> String {
@@ -948,29 +1005,18 @@ impl FunctionBody {
         // Only reserve_value names these operands. Extra matches in other
         // text can retain a projection but cannot cause one to be dropped.
         let mut used = vec![false; self.next_value];
-        let mut keep = vec![true; self.lines.len()];
-        for &(line, _) in &self.projections {
-            keep[line] = false;
-        }
-        for (line, &root) in self.lines.iter().zip(&keep) {
-            if root {
-                Self::mark_values(line, &mut used);
-            }
+        for line in &self.lines {
+            Self::mark_values(line, &mut used);
         }
         // A projected field is always defined after the aggregate it
         // projects from. One reverse pass therefore retains every ancestor.
-        for &(line, value) in self.projections.iter().rev() {
-            if used[value] {
-                keep[line] = true;
-                Self::mark_values(&self.lines[line], &mut used);
+        for field in self.projections.iter().rev() {
+            if used[field.value] {
+                Self::mark_values(&field.ty, &mut used);
+                Self::mark_values(&field.aggregate, &mut used);
             }
         }
-        self.lines
-            .iter()
-            .zip(keep)
-            .filter_map(|(line, keep)| keep.then_some(line.as_str()))
-            .collect::<Vec<_>>()
-            .join("\n")
+        self.render_fields(|value| used[value])
     }
 
     fn mark_values(line: &str, used: &mut [bool]) {
