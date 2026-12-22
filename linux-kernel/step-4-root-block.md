@@ -2788,6 +2788,60 @@ what happened in the earlier runs. The optimized build, manifest
 and executable result remain unverified. Both comparisons kept the
 512 MiB limit without swap and 60 seconds per invocation.
 
+### Keeping a transfer through all seven reads
+
+The [inspection](tools/device-tree/test_ext4_program_files.py) and
+[content](tools/device-tree/test_ext4_segment_reads.py) loops now
+start each window directly from the idle files. Each carries the
+[transfer](#holding-only-the-active-transfer) through the VFS
+collection, reply and final confirmation. No intermediate conversion
+to the full store is needed inside the loop.
+
+The first content observation used to be overwritten by the second
+one. Now every version supplied while either answer is outstanding
+is appended to one list. The expected list remains empty. This also
+prevents a correct refusal on the second file from concealing an
+incorrect observation on the first. The separate post-retirement
+and release checks remain in place.
+
+The first text build stopped before verification. The [compiler](../src/topal-language/src/compiler_model/analyzer_analyze_application.rs)
+supports appending integer triples but does not admit the direct
+three-item `concat` expression for those lists. The ordered fold uses
+`append`. Both [source checks](tools/device-tree/README.md#compare-the-seven-window-inputs-and-expected-answer)
+passed. The file caller had 32,729 bytes and input SHA-256
+`2db12c2ffa63d75d483ff915613f1a3e9e9979d452a0a2324b8f5dcb5292da3f`.
+The expected output digest matched the [original](#from-program-name-to-segment-contents).
+
+The [text comparison](tools/device-tree/README.md#measure-the-combined-ext4-caller)
+matched the input and verified the manifest. The private functions
+and main had SHA-256
+`6cb92db35aebe8173fbd040d37a7dfc313d5a855efd9d40a8c040d39e968c5fe`.
+The completed child maximum RSS for this build was 244,144 KiB.
+
+| Hosted LLVM observation | [Idle files between windows](#carrying-idle-files-through-the-seven-windows) | Active transfer within a window |
+| --- | ---: | ---: |
+| Private definitions | 1,371 | 1,364 |
+| Calls from main | 159 | 156 |
+| Bytes in main | 2,552,967 | 2,393,469 |
+| Bytes in the module | 20,364,125 | 19,219,359 |
+| `phi` lines | 3,070 | 3,069 |
+| `insertvalue` lines | 14,106 | 14,095 |
+| `extractvalue` lines | 13,949 | 13,925 |
+
+The [seven-window comparison](tools/device-tree/README.md#check-both-segments-from-the-original-name)
+passed both interpreter modes and the hosted x86-64 `-O0` build,
+manifest and exact result. The bounded runner reported that its direct
+child terminated by signal 15 (outer exit 241) before confirmation of
+the `-O2` build. The report identifies neither the sender nor the
+cause. The optimized build, manifest and result remain unverified.
+
+Both [standalone inspections](tools/device-tree/README.md#check-both-program-files-on-one-volume)
+and the separate `Ext4SegmentReads.test_contents` comparison passed
+both interpreter modes, both hosted builds, manifests and results at
+`-O0` and `-O2`. The latter took 90 seconds across all stages. All
+comparisons retained 512 MiB without swap and 60 seconds per invocation.
+The files and segment contents are synthetic data. No guest ran.
+
 ### Reading two interpreter windows on ext4
 
 The [storage comparison](tools/device-tree/README.md#check-interpreter-reads-on-ext4)

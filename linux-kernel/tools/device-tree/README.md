@@ -974,15 +974,17 @@ Follow the five metadata requests from `/tmp/app` through the selected
 interpreter. Check that the [inspected inputs](test_ext4_program_files.py)
 supply the file order and both load rows. The caller must renew the
 same reader pair, check both content replies and account for the zero
-tail without a block request. Confirm that outstanding and released
-readers cannot supply a completed layout. All observations use invented
-data in a hosted comparison.
+tail without a block request. Check that neither outstanding reply
+contributes a version to the combined list and that released readers
+cannot supply a completed layout. All observations use invented data
+in a hosted comparison.
 
 Each window uses the [ext4 storage operation](#check-a-program-window-and-its-requests)
-with one bitmap and one data report. Only [idle files](#check-idle-files-between-program-windows)
+with one bitmap and one data report. Keep the [active transfer](#check-a-transfer-through-vfs-confirmation)
+until VFS confirms the reply. Only [idle files](#check-idle-files-between-program-windows)
 pass to the next window. Confirm that the approval check and the
 storage comparison use the [same reader observation](#check-private-reader-selection).
-The [verification record](../../step-4-root-block.md#checking-for-context-selections-before-following-calls)
+The [verification record](../../step-4-root-block.md#keeping-a-transfer-through-all-seven-reads)
 confirms both interpreter results, the hosted `-O0` executable
 comparison and a separate LLVM text build. The wrapper reported a
 signal before confirmation of the `-O2` build. An [earlier run](../../step-4-root-block.md#carrying-idle-files-through-the-seven-windows)
@@ -1028,7 +1030,7 @@ and the [measurement](measure_ext4_queue.py). The `--segments` case
 intercepts that caller before either interpreter. It checks the source
 selection, builds verified hosted `-O0` LLVM text, checks the manifest
 and counts instructions as in the [child read measurement](#measure-the-child-read-llvm-text).
-Match the printed input digest to the [recorded input](../../step-4-root-block.md#carrying-idle-files-through-the-seven-windows)
+Match the printed input digest to the [recorded input](../../step-4-root-block.md#keeping-a-transfer-through-all-seven-reads)
 before comparing sizes. The [completed child counter](#measure-the-child-read-llvm-text)
 cannot establish the whole command's peak memory, explain a termination
 or verify the executable.

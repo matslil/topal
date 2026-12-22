@@ -136,6 +136,8 @@ def segments(*, inspected):
 
     # Each file supplies one content window and a list of zero lengths.
     # Only the main file has a zero tail. The policy supplies every ticket.
+    # Keep both observations before retirement. A correct second refusal
+    # must not hide a version exposed during the first outstanding reply.
     delivery = volume_window("body", "held", "grants", "piece-request read", "number",
                              physical="physical", payload="contents")
     return f"""
@@ -145,7 +147,8 @@ app-source is no-sources append (31, 27, app-block, main-copy, no-tails append 1
 sources is app-source append (33, 30, payload, peer-copy, no-tails)
 no-pieces : List (Optional (Int, Int, Int, Int, Int, Int, Boolean), Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int), Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)), Optional List Int) is Empty
 no-zeros : List (Optional (Int, Int, Int, Int, Int, Int, Boolean), Optional (Int, Int, Int, Int, Int), Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)) is Empty
-start-state is (idle, as-idle renewed, initial-plan, no-pieces, no-zeros, matched)
+no-stale : List (Int, Int, Int) is Empty
+start-state is (idle, as-idle renewed, initial-plan, no-pieces, no-zeros, no-stale)
 checked is sources fold start-state {{ (held, grants, plan, pieces, zeros, prior), (number, physical, contents, expected-bytes, tails) }} {{
 {indent(snapshot("available", "grants", "held"), "  ")}
   piece-request is ask (plan, available)
@@ -163,7 +166,8 @@ checked is sources fold start-state {{ (held, grants, plan, pieces, zeros, prior
 {indent(snapshot("after-zero", "body-idle", "zero-reader"), "  ")}
   done is tails fold next-plan {{ p, length }} advance ((p, after-zero), (part is following part, ticket is no-source ticket, bytes is no-source bytes, observed is Some (pad9 select-index (0 .. length))))
   seen is tails fold zeros {{ prior-zeros, length }} prior-zeros append observation
-  (zero-reader, body-idle, done, pieces append item-seen, seen, outstanding)
+  stale-versions is outstanding fold prior {{ previous, version }} previous append version
+  (zero-reader, body-idle, done, pieces append item-seen, seen, stale-versions)
 }}
 finish-result : Function is {{ (r, s, p, a, z, old) }} (files is r, grants is s, progress is p, reads is a, zeros is z, stale is old)
 finished is finish-result checked

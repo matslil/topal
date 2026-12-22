@@ -19,7 +19,7 @@ from test_ext4_interpreter_acquire import (
 )
 from test_ext4_program_acquire import root_file
 from test_ext4_program_ranges import NO_REPORTS, confirm_window, window_inputs
-from test_ext4_storage import IDLE_CALLS, STORAGE_CALLS, WINDOW_CALLS
+from test_ext4_storage import IDLE_CALLS, TRANSFER_CALLS
 from test_program_ranges import CLOSED, READERS
 
 
@@ -56,15 +56,15 @@ PEER_PROGRESS = """
 
 
 def volume_window(label, readers, stores, ticket, block, *, physical, payload):
-    # TK-DEC-618, TK-DEC-619. Only the matching VFS answer can return
-    # the idle files needed by the next step.
+    # TK-DEC-618 through TK-DEC-620. Retain the active transfer until
+    # the matching VFS answer returns the files for the next window.
     request, reports = window_inputs(label, readers, ticket, block, physical, payload)
     return request + f"""
 {reports}
-{label}-returned is read-blocks (restore-files {stores}, (answer-read {label}-read, {label}-request, {label}-reports))
+{label}-returned is read-idle ({stores}, (answer-read {label}-read, {label}-request, {label}-reports))
 {label}-report is window-report {label}-returned
-{label}-offer is returned-store {label}-returned
-{label}-piece is {label}-report piece""" + confirm_window(label, finish="finish-window")
+{label}-offer is active-transfer {label}-returned
+{label}-piece is {label}-report piece""" + confirm_window(label, transfer=True)
 
 
 def file_windows(label, readers, storage, inspection, blocks, *, peer=False):
@@ -128,7 +128,10 @@ def load_windows():
 
 
 class ProgramVolumeComparison(InterpreterComparison):
-    operations = STORAGE_CALLS + READERS + NO_REPORTS + WINDOW_CALLS + IDLE_CALLS
+    operations = READERS + NO_REPORTS + IDLE_CALLS + TRANSFER_CALLS + """
+absent? is filesystems ext4 program-storage-absent?
+window-report is filesystems ext4 program-window-report
+"""
 
     def records(self, windows):
         prefix, table, name, peer_head, peer_table = (data for _, _, data in windows)
