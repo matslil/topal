@@ -978,7 +978,8 @@ tail without a block request. Confirm that outstanding and released
 readers cannot supply a completed layout. All observations use invented
 data in a hosted comparison.
 
-The [verification record](../../step-4-root-block.md#from-program-name-to-segment-contents)
+Each window uses the [ext4 delivery operation](#check-completed-block-deliveries)
+with one bitmap and one data report. The [verification record](../../step-4-root-block.md#using-the-same-delivery-operation-for-seven-windows)
 confirms both interpreter results. The first build is still unconfirmed.
 Keep the complete comparison below as the acceptance check for a change
 to the workload or compiler. A successful interpreter result alone
@@ -996,7 +997,7 @@ and the [measurement](measure_ext4_queue.py). The `--segments` case
 intercepts that caller before either interpreter. It checks the source
 selection, emits only hosted `-O0` LLVM text, verifies the manifest
 and counts instructions as in the [child read measurement](#measure-the-child-read-llvm-text).
-Match the printed input digest to the [recorded input](../../step-4-root-block.md#from-program-name-to-segment-contents)
+Match the printed input digest to the [recorded input](../../step-4-root-block.md#using-the-same-delivery-operation-for-seven-windows)
 before comparing sizes. This measurement cannot establish peak memory,
 explain a termination or verify the executable.
 

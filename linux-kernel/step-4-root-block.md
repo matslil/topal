@@ -2195,7 +2195,8 @@ the load rows matches the nine-module case with one additional
 newline. All nine content checks and expected observations appear in
 both the six-module and ten-module callers.
 
-The final ten-module file caller has 32,595 bytes including the
+Before [grouped deliveries](#using-the-same-delivery-operation-for-seven-windows)
+the ten-module file caller had 32,595 bytes including the
 preamble and library declarations. Using the [input digest format](tools/device-tree/ext4_queue_inputs.py)
 on that source and the ten dependencies gives
 `e22fd520008c790dd03fdcd07fd28106a30a54803694d9427a90962d71d3fb80`.
@@ -2303,6 +2304,50 @@ builds, manifest checks and result comparisons at `-O0` and `-O2`
 under 512 MiB without swap and 60 seconds per invocation. High-risk
 self-review covered evaluation order, inactive alternatives, source
 map stability, scope separation and the limits of these controls.
+
+### Using the same delivery operation for seven windows
+
+The [shared caller](tools/device-tree/test_ext4_program_ranges.py)
+passes each bitmap and data delivery to the [storage owner](#applying-completed-block-deliveries).
+The main file inspection, interpreter inspection and segment reader
+all use that operation. The caller still records the bitmap request
+before delivery and the data request observed by the reader. VFS
+confirmation remains a separate step. The three loops cover five
+metadata windows and two content windows. The zero tail issues no
+storage request.
+
+A source check intercepted the [combined comparison](#from-program-name-to-segment-contents)
+and [LLVM measurement](tools/device-tree/README.md#measure-the-combined-ext4-caller)
+before either ran. They supplied identical caller text and the same
+ten modules in identity order. The 32,285-byte caller and current
+dependencies give input SHA-256
+`16d3cc56d75adca62de9b6cac3462887d7ea0f7dfc1607d431b0c9cf2617aa48`.
+The expected output digest is unchanged. The manifest comparison
+confirmed that input for the hosted `-O0` text measurement.
+
+| Delivery loop | LLVM bytes | Main bytes | Main private calls | Main joins | Main field insertions |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| In each caller | 21,231,483 | 4,071,692 | 179 | 360 | 1,127 |
+| In ext4 | 21,255,418 | 3,756,114 | 173 | 354 | 1,064 |
+
+Both modules had 1,362 private definitions. The main function
+shrank while total text grew slightly. Both interpreter modes passed
+the complete comparison. The command ended with code 241 before
+confirming the first build. The cause remains unknown and both
+compiled results for the combined comparison remain open.
+
+The [interleaved comparison](#alternating-the-two-vfs-readers) passed
+in 121 seconds. It uses two descriptions of the same inode, returns
+to the first description after the second read and rejects a crossed
+receipt. It checks that an outstanding answer or active read withholds
+both versions and that the pair is available again after retirement.
+The six-module segment control passed in 134 seconds and the
+nine-module load input control in 123 seconds. All three controls
+passed both interpreter modes, hosted x86-64 builds, artifact checks
+and results at `-O0` and `-O2`. Each comparison used 512 MiB without
+swap and 60 seconds per invocation. High-risk self-review checked
+the delivery order, both observations, isolation of the other file
+and preservation of every expected byte in the combined case.
 
 ### Reading two interpreter windows on ext4
 

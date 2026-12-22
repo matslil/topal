@@ -33,14 +33,16 @@ stores is join-files (storage, second-store)
 """
 BLOCK_REPORTS = """
 no-reports : List ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int) is Empty
-after-pair : Function is { (state, selection) } state
-before-last : Function is { (state, selection) } selection
+deliver-blocks is filesystems ext4 program-storage-deliveries
+after-pair is filesystems ext4 program-delivery-storage
+before-last is filesystems ext4 program-delivery-request
 """
 
 
 def read_window(label, readers, stores, ticket, block, *, physical=30, payload="payload"):
     # All callers use fixed Topal bindings and two complete block
-    # observations. The file reader selects the actual transfer sizes.
+    # observations. The file reader selects both requests and processes
+    # the deliveries. Check its first request and the one before data.
     following = block + 1 if isinstance(block, int) else f"({block} + 1)"
     offset = physical * 1024 if isinstance(physical, int) else f"({physical} * 1024)"
     return f"""
@@ -49,7 +51,7 @@ def read_window(label, readers, stores, ticket, block, *, physical=30, payload="
 {label}-load is start-read ({stores}, (answer-read {label}-read, {label}-request))
 {label}-allocation is select-block (load {label}-load)
 {label}-reports is no-reports append (facts, {block}, 3072, 1024, bitmap) append (facts, {following}, {offset}, 1024, {payload})
-{label}-returned is {label}-reports fold ({label}-load, {label}-allocation) {{ (state, prior), report }} (deliver (state, (waiting is false, delivered is Some report)), select-block (load state))
+{label}-returned is deliver-blocks ({label}-load, {label}-reports)
 {label}-offer is after-pair {label}-returned
 {label}-piece is piece (load {label}-offer)
 {label}-collection is collect-piece ({label}-offer, offer-read ({label}-read, {label}-piece))
