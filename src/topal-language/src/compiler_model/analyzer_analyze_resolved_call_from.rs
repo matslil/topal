@@ -194,8 +194,10 @@ impl Analyzer {
                     static_context,
                     span: function_span,
                 } => {
-                    let mut callable_environment = environment.clone();
-                    callable_environment.extend(captures);
+                    let mut callable_environment = Cow::Borrowed(environment);
+                    if !captures.is_empty() {
+                        callable_environment.to_mut().extend(captures);
+                    }
                     let (_, analyzed) = self.analyze_collection_function(
                         &parameters,
                         &body,
@@ -532,7 +534,9 @@ impl Analyzer {
         }
         let previous_classifier_substitutions =
             std::mem::replace(&mut self.classifier_substitutions, classifier_substitutions);
-        let mut call_environment = environment.clone();
+        // Most calls have no private package fields. Read each initializer's
+        // facts from the caller even when another field has already been bound.
+        let mut call_environment = Cow::Borrowed(environment);
         for binding in &argument_bindings {
             if binding.value.value_type == CompilerType::Scope {
                 if self.in_function && matches!(binding.value.kind, CompilerExpressionKind::Root) {
@@ -551,7 +555,7 @@ impl Analyzer {
                             "opaque Scope packaged field",
                         )
                     })?;
-                call_environment.insert(
+                call_environment.to_mut().insert(
                     binding.storage_name.clone(),
                     BindingFacts {
                         storage_name: binding.storage_name.clone(),
@@ -592,7 +596,7 @@ impl Analyzer {
                     "Function aggregate packaged field without one exact callable identity per Function field",
                 ));
             }
-            call_environment.insert(
+            call_environment.to_mut().insert(
                 binding.storage_name.clone(),
                 BindingFacts {
                     storage_name: binding.storage_name.clone(),

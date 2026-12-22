@@ -4,6 +4,7 @@
 //! Extending it is how later compiler increments acquire semantics; the LLVM
 //! backend never reinterprets the source syntax itself.
 
+use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 

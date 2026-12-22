@@ -2720,6 +2720,35 @@ rows, took 232 seconds together. The six-module content case with
 supplied lookup and format decisions took 128 seconds. Neither
 standalone case verifies the full optimized handoff.
 
+### Sharing caller bindings during analysis
+
+The [seven windows](#carrying-idle-files-through-the-seven-windows)
+use the same reader and storage types in many calls. The checked
+compiler model used to copy the caller's entire binding table even
+when a call added no facts. [Named calls](../src/topal-language/src/compiler_model/analyzer_analyze_range_observation.rs),
+[package fields and anonymous calls](../src/topal-language/src/compiler_model/analyzer_analyze_resolved_call_from.rs)
+and [retained captures](../src/topal-language/src/compiler_model/analyzer_analyze_function_value_chain.rs)
+now borrow the caller's table until the first local binding. Field
+initializers still resolve against the caller. A collection step
+installs all its parameter bindings in one private copy, retaining
+the same order and the same check for duplicate names.
+
+Seven compiler-model tests passed. The [fold tests](../src/topal-language/src/compiler_model/tests/fold_product_rows_into_int.rs)
+include a step that shadows two Boolean bindings with integers. The
+caller still sees both Booleans after the fold. A duplicate parameter
+is rejected. The other cases check defining-context capture, live
+root forwarding, nested functions and the exact facts for packaged
+function aggregates and scopes.
+
+With both hosted tools rebuilt, the input, expected output and
+private function and main digests matched the [idle comparison](#carrying-idle-files-through-the-seven-windows).
+The verified LLVM text still had 20,364,125 bytes and 1,371 private
+definitions. The completed child maximum RSS for that text build was
+248,688 KiB. Both interpreter modes and the hosted `-O0` build,
+manifest and result passed. The `-O2` build again exceeded 60 seconds.
+The run ended after 142 seconds under 512 MiB without swap. These
+results establish no improvement in elapsed time or peak memory.
+
 ### Reading two interpreter windows on ext4
 
 The [storage comparison](tools/device-tree/README.md#check-interpreter-reads-on-ext4)
