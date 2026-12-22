@@ -562,14 +562,16 @@ views against the exhausted grants before returning the two rows.
 The [content case](step-4-root-block.md#reading-both-segments-after-grant-renewal)
 supplies those two rows and the five metadata requests. After
 renewal it checks both file reads and a 113-byte zero tail against
-the placement. The [combined case](step-4-root-block.md#using-one-file-cursor-in-the-seven-reads)
-connects both inspections to those content checks. Both interpreter
-modes, the separate LLVM text check and the hosted x86-64 `-O0`
-build, manifest and exact result passed. The bounded runner reported
-signal 15 for its direct child before confirmation of the `-O2`
-build. A [separate comparison](step-4-root-block.md#verifying-optimized-text-for-seven-reads)
-verified both unoptimized and optimized LLVM text for that input.
-The cause and optimized executable result remain open.
+the placement. The [combined case](step-4-root-block.md#renewing-both-files-before-the-segment-reads)
+connects both inspections to those content checks. Both callers use
+[paired renewal](step-4-root-block.md#renewing-both-grants-together)
+so an invalid grant for either file withholds the entire pair.
+Both interpreter modes, the separate LLVM text checks at `-O0`
+and `-O2` and the hosted x86-64 `-O0` executable comparison passed.
+The bounded runner reported signal 15 for its direct child before
+confirmation of the combined `-O2` executable build. The cause and
+optimized result remain open. The separate content case passed
+both executable comparisons.
 Live admission, page installation and execution remain open.
 The [storage owner](step-4-root-block.md#keeping-storage-between-private-reads)
 checks the original VFS ticket across a read clipped at EOF and

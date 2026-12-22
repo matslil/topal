@@ -75,18 +75,20 @@ read-metadata is {prior} fold (readers, as-idle stores, no-answers) {{ (held, av
 report : Function is {{ (r, s, a) }} (files is r, grants is s, replies is a)
 before is report read-metadata
 idle is before files
-spent is restore-files (before grants)
+spent is before grants
 """
 
 
+# TK-DEC-622. Keep the two idle files from inspection. Both replacements
+# must agree with the same pins and versions before either can be used.
 RENEW = """
 views is vfs immutable-file range-program-views
-snapshot is filesystems ext4 program-storage-versions
-renew is filesystems ext4 program-storage-renew
+renew is filesystems ext4 program-idle-renew-pair
 evidence is (pins, file-versions)
-more is renew ((spent, evidence), ((101, 41), (24, 24), (31, 33)))
-renewed is renew ((more, evidence), ((102, 42), (31, 31), (33, 35)))
-matched is snapshot (renewed, evidence)
+main-grant is ((101, 41), (24, 24), (31, 33))
+peer-grant is ((102, 42), (31, 31), (33, 35))
+renewed is renew ((spent, evidence), (main-grant, peer-grant))
+matched is idle-versions (renewed, evidence)
 place is policy elf-loads place-program
 ask is policy elf-loads segment-next
 advance is policy elf-loads segment-confirm
@@ -101,7 +103,7 @@ peer-input is {source_rows(PEER_INFO, [(0, 4, 0, 8192, 120, 120, 4096)])}
 order : List (Int, Int) is {display([(101, 41), (102, 42)])}
 """
 INSPECTED = BACKED_INPUTS + """
-spent is last-idle
+spent is last-end stores
 file-versions is inputs versions
 main-input is inputs main
 peer-input is inputs interpreter
@@ -148,7 +150,7 @@ sources is app-source append (33, 30, payload, peer-copy, no-tails)
 no-pieces : List (Optional (Int, Int, Int, Int, Int, Int, Boolean), Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int), Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)), Optional List Int) is Empty
 no-zeros : List (Optional (Int, Int, Int, Int, Int, Int, Boolean), Optional (Int, Int, Int, Int, Int), Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)) is Empty
 no-stale : List (Int, Int, Int) is Empty
-start-state is (idle, as-idle renewed, initial-plan, no-pieces, no-zeros, no-stale)
+start-state is (idle, renewed, initial-plan, no-pieces, no-zeros, no-stale)
 checked is sources fold start-state {{ (held, grants, plan, pieces, zeros, prior), (number, physical, contents, expected-bytes, tails) }} {{
 {indent(snapshot("available", "grants", "held"), "  ")}
   piece-request is ask (plan, available)

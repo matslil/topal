@@ -2901,6 +2901,53 @@ the manifest. These checks used synthetic records and mocks.
 The separate text builds cannot locate the failure in the earlier
 comparison. Optimized executable generation and results remain open.
 
+### Renewing both files before the segment reads
+
+The [two content callers](tools/device-tree/test_ext4_segment_reads.py)
+now pass the [idle pair from inspection](#renewing-both-grants-together)
+to a single renewal. The main file has exhausted its grant at 24
+and the interpreter at 31. The proposals use [31, 33) and [33, 35).
+The placement check takes its ordered versions from the renewed
+files and the same complete observations. Neither reader can begin
+a content window using a partial renewal.
+
+The [source and selection checks](tools/device-tree/README.md#compare-the-seven-window-inputs-and-expected-answer)
+passed for the full ten-module case. The file caller had 32,699 bytes
+and the input SHA-256 was
+`1d4dbece06dc204b1d3662efbf2b94b8b8e56c3e295a609d069886caaf0d4a85`.
+The expected output digest matched the [original](#from-program-name-to-segment-contents),
+including both pieces and the 113-byte zero tail.
+
+The [six-module control](tools/device-tree/README.md#check-segment-reads-after-renewal)
+with supplied lookup and format decisions passed in 84 seconds.
+Both interpreter modes, hosted x86-64 builds, manifests and exact
+results at `-O0` and `-O2` agreed on all five metadata answers,
+the new grants, both content windows and the zero tail.
+
+Both [text measurements](tools/device-tree/README.md#check-optimized-text-for-the-seven-reads)
+matched the ten-module input, profile, pipeline and output digest.
+The unoptimized private functions and main had SHA-256
+`34de84ad5b6fbab48b6847b10ebb222aa774962ef24fff51c256b83a3f2d7c49`.
+The 1,367 private definitions and 154 calls from main contributed
+to a module with 3,071 `phi`, 14,162 `insertvalue` and 13,952
+`extractvalue` lines. Main occupied 2,323,891 bytes.
+
+| Hosted x86-64 text | [Separate renewals](#verifying-optimized-text-for-seven-reads) in bytes | Paired renewal in bytes | Paired renewal completed child maximum RSS (KiB) |
+| --- | ---: | ---: | ---: |
+| `-O0` | 19,112,987 | 18,938,605 | 243,192 |
+| `-O2` | 21,493,806 | 21,340,015 | 243,120 |
+
+These are different source inputs. The sizes describe the generated
+text and the counters cover each separate text build only.
+
+The [complete comparison](tools/device-tree/README.md#check-both-segments-from-the-original-name)
+passed both interpreter modes and the hosted x86-64 `-O0` build,
+manifest and exact result. The bounded runner reported signal 15
+for its direct child (outer exit 241) before confirmation of the
+`-O2` build. The cause remains unknown. The optimized executable,
+manifest and result remain unverified. All comparisons retained
+512 MiB without swap and 60 seconds per invocation.
+
 ### Reading two interpreter windows on ext4
 
 The [storage comparison](tools/device-tree/README.md#check-interpreter-reads-on-ext4)
