@@ -52,7 +52,9 @@ enum LlValue {
     },
     Sum {
         tag: String,
-        payloads: Vec<Option<Box<Self>>>,
+        // A cloned binding shares every alternative until a capture must
+        // be attached to a particular copy. The LLVM slots stay unchanged.
+        payloads: std::rc::Rc<[Option<Box<Self>>]>,
         sum: CompilerSumType,
         // One complete immutable machine value, including a packed
         // branch result or aggregate phi. A field join can never reuse
@@ -194,7 +196,7 @@ fn attach_function_capture(
                 .iter()
                 .position(|alternative| alternative.name == *name)
                 .expect("checked capture path names a Sum alternative");
-            let payload = payloads[index]
+            let payload = std::rc::Rc::make_mut(payloads)[index]
                 .as_deref_mut()
                 .expect("checked capture path names a payload-bearing Sum alternative");
             attach_function_capture(payload, rest, storage_name, capture_value);

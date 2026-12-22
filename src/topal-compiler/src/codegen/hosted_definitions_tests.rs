@@ -68,6 +68,65 @@ fn private_body<'a>(llvm: &'a str, ty: &str, name: &str) -> &'a str {
 }
 
 #[test]
+fn sum_clones_share_slots_until_attaching_a_nested_capture() {
+    // TOPAL-COMPILER-SUM-001, TOPAL-COMPILER-SUM-FUNCTION-001.
+    use std::rc::Rc;
+    use topal_language::compiler::CompilerSumAlternative;
+
+    fn wrapped(name: &str, payload: CompilerType) -> CompilerType {
+        CompilerType::Sum(CompilerSumType {
+            name: name.into(),
+            positional: false,
+            alternatives: [
+                CompilerSumAlternative {
+                    name: "Present".into(),
+                    payload: Some(payload),
+                },
+                CompilerSumAlternative {
+                    name: "Missing".into(),
+                    payload: None,
+                },
+            ]
+            .into(),
+        })
+    }
+
+    let ty = wrapped("Envelope", wrapped("Operation", CompilerType::Function));
+    let original = zero_machine_value(&ty);
+    let mut copy = original.clone();
+    let LlValue::Sum {
+        payloads: prior, ..
+    } = &original
+    else {
+        unreachable!()
+    };
+    let LlValue::Sum { payloads, .. } = &copy else {
+        unreachable!()
+    };
+    assert!(Rc::ptr_eq(prior, payloads));
+    let path = CompilerAggregatePathElement::SumPayload("Present".into());
+    attach_function_capture(
+        &mut copy,
+        &[path.clone(), path],
+        "offset".into(),
+        LlValue::Int("%local".into()),
+    );
+    let LlValue::Sum { payloads, .. } = &copy else {
+        unreachable!()
+    };
+    assert!(!Rc::ptr_eq(prior, payloads));
+    assert!(prior[1].is_none() && payloads[1].is_none());
+    assert!(function_capture_value(&original, "offset").is_none());
+    assert_eq!(
+        function_capture_value(&copy, "offset").unwrap().integer(),
+        "%local"
+    );
+    let mut bindings = BTreeMap::new();
+    extend_function_capture_environment(&mut bindings, &copy);
+    assert_eq!(bindings["offset"].integer(), "%local");
+}
+
+#[test]
 fn unchanged_sums_use_the_exact_parameter_and_call_result() {
     // TOPAL-COMPILER-SUM-001, TOPAL-COMPILER-DEBUG-001
     let program = topal_language::compiler::analyze_for_compiler(

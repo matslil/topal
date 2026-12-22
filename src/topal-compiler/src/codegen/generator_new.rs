@@ -952,7 +952,9 @@ impl<'a> Generator<'a> {
             &mut self.debug,
         );
         let mut field_index = 0;
-        for (index, (alternative, payload)) in sum.alternatives.iter().zip(payloads).enumerate() {
+        for (index, (alternative, payload)) in
+            sum.alternatives.iter().zip(payloads.iter()).enumerate()
+        {
             if let Some(payload_type) = &alternative.payload {
                 field_index += 1;
                 if active.is_some_and(|selected| selected != index) {
@@ -1029,7 +1031,7 @@ impl<'a> Generator<'a> {
         }
         LlValue::Sum {
             tag,
-            payloads,
+            payloads: payloads.into(),
             sum: sum.clone(),
             // TOPAL-COMPILER-SUM-001. Forwarding a hosted parameter or
             // call result preserves its initialized slots. Keep projections

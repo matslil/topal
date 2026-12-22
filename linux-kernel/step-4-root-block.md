@@ -2540,6 +2540,37 @@ an optional argument. The outer map retained its original value.
 The [capture examples](../src/topal-compiler/src/codegen/tests/embeds_and_validates_canonical_native_serialization.rs),
 product fold and debug copy checks also passed within those six.
 
+### Sharing union payloads in the compiler
+
+The [private representation](../src/topal-compiler/src/codegen/ll_value.rs)
+previously copied every alternative's payload when a binding moved
+into a new environment. The two-file example carries several nested
+unions in each fold. A clone now shares an immutable slice of slots
+within the emitter. Attaching a function capture separates the changed
+copy at every shared union along the selected path. LLVM still sees
+the same complete declaration-ordered slots.
+
+Thirteen [selected compiler tests](../src/topal-compiler/src/codegen/hosted_definitions_tests.rs)
+passed, including a capture inside two nested unions. The test
+observed sharing before attachment, a distinct copy after it, an
+unchanged payload-free alternative and the capture only on the
+intended value. The emission checks covered initialized inactive
+fields, record order, nested tags, whole and field-wise joins,
+folds, forwarding and the [function examples](../src/topal-compiler/src/codegen/tests/embeds_and_validates_canonical_native_serialization.rs).
+
+With both [argument borrowing](#borrowing-bindings-while-evaluating-arguments)
+and shared slots, the [combined measurement](tools/device-tree/README.md#measure-the-combined-ext4-caller)
+matched the input and function digests at [`e590b04ea65b`](#keeping-complete-values-for-local-debug-copies).
+The fresh manifest matched all 20,656,485 bytes of verified LLVM
+text. All instruction and metadata counts matched.
+
+The seven-window comparison passed directory and file evaluation,
+then ended with code 241 without confirming the first build. Both
+compiled results remain open. The observation and provider controls
+passed both interpreter modes, builds, manifests and executions at
+`-O0` and `-O2`. These runs kept 512 MiB without swap and 60 seconds
+per invocation.
+
 ### Reading two interpreter windows on ext4
 
 The [storage comparison](tools/device-tree/README.md#check-interpreter-reads-on-ext4)

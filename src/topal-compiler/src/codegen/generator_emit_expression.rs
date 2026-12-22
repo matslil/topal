@@ -647,7 +647,7 @@ impl Generator<'_> {
                 }
                 LlValue::Sum {
                     tag: value.to_string(),
-                    payloads,
+                    payloads: payloads.into(),
                     sum: sum.clone(),
                     original: None,
                 }
