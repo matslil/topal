@@ -2871,6 +2871,36 @@ or identify the last compiler stage. The optimized build, manifest
 and executable result remain open. Both comparisons retained 512 MiB
 without swap and 60 seconds per invocation.
 
+### Verifying optimized text for seven reads
+
+The [text comparison](tools/device-tree/README.md#check-optimized-text-for-the-seven-reads)
+used the [same input](#using-one-file-cursor-in-the-seven-reads) for
+two separate compiler calls. The [compiler](../src/topal-compiler/src/toolchain.rs)
+assembles the module and verifies it after the selected passes. For
+`-O0` it publishes the original text. For `-O2` it asks LLVM to
+publish transformed text. Both stop before object generation.
+
+| Hosted x86-64 check | Verified LLVM bytes | Completed child maximum RSS (KiB) |
+| --- | ---: | ---: |
+| `-O0` | 19,112,987 | 246,804 |
+| `-O2` | 21,493,806 | 246,668 |
+
+Both manifests agreed with the caller, dependencies, target, profile,
+[optimization provenance](../src/topal-compiler/src/artifact.rs) and
+entire output digest. The unoptimized function digest also matched
+the preceding record. The optimized request used
+`llvm.default-pipeline/22`. Each call retained 512 MiB without swap
+and 60 seconds per invocation. Text sizes and completed child counters
+cannot establish the cost or outcome of an executable build.
+
+All eight [source and measurement checks](tools/device-tree/test_ext4_measurement.py)
+passed. The new cases check selection of the same caller and modules,
+accept transformed text without the original function names and
+withhold every count when the optimized pipeline is missing from
+the manifest. These checks used synthetic records and mocks.
+The separate text builds cannot locate the failure in the earlier
+comparison. Optimized executable generation and results remain open.
+
 ### Reading two interpreter windows on ext4
 
 The [storage comparison](tools/device-tree/README.md#check-interpreter-reads-on-ext4)

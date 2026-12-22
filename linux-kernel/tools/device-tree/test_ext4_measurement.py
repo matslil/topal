@@ -38,26 +38,71 @@ class SegmentInputChecks(unittest.TestCase):
             workspace.assert_not_called()
             output.assert_not_called()
 
+    def test_optimized_segment_selection(self):
+        case = measure.segment_case(optimized=True)
+        with patch.object(case, "measure") as build, patch.object(case, "output") as output:
+            case.test_from_name()
+        build.assert_called_once()
+        output.assert_not_called()
+        caller, modules = build.call_args.args
+        self.assertEqual(build.call_args.kwargs, {"optimized": True})
+        size, expected, _ = inputs.segment_inputs()
+        self.assertEqual(len(caller.encode()), size)
+        self.assertEqual(inputs.source_digest(caller.encode(), modules), expected)
+
 
 class MeasurementChecks(measure.Measurement, PublishedComparison):
     def output(self, command, source=""):
         self.fail("unexpected tool invocation")
 
-    def fixture(self, command):
+    def fixture(self, command, *, level=0, text=b"; synthetic module\n" + FUNCTIONS + b"; end\n"):
         source = self.work / "records.t"
         result = self.work / "records.ll"
-        self.assertEqual(command, [TOPALC, "-O0", "--target", TARGET, "--emit", "llvm-ir",
+        self.assertEqual(command, [TOPALC, f"-O{level}", "--target", TARGET, "--emit", "llvm-ir",
                                    "--library-root", self.app, "-o", result, source])
-        text = b"; synthetic module\n" + FUNCTIONS + b"; end\n"
         result.write_bytes(text)
         metadata = {
             "schema": "topal.native-artifact/1", "target_triple": TARGET,
-            "optimization": 0, "source_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
+            "optimization": level, "source_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
+            "provenance": ["topal.optimization-plan/1"],
             "dependencies": [],
             "native_slices": [{"kind": "llvm-ir", "sha256": hashlib.sha256(text).hexdigest()}],
         }
+        if level == 2:
+            metadata["provenance"].insert(0, "llvm.default-pipeline/22")
         (self.work / "records.ll.topal.json").write_text(json.dumps(metadata), encoding="utf-8")
         return b""
+
+    def test_optimized_text(self):
+        # A transformed module need not retain the private calls or main.
+        text = b"; synthetic transformed output\n"
+        report = io.StringIO()
+        with patch.object(self, "output", side_effect=lambda command: self.fixture(
+                command, level=2, text=text)) as output, contextlib.redirect_stdout(report):
+            self.measure("true\n", [], optimized=True)
+        output.assert_called_once()
+        self.assertTrue(self.measured)
+        self.assertIn(f"Verified -O2 LLVM bytes {len(text)}\n", report.getvalue())
+        self.assertNotIn("fastcc", report.getvalue())
+
+    def test_optimized_pipeline_required(self):
+        def overridden(command):
+            self.fixture(command, level=2)
+            path = self.work / "records.ll.topal.json"
+            metadata = json.loads(path.read_bytes())
+            metadata["provenance"] = ["topal.optimization-plan/1"]
+            path.write_text(json.dumps(metadata), encoding="utf-8")
+            return b""
+
+        report = io.StringIO()
+        with patch.object(self, "output", side_effect=overridden) as output, \
+                contextlib.redirect_stdout(report), self.assertRaisesRegex(
+                    AssertionError, "llvm.default-pipeline"):
+            self.measure("true\n", [], optimized=True)
+        output.assert_called_once()
+        self.assertEqual(self.stage, "manifest comparison")
+        self.assertFalse(self.measured)
+        self.assertEqual(report.getvalue(), "")
 
     def test_completed_child(self):
         report = io.StringIO()

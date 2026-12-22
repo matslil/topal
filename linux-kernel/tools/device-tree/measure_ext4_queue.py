@@ -33,16 +33,17 @@ class Measurement:
                                             queue.TREE, queue.FLAGS))
         self.measure(PREAMBLE + libraries + VFS_LIBRARY + body, [*modules, *self.vfs_modules])
 
-    def measure(self, caller, modules):
+    def measure(self, caller, modules, *, optimized=False):
         self.assertEqual(list(self.app.iterdir()), [])
         dependencies = self.stage_modules(modules)
         source = self.work / "records.t"
         data = caller.encode()
         source.write_bytes(data)
         result = self.work / "records.ll"
+        level = 2 if optimized else 0
         self.stage = "LLVM text build"
         prior_peak = child_peak()
-        self.assertEqual(self.output([TOPALC, "-O0", "--target", TARGET, "--emit", "llvm-ir",
+        self.assertEqual(self.output([TOPALC, f"-O{level}", "--target", TARGET, "--emit", "llvm-ir",
                                       "--library-root", self.app, "-o", result, source]), b"")
         peak = child_peak() if prior_peak == 0 else None
         self.stage = "manifest comparison"
@@ -51,12 +52,31 @@ class Measurement:
         self.assertEqual(metadata["dependencies"], dependencies)
         self.assertEqual(metadata["source_sha256"], hashlib.sha256(data).hexdigest())
         self.assertIs(type(metadata["optimization"]), int)
-        self.assertEqual(metadata["optimization"], 0)
+        self.assertEqual(metadata["optimization"], level)
+        # TOPAL-COMP-OPT-CONTROL-001. A profile number alone cannot
+        # distinguish a default pipeline from an explicit override.
+        passes = ["llvm.default-pipeline/22"] if optimized else []
+        self.assertEqual(metadata["provenance"], passes + ["topal.optimization-plan/1"])
         self.assertEqual(metadata["target_triple"], TARGET)
         with result.open("rb") as stream:
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
         self.assertEqual(metadata["native_slices"], [{"kind": "llvm-ir", "sha256": digest}])
-        self.stage = "instruction counts"
+        self.assertGreater(result.stat().st_size, 0)
+        inputs = input_digest(metadata["source_sha256"], dependencies)
+        if optimized:
+            # LLVM can inline or remove the functions identified by
+            # the unoptimized emitter. Only report the complete size.
+            print("Input SHA-256", inputs)
+            print("Verified -O2 LLVM bytes", result.stat().st_size)
+        else:
+            self.stage = "instruction counts"
+            self.count_instructions(result, inputs)
+        if peak is not None and peak > 0:
+            print("LLVM text build child max RSS (KiB)", peak)
+        self.measured = True
+        self.stage = "cleanup"
+
+    def count_instructions(self, result, inputs):
         definitions = projections = projection_bytes = joins = inserts = 0
         # Compare functions across temporary workspaces without rewriting the
         # source paths in debug metadata or relaxing the whole-file check.
@@ -102,7 +122,7 @@ class Measurement:
         self.assertFalse(private or main)
         self.assertGreater(definitions, 0)
         self.assertGreater(main_calls, 0)
-        print("Input SHA-256", input_digest(metadata["source_sha256"], dependencies))
+        print("Input SHA-256", inputs)
         print("Private fastcc and main SHA-256", functions.hexdigest())
         print("LLVM bytes", result.stat().st_size, "internal fastcc definitions", definitions,
               "phi lines", joins, "insertvalue lines", inserts,
@@ -111,20 +131,16 @@ class Measurement:
               "phi lines", main_joins, "insertvalue lines", main_inserts)
         print("Integer definitions", integers, "distinct", len(constants), "bytes", integer_bytes)
         print("Source locations", locations, "bytes", location_bytes)
-        if peak is not None and peak > 0:
-            print("LLVM text build child max RSS (KiB)", peak)
-        self.measured = True
-        self.stage = "cleanup"
 
 
-def segment_case():
+def segment_case(*, optimized=False):
     from test_ext4_segment_reads import Ext4InspectedSegments
 
     class SegmentText(Measurement, Ext4InspectedSegments):
         def compare_text(self, body, libraries, modules, answer, *, check_file=False):
             self.assertFalse(self.measured)
             caller, paths = segment_source(self, body, libraries, modules, check_file)
-            self.measure(caller, paths)
+            self.measure(caller, paths, optimized=optimized)
 
     return SegmentText("test_from_name")
 
@@ -137,7 +153,7 @@ def child_case(arguments):
     }
     method = cases.get(arguments)
     if method is None:
-        sys.exit("Expected no arguments, --publication, --retry or --segments.")
+        sys.exit("Expected no arguments, --publication, --retry or --segments [--optimized].")
 
     class ReadText(Measurement, queue.Ext4QueuePath):
         pass
@@ -147,7 +163,10 @@ def child_case(arguments):
 
 if __name__ == "__main__":
     arguments = tuple(sys.argv[1:])
-    case = segment_case() if arguments == ("--segments",) else child_case(arguments)
+    if arguments in (("--segments",), ("--segments", "--optimized")):
+        case = segment_case(optimized="--optimized" in arguments)
+    else:
+        case = child_case(arguments)
     run = case.run(unittest.TestResult())
     if not (run.wasSuccessful() and run.testsRun == 1 and case.measured):
         sys.exit(f"Ext4 measurement stopped during {case.stage}")

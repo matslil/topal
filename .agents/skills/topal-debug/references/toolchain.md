@@ -205,6 +205,16 @@ cannot identify a compiler phase, total simultaneous memory use or
 why a different command ended. Neither the counts nor the counter
 establish application behavior or a guest boot.
 
+For an [optimized text question](../../../../linux-kernel/tools/device-tree/README.md#check-optimized-text-for-the-seven-reads),
+check the input digest and the recorded profile first. A compiler
+can select different passes at the same profile through explicit
+controls. Check the [manifest provenance](../../../../src/topal-compiler/src/artifact.rs)
+against the [selected pipeline](../../../../src/topal-compiler/src/optimization.rs).
+Use the [mock checks](../../../../linux-kernel/tools/device-tree/test_ext4_measurement.py)
+for a missing pipeline. A separate verified text result leaves
+object generation, linking and execution unverified. It cannot
+locate a failure in a different invocation.
+
 ### Check compiler options without running a workload
 
 To check which profiles `topalc test` accepts, first read `Arguments::parse`

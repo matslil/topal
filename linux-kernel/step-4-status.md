@@ -567,7 +567,9 @@ connects both inspections to those content checks. Both interpreter
 modes, the separate LLVM text check and the hosted x86-64 `-O0`
 build, manifest and exact result passed. The bounded runner reported
 signal 15 for its direct child before confirmation of the `-O2`
-build. The cause and optimized result remain open.
+build. A [separate comparison](step-4-root-block.md#verifying-optimized-text-for-seven-reads)
+verified both unoptimized and optimized LLVM text for that input.
+The cause and optimized executable result remain open.
 Live admission, page installation and execution remain open.
 The [storage owner](step-4-root-block.md#keeping-storage-between-private-reads)
 checks the original VFS ticket across a read clipped at EOF and

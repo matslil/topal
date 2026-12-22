@@ -1039,6 +1039,32 @@ or verify the executable.
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/measure_ext4_queue.py --segments
 ```
 
+### Check optimized text for the seven reads
+
+To check whether the [ten-module caller](#measure-the-combined-ext4-caller)
+can produce verified optimized text, start with the [recorded result](../../step-4-root-block.md#verifying-optimized-text-for-seven-reads).
+For a changed input, check the [source selection](#compare-the-seven-window-inputs-and-expected-answer)
+and the [measurement](measure_ext4_queue.py) first. These [mock checks](test_ext4_measurement.py)
+cover the caller identity, transformed text and a missing pipeline.
+
+```sh
+rtk proxy python3 -B linux-kernel/tools/device-tree/test_ext4_measurement.py -f -v \
+  SegmentInputChecks.test_optimized_segment_selection MeasurementChecks.test_optimized_text \
+  MeasurementChecks.test_optimized_pipeline_required
+```
+
+Check the [compiler](../../../src/topal-compiler/src/toolchain.rs)
+still stops at LLVM text. Compare the input digest with the `-O0`
+measurement. Require the exact profile, `topal.optimization-plan/1`
+and, only at `-O2`, `llvm.default-pipeline/22` in the manifest.
+Verify the whole output before reporting bytes. LLVM may inline or
+remove functions, so the optimized comparison omits the private
+function counts. Neither measurement links or runs the application.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/measure_ext4_queue.py --segments --optimized
+```
+
 ### Check the interpreter from name to storage
 
 Use the [paired read builds](#build-the-tools-for-paired-ext4-reads).
