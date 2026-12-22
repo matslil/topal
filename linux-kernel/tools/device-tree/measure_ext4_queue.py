@@ -5,7 +5,7 @@ import json
 import sys
 import unittest
 
-from ext4_queue_inputs import input_digest
+from ext4_queue_inputs import input_digest, segment_source
 from published_directory import PREAMBLE, TARGET, TOPALC, VFS_LIBRARY
 from test_ext4 import BLOCK, BOARD, CRC, DIRECTORY, EXT4, EXTENTS, VIRTIO
 import test_ext4_queue_file as queue
@@ -118,22 +118,13 @@ class Measurement:
 
 
 def segment_case():
-    from published_directory import LINUX_LIBRARY
-    from test_elf_interpreter import FILE, POLICY, SELECTION, TABLE
-    from test_elf_loads import LOADS
-    from test_exec_lookup import LIBRARIES, LOOKUP, TREE
-    from test_ext4 import CHECKSUMS, FILESYSTEMS
     from test_ext4_segment_reads import Ext4InspectedSegments
 
     class SegmentText(Measurement, Ext4InspectedSegments):
         def compare_text(self, body, libraries, modules, answer, *, check_file=False):
             self.assertFalse(self.measured)
-            self.assertTrue(check_file)
-            self.assertEqual(modules, [CRC, EXT4, DIRECTORY, EXTENTS])
-            self.assertEqual(self.sources, [TABLE, SELECTION, LOADS, LOOKUP, FILE, TREE])
-            self.assertEqual(libraries, CHECKSUMS + FILESYSTEMS)
-            self.assertEqual(self.libraries, LINUX_LIBRARY + POLICY + LIBRARIES)
-            self.measure(PREAMBLE + libraries + self.libraries + body, [*modules, *self.sources])
+            caller, paths = segment_source(self, body, libraries, modules, check_file)
+            self.measure(caller, paths)
 
     return SegmentText("test_from_name")
 

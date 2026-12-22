@@ -181,6 +181,13 @@ two digests without staging files or starting a Topal tool. Compare each
 digest to its own record and stop there. A match says nothing about
 expected answers, compiler output or a missing execution result.
 
+For the [seven-window ext4 comparison](../../../../linux-kernel/tools/device-tree/README.md#compare-the-seven-window-inputs-and-expected-answer),
+check the two digests separately. One covers the caller and ten modules.
+The other covers the expected bytes including the final newline.
+Use the source comparison for this question. The similarly named LLVM
+measurement builds the caller. A changed input can still ask for the
+same answer, and a matching expectation leaves execution unverified.
+
 If a fresh comparison is necessary, review the [child read fixture](../../../../linux-kernel/tools/device-tree/test_ext4_queue_file.py),
 [selected modules](#review-the-selected-source-files) and
 [measurement path](../../../../linux-kernel/tools/device-tree/README.md#measure-the-child-read-llvm-text).

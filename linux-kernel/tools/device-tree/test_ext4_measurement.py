@@ -7,12 +7,36 @@ import json
 import unittest
 from unittest.mock import patch
 
+import ext4_queue_inputs as inputs
 import measure_ext4_queue as measure
 from published_directory import PublishedComparison, TARGET, TOPALC
 
 
 FUNCTIONS = (b"define internal fastcc void @sample() {\n  ret void\n}\n"
              b"define internal void @topal.main() {\n  call fastcc void @sample()\n  ret void\n}\n")
+
+
+class SegmentInputChecks(unittest.TestCase):
+    def test_expected_stdout(self):
+        # The original seven-window oracle includes the final newline.
+        # The input may change independently of this answer.
+        size, digest, answer = inputs.segment_inputs()
+        self.assertGreater(size, 0)
+        self.assertEqual(len(digest), 64)
+        self.assertEqual(answer, "e0c5343fef09a4792ac0c51199260df76271183c68be7db1afc246b55a662534")
+
+    def test_incomplete_sources(self):
+        from test_ext4_segment_reads import Ext4InspectedSegments
+
+        with patch.object(Ext4InspectedSegments, "sources", []), \
+                patch.object(inputs, "source_digest") as digest, \
+                patch.object(inputs.SourceOnly, "new_workspace") as workspace, \
+                patch.object(inputs.SourceOnly, "output") as output:
+            with self.assertRaisesRegex(AssertionError, "unexpected segment modules"):
+                inputs.segment_inputs()
+            digest.assert_not_called()
+            workspace.assert_not_called()
+            output.assert_not_called()
 
 
 class MeasurementChecks(measure.Measurement, PublishedComparison):

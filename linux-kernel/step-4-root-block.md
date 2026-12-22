@@ -2212,6 +2212,28 @@ without swap and 60 seconds per invocation. High-risk self-review
 covered the handoff between owners, stale observations, reader order,
 the independent byte checks and the limits of the compiler evidence.
 
+### Comparing the seven-window source and expected output
+
+The [source comparison](tools/device-tree/README.md#compare-the-seven-window-inputs-and-expected-answer)
+checks the exact module selection with the same function as the
+LLVM measurement. It computes a separate digest for the expected
+output. The [checks](tools/device-tree/test_ext4_measurement.py) passed
+for the original output digest and missing modules. The latter stopped
+before dependency hashing, workspace creation or tool use. The three
+mocked measurement checks passed too.
+
+The [two child fixtures](tools/device-tree/README.md#compare-the-child-read-inputs)
+also include the changed ext4 source at `3fcf8153da99`. The source
+comparison gave these new input digests.
+
+| Caller | SHA-256 |
+| --- | --- |
+| Publication | `05158978091c9f5608fabc91771caf8c6444a7d18eeb684ef0f4728338ad3001` |
+| Retry | `80d099b779f5ca9af83393dca11a2d6fc422eb8b5362d61dbe0bcb8dff4b3201` |
+
+These identify inputs only. Their earlier compiler measurements
+remain tied to the older inputs.
+
 ### Measuring the combined ext4 caller
 
 The [text measurement](tools/device-tree/README.md#measure-the-combined-ext4-caller)

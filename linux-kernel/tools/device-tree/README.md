@@ -993,6 +993,31 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4InspectedSegments.test_from_name
 ```
 
+### Compare the seven-window inputs and expected answer
+
+Review the [caller](test_ext4_segment_reads.py), the fixed inputs in
+[both files](test_ext4_program_files.py) and the [source comparison](ext4_queue_inputs.py).
+The `--segments` selection calls the source builder directly. It
+intercepts the comparison before workspace setup or tool use. It
+checks the library declarations and ten module paths before reading
+the modules. It reports the file caller length and hashes the source
+and ordered dependencies separately from the expected standard output.
+The output includes the terminating newline.
+
+```sh
+rtk proxy python3 -B linux-kernel/tools/device-tree/ext4_queue_inputs.py --segments
+```
+
+Compare the expected output digest with the [original observation](../../step-4-root-block.md#from-program-name-to-segment-contents).
+An input change can preserve that answer. Neither digest establishes
+that a tool produced it. The [source checks](test_ext4_measurement.py)
+also verify that removing modules stops the comparison before hashing.
+
+```sh
+rtk proxy python3 -B linux-kernel/tools/device-tree/test_ext4_measurement.py -f -v \
+  SegmentInputChecks.test_expected_stdout SegmentInputChecks.test_incomplete_sources
+```
+
 ### Measure the combined ext4 caller
 
 For a compiler output comparison, review the [ten modules and caller](#check-both-segments-from-the-original-name)
@@ -1757,7 +1782,9 @@ It refuses workspace creation and tool execution through the harness.
 rtk proxy python3 -B linux-kernel/tools/device-tree/ext4_queue_inputs.py
 ```
 
-Compare the two lines to the [inputs with private reader selection](../../step-4-root-block.md#retrying-a-child-read-after-a-failed-copy).
+Compare the two lines to the [inputs after adding program windows](../../step-4-root-block.md#comparing-the-seven-window-source-and-expected-output).
+The [private reader selection](../../step-4-root-block.md#retrying-a-child-read-after-a-failed-copy)
+predates that ext4 change.
 The earlier [publication](../../step-4-root-block.md#joining-whole-hosted-unions)
 and [retry](../../step-4-root-block.md#initializing-inactive-union-fields)
 measurements used a different version of the file owner. A missing
