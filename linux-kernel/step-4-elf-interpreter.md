@@ -428,6 +428,34 @@ nine seconds under 512 MiB with swap disabled. This checks the
 observations on synthetic state. The live owner must prevent use
 of saved views after a release.
 
+## Returning private keys and views together
+
+[TK-DEC-617](design/interpreter-file.md#tk-vfs-program-observation-001)
+lets the [VFS](kernel/vfs/immutable-file.t) report the keys and views
+of one set of idle readers in a single call. The [comparison](tools/device-tree/README.md#check-private-reader-selection)
+checks the complete main key, including the original path, the
+retained key and the view list for each state.
+
+| Reader state | Main description | Interpreter description | Views in order |
+| --- | --- | --- | --- |
+| Direct | 41 | None | Object 101 |
+| Two files | 41 | 42 | Objects 101 and 102 |
+| Released main, either read pending or peer answer outstanding | None | None | Empty |
+| Peer answer retired on an alias | 41 | 42 | Object 101 twice |
+
+During the pending peer read the ordinary consumer still observes
+both keys and the same outstanding request. After a successful
+five-byte read it can still obtain `hello` before retirement. The
+observation never retires a window or approves either file.
+
+The interpreter treated the original fixture name `one` as a
+callable. Distinct sample names fixed the field selections. Both
+the new case and the provider control passed directory and file
+interpretation, hosted x86-64 builds, artifact checks and results at
+`-O0` and `-O2` in 15 seconds with 512 MiB, swap disabled and 60
+seconds per invocation. High-risk self-review covered busy readers,
+the separate consumer query, aliases and the release boundary.
+
 ## Checking the interpreter table
 
 [TK-DEC-409 and 410](design/interpreter-file.md#tk-x64-elf-interpreter-table-001)

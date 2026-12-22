@@ -2704,6 +2704,17 @@ pub range-program-views is fn (files : ProgramRanges) -> List (Int, Int, (Int, I
     NoProgramRanges then empty
     PrivateRanges readers then reader-views readers
 
+# TK-DEC-617. Storage may use the keys only together with the complete
+# idle view set. The consumer of a pending window can still ask for its
+# keys separately without retiring that window.
+pub range-program-observation is fn (
+  files : ProgramRanges
+) -> Record (keys : Record (main : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), retained : Optional (Int, Int, List Int, Int, Int, Int, Int)), views : List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)))
+  current is range-program-views files
+  empty? current
+    true then (keys is range-program-keys NoProgramRanges, views is current)
+    false then (keys is range-program-keys files, views is current)
+
 select-reader is fn (
   (main : RangeMain, held : RangeRetention), request : (Int, Optional (Int, Int, Int, Int, Int))
 ) -> ProgramRanges

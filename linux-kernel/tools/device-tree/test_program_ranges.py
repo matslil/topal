@@ -37,6 +37,51 @@ CLOSED = "ProgramCloseResults (RangeMainReleased, RangeRetentionReleased)"
 
 
 class ProgramRanges(MainComparison):
+    def test_observation(self):
+        # TK-DEC-617. A key can identify a busy reader for its consumer.
+        # Only a complete idle observation can identify files to storage.
+        main = [(101, 41, BACKING)]
+        peer = (102, 42, PEER)
+        alias = (101, 42, BACKING)
+        other = (101, 41, KEY[2], 101, 5, 493, 42)
+        cases = []
+        bindings = []
+        for label, readers, original, retained, views in (
+            ("one", "direct", OPEN, None, main),
+            ("both", "pair", OPEN, Some(KEY), [*main, peer]),
+            ("unavailable", "(single-file closed)", "None", None, []),
+            ("on-main", "first", "None", None, []),
+            ("on-peer", "second", "None", None, []),
+            ("reply", "whole", "None", None, []),
+            ("idle", "(stop-read whole)", OPEN, Some(other), [*main, alias]),
+        ):
+            bindings.append(f"sample-{label} is observe {readers}\n{label}-keys is sample-{label} keys")
+            cases.extend([
+                (f"{label}-keys main", original),
+                (f"{label}-keys retained", display(retained)),
+                (f"sample-{label} views", display(views)),
+            ])
+        self.compare_main([
+            *cases,
+            ("busy-keys main", OPEN),
+            ("busy-keys retained", display(Some(KEY))),
+            ("pending-peer", OTHER),
+            ("received bytes", display(Some(b"hello"))),
+        ], f"""
+observe is vfs immutable-file range-program-observation
+alias is pin (seen, Some (source, final, 8, backing, 101))
+request is Some (101, 41, spelling, 101, 5, 493, 42)
+aliases is both-files ((main, alias, request), grant with (confirmed is request, view is backing))
+next is begin-read (aliases, (5, Some (8, 101, 42, 0, 5)))
+data : List Int is {display(b"hello")}
+piece is Some (backing, 0, data)
+whole is confirm-read ((next, piece), (Some (42, 0, 5), piece, done))
+""" + "\n".join(bindings) + """
+busy-keys is keys second
+pending-peer is ask-read second
+received is answer-read whole
+""", source=SETUP)
+
     def test_provider(self):
         # Two names can have the same object and view. Keep the two
         # different mount paths even across retirement of a window.

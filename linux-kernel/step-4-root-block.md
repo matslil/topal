@@ -4328,6 +4328,15 @@ following identities without running the child callers.
 | Publication | `711dbf185fc8bbbee4313ef97fad634a93045338444fa2532a6f579fc7d71fbb` |
 | Retry | `6fe84d5f875c63b52955a402eb01ab1cb67b24adc50eb90d98cf43d681151b95` |
 
+The [reader observation](step-4-elf-interpreter.md#returning-private-keys-and-views-together)
+changed the immutable file module. The same source check gave
+these identities without building the callers.
+
+| Caller | Input SHA-256 with the reader observation |
+| --- | --- |
+| Publication | `de577424942ef674eb9ec675a208a10651f21eb5745f1310ab17fb9f1072d50a` |
+| Retry | `bcde333ce03d9ce33e31c4f9a40ef68e91b63cf5f0ee24b399e842569840af73` |
+
 #### Limiting lookahead in large modules
 
 The interpreter and compiler share the [lexer](../src/topal-syntax/src/lib.rs)

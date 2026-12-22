@@ -179,6 +179,23 @@ must obtain them from the current state and separately establish the
 current approvals and [program identities](elf-files.md#tk-x64-elf-files-001).
 The list confers no authority to open, read or map a file.
 
+## TK-VFS-PROGRAM-OBSERVATION-001
+
+TK-DEC-617 binds the private reader keys and [ordered file views](#tk-vfs-program-views-001)
+used for a [storage check](elf-loads.md#tk-x64-elf-backed-inputs-001)
+to a single observation of the same reader state. Obtain all views
+first. Return the main key and any retained key with those views.
+For a direct file report only the main key and one view. For aliases
+keep both descriptions and both original spellings.
+
+If either view is unavailable, withhold both keys and every view.
+In particular a pending read or an answer awaiting retirement cannot
+supply even the idle peer's key through this operation. Preserve the
+separate key query for window consumers, which can still identify a
+busy reader. Neither query retires an answer. The owner must use a
+fresh observation on each transition and still verify permission,
+the accepted tables and the current storage versions independently.
+
 ## TK-X64-ELF-HEADER-001
 
 TK-DEC-408 adds a request for the interpreter header. Generate the
