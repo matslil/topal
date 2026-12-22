@@ -25,6 +25,11 @@ store is filesystems ext4 program-storage""" + STORAGE_CALLS + """
 provider is program (complete, (Some (q, 41, file-id), true))
 """
 STORAGE = STORAGE_SOURCE + "storage is store (provider, (101, 21, 25, 1024))\n"
+WINDOW_CALLS = """
+read-blocks is filesystems ext4 program-storage-window
+returned-store is filesystems ext4 program-window-storage
+window-report is filesystems ext4 program-window-report
+"""
 START = """
 no-bytes : Optional List Int is None
 pending is (ticket is Some (6, 101, 41, 0, 256), bytes is no-bytes)
@@ -43,6 +48,13 @@ resumed is finish (collected, answer)
 later is pending with (ticket is Some (2, 101, 41, 64, 56))
 tail-window is Some (41, file-id, 64, 56)
 tail-read is start-read (resumed, (later, tail-window))
+"""
+REPORTS = """
+none-sent : List ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int) is Empty
+allocation is (facts, 21, 3072, 1024, bitmap)
+contents is (facts, 22, 30720, 1024, payload)
+one-report is none-sent append allocation
+two-reports is one-report append contents
 """
 
 
@@ -68,6 +80,58 @@ payload is (numbered concat beyond) concat (pad9 select-index (124 .. 1024))
 
 
 class Ext4Storage(StorageComparison):
+    def test_window_reports(self):
+        # TK-DEC-618. Compare the requests and receipt with the single
+        # delivery path. A partial batch must still accept its next block.
+        self.compare_storage([
+            ("empty initial", plan(21, 3)),
+            ("empty prior", "None"),
+            ("empty piece", "None"),
+            ("select-block (load (returned-store started))", plan(21, 3)),
+            ("partial prior", plan(21, 3)),
+            ("partial piece", "None"),
+            ("select-block (load (returned-store allocated))", plan(22, 30)),
+            ("piece (load continued)", display(Some((VIEW, 0, DATA)))),
+            ("complete-report initial", plan(21, 3)),
+            ("complete-report prior", plan(22, 30)),
+            ("complete-report piece", display(Some((VIEW, 0, DATA)))),
+            ("observed-piece", display(Some((VIEW, 0, DATA)))),
+            ("select-block (load next-window)", plan(23, 3)),
+        ], START + DELIVERY + WINDOW_CALLS + REPORTS + """
+started is read-blocks (storage, (pending, window, none-sent))
+empty is window-report started
+allocated is read-blocks (storage, (pending, window, one-report))
+partial is window-report allocated
+continued is deliver (returned-store allocated, earlier)
+both is read-blocks (storage, (pending, window, two-reports))
+complete-report is window-report both
+accepted is collect-piece (returned-store both, (Some (41, 0, 120), complete-report piece, no-more))
+next-window is start-read (finish (accepted, answer), (later, tail-window))
+""")
+
+    def test_window_refusals(self):
+        # A bad last report preserves its request but withholds the
+        # piece. A failed start must not even expose a block request.
+        self.compare_storage([
+            ("wrong prior", plan(22, 30)),
+            ("wrong piece", "None"),
+            ("refused initial", "None"),
+            ("refused prior", "None"),
+            ("refused piece", "None"),
+            *refusals("returned-store crossed", "returned-store late", "returned-store busy",
+                      "returned-store completed", "returned-store mismatch"),
+        ], START + WINDOW_CALLS + REPORTS + """
+answer is pending with (bytes is Some (payload select-index (0 .. 120)))
+tail-window is Some (41, file-id, 64, 56)
+crossed is read-blocks (storage, (pending, window, one-report append allocation))
+wrong is window-report crossed
+late is read-blocks (storage, (pending, window, one-report append allocation append contents))
+busy is read-blocks (reading, (pending, window, two-reports))
+completed is read-blocks (storage, (answer, window, two-reports))
+mismatch is read-blocks (storage, (pending, tail-window, two-reports))
+refused is window-report mismatch
+""")
+
     def test_deliveries(self):
         # TK-DEC-616. Compare each boundary with the ordinary one-report
         # path. The observation identifies the request, never its success.
@@ -85,15 +149,10 @@ class Ext4Storage(StorageComparison):
             ("prior extra", "None"),
             ("prior late", "None"),
             *refusals("state crossed", "state extra", "state late", "state idle-report"),
-        ], START + DELIVERY + """
+        ], START + DELIVERY + REPORTS + """
 apply-reports is filesystems ext4 program-storage-deliveries
 state is filesystems ext4 program-delivery-storage
 prior is filesystems ext4 program-delivery-request
-none-sent : List ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int) is Empty
-allocation is (facts, 21, 3072, 1024, bitmap)
-contents is (facts, 22, 30720, 1024, payload)
-one-report is none-sent append allocation
-two-reports is one-report append contents
 empty is apply-reports (collected, none-sent)
 first-report is apply-reports (reading, one-report)
 both-reports is apply-reports (reading, two-reports)

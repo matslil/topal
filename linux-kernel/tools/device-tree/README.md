@@ -1071,6 +1071,22 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4Storage.test_deliveries
 ```
 
+### Check a program window and its requests
+
+Use the [paired read builds](#build-the-tools-for-paired-ext4-reads).
+The [window comparison](test_ext4_storage.py) uses a synthetic
+120-byte file and the four modules for [private storage](#check-private-storage-between-reads).
+Check the initial and pre-final requests against tickets 21 and 22.
+Continue a partial batch with the single-report operation. After a
+matching receipt, expect ticket 23. A repeated allocation report
+must withhold the piece, including when a valid block follows.
+Check busy storage, a completed answer and a mismatched request too.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_storage.py -f -v \
+  Ext4Storage.test_window_reports Ext4Storage.test_window_refusals
+```
+
 ### Check paired ext4 grants
 
 Use the [paired read builds](#build-the-tools-for-paired-ext4-reads).

@@ -4863,6 +4863,42 @@ pub program-delivery-request is fn (result : ProgramDeliveries) -> Optional ((In
   result
     ReturnedBlocks fields then delivered-request fields
 
+# TK-DEC-618. Keep both observations with the result of this window.
+# A pending request alone never establishes that a delivery succeeded.
+pub ProgramWindow is Union
+  ProgramWindowResult : (ProgramStorage, Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))
+
+pub program-storage-window is fn (
+  storage : ProgramStorage,
+  (answer : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int),
+   request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int),
+   deliveries : List ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
+) -> ProgramWindow
+  started is program-storage-start (storage, (answer, request))
+  initial is file-load-request (program-storage-load started)
+  returned is program-storage-deliveries (started, deliveries)
+  ProgramWindowResult (program-delivery-storage returned, initial, program-delivery-request returned)
+
+window-storage is fn (
+  (storage : ProgramStorage, initial : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)), prior : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))
+) -> ProgramStorage
+  storage
+
+pub program-window-storage is fn (window : ProgramWindow) -> ProgramStorage
+  window
+    ProgramWindowResult fields then window-storage fields
+
+window-report is fn (
+  (storage : ProgramStorage, initial : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)), prior : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))
+) -> Record (initial : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)), prior : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)), piece : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int))
+  (initial is initial, prior is prior, piece is file-load-piece (program-storage-load storage))
+
+pub program-window-report is fn (
+  window : ProgramWindow
+) -> Record (initial : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)), prior : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)), piece : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int))
+  window
+    ProgramWindowResult fields then window-report fields
+
 collect-program-piece is fn (
   (collection : FileCollection, ticket : (Int, Int, Int, Int, Int), grants : List (Int, Int), peer : ProgramBacking),
   report : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))

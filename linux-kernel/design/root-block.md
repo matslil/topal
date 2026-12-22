@@ -900,6 +900,24 @@ delivery while offering a piece invalidates the load. The owner still
 checks each request before submission, bounds the list and handles
 waiting, cancellation and VFS confirmation separately.
 
+## TK-EXT4-PROGRAM-WINDOW-001
+
+TK-DEC-618 groups the start of one [private read](#tk-ext4-program-storage-001)
+and its [completed deliveries](#tk-ext4-program-deliveries-001) in the
+storage owner. Take the pending VFS answer, provider request and ordered
+reports together. Return the resulting storage and one observation of
+the initial block request, the request before the last delivery and
+the piece available after all deliveries. The requests describe what
+was pending, even when the last report was refused.
+
+An empty list leaves the newly started read intact. A partial batch
+can continue from the returned storage. Neither case may invent a
+piece. A failed start cannot consume a report or offer bytes. Use the
+same checks as the separate operations, including for a completed
+answer, a busy owner or an invalid delivery followed by a valid one.
+The observation cannot acknowledge a read. The VFS still checks the
+piece and confirms the receipt before storage can return to idle.
+
 ## TK-EXT4-PROGRAM-PAIR-001
 
 TK-DEC-598 admits a second [private file](#tk-ext4-program-storage-001)

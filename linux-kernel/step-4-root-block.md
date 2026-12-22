@@ -2678,6 +2678,39 @@ covered receipt preservation, terminal states, the unchanged peer
 and the distinction between observing a request and accepting data.
 Live submission and cancellation remain with the storage owner.
 
+### Observing a program window
+
+[TK-DEC-618](design/root-block.md#tk-ext4-program-window-001)
+lets the [storage owner](kernel/filesystems/ext4.t) start a read and
+apply the completed reports as one operation. It uses the existing
+start and delivery checks. The caller can still obtain the resulting
+storage to continue a partial batch or submit a VFS receipt.
+
+The [comparison](tools/device-tree/README.md#check-a-program-window-and-its-requests)
+uses a request for 256 bytes at the start of a 120-byte file. With
+no reports, the first block request still asks for the bitmap with
+ticket 21. After that bitmap the file asks for block 30 with ticket
+22. A continuation with the single-report operation and a batch of
+both reports should yield the same 120 bytes. Confirming them leaves
+ticket 23 for the next window.
+
+Repeating the bitmap as the last report leaves the observation of
+ticket 22 but no piece. A subsequent matching block cannot repair
+the failed load. A mismatched provider request prevents even the
+first block request. Busy storage and a completed answer also refuse
+the start. These are synthetic data checks. They assume an owner that
+submits and retires each actual request in order.
+
+The initial combined case passed both interpreter modes, the hosted
+x86-64 `-O0` build, manifest and result. The `-O2` build exceeded 60
+seconds. The success and refusal cases now use separate callers with
+the same observations and limits.
+
+Both cases and the existing [delivery comparison](#applying-completed-block-deliveries)
+passed together in 298 seconds. Directory and file evaluation, hosted
+x86-64 builds, manifests and results agreed at `-O0` and `-O2` under
+512 MiB without swap and 60 seconds per invocation.
+
 ### Retaining both storage grants
 
 [TK-DEC-598](design/root-block.md#tk-ext4-program-pair-001)
