@@ -247,18 +247,22 @@ fn extend_function_capture_environment(
     environment: &mut BTreeMap<String, LlValue>,
     value: &LlValue,
 ) {
+    visit_function_captures(value, &mut |captures| {
+        environment.extend(captures.iter().cloned());
+    });
+}
+
+fn visit_function_captures(value: &LlValue, visit: &mut impl FnMut(&[(String, LlValue)])) {
     match value {
-        LlValue::Function { captures, .. } => {
-            environment.extend(captures.iter().cloned());
-        }
+        LlValue::Function { captures, .. } => visit(captures),
         LlValue::Tuple(fields) => {
             for field in fields {
-                extend_function_capture_environment(environment, field);
+                visit_function_captures(field, visit);
             }
         }
         LlValue::Record { fields, .. } => {
             for (_, field) in fields {
-                extend_function_capture_environment(environment, field);
+                visit_function_captures(field, visit);
             }
         }
         LlValue::List {
@@ -268,7 +272,7 @@ fn extend_function_capture_environment(
             function_captures, ..
         } => {
             for captures in function_captures {
-                environment.extend(captures.iter().cloned());
+                visit(captures);
             }
         }
         LlValue::Optional {
@@ -276,12 +280,10 @@ fn extend_function_capture_environment(
         }
         | LlValue::Result {
             function_captures, ..
-        } => {
-            environment.extend(function_captures.iter().cloned());
-        }
+        } => visit(function_captures),
         LlValue::Sum { payloads, .. } => {
             for payload in payloads.iter().flatten() {
-                extend_function_capture_environment(environment, payload);
+                visit_function_captures(payload, visit);
             }
         }
         _ => {}

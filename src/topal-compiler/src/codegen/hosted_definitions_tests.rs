@@ -1,6 +1,66 @@
 use super::*;
 use topal_language::compiler::{CompilerSourceModule, analyze_for_compiler_with_modules};
 
+#[test]
+fn argument_bindings_are_borrowed_until_the_first_capture() {
+    // TOPAL-COMPILER-FUNCTION-AGGREGATE-CAPTURE-001. A nested capture may
+    // shadow an existing name only during this call. Visit inputs once.
+    let enclosing = BTreeMap::from([("offset".into(), LlValue::Int("%outer".into()))]);
+    let mut seen = Vec::new();
+    let values = call_argument_values(&[0, 1, 2, 3], &enclosing, |&position, bindings| {
+        seen.push(position);
+        assert_eq!(std::ptr::eq(bindings, &enclosing), position < 2);
+        match position {
+            0 => LlValue::List {
+                value: "%list".into(),
+                element: CompilerType::Function,
+                function_captures: vec![Vec::new()],
+            },
+            1 => {
+                assert_eq!(bindings["offset"].integer(), "%outer");
+                LlValue::Tuple(vec![LlValue::Record {
+                    fields: vec![(
+                        "functions".into(),
+                        LlValue::List {
+                            value: "%nested".into(),
+                            element: CompilerType::Function,
+                            function_captures: vec![
+                                vec![("offset".into(), LlValue::Int("%first".into()))],
+                                vec![("offset".into(), LlValue::Int("%second".into()))],
+                            ],
+                        },
+                    )],
+                    order: vec!["0".into()],
+                }])
+            }
+            2 => LlValue::Optional {
+                value: "%optional".into(),
+                payload: CompilerType::Function,
+                function_captures: vec![("copy".into(), bindings["offset"].clone())],
+            },
+            3 => bindings["copy"].clone(),
+            _ => unreachable!(),
+        }
+    });
+    assert_eq!(seen, [0, 1, 2, 3]);
+    assert_eq!(values[3].integer(), "%second");
+    assert_eq!(enclosing["offset"].integer(), "%outer");
+    assert!(!enclosing.contains_key("copy"));
+}
+
+#[test]
+fn ordinary_arguments_share_the_enclosing_bindings() {
+    let enclosing = BTreeMap::from([("input".into(), LlValue::Int("%input".into()))]);
+    let mut emit = |_: &usize, bindings: &BTreeMap<String, LlValue>| {
+        assert!(std::ptr::eq(bindings, &enclosing));
+        bindings["input"].clone()
+    };
+    assert!(call_argument_values(&[], &enclosing, &mut emit).is_empty());
+    let values = call_argument_values(&[0, 1, 2], &enclosing, &mut emit);
+    assert_eq!(values.len(), 3);
+    assert!(values.iter().all(|value| value.integer() == "%input"));
+}
+
 fn private_body<'a>(llvm: &'a str, ty: &str, name: &str) -> &'a str {
     let signature = format!("define internal fastcc {ty} @topal.fn.{name}.");
     let (_, definition) = llvm.split_once(&signature).expect("private definition");

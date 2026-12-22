@@ -2517,6 +2517,29 @@ controls passed in directory and file mode and at `-O0` and `-O2`,
 including manifest and result checks. These comparisons kept the
 512 MiB limit without swap and 60 seconds per invocation.
 
+### Borrowing bindings while evaluating arguments
+
+The [hosted call emitter](../src/topal-compiler/src/codegen/generator_emit_expression_remaining.rs)
+uses the [same argument traversal](../src/topal-compiler/src/codegen/generator_tail_step.rs)
+as a tail step. It used to copy the enclosing map for every call.
+In the seven-window caller that map includes all earlier reader,
+inspection and storage states. A later argument needs a private map
+only when an earlier argument contributes captured values.
+
+The traversal now borrows the map until the first nonempty capture
+group with another argument left to evaluate. The [capture visitor](../src/topal-compiler/src/codegen/ll_value.rs)
+keeps the existing depth-first order. The final operand cannot supply
+captures to another operand in that call. Its result still carries
+its own captures.
+
+Six [in-memory checks](../src/topal-compiler/src/codegen/hosted_definitions_tests.rs)
+passed. The argument tests compared the identity of the map during
+evaluation, including an empty capture group and a nested list that
+shadows a name twice. The fourth operand saw the second value through
+an optional argument. The outer map retained its original value.
+The [capture examples](../src/topal-compiler/src/codegen/tests/embeds_and_validates_canonical_native_serialization.rs),
+product fold and debug copy checks also passed within those six.
+
 ### Reading two interpreter windows on ext4
 
 The [storage comparison](tools/device-tree/README.md#check-interpreter-reads-on-ext4)
