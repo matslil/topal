@@ -979,11 +979,12 @@ readers cannot supply a completed layout. All observations use invented
 data in a hosted comparison.
 
 Each window uses the [ext4 storage operation](#check-a-program-window-and-its-requests)
-with one bitmap and one data report. Confirm that the approval check
-and the storage comparison use the [same reader observation](#check-private-reader-selection).
-The [verification record](../../step-4-root-block.md#applying-the-storage-window-to-both-files)
-confirms both interpreter results and a separate LLVM text build.
-The first executable build is still unconfirmed.
+with one bitmap and one data report. Only [idle files](#check-idle-files-between-program-windows)
+pass to the next window. Confirm that the approval check and the
+storage comparison use the [same reader observation](#check-private-reader-selection).
+The [verification record](../../step-4-root-block.md#carrying-idle-files-through-the-seven-windows)
+confirms both interpreter results, the hosted `-O0` executable
+comparison and a separate LLVM text build. The `-O2` build timed out.
 Keep the complete comparison below as the acceptance check for a change
 to the workload or compiler. A successful interpreter result alone
 leaves the two hosted compiler profiles open.
@@ -1025,7 +1026,7 @@ and the [measurement](measure_ext4_queue.py). The `--segments` case
 intercepts that caller before either interpreter. It checks the source
 selection, builds verified hosted `-O0` LLVM text, checks the manifest
 and counts instructions as in the [child read measurement](#measure-the-child-read-llvm-text).
-Match the printed input digest to the [recorded input](../../step-4-root-block.md#applying-the-storage-window-to-both-files)
+Match the printed input digest to the [recorded input](../../step-4-root-block.md#carrying-idle-files-through-the-seven-windows)
 before comparing sizes. The [completed child counter](#measure-the-child-read-llvm-text)
 cannot establish the whole command's peak memory, explain a termination
 or verify the executable.

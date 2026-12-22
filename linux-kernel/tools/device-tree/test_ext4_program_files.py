@@ -19,7 +19,7 @@ from test_ext4_interpreter_acquire import (
 )
 from test_ext4_program_acquire import root_file
 from test_ext4_program_ranges import NO_REPORTS, confirm_window, window_inputs
-from test_ext4_storage import STORAGE_CALLS, WINDOW_CALLS
+from test_ext4_storage import IDLE_CALLS, STORAGE_CALLS, WINDOW_CALLS
 from test_program_ranges import CLOSED, READERS
 
 
@@ -56,15 +56,15 @@ PEER_PROGRESS = """
 
 
 def volume_window(label, readers, stores, ticket, block, *, physical, payload):
-    # TK-DEC-618. Read both block requests and the offered piece from
-    # one window. The VFS must still accept and confirm that exact piece.
+    # TK-DEC-618, TK-DEC-619. Only the matching VFS answer can return
+    # the idle files needed by the next step.
     request, reports = window_inputs(label, readers, ticket, block, physical, payload)
     return request + f"""
 {reports}
-{label}-returned is read-blocks ({stores}, (answer-read {label}-read, {label}-request, {label}-reports))
+{label}-returned is read-blocks (restore-files {stores}, (answer-read {label}-read, {label}-request, {label}-reports))
 {label}-report is window-report {label}-returned
 {label}-offer is returned-store {label}-returned
-{label}-piece is {label}-report piece""" + confirm_window(label)
+{label}-piece is {label}-report piece""" + confirm_window(label, finish="finish-window")
 
 
 def file_windows(label, readers, storage, inspection, blocks, *, peer=False):
@@ -90,7 +90,7 @@ no-windows : List (Int, List Int) is Empty
     pattern = "number" if peer else "(number, decisions)"
     return f"""
 {steps}
-{label}-start is ({readers}, {storage}, {inspection}, no-windows-seen)
+{label}-start is ({readers}, as-idle {storage}, {inspection}, no-windows-seen)
 {label}-reads is {label}-blocks fold {label}-start {{ (held, available, inspection, seen), {pattern} }} {{
 {indent(delivery.strip(), "  ")}
 {(PEER_PROGRESS if peer else MAIN_PROGRESS).rstrip()}
@@ -99,7 +99,7 @@ no-windows : List (Int, List Int) is Empty
 }}
 {label}-end is window-result {label}-reads
 {label}-next is {label}-end files
-{label}-idle is {label}-end stores
+{label}-idle is restore-files ({label}-end stores)
 {label}-state is {label}-end phase
 {label}-answer is answer-read {label}-next
 """
@@ -128,7 +128,7 @@ def load_windows():
 
 
 class ProgramVolumeComparison(InterpreterComparison):
-    operations = STORAGE_CALLS + READERS + NO_REPORTS + WINDOW_CALLS
+    operations = STORAGE_CALLS + READERS + NO_REPORTS + WINDOW_CALLS + IDLE_CALLS
 
     def records(self, windows):
         prefix, table, name, peer_head, peer_table = (data for _, _, data in windows)

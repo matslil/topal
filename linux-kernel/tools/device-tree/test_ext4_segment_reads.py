@@ -67,7 +67,7 @@ def metadata(windows):
                              physical="physical", payload="contents")
     return "\n".join(steps) + f"""
 no-answers : List (Optional (Int, Int, Int, Int, Int), Optional List Int) is Empty
-read-metadata is {prior} fold (readers, stores, no-answers) {{ (held, available, answers), (request-key, number, physical, contents) }} {{
+read-metadata is {prior} fold (readers, as-idle stores, no-answers) {{ (held, available, answers), (request-key, number, physical, contents) }} {{
 {indent(delivery.strip(), "  ")}
   receipt is (part-answer ticket, part-answer bytes)
   (stop-read part-next, part-idle, answers append receipt)
@@ -75,7 +75,7 @@ read-metadata is {prior} fold (readers, stores, no-answers) {{ (held, available,
 report : Function is {{ (r, s, a) }} (files is r, grants is s, replies is a)
 before is report read-metadata
 idle is before files
-spent is before grants
+spent is restore-files (before grants)
 """
 
 
@@ -131,7 +131,7 @@ def segments(*, inspected):
                          f"(opening, ({name}-keys main, caller))")
             current = f"versions (files, ({name}-approval, {name}-keys))"
             pins = f"{name}-files views"
-        lines.append(f"{name} is snapshot ({grants}, ({pins}, {current}))")
+        lines.append(f"{name} is idle-versions ({grants}, ({pins}, {current}))")
         return "\n".join(lines)
 
     # Each file supplies one content window and a list of zero lengths.
@@ -145,7 +145,7 @@ app-source is no-sources append (31, 27, app-block, main-copy, no-tails append 1
 sources is app-source append (33, 30, payload, peer-copy, no-tails)
 no-pieces : List (Optional (Int, Int, Int, Int, Int, Int, Boolean), Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int), Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)), Optional List Int) is Empty
 no-zeros : List (Optional (Int, Int, Int, Int, Int, Int, Boolean), Optional (Int, Int, Int, Int, Int), Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)) is Empty
-start-state is (idle, renewed, initial-plan, no-pieces, no-zeros, matched)
+start-state is (idle, as-idle renewed, initial-plan, no-pieces, no-zeros, matched)
 checked is sources fold start-state {{ (held, grants, plan, pieces, zeros, prior), (number, physical, contents, expected-bytes, tails) }} {{
 {indent(snapshot("available", "grants", "held"), "  ")}
   piece-request is ask (plan, available)

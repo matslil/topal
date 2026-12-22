@@ -2661,6 +2661,65 @@ comparison kept 512 MiB without swap and 60 seconds per invocation.
 These controls leave the compiled handoff between inspection and
 content unverified.
 
+### Carrying idle files through the seven windows
+
+The [inspection](tools/device-tree/test_ext4_program_files.py) and
+[segment](tools/device-tree/test_ext4_segment_reads.py) loops now
+carry the [idle files](#retaining-only-idle-files-between-reads)
+between windows. Starting a read restores the store from those files.
+The next step depends on the idle result of the matching VFS answer.
+Checking file versions still requires the current views and approvals.
+The outstanding VFS answer must withhold those views even after the
+storage side has returned to idle.
+
+The [source check](tools/device-tree/README.md#compare-the-seven-window-inputs-and-expected-answer)
+gave 32,844 bytes for the file caller and input SHA-256
+`45b69ebddbfb154524231436f5ba0675eb9b3f10429c456cfe890889a75a9532`.
+The expected output digest matched the [original](#from-program-name-to-segment-contents).
+The [text measurement](tools/device-tree/README.md#measure-the-combined-ext4-caller)
+matched that input and the complete hosted `-O0` manifest. The private
+functions and main had SHA-256
+`c369da1c8e30cf7143c3459390b4145f3fe00b2e6f7e3ade4fca8c5a34587095`.
+
+| Hosted LLVM observation | [Full storage in loops](#applying-the-storage-window-to-both-files) | Idle files in loops |
+| --- | ---: | ---: |
+| Private definitions | 1,368 | 1,371 |
+| Calls from main | 151 | 159 |
+| Bytes in main | 2,992,876 | 2,552,967 |
+| Bytes in the module | 20,973,040 | 20,364,125 |
+| `phi` lines | 3,068 | 3,070 |
+| `insertvalue` lines | 14,092 | 14,106 |
+| `extractvalue` lines | 13,927 | 13,949 |
+
+The idle representation adds calls but reduces the amount of text
+for the caller and the module. The completed child maximum RSS was
+246,100 KiB for the text build. This covers neither simultaneous
+memory use nor the executable build.
+
+The [complete comparison](tools/device-tree/README.md#check-both-segments-from-the-original-name)
+passed both interpreter modes and, for the first time, the hosted
+x86-64 `-O0` build, artifact check and result. This checks the
+handoff from the original name through five inspection reads to the
+two content reads, 113 zero bytes and refusal after release. The
+`-O2` compiler invocation exceeded its 60-second deadline. There is
+no confirmed optimized artifact or result. The run stopped after
+141 seconds under 512 MiB without swap.
+
+The [bounded runner](../scripts/run_bounded.py) reported status 1
+for its direct child after the test framework reported the timeout.
+The [mocked statuses](../scripts/run_bounded_test.py) check that the
+runner distinguishes an ordinary exit from termination by a signal
+without changing the return value or launch. Older outer statuses
+of 241 lack this distinction. The timeout and the successful
+unoptimized comparison do not explain those earlier exits.
+
+The standalone comparisons passed both interpreter modes, both hosted
+compiler profiles, manifest checks and result comparisons under the
+same limits. The two nine-module inspections, including the load
+rows, took 232 seconds together. The six-module content case with
+supplied lookup and format decisions took 128 seconds. Neither
+standalone case verifies the full optimized handoff.
+
 ### Reading two interpreter windows on ext4
 
 The [storage comparison](tools/device-tree/README.md#check-interpreter-reads-on-ext4)

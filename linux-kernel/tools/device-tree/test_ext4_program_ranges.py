@@ -53,12 +53,12 @@ def window_inputs(label, readers, ticket, block, physical, payload):
     return request, reports
 
 
-def confirm_window(label):
+def confirm_window(label, *, finish="finish"):
     return f"""
 {label}-collection is collect-piece ({label}-offer, offer-read ({label}-read, {label}-piece))
 {label}-next is confirm-read (({label}-read, {label}-piece), confirm {label}-collection)
 {label}-answer is answer-read {label}-next
-{label}-idle is finish ({label}-collection, {label}-answer)
+{label}-idle is {finish} ({label}-collection, {label}-answer)
 """
 
 
