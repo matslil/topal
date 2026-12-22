@@ -289,6 +289,40 @@ last is resume (checked, (waiting is false, delivered is Some (facts, 21, 30720,
 final-step is take (last, (Some (1, 2, 3), Some (version, 2, suffix-bytes), no-window))
 """, amount=2, grant=(18, 22, 1024))
 
+    def test_hole_after_last_ticket(self):
+        # TK-DEC-621. The bitmap and data use the entire grant. Both
+        # readers can still offer the hole after the accepted bytes.
+        data = self.bind_block("payload", bytes(1022) + b"ab")
+        copied = self.bind("copied", b"ab")
+        first = display(Some((version(1027), 1022, b"ab")))
+        hole = display(Some((version(1027), 1024, bytes(3))))
+        self.compare_load([
+            ("query initial", plan(18, 3)),
+            ("select-direct (direct, (18, 1024))", plan(18, 3)),
+            ("query allocated", plan(19, 30)),
+            ("select-direct (mapped, (19, 1024))", plan(19, 30)),
+            ("piece offered", first),
+            ("view-direct received", first),
+            ("phase (accept (offered, (no-piece, rest)))", "FileLoadUnavailable"),
+            ("phase second", "FileLoadOffering"),
+            ("query second", "None"),
+            ("select-direct (following, (20, 1024))", "None"),
+            ("piece second", hole),
+            ("view-direct following", hole),
+            ("phase done", "FileLoadComplete"),
+        ], data + copied + FIRST + """
+rest is Some (version, 1024, 3)
+second is accept (offered, (Some (version, 1022, copied), rest))
+done is accept (second, (Some (version, 1024, pad0 append 0), no-window))
+select-direct is filesystems ext4 file-request
+deliver-direct is filesystems ext4 file-return
+view-direct is filesystems ext4 range-piece
+direct is filesystems ext4 range-read (member, window)
+mapped is deliver-direct ((direct, 18, 1024), mask delivered)
+received is deliver-direct ((mapped, 19, 1024), content delivered)
+following is filesystems ext4 file-accept (received, (1022, copied))
+""", position=1022, amount=5, size=1027)
+
     def test_two_blocks(self):
         # The second logical block is earlier on disk. A second allocation
         # check uses the next ticket, even on the same group bitmap.

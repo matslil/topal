@@ -2842,6 +2842,35 @@ both interpreter modes, both hosted builds, manifests and results at
 comparisons retained 512 MiB without swap and 60 seconds per invocation.
 The files and segment contents are synthetic data. No guest ran.
 
+### Using one file cursor in the seven reads
+
+The [shared step](#sharing-a-cursor-between-file-interfaces) changes
+the ext4 dependency. Both [source checks](tools/device-tree/README.md#compare-the-seven-window-inputs-and-expected-answer)
+passed. The file caller still had 32,729 bytes and the expected output
+digest matched the [original](#from-program-name-to-segment-contents).
+The input SHA-256 was
+`ea14f42f2f99c05019476d04ef8f05cbba53e871c567ad06e629378ef14a3ca9`.
+The [LLVM text comparison](tools/device-tree/README.md#measure-the-combined-ext4-caller)
+matched that input and the complete manifest. The private functions
+and main had SHA-256
+`88a8f640cf497f9692555b8792d15f4583d701dd159798e1782c36440a58c40b`.
+
+The module shrank from [19,219,359 bytes](#keeping-a-transfer-through-all-seven-reads)
+to 19,112,987. The 1,364 private definitions, 156 calls from main
+and 2,393,469 bytes in main stayed the same. The module had 3,070
+`phi`, 14,116 `insertvalue` and 13,931 `extractvalue` lines. The
+completed child maximum RSS for the text build was 246,544 KiB.
+This comparison measures generated text only.
+
+The [complete comparison](tools/device-tree/README.md#check-both-segments-from-the-original-name)
+passed both interpreter modes and the hosted x86-64 `-O0` build,
+manifest and exact result. The bounded runner reported that its
+direct child terminated by signal 15 (outer exit 241) before the
+`-O2` build was confirmed. The report does not establish a cause
+or identify the last compiler stage. The optimized build, manifest
+and executable result remain open. Both comparisons retained 512 MiB
+without swap and 60 seconds per invocation.
+
 ### Reading two interpreter windows on ext4
 
 The [storage comparison](tools/device-tree/README.md#check-interpreter-reads-on-ext4)
@@ -3799,6 +3828,46 @@ tuple containing a file cursor. Binding its fields individually kept
 the same values within the supported parameter forms. All seven passed
 again in 372 seconds with the single retained cursor and the
 [updated hosted compiler](#passing-an-unchanged-union-between-functions).
+
+#### Sharing a cursor between file interfaces
+
+[TK-DEC-621](design/root-block.md#tk-ext4-file-load-001) gives the
+[direct reader and loader](kernel/filesystems/ext4.t) a common
+`FileStep`. Previously, the scheduler consumed a `FileRead` with
+cursor fields in both the waiting and piece alternatives. The
+internal step now holds one cursor alongside the action. The loader
+applies its own ticket and capacity checks to a block action. The
+direct interface still returns `WaitingFile`, `FilePiece` or
+`UnavailableFileRead`. Both retain the original target, extent
+map, remaining count and consumed tickets when advancing.
+
+The [new comparison](tools/device-tree/test_ext4_file_load.py) asks
+for five bytes starting two bytes before the end of block 30.
+Tickets 18 and 19 select the allocation bitmap and block 30. The
+second logical block is a hole. Both interfaces offer `ab` at 1022
+and, after acceptance, three zeros at 1024 with no further request.
+The loader has no ticket left. It refuses to advance without the
+receipt and finishes only after confirmation of the zeros.
+
+Six [loader cases](tools/device-tree/README.md#check-the-ext4-file-loader)
+passed in 114 seconds. They covered this boundary, admission, reports,
+two initialized blocks, sparse pieces and receipt checks. Six [direct
+cases](tools/device-tree/README.md#check-a-regular-file-read) passed
+in 99 seconds. They covered a partial read, checked continuation,
+pending and late failures, sparse EOF and ticket reuse. Each case
+passed both interpreter modes and the hosted x86-64 builds, manifests
+and exact results at `-O0` and `-O2`. The comparisons kept 512 MiB
+without swap and 60 seconds per invocation. The [seven reads](#using-one-file-cursor-in-the-seven-reads)
+exercise the same step through the program loader.
+
+The [child source comparison](tools/device-tree/README.md#compare-the-child-read-inputs)
+identified both callers with the changed ext4 module. It did not
+build or run either caller.
+
+| Caller | SHA-256 |
+| --- | --- |
+| Publication | `2de68704515382a974564804448d9c244d2e33c823705dfef95e3dd7cdc002eb` |
+| Retry | `827752aec41693d9e548595c6c5e59ef826e424e3e2bc18086a2964c289b75df` |
 
 #### Retaining the opened file for a read
 

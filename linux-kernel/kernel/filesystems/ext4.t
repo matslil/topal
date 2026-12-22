@@ -2396,21 +2396,44 @@ pub FileRead is Union
   WaitingFile : (FileCursor, Int, Int, WalkRead)
   FilePiece : (FileCursor, List Int)
 
+# TK-DEC-621. The direct reader and the loader share the cursor and
+# the next action. Only a direct caller needs the public FileRead.
+FileLoadAction is Union
+  LoadBlock : (Int, Int, WalkRead)
+  OfferBytes : List Int
+
+FileStep is Union
+  NoFileStep
+  FileStepAt : (FileCursor, FileLoadAction)
+
+waiting-file is fn (cursor : FileCursor, (skip : Int, amount : Int, action : WalkRead)) -> FileRead
+  WaitingFile (cursor, skip, amount, action)
+
+observed-action is fn ((cursor : FileCursor, action : FileLoadAction)) -> FileRead
+  action
+    LoadBlock fields then waiting-file (cursor, fields)
+    OfferBytes bytes then FilePiece (cursor, bytes)
+
+observed-step is fn (step : FileStep) -> FileRead
+  step
+    NoFileStep then UnavailableFileRead
+    FileStepAt fields then observed-action fields
+
 piece-plan is fn (
   (cursor : FileCursor, skip : Int, amount : Int),
   plan : BlockPlan
-) -> FileRead
+) -> FileStep
   plan
-    MappedRootBlock fields then WaitingFile (cursor, skip, amount, NeedMap plan)
-    otherwise UnavailableFileRead
+    MappedRootBlock fields then FileStepAt (cursor, LoadBlock (skip, amount, NeedMap plan))
+    otherwise NoFileStep
 
 file-piece is fn (
   (cursor : FileCursor, region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), checks : (Int, Int, Int, Int), length : Int, flags : Int),
   (logical : Int, skip : Int, amount : Int, stored : Boolean, physical : Int, start : Int, stop : Int)
-) -> FileRead
+) -> FileStep
   basis is (region, tickets, layout, metadata, checks, length, flags, logical)
   stored
-    false then FilePiece (cursor, zeros amount)
+    false then FileStepAt (cursor, OfferBytes (zeros amount))
     true then piece-plan ((cursor, skip, amount), local-run (basis, (physical, start, stop)))
 
 zeros is fn (amount : Int) -> List Int
@@ -2489,33 +2512,36 @@ first-piece is fn (window : FileWindow, (target : MemberTarget, position : Int, 
 apply-piece is fn (
   (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), checks : (Int, Int, Int, Int), length : Int, flags : Int),
   (cursor : FileCursor, result : (Int, Int, Int, Boolean, Int, Int, Int))
-) -> FileRead
+) -> FileStep
   file-piece ((cursor, region, tickets, layout, metadata, checks, length, flags), result)
 
 read-window is fn (
   (context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), bounds : (Int, Int, Int, Int), runs : List (Int, Int, Int)),
   (cursor : FileCursor, position : Int, count : Int)
-) -> FileRead
+) -> FileStep
   filesystems ext4-extents file-window (bounds, (position, count, Some runs))
-    None then UnavailableFileRead
+    None then NoFileStep
     Some result then apply-piece (context, (cursor, result))
 
 begin-file is fn (
   (target : MemberTarget, tickets : List Int, position : Int, count : Int, retained : FileMap)
-) -> FileRead
+) -> FileStep
   cursor is ReadingMember (target, tickets, position, count, retained)
   retained
     RetainedMap fields then read-window (fields, (cursor, position, count))
 
-read-piece is fn (next : StartPiece) -> FileRead
+read-piece is fn (next : StartPiece) -> FileStep
   next
-    NoPiece then UnavailableFileRead
+    NoPiece then NoFileStep
     StartReading fields then begin-file fields
 
-pub file-read is fn (target : MemberTarget, (position : Int, count : Int)) -> FileRead
+start-file-step is fn (target : MemberTarget, (position : Int, count : Int)) -> FileStep
   source is file-source target
   window is prepare-file source
   read-piece (first-piece (window, (target, position, count)))
+
+pub file-read is fn (target : MemberTarget, request : (Int, Int)) -> FileRead
+  observed-step (start-file-step (target, request))
 
 pending-file is fn (
   (target : MemberTarget, tickets : List Int, position : Int, count : Int, retained : FileMap),
@@ -2542,36 +2568,36 @@ pub file-request is fn (
 after-file-map is fn (
   (cursor : FileCursor, skip : Int, amount : Int),
   allocation : BlockAllocation
-) -> FileRead
+) -> FileStep
   allocation
-    AllocatedRootBlock fields then WaitingFile (cursor, skip, amount, NeedData allocation)
-    otherwise UnavailableFileRead
+    AllocatedRootBlock fields then FileStepAt (cursor, LoadBlock (skip, amount, NeedData allocation))
+    otherwise NoFileStep
 
 accept-file-block is fn (
   (target : MemberTarget, tickets : List Int, position : Int, count : Int, retained : FileMap),
   (skip : Int, amount : Int, action : WalkRead, seed : Int, ticket : Int, bytes : List Int)
-) -> FileRead
+) -> FileStep
   cursor is ReadingMember (target, tickets append ticket, position, count, retained)
   action
     NeedMap plan then after-file-map ((cursor, skip, amount), block-receipt (plan, (seed, ticket, bytes)))
-    NeedData allocation then FilePiece (cursor, bytes select-index (skip .. (skip + amount)))
-    otherwise UnavailableFileRead
+    NeedData allocation then FileStepAt (cursor, OfferBytes (bytes select-index (skip .. (skip + amount))))
+    otherwise NoFileStep
 
 file-receipt is fn (
   (cursor : FileCursor, skip : Int, amount : Int, action : WalkRead),
   (seed : Int, ticket : Int, bytes : List Int)
-) -> FileRead
+) -> FileStep
   cursor
     ReadingMember fields then accept-file-block (fields, (skip, amount, action, seed, ticket, bytes))
 
 await-file is fn (
   (cursor : FileCursor, skip : Int, amount : Int, action : WalkRead),
   (input : (Int, Int), delivery : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
-) -> FileRead
+) -> FileStep
   pending is (cursor, skip, amount, action)
   selection is file-selection (pending, input)
   matched-block (selection, delivery)
-    None then UnavailableFileRead
+    None then NoFileStep
     Some result then file-receipt (pending, result)
 
 pub file-return is fn (
@@ -2579,7 +2605,7 @@ pub file-return is fn (
   delivery : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
 ) -> FileRead
   state
-    WaitingFile fields then await-file (fields, ((ticket, space), delivery))
+    WaitingFile fields then observed-step (await-file (fields, ((ticket, space), delivery)))
     otherwise UnavailableFileRead
 
 cursor-result is fn ((cursor : FileCursor, bytes : List Int)) -> Optional (Int, List Int)
@@ -2623,7 +2649,7 @@ continuation is fn (state : FileRead) -> StartPiece
     otherwise NoPiece
 
 pub file-next is fn (state : FileRead) -> FileRead
-  read-piece (continuation state)
+  observed-step (read-piece (continuation state))
 
 # An owner assembling several pieces can confirm each one before
 # proceeding. This receipt is local to the backing, not a user copy.
@@ -2708,17 +2734,17 @@ matching-view? is fn (
 start-range is fn (
   target : MemberTarget,
   (wanted : (Int, Int, Int, Int, Int, Int, Int, Int, Int), offset : Int, amount : Int)
-) -> FileRead
+) -> FileStep
   (amount > 0) and (matching-view? (member-view target, wanted))
-    false then UnavailableFileRead
-    true then file-read (target, (offset, amount))
+    false then NoFileStep
+    true then start-file-step (target, (offset, amount))
 
 pub range-read is fn (
   target : MemberTarget, request : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
 ) -> FileRead
   request
     None then UnavailableFileRead
-    Some window then start-range (target, window)
+    Some window then observed-step (start-range (target, window))
 
 view-piece is fn (
   (target : MemberTarget, tickets : List Int, position : Int, count : Int, retained : FileMap),
@@ -2743,10 +2769,6 @@ pub range-piece is fn (state : FileRead) -> Optional ((Int, Int, Int, Int, Int, 
 
 # TK-DEC-542. Retain one file cursor across reader reports and VFS
 # pieces. Only the VFS assembles the bytes and commits the position.
-FileLoadAction is Union
-  LoadBlock : (Int, Int, WalkRead)
-  OfferBytes : List Int
-
 pub FileLoad is Union
   NoFileLoad
   FailedFileLoad
@@ -2778,21 +2800,25 @@ schedule-file-block is fn (
     otherwise NoFileLoad
 
 available-file-block is fn (
-  (cursor : FileCursor, skip : Int, amount : Int, action : WalkRead),
-  (ticket : Int, stop : Int, space : Int, origin : Optional (Int, Int, Int))
+  (cursor : FileCursor, ticket : Int, stop : Int, space : Int, origin : Optional (Int, Int, Int)),
+  (skip : Int, amount : Int, action : WalkRead)
 ) -> FileLoad
   ticket < stop
     false then NoFileLoad
     true then schedule-file-block ((cursor, skip, amount, action), (ticket, stop, space, origin))
 
-offer-file-piece is fn ((cursor : FileCursor, bytes : List Int), (ticket : Int, stop : Int, space : Int, origin : Optional (Int, Int, Int))) -> FileLoad
-  ActiveFileLoad (cursor, OfferBytes bytes, ticket, stop, space, origin)
+schedule-action is fn (
+  (cursor : FileCursor, action : FileLoadAction),
+  (ticket : Int, stop : Int, space : Int, origin : Optional (Int, Int, Int))
+) -> FileLoad
+  action
+    LoadBlock fields then available-file-block ((cursor, ticket, stop, space, origin), fields)
+    OfferBytes bytes then ActiveFileLoad (cursor, action, ticket, stop, space, origin)
 
-schedule-file is fn (state : FileRead, (ticket : Int, stop : Int, space : Int, origin : Optional (Int, Int, Int))) -> FileLoad
+schedule-file is fn (state : FileStep, grant : (Int, Int, Int, Optional (Int, Int, Int))) -> FileLoad
   state
-    UnavailableFileRead then NoFileLoad
-    WaitingFile fields then available-file-block (fields, (ticket, stop, space, origin))
-    FilePiece fields then offer-file-piece (fields, (ticket, stop, space, origin))
+    NoFileStep then NoFileLoad
+    FileStepAt fields then schedule-action (fields, grant)
 
 within-file? is fn (
   (device : Int, generation : Int, base : Int, span : Int, number : Int, version : Int, size : Int, mode : Int, links : Int),

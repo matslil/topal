@@ -793,6 +793,16 @@ selection or offer. Terminal states ignore later input. The owner still
 retires outstanding I/O, pins the file and mount and decides whether
 to publish the [application transfer](immutable-file-description.md#tk-vfs-range-descriptor-001).
 
+TK-DEC-621 shares one internal step between the loader and the direct
+[file reader](#tk-ext4-file-001). A successful step holds the cursor
+once, alongside either the next block action or the offered bytes.
+The direct reader exposes the existing waiting or piece result. The
+loader checks its own grant before scheduling a block. For example,
+when the final ticket supplies the last initialized block, a following
+hole can still supply zeros after the exact receipt. A following
+initialized block would require a fresh bitmap ticket. A failed
+step supplies neither a request nor a piece on either interface.
+
 ## TK-EXT4-OPEN-LOAD-001
 
 TK-DEC-546 retains the verified member target with a successful

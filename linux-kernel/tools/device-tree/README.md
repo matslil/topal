@@ -984,7 +984,7 @@ with one bitmap and one data report. Keep the [active transfer](#check-a-transfe
 until VFS confirms the reply. Only [idle files](#check-idle-files-between-program-windows)
 pass to the next window. Confirm that the approval check and the
 storage comparison use the [same reader observation](#check-private-reader-selection).
-The [verification record](../../step-4-root-block.md#keeping-a-transfer-through-all-seven-reads)
+The [verification record](../../step-4-root-block.md#using-one-file-cursor-in-the-seven-reads)
 confirms both interpreter results, the hosted `-O0` executable
 comparison and a separate LLVM text build. The wrapper reported a
 signal before confirmation of the `-O2` build. An [earlier run](../../step-4-root-block.md#carrying-idle-files-through-the-seven-windows)
@@ -1030,7 +1030,7 @@ and the [measurement](measure_ext4_queue.py). The `--segments` case
 intercepts that caller before either interpreter. It checks the source
 selection, builds verified hosted `-O0` LLVM text, checks the manifest
 and counts instructions as in the [child read measurement](#measure-the-child-read-llvm-text).
-Match the printed input digest to the [recorded input](../../step-4-root-block.md#keeping-a-transfer-through-all-seven-reads)
+Match the printed input digest to the [recorded input](../../step-4-root-block.md#using-one-file-cursor-in-the-seven-reads)
 before comparing sizes. The [completed child counter](#measure-the-child-read-llvm-text)
 cannot establish the whole command's peak memory, explain a termination
 or verify the executable.
@@ -1837,7 +1837,10 @@ It refuses workspace creation and tool execution through the harness.
 rtk proxy python3 -B linux-kernel/tools/device-tree/ext4_queue_inputs.py
 ```
 
-Compare the two lines to the [inputs after separating idle files](../../step-4-root-block.md#retaining-only-idle-files-between-reads).
+Compare the two lines to the [inputs after sharing the file cursor](../../step-4-root-block.md#sharing-a-cursor-between-file-interfaces).
+The [idle file](../../step-4-root-block.md#retaining-only-idle-files-between-reads)
+and [active transfer](../../step-4-root-block.md#holding-only-the-active-transfer)
+records identify earlier ext4 revisions.
 The [first window comparison](../../step-4-root-block.md#comparing-the-seven-window-source-and-expected-output)
 used an earlier ext4 module.
 The [private reader selection](../../step-4-root-block.md#retrying-a-child-read-after-a-failed-copy)
@@ -2247,6 +2250,13 @@ expect a fresh bitmap request only after the owner accepts the first
 three bytes. For the sparse case expect five zero-valued bytes across
 two pieces without a storage request.
 
+For the [last ticket case](../../step-4-root-block.md#sharing-a-cursor-between-file-interfaces),
+compare the direct reader and loader with the same five-byte request
+at offset 1022. Both should select the bitmap and block 30, offer
+`ab` and then offer three zeros at 1024 without another request.
+The loader's ticket interval ends before 20. Withhold the first
+receipt and check that the loader cannot offer the hole.
+
 For [collection](../../step-4-root-block.md#confirming-a-piece-on-the-same-open),
 compare a direct inode read with a read through a granted open.
 Both offer the same two bytes from a hole. Only the matching open
@@ -2266,6 +2276,7 @@ left. Its second open has a different identity despite the same bytes.
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_file_load.py -f -v \
   Ext4FileLoad.test_delivery Ext4FileLoad.test_two_blocks Ext4FileLoad.test_sparse \
+  Ext4FileLoad.test_hole_after_last_ticket \
   Ext4FileLoad.test_acceptance Ext4FileLoad.test_admission Ext4FileLoad.test_reports \
   Ext4FileLoad.test_unallocated Ext4FileLoad.test_collection Ext4FileLoad.test_series
 ```
