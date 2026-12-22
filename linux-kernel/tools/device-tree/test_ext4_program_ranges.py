@@ -31,34 +31,48 @@ main is acquire ((member, approved), owner)
 readers is both-files ((main, other, key), grant)
 stores is join-files (storage, second-store)
 """
-BLOCK_REPORTS = """
+NO_REPORTS = """
 no-reports : List ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int) is Empty
-deliver-blocks is filesystems ext4 program-storage-deliveries
+"""
+BLOCK_REPORTS = NO_REPORTS + """deliver-blocks is filesystems ext4 program-storage-deliveries
 after-pair is filesystems ext4 program-delivery-storage
 before-last is filesystems ext4 program-delivery-request
 """
 
 
-def read_window(label, readers, stores, ticket, block, *, physical=30, payload="payload"):
-    # All callers use fixed Topal bindings and two complete block
-    # observations. The file reader selects both requests and processes
-    # the deliveries. Check its first request and the one before data.
+def window_inputs(label, readers, ticket, block, physical, payload):
+    # All callers supply the same two kinds of completed report. The
+    # file reader selects both requests and processes the deliveries.
     following = block + 1 if isinstance(block, int) else f"({block} + 1)"
     offset = physical * 1024 if isinstance(physical, int) else f"({physical} * 1024)"
-    return f"""
+    request = f"""
 {label}-read is begin-read ({readers}, (256, {ticket}))
-{label}-request is ask-read {label}-read
-{label}-load is start-read ({stores}, (answer-read {label}-read, {label}-request))
-{label}-allocation is select-block (load {label}-load)
-{label}-reports is no-reports append (facts, {block}, 3072, 1024, bitmap) append (facts, {following}, {offset}, 1024, {payload})
-{label}-returned is deliver-blocks ({label}-load, {label}-reports)
-{label}-offer is after-pair {label}-returned
-{label}-piece is piece (load {label}-offer)
+{label}-request is ask-read {label}-read"""
+    reports = (f"{label}-reports is no-reports append (facts, {block}, 3072, 1024, bitmap) "
+               f"append (facts, {following}, {offset}, 1024, {payload})")
+    return request, reports
+
+
+def confirm_window(label):
+    return f"""
 {label}-collection is collect-piece ({label}-offer, offer-read ({label}-read, {label}-piece))
 {label}-next is confirm-read (({label}-read, {label}-piece), confirm {label}-collection)
 {label}-answer is answer-read {label}-next
 {label}-idle is finish ({label}-collection, {label}-answer)
 """
+
+
+def read_window(label, readers, stores, ticket, block, *, physical=30, payload="payload"):
+    # Keep the separate operations for callers that inspect the active
+    # load before the bitmap arrives.
+    request, reports = window_inputs(label, readers, ticket, block, physical, payload)
+    return request + f"""
+{label}-load is start-read ({stores}, (answer-read {label}-read, {label}-request))
+{label}-allocation is select-block (load {label}-load)
+{reports}
+{label}-returned is deliver-blocks ({label}-load, {label}-reports)
+{label}-offer is after-pair {label}-returned
+{label}-piece is piece (load {label}-offer)""" + confirm_window(label)
 
 
 class Ext4ProgramRanges(StorageComparison):

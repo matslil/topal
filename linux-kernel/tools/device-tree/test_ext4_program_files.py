@@ -18,8 +18,8 @@ from test_ext4_interpreter_acquire import (
     INSPECTION, PREFIX, RAW_NAME, SELECTION_KEY, WINDOWS, InterpreterComparison,
 )
 from test_ext4_program_acquire import root_file
-from test_ext4_program_ranges import BLOCK_REPORTS, read_window
-from test_ext4_storage import STORAGE_CALLS
+from test_ext4_program_ranges import NO_REPORTS, confirm_window, window_inputs
+from test_ext4_storage import STORAGE_CALLS, WINDOW_CALLS
 from test_program_ranges import CLOSED, READERS
 
 
@@ -55,13 +55,25 @@ PEER_PROGRESS = """
 """
 
 
+def volume_window(label, readers, stores, ticket, block, *, physical, payload):
+    # TK-DEC-618. Read both block requests and the offered piece from
+    # one window. The VFS must still accept and confirm that exact piece.
+    request, reports = window_inputs(label, readers, ticket, block, physical, payload)
+    return request + f"""
+{reports}
+{label}-returned is read-blocks ({stores}, (answer-read {label}-read, {label}-request, {label}-reports))
+{label}-report is window-report {label}-returned
+{label}-offer is returned-store {label}-returned
+{label}-piece is {label}-report piece""" + confirm_window(label)
+
+
 def file_windows(label, readers, storage, inspection, blocks, *, peer=False):
     # Keep one ordered list of observations and only the latest owners.
     # The next request depends on inspection of the preceding reply.
     ask = "peer-ticket" if peer else "ask-window"
-    delivery = read_window("part", "stop-read held", "available",
-                           f"{ask} inspection", "number", physical=30 if peer else 27,
-                           payload="payload" if peer else "app-block")
+    delivery = volume_window("part", "stop-read held", "available",
+                             f"{ask} inspection", "number", physical=30 if peer else 27,
+                             payload="payload" if peer else "app-block")
     reply_key = "part-reply selection" if peer else "no-peer"
     # One successful format decision follows the prefix. The table
     # and name replies advance inspection without another decision.
@@ -82,7 +94,7 @@ no-windows : List (Int, List Int) is Empty
 {label}-reads is {label}-blocks fold {label}-start {{ (held, available, inspection, seen), {pattern} }} {{
 {indent(delivery.strip(), "  ")}
 {(PEER_PROGRESS if peer else MAIN_PROGRESS).rstrip()}
-  observation is (part-request, part-allocation, before-last part-returned, part-reply ticket, part-reply bytes, {reply_key})
+  observation is (part-request, part-report initial, part-report prior, part-reply ticket, part-reply bytes, {reply_key})
   (part-next, part-idle, progress, seen append observation)
 }}
 {label}-end is window-result {label}-reads
@@ -116,7 +128,7 @@ def load_windows():
 
 
 class ProgramVolumeComparison(InterpreterComparison):
-    operations = STORAGE_CALLS + READERS + BLOCK_REPORTS
+    operations = STORAGE_CALLS + READERS + NO_REPORTS + WINDOW_CALLS
 
     def records(self, windows):
         prefix, table, name, peer_head, peer_table = (data for _, _, data in windows)

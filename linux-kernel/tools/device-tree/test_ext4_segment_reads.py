@@ -15,9 +15,8 @@ from test_ext4_interpreter import VIEW
 from test_ext4_interpreter_acquire import SELECTION_KEY
 from test_ext4_program_files import (
     BACKED_INPUTS, DIRECTORY, PEER, InspectedVolumeComparison, ProgramVolumeComparison,
-    load_windows, search_replies,
+    load_windows, search_replies, volume_window,
 )
-from test_ext4_program_ranges import read_window
 from test_program_ranges import CLOSED
 
 
@@ -64,8 +63,8 @@ def metadata(windows):
         source = "27, app-block" if ticket[1] == 101 else "30, payload"
         steps.append(f"{label} is {prior} append ({display(ticket)}, {block}, {source})")
         prior = label
-    delivery = read_window("part", "held", "available", "Some request-key", "number",
-                           physical="physical", payload="contents")
+    delivery = volume_window("part", "held", "available", "Some request-key", "number",
+                             physical="physical", payload="contents")
     return "\n".join(steps) + f"""
 no-answers : List (Optional (Int, Int, Int, Int, Int), Optional List Int) is Empty
 read-metadata is {prior} fold (readers, stores, no-answers) {{ (held, available, answers), (request-key, number, physical, contents) }} {{
@@ -137,8 +136,8 @@ def segments(*, inspected):
 
     # Each file supplies one content window and a list of zero lengths.
     # Only the main file has a zero tail. The policy supplies every ticket.
-    delivery = read_window("body", "held", "grants", "piece-request read", "number",
-                           physical="physical", payload="contents")
+    delivery = volume_window("body", "held", "grants", "piece-request read", "number",
+                             physical="physical", payload="contents")
     return f"""
 no-tails : List Int is Empty
 no-sources : List (Int, Int, List Int, List Int, List Int) is Empty
@@ -152,7 +151,7 @@ checked is sources fold start-state {{ (held, grants, plan, pieces, zeros, prior
   piece-request is ask (plan, available)
 {indent(delivery.strip(), "  ")}
   receipt is (part is piece-request part, ticket is body-answer ticket, bytes is body-answer bytes, observed is Some expected-bytes)
-  item-seen is (piece-request part, body-request, body-allocation, before-last body-returned, body-answer bytes)
+  item-seen is (piece-request part, body-request, body-report initial, body-report prior, body-answer bytes)
 {indent(snapshot("outstanding", "body-idle", "body-next"), "  ")}
   retired is stop-read body-next
 {indent(snapshot("after-read", "body-idle", "retired"), "  ")}

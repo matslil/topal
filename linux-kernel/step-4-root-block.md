@@ -2608,6 +2608,59 @@ This observation covers the successful text build only. It cannot
 separate the compiler and LLVM tools, establish the total memory in
 use at any instant, or explain an exit in the executable comparison.
 
+### Applying the storage window to both files
+
+The [five metadata reads](tools/device-tree/test_ext4_program_files.py)
+and [two content reads](tools/device-tree/test_ext4_segment_reads.py)
+now use [one storage operation](#observing-a-program-window). It
+reports the bitmap request, the request before the data arrived
+and the offered piece. The caller still sends the piece to the VFS,
+collects the corresponding ext4 receipt and confirms that receipt
+before returning either owner to idle. The earlier single-report
+controls can still inspect the active load before the bitmap.
+
+The [source and expected output check](tools/device-tree/README.md#compare-the-seven-window-inputs-and-expected-answer)
+identified a 32,485-byte caller. Its ten-module input SHA-256 was
+`ba7c3fe887c098698ce5fdc076344bc65a00d470483240ce38fb4bbbb7e9f74f`.
+The expected output digest matched the [original](#from-program-name-to-segment-contents).
+Both interpreter modes produced that answer. The hosted comparison
+then stopped with code 241 before confirming the first build. The
+cause remains unknown. Neither compiled result is confirmed.
+
+The [text measurement](tools/device-tree/README.md#measure-the-combined-ext4-caller)
+matched that input and the complete artifact manifest. The private
+functions and main had SHA-256
+`8f27eb9aab991476052e12451cfe4730e8cb13e9236bc7de6d196a91e5e27e87`.
+The completed child maximum RSS was 249,248 KiB. This counter covers
+the text build only.
+
+| Hosted `-O0` observation | [Separate start and deliveries](#sharing-union-payloads-in-the-compiler) | Storage window |
+| --- | ---: | ---: |
+| Private definitions | 1,363 | 1,368 |
+| Calls from main | 166 | 151 |
+| Bytes in main | 3,150,486 | 2,992,876 |
+| Bytes in the module | 20,656,485 | 20,973,040 |
+| `phi` lines | 3,061 | 3,068 |
+| `insertvalue` lines | 14,065 | 14,092 |
+| `extractvalue` lines | 13,897 | 13,927 |
+
+Moving the operation into storage reduced the caller and increased
+the total text. The inputs differ. These counts describe the two
+source designs and cannot establish a compiler improvement.
+
+The two nine-module inspection cases passed together in 238 seconds.
+They covered the original files without load rows and both files
+with read-only rows. Both cases compared all five requests and
+replies, including the original interpreter selection and release.
+The six-module case passed in 132 seconds. It used supplied inspection
+decisions and checked all five earlier replies, both renewed grants,
+the two content reads, the 113-byte zero tail and refusal with stale
+versions. All three controls passed directory and file evaluation,
+hosted x86-64 builds, manifests and results at `-O0` and `-O2`. Every
+comparison kept 512 MiB without swap and 60 seconds per invocation.
+These controls leave the compiled handoff between inspection and
+content unverified.
+
 ### Reading two interpreter windows on ext4
 
 The [storage comparison](tools/device-tree/README.md#check-interpreter-reads-on-ext4)

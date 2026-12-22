@@ -978,10 +978,10 @@ tail without a block request. Confirm that outstanding and released
 readers cannot supply a completed layout. All observations use invented
 data in a hosted comparison.
 
-Each window uses the [ext4 delivery operation](#check-completed-block-deliveries)
+Each window uses the [ext4 storage operation](#check-a-program-window-and-its-requests)
 with one bitmap and one data report. Confirm that the approval check
 and the storage comparison use the [same reader observation](#check-private-reader-selection).
-The [verification record](../../step-4-root-block.md#keeping-complete-values-for-local-debug-copies)
+The [verification record](../../step-4-root-block.md#applying-the-storage-window-to-both-files)
 confirms both interpreter results and a separate LLVM text build.
 The first executable build is still unconfirmed.
 Keep the complete comparison below as the acceptance check for a change
@@ -1025,7 +1025,7 @@ and the [measurement](measure_ext4_queue.py). The `--segments` case
 intercepts that caller before either interpreter. It checks the source
 selection, builds verified hosted `-O0` LLVM text, checks the manifest
 and counts instructions as in the [child read measurement](#measure-the-child-read-llvm-text).
-Match the printed input digest to the [recorded input](../../step-4-root-block.md#checking-storage-against-a-single-reader-observation)
+Match the printed input digest to the [recorded input](../../step-4-root-block.md#applying-the-storage-window-to-both-files)
 before comparing sizes. The [completed child counter](#measure-the-child-read-llvm-text)
 cannot establish the whole command's peak memory, explain a termination
 or verify the executable.
