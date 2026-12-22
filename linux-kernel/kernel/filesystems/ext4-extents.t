@@ -291,6 +291,46 @@ pub member-data is fn (
     false then absent
     true then data-ranges (bounds, member-runs (limits, input))
 
+# TK-DEC-623. Each initialized block touched by this one window
+# requires a fresh bitmap and data read. Count whole runs at once.
+block-index is fn ((quotient : Int, remainder : Int)) -> Int
+  quotient
+
+blocks-touched is fn ((size : Int, start : Int, stop : Int)) -> Int
+  size = 0
+    true then 0
+    false then 1 + ((block-index ((stop - 1) /% size)) - (block-index (start /% size)))
+
+run-blocks is fn ((size : Int, position : Int, end : Int), (low : Int, high : Int)) -> Int
+  stop is minimum (end, high)
+  start is later-position (position, low)
+  start < stop
+    false then 0
+    true then blocks-touched (size, start, stop)
+
+later-position is fn (a : Int, b : Int) -> Int
+  a < b
+    true then b
+    false then a
+
+window-tickets is fn (
+  (size : Int, kind : Int, length : Int, flags : Int),
+  (position : Int, count : Int, rows : List (Int, Int))
+) -> Optional Int
+  absent : Optional Int is None
+  (position >= 0) and ((count > 0) and (count <= (length - position)))
+    false then absent
+    true then Some (2 * (rows fold 0 { total, row } total + (run-blocks ((size, position, position + count), row))))
+
+pub member-read-tickets is fn (
+  (limits : (Int, Int), bounds : (Int, Int, Int, Int)),
+  (input : (List Int, List Int, List (Int, Int)), position : Int, count : Int)
+) -> Optional Int
+  absent : Optional Int is None
+  member-data ((limits, bounds), input)
+    None then absent
+    Some rows then window-tickets (bounds, (position, count, rows))
+
 # The file owner supplies only the table retained from file-runs.
 pub file-window is fn (
   (size : Int, kind : Int, length : Int, flags : Int),

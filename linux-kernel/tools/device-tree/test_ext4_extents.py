@@ -189,6 +189,63 @@ class Ext4Extents(PublishedComparison):
         self.compare_text(body, FILESYSTEMS, [EXTENTS],
                           "(" + ", ".join(expected) + ")", check_file=True)
 
+    def ticket_cases(self, rows):
+        self.show_stages = True
+        bindings = ["demand is filesystems ext4-extents member-read-tickets",
+                    "reserved : List (Int, Int) is Empty",
+                    "chain is reserved append (29, 30)"]
+        root = self.bind_bytes("root", leaf((0, 1, 25)), bindings)
+        calls, expected, sources = [], [], {}
+        for mapping, width, length, offset, count, tickets in rows:
+            if mapping not in sources:
+                sources[mapping] = self.bind_bytes(len(sources), mapping, bindings)
+            bounds = (width, 8, length, 0x80000)
+            calls.append(f"demand (((1, 65536), {display(bounds)}), "
+                         f"(({sources[mapping]}, {root}, chain), {offset}, {count}))")
+            expected.append("None" if tickets is None else display(Some(tickets)))
+        body = "\n".join(bindings) + "\n(" + ",\n".join(calls) + ")\n"
+        self.compare_text(body, FILESYSTEMS, [EXTENTS],
+                          "(" + ", ".join(expected) + ")", check_file=True)
+
+    def test_read_tickets(self):
+        # TK-DEC-623. Logical blocks 0, 1, 2 and 5 hold data. Block 3
+        # is a hole and 4 is unwritten. Only five bytes of 5 are in file.
+        mixed = leaf((0, 2, 34), (2, 1, 32), (4, 0x8001, 31), (5, 1, 30))
+        width, length = 1024, 5125
+        self.ticket_cases([
+            (mixed, width, length, 0, 1, 2),
+            (mixed, width, length, 1, 1023, 2),
+            (mixed, width, length, 1023, 2, 4),
+            (mixed, width, length, 2047, 2, 4),
+            (mixed, width, length, 1024, 2048, 4),
+            (mixed, width, length, 3072, 2048, 0),
+            (mixed, width, length, 3071, 2050, 4),
+            (mixed, width, length, 0, length, 8),
+            (mixed, width, length, 5124, 1, 2),
+            (leaf(), 4096, 4096, 0, 4096, 0),
+            # Maximum logical span, maximum initialized run and last
+            # logical block. Counting must not walk billions of holes.
+            (leaf((0, 32768, 32), (2**32 - 2, 1, 30)), 4096,
+             4096 * (2**32 - 1), 0, 4096 * (2**32 - 1), 65538),
+        ])
+
+    def test_read_ticket_refusals(self):
+        good = leaf((0, 1, 30))
+        self.ticket_cases([
+            (good, 1024, 4, -1, 2, None),
+            (good, 1024, 4, 0, 0, None),
+            (good, 1024, 4, 0, -1, None),
+            (good, 1024, 4, 3, 2, None),
+            (good, 1024, 4, 4, 1, None),
+            (good, 0, 4, 0, 1, None),
+            (good, 3072, 4, 0, 1, None),
+            (leaf((0, 1, 30), (4, 0, 31)), 1024, 4, 0, 1, None),
+            (leaf((0, 1, 30), (4, 1, 25)), 1024, 4, 0, 1, None),
+            (leaf((0, 1, 29)), 1024, 4, 0, 1, None),
+            (leaf((0, 1, 30), depth=1), 1024, 4, 0, 1, None),
+            (good, 1024, 4, 0, 4, 2),
+        ])
+
     def test_windows(self):
         self.windows([
             (dict(at=1021), (0, 1021, 3, (30, 30, 31))),

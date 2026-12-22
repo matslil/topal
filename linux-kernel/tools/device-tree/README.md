@@ -623,6 +623,22 @@ under both description identities. A missing cache confirmation or
 stale grant must withhold the entire map. A hole-only file should
 supply an empty list. A malformed leaf should supply no list.
 
+## Count tickets for one file window
+
+Review the [ticket rule](../../design/root-block.md#tk-ext4-file-demand-001)
+and [invented leaves](test_ext4_extents.py). The [hosted comparison](#check-the-published-directory-modules)
+uses only the extents module. Check the [initialized blocks](../../step-4-root-block.md#counting-storage-tickets-for-a-file-window)
+by logical number. Count two tickets per touched initialized block,
+including partial blocks. A window containing just a hole and an
+unwritten extent should return `Some 0`. Invalid bounds or a malformed
+leaf should return `None`, even for a request before the bad entry.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_extents.py -f -v \
+  Ext4Extents.test_read_tickets Ext4Extents.test_read_ticket_refusals \
+  Ext4Extents.test_data_ranges Ext4Extents.test_windows Ext4Extents.test_intervals
+```
+
 ## Check a root data block
 
 Start with the [extent cases](test_ext4_extents.py) and the

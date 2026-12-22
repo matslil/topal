@@ -4097,6 +4097,43 @@ at `-O0` and `-O2`. They used 512 MiB with no swap and a 60-second
 deadline per invocation. The read controls cover the shared bounds,
 representation checks, directory exclusions and ordinary loader.
 
+#### Counting storage tickets for a file window
+
+[TK-DEC-623](design/root-block.md#tk-ext4-file-demand-001) counts the
+bitmap and data requests for a single file window. The [extent
+decoder](kernel/filesystems/ext4-extents.t) checks the entire leaf,
+then intersects the request with at most four initialized intervals.
+Only the first and last logical block of each intersection enter
+the calculation.
+
+The [mixed file](tools/device-tree/test_ext4_extents.py) has initialized
+blocks 0, 1, 2 and 5, a hole at 3 and unwritten storage at 4. Each
+block is 1024 bytes. Only five bytes of block 5 belong to the file.
+
+| Byte window | Initialized blocks touched | Tickets |
+| --- | --- | ---: |
+| [1, 1024) | 0 | 2 |
+| [1023, 1025) | 0 and 1 | 4 |
+| [2047, 2049) | 1 and 2 in different runs | 4 |
+| [3072, 5120) | None | 0 |
+| [3071, 5121) | 2 and 5 | 4 |
+| [0, 5125) | 0, 1, 2 and 5 | 8 |
+
+A second file spans 4,294,967,295 logical blocks. Its first 32,768
+blocks and its last block hold data. The result was 65,538 tickets
+without iterating through the holes. Invalid ranges, unsupported
+block widths, external trees, a malformed later run and directory
+overlaps withheld the count.
+
+The first refusal comparison passed interpretation but stopped at
+`-O0`. The compiler treated division with a compound positive-width
+condition as fallible. An explicit zero-width branch, as in the
+existing file reader, kept the division in the supported form.
+The [two new comparisons and three controls](tools/device-tree/README.md#count-tickets-for-one-file-window)
+then passed both interpreter modes, hosted x86-64 builds, manifests
+and exact results at `-O0` and `-O2` in five seconds under 512 MiB
+without swap and 60 seconds per invocation. No storage was reserved.
+
 #### Opening the same sparse inode twice
 
 The [sparse comparison](tools/device-tree/test_ext4_open.py) opens

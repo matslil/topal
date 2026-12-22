@@ -739,6 +739,30 @@ checks the selected block's allocation before using any stored bytes.
 The owner must keep the file and cache observation stable for the call.
 Live cache tracking and external extent nodes remain open.
 
+## TK-EXT4-FILE-DEMAND-001
+
+TK-DEC-623 counts the storage tickets for one [file load](#tk-ext4-file-load-001)
+before the owner reserves a grant. Use a nonempty window wholly
+inside the file, after clipping by the VFS. Require the complete
+inode leaf, containing directory and ancestor exclusions used for
+[logical data ranges](#tk-ext4-data-ranges-001). An unavailable
+map or invalid window gives no count. A valid window entirely in
+a hole or unwritten storage needs zero tickets.
+
+Intersect each initialized byte interval with the window. For a
+nonempty intersection `[a, b)` and filesystem block width `w`, the
+block count is `floor((b - 1) / w) - floor(a / w) + 1`. Each block
+needs a fresh allocation bitmap ticket and a data ticket, including
+a partial block. Sum over the validated runs with exact integers.
+Do not expand a file length into a list of blocks. Count separate
+windows independently, even if they revisit a block.
+
+This is the demand for a successful read in this profile. It excludes
+lookup, VFS and [segment tickets](elf-placement.md#tk-linux-elf-page-demand-001).
+It cannot establish allocation, grant freshness, block capacity,
+media stability or successful delivery. Every actual read still
+requires the original selections and receipts.
+
 ## TK-EXT4-FILE-STAT-001
 
 TK-DEC-554 observes [file attributes](../knowledge/common/kernel-design.md#lk-core-ext4-015--regular-file-attributes)
