@@ -2571,6 +2571,21 @@ passed both interpreter modes, builds, manifests and executions at
 `-O0` and `-O2`. These runs kept 512 MiB without swap and 60 seconds
 per invocation.
 
+### Reading the completed compiler resource counter
+
+The [text measurement](tools/device-tree/measure_ext4_queue.py) for
+the [shared payload build](#sharing-union-payloads-in-the-compiler)
+reported 247,528 KiB for the Linux `RUSAGE_CHILDREN` maximum RSS.
+It started with a zero reading and issued one compiler request.
+The [mocked calls](tools/device-tree/test_ext4_measurement.py) confirmed
+that an earlier positive reading suppresses the resource line and a
+failed file digest suppresses all measurements, even when the function
+bytes still match. No earlier comparable RSS reading is available.
+
+This observation covers the successful text build only. It cannot
+separate the compiler and LLVM tools, establish the total memory in
+use at any instant, or explain an exit in the executable comparison.
+
 ### Reading two interpreter windows on ext4
 
 The [storage comparison](tools/device-tree/README.md#check-interpreter-reads-on-ext4)

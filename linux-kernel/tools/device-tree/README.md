@@ -1001,8 +1001,9 @@ intercepts that caller before either interpreter. It checks the source
 selection, builds verified hosted `-O0` LLVM text, checks the manifest
 and counts instructions as in the [child read measurement](#measure-the-child-read-llvm-text).
 Match the printed input digest to the [recorded input](../../step-4-root-block.md#checking-storage-against-a-single-reader-observation)
-before comparing sizes. This measurement cannot establish peak memory,
-explain a termination or verify the executable.
+before comparing sizes. The [completed child counter](#measure-the-child-read-llvm-text)
+cannot establish the whole command's peak memory, explain a termination
+or verify the executable.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/measure_ext4_queue.py --segments
@@ -1773,6 +1774,24 @@ module. Distinct definitions compare the complete right-hand side,
 including the sign, limb count, limb values and alignment.
 The source location count covers non-distinct `DILocation` definitions
 in the module, including the final newline of each line in the byte count.
+
+On Linux the standalone measurement also reads
+`getrusage(RUSAGE_CHILDREN).ru_maxrss` before and after the one compiler
+invocation, following the [resource test runner](../../../scripts/test_resource_usage.py).
+It prints the second reading in KiB only if the first was zero, the
+second was positive and all comparisons succeeded. It cannot attribute
+the peak to a particular tool or give the simultaneous memory use of
+the runner and its children. The [mock checks](test_ext4_measurement.py)
+cover a clean counter, prior usage and a changed file with unchanged
+function text. They start no tools.
+
+```sh
+rtk proxy python3 -B linux-kernel/tools/device-tree/test_ext4_measurement.py -f -v \
+  MeasurementChecks.test_completed_child MeasurementChecks.test_prior_usage_is_not_a_measurement \
+  MeasurementChecks.test_mismatch_withholds_all_counts
+```
+
+For the actual text measurement, select one reviewed input.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/measure_ext4_queue.py

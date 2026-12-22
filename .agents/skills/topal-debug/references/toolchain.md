@@ -192,8 +192,11 @@ publishing text. Check that the selected path stops before object
 generation and linking. Running the test by its name would build and
 run applications. Stop at the verified counts. A missing compiler,
 failed build or digest mismatch leaves the measurement open.
-Text size cannot establish memory use, the cause
-of an exit, application behavior or a guest boot.
+Use the Linux child RSS line only for the completed text build.
+If the line is absent, leave the memory observation open. That counter
+cannot identify a compiler phase, total simultaneous memory use or
+why a different command ended. Neither the counts nor the counter
+establish application behavior or a guest boot.
 
 ### Check compiler options without running a workload
 

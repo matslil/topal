@@ -11,6 +11,15 @@ from test_ext4 import BLOCK, BOARD, CRC, DIRECTORY, EXT4, EXTENTS, VIRTIO
 import test_ext4_queue_file as queue
 
 
+def child_peak():
+    # Same completed-child counter as scripts/test_resource_usage.py.
+    # It cannot identify a tool or the peak of the entire command tree.
+    if sys.platform != "linux":
+        return None
+    import resource
+    return resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
+
+
 class Measurement:
     """Use the same source builder, without claiming a passing read test."""
 
@@ -32,8 +41,10 @@ class Measurement:
         source.write_bytes(data)
         result = self.work / "records.ll"
         self.stage = "LLVM text build"
+        prior_peak = child_peak()
         self.assertEqual(self.output([TOPALC, "-O0", "--target", TARGET, "--emit", "llvm-ir",
                                       "--library-root", self.app, "-o", result, source]), b"")
+        peak = child_peak() if prior_peak == 0 else None
         self.stage = "manifest comparison"
         metadata = json.loads((self.work / "records.ll.topal.json").read_bytes())
         self.assertEqual(metadata["schema"], "topal.native-artifact/1")
@@ -100,6 +111,8 @@ class Measurement:
               "phi lines", main_joins, "insertvalue lines", main_inserts)
         print("Integer definitions", integers, "distinct", len(constants), "bytes", integer_bytes)
         print("Source locations", locations, "bytes", location_bytes)
+        if peak is not None and peak > 0:
+            print("LLVM text build child max RSS (KiB)", peak)
         self.measured = True
         self.stage = "cleanup"
 
