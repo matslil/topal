@@ -4265,6 +4265,39 @@ and storage changes. Neither command built or executed a caller.
 | Retry | `2bbe8ce0164a90ee8533cacbe0144fedd36e19aba99fac59f55563fadd3c22df` |
 | Seven windows | `c780901beea3e0a607b0eb8bee24f0f61782de8472ac280ef9a72a2b22c1c57c` |
 
+#### Counting block visits across pieces
+
+[TK-DEC-626](design/root-block.md#tk-ext4-piece-demand-001) counts
+each read of a stored block when one span needs several transfers.
+For example, the first 120 bytes in an initialized block need two
+tickets with a limit of 120. With a limit of 64 the second piece
+checks the same bitmap and block again, for four tickets in all.
+At a cut exactly between blocks, the [counter](kernel/filesystems/ext4-extents.t)
+counts that boundary once.
+
+The [independent walk](tools/device-tree/README.md#count-block-tickets-across-split-reads)
+visits every piece for 12 combinations of block width, page width
+and transfer limit. The five spans per combination include an
+unaligned start, a start in unwritten storage, repeated data and
+an empty range at EOF. Logical blocks 0 to 2 and 5 to 13 hold
+data. A hole and an unwritten block separate the first two runs.
+The transfer limit still measures from the start of the piece
+when the next initialized run begins.
+
+The large file spans 4,294,967,295 blocks of 65,536 bytes. Only
+32,769 blocks are initialized. With one byte per page or one
+byte per request on a much larger page, both cases returned
+4,295,098,368 tickets. The calculation uses the retained runs,
+page portions and at most 16 alignment steps per portion.
+Malformed maps, a missing span list, invalid pages, a zero limit
+and a later span beyond EOF withheld the count.
+
+Both split-read comparisons and the two single-window controls
+passed in seven seconds. Each passed both interpreter modes,
+hosted x86-64 builds, manifests and exact results at `-O0` and
+`-O2` under 512 MiB without swap and 60 seconds per invocation.
+These checks use invented extents and reserve no tickets.
+
 #### Opening the same sparse inode twice
 
 The [sparse comparison](tools/device-tree/test_ext4_open.py) opens

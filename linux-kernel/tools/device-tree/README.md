@@ -639,6 +639,21 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4Extents.test_data_ranges Ext4Extents.test_windows Ext4Extents.test_intervals
 ```
 
+## Count block tickets across split reads
+
+Review the [piece rule](../../design/root-block.md#tk-ext4-piece-demand-001)
+and [small independent walk](test_ext4_extents.py). The walk restarts
+at a new span, destination page or transfer limit. It counts every
+initialized block visited by each piece. Compare the [large cases](../../step-4-root-block.md#counting-block-visits-across-pieces)
+by multiplication. Only the extents module is staged. Keep the two
+single-window controls for comparison.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_extents.py -f -v \
+  Ext4Extents.test_piece_tickets Ext4Extents.test_piece_bounds \
+  Ext4Extents.test_read_tickets Ext4Extents.test_read_ticket_refusals
+```
+
 ## Check a root data block
 
 Start with the [extent cases](test_ext4_extents.py) and the

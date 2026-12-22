@@ -27,6 +27,21 @@ def mapped(block, start, end):
     return "InitializedBlock " + display((block, start, end))
 
 
+def walk_pieces(stored, width, page, limit, spans):
+    # Independent oracle for small fixtures. Walk every piece and count
+    # each data block again if it appears in the next piece.
+    tickets = 0
+    for offset, length in spans:
+        end = offset + length
+        while offset < end:
+            stop = min(end, offset + limit, offset + page - offset % page)
+            for block in range(offset // width, (stop - 1) // width + 1):
+                if block in stored:
+                    tickets += 2
+            offset = stop
+    return tickets
+
+
 class Ext4Extents(PublishedComparison):
     def compare_rows(self, rows, *, first=2, blocks=512):
         bindings = ["resolve is filesystems ext4-extents resolve",
@@ -244,6 +259,69 @@ class Ext4Extents(PublishedComparison):
             (leaf((0, 1, 29)), 1024, 4, 0, 1, None),
             (leaf((0, 1, 30), depth=1), 1024, 4, 0, 1, None),
             (good, 1024, 4, 0, 4, 2),
+        ])
+
+    def piece_cases(self, rows):
+        self.show_stages = True
+        bindings = ["demand is filesystems ext4-extents member-piece-tickets",
+                    "empty-spans : List (Int, Int) is Empty",
+                    "chain is empty-spans append (29, 30)"]
+        root = self.bind_bytes("root", leaf((0, 1, 25)), bindings)
+        calls, expected, sources = [], [], {}
+        for mapping, width, length, page, limit, spans, tickets in rows:
+            if mapping not in sources:
+                sources[mapping] = self.bind_bytes(len(sources), mapping, bindings)
+            bounds = (width, 8, length, 0x80000)
+            parts = "empty-spans" + "".join(" append " + display(span) for span in spans)
+            calls.append(f"demand (((1, 65536), {display(bounds)}), "
+                         f"(({sources[mapping]}, {root}, chain), {page}, {limit}, {parts}))")
+            expected.append("None" if tickets is None else display(Some(tickets)))
+        body = "\n".join(bindings) + "\n(" + ",\n".join(calls) + ")\n"
+        self.compare_text(body, FILESYSTEMS, [EXTENTS],
+                          "(" + ", ".join(expected) + ")", check_file=True)
+
+    def test_piece_tickets(self):
+        # TK-DEC-626. Check mixed page/block ratios, coincident cuts,
+        # a transfer that starts in a hole and a repeated file range.
+        mixed = leaf((0, 3, 37), (4, 0x8001, 36), (5, 6, 30), (11, 3, 40))
+        stored = {0, 1, 2, *range(5, 14)}
+        rows = []
+        for width, page, limit in (
+            (1024, 4096, 256), (1024, 4096, 1024), (1024, 4096, 768),
+            (1024, 4096, 600), (1024, 4096, 7000), (1024, 8192, 1023),
+            (1024, 16384, 2048), (2048, 4096, 777), (4096, 4096, 1500),
+            (4096, 1024, 256), (4096, 1024, 3000), (65536, 131072, 16384),
+        ):
+            length = 13 * width + 7
+            spans = [(0, length), (1, 3 * width - 1), (width // 4, 8 * width),
+                     (4 * width + 37, 5 * width), (length, 0)]
+            rows.append((mixed, width, length, page, limit, spans,
+                         walk_pieces(stored, width, page, limit, spans)))
+        self.piece_cases(rows)
+
+    def test_piece_bounds(self):
+        data = leaf((0, 1, 30))
+        huge = leaf((0, 32768, 32), (2**32 - 2, 1, 30))
+        size = 65536 * (2**32 - 1)
+        # One byte per page or per request. No block or piece enumeration.
+        tickets = 2 * 65536 * 32769
+        self.piece_cases([
+            (huge, 65536, size, 1, 4096, [(0, size)], tickets),
+            (huge, 65536, size, 2**63, 1, [(0, size)], tickets),
+            (data, 1024, 120, 4096, 64, [(0, 120)], 4),
+            (data, 1024, 120, 4096, 120, [(0, 120), (0, 120)], 4),
+            (data, 1024, 120, 4096, 64, [(120, 0)], 0),
+            (leaf(), 1024, 120, 4096, 64, [(0, 120)], 0),
+            (data, 1024, 120, 4096, 64, [], None),
+            (data, 1024, 120, 4096, 64, [(0, 64), (64, 57)], None),
+            (data, 1024, 120, 4096, 64, [(121, 0)], None),
+            (data, 1024, 120, 4096, 64, [(-1, 1)], None),
+            (data, 1024, 120, 4096, 64, [(0, -1)], None),
+            (data, 1024, 120, 4096, 0, [(0, 120)], None),
+            (data, 1024, 120, 0, 64, [(0, 120)], None),
+            (data, 1024, 120, 3072, 64, [(0, 120)], None),
+            (data, 1024, 120, 2**64, 64, [(0, 120)], None),
+            (leaf((0, 1, 30), (2, 1, 25)), 1024, 120, 4096, 64, [(0, 120)], None),
         ])
 
     def test_windows(self):

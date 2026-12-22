@@ -775,6 +775,45 @@ no result. Counting changes no cursor. The owner must bind any
 [renewal](#tk-ext4-program-renew-001) to the same observation and still
 check each request when reading.
 
+## TK-EXT4-PIECE-DEMAND-001
+
+TK-DEC-626 counts the [block tickets](#tk-ext4-file-demand-001)
+for a nonempty list of file spans, each split into separate reads.
+Use the validated data map once. Check every offset and length
+against the file, including spans of zero bytes. Count overlapping
+spans independently. Require a positive transfer limit and a page
+width that is a power of two in the unsigned 64-bit range.
+
+The [ELF placement rule](elf-placement.md#tk-linux-elf-placement-001)
+preserves the file offset within a page. Split at every page boundary.
+Within each page start a new piece at the beginning of the span or
+the page, whichever comes later, and then at every transfer limit.
+Passing through a hole or an extent boundary does not restart this
+sequence. A zero-length span or zero tail needs no storage tickets.
+
+For each initialized intersection with a span, split the count into
+the first page portion, any further whole pages and a last remainder.
+In each nonempty portion count the blocks touched, then add one
+for every piece boundary strictly inside the portion that falls
+inside a block. A boundary at a block start already separates two
+blocks. Each resulting block visit costs two tickets, even on a
+second visit to the same block.
+
+Count the coincident boundaries by filtering the sequence of piece
+starts for alignment to 2, 4 and so on up to the block width. At
+each doubling the current stride is either already aligned or its
+successive starts alternate between aligned and unaligned. Keep
+all, none or every other start accordingly. This takes at most 16
+steps for a supported block size. Whole pages have identical counts
+because the two widths are powers of two. Use multiplication for
+repeated whole pages and exact integers throughout. No list may
+grow with the number of blocks, pages or transfer pieces.
+
+The result covers successful reads under this splitting rule. The
+owner must keep the same files, page width, spans and limit and
+still check grants and actual replies. This count cannot confirm
+that a load or allocation will succeed.
+
 ## TK-EXT4-FILE-STAT-001
 
 TK-DEC-554 observes [file attributes](../knowledge/common/kernel-design.md#lk-core-ext4-015--regular-file-attributes)

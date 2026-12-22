@@ -331,6 +331,138 @@ pub member-read-tickets is fn (
     None then absent
     Some rows then window-tickets (bounds, (position, count, rows))
 
+# TK-DEC-626. Count piece starts strictly inside an initialized
+# portion of one page. A zero stride denotes the empty sequence.
+starts-through is fn ((first : Int, stride : Int), position : Int) -> Int
+  position < first
+    true then 0
+    false then starts-from (position - first, stride)
+
+starts-from is fn (distance : Int, stride : Int) -> Int
+  stride = 0
+    true then 0
+    false then 1 + (block-index (distance /% stride))
+
+cuts is fn (series : (Int, Int), (start : Int, stop : Int)) -> Int
+  (starts-through (series, stop - 1)) - (starts-through (series, start))
+
+# The previous alignment divides both first and stride. When the
+# next alignment does not divide the stride, exactly one parity fits.
+align-starts is fn ((first : Int, stride : Int), width : Int) -> (Int, Int)
+  width = 0
+    true then (0, 0)
+    false then filter-starts ((first, stride), ((first % width) = 0, (stride % width) = 0))
+
+filter-starts is fn ((first : Int, stride : Int), (aligned : Boolean, fixed : Boolean)) -> (Int, Int)
+  fixed
+    true then keep-starts (aligned, (first, stride))
+    false then alternate-starts (aligned, (first, stride))
+
+keep-starts is fn (aligned : Boolean, series : (Int, Int)) -> (Int, Int)
+  aligned
+    true then series
+    false then (0, 0)
+
+alternate-starts is fn (aligned : Boolean, (first : Int, stride : Int)) -> (Int, Int)
+  aligned
+    true then (first, stride * 2)
+    false then (first + stride, stride * 2)
+
+page-visits is fn (
+  (size : Int, limit : Int, anchor : Int), (start : Int, stop : Int)
+) -> Int
+  blocks is blocks-touched (size, start, stop)
+  boundaries is cuts ((anchor, limit), (start, stop))
+  (blocks = 1) or (boundaries = 0)
+    true then blocks + boundaries
+    false then distinct-visits ((size, limit, anchor), (start, stop, blocks + boundaries))
+
+distinct-visits is fn (
+  (size : Int, limit : Int, anchor : Int), (start : Int, stop : Int, combined : Int)
+) -> Int
+  widths is collect (2 iterate ({ n } n * 2) take-while ({ n } n <= size))
+  shared is widths fold (anchor, limit) { prior, width } align-starts (prior, width)
+  combined - (cuts (shared, (start, stop)))
+
+later-visits is fn ((size : Int, page : Int, limit : Int), (whole : Int, tail : Int)) -> Int
+  partial is partial-visits ((size, limit), tail)
+  whole = 0
+    true then partial
+    false then (whole * (page-visits ((size, limit, 0), (0, page)))) + partial
+
+partial-visits is fn ((size : Int, limit : Int), tail : Int) -> Int
+  tail = 0
+    true then 0
+    false then page-visits ((size, limit, 0), (0, tail))
+
+span-visits is fn (
+  (size : Int, page : Int, limit : Int, position : Int), (start : Int, stop : Int)
+) -> Int
+  page = 0
+    true then 0
+    false then visits-from ((size, page, limit, position), (start, stop, start - (start % page)))
+
+visits-from is fn (
+  (size : Int, page : Int, limit : Int, position : Int), (start : Int, stop : Int, base : Int)
+) -> Int
+  end is minimum (stop, base + page)
+  first is page-visits ((size, limit, later-position (position, base)), (start, end))
+  end = stop
+    true then first
+    false then first + (remaining-visits ((size, page, limit), stop - end))
+
+remaining-visits is fn ((size : Int, page : Int, limit : Int), count : Int) -> Int
+  page = 0
+    true then 0
+    false then later-visits ((size, page, limit), count /% page)
+
+run-visits is fn (
+  (size : Int, page : Int, limit : Int, position : Int, end : Int), (low : Int, high : Int)
+) -> Int
+  start is later-position (position, low)
+  stop is minimum (end, high)
+  start < stop
+    false then 0
+    true then span-visits ((size, page, limit, position), (start, stop))
+
+span-inside? is fn (length : Int, (position : Int, count : Int)) -> Boolean
+  (position >= 0) and ((count >= 0) and (count <= (length - position)))
+
+span-tickets is fn (
+  (size : Int, page : Int, limit : Int, runs : List (Int, Int)),
+  (position : Int, count : Int)
+) -> Int
+  bounds is (size, page, limit, position, position + count)
+  2 * (runs fold 0 { n, run } n + (run-visits (bounds, run)))
+
+piece-page? is fn (page : Int) -> Boolean
+  (page > 0) and (page < 18446744073709551616)
+    false then false
+    true then valid-page? page
+
+valid-page? is fn (page : Int) -> Boolean
+  powers is collect (1 iterate ({ n } n * 2) take-while ({ n } n <= page))
+  powers fold false { found, n } found or (n = page)
+
+piece-tickets is fn (
+  (size : Int, kind : Int, length : Int, flags : Int),
+  (runs : List (Int, Int), page : Int, limit : Int, spans : List (Int, Int))
+) -> Optional Int
+  absent : Optional Int is None
+  inside is spans fold true { ok, span } ok and (span-inside? (length, span))
+  ((piece-page? page) and (limit > 0)) and (inside and (not (empty? spans)))
+    false then absent
+    true then Some (spans fold 0 { total, span } total + (span-tickets ((size, page, limit, runs), span)))
+
+pub member-piece-tickets is fn (
+  (limits : (Int, Int), bounds : (Int, Int, Int, Int)),
+  (input : (List Int, List Int, List (Int, Int)), page : Int, limit : Int, spans : List (Int, Int))
+) -> Optional Int
+  absent : Optional Int is None
+  member-data ((limits, bounds), input)
+    None then absent
+    Some runs then piece-tickets (bounds, (runs, page, limit, spans))
+
 # The file owner supplies only the table retained from file-runs.
 pub file-window is fn (
   (size : Int, kind : Int, length : Int, flags : Int),
