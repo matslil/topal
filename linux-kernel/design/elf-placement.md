@@ -110,6 +110,28 @@ padding, gaps, allocation, erasure, permissions, cache maintenance
 and publication remain separate obligations. No receipt activates
 a mapping, authorizes entry or changes the [bounded static copy](bounded-static-elf-payload-copy.md).
 
+## TK-LINUX-ELF-FILE-SPANS-001
+
+TK-DEC-627 exposes the storage work of a fresh [segment plan](#tk-linux-elf-segments-001)
+without expanding the pieces. Require the exact ordered file versions,
+zero displacement in the current row and the complete original row
+list. A later row can also begin at displacement zero. A missing,
+partly consumed, completed or stale plan supplies neither file.
+
+Return a main entry and an interpreter entry if selected. Keep the object,
+description and size, page width, actual piece limit and one
+file offset and stored length per load row in table order. Retain
+repeated offsets and a zero length for a zero-only row. Exclude
+memory tails, page padding and unreferenced file bytes. The placement
+checks ensure that the offset within each page is the same in
+the file and in the destination.
+
+The [storage owner](root-block.md#tk-ext4-piece-demand-001) can
+count the block visits for the proposed reads. This observation
+neither advances the plan nor grants storage. It does not prove a
+sufficient piece budget, current permissions or successful delivery.
+Use the same plan for the subsequent reads and check every receipt.
+
 ## TK-LINUX-ELF-RESERVATION-001
 
 TK-DEC-580 checks the proposed [stack window](elf-auxiliary.md#tk-x64-elf-stack-001)

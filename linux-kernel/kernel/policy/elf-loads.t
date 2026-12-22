@@ -714,6 +714,60 @@ pub segment-start is fn (
     false then NoSegmentPlan
     true then PendingSegments (layout, placed-segments layout, 0, first, stop, limit)
 
+# TK-DEC-627. Keep one entry per checked row, including zero-only
+# rows. The storage owner needs the file span and the actual split
+# rules, independently of the remaining memory bytes.
+no-spans is fn () -> Optional (Int, Int, Int, Int, Int, List (Int, Int))
+  absent : Optional (Int, Int, Int, Int, Int, List (Int, Int)) is None
+  absent
+
+file-spans is fn (
+  (info : (Int, Int, Int, Int, Int, Int, Int), page : Int, shift : Int, entry : Optional Int, table : Optional (Int, Boolean), rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  limit : Int
+) -> Optional (Int, Int, Int, Int, Int, List (Int, Int))
+  empty : List (Int, Int) is Empty
+  spans is rows fold empty { prior, (index, flags, offset, stop, start, zero, end, low, high, alignment) } prior append (offset, stop - offset)
+  stored-spans (file-key info, (page, limit, spans))
+
+stored-spans is fn (
+  (object : Int, id : Int, size : Int), (page : Int, limit : Int, spans : List (Int, Int))
+) -> Optional (Int, Int, Int, Int, Int, List (Int, Int))
+  Some (object, id, size, page, limit, spans)
+
+placed-spans is fn (file : FilePlacement, limit : Int) -> Optional (Int, Int, Int, Int, Int, List (Int, Int))
+  file
+    FilePages fields then file-spans (fields, limit)
+    otherwise no-spans ()
+
+paired-spans is fn (
+  (first : FilePlacement, second : FilePlacement), limit : Int
+) -> Record (main : Optional (Int, Int, Int, Int, Int, List (Int, Int)), interpreter : Optional (Int, Int, Int, Int, Int, List (Int, Int)))
+  (main is placed-spans (first, limit), interpreter is placed-spans (second, limit))
+
+layout-spans is fn (
+  layout : ProgramPlacement, limit : Int
+) -> Record (main : Optional (Int, Int, Int, Int, Int, List (Int, Int)), interpreter : Optional (Int, Int, Int, Int, Int, List (Int, Int)))
+  layout
+    DirectPages file then (main is placed-spans (file, limit), interpreter is no-spans ())
+    PairedPages pair then paired-spans (pair, limit)
+    otherwise (main is no-spans (), interpreter is no-spans ())
+
+initial-spans is fn (
+  (layout : ProgramPlacement, rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int), used : Int, tag : Int, stop : Int, limit : Int),
+  current : List (Int, Int, Int)
+) -> Record (main : Optional (Int, Int, Int, Int, Int, List (Int, Int)), interpreter : Optional (Int, Int, Int, Int, Int, List (Int, Int)))
+  original is (used = 0) and (held-rows? (layout, rows))
+  original and (current = (placement-keys layout))
+    false then (main is no-spans (), interpreter is no-spans ())
+    true then layout-spans (layout, limit)
+
+pub segment-file-spans is fn (
+  plan : SegmentPlan, current : List (Int, Int, Int)
+) -> Record (main : Optional (Int, Int, Int, Int, Int, List (Int, Int)), interpreter : Optional (Int, Int, Int, Int, Int, List (Int, Int)))
+  plan
+    PendingSegments fields then initial-spans (fields, current)
+    otherwise (main is no-spans (), interpreter is no-spans ())
+
 no-segment is fn () -> Record (part : Optional (Int, Int, Int, Int, Int, Int, Boolean), read : Optional (Int, Int, Int, Int, Int), destination : Optional (Int, Int, Int, Int))
   empty : Optional (Int, Int, Int, Int, Int, Int, Boolean) is None
   absent : Optional (Int, Int, Int, Int, Int) is None

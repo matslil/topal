@@ -1025,6 +1025,40 @@ passed both interpreter modes and hosted x86-64 at `-O0` and `-O2`
 under 512 MiB with swap disabled. I reviewed displacement, source
 and page boundaries and ticket exhaustion as high risk.
 
+### Returning the initial file spans
+
+[TK-DEC-627](design/elf-placement.md#tk-linux-elf-file-spans-001)
+lets the [placement policy](kernel/policy/elf-loads.t) report each
+file's version, page width, piece limit and stored spans from the
+same plan that supplies the reads. The [paired case](tools/device-tree/README.md#check-segment-content-receipts)
+returns offsets and lengths (3, 5) and (120, 0) on description 41
+and (1, 1) on description 42. A direct load can revisit offset 3
+on two different rows. Both entries must survive.
+
+The first three bytes advance the main row. After its file and
+zero pieces, the second row has displacement zero again. Neither
+state can supply a fresh estimate. The check compares all remaining
+rows with the retained placement. It also withheld both entries
+after retirement of the main file's rows, completion, invalid
+initialization and a change of version or order.
+
+The [16 KiB case](#splitting-work-at-page-boundaries) retains one
+five-byte span even though delivery takes two reads. The large
+interval returns eight stored bytes at an offset above 2³². A
+zero-only file keeps a zero length at EOF. Storage can [count
+repeated block visits](step-4-root-block.md#counting-block-visits-across-pieces)
+using these inputs without reconstructing the file lengths.
+
+Both interpreters accepted the initial list of grouped spans.
+The hosted compiler rejected its nested list classifier, then a
+record with a nested identity triple. The final record uses two
+optional fields with flat identity components. Direct callers bind
+the record before selecting its main field because the compiler
+rejected inline selection on a qualified call. Six comparisons
+passed both interpreter modes, hosted x86-64 builds, manifests and
+results at `-O0` and `-O2` in 17 seconds under 512 MiB without swap
+and 60 seconds per invocation. This observation allocates no storage.
+
 ### Counting pages and piece tickets
 
 [TK-DEC-595](design/elf-placement.md#tk-linux-elf-page-demand-001)

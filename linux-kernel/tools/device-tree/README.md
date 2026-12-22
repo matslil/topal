@@ -3303,10 +3303,14 @@ compare the entire returned layout for each plan. A reply for the
 other ticket must leave the placement unavailable.
 Check the [page boundaries](../../step-4-elf-interpreter.md#splitting-work-at-page-boundaries)
 with 16 KiB and 4 KiB pages. Compare the file and page offsets separately.
+Check the [initial spans](../../step-4-elf-interpreter.md#returning-the-initial-file-spans)
+against each file's stored bytes. Keep repeated offsets and zero lengths.
+Neither partial progress nor arrival at the next row may supply a
+fresh plan, even when the new displacement is zero.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_elf_segments.py -f -v \
-  ElfSegments.test_file_boundary ElfSegments.test_zero_boundary \
+  ElfSegments.test_file_spans ElfSegments.test_file_boundary ElfSegments.test_zero_boundary \
   ElfSegments.test_positions ElfSegments.test_pair ElfSegments.test_bounds ElfSegments.test_receipt ElfSegments.test_zeros \
   ElfSegments.test_zero_only ElfSegments.test_large_interval
 ```

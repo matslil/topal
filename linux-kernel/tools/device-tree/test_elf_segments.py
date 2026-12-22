@@ -73,6 +73,34 @@ class ElfSegments(PublishedComparison):
         body = BASE + setup + "\n(\n  " + ",\n  ".join(calls) + "\n)\n"
         self.compare_text(body, POLICY, [LOADS], "(" + ", ".join(expected) + ")", check_file=True)
 
+    def test_file_spans(self):
+        # TK-DEC-627. After c, the second row has displacement zero
+        # again. After d, only the interpreter remains.
+        primary = (8, 41, 256, 4096, 3, [(3, 5), (120, 0)])
+        peer = (5, 42, 120, 4096, 3, [(1, 1)])
+        repeated = [ROWS[0], (2, 4, 3, 8195, 2, 6, 4096)]
+        self.compare_segments([
+            ("pair (spans (plan, files))", display((Some(primary), Some(peer)))),
+            ("pair (spans (single, first))", display((Some(primary), None))),
+            ("pair (spans (again, first))", display((Some((8, 41, 256, 4096, 1, [(3, 5), (3, 2)])), None))),
+            *((f"pair (spans ({state}, {versions}))", "(None, None)") for state, versions in (
+                ("plan", "first"), ("plan", "reversed"), ("plan", "stale"),
+                ("after-a", "files"), ("after-c", "files"), ("after-d", "files"),
+                ("end", "files"), ("invalid", "files"),
+            )),
+            ("a read", display(Some(READ))),
+        ], PIECES + f"""
+spans is policy elf-loads segment-file-spans
+pair : Function is {{ report }} (report main, report interpreter)
+single is begin (direct, (first, 7, 12, 3))
+reversed is initial append (5, 42, 120) append (8, 41, 256)
+stale is first append (5, 42, 119)
+invalid is begin (layout, (files, 7, 12, 0))
+repeated is {source_rows(MAIN, repeated)}
+twice is place ((one, repeated, no-input), (Some (8, 41, 4096), no-offer, 4096, 4096, 16384, unused))
+again is begin (twice, (first, 7, 16, 1))
+""")
+
     def test_pair(self):
         main = pages(MAIN, 0, None, None, [
             (0, 4, 3, 8, 4099, 4104, 4107, 4096, 8192, 4096),
@@ -114,6 +142,8 @@ class ElfSegments(PublishedComparison):
         info = (8, 41, 16387, 3, 0, 64, 1)
         rows = [(0, 6, 16382, 32766, 5, 5, 16384)]
         self.compare_segments([
+            ("sources main",
+             display(Some((8, 41, 16387, 16384, 64, [(16382, 5)])))),
             ("p part", display(Some((11, 8, 41, 0, 0, 2, False)))),
             ("p read", display(Some((11, 8, 41, 16382, 2)))),
             ("p destination", display(Some((49152, 16384, 16382, 6)))),
@@ -129,6 +159,7 @@ only is initial append (8, 41, 16387)
 input is {source_rows(info, rows)}
 chosen is place ((one, input, no-input), (Some (8, 41, 49152), no-offer, 16384, 0, 81920, unused))
 start is begin (chosen, (only, 11, 13, 64))
+sources is policy elf-loads segment-file-spans (start, only)
 limited is begin (chosen, (only, 11, 12, 64))
 p is ask (start, only)
 left is (part is p part, ticket is p read, bytes is Some de, observed is Some de)
@@ -271,6 +302,8 @@ recovered is ask (failed, files)
         info = (8, 41, 120, 3, 0, 64, 1)
         rows = [(0, 4, 120, 4216, 0, 9, 4096)]
         self.compare_segments([
+            ("sources main",
+             display(Some((8, 41, 120, 4096, 4, [(120, 0)])))),
             ("p part", display(Some((1, 8, 41, 0, 0, 4, True)))),
             ("q part", display(Some((2, 8, 41, 0, 4, 4, True)))),
             ("r part", display(Some((3, 8, 41, 0, 8, 1, True)))),
@@ -285,6 +318,7 @@ only is initial append (8, 41, 120)
 input is {source_rows(info, rows)}
 chosen is place ((one, input, no-input), (Some (8, 41, 4096), no-offer, 4096, 4096, 8192, unused))
 start is begin (chosen, (only, 1, 4, 4))
+sources is policy elf-loads segment-file-spans (start, only)
 p is ask (start, only)
 blank is (part is p part, ticket is no-ticket, bytes is absent, observed is Some (two concat two))
 after-p is accept ((start, only), blank)
@@ -301,6 +335,8 @@ all-done is accept ((after-q, only), blank with (part is r part, observed is Som
         info = (8, 41, offset + 8, 3, 0, 64, 1)
         rows = [(0, 4, offset, 9, 8, 2**34 - 9, 16384)]
         self.compare_segments([
+            ("sources main",
+             display(Some((8, 41, offset + 8, 16384, 4, [(offset, 8)])))),
             ("front part", display(Some((7, 8, 41, 0, 0, 4, False)))),
             ("front read", display(Some((7, 8, 41, offset, 4)))),
             ("finished? (start, only)", "false"),
@@ -309,6 +345,7 @@ only is initial append (8, 41, {offset + 8})
 input is {source_rows(info, rows)}
 chosen is place ((one, input, no-input), (Some (8, 41, 16384), no-offer, 16384, 16384, {2**35}, unused))
 start is begin (chosen, (only, 7, 12, 4))
+sources is policy elf-loads segment-file-spans (start, only)
 front is ask (start, only)
 """)
 
