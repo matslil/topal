@@ -231,6 +231,86 @@ fn deferred_fields_match_eager_text_and_debug_order() {
 }
 
 #[test]
+fn nested_product_debug_shadow_stores_the_exact_call_result() {
+    // TOPAL-COMPILER-DEBUG-001, TOPAL-COMPILER-TUPLE-RESULT-001,
+    // TOPAL-COMPILER-RECORD-BOUNDARY-001. Display order differs from layout.
+    let program = topal_language::compiler::analyze_for_compiler(
+        "use language (version is v0.1)
+pair is fn (n : Int) -> (Record (a : Int, b : Int), Boolean)
+  ((b is 3, a is n), true)
+sample is pair 5
+sample
+",
+    )
+    .unwrap();
+    let llvm = compare_emission(&program, "sample.t");
+    let ty = "{ { ptr, ptr, i32, i32 }, i1 }";
+    let (_, main) = llvm
+        .split_once("define internal void @topal.main()")
+        .unwrap();
+    let (main, _) = main.split_once("\n}").unwrap();
+    let call = format!("call fastcc {ty} @topal.fn.pair.");
+    assert_eq!(main.matches(&call).count(), 1);
+    let line = main.lines().find(|line| line.contains(&call)).unwrap();
+    let result = line.trim().split_once(" = ").unwrap().0;
+    assert!(main.contains(&format!("store {ty} {result}, ptr ")));
+    assert!(main.contains("#dbg_declare(ptr"));
+    assert!(llvm.contains("DILocalVariable(name: \"sample\""));
+    assert!(!main.contains(&format!("insertvalue {ty} ")));
+    assert!(llvm.contains(&format!("insertvalue {ty} poison")));
+}
+
+#[test]
+fn debug_products_require_one_source_and_every_order_selector() {
+    use CompilerType::{Int, Record, Tuple};
+    let program =
+        topal_language::compiler::analyze_for_compiler("use language (version is v0.1)\ntrue\n")
+            .unwrap();
+    let mut generator = Generator::new(&program, "products.t");
+    let mut body = FunctionBody::new(1);
+    let span = Span::new(0, 0);
+    let ty = Record(vec![("a".into(), Int), ("b".into(), Int)]);
+    let record = generator.emit_extracted_machine_value("%arg0", &ty, &mut body, span);
+    assert_eq!(body.debug_product(&record, &ty), Some("%arg0"));
+    let LlValue::Record { fields, mut order } = record else {
+        unreachable!()
+    };
+    order.swap(0, 1);
+    let changed = LlValue::Record { fields, order };
+    assert_eq!(body.debug_product(&changed, &ty), None);
+    let result = generator.binding_shadow_operand(&changed, &ty, &mut body, span);
+    assert_ne!(result, "%arg0");
+    let text = body.render_hosted();
+    assert!(text.contains("i32 %v3, 2, !dbg"));
+    assert!(text.contains("i32 %v2, 3, !dbg"));
+
+    let ty = Tuple(vec![Int, Int]);
+    let pair = generator.emit_extracted_machine_value("%arg1", &ty, &mut body, span);
+    let other = generator.emit_extracted_machine_value("%arg2", &ty, &mut body, span);
+    let (LlValue::Tuple(left), LlValue::Tuple(right)) = (pair, other) else {
+        unreachable!()
+    };
+    for fields in [
+        vec![left[0].clone(), right[1].clone()],
+        vec![left[1].clone(), left[0].clone()],
+        vec![left[0].clone(), LlValue::Int("null".into())],
+        vec![left[0].clone()],
+    ] {
+        assert_eq!(body.debug_product(&LlValue::Tuple(fields), &ty), None);
+    }
+    let same = LlValue::Tuple(left);
+    assert_eq!(
+        generator.binding_shadow_operand(&same, &ty, &mut body, span),
+        "%arg1"
+    );
+    generator.kernel_library_mode = true;
+    assert_ne!(
+        generator.binding_shadow_operand(&same, &ty, &mut body, span),
+        "%arg1"
+    );
+}
+
+#[test]
 fn hosted_projections_retain_debug_ancestors_and_other_instructions() {
     // TOPAL-COMPILER-DEBUG-001, TOPAL-COMPILER-O0-001
     let mut body = FunctionBody::new(0);

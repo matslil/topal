@@ -851,6 +851,76 @@ impl FunctionBody {
 
     const VALUE_PREFIX: &str = "%v";
 
+    // TOPAL-COMPILER-DEBUG-001. A debug shadow may store an existing SSA
+    // product only when all its fields (including Record order) still come
+    // from that one operand. Never reuse a predecessor for a field-wise join.
+    fn debug_product<'a>(&'a self, value: &'a LlValue, ty: &CompilerType) -> Option<&'a str> {
+        match (value, ty) {
+            (LlValue::Tuple(fields), CompilerType::Tuple(types)) if fields.len() == types.len() => {
+                let operands = fields
+                    .iter()
+                    .zip(types)
+                    .map(|(field, ty)| self.debug_field(field, ty));
+                self.projection_source(ty, operands)
+            }
+            (LlValue::Record { fields, order }, CompilerType::Record(types))
+                if fields.len() == types.len() && order.len() == types.len() =>
+            {
+                let operands = fields
+                    .iter()
+                    .zip(types)
+                    .map(|((name, field), (label, ty))| {
+                        if name != label {
+                            return None;
+                        }
+                        self.debug_field(field, ty)
+                    });
+                self.projection_source(ty, operands.chain(order.iter().map(|s| Some(s.as_str()))))
+            }
+            _ => None,
+        }
+    }
+
+    fn debug_field<'a>(&'a self, value: &'a LlValue, ty: &CompilerType) -> Option<&'a str> {
+        match (value, ty) {
+            (LlValue::Boolean(v), CompilerType::Boolean)
+            | (LlValue::Int(v), CompilerType::Int | CompilerType::Nat)
+            | (LlValue::Enum { value: v, .. }, CompilerType::Enum(_))
+            | (LlValue::List { value: v, .. }, CompilerType::List(_))
+            | (LlValue::Optional { value: v, .. }, CompilerType::Optional(_)) => Some(v),
+            (LlValue::Sum { original, .. }, CompilerType::Sum(_)) => original.as_deref(),
+            _ => self.debug_product(value, ty),
+        }
+    }
+
+    fn projection_source<'a>(
+        &'a self,
+        ty: &CompilerType,
+        operands: impl Iterator<Item = Option<&'a str>>,
+    ) -> Option<&'a str> {
+        let mut source: Option<&FieldProjection> = None;
+        for (index, operand) in operands.enumerate() {
+            let id = operand?
+                .strip_prefix(Self::VALUE_PREFIX)?
+                .parse::<usize>()
+                .ok()?;
+            let offset = self
+                .projections
+                .binary_search_by_key(&id, |p| p.value)
+                .ok()?;
+            let field = &self.projections[offset];
+            if field.index != index
+                || source
+                    .is_some_and(|first| first.aggregate != field.aggregate || first.ty != field.ty)
+            {
+                return None;
+            }
+            source = Some(field);
+        }
+        let field = source?;
+        (field.ty.as_ref() == llvm_value_type(ty)).then_some(&field.aggregate)
+    }
+
     fn reserve_value(&mut self) -> String {
         let value = format!("{}{}", Self::VALUE_PREFIX, self.next_value);
         self.next_value += 1;

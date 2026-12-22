@@ -2464,6 +2464,59 @@ passed both interpreter modes, hosted builds, manifests and results
 at `-O0` and `-O2`. The comparisons retained 512 MiB without swap
 and 60 seconds per invocation.
 
+### Keeping complete values for local debug copies
+
+The [hosted compiler](../src/topal-compiler/src/codegen/generator_new.rs)
+used to rebuild a local tuple or record field by field even when
+the exact value was still available from a call. That work supplied
+the debugger's private copy. The call had already returned the
+complete value.
+
+The [field check](../src/topal-compiler/src/codegen/ll_value.rs)
+now follows every operand back to its projection. It requires the
+same aggregate, type and position throughout, including nested
+products and every display-order index after the named fields.
+A changed field, mixed source, reordered index or field-wise join
+requires reconstruction. The check applies only to plain hosted
+products. Arguments, return values, control-flow joins, debug
+storage, alignment and declarations use the existing rules.
+
+Eight [focused checks](../src/topal-compiler/src/codegen/hosted_definitions_tests.rs)
+and [boundary regressions](../src/topal-compiler/src/codegen/tests/emits_target_platform_runtime_and_debug_metadata.rs)
+passed in total. A function returned a tuple containing a record
+constructed in reverse label order. Its return still built the full
+aggregate. The local debug store used that result directly. Reversing
+the recorded order indexes required rebuilding the value with both
+indexes in the changed order. Mixed, reordered, missing and replaced
+tuple fields all refused reuse. The freestanding mode control used
+the original reconstruction path in memory. These checks cover
+generated text. Live debugger inspection remains unverified.
+
+For the [same ten-module input](#checking-storage-against-a-single-reader-observation),
+both `-O0` text builds passed LLVM assembly, verification and manifest
+comparison. The [function digest](tools/device-tree/README.md#measure-the-child-read-llvm-text)
+with direct debug stores was
+`b964cba35c44d5b93059fd8c469a3b4c363348240a07041f5da9fbb38750eda4`.
+
+| Hosted lowering | Module bytes | Main bytes | Main insertions | Module extractions |
+| --- | ---: | ---: | ---: | ---: |
+| Rebuild the local copy at `5dbe0a75a3f8` | 21,270,573 | 3,750,030 | 1,112 | 13,960 |
+| Reuse an exact product | 20,656,485 | 3,150,486 | 892 | 13,897 |
+
+The main function retained 166 private calls and 354 joins. The
+module retained 1,363 private definitions and 14,462 source locations.
+The byte counts measure LLVM text only. A separate `-O2` text
+request for [ordinary subtraction](../examples/language/ordinary-functions.t)
+passed with LLVM 22.1.6. The manifest matched the source, empty
+dependency list, profile, hosted x86-64 target and output digest.
+
+The full seven-window case passed both interpreter checks. It
+ended with code 241 before confirming the `-O0` build. The cause
+remains unknown. Neither compiled result is confirmed. Both VFS
+controls passed in directory and file mode and at `-O0` and `-O2`,
+including manifest and result checks. These comparisons kept the
+512 MiB limit without swap and 60 seconds per invocation.
+
 ### Reading two interpreter windows on ext4
 
 The [storage comparison](tools/device-tree/README.md#check-interpreter-reads-on-ext4)

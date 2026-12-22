@@ -981,8 +981,9 @@ data in a hosted comparison.
 Each window uses the [ext4 delivery operation](#check-completed-block-deliveries)
 with one bitmap and one data report. Confirm that the approval check
 and the storage comparison use the [same reader observation](#check-private-reader-selection).
-The [verification record](../../step-4-root-block.md#checking-storage-against-a-single-reader-observation)
-confirms both interpreter results. The first build is still unconfirmed.
+The [verification record](../../step-4-root-block.md#keeping-complete-values-for-local-debug-copies)
+confirms both interpreter results and a separate LLVM text build.
+The first executable build is still unconfirmed.
 Keep the complete comparison below as the acceptance check for a change
 to the workload or compiler. A successful interpreter result alone
 leaves the two hosted compiler profiles open.

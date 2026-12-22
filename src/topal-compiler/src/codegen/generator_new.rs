@@ -1049,6 +1049,36 @@ impl<'a> Generator<'a> {
         self.emit_extracted_machine_value(value, value_type, body, span)
     }
 
+    fn binding_shadow_operand(
+        &mut self,
+        value: &LlValue,
+        ty: &CompilerType,
+        body: &mut FunctionBody,
+        span: Span,
+    ) -> String {
+        // Only the debug store may reuse a complete product here. Callers
+        // and returns still form the required private aggregates.
+        if !self.kernel_library_mode
+            && matches!(ty, CompilerType::Tuple(_) | CompilerType::Record(_))
+            && plain_library_value(ty)
+            && let Some(original) = body.debug_product(value, ty)
+        {
+            return original.to_owned();
+        }
+        match (value, ty) {
+            (LlValue::Tuple(fields), CompilerType::Tuple(types)) => {
+                self.emit_tuple_aggregate(fields, types, body, span)
+            }
+            (LlValue::Record { fields, order }, CompilerType::Record(types)) => {
+                self.emit_record_aggregate(fields, order, types, body, span)
+            }
+            (LlValue::Sum { .. }, CompilerType::Sum(_)) => {
+                self.emit_sum_aggregate(value, body, span)
+            }
+            _ => unreachable!("checked aggregate binding retains its type"),
+        }
+    }
+
     fn emit_aggregate_debug_shadow(
         &mut self,
         aggregate: &str,
@@ -1245,25 +1275,12 @@ impl<'a> Generator<'a> {
                         let location = self.debug.location(binding.span, body.subprogram);
                         body.debug_value(&value, variable, location);
                     } else if private_aggregate_value_supported(&binding.value.value_type) {
-                        let aggregate = match (&value, &binding.value.value_type) {
-                            (LlValue::Tuple(fields), CompilerType::Tuple(field_types)) => {
-                                self.emit_tuple_aggregate(fields, field_types, body, binding.span)
-                            }
-                            (
-                                LlValue::Record { fields, order },
-                                CompilerType::Record(field_types),
-                            ) => self.emit_record_aggregate(
-                                fields,
-                                order,
-                                field_types,
-                                body,
-                                binding.span,
-                            ),
-                            (LlValue::Sum { .. }, CompilerType::Sum(_)) => {
-                                self.emit_sum_aggregate(&value, body, binding.span)
-                            }
-                            _ => unreachable!("checked aggregate binding retains its type"),
-                        };
+                        let aggregate = self.binding_shadow_operand(
+                            &value,
+                            &binding.value.value_type,
+                            body,
+                            binding.span,
+                        );
                         let variable = self.debug.local(
                             &binding.name,
                             binding.span,
