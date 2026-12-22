@@ -2786,6 +2786,48 @@ passed together in 298 seconds. Directory and file evaluation, hosted
 x86-64 builds, manifests and results agreed at `-O0` and `-O2` under
 512 MiB without swap and 60 seconds per invocation.
 
+### Retaining only idle files between reads
+
+[TK-DEC-619](design/root-block.md#tk-ext4-program-idle-001)
+separates the two private file backings from the running transfer.
+The [owner](kernel/filesystems/ext4.t) can return an `IdleProgram`
+from stored files or from the final matching VFS answer. Its only
+payload is the same pair of backings carried by `StoredProgram`.
+It has no field for an active cursor or collected receipt. The
+original storage interface uses the same completion and version
+checks. A failure supplies no store for the next read.
+
+The [single-file case](tools/device-tree/test_ext4_storage.py)
+checks that the first request still has ticket 21 after converting
+to idle files and back. Neither the active loader nor a collection
+awaiting the VFS answer yields idle files. The matching answer
+allows ticket 23. A different tag or a shifted 120-byte list fails.
+
+The [pair case](tools/device-tree/test_ext4_storage_pair.py) reads
+description 42 first using 25 and 26. The VFS reports both views in
+the original order, even though storage now keeps 42 first. The
+other description still starts at 21. Replacing its grant with
+`[25, 26)` would reuse a spent ticket on 42 and must fail.
+Both descriptions name the same synthetic inode. A reply for 41
+cannot confirm the read for 42.
+
+The [single-file and original receipt checks](tools/device-tree/README.md#check-idle-files-between-program-windows)
+passed together in 173 seconds. The paired comparison and original
+version checks passed in 132 seconds. All four passed directory and
+file evaluation, both x86-64 builds, manifests and exact results at
+`-O0` and `-O2` under 512 MiB without swap and 60 seconds per
+invocation. These data comparisons assume the owner retires the old
+state and rechecks the VFS readers before continuing.
+
+The [source comparison for the child fixtures](tools/device-tree/README.md#compare-the-child-read-inputs)
+includes the same updated ext4 file. It produced these input digests
+without running a queue or compiling a caller.
+
+| Caller | SHA-256 |
+| --- | --- |
+| Publication | `2e3ab2157d4288110291dc0b862163f63b180225bc4705cd193ab25537900190` |
+| Retry | `34315f7716f1dafb438d5e52594970016fe95f1d7f0d7766f3f74db758f8f220` |
+
 ### Retaining both storage grants
 
 [TK-DEC-598](design/root-block.md#tk-ext4-program-pair-001)

@@ -4412,6 +4412,22 @@ pub ProgramStorage is Union
   StoredProgram : (ProgramBacking, ProgramBacking)
   ServingProgram : (FileCollection, (Int, Int, Int, Int, Int), List (Int, Int), ProgramBacking)
 
+# TK-DEC-619. A window loop can retain the private files between reads
+# without carrying a loader, an unconfirmed receipt or a pending ticket.
+pub IdleProgram is Union
+  NoIdleProgram
+  IdleFiles : (ProgramBacking, ProgramBacking)
+
+pub program-storage-idle is fn (storage : ProgramStorage) -> IdleProgram
+  storage
+    StoredProgram files then IdleFiles files
+    otherwise NoIdleProgram
+
+pub program-idle-storage is fn (idle : IdleProgram) -> ProgramStorage
+  idle
+    IdleFiles files then StoredProgram files
+    otherwise NoProgramStorage
+
 pub program-storage-absent? is fn (storage : ProgramStorage) -> Boolean
   storage
     NoProgramStorage then true
@@ -4609,14 +4625,20 @@ idle-program-versions is fn (
     NoProgramBacking then missing
     PrivateBacking fields then first-program-version ((stored-program-view fields, peer), current)
 
+pub program-idle-versions is fn (
+  idle : IdleProgram,
+  current : (List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), List (Int, Int, Int))
+) -> List (Int, Int, Int)
+  missing : List (Int, Int, Int) is Empty
+  idle
+    IdleFiles files then idle-program-versions (files, current)
+    otherwise missing
+
 pub program-storage-versions is fn (
   storage : ProgramStorage,
   current : (List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), List (Int, Int, Int))
 ) -> List (Int, Int, Int)
-  missing : List (Int, Int, Int) is Empty
-  storage
-    StoredProgram files then idle-program-versions (files, current)
-    otherwise missing
+  program-idle-versions (program-storage-idle storage, current)
 
 # TK-DEC-615. A later grant can replace an idle interval, even if
 # the last metadata read left too few tickets for the next window.
@@ -4939,46 +4961,51 @@ program-delivered? is fn (
 resume-program is fn (
   (target : MemberTarget, next : Int, stop : Int, space : Int, key : (Int, Int, Int), receipt : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)),
   (object : Int, data : List Int, grants : List (Int, Int), peer : ProgramBacking)
-) -> ProgramStorage
+) -> IdleProgram
   program-delivered? (key, (data, receipt))
-    false then NoProgramStorage
-    true then StoredProgram (PrivateBacking (target, object, collected-owner key, grants, next, stop, space), peer)
+    false then NoIdleProgram
+    true then IdleFiles (PrivateBacking (target, object, collected-owner key, grants, next, stop, space), peer)
 
 completed-program is fn (
   (collection : FileCollection, data : List Int, grants : List (Int, Int), peer : ProgramBacking),
   (tag : Int, object : Int, id : Int, offset : Int, count : Int)
-) -> ProgramStorage
+) -> IdleProgram
   collection
     FinalCollection fields then resume-program (fields, (object, data, grants, peer))
-    otherwise NoProgramStorage
+    otherwise NoIdleProgram
 
 confirm-program-ticket is fn (
   (collection : FileCollection, ticket : (Int, Int, Int, Int, Int), grants : List (Int, Int), peer : ProgramBacking), (observed : (Int, Int, Int, Int, Int), data : List Int)
-) -> ProgramStorage
+) -> IdleProgram
   ticket = observed
-    false then NoProgramStorage
+    false then NoIdleProgram
     true then completed-program ((collection, data, grants, peer), ticket)
 
 confirm-program-answer is fn (
   storage : ProgramStorage, (observed : (Int, Int, Int, Int, Int), data : List Int)
-) -> ProgramStorage
+) -> IdleProgram
   storage
     ServingProgram fields then confirm-program-ticket (fields, (observed, data))
-    otherwise NoProgramStorage
+    otherwise NoIdleProgram
 
 confirm-program-bytes is fn (
   (storage : ProgramStorage, observed : (Int, Int, Int, Int, Int)), bytes : Optional List Int
-) -> ProgramStorage
+) -> IdleProgram
   bytes
-    None then NoProgramStorage
+    None then NoIdleProgram
     Some data then confirm-program-answer (storage, (observed, data))
+
+pub program-idle-finish is fn (
+  storage : ProgramStorage, answer : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+) -> IdleProgram
+  answer ticket
+    None then NoIdleProgram
+    Some observed then confirm-program-bytes ((storage, observed), answer bytes)
 
 pub program-storage-finish is fn (
   storage : ProgramStorage, answer : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
 ) -> ProgramStorage
-  answer ticket
-    None then NoProgramStorage
-    Some observed then confirm-program-bytes ((storage, observed), answer bytes)
+  program-idle-storage (program-idle-finish (storage, answer))
 
 # TK-DEC-565 and TK-DEC-567. Only the namespace can select the root.
 # Keep the prior request, replacement and untouched tail together.

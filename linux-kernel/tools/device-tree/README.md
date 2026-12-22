@@ -1112,6 +1112,31 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4Storage.test_window_reports Ext4Storage.test_window_refusals
 ```
 
+### Check idle files between program windows
+
+Use the [paired read builds](#build-the-tools-for-paired-ext4-reads).
+Review the [single file](test_ext4_storage.py), [two descriptions](test_ext4_storage_pair.py)
+and the [storage transitions](../../kernel/filesystems/ext4.t).
+Both comparisons use CRC32C and three ext4 modules with invented
+blocks. Only an idle store or a matching final answer should supply
+the files for the next window. Compare versions using fresh views
+and check that the other description still has its original tickets.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_storage.py -f -v \
+  Ext4Storage.test_idle Ext4Storage.test_reply
+```
+
+For the second comparison, check the two descriptions of inode 13.
+Tickets 25 and 26 belong to description 42. A grant containing either
+remains unavailable even after a matching receipt. The version control
+also checks the original storage interface against changed pins.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_storage_pair.py -f -v \
+  Ext4StoragePair.test_idle_pair Ext4StoragePair.test_versions
+```
+
 ### Check paired ext4 grants
 
 Use the [paired read builds](#build-the-tools-for-paired-ext4-reads).
@@ -1782,7 +1807,9 @@ It refuses workspace creation and tool execution through the harness.
 rtk proxy python3 -B linux-kernel/tools/device-tree/ext4_queue_inputs.py
 ```
 
-Compare the two lines to the [inputs after adding program windows](../../step-4-root-block.md#comparing-the-seven-window-source-and-expected-output).
+Compare the two lines to the [inputs after separating idle files](../../step-4-root-block.md#retaining-only-idle-files-between-reads).
+The [first window comparison](../../step-4-root-block.md#comparing-the-seven-window-source-and-expected-output)
+used an earlier ext4 module.
 The [private reader selection](../../step-4-root-block.md#retrying-a-child-read-after-a-failed-copy)
 predates that ext4 change.
 The earlier [publication](../../step-4-root-block.md#joining-whole-hosted-unions)

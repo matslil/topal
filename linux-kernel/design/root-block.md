@@ -918,6 +918,26 @@ answer, a busy owner or an invalid delivery followed by a valid one.
 The observation cannot acknowledge a read. The VFS still checks the
 piece and confirms the receipt before storage can return to idle.
 
+## TK-EXT4-PROGRAM-IDLE-001
+
+TK-DEC-619 separates the state between [windows](#tk-ext4-program-window-001)
+from the state of a running transfer. Only an idle store can supply
+the private files for the next window. Preserve both backings in
+storage order, including each verified target, object, description,
+capacity, remaining tickets and complete grant history. A single
+file stays single. An absent, active, failed or cancelled store, an
+offered piece and a collection awaiting confirmation supply no idle
+files. Converting that failure back to storage must give no store.
+
+The [final receipt](#tk-ext4-program-storage-001) can produce the
+idle state directly. Apply all the same ticket, data and collection
+checks. A failure cannot recover the files from the start of the
+window. The [version comparison](#tk-ext4-program-versions-001)
+requires the same current ordered VFS and format observations even
+when the caller already has an idle state. Retiring a VFS answer,
+keeping media stable and preventing reuse of superseded values
+remain separate owner obligations.
+
 ## TK-EXT4-PROGRAM-PAIR-001
 
 TK-DEC-598 admits a second [private file](#tk-ext4-program-storage-001)

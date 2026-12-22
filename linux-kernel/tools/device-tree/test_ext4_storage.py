@@ -30,6 +30,12 @@ read-blocks is filesystems ext4 program-storage-window
 returned-store is filesystems ext4 program-window-storage
 window-report is filesystems ext4 program-window-report
 """
+IDLE_CALLS = """
+as-idle is filesystems ext4 program-storage-idle
+restore-files is filesystems ext4 program-idle-storage
+idle-versions is filesystems ext4 program-idle-versions
+finish-window is filesystems ext4 program-idle-finish
+"""
 START = """
 no-bytes : Optional List Int is None
 pending is (ticket is Some (6, 101, 41, 0, 256), bytes is no-bytes)
@@ -80,6 +86,37 @@ payload is (numbered concat beyond) concat (pad9 select-index (124 .. 1024))
 
 
 class Ext4Storage(StorageComparison):
+    def test_idle(self):
+        # TK-DEC-619. An offered piece or even a final collection still
+        # needs the matching VFS answer before storage becomes idle.
+        self.compare_storage([
+            ("select-block (load first-again)", plan(21, 3)),
+            ("select-block (load following)", plan(23, 3)),
+            ("select-block (load tail-read)", plan(23, 3)),
+            ("idle-versions (held, observed-files)", display([(101, 41, 120)])),
+            ("idle-versions (held, (pins, no-files))", "Empty"),
+            ("idle-versions (as-idle collected, observed-files)", "Empty"),
+            *refusals("restore-files (as-idle reading)",
+                      "restore-files (as-idle blocks)",
+                      "restore-files (as-idle offered)",
+                      "restore-files (as-idle collected)",
+                      "restore-files (as-idle failed)",
+                      "restore-files (finish-window (collected, pending))",
+                      "restore-files (finish-window (collected, wrong))",
+                      "restore-files (finish-window (collected, changed))"),
+        ], START + DELIVERY + IDLE_CALLS + """
+first-again is start-read (restore-files (as-idle storage), (pending, window))
+failed is deliver (reading, earlier)
+held is finish-window (collected, answer)
+following is start-read (restore-files held, (later, tail-window))
+wrong is answer with (ticket is Some (7, 101, 41, 0, 256))
+changed is answer with (bytes is Some (payload select-index (1 .. 121)))
+no-pins : List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)) is Empty
+pins is no-pins append (101, 41, file-id)
+no-files : List (Int, Int, Int) is Empty
+observed-files is (pins, no-files append (101, 41, 120))
+""")
+
     def test_window_reports(self):
         # TK-DEC-618. Compare the requests and receipt with the single
         # delivery path. A partial batch must still accept its next block.

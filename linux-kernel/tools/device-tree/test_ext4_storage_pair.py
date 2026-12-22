@@ -7,7 +7,9 @@ from test_ext4_extents import leaf
 from test_ext4_inode import inode
 from test_ext4_interpreter import DATA, VIEW
 from test_ext4_iteration import plan
-from test_ext4_storage import DELIVERY, START, STORAGE, STORAGE_SOURCE, StorageComparison, refusals
+from test_ext4_storage import (
+    DELIVERY, IDLE_CALLS, START, STORAGE, STORAGE_SOURCE, StorageComparison, refusals,
+)
 
 
 PAIR = """
@@ -39,6 +41,50 @@ got-file is accept (got-page, (waiting is false, delivered is Some (facts, 22, 1
 
 
 class Ext4StoragePair(RootFileComparison):
+    def test_idle_pair(self):
+        # TK-DEC-619. Read the second description first. The first
+        # grant stays intact and the idle state retains both histories.
+        versions = display([(101, 41, 120), (101, 42, 120)])
+        self.compare_root_file([
+            ("idle-versions (initial-pair, observations)", versions),
+            ("idle-versions (as-idle active, observations)", "Empty"),
+            ("idle-versions (as-idle done, observations)", "Empty"),
+            ("idle-versions (ready, observations)", versions),
+            ("idle-versions (ready, (pins, single))", "Empty"),
+            ("select-block (load active)", plan(25, 3)),
+            ("returned", display(Some((VIEW, 0, DATA)))),
+            ("select-block (load first-read-back)", plan(21, 3)),
+            ("select-block (load second-read-back)", "None"),
+            *refusals("restore-files (as-idle absent)",
+                      "restore-files (finish-window (done, crossed))",
+                      "renew ((restored, observations), ((101, 41), (21, 25), (25, 26)))"),
+        ], self.numbered_block() + STORAGE + PAIR + IDLE_CALLS + """
+renew is filesystems ext4 program-storage-renew
+absent is join-files (storage, storage)
+initial-pair is as-idle (join-files (storage, second-store))
+no-pins : List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)) is Empty
+pins is no-pins append (101, 41, file-id) append (101, 42, file-id)
+no-files : List (Int, Int, Int) is Empty
+single is no-files append (101, 41, 120)
+observations is (pins, single append (101, 42, 120))
+no-bytes : Optional List Int is None
+requested is (ticket is Some (6, 101, 42, 0, 256), bytes is no-bytes)
+window is Some (42, file-id, 0, 120)
+active is start-read (restore-files initial-pair, (requested, window))
+allocated is deliver (active, (waiting is false, delivered is Some (facts, 25, 3072, 1024, bitmap)))
+offered is deliver (allocated, (waiting is false, delivered is Some (facts, 26, 30720, 1024, payload)))
+returned is piece (load offered)
+no-more : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+done is collect-piece (offered, (Some (42, 0, 120), returned, no-more))
+answer is requested with (bytes is Some (payload select-index (0 .. 120)))
+first-ticket is Some (6, 101, 41, 0, 256)
+crossed is answer with (ticket is first-ticket)
+ready is finish-window (done, answer)
+restored is restore-files ready
+first-read-back is start-read (restored, (requested with (ticket is first-ticket), Some (41, file-id, 0, 120)))
+second-read-back is start-read (restored, (requested, window))
+""")
+
     def test_search_tickets(self):
         # Two names for inode 13 share the original root observation.
         # The walks spend 15..17 and 20..22. Both storage grants may use
