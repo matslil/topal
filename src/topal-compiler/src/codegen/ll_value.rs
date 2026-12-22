@@ -54,9 +54,9 @@ enum LlValue {
         tag: String,
         payloads: Vec<Option<Box<Self>>>,
         sum: CompilerSumType,
-        // Only a direct decomposition of one immutable machine value can
-        // reuse that operand, including a complete aggregate phi. A field
-        // join can never reuse an operand from a single predecessor.
+        // One complete immutable machine value, including a packed
+        // branch result or aggregate phi. A field join can never reuse
+        // an operand from a single predecessor.
         original: Option<String>,
     },
     Range {

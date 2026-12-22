@@ -282,6 +282,77 @@ relay (true, Move (3, 5))
 }
 
 #[test]
+fn nested_sum_construction_stays_on_the_selected_edge() {
+    // TOPAL-COMPILER-SUM-001, TOPAL-COMPILER-O0-001. Only the true
+    // edge computes the argument. Its exact aggregate must reach the phi.
+    let program = topal_language::compiler::analyze_for_compiler(
+        "use language (version is v0.1)
+Message is Union
+  Stop
+  Move : Int
+Envelope is Union
+  Absent
+  Packet : (Message, Int)
+make is fn (n : Int) -> Message
+  Move n
+choose is fn (flag : Boolean, n : Int) -> Envelope
+  flag
+    true then Packet (make n, n)
+    false then Absent
+choose (true, 9)
+",
+    )
+    .unwrap();
+    let llvm = compare_emission(&program, "packed.t");
+    let ty = "{ i32, { { i32, ptr }, ptr } }";
+    let body = private_body(&llvm, ty, "choose");
+    assert_eq!(body.matches("@topal.fn.make.").count(), 1);
+    let (_, selected) = body.split_once("\ndecision.true").unwrap();
+    let (selected, other) = selected.split_once("\ndecision.false").unwrap();
+    assert!(selected.contains("@topal.fn.make."));
+    let packed = selected
+        .lines()
+        .rfind(|line| line.contains(&format!("insertvalue {ty} ")))
+        .unwrap()
+        .trim()
+        .split_once(" = ")
+        .unwrap()
+        .0;
+    assert_eq!(body.matches(" = phi ").count(), 1);
+    assert!(other.contains(&format!("phi {ty} [{packed}, %decision.true")));
+    assert!(other.contains("[zeroinitializer, %decision.false"));
+    assert!(!other.contains("insertvalue"));
+}
+
+#[test]
+fn nested_sum_with_inactive_record_keeps_its_order_fields() {
+    // TOPAL-COMPILER-SUM-001, TOPAL-COMPILER-RECORD-BOUNDARY-001.
+    let program = topal_language::compiler::analyze_for_compiler(
+        "use language (version is v0.1)
+Message is Union
+  Stop
+  Move : Int
+Envelope is Union
+  Absent
+  Packet : Message
+  Named : Record (a : Int, b : Int)
+choose is fn (flag : Boolean, item : Message) -> Envelope
+  flag
+    true then Packet item
+    false then Absent
+choose (false, Stop)
+",
+    )
+    .unwrap();
+    let llvm = compare_emission(&program, "record-edge.t");
+    let ty = "{ i32, { i32, ptr }, { ptr, ptr, i32, i32 } }";
+    let body = private_body(&llvm, ty, "choose");
+    assert!(!body.contains(&format!("phi {ty} ")));
+    assert!(body.contains("phi i32 [1, %decision.true"));
+    assert!(body.contains(", [1, %decision.false"));
+}
+
+#[test]
 fn selected_payload_and_product_siblings_keep_field_joins() {
     // TOPAL-COMPILER-SUM-001. A constructed payload needs its actual
     // operands. A sum inside a tuple must not split the block's phi list.

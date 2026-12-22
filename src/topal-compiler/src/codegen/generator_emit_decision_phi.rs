@@ -13,6 +13,33 @@ fn zero_filled_slot(ty: &CompilerType) -> bool {
     }
 }
 
+// Only an embedded sum introduces another set of tag and payload
+// slots. A list or Optional stores a pointer, regardless of its item.
+fn contains_inline_sum(ty: &CompilerType) -> bool {
+    match ty {
+        CompilerType::Sum(_) => true,
+        CompilerType::Tuple(fields) => fields.iter().any(contains_inline_sum),
+        _ => false,
+    }
+}
+
+fn pack_nested_payload(sum: &CompilerSumType, tag: &str) -> bool {
+    let Some(active) = tag
+        .parse::<usize>()
+        .ok()
+        .and_then(|i| sum.alternatives.get(i))
+    else {
+        return false;
+    };
+    let mut slots = sum
+        .alternatives
+        .iter()
+        .filter_map(|alt| alt.payload.as_ref());
+    active.payload.is_some()
+        && slots.clone().any(contains_inline_sum)
+        && slots.all(zero_filled_slot)
+}
+
 // An incoming operand must already exist on its own edge. A nullary
 // constructor can supply a typed constant without adding instructions
 // to the predecessor. Never synthesize a selected payload.
@@ -47,6 +74,36 @@ fn sum_edge_operand(branch: &LlValue, expected: &CompilerSumType) -> Option<Stri
 }
 
 impl Generator<'_> {
+    fn emit_decision_action(
+        &mut self,
+        action: &CompilerExpression,
+        body: &mut FunctionBody,
+        environment: &BTreeMap<String, LlValue>,
+    ) -> LlValue {
+        let mut value = self.emit_expression(action, body, environment);
+        // TOPAL-COMPILER-SUM-001. Assemble a selected nested sum on
+        // its own predecessor, after evaluating the payload exactly
+        // once. The join can then use one operand per edge instead of
+        // joining every field of every alternative. Nullary edges stay
+        // constants. Keep the field path for records with order slots.
+        if !self.kernel_library_mode
+            && let LlValue::Sum {
+                tag,
+                sum,
+                original: None,
+                ..
+            } = &value
+            && pack_nested_payload(sum, tag)
+            && plain_library_value(&action.value_type)
+        {
+            let operand = self.emit_sum_aggregate(&value, body, action.span);
+            if let LlValue::Sum { original, .. } = &mut value {
+                *original = Some(operand);
+            }
+        }
+        value
+    }
+
     fn emit_decision_phi(
         &mut self,
         branches: &[(LlValue, String)],

@@ -2228,6 +2228,41 @@ made one compiler call, reported no measurement and left no workspace.
 The [publication and retry inputs](#retrying-a-child-read-after-a-failed-copy)
 still matched their recorded post-renewal digests in a source check.
 
+### Constructing a nested union inside a branch
+
+The [hosted compiler](../src/topal-compiler/src/codegen/generator_emit_decision_phi.rs)
+can [join complete unions](#joining-whole-hosted-unions) that a branch
+constructs. It evaluates the selected action once and assembles that
+branch's tag and payload before leaving its block. A branch returning
+an existing aggregate still supplies that operand. For a payload-free
+alternative the previous constant rules apply. The merge requires a
+complete operand of the same nominal type from every predecessor.
+
+This applies to ordinary hosted data when an alternative holds another
+union directly or inside a tuple. Lists and optional values hold
+pointers. A record with field order information prevents the new path.
+The [emission tests](../src/topal-compiler/src/codegen/hosted_definitions_tests.rs)
+check the location and count of the payload call, the exact incoming
+operand, an empty alternative and an inactive record with two order
+fields. Top-level tuple decisions still join individual fields.
+The freestanding path retains its previous lowering.
+
+With the same [ten modules and caller](#measuring-the-combined-ext4-caller)
+the hosted `-O0` measurement gave the following counts. Both outputs
+contained 1,362 private `fastcc` definitions and a 4,083,469-byte main
+function. The counts measure emitted text only.
+
+| Hosted lowering | LLVM bytes | `phi` lines | `insertvalue` lines | `extractvalue` lines |
+| --- | ---: | ---: | ---: | ---: |
+| Before | 61,779,573 | 21,830 | 38,450 | 34,550 |
+| Construct on the selected branch | 49,763,512 | 3,055 | 14,352 | 13,951 |
+
+All 18 hosted definition tests and four tuple, record and fold controls
+passed under the 1,455 MiB compiler budget. The ten-module comparison
+still ended with code 241 after both interpreter results and before a
+confirmed first build under 512 MiB. The smaller text alone did not
+resolve that gap.
+
 ### Reading two interpreter windows on ext4
 
 The [storage comparison](tools/device-tree/README.md#check-interpreter-reads-on-ext4)
@@ -4514,8 +4549,9 @@ order prevents that shortcut.
 
 The [regressions](../src/topal-compiler/src/codegen/hosted_definitions_tests.rs)
 check the two edges, zero and nonzero tags, one call, the returned
-operand and the parameter's debug store. Constructing a selected
-payload still uses field joins. A tuple containing a union also keeps
+operand and the parameter's debug store. At that stage constructing
+a selected payload still used field joins. A [later change](#constructing-a-nested-union-inside-a-branch)
+handles nested union construction. A tuple containing a union keeps
 field joins so that no field extraction separates sibling `phi`
 instructions. The freestanding path and function environments keep
 their previous lowering. Ten selected compiler tests passed,

@@ -905,7 +905,7 @@ impl Generator<'_> {
         body.debug_value(&success_value, variable, binding_location);
         let mut ok_environment = environment.clone();
         ok_environment.insert(ok_binding.into(), success_value);
-        let ok_value = self.emit_expression(ok_action, body, &ok_environment);
+        let ok_value = self.emit_decision_action(ok_action, body, &ok_environment);
         let predecessor = body.current_block.clone();
         let ok_location = self.debug.location(ok_action.span, body.subprogram);
         body.terminator(&format!("br label %{merge}"), ok_location);
@@ -949,7 +949,7 @@ impl Generator<'_> {
             );
             for (rule, label) in error_codes.iter().zip(labels) {
                 body.start_block(&label);
-                let action = self.emit_expression(&rule.action, body, environment);
+                let action = self.emit_decision_action(&rule.action, body, environment);
                 let predecessor = body.current_block.clone();
                 let action_location = self.debug.location(rule.action.span, body.subprogram);
                 body.terminator(&format!("br label %{merge}"), action_location);
@@ -1000,7 +1000,7 @@ impl Generator<'_> {
         body.debug_value(&error_value, variable, location);
         let mut branch_environment = environment.clone();
         branch_environment.insert(binding.clone(), error_value);
-        let value = self.emit_expression(action, body, &branch_environment);
+        let value = self.emit_decision_action(action, body, &branch_environment);
         let predecessor = body.current_block.clone();
         let action_location = self.debug.location(action.span, body.subprogram);
         body.terminator(&format!("br label %{merge}"), action_location);

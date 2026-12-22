@@ -233,13 +233,13 @@ impl Generator<'_> {
             body.debug_value(&payload_value, variable, binding_location);
             some_environment.insert(some_binding.into(), payload_value);
         }
-        let some_value = self.emit_expression(some_action, body, &some_environment);
+        let some_value = self.emit_decision_action(some_action, body, &some_environment);
         let some_predecessor = body.current_block.clone();
         let some_location = self.debug.location(some_action.span, body.subprogram);
         body.terminator(&format!("br label %{merge}"), some_location);
 
         body.start_block(&none_label);
-        let none_value = self.emit_expression(none_action, body, environment);
+        let none_value = self.emit_decision_action(none_action, body, environment);
         let none_predecessor = body.current_block.clone();
         let none_location = self.debug.location(none_action.span, body.subprogram);
         body.terminator(&format!("br label %{merge}"), none_location);
@@ -818,13 +818,13 @@ impl Generator<'_> {
             entry_environment.insert(first_name.clone(), first_value);
             entry_environment.insert(rest_name.clone(), rest_value);
         }
-        let entry_value = self.emit_expression(entry_action, body, &entry_environment);
+        let entry_value = self.emit_decision_action(entry_action, body, &entry_environment);
         let entry_predecessor = body.current_block.clone();
         let entry_location = self.debug.location(entry_action.span, body.subprogram);
         body.terminator(&format!("br label %{merge}"), entry_location);
 
         body.start_block(&empty_label);
-        let empty_value = self.emit_expression(empty_action, body, environment);
+        let empty_value = self.emit_decision_action(empty_action, body, environment);
         let empty_predecessor = body.current_block.clone();
         let empty_location = self.debug.location(empty_action.span, body.subprogram);
         body.terminator(&format!("br label %{merge}"), empty_location);
