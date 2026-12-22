@@ -3254,6 +3254,46 @@ Subsequent grants use `append`. Both renewal cases passed directory
 and file interpretation, hosted x86-64 builds, artifact checks and
 results at `-O0` and `-O2` in 155 seconds under 512 MiB without swap.
 
+### Renewing both grants together
+
+[TK-DEC-622](design/root-block.md#tk-ext4-program-renew-001) lets
+the [ext4 owner](kernel/filesystems/ext4.t) replace both grants
+from one complete observation. The first replacement preserves
+both views and the other description's cursor. The second sees
+both original histories and the first new interval. The paired
+operation keeps the first replacement private. The
+single-file operation uses the same checks and still returns a
+storage state.
+
+The [paired example](tools/device-tree/test_ext4_renewal.py) uses
+two names for inode 13 and descriptions 41 and 42. The lookups
+use tickets 15 through 17 and 20 through 22. Storage holds the
+second description first. The new intervals [25, 27) and [27, 29)
+are adjacent. The first requests selected the allocation bitmap
+with tickets 25 and 27 respectively. A second renewal preserved
+both intervals even after moving to [29, 31) and [31, 33).
+
+The [refusal case](tools/device-tree/README.md#check-renewal-of-block-tickets)
+withheld both files on a stale cursor, a changed object, incomplete
+observations and a collision with either search. It rejected overlapping
+new intervals in both orders. A second proposal for description 41
+failed even with the cursor that would follow the first proposal.
+The valid control returned both files.
+
+The two paired cases and both existing single-grant controls passed
+in 234 seconds. Each passed both interpreter modes and the hosted
+x86-64 builds, manifests and exact results at `-O0` and `-O2` under
+512 MiB without swap and 60 seconds per invocation. These synthetic
+observations cannot establish live queue ownership or serialization.
+
+The [child input comparison](tools/device-tree/README.md#compare-the-child-read-inputs)
+identified these inputs without building or running either caller.
+
+| Caller | SHA-256 |
+| --- | --- |
+| Publication | `56d60f26dab7e5ebbaac812f12d3c2e5493eaf75b748b164edb14c562a60fe89` |
+| Retry | `18799007d1922b23421141f27c35801439378f2471502707a2b891aaf888fe03` |
+
 ### Checking idle storage against both file versions
 
 [TK-DEC-612](design/root-block.md#tk-ext4-program-versions-001)

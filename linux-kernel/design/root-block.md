@@ -1077,6 +1077,20 @@ number of grants and reserve tickets against all other queue users.
 Renewal itself issues no request and does not guarantee enough
 capacity or tickets to complete the remaining reads.
 
+TK-DEC-622 renews both [idle files](#tk-ext4-program-idle-001) in one
+operation when the program and interpreter both need new grants.
+Check the full views and ordered versions once against the original
+pair. Require two different descriptions, even when both refer to the
+same inode. Each proposal must match its own object, description and
+remaining interval in that pair. Either proposal can come first.
+
+Apply the single-grant exclusions to both intervals. Also exclude the
+first new interval from the second. Adjacent intervals remain valid.
+Return the pair with both new grants and both histories, or no idle
+files at all. Never expose a partially renewed pair. This is a pure
+decision over one observation. The queue owner must still reserve
+both intervals and serialize the change with other work.
+
 ## TK-EXT4-FILE-COLLECTION-001
 
 TK-DEC-549 binds [each piece](#tk-ext4-file-load-001) to the

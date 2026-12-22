@@ -4715,18 +4715,18 @@ replace-grant is fn (file : ProgramBacking, proposal : ((Int, Int), (Int, Int), 
     NoProgramBacking then NoProgramBacking
     PrivateBacking fields then renew-backing (fields, proposal)
 
-renew-other is fn (file : ProgramBacking, renewed : ProgramBacking) -> ProgramStorage
+renew-other is fn (file : ProgramBacking, renewed : ProgramBacking) -> IdleProgram
   renewed
-    NoProgramBacking then NoProgramStorage
-    PrivateBacking fields then StoredProgram (file, renewed)
+    NoProgramBacking then NoIdleProgram
+    PrivateBacking fields then IdleFiles (file, renewed)
 
 renew-one is fn (
   (file : ProgramBacking, peer : ProgramBacking),
   proposal : ((Int, Int), (Int, Int), (Int, Int))
-) -> ProgramStorage
+) -> IdleProgram
   renewed is replace-grant (file, proposal)
   renewed
-    PrivateBacking fields then StoredProgram (renewed, peer)
+    PrivateBacking fields then IdleFiles (renewed, peer)
     NoProgramBacking then renew-other (file, replace-grant (peer, proposal))
 
 positive-grant? is fn ((first : Int, stop : Int)) -> Boolean
@@ -4735,27 +4735,46 @@ positive-grant? is fn ((first : Int, stop : Int)) -> Boolean
 renew-files is fn (
   (file : ProgramBacking, peer : ProgramBacking),
   (owner : (Int, Int), remaining : (Int, Int), interval : (Int, Int))
-) -> ProgramStorage
+) -> IdleProgram
   free is (clear-of-file? (file, interval)) and (clear-of-file? (peer, interval))
   (positive-grant? interval) and free
-    false then NoProgramStorage
+    false then NoIdleProgram
     true then renew-one ((file, peer), (owner, remaining, interval))
 
 renew-verified is fn (
-  (file : ProgramBacking, peer : ProgramBacking),
-  (current : (List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), List (Int, Int, Int)), proposal : ((Int, Int), (Int, Int), (Int, Int)))
-) -> ProgramStorage
-  empty? (idle-program-versions ((file, peer), current))
-    true then NoProgramStorage
-    false then renew-files ((file, peer), proposal)
+  (idle : IdleProgram, current : (List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), List (Int, Int, Int))),
+  proposal : ((Int, Int), (Int, Int), (Int, Int))
+) -> IdleProgram
+  empty? (program-idle-versions (idle, current))
+    true then NoIdleProgram
+    false then replace-idle-grant (idle, proposal)
+
+replace-idle-grant is fn (idle : IdleProgram, proposal : ((Int, Int), (Int, Int), (Int, Int))) -> IdleProgram
+  idle
+    NoIdleProgram then NoIdleProgram
+    IdleFiles files then renew-files (files, proposal)
 
 pub program-storage-renew is fn (
   (storage : ProgramStorage, current : (List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), List (Int, Int, Int))),
   proposal : ((Int, Int), (Int, Int), (Int, Int))
 ) -> ProgramStorage
-  storage
-    StoredProgram files then renew-verified (files, (current, proposal))
-    otherwise NoProgramStorage
+  program-idle-storage (renew-verified ((program-storage-idle storage, current), proposal))
+
+# TK-DEC-622. A grant changes neither the views nor the peer's
+# cursor. The second check sees both histories and the first grant.
+renewal-description is fn ((owner : (Int, Int), remaining : (Int, Int), interval : (Int, Int))) -> Int
+  description-number owner
+
+description-number is fn ((object : Int, id : Int)) -> Int
+  id
+
+pub program-idle-renew-pair is fn (
+  (idle : IdleProgram, current : (List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), List (Int, Int, Int))),
+  (left : ((Int, Int), (Int, Int), (Int, Int)), right : ((Int, Int), (Int, Int), (Int, Int)))
+) -> IdleProgram
+  (renewal-description left) = (renewal-description right)
+    true then NoIdleProgram
+    false then replace-idle-grant (renew-verified ((idle, current), left), right)
 
 program-count is fn (
   (device : Int, generation : Int, base : Int, span : Int, number : Int, version : Int, size : Int, mode : Int, links : Int),

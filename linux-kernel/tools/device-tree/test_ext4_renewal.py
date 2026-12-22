@@ -4,7 +4,7 @@ import unittest
 
 from test_device_tree import display
 from test_ext4_iteration import plan
-from test_ext4_storage import START, STORAGE, STORAGE_SOURCE, refusals
+from test_ext4_storage import IDLE_CALLS, START, STORAGE, STORAGE_SOURCE, refusals
 from test_ext4_storage_pair import PAIR, RootFileComparison
 
 
@@ -19,6 +19,24 @@ both-views is one-view append (101, 42, file-id)
 both-files is one-file append (101, 42, 120)
 single is (one-view, one-file)
 both is (both-views, both-files)
+"""
+TWO_SEARCHES = STORAGE_SOURCE + OBSERVE + """
+peer is program (got-file, (Some (alias, 42, file-id), true))
+join-files is filesystems ext4 program-storage-pair
+main is store (provider, (101, 18, 20, 1024))
+other is store (peer, (101, 23, 25, 1024))
+paired is join-files (other, main)
+primary-id is (101, 41)
+peer-id is (101, 42)
+early is (peer-id, (23, 25), (17, 18))
+late is (primary-id, (18, 20), (22, 23))
+"""
+
+RENEW_PAIR = TWO_SEARCHES + IDLE_CALLS + """
+replace-both is filesystems ext4 program-idle-renew-pair
+files is as-idle paired
+left is (primary-id, (18, 20), (25, 27))
+right is (peer-id, (23, 25), (27, 29))
 """
 
 
@@ -80,20 +98,62 @@ changed is edits fold answers {{ seen, (object, id, first, stop, low, high) }} s
                 "renew ((swapped, both), (peer-id, (25, 27), (18, 19)))",
                 "renew ((swapped, both), (primary-id, (27, 29), (23, 24)))",
             ),
-        ], self.second_search() + STORAGE_SOURCE + OBSERVE + """
-peer is program (got-file, (Some (alias, 42, file-id), true))
-join-files is filesystems ext4 program-storage-pair
-main is store (provider, (101, 18, 20, 1024))
-other is store (peer, (101, 23, 25, 1024))
-paired is join-files (other, main)
-primary-id is (101, 41)
-peer-id is (101, 42)
-early is (peer-id, (23, 25), (17, 18))
-late is (primary-id, (18, 20), (22, 23))
+        ], self.second_search() + TWO_SEARCHES + """
 held is renew ((main, single), late)
 retired is renew ((held, single), (primary-id, (22, 23), (27, 29)))
 moved is renew ((paired, both), (primary-id, (18, 20), (27, 29)))
 swapped is renew ((moved, both), (peer-id, (23, 25), (25, 27)))
+""")
+
+    def test_pair(self):
+        # TK-DEC-622. Both descriptions name inode 13. Storage order
+        # is the reverse of file order. Either proposal can come first.
+        versions = display([(101, 41, 120), (101, 42, 120)])
+        self.compare_root_file([
+            ("idle-versions (ready, both)", versions),
+            ("idle-versions (backwards, both)", versions),
+            ("select-block (load first-read-back)", plan(25, 3)),
+            ("select-block (load second-read-back)", plan(27, 3)),
+            ("idle-versions (following, both)", versions),
+            *refusals(
+                "renew ((restore-files ready, both), (peer-id, (27, 29), (18, 20)))",
+                "renew ((restore-files ready, both), (primary-id, (25, 27), (23, 25)))",
+                "renew ((restore-files following, both), (peer-id, (31, 33), (25, 26)))",
+                "renew ((restore-files following, both), (primary-id, (29, 31), (28, 29)))",
+            ),
+        ], self.second_search() + RENEW_PAIR + """
+ready is replace-both ((files, both), (left, right))
+backwards is replace-both ((files, both), (right, left))
+following is replace-both ((ready, both), ((primary-id, (25, 27), (29, 31)), (peer-id, (27, 29), (31, 33))))
+no-bytes : Optional List Int is None
+first-ticket is (ticket is Some (6, 101, 41, 0, 256), bytes is no-bytes)
+second-ticket is (ticket is Some (6, 101, 42, 0, 256), bytes is no-bytes)
+first-read-back is start-read (restore-files ready, (first-ticket, Some (41, file-id, 0, 120)))
+second-read-back is start-read (restore-files backwards, (second-ticket, Some (42, file-id, 0, 120)))
+""")
+
+    def test_pair_refusals(self):
+        # Replacing 41 twice could succeed as two independent calls.
+        # A pair requires both descriptions and exposes no partial result.
+        self.compare_root_file([
+            *refusals(
+                "restore-files (replace-both ((files, both), (left, repeated)))",
+                "restore-files (replace-both ((as-idle main, single), (left, repeated)))",
+                "restore-files (replace-both ((files, single), (left, right)))",
+                "restore-files (replace-both ((files, (both-views, one-file)), (left, right)))",
+                "restore-files (replace-both ((files, both), (left, crossed)))",
+                "restore-files (replace-both ((files, both), (left, stale)))",
+                "restore-files (replace-both ((files, both), (left, overlap)))",
+                "restore-files (replace-both ((files, both), (overlap, left)))",
+                "restore-files (replace-both ((files, both), (left, early)))",
+                "restore-files (replace-both ((files, both), (late, right)))",
+            ),
+            ("absent? (restore-files (replace-both ((files, both), (left, right))))", "false"),
+        ], self.second_search() + RENEW_PAIR + """
+repeated is (primary-id, (25, 27), (27, 29))
+crossed is ((102, 42), (23, 25), (27, 29))
+stale is (peer-id, (24, 25), (27, 29))
+overlap is (peer-id, (23, 25), (26, 29))
 """)
 
 

@@ -1228,9 +1228,18 @@ against each lookup and each grant. These callers supply the views
 and versions directly. The four modules are CRC32C, ext4 and its
 directory and extent helpers.
 
+For [paired renewal](../../step-4-root-block.md#renewing-both-grants-together),
+compare two descriptions of the same inode. The pair is stored
+in reverse file order. Expect allocation requests at 25 and 27
+and check that both earlier grants remain excluded. Try a second
+proposal for the first description with its updated cursor. Even
+when two successive single renewals could succeed, the pair must
+be unavailable. Check both orders of overlapping new grants.
+
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_renewal.py -f -v \
-  Ext4Renewal.test_history Ext4Renewal.test_searches
+  Ext4Renewal.test_history Ext4Renewal.test_searches \
+  Ext4Renewal.test_pair Ext4Renewal.test_pair_refusals
 ```
 
 ### Check interleaved VFS and ext4 reads
@@ -1863,7 +1872,9 @@ It refuses workspace creation and tool execution through the harness.
 rtk proxy python3 -B linux-kernel/tools/device-tree/ext4_queue_inputs.py
 ```
 
-Compare the two lines to the [inputs after sharing the file cursor](../../step-4-root-block.md#sharing-a-cursor-between-file-interfaces).
+Compare the two lines to the [inputs after paired renewal](../../step-4-root-block.md#renewing-both-grants-together).
+The [shared cursor](../../step-4-root-block.md#sharing-a-cursor-between-file-interfaces)
+used an earlier ext4 module.
 The [idle file](../../step-4-root-block.md#retaining-only-idle-files-between-reads)
 and [active transfer](../../step-4-root-block.md#holding-only-the-active-transfer)
 records identify earlier ext4 revisions.
