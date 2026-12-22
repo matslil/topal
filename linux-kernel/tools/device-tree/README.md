@@ -997,7 +997,7 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
 For a compiler output comparison, review the [ten modules and caller](#check-both-segments-from-the-original-name)
 and the [measurement](measure_ext4_queue.py). The `--segments` case
 intercepts that caller before either interpreter. It checks the source
-selection, emits only hosted `-O0` LLVM text, verifies the manifest
+selection, builds verified hosted `-O0` LLVM text, checks the manifest
 and counts instructions as in the [child read measurement](#measure-the-child-read-llvm-text).
 Match the printed input digest to the [recorded input](../../step-4-root-block.md#checking-storage-against-a-single-reader-observation)
 before comparing sizes. This measurement cannot establish peak memory,
@@ -1752,12 +1752,20 @@ answers nor any compiler output or application result.
 To compare [hosted compiler output sizes](../../step-4-root-block.md#keeping-only-the-field-reads-a-hosted-caller-uses),
 review the twelve inputs and source builder above. The
 [measurement](measure_ext4_queue.py) replaces the comparison with hosted
-`-O0` LLVM emission. It checks the input list before staging and verifies
-the manifest. With no arguments the measurement ends at the byte offer.
+`-O0` LLVM emission. It checks the input list before staging. The
+[compiler](../../../src/topal-compiler/src/toolchain.rs) assembles the
+module with `llvm-as` and verifies it with `opt` before publishing the
+original text. The measurement checks the entire file against the
+manifest. With no arguments the measurement ends at the byte offer.
 Use `--publication` to include the copy outcomes and EOF or `--retry`
 for the 23-submission read. Compare the input digest across builds
 of the same case before comparing LLVM bytes, private definitions or
-counts of joins, field insertions and extractions. The `Main` line
+counts of joins, field insertions and extractions. To compare the
+generated functions across workspaces, use the second digest. It
+covers every `define internal fastcc` function and `topal.main` in
+file order, including their opening lines and closing braces with
+newlines. It excludes the separate debug metadata with temporary
+directory names. The `Main` line
 counts only the definition of `topal.main` through its closing brace.
 The integer counts cover private `.topal.int.` definitions in the
 module. Distinct definitions compare the complete right-hand side,

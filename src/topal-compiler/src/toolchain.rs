@@ -10,7 +10,7 @@ use topal_language::compiler::CompilerCFunction;
 use crate::{
     CompileError, CompileOptions, Emit, LLVM_DEFAULT_PIPELINE, LLVM_MAJOR, NativeArtifactMetadata,
     OptimizationLevel, OptimizationPlan, RUNTIME_GLOBAL_DCE,
-    artifact::{ArtifactSource, sha256},
+    artifact::sha256,
     backend::LlvmModule,
     frontend::{CheckedLinkInputs, SharedObjectLink, StaticArchiveLink},
     metadata_path,
@@ -19,11 +19,6 @@ use crate::{
 
 static NEXT_TEMPORARY: AtomicU64 = AtomicU64::new(0);
 const DYNAMIC_LOADER: &str = "/lib64/ld-linux-x86-64.so.2";
-
-struct ForeignLinkInputs<'a> {
-    static_archives: &'a [StaticArchiveLink],
-    shared_objects: &'a [SharedObjectLink],
-}
 
 #[derive(Clone, Debug)]
 pub struct LlvmTools {
@@ -145,18 +140,7 @@ pub(crate) fn materialize(
         ))
     })?;
     let temporary = temporary_directory(output_parent)?;
-    let result = materialize_in(
-        inputs.source,
-        &ForeignLinkInputs {
-            static_archives: &inputs.static_archives,
-            shared_objects: &inputs.shared_objects,
-        },
-        llvm,
-        options,
-        plan,
-        &tools,
-        &temporary,
-    );
+    let result = materialize_in(inputs, llvm, options, plan, &tools, &temporary, run);
     let _ = fs::remove_dir_all(&temporary);
     result
 }
@@ -307,24 +291,24 @@ fn checked_foreign_symbols_require_their_own_library() {
 }
 
 fn materialize_in(
-    source: ArtifactSource,
-    foreign: &ForeignLinkInputs<'_>,
+    inputs: CheckedLinkInputs,
     llvm: LlvmModule,
     options: &CompileOptions,
     plan: &OptimizationPlan,
     tools: &LlvmTools,
     temporary: &Path,
+    invoke: impl FnMut(&mut Command) -> Result<(), CompileError>,
 ) -> Result<NativeArtifactMetadata, CompileError> {
-    let generated = generate_native_output(foreign, llvm, options, plan, tools, temporary)?;
+    let generated = generate_native_output(&inputs, llvm, options, plan, tools, temporary, invoke)?;
     let output_bytes =
         fs::read(&generated).map_err(io_error("read generated output", &generated))?;
     plan.validate_output_limits(&output_bytes)?;
     let deploy_shared_objects =
-        options.emit == Emit::Executable && !foreign.shared_objects.is_empty();
+        options.emit == Emit::Executable && !inputs.shared_objects.is_empty();
     let additional_platform_requirements =
-        shared_platform_requirements(foreign.shared_objects, deploy_shared_objects);
+        shared_platform_requirements(&inputs.shared_objects, deploy_shared_objects);
     let metadata = NativeArtifactMetadata::from_source(
-        source,
+        inputs.source,
         &additional_platform_requirements,
         &options.source_name,
         options.emit.name(),
@@ -344,7 +328,7 @@ fn materialize_in(
     fs::write(&staged_metadata, encoded).map_err(io_error("stage metadata", &staged_metadata))?;
 
     let staged_shared_objects = stage_shared_objects(
-        foreign.shared_objects,
+        &inputs.shared_objects,
         deploy_shared_objects,
         &options.output,
         temporary,
@@ -370,54 +354,55 @@ fn materialize_in(
 }
 
 fn generate_native_output(
-    foreign: &ForeignLinkInputs<'_>,
+    foreign: &CheckedLinkInputs,
     llvm: LlvmModule,
     options: &CompileOptions,
     plan: &OptimizationPlan,
     tools: &LlvmTools,
     temporary: &Path,
+    mut invoke: impl FnMut(&mut Command) -> Result<(), CompileError>,
 ) -> Result<PathBuf, CompileError> {
     let input = temporary.join("module.ll");
     fs::write(&input, llvm.as_bytes()).map_err(io_error("write LLVM IR", &input))?;
     drop(llvm);
     let passes = llvm_passes(plan)?;
+    // TOPAL-COMP-LLVM-001. All publication paths require assembly and
+    // verification. Keep the emitter's exact text when no passes transform it.
+    let bitcode = temporary.join("module.bc");
+    invoke(
+        Command::new(tools.path("llvm-as"))
+            .arg(&input)
+            .arg("-o")
+            .arg(&bitcode),
+    )?;
+    let mut opt = Command::new(tools.path("opt"));
+    opt.arg("-switch-to-lookup=false")
+        .arg(format!("-passes={passes}"));
+    let optimized_text = options.emit == Emit::LlvmIr && !plan.enabled_optimizations.is_empty();
+    let verified = if optimized_text {
+        opt.arg("-S");
+        temporary.join("module.optimized.ll")
+    } else {
+        temporary.join("verified.bc")
+    };
+    invoke(opt.arg(&bitcode).arg("-o").arg(&verified))?;
     let generated = match options.emit {
-        Emit::LlvmIr if plan.enabled_optimizations.is_empty() => input,
-        Emit::LlvmIr => {
-            let optimized = temporary.join("module.optimized.ll");
-            run(Command::new(tools.path("opt"))
-                .arg("-switch-to-lookup=false")
-                .arg(format!("-passes={passes}"))
-                .arg("-S")
-                .arg(&input)
-                .arg("-o")
-                .arg(&optimized))?;
-            optimized
-        }
+        Emit::LlvmIr if !optimized_text => input,
+        Emit::LlvmIr => verified,
         Emit::Object | Emit::Executable => {
-            let bitcode = temporary.join("module.bc");
-            run(Command::new(tools.path("llvm-as"))
-                .arg(&input)
-                .arg("-o")
-                .arg(&bitcode))?;
-            let verified = temporary.join("verified.bc");
-            run(Command::new(tools.path("opt"))
-                .arg("-switch-to-lookup=false")
-                .arg(format!("-passes={passes}"))
-                .arg(&bitcode)
-                .arg("-o")
-                .arg(&verified))?;
             let object = temporary.join("module.o");
-            run(Command::new(tools.path("llc"))
-                .arg(llvm_codegen_level(plan))
-                .arg("-filetype=obj")
-                .arg("-mtriple=x86_64-unknown-linux-gnu")
-                .arg("-mcpu=x86-64")
-                .arg("-relocation-model=pic")
-                .arg("--frame-pointer=all")
-                .arg(&verified)
-                .arg("-o")
-                .arg(&object))?;
+            invoke(
+                Command::new(tools.path("llc"))
+                    .arg(llvm_codegen_level(plan))
+                    .arg("-filetype=obj")
+                    .arg("-mtriple=x86_64-unknown-linux-gnu")
+                    .arg("-mcpu=x86-64")
+                    .arg("-relocation-model=pic")
+                    .arg("--frame-pointer=all")
+                    .arg(&verified)
+                    .arg("-o")
+                    .arg(&object),
+            )?;
             if options.emit == Emit::Object {
                 object
             } else {
@@ -442,18 +427,22 @@ fn generate_native_output(
                     .args(foreign.static_archives.iter().map(|archive| &archive.path));
                 if !foreign.shared_objects.is_empty() {
                     linker.arg("--no-as-needed");
-                    for shared in foreign.shared_objects {
+                    for shared in &foreign.shared_objects {
                         linker.arg(&shared.path);
                     }
                 }
                 linker.arg("-o").arg(&executable);
-                run(&mut linker)?;
+                invoke(&mut linker)?;
                 executable
             }
         }
     };
     Ok(generated)
 }
+
+#[cfg(test)]
+#[path = "toolchain_llvm_tests.rs"]
+mod llvm_tests;
 
 fn llvm_passes(plan: &OptimizationPlan) -> Result<String, CompileError> {
     let runtime_dce = plan.enabled_optimizations.contains(&RUNTIME_GLOBAL_DCE);

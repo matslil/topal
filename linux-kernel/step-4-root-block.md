@@ -2223,7 +2223,7 @@ The 1,362 private `fastcc` definitions and the rest of the module
 contained 21,830 `phi`, 38,450 `insertvalue` and 34,550 `extractvalue`
 lines. The main function alone used 4,083,469 bytes.
 
-The measurement stops before assembly and linking. It does not show
+That measurement stopped before assembly and linking. It does not show
 which stage ended the earlier comparison. A simulated emission failure
 made one compiler call, reported no measurement and left no workspace.
 The [publication and retry inputs](#retrying-a-child-read-after-a-failed-copy)
@@ -2386,8 +2386,9 @@ comparisons took place before staging any modules.
 A separate hosted `-O0` emission confirmed the input digest and
 fresh LLVM manifest. It produced 21,270,573 bytes of text with
 1,363 private definitions. The main function used 3,750,030 bytes
-and 166 private calls. This check stops before LLVM assembly. It
-cannot identify the last compiler stage in the executable comparison.
+and 166 private calls. This check at `125f3f8d95c9` stopped before LLVM
+assembly. It cannot identify the last compiler stage in the executable
+comparison.
 
 The nine-module inspection control passed in 122 seconds and the
 six-module content control in 133 seconds. Both passed directory and
@@ -2396,6 +2397,37 @@ comparisons at `-O0` and `-O2`. The limit remained 512 MiB without
 swap and 60 seconds per invocation. High-risk self-review covered the
 idle state used for renewal, the outstanding reply, fresh approval
 checks on each reader transition and the separate release result.
+
+### Verifying LLVM text before publication
+
+`TOPAL-COMP-LLVM-001` requires assembly and verification of every
+module. Previously, a request for unoptimized LLVM text could publish
+the original text without either step. The [hosted compiler](../src/topal-compiler/src/toolchain.rs)
+now runs `llvm-as` and passes its bitcode to `opt` for every output
+kind. Verification runs last in the pass list. When there are no
+transformations, the compiler publishes the exact original bytes
+after verification. A transformed text request publishes the text
+from `opt`. Neither request generates an object or links an application.
+
+The [mocked calls](../src/topal-compiler/src/toolchain_llvm_tests.rs)
+checked both text forms. Assembly and verification failures stopped
+before publication and preserved both prior files for text, object
+and executable requests. Both tests and the foreign symbol and source
+identity controls passed. The [reader cases](tools/device-tree/test_program_ranges.py)
+`test_observation` and `test_provider` passed both interpreter modes,
+hosted builds, artifact checks and result comparisons at `-O0` and
+`-O2`. These cases exercise executable output.
+
+The [ten-module measurement](tools/device-tree/README.md#measure-the-combined-ext4-caller)
+matched the [same input](#checking-storage-against-a-single-reader-observation)
+under 512 MiB without swap. The compiler assembled and verified the
+module. Its manifest matched the source, dependencies, target, profile
+and all 21,270,573 output bytes. The SHA-256 of the 1,363 private
+`fastcc` definitions and `topal.main` in file order was
+`2294cf890cbf50482193fd3f0346d2b9004f3c7d25b80f895da18af90a93d533`.
+The 13,960 field extractions occupied 4,455,939 bytes. This separate
+build cannot locate the earlier executable failure or establish a
+compiled result for the combined read.
 
 ### Reading two interpreter windows on ext4
 

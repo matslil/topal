@@ -185,10 +185,14 @@ If a fresh comparison is necessary, review the [child read fixture](../../../../
 [selected modules](#review-the-selected-source-files) and
 [measurement path](../../../../linux-kernel/tools/device-tree/README.md#measure-the-child-read-llvm-text).
 Check that the helper still intercepts the comparison before either
-interpreter and requests only hosted LLVM text. Running the test by
-its name instead would build and run applications. Stop at the verified
-counts. A missing compiler, failed emission or digest mismatch leaves
-the measurement open. Text size cannot establish memory use, the cause
+interpreter and requests only hosted LLVM text. Review the
+[compiler path](../../../../src/topal-compiler/src/toolchain.rs) too.
+Even at `-O0`, `--emit llvm-ir` runs `llvm-as` and `opt` before
+publishing text. Check that the selected path stops before object
+generation and linking. Running the test by its name would build and
+run applications. Stop at the verified counts. A missing compiler,
+failed build or digest mismatch leaves the measurement open.
+Text size cannot establish memory use, the cause
 of an exit, application behavior or a guest boot.
 
 ### Check compiler options without running a workload

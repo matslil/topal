@@ -31,7 +31,7 @@ class Measurement:
         data = caller.encode()
         source.write_bytes(data)
         result = self.work / "records.ll"
-        self.stage = "LLVM emission"
+        self.stage = "LLVM text build"
         self.assertEqual(self.output([TOPALC, "-O0", "--target", TARGET, "--emit", "llvm-ir",
                                       "--library-root", self.app, "-o", result, source]), b"")
         self.stage = "manifest comparison"
@@ -47,7 +47,10 @@ class Measurement:
         self.assertEqual(metadata["native_slices"], [{"kind": "llvm-ir", "sha256": digest}])
         self.stage = "instruction counts"
         definitions = projections = projection_bytes = joins = inserts = 0
-        main = False
+        # Compare functions across temporary workspaces without rewriting the
+        # source paths in debug metadata or relaxing the whole-file check.
+        functions = hashlib.sha256()
+        private = main = False
         main_bytes = main_calls = main_joins = main_inserts = 0
         integers = integer_bytes = 0
         locations = location_bytes = 0
@@ -62,17 +65,22 @@ class Measurement:
                     integer_bytes += len(line)
                     constants.add(line.split(b" = ", 1)[1])
                 if line.startswith(b"define internal fastcc "):
+                    self.assertFalse(private or main)
+                    private = True
                     definitions += 1
                 if line.startswith(b"define internal void @topal.main()"):
+                    self.assertFalse(private or main)
                     self.assertEqual(main_bytes, 0)
                     main = True
+                if private or main:
+                    functions.update(line)
                 if main:
                     main_bytes += len(line)
                     main_calls += b"call fastcc " in line
                     main_joins += b" = phi " in line
                     main_inserts += b" = insertvalue " in line
-                    if line.startswith(b"}"):
-                        main = False
+                if line.startswith(b"}"):
+                    private = main = False
                 if b" = phi " in line:
                     joins += 1
                 if b" = insertvalue " in line:
@@ -80,9 +88,11 @@ class Measurement:
                 if b" = extractvalue " in line:
                     projections += 1
                     projection_bytes += len(line)
-        self.assertFalse(main)
+        self.assertFalse(private or main)
+        self.assertGreater(definitions, 0)
         self.assertGreater(main_calls, 0)
         print("Input SHA-256", input_digest(metadata["source_sha256"], dependencies))
+        print("Private fastcc and main SHA-256", functions.hexdigest())
         print("LLVM bytes", result.stat().st_size, "internal fastcc definitions", definitions,
               "phi lines", joins, "insertvalue lines", inserts,
               "extractvalue lines", projections, "extractvalue bytes", projection_bytes)
