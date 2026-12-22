@@ -4428,6 +4428,22 @@ pub program-idle-storage is fn (idle : IdleProgram) -> ProgramStorage
     IdleFiles files then StoredProgram files
     otherwise NoProgramStorage
 
+# TK-DEC-620. An active transfer cannot supply the files for a new
+# window. Preserve the entire collection until the VFS confirms it.
+pub ProgramTransfer is Union
+  NoProgramTransfer
+  TransferringProgram : (FileCollection, (Int, Int, Int, Int, Int), List (Int, Int), ProgramBacking)
+
+pub program-storage-transfer is fn (storage : ProgramStorage) -> ProgramTransfer
+  storage
+    ServingProgram fields then TransferringProgram fields
+    otherwise NoProgramTransfer
+
+pub program-transfer-storage is fn (transfer : ProgramTransfer) -> ProgramStorage
+  transfer
+    TransferringProgram fields then ServingProgram fields
+    otherwise NoProgramStorage
+
 pub program-storage-absent? is fn (storage : ProgramStorage) -> Boolean
   storage
     NoProgramStorage then true
@@ -4733,23 +4749,23 @@ program-window? is fn (
 begin-program-read is fn (
   (target : MemberTarget, object : Int, id : Int, grants : List (Int, Int), next : Int, stop : Int, space : Int, peer : ProgramBacking, ticket : (Int, Int, Int, Int, Int)),
   (owner : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), offset : Int, amount : Int)
-) -> ProgramStorage
+) -> ProgramTransfer
   valid is program-window? (ticket, (object, id, owner, view, offset, amount))
   valid
-    false then NoProgramStorage
+    false then NoProgramTransfer
     true then serving-program (start-open-window ((target, id, view, offset, amount), (next, stop, space)), (ticket, grants, peer))
 
-serving-program is fn (load : FileLoad, (ticket : (Int, Int, Int, Int, Int), grants : List (Int, Int), peer : ProgramBacking)) -> ProgramStorage
+serving-program is fn (load : FileLoad, (ticket : (Int, Int, Int, Int, Int), grants : List (Int, Int), peer : ProgramBacking)) -> ProgramTransfer
   load
-    NoFileLoad then NoProgramStorage
-    otherwise ServingProgram (unconfirmed-file load, ticket, grants, peer)
+    NoFileLoad then NoProgramTransfer
+    otherwise TransferringProgram (unconfirmed-file load, ticket, grants, peer)
 
 requested-program-read is fn (
   (target : MemberTarget, object : Int, id : Int, grants : List (Int, Int), next : Int, stop : Int, space : Int),
   (peer : ProgramBacking, ticket : (Int, Int, Int, Int, Int), request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
-) -> ProgramStorage
+) -> ProgramTransfer
   request
-    None then NoProgramStorage
+    None then NoProgramTransfer
     Some window then begin-program-read ((target, object, id, grants, next, stop, space, peer, ticket), window)
 
 backing-owner? is fn (
@@ -4761,15 +4777,15 @@ backing-owner? is fn (
 select-backing is fn (
   (file : ProgramBacking, peer : ProgramBacking),
   (ticket : (Int, Int, Int, Int, Int), request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
-) -> ProgramStorage
+) -> ProgramTransfer
   file
-    NoProgramBacking then NoProgramStorage
+    NoProgramBacking then NoProgramTransfer
     PrivateBacking fields then dispatch-program-read ((file, peer, backing-owner? (fields, ticket)), (ticket, request))
 
 dispatch-program-read is fn (
   (file : ProgramBacking, peer : ProgramBacking, selected : Boolean),
   (ticket : (Int, Int, Int, Int, Int), request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
-) -> ProgramStorage
+) -> ProgramTransfer
   selected
     true then selected-program-read ((file, peer), (ticket, request))
     false then selected-program-read ((peer, file), (ticket, request))
@@ -4777,34 +4793,40 @@ dispatch-program-read is fn (
 selected-program-read is fn (
   (file : ProgramBacking, peer : ProgramBacking),
   (ticket : (Int, Int, Int, Int, Int), request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
-) -> ProgramStorage
+) -> ProgramTransfer
   file
-    NoProgramBacking then NoProgramStorage
+    NoProgramBacking then NoProgramTransfer
     PrivateBacking fields then requested-program-read (fields, (peer, ticket, request))
 
 idle-program-read is fn (
-  (storage : ProgramStorage, ticket : (Int, Int, Int, Int, Int)),
+  (idle : IdleProgram, ticket : (Int, Int, Int, Int, Int)),
   request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
-) -> ProgramStorage
-  storage
-    StoredProgram files then select-backing (files, (ticket, request))
-    otherwise NoProgramStorage
+) -> ProgramTransfer
+  idle
+    IdleFiles files then select-backing (files, (ticket, request))
+    otherwise NoProgramTransfer
 
 pending-program-read is fn (
-  (storage : ProgramStorage, ticket : Optional (Int, Int, Int, Int, Int)),
+  (idle : IdleProgram, ticket : Optional (Int, Int, Int, Int, Int)),
   request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
-) -> ProgramStorage
+) -> ProgramTransfer
   ticket
-    None then NoProgramStorage
-    Some original then idle-program-read ((storage, original), request)
+    None then NoProgramTransfer
+    Some original then idle-program-read ((idle, original), request)
+
+start-program-transfer is fn (
+  idle : IdleProgram,
+  (answer : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int), request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+) -> ProgramTransfer
+  answer bytes
+    None then pending-program-read ((idle, answer ticket), request)
+    Some bytes then NoProgramTransfer
 
 pub program-storage-start is fn (
   storage : ProgramStorage,
   (answer : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int), request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
 ) -> ProgramStorage
-  answer bytes
-    None then pending-program-read ((storage, answer ticket), request)
-    Some bytes then NoProgramStorage
+  program-transfer-storage (start-program-transfer (program-storage-idle storage, (answer, request)))
 
 program-collection is fn ((collection : FileCollection, ticket : (Int, Int, Int, Int, Int), grants : List (Int, Int), peer : ProgramBacking)) -> FileCollection
   collection
@@ -4820,7 +4842,7 @@ pub program-storage-load is fn (storage : ProgramStorage) -> FileLoad
 return-program-block is fn (
   (collection : FileCollection, ticket : (Int, Int, Int, Int, Int), grants : List (Int, Int), peer : ProgramBacking),
   report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
-) -> ProgramStorage
+) -> ProgramTransfer
   serving-program (file-load-return (file-collected-load collection, report), (ticket, grants, peer))
 
 pub program-storage-return is fn (
@@ -4828,7 +4850,7 @@ pub program-storage-return is fn (
   report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
 ) -> ProgramStorage
   storage
-    ServingProgram fields then return-program-block (fields, report)
+    ServingProgram fields then program-transfer-storage (return-program-block (fields, report))
     otherwise NoProgramStorage
 
 # TK-DEC-616. Only the active load changes between deliveries. Keep
@@ -4836,20 +4858,35 @@ pub program-storage-return is fn (
 pub ProgramDeliveries is Union
   ReturnedBlocks : (ProgramStorage, Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))
 
+# TK-DEC-618. Keep both observations with the result of this window.
+# A pending request alone never establishes that a delivery succeeded.
+pub ProgramWindow is Union
+  ProgramWindowResult : (ProgramTransfer, Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))
+
 restore-program-load is fn (
   (load : FileLoad, prior : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))),
-  (ticket : (Int, Int, Int, Int, Int), grants : List (Int, Int), peer : ProgramBacking)
-) -> ProgramDeliveries
-  ReturnedBlocks (serving-program (load, (ticket, grants, peer)), prior)
+  (initial : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)), ticket : (Int, Int, Int, Int, Int), grants : List (Int, Int), peer : ProgramBacking)
+) -> ProgramWindow
+  ProgramWindowResult (serving-program (load, (ticket, grants, peer)), initial, prior)
 
 apply-program-deliveries is fn (
   (collection : FileCollection, ticket : (Int, Int, Int, Int, Int), grants : List (Int, Int), peer : ProgramBacking),
   deliveries : List ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
-) -> ProgramDeliveries
+) -> ProgramWindow
   absent : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
-  initial is (file-collected-load collection, absent)
+  first is file-collected-load collection
+  initial is (first, absent)
   result is deliveries fold initial { (load, prior), delivery } (file-load-return (load, (waiting is false, delivered is Some delivery)), file-load-request load)
-  restore-program-load (result, (ticket, grants, peer))
+  restore-program-load (result, (file-load-request first, ticket, grants, peer))
+
+window-deliveries is fn (
+  (transfer : ProgramTransfer, initial : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)), prior : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))
+) -> ProgramDeliveries
+  ReturnedBlocks (program-transfer-storage transfer, prior)
+
+program-deliveries is fn (window : ProgramWindow) -> ProgramDeliveries
+  window
+    ProgramWindowResult fields then window-deliveries fields
 
 nonempty-program-deliveries is fn (
   storage : ProgramStorage,
@@ -4857,7 +4894,7 @@ nonempty-program-deliveries is fn (
 ) -> ProgramDeliveries
   absent : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
   storage
-    ServingProgram fields then apply-program-deliveries (fields, deliveries)
+    ServingProgram fields then program-deliveries (apply-program-deliveries (fields, deliveries))
     otherwise ReturnedBlocks (NoProgramStorage, absent)
 
 pub program-storage-deliveries is fn (
@@ -4885,10 +4922,16 @@ pub program-delivery-request is fn (result : ProgramDeliveries) -> Optional ((In
   result
     ReturnedBlocks fields then delivered-request fields
 
-# TK-DEC-618. Keep both observations with the result of this window.
-# A pending request alone never establishes that a delivery succeeded.
-pub ProgramWindow is Union
-  ProgramWindowResult : (ProgramStorage, Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))
+pub program-idle-window is fn (
+  idle : IdleProgram,
+  (answer : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int),
+   request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int),
+   deliveries : List ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
+) -> ProgramWindow
+  absent : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+  start-program-transfer (idle, (answer, request))
+    NoProgramTransfer then ProgramWindowResult (NoProgramTransfer, absent, absent)
+    TransferringProgram fields then apply-program-deliveries (fields, deliveries)
 
 pub program-storage-window is fn (
   storage : ProgramStorage,
@@ -4896,24 +4939,29 @@ pub program-storage-window is fn (
    request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int),
    deliveries : List ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
 ) -> ProgramWindow
-  started is program-storage-start (storage, (answer, request))
-  initial is file-load-request (program-storage-load started)
-  returned is program-storage-deliveries (started, deliveries)
-  ProgramWindowResult (program-delivery-storage returned, initial, program-delivery-request returned)
+  program-idle-window (program-storage-idle storage, (answer, request, deliveries))
 
-window-storage is fn (
-  (storage : ProgramStorage, initial : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)), prior : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))
-) -> ProgramStorage
-  storage
+window-transfer is fn (
+  (transfer : ProgramTransfer, initial : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)), prior : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))
+) -> ProgramTransfer
+  transfer
+
+pub program-window-transfer is fn (window : ProgramWindow) -> ProgramTransfer
+  window
+    ProgramWindowResult fields then window-transfer fields
 
 pub program-window-storage is fn (window : ProgramWindow) -> ProgramStorage
-  window
-    ProgramWindowResult fields then window-storage fields
+  program-transfer-storage (program-window-transfer window)
+
+transfer-collection is fn (transfer : ProgramTransfer) -> FileCollection
+  transfer
+    TransferringProgram fields then program-collection fields
+    otherwise unconfirmed-file NoFileLoad
 
 window-report is fn (
-  (storage : ProgramStorage, initial : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)), prior : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))
+  (transfer : ProgramTransfer, initial : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)), prior : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))
 ) -> Record (initial : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)), prior : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)), piece : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int))
-  (initial is initial, prior is prior, piece is file-load-piece (program-storage-load storage))
+  (initial is initial, prior is prior, piece is file-load-piece (file-collected-load (transfer-collection transfer)))
 
 pub program-window-report is fn (
   window : ProgramWindow
@@ -4924,16 +4972,27 @@ pub program-window-report is fn (
 collect-program-piece is fn (
   (collection : FileCollection, ticket : (Int, Int, Int, Int, Int), grants : List (Int, Int), peer : ProgramBacking),
   report : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
-) -> ProgramStorage
-  ServingProgram (file-load-collect (file-collected-load collection, report), ticket, grants, peer)
+) -> ProgramTransfer
+  TransferringProgram (file-load-collect (file-collected-load collection, report), ticket, grants, peer)
+
+pub program-transfer-collect is fn (
+  transfer : ProgramTransfer,
+  report : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+) -> ProgramTransfer
+  transfer
+    TransferringProgram fields then collect-program-piece (fields, report)
+    otherwise NoProgramTransfer
 
 pub program-storage-collect is fn (
   storage : ProgramStorage,
   report : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
 ) -> ProgramStorage
-  storage
-    ServingProgram fields then collect-program-piece (fields, report)
-    otherwise NoProgramStorage
+  program-transfer-storage (program-transfer-collect (program-storage-transfer storage, report))
+
+pub program-transfer-reply is fn (
+  transfer : ProgramTransfer
+) -> (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+  file-collection-reply (transfer-collection transfer)
 
 pub program-storage-reply is fn (
   storage : ProgramStorage
@@ -4982,25 +5041,30 @@ confirm-program-ticket is fn (
     true then completed-program ((collection, data, grants, peer), ticket)
 
 confirm-program-answer is fn (
-  storage : ProgramStorage, (observed : (Int, Int, Int, Int, Int), data : List Int)
+  transfer : ProgramTransfer, (observed : (Int, Int, Int, Int, Int), data : List Int)
 ) -> IdleProgram
-  storage
-    ServingProgram fields then confirm-program-ticket (fields, (observed, data))
+  transfer
+    TransferringProgram fields then confirm-program-ticket (fields, (observed, data))
     otherwise NoIdleProgram
 
 confirm-program-bytes is fn (
-  (storage : ProgramStorage, observed : (Int, Int, Int, Int, Int)), bytes : Optional List Int
+  (transfer : ProgramTransfer, observed : (Int, Int, Int, Int, Int)), bytes : Optional List Int
 ) -> IdleProgram
   bytes
     None then NoIdleProgram
-    Some data then confirm-program-answer (storage, (observed, data))
+    Some data then confirm-program-answer (transfer, (observed, data))
+
+pub program-transfer-finish is fn (
+  transfer : ProgramTransfer, answer : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+) -> IdleProgram
+  answer ticket
+    None then NoIdleProgram
+    Some observed then confirm-program-bytes ((transfer, observed), answer bytes)
 
 pub program-idle-finish is fn (
   storage : ProgramStorage, answer : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
 ) -> IdleProgram
-  answer ticket
-    None then NoIdleProgram
-    Some observed then confirm-program-bytes ((storage, observed), answer bytes)
+  program-transfer-finish (program-storage-transfer storage, answer)
 
 pub program-storage-finish is fn (
   storage : ProgramStorage, answer : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)

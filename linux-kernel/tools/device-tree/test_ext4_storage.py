@@ -36,6 +36,13 @@ restore-files is filesystems ext4 program-idle-storage
 idle-versions is filesystems ext4 program-idle-versions
 finish-window is filesystems ext4 program-idle-finish
 """
+TRANSFER_CALLS = """
+read-idle is filesystems ext4 program-idle-window
+active-transfer is filesystems ext4 program-window-transfer
+take-receipt is filesystems ext4 program-transfer-collect
+transfer-reply is filesystems ext4 program-transfer-reply
+finish-transfer is filesystems ext4 program-transfer-finish
+"""
 START = """
 no-bytes : Optional List Int is None
 pending is (ticket is Some (6, 101, 41, 0, 256), bytes is no-bytes)
@@ -86,6 +93,45 @@ payload is (numbered concat beyond) concat (pad9 select-index (124 .. 1024))
 
 
 class Ext4Storage(StorageComparison):
+    def test_transfer(self):
+        # TK-DEC-620. A transfer retains the receipt across a round trip
+        # through storage, but cannot supply another window until confirmed.
+        receipt = display((Some((41, 0, 120)), Some((VIEW, 0, DATA)), None))
+        self.compare_storage([
+            ("report initial", plan(21, 3)),
+            ("report prior", plan(22, 30)),
+            ("report piece", display(Some((VIEW, 0, DATA)))),
+            ("transfer-reply collected", receipt),
+            ("transfer-reply restored", receipt),
+            ("confirm (as-store collected)", receipt),
+            ("select-block (load following)", plan(23, 3)),
+            ("select-block (load (as-store (as-transfer reading)))", plan(21, 3)),
+            ("transfer-reply no-transfer", "(None, None, None)"),
+            *refusals("as-store no-transfer", "restore-files (as-idle (as-store collected))",
+                      "restore-files (finish-transfer (no-transfer, answer))",
+                      "restore-files (finish-transfer (offered, answer))",
+                      "restore-files (finish-transfer (collected, pending))",
+                      "restore-files (finish-transfer (collected, crossed))",
+                      "restore-files (finish-transfer (collected, short-answer))",
+                      "restore-files (finish-transfer (rejected, answer))"),
+        ], START + WINDOW_CALLS + REPORTS + IDLE_CALLS + TRANSFER_CALLS + """
+as-transfer is filesystems ext4 program-storage-transfer
+as-store is filesystems ext4 program-transfer-storage
+no-transfer is as-transfer storage
+returned is read-idle (as-idle storage, (pending, window, two-reports))
+report is window-report returned
+offered is active-transfer returned
+no-more : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+collected is take-receipt (offered, (Some (41, 0, 120), report piece, no-more))
+rejected is take-receipt (offered, (Some (42, 0, 120), report piece, no-more))
+restored is as-transfer (as-store collected)
+answer is pending with (bytes is Some (payload select-index (0 .. 120)))
+crossed is answer with (ticket is Some (6, 101, 42, 0, 256))
+short-answer is answer with (bytes is Some (payload select-index (0 .. 119)))
+idle is finish-transfer (restored, answer)
+following is start-read (restore-files idle, (pending, window))
+""")
+
     def test_idle(self):
         # TK-DEC-619. An offered piece or even a final collection still
         # needs the matching VFS answer before storage becomes idle.

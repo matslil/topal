@@ -2955,6 +2955,55 @@ without running a queue or compiling a caller.
 | Publication | `2e3ab2157d4288110291dc0b862163f63b180225bc4705cd193ab25537900190` |
 | Retry | `34315f7716f1dafb438d5e52594970016fe95f1d7f0d7766f3f74db758f8f220` |
 
+### Holding only the active transfer
+
+[TK-DEC-620](design/root-block.md#tk-ext4-program-transfer-001)
+separates the [active transfer](kernel/filesystems/ext4.t) from the
+two idle backings. After a successful start, `ProgramTransfer`
+holds the collection, the complete VFS ticket, the grant history and
+the other file. This is exactly the payload of `ServingProgram`.
+The original storage operations and the direct transition from idle
+files use the same selection, delivery fold and final receipt checks.
+The window now holds the transfer and two request observations.
+Its storage accessor restores the continuation for callers that
+still need individual block operations.
+
+The [single-file comparison](tools/device-tree/test_ext4_storage.py)
+checked both conversions. A transfer taken from idle storage supplies
+no receipt. An active transfer preserves request 21. A collected
+receipt survives conversion through storage with all 120 bytes, but
+the idle files remain unavailable until the matching VFS answer.
+After confirmation the file can use ticket 23. The test rejected
+a crossed receipt, a crossed ticket and a short answer.
+
+The first fixture reused a name from the shared setup. The directory
+interpreter rejected it before compilation. After the rename the new
+test and the three [window and delivery controls](tools/device-tree/README.md#check-a-transfer-through-vfs-confirmation)
+passed together in 287 seconds. The controls include empty and partial
+batches, failed starts, late replies and an empty batch applied to an
+existing receipt.
+
+The [paired transfer and idle control](tools/device-tree/test_ext4_storage_pair.py)
+passed together in 120 seconds. Both descriptions name inode 13.
+Description 42 used tickets 25 and 26. The result still allowed
+description 41 to start at ticket 21 and refused a grant overlapping
+the spent interval. Its ticket could not confirm the other file.
+
+All six comparisons passed directory and file evaluation and hosted
+x86-64 builds, manifest checks and exact executable results at
+`-O0` and `-O2` under 512 MiB without swap and 60 seconds per
+invocation. The cases use invented bytes. Live media stability,
+submission and retirement remain separate owner obligations.
+
+The [child source comparison](tools/device-tree/README.md#compare-the-child-read-inputs)
+gave these new input digests for the same ext4 module. It did not
+compile or run either child caller.
+
+| Caller | SHA-256 |
+| --- | --- |
+| Publication | `86b4a5297a886239f19a8356841a92de6495ea3687e20d7ea786d1049ebafca8` |
+| Retry | `0851db6455c59b5f39414ec18230bd01f8fd0bfe9cdfc725416c07833e4e5269` |
+
 ### Retaining both storage grants
 
 [TK-DEC-598](design/root-block.md#tk-ext4-program-pair-001)

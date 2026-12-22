@@ -938,6 +938,24 @@ when the caller already has an idle state. Retiring a VFS answer,
 keeping media stable and preventing reuse of superseded values
 remain separate owner obligations.
 
+## TK-EXT4-PROGRAM-TRANSFER-001
+
+TK-DEC-620 separates the [active transfer](#tk-ext4-program-storage-001)
+from the [idle files](#tk-ext4-program-idle-001). An active transfer
+keeps the complete collection, original VFS ticket, grant history and
+other file. Only a serving store has a transfer. Restoring it must
+recover that serving store, including any unconfirmed receipt. A
+missing transfer supplies no store, no receipt and no idle files.
+
+Starting a [window](#tk-ext4-program-window-001) directly from idle
+files must give the same requests, piece and continuation as starting
+from their store. Carry the transfer through collection and compare
+the VFS answer before returning to idle. Preserve all rejection and
+continuation rules, including a failed last delivery, the empty
+[delivery batch](#tk-ext4-program-deliveries-001) on an existing
+receipt, a short collection and an answer for the other description.
+Changing representation cannot retire a VFS answer or renew a grant.
+
 ## TK-EXT4-PROGRAM-PAIR-001
 
 TK-DEC-598 admits a second [private file](#tk-ext4-program-storage-001)

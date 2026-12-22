@@ -1140,6 +1140,31 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4StoragePair.test_idle_pair Ext4StoragePair.test_versions
 ```
 
+### Check a transfer through VFS confirmation
+
+Use the [paired read builds](#build-the-tools-for-paired-ext4-reads).
+Follow [one file](test_ext4_storage.py) through collection, conversion
+to storage and back, and confirmation. Check the original ticket, all
+120 bytes and the next free ticket. Compare the [window](#check-a-program-window-and-its-requests)
+and separate delivery paths, including partial and refused batches.
+An empty batch on an existing receipt must retain that receipt.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_storage.py -f -v \
+  Ext4Storage.test_transfer Ext4Storage.test_window_reports Ext4Storage.test_window_refusals Ext4Storage.test_deliveries
+```
+
+In the [paired case](test_ext4_storage_pair.py), compare the active
+transfer and the separate operations on the same invented inode. A
+receipt for description 42 must leave ticket 21 for description 41.
+Check the spent grant and a crossed ticket before accepting the
+[transfer](../../design/root-block.md#tk-ext4-program-transfer-001).
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_storage_pair.py -f -v \
+  Ext4StoragePair.test_transfer_pair Ext4StoragePair.test_idle_pair
+```
+
 ### Check paired ext4 grants
 
 Use the [paired read builds](#build-the-tools-for-paired-ext4-reads).

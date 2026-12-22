@@ -8,7 +8,8 @@ from test_ext4_inode import inode
 from test_ext4_interpreter import DATA, VIEW
 from test_ext4_iteration import plan
 from test_ext4_storage import (
-    DELIVERY, IDLE_CALLS, START, STORAGE, STORAGE_SOURCE, StorageComparison, refusals,
+    DELIVERY, IDLE_CALLS, START, STORAGE, STORAGE_SOURCE, TRANSFER_CALLS,
+    WINDOW_CALLS, StorageComparison, refusals,
 )
 
 
@@ -16,6 +17,19 @@ PAIR = """
 join-files is filesystems ext4 program-storage-pair
 peer is program (complete, (Some (q, 42, file-id), true))
 second-store is store (peer, (101, 25, 27, 1024))
+"""
+PAIRED_FILES = STORAGE + PAIR + IDLE_CALLS + """
+renew is filesystems ext4 program-storage-renew
+absent is join-files (storage, storage)
+initial-pair is as-idle (join-files (storage, second-store))
+no-pins : List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)) is Empty
+pins is no-pins append (101, 41, file-id) append (101, 42, file-id)
+no-files : List (Int, Int, Int) is Empty
+single is no-files append (101, 41, 120)
+observations is (pins, single append (101, 42, 120))
+no-bytes : Optional List Int is None
+requested is (ticket is Some (6, 101, 42, 0, 256), bytes is no-bytes)
+window is Some (42, file-id, 0, 120)
 """
 
 
@@ -41,6 +55,37 @@ got-file is accept (got-page, (waiting is false, delivered is Some (facts, 22, 1
 
 
 class Ext4StoragePair(RootFileComparison):
+    def test_transfer_pair(self):
+        # TK-DEC-620. Both pins are for the same inode. Only description
+        # 42 can confirm this window. Description 41 keeps its original grant.
+        versions = display([(101, 41, 120), (101, 42, 120)])
+        self.compare_root_file([
+            ("report initial", plan(25, 3)),
+            ("report prior", plan(26, 30)),
+            ("report piece", display(Some((VIEW, 0, DATA)))),
+            ("transfer-reply done", display((Some((42, 0, 120)), Some((VIEW, 0, DATA)), None))),
+            ("idle-versions (ready, observations)", versions),
+            ("next-request initial", plan(21, 3)),
+            ("next-request piece", "None"),
+            ("spent initial", "None"),
+            *refusals("restore-files (finish-transfer (done, crossed))",
+                      "renew ((restore-files ready, observations), ((101, 41), (21, 25), (25, 26)))"),
+        ], self.numbered_block() + PAIRED_FILES + WINDOW_CALLS + TRANSFER_CALLS + """
+no-reports : List ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int) is Empty
+reports is no-reports append (facts, 25, 3072, 1024, bitmap) append (facts, 26, 30720, 1024, payload)
+returned is read-idle (initial-pair, (requested, window, reports))
+report is window-report returned
+no-more : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+done is take-receipt (active-transfer returned, (Some (42, 0, 120), report piece, no-more))
+answer is requested with (bytes is Some (payload select-index (0 .. 120)))
+first-ticket is Some (6, 101, 41, 0, 256)
+crossed is answer with (ticket is first-ticket)
+ready is finish-transfer (done, answer)
+first-read is requested with (ticket is first-ticket)
+next-request is window-report (read-idle (ready, (first-read, Some (41, file-id, 0, 120), no-reports)))
+spent is window-report (read-idle (ready, (requested, window, no-reports)))
+""")
+
     def test_idle_pair(self):
         # TK-DEC-619. Read the second description first. The first
         # grant stays intact and the idle state retains both histories.
@@ -58,18 +103,7 @@ class Ext4StoragePair(RootFileComparison):
             *refusals("restore-files (as-idle absent)",
                       "restore-files (finish-window (done, crossed))",
                       "renew ((restored, observations), ((101, 41), (21, 25), (25, 26)))"),
-        ], self.numbered_block() + STORAGE + PAIR + IDLE_CALLS + """
-renew is filesystems ext4 program-storage-renew
-absent is join-files (storage, storage)
-initial-pair is as-idle (join-files (storage, second-store))
-no-pins : List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)) is Empty
-pins is no-pins append (101, 41, file-id) append (101, 42, file-id)
-no-files : List (Int, Int, Int) is Empty
-single is no-files append (101, 41, 120)
-observations is (pins, single append (101, 42, 120))
-no-bytes : Optional List Int is None
-requested is (ticket is Some (6, 101, 42, 0, 256), bytes is no-bytes)
-window is Some (42, file-id, 0, 120)
+        ], self.numbered_block() + PAIRED_FILES + """
 active is start-read (restore-files initial-pair, (requested, window))
 allocated is deliver (active, (waiting is false, delivered is Some (facts, 25, 3072, 1024, bitmap)))
 offered is deliver (allocated, (waiting is false, delivered is Some (facts, 26, 30720, 1024, payload)))
