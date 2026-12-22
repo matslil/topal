@@ -2263,6 +2263,47 @@ still ended with code 241 after both interpreter results and before a
 confirmed first build under 512 MiB. The smaller text alone did not
 resolve that gap.
 
+### Sharing a hosted source location
+
+A single source span can account for many field reads when the
+compiler lowers a large file state. Each read previously requested
+its own LLVM `DILocation` definition, even when the fields referred
+to the same expression. The [hosted emitter](../src/topal-compiler/src/codegen/generator_new.rs)
+now starts an empty location table for each private function and
+for the application body. During emission of that function, each
+scope and starting byte has one [location](../src/topal-compiler/src/codegen/debug_info.rs).
+The source map is fixed. The span end does not contribute to the
+line or column. An instruction keeps its location reference even
+when another instruction uses the same definition.
+
+The [source location check](../src/topal-compiler/src/codegen/hosted_definitions_tests.rs)
+uses a multibyte character before the disputed column. It compares
+both line and column, separates adjacent positions and different
+scopes, and checks reuse after an intervening position. The next
+function gets an empty table. Freestanding emitters do not enable
+this table. All 23 focused compiler tests passed.
+
+The [same ten-module measurement](#measuring-the-combined-ext4-caller)
+now emitted 21,231,483 bytes, including 14,454 location definitions
+occupying 854,441 bytes. The private definition count and all three
+instruction counts matched the [preceding measurement](#constructing-a-nested-union-inside-a-branch).
+The main function used 4,071,692 bytes with the same 179 calls,
+360 joins and 1,127 field insertions.
+
+Together the two changes reduced the LLVM text by 65.6% from the
+original measurement. The combined comparison passed both interpreter
+modes again under 512 MiB without swap, then ended with code 241
+before confirming the first build. The cause remains unknown.
+Neither compiled result is verified for the ten-module input.
+
+With the same compiler, the six-module segment content control
+passed in 133 seconds and the nine-module load input control in
+119 seconds. Both passed the directory and file interpreter checks,
+builds, manifest checks and result comparisons at `-O0` and `-O2`
+under 512 MiB without swap and 60 seconds per invocation. High-risk
+self-review covered evaluation order, inactive alternatives, source
+map stability, scope separation and the limits of these controls.
+
 ### Reading two interpreter windows on ext4
 
 The [storage comparison](tools/device-tree/README.md#check-interpreter-reads-on-ext4)

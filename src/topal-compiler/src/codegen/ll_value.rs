@@ -987,6 +987,7 @@ impl FunctionBody {
 
 struct DebugInfo {
     nodes: Vec<String>,
+    hosted_locations: Option<BTreeMap<(usize, usize), usize>>,
     file: usize,
     compile_unit: usize,
     empty: usize,

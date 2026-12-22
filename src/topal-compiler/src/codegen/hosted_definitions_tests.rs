@@ -158,6 +158,37 @@ value is forward (Packet (Move (3, 5)))
 }
 
 #[test]
+fn hosted_locations_share_only_the_same_scope_and_source_start() {
+    // TOPAL-COMPILER-DEBUG-001. The column counts characters, while
+    // the span uses bytes. A new function starts with an empty map.
+    let mut debug = DebugInfo::new("source.t", false, false);
+    debug.set_source(topal_source::SourceText::new("a\nøbc").unwrap());
+    let start = Span::new(4, 5);
+    assert_ne!(debug.location(start, 5), debug.location(start, 5));
+    debug.begin_hosted_function();
+    let before = debug.nodes.len();
+    let first = debug.location(start, 5);
+    let other = debug.location(start, 6);
+    let later = debug.location(Span::new(5, 6), 5);
+    assert_eq!(first, debug.location(Span::new(4, 6), 5));
+    assert_eq!(debug.nodes.len(), before + 3);
+    assert_eq!(
+        debug.nodes[first],
+        "!DILocation(line: 2, column: 2, scope: !5)"
+    );
+    assert_eq!(
+        debug.nodes[other],
+        "!DILocation(line: 2, column: 2, scope: !6)"
+    );
+    assert_eq!(
+        debug.nodes[later],
+        "!DILocation(line: 2, column: 3, scope: !5)"
+    );
+    debug.begin_hosted_function();
+    assert_ne!(first, debug.location(start, 5));
+}
+
+#[test]
 fn hosted_projections_retain_debug_ancestors_and_other_instructions() {
     // TOPAL-COMPILER-DEBUG-001, TOPAL-COMPILER-O0-001
     let mut body = FunctionBody::new(0);

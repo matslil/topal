@@ -50,9 +50,13 @@ class Measurement:
         main = False
         main_bytes = main_calls = main_joins = main_inserts = 0
         integers = integer_bytes = 0
+        locations = location_bytes = 0
         constants = set()
         with result.open("rb") as stream:
             for line in stream:
+                if line.startswith(b"!") and b" = !DILocation(" in line:
+                    locations += 1
+                    location_bytes += len(line)
                 if line.startswith(b"@.topal.int."):
                     integers += 1
                     integer_bytes += len(line)
@@ -85,6 +89,7 @@ class Measurement:
         print("Main bytes", main_bytes, "fastcc calls", main_calls,
               "phi lines", main_joins, "insertvalue lines", main_inserts)
         print("Integer definitions", integers, "distinct", len(constants), "bytes", integer_bytes)
+        print("Source locations", locations, "bytes", location_bytes)
         self.measured = True
         self.stage = "cleanup"
 

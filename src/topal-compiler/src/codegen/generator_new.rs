@@ -70,9 +70,11 @@ impl<'a> Generator<'a> {
         }
         for function in &self.program.functions {
             if self.call_targets[function.symbol.as_str()].symbol == function.symbol {
+                self.debug.begin_hosted_function();
                 self.emit_function(function);
             }
         }
+        self.debug.begin_hosted_function();
         self.emit_main();
         let mut module = format!(
             "; Topal native compiler output\nsource_filename = \"{}\"\ntarget datalayout = \"{DATA_LAYOUT}\"\ntarget triple = \"{TARGET_TRIPLE}\"\n\n",

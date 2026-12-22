@@ -1744,6 +1744,8 @@ counts only the definition of `topal.main` through its closing brace.
 The integer counts cover private `.topal.int.` definitions in the
 module. Distinct definitions compare the complete right-hand side,
 including the sign, limb count, limb values and alignment.
+The source location count covers non-distinct `DILocation` definitions
+in the module, including the final newline of each line in the byte count.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/measure_ext4_queue.py
