@@ -1284,6 +1284,9 @@ impl Analyzer {
         declaration: &FunctionSource,
         environment: &BTreeMap<String, BindingFacts>,
     ) -> Result<Vec<CompilerContextCapture>, Diagnostic> {
+        if !self.may_select_context {
+            return Ok(Vec::new());
+        }
         let mut context_captures = Vec::new();
         for (member_name, facts) in &self.root_bindings {
             let mut visiting = BTreeSet::new();

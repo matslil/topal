@@ -982,9 +982,11 @@ Each window uses the [ext4 storage operation](#check-a-program-window-and-its-re
 with one bitmap and one data report. Only [idle files](#check-idle-files-between-program-windows)
 pass to the next window. Confirm that the approval check and the
 storage comparison use the [same reader observation](#check-private-reader-selection).
-The [verification record](../../step-4-root-block.md#carrying-idle-files-through-the-seven-windows)
+The [verification record](../../step-4-root-block.md#checking-for-context-selections-before-following-calls)
 confirms both interpreter results, the hosted `-O0` executable
-comparison and a separate LLVM text build. The `-O2` build timed out.
+comparison and a separate LLVM text build. The wrapper reported a
+signal before confirmation of the `-O2` build. An [earlier run](../../step-4-root-block.md#carrying-idle-files-through-the-seven-windows)
+reported an explicit timeout.
 Keep the complete comparison below as the acceptance check for a change
 to the workload or compiler. A successful interpreter result alone
 leaves the two hosted compiler profiles open.

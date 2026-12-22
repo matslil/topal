@@ -128,8 +128,21 @@ impl NominalScope {
     }
 }
 
+// Both transitive searches must end at a direct selection. The parser needs
+// an At token for a ContextIdentifier and the identifier "root" for a root
+// selection. Either token alone is enough to keep the full searches.
+fn has_context_selection_tokens(source: &SourceText, lexed: &topal_syntax::Lexed) -> bool {
+    use topal_syntax::TokenKind;
+
+    lexed.tokens.iter().any(|token| {
+        token.kind == TokenKind::At
+            || (token.kind == TokenKind::Identifier && source.slice(token.span) == "root")
+    })
+}
+
 struct Analyzer {
     source: SourceText,
+    may_select_context: bool,
     language_version: LanguageVersion,
     language_features: Vec<String>,
     kernel_region_sources: Vec<Span>,
@@ -196,12 +209,14 @@ impl Analyzer {
 
     fn new(
         source: SourceText,
+        may_select_context: bool,
         language_version: LanguageVersion,
         language_features: Vec<String>,
         root_nominals: NominalScope,
     ) -> Self {
         Self {
             source,
+            may_select_context,
             language_version,
             language_features,
             kernel_region_sources: Vec::new(),
@@ -550,7 +565,14 @@ fn analyze_for_compiler_options(
     let source = SourceText::new(&combined).map_err(|error| {
         Diagnostic::error(error.code, 1, 1, error.message).with_source_span(error.span)
     })?;
-    let parsed = parse(&source, &lex(&source));
+    let (parsed, may_select_context) = {
+        // Include every selected library in the same scan as the caller.
+        let lexed = lex(&source);
+        (
+            parse(&source, &lexed),
+            has_context_selection_tokens(&source, &lexed),
+        )
+    };
     if let Some(error) = parsed.diagnostics.first() {
         return Err(source_diagnostic(
             &source,
@@ -625,6 +647,7 @@ fn analyze_for_compiler_options(
     );
     let mut analyzer = Analyzer::new(
         source.clone(),
+        may_select_context,
         language_version,
         language_features,
         root_nominals,

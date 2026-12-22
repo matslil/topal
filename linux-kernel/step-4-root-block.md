@@ -2749,6 +2749,45 @@ manifest and result passed. The `-O2` build again exceeded 60 seconds.
 The run ended after 142 seconds under 512 MiB without swap. These
 results establish no improvement in elapsed time or peak memory.
 
+### Checking for context selections before following calls
+
+The [capture analysis](../src/topal-language/src/compiler_model/analyzer_analyze_resolved_call_from.rs)
+used to follow calls twice for each root data binding, even in a
+program without context selections. Every successful search must
+eventually reach a [direct selection](../src/topal-language/src/compiler_model/function_body_context_member_span.rs).
+The parser needs an `@` token to select a defining-context member.
+Selecting live root data requires the identifier `root`.
+
+The [checked model](../src/topal-language/src/compiler_model/analysis_setup.rs)
+examines the tokens already supplied to the parser, including every
+selected module. Either token keeps both searches. Only their joint
+absence rules out these captures. Nested lexical bindings, function
+arguments, overload selection and parser diagnostics keep their
+existing checks.
+
+Eleven compiler-model checks passed. The [token and capture tests](../src/topal-language/src/compiler_model/tests/models_named_constraint_validation_and_refined_base_operations.rs)
+cover comments and strings, similar names, either token in appended
+source, live root aliases, direct and transitive capture, unavailable
+members and ambiguous overloads. The other cases include module
+helpers and the [binding checks](#sharing-caller-bindings-during-analysis).
+
+The [text comparison](tools/device-tree/README.md#measure-the-combined-ext4-caller)
+matched the input and function digests and all seven counts in the
+[idle comparison](#carrying-idle-files-through-the-seven-windows).
+The completed child maximum RSS was 248,644 KiB. One invocation
+including the wrapper took 5.5 seconds. The previous text comparison
+was still running at 17 seconds. These are individual observations.
+
+The [complete comparison](tools/device-tree/README.md#check-both-segments-from-the-original-name)
+passed both interpreter modes, the hosted `-O0` build, the manifest
+and the executable result. Before confirmation of the `-O2` build,
+the wrapper reported that its direct child terminated on signal 15.
+The outer status was 241. This report identifies neither the sender
+nor the cause. It contains no timeout result and cannot establish
+what happened in the earlier runs. The optimized build, manifest
+and executable result remain unverified. Both comparisons kept the
+512 MiB limit without swap and 60 seconds per invocation.
+
 ### Reading two interpreter windows on ext4
 
 The [storage comparison](tools/device-tree/README.md#check-interpreter-reads-on-ext4)
