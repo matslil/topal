@@ -1187,6 +1187,29 @@ read tickets nor promises coverage of later windows. The owner must
 reserve assigned tickets against other work before using the result.
 All [read checks](#tk-ext4-program-storage-001) still apply.
 
+## TK-EXT4-PROGRAM-SPANS-001
+
+TK-DEC-628 sizes idle block grants for all stored pieces of a fresh
+[segment plan](elf-placement.md#tk-linux-elf-file-spans-001).
+Require the complete idle views and ordered versions. Match the
+main object, description and size first and the interpreter's
+second if present. A missing main file, omitted or extra interpreter,
+changed order or changed version withholds all storage. Both files
+must carry the same page width and piece limit.
+
+Use the [piece count](#tk-ext4-piece-demand-001) on each retained
+target. Apply the [same renewal checks](#tk-ext4-program-renew-001)
+to the aggregate per file, with the main file first. A direct load
+has just one count. Keep sufficient grants, including for files with
+only zero lengths. Retire a short grant in full. A refusal at either
+file withholds both. The owner still has to reserve the assigned
+intervals, keep the same plan and serialize the actual requests.
+
+The inputs describe how much work to cover. They cannot establish
+plan identity by themselves. Neither the observation nor this sizing
+operation authorizes a read. Check the original file versions, actual
+piece tickets and all storage replies throughout delivery.
+
 ## TK-EXT4-FILE-COLLECTION-001
 
 TK-DEC-549 binds [each piece](#tk-ext4-file-load-001) to the

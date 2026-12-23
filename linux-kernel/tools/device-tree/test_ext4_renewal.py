@@ -42,18 +42,97 @@ left is (primary-id, (18, 20), (25, 27))
 right is (peer-id, (23, 25), (27, 29))
 """
 
-COVER_PAIR = RENEW_PAIR + """
-cover is filesystems ext4 program-idle-cover-pair
+WINDOW_DEMAND = """
 need is filesystems ext4 program-idle-demand
 one-window is (primary-id, (0, 64))
-two-window is (peer-id, (64, 56))
+two-window is (peer-id, (64, 56))"""
+
+COVER_PAIR = RENEW_PAIR + """
+cover is filesystems ext4 program-idle-cover-pair""" + WINDOW_DEMAND + """
 short-main is store (provider, (101, 18, 19, 1024))
 spent-peer is store (peer, (101, 23, 23, 1024))
 short-pair is as-idle (join-files (spent-peer, short-main))
 """
 
+COVER_SPANS = TWO_SEARCHES + IDLE_CALLS + """
+files is as-idle paired
+size-files is filesystems ext4 program-idle-cover-spans
+empty-spans : List (Int, Int) is Empty
+no-plan-file : Optional (Int, Int, Int, Int, Int, List (Int, Int)) is None
+file-span is empty-spans append (0, 120)
+repeated-spans is file-span append (16, 8) append (120, 0)
+main-spans is Some (101, 41, 120, 4096, 64, repeated-spans)
+peer-spans is Some (101, 42, 120, 4096, 64, file-span)
+paired-plan is (main is main-spans, interpreter is peer-spans)
+direct-plan is (main is main-spans, interpreter is no-plan-file)
+"""
+
 
 class Ext4Renewal(RootFileComparison):
+    def test_cover_spans(self):
+        # TK-DEC-628. Three reads on 41 and two on 42 revisit the
+        # same block. The third main row is a zero-only segment.
+        self.compare_root_file([
+            ("need ((ready, both), one-window)", display(Some((101, 41, 25, 31, 2)))),
+            ("need ((ready, both), two-window)", display(Some((101, 42, 31, 35, 2)))),
+            ("need ((covered-again, both), two-window)", display(Some((101, 42, 31, 35, 2)))),
+            *refusals(
+                "renew ((restore-files ready, both), (peer-id, (31, 35), (18, 19)))",
+                "restore-files (size-files ((files, both), (paired-plan, 25, 34)))",
+                "restore-files (size-files ((late-pair, both), (paired-plan, 25, 35)))",
+            ),
+        ], self.second_search() + COVER_SPANS + WINDOW_DEMAND + """
+ready is size-files ((files, both), (paired-plan, 25, 35))
+covered-again is size-files ((ready, both), (paired-plan, 35, 35))
+late-pair is as-idle (join-files (store (peer, (101, 34, 35, 1024)), main))
+""")
+
+    def test_stored_main_only(self):
+        # A direct load and a zero-only peer need the same six new
+        # tickets. Only the latter must retain a second description.
+        self.compare_root_file([
+            ("need ((direct-ready, single), one-window)", display(Some((101, 41, 25, 31, 2)))),
+            ("need ((kept-peer, both), one-window)", display(Some((101, 41, 25, 31, 2)))),
+            ("need ((kept-peer, both), two-window)", display(Some((101, 42, 23, 25, 2)))),
+            *refusals("restore-files (size-files ((as-idle main, single), (direct-plan, 25, 30)))"),
+        ], self.second_search() + COVER_SPANS + WINDOW_DEMAND + """
+direct-ready is size-files ((as-idle main, single), (direct-plan, 25, 32))
+zero-file is Some (101, 42, 120, 4096, 64, empty-spans append (120, 0))
+kept-peer is size-files ((files, both), (paired-plan with (interpreter is zero-file), 25, 31))
+""")
+
+    def test_span_versions(self):
+        self.compare_root_file([
+            ("absent? (restore-files (size-files ((files, both), (paired-plan, 25, 35))))", "false"),
+            *refusals(
+                "restore-files (size-files ((files, both), (direct-plan, 25, 35)))",
+                "restore-files (size-files ((as-idle main, single), (paired-plan, 25, 35)))",
+                "restore-files (size-files ((files, single), (paired-plan, 25, 35)))",
+                "restore-files (size-files ((files, both), (reversed-plan, 25, 35)))",
+                "restore-files (size-files ((files, both), (paired-plan with (main is no-plan-file), 25, 35)))",
+                "restore-files (size-files ((files, both), (paired-plan with (main is stale-size), 25, 35)))",
+            ),
+        ], self.second_search() + COVER_SPANS + """
+reversed-plan is (main is peer-spans, interpreter is main-spans)
+stale-size is Some (101, 41, 121, 4096, 64, repeated-spans)
+""")
+
+    def test_span_refusals(self):
+        self.compare_root_file([
+            ("absent? (restore-files (size-files ((files, both), (paired-plan, 25, 35))))", "false"),
+            *refusals(
+                "restore-files (size-files ((files, both), (paired-plan with (main is past-end), 25, 35)))",
+                "restore-files (size-files ((files, both), (paired-plan with (interpreter is small-limit), 25, 35)))",
+                "restore-files (size-files ((files, both), (paired-plan with (interpreter is wide-page), 25, 35)))",
+                "restore-files (size-files ((files, both), (paired-plan with (interpreter is empty-file-plan), 25, 35)))",
+            ),
+        ], self.second_search() + COVER_SPANS + """
+past-end is Some (101, 41, 120, 4096, 64, file-span append (120, 1))
+small-limit is Some (101, 42, 120, 4096, 63, file-span)
+wide-page is Some (101, 42, 120, 8192, 64, file-span)
+empty-file-plan is Some (101, 42, 120, 4096, 64, empty-spans)
+""")
+
     def test_cover_pair(self):
         # TK-DEC-625. Each read needs two tickets. Assign in request
         # order, leave any surplus alone and keep a sufficient grant.

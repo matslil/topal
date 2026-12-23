@@ -1020,7 +1020,7 @@ with one bitmap and one data report. Keep the [active transfer](#check-a-transfe
 until VFS confirms the reply. Only [idle files](#check-idle-files-between-program-windows)
 pass to the next window. Confirm that the approval check and the
 storage comparison use the [same reader observation](#check-private-reader-selection).
-The [verification record](../../step-4-root-block.md#sizing-both-grants-for-the-segment-reads)
+The [earlier verification record](../../step-4-root-block.md#sizing-both-grants-for-the-segment-reads)
 confirms both interpreter results, the hosted `-O0` executable
 comparison and both separate LLVM text builds. The wrapper reported
 signal 15 before confirmation of the `-O2` executable build. An [earlier run](../../step-4-root-block.md#carrying-idle-files-through-the-seven-windows)
@@ -1066,7 +1066,7 @@ and the [measurement](measure_ext4_queue.py). The `--segments` case
 intercepts that caller before either interpreter. It checks the source
 selection, builds verified hosted `-O0` LLVM text, checks the manifest
 and counts instructions as in the [child read measurement](#measure-the-child-read-llvm-text).
-Match the printed input digest to the [recorded input](../../step-4-root-block.md#sizing-both-grants-for-the-segment-reads)
+Match the printed input digest to the [recorded input](../../step-4-root-block.md#sizing-grants-for-all-stored-spans)
 before comparing sizes. The [completed child counter](#measure-the-child-read-llvm-text)
 cannot establish the whole command's peak memory, explain a termination
 or verify the executable.
@@ -1284,12 +1284,21 @@ one-ticket remainder cannot pay for half a replacement. A full
 grant needs no replacement. Check that a collision on the second
 file withholds both files even when the first two tickets are free.
 
+For [split spans](../../step-4-root-block.md#sizing-grants-for-all-stored-spans),
+split 120 bytes at 64 and revisit eight bytes in the same block.
+Expect six tickets for the main file and four for the interpreter.
+Check the direct load separately. A zero-length span needs no tickets.
+An omitted file, stale size, conflicting split rules or insufficient
+capacity must withhold the entire result.
+
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_renewal.py -f -v \
   Ext4Renewal.test_history Ext4Renewal.test_searches \
   Ext4Renewal.test_pair Ext4Renewal.test_pair_refusals \
   Ext4Renewal.test_demand Ext4Renewal.test_sparse_demand \
-  Ext4Renewal.test_cover_pair Ext4Renewal.test_cover_refusals
+  Ext4Renewal.test_cover_pair Ext4Renewal.test_cover_refusals \
+  Ext4Renewal.test_cover_spans Ext4Renewal.test_stored_main_only \
+  Ext4Renewal.test_span_versions Ext4Renewal.test_span_refusals
 ```
 
 ### Check interleaved VFS and ext4 reads
@@ -1922,7 +1931,9 @@ It refuses workspace creation and tool execution through the harness.
 rtk proxy python3 -B linux-kernel/tools/device-tree/ext4_queue_inputs.py
 ```
 
-Compare the two lines to the [inputs after sizing both grants](../../step-4-root-block.md#sharing-one-ticket-interval-between-two-windows).
+Compare the two lines to the [inputs after sizing all stored spans](../../step-4-root-block.md#sizing-grants-for-all-stored-spans).
+The [two-window comparison](../../step-4-root-block.md#sharing-one-ticket-interval-between-two-windows)
+predates the split span calculation.
 The [ticket count](../../step-4-root-block.md#counting-tickets-against-the-retained-file)
 used an earlier storage module.
 The [paired renewal](../../step-4-root-block.md#renewing-both-grants-together)

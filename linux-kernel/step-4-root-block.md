@@ -3431,6 +3431,58 @@ identified both child inputs without building or running them.
 | Publication | `239711afb7555f20f540908a9994d462d38586c1d57b2117951a57b5a5d225a5` |
 | Retry | `c2f95a1bb7834b824a0d3ace7e6b2b00ccc344ae6ed0aa0c61c7f85061534cd9` |
 
+### Sizing grants for all stored spans
+
+[TK-DEC-628](design/root-block.md#tk-ext4-program-spans-001)
+sizes the grants for an entire list of stored spans per file. The
+[storage owner](kernel/filesystems/ext4.t) checks both retained files
+against the ordered versions, then checks the identity, size and
+split rules from the [plan](step-4-elf-interpreter.md#returning-the-initial-file-spans).
+It counts [block visits](#counting-block-visits-across-pieces) on each
+file's own map. A new interval must cover every required replacement.
+
+The [synthetic cases](tools/device-tree/README.md#check-renewal-of-block-tickets)
+use descriptions 41 and 42 of inode 13 in reverse storage order.
+The first 120 bytes split into 64 and 56. Description 41 also
+revisits bytes 16 through 23 and names an empty span at EOF.
+Three bitmap checks and three data reads require [25, 31).
+Description 42 needs [31, 35) for two reads. A zero-length
+interpreter span lets it keep [23, 25). A direct load needs
+only [25, 31).
+
+The cases check both shortages, a collision on the second file,
+reuse of a retired ticket, an incomplete view, a missing or extra
+file, reversed order, a changed size, a span past EOF, mismatched
+page or transfer limits and an empty list. The tests supply the
+span records directly. They leave plan integration, queue reservation
+and live delivery open.
+
+The first interpreter checks exposed an unsupported nested union
+classifier and repeated names. The storage helpers now destructure
+the request, and the fixture uses distinct names. A combined case
+timed out building at `-O0`. In two subsequent comparisons the runner
+reported signal 15 for its direct child after both interpreter results
+and before confirming a build. The cause remains unknown.
+
+Separate callers kept every assertion. The direct and paired checks
+passed in 105 seconds and the file version and split rule checks in
+102 seconds. The earlier sparse and paired window controls passed in
+97 seconds. All six passed both interpreter modes, hosted x86-64
+builds, manifest checks and exact results at `-O0` and `-O2` under
+512 MiB without swap and 60 seconds per invocation.
+
+The [child](tools/device-tree/README.md#compare-the-child-read-inputs)
+and [seven-window](tools/device-tree/README.md#compare-the-seven-window-inputs-and-expected-answer)
+source comparisons identified these inputs. The 32,831-byte
+seven-window caller still has the [earlier expected answer](#sizing-both-grants-for-the-segment-reads).
+Its dependencies changed. Neither source comparison ran an application.
+
+| Caller | Input SHA-256 |
+| --- | --- |
+| Publication | `4eca77ad285df88c18a682872f05f8bcf78111e6192da921e5f29e7e7fda5510` |
+| Retry | `e58147c8a2477d14345a7fb7254fe9c90d7e9855ebbbbeac85f49628cf5b91e5` |
+| Seven windows | `4c886363e14b5bee2375cb383418d8bc7d5841e02259e7cb3c457bf0b8d28409` |
+
 ### Checking idle storage against both file versions
 
 [TK-DEC-612](design/root-block.md#tk-ext4-program-versions-001)

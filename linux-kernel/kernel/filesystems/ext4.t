@@ -4684,19 +4684,38 @@ pub program-storage-versions is fn (
 
 # TK-DEC-624. Count from the retained target before choosing a grant.
 # The current interval may already be exhausted after inspection.
+FileDemand is Union
+  OneWindow : (Int, Int)
+  SplitSpans : (Int, Int, List (Int, Int))
+
+one-window-demand is fn (
+  (limits : (Int, Int), bounds : (Int, Int, Int, Int), input : (List Int, List Int, List (Int, Int))),
+  (position : Int, count : Int)
+) -> Optional Int
+  filesystems ext4-extents member-read-tickets ((limits, bounds), (input, position, count))
+
+split-demand is fn (
+  (limits : (Int, Int), bounds : (Int, Int, Int, Int), input : (List Int, List Int, List (Int, Int))),
+  (page : Int, limit : Int, spans : List (Int, Int))
+) -> Optional Int
+  filesystems ext4-extents member-piece-tickets ((limits, bounds), (input, page, limit, spans))
+
 leaf-demand is fn (
-  (limits : (Int, Int), bounds : (Int, Int, Int, Int), bytes : List Int, position : Int, count : Int),
+  (limits : (Int, Int), bounds : (Int, Int, Int, Int), bytes : List Int, wanted : FileDemand),
   (directory-map : List Int, ancestors : List (Int, Int))
 ) -> Optional Int
-  filesystems ext4-extents member-read-tickets ((limits, bounds), ((bytes, directory-map, ancestors), position, count))
+  input is (limits, bounds, (bytes, directory-map, ancestors))
+  wanted
+    OneWindow request then one-window-demand (input, request)
+    SplitSpans requests then split-demand (input, requests)
 
 file-demand is fn (
   (context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), limits : (Int, Int), bounds : (Int, Int, Int, Int), bytes : List Int, containing : (List Int, List (Int, Int)), tickets : List Int),
-  (position : Int, count : Int)
+  wanted : FileDemand
 ) -> Optional Int
-  leaf-demand ((limits, bounds, bytes, position, count), containing)
+  leaf-demand ((limits, bounds, bytes, wanted), containing)
 
-target-demand is fn (target : MemberTarget, window : (Int, Int)) -> Optional Int
+target-demand is fn (target : MemberTarget, window : FileDemand) -> Optional Int
   absent : Optional Int is None
   prepare-file (file-source target)
     NoWindow then absent
@@ -4704,7 +4723,7 @@ target-demand is fn (target : MemberTarget, window : (Int, Int)) -> Optional Int
 
 backing-demand is fn (
   (target : MemberTarget, object : Int, id : Int, grants : List (Int, Int), next : Int, stop : Int, space : Int),
-  (wanted : (Int, Int), window : (Int, Int))
+  (wanted : (Int, Int), window : FileDemand)
 ) -> Optional (Int, Int, Int, Int, Int)
   absent : Optional (Int, Int, Int, Int, Int) is None
   (object, id) = wanted
@@ -4720,20 +4739,20 @@ demand-result is fn (
     Some count then Some (object, id, next, stop, count)
 
 selected-demand is fn (
-  backing : ProgramBacking, request : ((Int, Int), (Int, Int))
+  backing : ProgramBacking, (key : (Int, Int), window : FileDemand)
 ) -> Optional (Int, Int, Int, Int, Int)
   absent : Optional (Int, Int, Int, Int, Int) is None
   backing
     NoProgramBacking then absent
-    PrivateBacking fields then backing-demand (fields, request)
+    PrivateBacking fields then backing-demand (fields, (key, window))
 
 idle-demand is fn (
-  (file : ProgramBacking, peer : ProgramBacking), request : ((Int, Int), (Int, Int))
+  (file : ProgramBacking, peer : ProgramBacking), (key : (Int, Int), window : FileDemand)
 ) -> Optional (Int, Int, Int, Int, Int)
-  result is selected-demand (file, request)
+  result is selected-demand (file, (key, window))
   result
     Some found then result
-    None then selected-demand (peer, request)
+    None then selected-demand (peer, (key, window))
 
 pub program-idle-demand is fn (
   (idle : IdleProgram, current : (List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), List (Int, Int, Int))),
@@ -4744,11 +4763,14 @@ pub program-idle-demand is fn (
     true then absent
     false then observed-demand (idle, request)
 
-observed-demand is fn (idle : IdleProgram, request : ((Int, Int), (Int, Int))) -> Optional (Int, Int, Int, Int, Int)
+observed-demand is fn (idle : IdleProgram, (key : (Int, Int), window : (Int, Int))) -> Optional (Int, Int, Int, Int, Int)
+  retained-demand (idle, (key, OneWindow window))
+
+retained-demand is fn (idle : IdleProgram, (key : (Int, Int), window : FileDemand)) -> Optional (Int, Int, Int, Int, Int)
   absent : Optional (Int, Int, Int, Int, Int) is None
   idle
     NoIdleProgram then absent
-    IdleFiles files then idle-demand (files, request)
+    IdleFiles files then idle-demand (files, (key, window))
 
 # TK-DEC-615. A later grant can replace an idle interval, even if
 # the last metadata read left too few tickets for the next window.
@@ -4895,6 +4917,90 @@ pub program-idle-cover-pair is fn (
   (window-description left) = (window-description right)
     true then NoIdleProgram
     false then cover-first ((idle, first, stop, right), program-idle-demand ((idle, current), left))
+
+# TK-DEC-628. Match both optional files against the entire ordered
+# observation. The two maps may be in the opposite storage order.
+span-version is fn (
+  (object : Int, id : Int, size : Int, page : Int, limit : Int, spans : List (Int, Int))
+) -> (Int, Int, Int)
+  (object, id, size)
+
+span-rules is fn (
+  (object : Int, id : Int, size : Int, page : Int, limit : Int, spans : List (Int, Int))
+) -> (Int, Int)
+  (page, limit)
+
+span-demand is fn (
+  idle : IdleProgram,
+  (object : Int, id : Int, size : Int, page : Int, limit : Int, spans : List (Int, Int))
+) -> Optional (Int, Int, Int, Int, Int)
+  retained-demand (idle, ((object, id), SplitSpans (page, limit, spans)))
+
+cover-direct is fn (
+  (idle : IdleProgram, first : Int, stop : Int), demand : Optional (Int, Int, Int, Int, Int)
+) -> IdleProgram
+  demand
+    None then NoIdleProgram
+    Some row then cover-single ((idle, first, stop), row)
+
+cover-single is fn (
+  (idle : IdleProgram, first : Int, stop : Int), row : (Int, Int, Int, Int, Int)
+) -> IdleProgram
+  end is first + (replacement-size row)
+  end <= stop
+    false then NoIdleProgram
+    true then cover-window ((idle, first, end), row)
+
+cover-both is fn (
+  (idle : IdleProgram, first : Int, stop : Int, peer : (Int, Int, Int, Int, Int, List (Int, Int))),
+  demand : Optional (Int, Int, Int, Int, Int)
+) -> IdleProgram
+  demand
+    None then NoIdleProgram
+    Some row then cover-peer ((idle, first, stop, row), span-demand (idle, peer))
+
+cover-matching is fn (
+  (idle : IdleProgram, first : Int, stop : Int, versions : List (Int, Int, Int)),
+  (main : (Int, Int, Int, Int, Int, List (Int, Int)), peer : (Int, Int, Int, Int, Int, List (Int, Int)))
+) -> IdleProgram
+  empty : List (Int, Int, Int) is Empty
+  expected is empty append (span-version main) append (span-version peer)
+  (expected = versions) and ((span-rules main) = (span-rules peer))
+    false then NoIdleProgram
+    true then cover-both ((idle, first, stop, peer), span-demand (idle, main))
+
+cover-plan is fn (
+  (idle : IdleProgram, first : Int, stop : Int, versions : List (Int, Int, Int)),
+  (main : (Int, Int, Int, Int, Int, List (Int, Int)), peer : Optional (Int, Int, Int, Int, Int, List (Int, Int)))
+) -> IdleProgram
+  peer
+    None then cover-main ((idle, first, stop, versions), main)
+    Some other then cover-matching ((idle, first, stop, versions), (main, other))
+
+cover-main is fn (
+  (idle : IdleProgram, first : Int, stop : Int, versions : List (Int, Int, Int)),
+  main : (Int, Int, Int, Int, Int, List (Int, Int))
+) -> IdleProgram
+  empty : List (Int, Int, Int) is Empty
+  versions = (empty append (span-version main))
+    false then NoIdleProgram
+    true then cover-direct ((idle, first, stop), span-demand (idle, main))
+
+cover-sources is fn (
+  (idle : IdleProgram, first : Int, stop : Int, versions : List (Int, Int, Int)),
+  sources : Record (main : Optional (Int, Int, Int, Int, Int, List (Int, Int)), interpreter : Optional (Int, Int, Int, Int, Int, List (Int, Int)))
+) -> IdleProgram
+  sources main
+    None then NoIdleProgram
+    Some main then cover-plan ((idle, first, stop, versions), (main, sources interpreter))
+
+pub program-idle-cover-spans is fn (
+  (idle : IdleProgram, current : (List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), List (Int, Int, Int))),
+  (sources : Record (main : Optional (Int, Int, Int, Int, Int, List (Int, Int)), interpreter : Optional (Int, Int, Int, Int, Int, List (Int, Int))), first : Int, stop : Int)
+) -> IdleProgram
+  (first > 0) and (first <= stop)
+    false then NoIdleProgram
+    true then cover-sources ((idle, first, stop, program-idle-versions (idle, current)), sources)
 
 program-count is fn (
   (device : Int, generation : Int, base : Int, span : Int, number : Int, version : Int, size : Int, mode : Int, links : Int),
