@@ -1,0 +1,255 @@
+/* TK-LINUX-ELF-SLOT-BYTES-001. Ordinary process arrays only. */
+#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+struct Control;
+typedef uint64_t (*Entry)(struct Control *, uint64_t, uint64_t, const uint64_t *, uint64_t);
+extern uint64_t topal_kernel_region_frame_apply_v1(struct Control *, uint64_t, uint64_t,
+                                                  const uint64_t *, uint64_t);
+struct Control {
+    Entry code;
+    uint64_t owner, generation, active;
+    unsigned char *base;
+    uint64_t count, writable, issued;
+};
+_Static_assert(sizeof(struct Control) == 64, "framed action control");
+
+static _Alignas(16) unsigned char arena[65536];
+static uint64_t cursor, epoch;
+static unsigned accepted, refused;
+
+_Noreturn void topal_kernel_region_frame_abort_v1(void) {
+    abort();
+}
+
+void *topal_kernel_region_frame_allocate_v1(uint64_t bytes) {
+    assert(cursor >= 32 && bytes && bytes <= sizeof arena);
+    uint64_t start = cursor;
+    cursor += (bytes + 7) & ~UINT64_C(7);
+    assert(cursor <= SOURCE_BOUND && cursor <= sizeof arena);
+    return arena + start;
+}
+
+enum { BEGIN, WRITE, VERIFY, COMPARE, ERASE };
+struct Key {
+    uint64_t life, generation, first, slot, page, base, width, ticket;
+};
+
+/* Deliberately unaligned. Check the entire surrounding array on every call. */
+static unsigned char storage[1 + 64 + 4096 + 1], expected[sizeof storage];
+static uint64_t extent;
+
+static void reset(uint64_t width) {
+    extent = 64 + width;
+    assert(extent <= sizeof storage - 2);
+    memset(storage, 0xa5, sizeof storage);
+    memset(storage + 1, 0, extent);
+    memcpy(expected, storage, sizeof storage);
+}
+
+static void encode(uint64_t offset, uint64_t value) {
+    assert(offset + 8 <= extent);
+    for (unsigned i = 0; i < 8; ++i)
+        expected[1 + offset + i] = (unsigned char)(value >> (8 * i));
+}
+
+/* Compute the byte changes for known successes independently of admission. */
+static void expect_change(struct Key k, unsigned op, uint64_t offset, uint64_t value) {
+    switch (op) {
+    case BEGIN:
+        encode(0, k.life);
+        encode(8, k.generation);
+        encode(16, k.first);
+        encode(24, k.slot);
+        encode(32, k.page);
+        encode(40, k.base);
+        encode(48, k.ticket);
+        encode(56, 0);
+        break;
+    case WRITE:
+        encode(64 + offset, value);
+        encode(56, offset + 8);
+        break;
+    case VERIFY:
+        encode(56, k.width + offset + 8);
+        break;
+    case COMPARE:
+        break;
+    case ERASE:
+        encode(64 + offset, 0);
+        if (offset + 8 == k.width)
+            memset(expected + 1, 0, 64);
+        else
+            encode(56, 2 * k.width + offset + 8);
+        break;
+    default:
+        abort();
+    }
+}
+
+static void check(struct Key k, unsigned op, uint64_t offset, uint64_t prior, uint64_t value,
+                  uint64_t want) {
+    uint64_t words[] = {op, k.life, k.generation, k.first, k.slot, k.page, k.base,
+                        k.width - 1, k.ticket, offset, prior, value};
+    struct Control c = {.code = topal_kernel_region_frame_apply_v1, .owner = 42,
+                        .generation = epoch, .base = storage + 1, .count = extent,
+                        .writable = 1};
+    cursor = 32;
+    uint64_t result = c.code(&c, 42, ++epoch, words, sizeof words / sizeof words[0]);
+    memset(words, 0, sizeof words);
+    memset(arena, 0, sizeof arena);
+    cursor = 0;
+    assert(!c.code && !c.owner && c.generation == epoch && !c.active && !c.base);
+    assert(!c.count && !c.writable && !c.issued);
+    if (want) {
+        expect_change(k, op, offset, value);
+        ++accepted;
+    } else {
+        ++refused;
+    }
+    if (result != want || memcmp(storage, expected, sizeof storage)) {
+        fprintf(stderr, "slot call %llu operation %u offset %llu expected %llu got %llu\n",
+                (unsigned long long)epoch, op, (unsigned long long)offset,
+                (unsigned long long)want, (unsigned long long)result);
+        abort();
+    }
+}
+
+static void retire(struct Key k, uint64_t start) {
+    for (uint64_t i = start; i < k.width; i += 8)
+        check(k, ERASE, i, 0, 0, 1);
+    for (uint64_t i = 0; i < extent; ++i)
+        assert(storage[1 + i] == 0);
+    check(k, COMPARE, 0, 0, 0, 0);
+}
+
+static void split_file(void) {
+    struct Key k = {31, 8, 21, 0, 21, 256, 128, 21};
+    const uint64_t data = UINT64_C(0xff80706050403020);
+    reset(k.width);
+    check(k, BEGIN, 0, 0, 0, 1);
+    check(k, BEGIN, 0, 0, 0, 0);
+    check(k, WRITE, 8, 0, data, 0);
+    check(k, WRITE, 1, 0, data, 0);
+    check(k, WRITE, 0, 1, data, 0);
+    check(k, VERIFY, 0, 0, 0, 0);
+    for (uint64_t i = 0; i < k.width; i += 8)
+        check(k, WRITE, i, 0, i == 0 ? data : 0, 1);
+    check(k, WRITE, k.width, 0, 0, 0);
+    check(k, VERIFY, 0, 0, data - 1, 0);
+    check(k, VERIFY, 8, 0, 0, 0);
+    check(k, COMPARE, 0, 0, data, 0);
+    for (uint64_t i = 0; i < k.width; i += 8)
+        check(k, VERIFY, i, 0, i == 0 ? data : 0, 1);
+    check(k, COMPARE, 0, 0, data, 1);
+    check(k, COMPARE, 0, 0, data - 1, 0);
+    check(k, COMPARE, 0, 1, data, 0);
+    check(k, 5, 0, 0, 0, 0);
+    struct Key stale = k;
+    stale.ticket = 23;
+    check(stale, BEGIN, 0, 0, 0, 0);
+    for (k.ticket = 22; k.ticket <= 23; ++k.ticket) {
+        check(k, BEGIN, 0, 0, 0, 1);
+        check(k, WRITE, 0, 0, data, 0);
+        check(k, WRITE, 0, data, data, 1);
+        /* Second read, then a zero fill which changes no bytes. */
+        check(k, WRITE, 8, k.ticket == 22 ? 0 : UINT64_MAX, UINT64_MAX, 1);
+        for (uint64_t i = 16; i < k.width; i += 8)
+            check(k, WRITE, i, 0, 0, 1);
+        for (uint64_t i = 0; i < k.width; i += 8)
+            check(k, VERIFY, i, 0, i == 0 ? data : i == 8 ? UINT64_MAX : 0, 1);
+    }
+    k.ticket = 23;
+    check(k, COMPARE, 8, 0, UINT64_MAX, 1);
+    check(k, ERASE, 8, 0, 0, 0);
+    check(k, ERASE, 0, 0, 0, 1);
+    check(k, ERASE, 0, 0, 0, 0);
+    check(k, COMPARE, 8, 0, UINT64_MAX, 0);
+    check(k, WRITE, 8, UINT64_MAX, 0, 0);
+    retire(k, 8);
+}
+
+static void stack_page(void) {
+    struct Key k = {31, 8, 11, 3, 15, 61440, 4096, 15};
+    reset(k.width);
+    check(k, BEGIN, 0, 0, 0, 1);
+    for (uint64_t i = 0; i < k.width; i += 8)
+        check(k, WRITE, i, 0, i + 1, 1);
+    for (uint64_t i = 0; i < k.width; i += 8)
+        check(k, VERIFY, i, 0, i + 1, 1);
+    for (uint64_t i = 0; i < k.width; i += 8)
+        check(k, COMPARE, i, 0, i + 1, 1);
+    struct Key changed[] = {
+        {32, 8, 11, 3, 15, 61440, 4096, 15}, {31, 9, 11, 3, 15, 61440, 4096, 15},
+        {31, 8, 12, 3, 15, 61440, 4096, 15}, {31, 8, 11, 2, 15, 61440, 4096, 15},
+        {31, 8, 11, 3, 14, 61440, 4096, 15}, {31, 8, 11, 3, 15, 65536, 4096, 15},
+        {31, 8, 11, 3, 15, 61440, 2048, 15}, {31, 8, 11, 3, 15, 61440, 4096, 16}
+    };
+    for (size_t j = 0; j < sizeof changed / sizeof changed[0]; ++j) {
+        check(changed[j], COMPARE, 0, 0, 1, 0);
+        check(changed[j], ERASE, 0, 0, 0, 0);
+    }
+    retire(k, 0);
+}
+
+static void interrupted_page(void) {
+    struct Key k = {31, 8, 21, 1, 24, 384, 128, 24};
+    reset(k.width);
+    check(k, BEGIN, 0, 0, 0, 1);
+    check(k, WRITE, 0, 0, UINT64_MAX, 1);
+    check(k, COMPARE, 0, 0, UINT64_MAX, 0);
+    struct Key next = k;
+    ++next.ticket;
+    check(next, BEGIN, 0, 0, 0, 0);
+    retire(k, 0);
+
+    /* Reject dirty header and payload independently. */
+    next.page = next.ticket;
+    storage[1 + 56] = expected[1 + 56] = 8;
+    check(next, BEGIN, 0, 0, 0, 0);
+    storage[1 + 56] = expected[1 + 56] = 0;
+    storage[1 + 64] = expected[1 + 64] = 9;
+    check(next, BEGIN, 0, 0, 0, 1);
+    check(next, WRITE, 0, 9, 0, 0);
+    check(next, WRITE, 0, 0, 0, 0);
+    retire(next, 0);
+}
+
+static void boundaries(void) {
+    struct Key invalid[] = {
+        {0, 8, 21, 0, 21, 0, 8, 21}, {31, 0, 21, 0, 21, 0, 8, 21},
+        {31, 8, 0, 0, 0, 0, 8, 0}, {31, 8, 21, 0, 22, 0, 8, 22},
+        {31, 8, 21, 2, 22, 0, 8, 22}, {31, 8, 21, 0, 21, 1, 8, 21},
+        {31, 8, 21, 0, 21, UINT64_MAX - 7, 8, 21},
+        {31, 8, 21, 0, 21, 0, 0, 21}, {31, 8, 21, 0, 21, 0, 4, 21},
+        {31, 8, 21, 0, 21, 0, 24, 21}
+    };
+    for (size_t j = 0; j < sizeof invalid / sizeof invalid[0]; ++j) {
+        reset(invalid[j].width);
+        check(invalid[j], BEGIN, 0, 0, 0, 0);
+    }
+    struct Key k = {UINT64_MAX, 1, UINT64_MAX, 0, UINT64_MAX, 0, 8, UINT64_MAX};
+    reset(7);
+    check(k, BEGIN, 0, 0, 0, 0);
+    reset(9);
+    check(k, BEGIN, 0, 0, 0, 0);
+    reset(8);
+    check(k, BEGIN, 0, 0, 1, 0);
+    check(k, BEGIN, 0, 0, 0, 1);
+    check(k, WRITE, 0, 0, 0, 1);
+    check(k, VERIFY, 0, 0, 0, 1);
+    check(k, COMPARE, 0, 0, 0, 1);
+    retire(k, 0);
+}
+
+int main(void) {
+    split_file();
+    stack_page();
+    interrupted_page();
+    boundaries();
+    printf("accepted=%u refused=%u\n", accepted, refused);
+    return 0;
+}

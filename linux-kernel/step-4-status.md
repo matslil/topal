@@ -695,6 +695,9 @@ retains the [file versions and segment rows](step-4-runtime-environments.md#bind
 and the [first file ticket and occupied slot count](step-4-runtime-environments.md#retaining-the-original-file-reservation).
 The [owner's slot observation](step-4-runtime-environments.md#confirming-the-slot-of-each-page)
 must match each file piece and stack page before confirmation.
+The [Topal storage action](step-4-runtime-environments.md#writing-and-checking-a-private-slot)
+now writes, verifies and erases private page bytes in an ordinary
+x86-64 array test. Binding it to the live loader remains open.
 The [requested access ranges](step-4-elf-interpreter.md#computing-the-requested-access-at-entry)
 cover the complete memory extent of each load and the occupied
 stack. [Descriptor approval](step-4-runtime-environments.md#checking-access-before-descriptor-approval)

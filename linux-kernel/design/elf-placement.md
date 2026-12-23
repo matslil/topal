@@ -490,6 +490,62 @@ piece, page and owner checks. Keep the standalone page builder
 independent of this whole-image reservation. It cannot deliver a
 slot receipt for an image.
 
+## TK-LINUX-ELF-SLOT-BYTES-001
+
+TK-DEC-648 gives an exclusive storage owner a way to retain and
+compare a [staged page](#tk-linux-elf-image-slot-001) in plain private
+memory. Lend exactly 64 header bytes followed by one page to a
+[framed action](framed-region-actions.md). The header is private to
+the owner and must never appear in the application page. Use eight
+little-endian unsigned words in order, each eight bytes long.
+
+| Offset | Meaning |
+| --- | --- |
+| 0, 8, 16, 24 | Lifetime, successor generation, first file ticket, slot |
+| 32, 40 | First ticket for this page, virtual page base |
+| 48, 56 | Current piece ticket, progress in bytes |
+
+The action takes the operation, the six identity fields in header
+order, last page byte index, piece ticket, page offset, old word
+and new word. Pass `w - 1` for the index after checking the original
+width. Reconstructing the width by adding one makes the positive
+divisor explicit to the compiler's interval analysis.
+Admit only exact unsigned 64-bit inputs. Reject unrepresentable
+source values before transport. Use [checked unsigned fields](unsigned-region-fields.md)
+for both header and payload. The page width `w` must be a power of
+two of at least eight bytes with a representable end and progress
+through `3*w`. Choose it from the original layout. Pack each group
+of eight consecutive page bytes least significant byte first on all
+targets, regardless of the native order of scalar arguments.
+
+| Operation | Preconditions and result |
+| --- | --- |
+| 0 Begin | All three trailing arguments zero. Start with a clear header and the page's first ticket, or the same completed page and exactly the next ticket. Set progress to zero. |
+| 1 Write | At progress `offset`, compare the old word with storage, requiring zero on the first piece. Write the new word and advance eight bytes. |
+| 2 Verify | At progress `w + offset`, compare storage with the staged new word and advance eight bytes. |
+| 3 Compare | At progress `2*w`, compare any complete word with the expected new word without mutation. |
+| 4 Erase | Start at offset zero from any active phase, then resume at progress `2*w + offset`. Clear eight bytes per call. Clear the complete header after the last word. |
+
+All operations after begin require the exact held identity and
+ticket. All word offsets are aligned and below the width. Unused
+word arguments are zero. Only a completed verification permits
+observation or advancing to another ticket. An erase in progress
+permits only continued erasure. A refused comparison or transition
+leaves the record unchanged. All stores are preflighted by extent,
+width and value under a single exclusive writable loan. Any loss of
+that guarantee is an invariant failure. Never assume a rollback of
+earlier calls or stores.
+
+The caller supplies a fresh cleared slot, protects the header and
+bytes between calls, and binds the prior and staged words to the
+same accepted offer. It must compare the whole page again at handoff.
+Discard on any mismatch and erase all abandoned private contents
+before reuse. A per-word success cannot serve as a page receipt.
+Global slot order, ticket freshness after reuse, distinct physical
+backing, ownership and installation remain the caller's obligations.
+This format is for private staging only. No language rule or
+application interface changes.
+
 ## TK-LINUX-ELF-IMAGE-ACCESS-001
 
 TK-DEC-643 describes the requested access at entry for a

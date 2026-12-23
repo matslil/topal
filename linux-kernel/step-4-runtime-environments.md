@@ -832,6 +832,57 @@ gave input SHA-256 `34cbdee94e9d35fd1aedf187ff8c9905f543fcbc654bcc5c2f3c6cf4335e
 The 32,727-byte caller and expected output digest were unchanged.
 This source check leaves execution of that combined case unverified.
 
+### Writing and checking a private slot
+
+[TK-DEC-648](design/elf-placement.md#tk-linux-elf-slot-bytes-001)
+adds a [Topal storage action](kernel/memory/image-slots.t) over an
+exclusive ordinary byte region. The [compiler test](tools/toolchain-gate-builder/tests/image_slots.rs)
+rebuilds the object and compares the complete certificate, source,
+LLVM and object before linking a [data-only x86-64 caller](tools/toolchain-gate-builder/tests/x86_64/image_slots.c).
+It also checks the linked immutable data before running the caller.
+The test uses fixed arrays in an ordinary process. Its temporary
+directory holds both builds and the executable only for this check.
+
+The caller compared the entire array after every call, including
+surrounding bytes and the unaligned header. **2,206 calls succeeded
+and 58 were refused** as expected. Refusals preserved the whole array.
+
+- A 128-byte file page retained slot zero across tickets 21, 22
+  and 23. The third ticket advanced without changing any page byte.
+- A 4,096-byte stack page in slot three kept reservation ticket 11
+  and page ticket 15. All 512 words matched after verification.
+  Changing any identity field, width or ticket prevented comparison
+  and erasure.
+- A write interrupted after eight bytes could neither publish a
+  comparison nor advance the ticket. Erasure cleared all payload and
+  header bytes. A dirty header and unexpected old bytes failed
+  separately. The test also covered invalid extents, misalignment,
+  a non-power-of-two width and the smallest supported page.
+
+The native profile requires ordinary Boolean decisions and a
+statically positive divisor. The final implementation uses helpers
+and derives width from the last byte index. The earlier attempts
+stopped at source or interval checking before linking the caller.
+The two accepted builds matched at object SHA-256
+`79387e08cfa627d6abd0c9d48c1f274fdb8e8ef9bb11d2d3c66619b43dba3aba`.
+The compiler bounded source allocation at 54,264 bytes and the
+object call path at 2,400 bytes. These bounds exclude a live
+owner's separate caller obligations.
+
+To reproduce on x86-64 with the pinned compiler tools, select
+`private_slot_bytes` in the `image_slots` integration test of
+`topal-kernel-toolchain-gate-builder`. Use the repository wrapper
+with the approved 1,455 MiB budget and swap disabled. The run used
+locked offline Cargo with one job, a 16 MiB Rust thread stack,
+incremental compilation off, debug info off and 1,024 codegen units
+in both dev and test profiles.
+
+The caller supplies synthetic offers and bytes. A live owner must
+still bind them to the loader, retain distinct private frames, keep
+the loans exclusive, retire all temporary storage and establish the
+final mappings. This test neither boots a kernel nor exercises
+application memory.
+
 ### Distinguishing reader loss from a failed load
 
 The [two readers](tools/device-tree/README.md#check-entry-from-private-reads)
