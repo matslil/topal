@@ -698,6 +698,47 @@ association between grants and live frames throughout the decision.
 Numbers and byte comparisons alone cannot prove this, exclude
 aliases, install translations or authorize execution.
 
+## TK-LINUX-ELF-FRAME-BYTES-001
+
+TK-DEC-653 separates the [staging record](#tk-linux-elf-slot-bytes-001)
+from the application page. Lend only the payload extent of one
+exclusively owned, writable, non-executable plain page to the
+[`image-page` instance](instance-scoped-region-actions.md).
+Keep the header, first assignment, cursor and grant lifetime with
+the owner. Neither header nor padding outside the page can occupy
+any application byte.
+
+The nine unsigned facts are operation, retained provider and grant,
+observed provider and grant, last page byte index, byte offset,
+prior word and proposed word. Require both [binding identities](#tk-linux-elf-image-frames-001)
+to be nonzero and unchanged even for erasure. The region must be
+exactly the stated power-of-two width in the staging profile,
+from eight through 2^62 bytes. The offset must name an aligned
+eight-byte word wholly inside it. Use the same little-endian word
+encoding as the [offer](#tk-linux-elf-slot-words-001).
+
+| Operation | Single word effect |
+| --- | --- |
+| 0 Clear | Both arguments zero. Store zero without reading uninitialized storage. |
+| 1 Compare | Prior argument zero. Require equality with the proposed word. Leave storage unchanged. |
+| 2 Replace | Require equality with the prior word before storing the proposed word. |
+
+Any other input or comparison failure leaves the word unchanged.
+Clear and verify a fresh page before use. After staging succeeds,
+check the entire prior page before replacing any word. Then replace
+in order and compare every word with the verified staging payload.
+Recheck and read the complete page at handoff. No per-word result
+can confirm an image. Hold the owner exclusively across these calls.
+On interruption or refusal withhold publication, clear and verify
+the whole abandoned page before unmapping and releasing it. If
+ownership or cleanup cannot be established, stop reuse.
+
+This boundary uses an existing closed Topal systems function.
+The owner supplies the exact loan, operation order, live mapping
+and independent observations. AArch64 and RISC-V can use the same
+byte representation and their own page sizes. Each target still
+requires separate caller, translation and reclamation evidence.
+
 ## TK-LINUX-ELF-IMAGE-SUPPLY-001
 
 TK-DEC-635 lets the [private image owner](#tk-linux-elf-private-image-001)

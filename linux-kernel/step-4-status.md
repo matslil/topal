@@ -716,7 +716,9 @@ pages before returning descriptor approval. The [frame comparison](step-4-runtim
 checks each first assignment, current grant and page read as data.
 The [allocator model](step-4-runtime-environments.md#holding-six-pages-in-the-allocator-model)
 holds six distinct frames through approval and releases partial
-reservations on exhaustion. The freestanding provider still needs
+reservations on exhaustion. The [compiled page action](step-4-runtime-environments.md#writing-a-page-without-a-staging-header)
+can write and check a separate header-free payload in a borrowed
+array. The freestanding provider still needs
 to bind and verify actual frames, install the pages and start a
 live process.
 The [requested access ranges](step-4-elf-interpreter.md#computing-the-requested-access-at-entry)

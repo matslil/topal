@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "image_pages.h"
 
 #ifdef NDEBUG
 #error slot comparisons require assertions
@@ -387,6 +388,8 @@ static int paired_pages(void) {
 }
 
 int main(int argc, char **argv) {
+    if (argc == 2 && !strcmp(argv[1], "page"))
+        return test_image_page();
     if (argc == 2 && !strcmp(argv[1], "paired"))
         return paired_pages();
     if (argc == 2 && !strcmp(argv[1], "loader"))

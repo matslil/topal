@@ -1185,6 +1185,36 @@ model. No host mappings change. A freestanding provider still has
 to establish exclusive frame ownership, bind the grants, install
 and check the target translations and safely retire them.
 
+### Writing a page without a staging header
+
+The [page action](kernel/memory/image-page.t) receives one exclusive
+page and [nine facts](design/elf-placement.md#tk-linux-elf-frame-bytes-001).
+It checks the retained and current provider and grant before
+clearing, comparing or replacing an eight-byte word. The first
+version used an ordered comparison decision. The [region closure
+check](../src/topal-language/src/compiler_model/kernel_region_closure.rs)
+admits that decision in the tail profile only. The bounded entry
+now checks the operation limit and uses Boolean decisions.
+
+The [test builder](tools/toolchain-gate-builder/tests/image_slots.rs)
+compiled and reproduced the `image-page` instance and the existing
+staging object in separate directories. It linked both with
+independent hooks and checked their read-only data. The page object
+had SHA-256 `da88ab69c87c2b0cf393c199d2a9abdd2e543024c08763296c4d3fc56cb9ec14`.
+Its arena bound was 26,344 bytes and its stack bound was 1,136
+bytes. These are object bounds. A kernel caller still needs its
+own complete lifetime and resource evidence.
+
+Both exact selections in the [bounded test target](#passing-the-file-offers-to-two-storage-slots)
+passed. The [page caller](tools/toolchain-gate-builder/tests/x86_64/image_pages.c)
+in `private_page_bytes` checked ten successes and 17 refusals.
+It compared all six arrays and surrounding bytes after every call.
+The cases included stale or missing identities, an incorrect
+prior word, unsupported widths, a near-maximum offset and the
+maximum unsigned word. The separate `private_slot_bytes` selection
+retained the original 2,206 successes and 58 refusals. Both tests
+use ordinary process memory.
+
 ### Distinguishing reader loss from a failed load
 
 The [two readers](tools/device-tree/README.md#check-entry-from-private-reads)
