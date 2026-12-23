@@ -1301,6 +1301,27 @@ with the revised policy. The 32,727-byte caller and expected output
 are unchanged. This source comparison leaves execution of that
 combined ext4 case unverified on this revision.
 
+### Keeping zero fills out of the reader
+
+[TK-DEC-640](design/elf-placement.md#tk-linux-elf-image-dispatch-001)
+adds two operations to the [private image](kernel/policy/elf-loads.t).
+The [direct example](tools/device-tree/README.md#check-every-private-image-page)
+returned the main file version with tickets 21 and 22 for 64 and
+58 bytes at offsets 4 and 68. Other steps withheld both fields.
+The local fill preserved the first page's data, then staged a
+zero-only page. The last offer still needed independent confirmation
+before the storage report could release a proposal.
+
+The first attempt needed an explicit type for the absent request.
+Both interpreters then accepted an optional pair containing a list
+and ticket, but the hosted compiler rejected the result at `-O0`.
+The supported record carries an empty list and an absent ticket
+when no read is available. All six cases passed both interpreter
+paths and hosted x86-64 builds, manifests and exact results at
+`-O0` and `-O2` under 512 MiB without swap, with 60 seconds per
+invocation. These are synthetic lists. Physical page ownership,
+installation and execution remain open.
+
 ### Passing the remaining capacity to the stack
 
 [TK-DEC-635](design/elf-placement.md#tk-linux-elf-image-supply-001)

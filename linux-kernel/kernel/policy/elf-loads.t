@@ -1826,6 +1826,27 @@ pub private-image-step is fn (
     BuildingImage fields then building-image-step (fields, live)
     UpdatingImage fields then staged-image-step (image, live)
 
+# TK-DEC-640. The pending file piece already checks the caller,
+# successor and exact version list. Export that list with its ticket.
+pub private-image-read is fn (
+  image : PrivateImage, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))
+) -> Record (files : List (Int, Int, Int), ticket : Optional (Int, Int, Int, Int, Int))
+  empty : List (Int, Int, Int) is Empty
+  request is private-image-next (image, live)
+  request read
+    None then (files is empty, ticket is request read)
+    Some ticket then (files is live files, ticket is request read)
+
+pub private-image-zero is fn (
+  (image : PrivateImage, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))),
+  current : ((Int, Int, Int, Int), List Int)
+) -> PrivateImage
+  ticket : Optional (Int, Int, Int, Int, Int) is None
+  bytes : Optional List Int is None
+  private-image-step (image, live)
+    FillImageZeros then private-image-stage ((image, live), ((ticket is ticket, bytes is bytes), current))
+    otherwise NoPrivateImage
+
 complete-image? is fn (
   (session : LoadSession, previous : Optional ((Int, Int, Int, Int), List Int), last : Int),
   (budget : (Int, Int, Int, Int), prior : List ((Int, Int, Int, Int), Int, List Int), observed : List ((Int, Int, Int, Int), Int, List Int))

@@ -3527,6 +3527,14 @@ fourth. Change the successor during every step, then withhold the
 caller or change the file list at the end. An unavailable observation
 and a failed transition must give distinct answers. Check that the
 request for a storage report cannot substitute for a valid report.
+
+Check [file requests and local zero fills](../../design/elf-placement.md#tk-linux-elf-image-dispatch-001)
+separately. Expect only the first two pieces to return file versions
+and a ticket. Fill the end of the first page and then the second
+page without supplying file data. Reject a stale successor, the
+wrong backing page, a second change before confirmation and a fill
+after completion. Check both offers against independent byte lists.
+
 Compare the [complete inventory](../../step-4-elf-interpreter.md#checking-every-private-page-at-handoff)
 against two independent observations. A short page budget must
 prevent admission. Check the first page again after confirming the
@@ -3542,7 +3550,8 @@ image must withhold the remaining supply.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_elf_image.py -f -v \
-  ElfImage.test_steps ElfImage.test_supply ElfImage.test_inventory ElfImage.test_snapshot ElfImage.test_ownership
+  ElfImage.test_dispatch ElfImage.test_steps ElfImage.test_supply \
+  ElfImage.test_inventory ElfImage.test_snapshot ElfImage.test_ownership
 ```
 
 ## Check mounted file placement

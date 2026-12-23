@@ -7,6 +7,7 @@ from test_device_tree import Some, display
 from test_elf_interpreter import POLICY
 from test_elf_loads import LOADS
 from test_elf_pages import BLANK, DESTINATIONS, KEY, LAST, PAGE, PARTS, PROPOSAL, ROW, direct_pages
+from test_elf_session import TARGET
 
 
 REPORT = f"""
@@ -61,6 +62,40 @@ absent-source is current with (running is missing)
 denied is begin-image ((reserved, copied), (current, 21, 24, 64, 2))
 rejected is confirm-image ((change3, current), observed2)
 failed is check-image ((after3, current), report with (pages is empty-slots))
+""")
+
+    def test_dispatch(self):
+        # TK-DEC-640. Zero fills preserve the earlier file bytes on a
+        # partial page and require a fresh observation on a blank one.
+        self.compare_rows([
+            ("read-pair (read-image (initial, current))", display(([TARGET], Some((21, 8, 41, 4, 64))))),
+            ("read-pair (read-image (after0, current))", display(([TARGET], Some((22, 8, 41, 68, 58))))),
+            *((f"read-pair (read-image ({state}, {owner}))", "(Empty, None)") for state, owner in (
+                ("initial", "live"), ("after0", "stale"), ("change1", "current"),
+                ("after1", "current"), ("pending", "current"), ("filled", "current"),
+                ("complete", "current"), ("rejected", "current"),
+            )),
+            ("rejected", FAILED),
+            ("zero-image ((after1, stale), backing2)", FAILED),
+            ("zero-image ((after1, current), backing3)", FAILED),
+            ("zero-image ((pending, current), backing2)", FAILED),
+            ("zero-image ((complete, current), backing3)", FAILED),
+            ("offer-image (pending, current)", display(Some((KEY, PARTS[2], DESTINATIONS[2], PAGE)))),
+            ("offer-image (tail, current)", display(Some((LAST, PARTS[3], DESTINATIONS[3], BLANK)))),
+            ("held-back proposal", "None"),
+            ("loaded proposal", display(PROPOSAL)),
+        ], """
+read-image is policy elf-loads private-image-read
+read-pair : Function is { request } (request files, request ticket)
+zero-image is policy elf-loads private-image-zero
+stale is current with (successor is Some (31, 9))
+rejected is zero-image ((initial, current), backing0)
+pending is zero-image ((after1, current), backing2)
+filled is confirm-image ((pending, current), observed2)
+tail is zero-image ((filled, current), backing3)
+held-back is check-image ((tail, current), report)
+complete is confirm-image ((tail, current), observed3)
+loaded is check-image ((complete, current), report)
 """)
 
     def test_supply(self):

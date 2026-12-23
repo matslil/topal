@@ -418,6 +418,24 @@ Recheck the live inputs when acting on the answer. The step cannot
 confirm a page, consume a ticket, replace the full storage report
 or authorize an entry. It carries no addresses, bytes or authority.
 
+## TK-LINUX-ELF-IMAGE-DISPATCH-001
+
+TK-DEC-640 separates the two ways to obtain bytes for a
+[private image](#tk-linux-elf-private-image-001). Recompute the
+[pending work](#tk-linux-elf-image-step-001) from the current image
+and owners. Never act on a saved step alone.
+
+* For a file piece, pass the ordered list of all current file versions
+  and the exact read ticket together to the reader. Include the other
+  file even when the ticket names only one. Withhold the entire request
+  in every other state. Staging still checks the returned ticket and data.
+* For a zero piece, stage the change locally against the current
+  private page. The caller supplies no file result. Refuse this operation
+  for any other step, including an outstanding page observation.
+
+Both paths require the usual independent page confirmation before
+advancing. Neither provides an alternate route to delivery.
+
 ## TK-LINUX-ELF-IMAGE-SUPPLY-001
 
 TK-DEC-635 lets the [private image owner](#tk-linux-elf-private-image-001)

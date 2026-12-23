@@ -693,7 +693,9 @@ requires the original usable window and capacity even when two
 different reservations produce the same entry and page keys.
 The [next action](step-4-elf-interpreter.md#choosing-the-next-private-image-action)
 distinguishes a read, a zero fill, a pending confirmation, the final
-storage check and two failure states. The [revised failure cases](step-4-runtime-environments.md#distinguishing-reader-loss-from-a-failed-load)
+storage check and two failure states. The [image owner](step-4-elf-interpreter.md#keeping-zero-fills-out-of-the-reader)
+returns the ordered versions with each file ticket and stages
+zero fills locally. The [revised failure cases](step-4-runtime-environments.md#distinguishing-reader-loss-from-a-failed-load)
 passed both hosted compiler levels, including withdrawal of the
 reservation. The earlier cases stopped before confirming the optimized
 build after signal 15. The cause remains unknown.
