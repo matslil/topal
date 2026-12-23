@@ -22,7 +22,8 @@ struct Control {
 _Static_assert(sizeof(struct Control) == 64, "framed action control");
 
 static _Alignas(16) unsigned char arena[65536];
-static uint64_t cursor, generations[2];
+enum { SLOTS = 6 };
+static uint64_t cursor, generations[SLOTS];
 static unsigned accepted, refused;
 
 _Noreturn void topal_kernel_region_frame_abort_v1(void) {
@@ -44,13 +45,13 @@ struct Key {
 
 /* Deliberately unaligned. Check the entire surrounding array on every call. */
 enum { CAPACITY = 1 + 64 + 4096 + 1 };
-static unsigned char pages[2][CAPACITY], copies[2][CAPACITY];
+static unsigned char pages[SLOTS][CAPACITY], copies[SLOTS][CAPACITY];
 static unsigned char *storage = pages[0], *expected = copies[0];
 static uint64_t extent;
 static unsigned selected;
 
 static void select_slot(unsigned slot) {
-    assert(slot < 2);
+    assert(slot < SLOTS);
     selected = slot;
     storage = pages[slot];
     expected = copies[slot];
@@ -316,7 +317,78 @@ static int loader_pages(void) {
     return 0;
 }
 
+/* TK-DEC-651. One private reservation for the program, interpreter
+   and initial stack. All sizes, operations and indexes are fixed here. */
+enum { WORDS = 512 };
+static uint64_t contents[SLOTS][WORDS];
+static struct Key current[SLOTS];
+
+static void inventory(unsigned start) {
+    for (unsigned slot = start; slot < start + 3; ++slot) {
+        select_slot(slot);
+        check(current[start + (slot - start + 1) % 3], COMPARE, 0, 0, contents[slot][0], 0);
+        for (unsigned i = 0; i < WORDS; ++i)
+            check(current[slot], COMPARE, 8 * i, 0, contents[slot][i], 1);
+        assert(fwrite(storage + 1, extent, 1, stdout) == 1);
+    }
+}
+
+static void clear_image(unsigned count) {
+    for (unsigned slot = 0; slot < count; ++slot) {
+        select_slot(slot);
+        retire(current[slot], 0);
+    }
+}
+
+static int paired_pages(void) {
+    const unsigned slots[] = {0, 1, 2, 2, 3, 4, 5};
+    const uint64_t bases[] = {12288, 20480, 28672, 53248, 57344, 61440};
+    const uint64_t first[] = {11, 12, 13, 15, 16, 17};
+    unsigned held = 0;
+    for (unsigned slot = 0; slot < SLOTS; ++slot) {
+        select_slot(slot);
+        reset(4096);
+    }
+    for (unsigned piece = 0; piece < 7; ++piece) {
+        uint64_t p[8 + 3 * WORDS];
+        if (fread(p, sizeof p, 1, stdin) != 1) {
+            clear_image(held);
+            return 1;
+        }
+        unsigned slot = slots[piece];
+        assert(p[0] == 31 && p[1] == 8 && p[2] == 11 && p[3] == slot);
+        assert(p[4] == first[slot] && p[5] == bases[slot]);
+        assert(p[6] == 4095 && p[7] == 11 + piece);
+        struct Key k = {p[0], p[1], p[2], p[3], p[4], p[5], p[6] + 1, p[7]};
+        select_slot(slot);
+        current[slot] = k;
+        held = slot + 1;
+        check(k, BEGIN, 0, 0, 0, 1);
+        for (unsigned i = 0; i < WORDS; ++i) {
+            const uint64_t *word = p + 8 + 3 * i;
+            assert(word[0] == 8 * i && word[1] == contents[slot][i]);
+            check(k, WRITE, word[0], word[1], word[2], 1);
+            contents[slot][i] = word[2];
+        }
+        for (unsigned op = VERIFY; op <= COMPARE; ++op)
+            for (unsigned i = 0; i < WORDS; ++i)
+                check(k, op, 8 * i, 0, contents[slot][i], 1);
+        assert(fwrite(storage + 1, extent, 1, stdout) == 1);
+        if (piece >= 3)
+            inventory(0);
+        if (piece == 6)
+            inventory(3);
+        assert(fflush(stdout) == 0);
+    }
+    assert(getchar() == EOF && !ferror(stdin));
+    clear_image(held);
+    assert(accepted == 21511 && refused == 21);
+    return 0;
+}
+
 int main(int argc, char **argv) {
+    if (argc == 2 && !strcmp(argv[1], "paired"))
+        return paired_pages();
     if (argc == 2 && !strcmp(argv[1], "loader"))
         return loader_pages();
     assert(argc == 1);

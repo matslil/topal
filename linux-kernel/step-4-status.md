@@ -708,8 +708,13 @@ The [hosted exchange](step-4-runtime-environments.md#returning-the-stored-bytes-
 now returns four complete observations and a fresh inventory from
 the two arrays to the interpreted file loader. The [stack inventory](step-4-runtime-environments.md#reading-the-stack-inventory-at-approval)
 checks every header at handoff and passes the observed bytes to
-approval. The stack and paired readers still need the exchange.
-Live ownership and installation of occupied pages remain open.
+approval. The [six-slot comparison](step-4-runtime-environments.md#sharing-six-slots-between-two-readers-and-the-stack)
+passes the two readers and three stack pages through the same
+compiled storage action. The interpreted loader rechecks the
+file inventory before each stack transfer and checks all six
+pages before returning descriptor approval. Binding these slots
+to distinct owned frames, installing the pages and starting a
+live process remain open.
 The [requested access ranges](step-4-elf-interpreter.md#computing-the-requested-access-at-entry)
 cover the complete memory extent of each load and the occupied
 stack. [Descriptor approval](step-4-runtime-environments.md#checking-access-before-descriptor-approval)

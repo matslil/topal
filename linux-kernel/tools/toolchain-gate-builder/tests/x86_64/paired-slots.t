@@ -1,0 +1,207 @@
+use language (version is v0.1)
+use library policy (version is v0.1)
+use library startup (version is v0.1)
+use library std (version is v0.1)
+use library vfs (version is v0.1)
+
+# TK-DEC-650, TK-DEC-651. A synthetic program and interpreter share
+# one reservation with the stack. Each reply is a transfer or a final
+# descriptor decision. Only observations enter through application input.
+empty : List Int is Empty
+zeros is empty append 0 append 0
+pad4 is zeros concat zeros
+pad8 is pad4 concat pad4
+pad16 is pad8 concat pad8
+pad32 is pad16 concat pad16
+pad64 is pad32 concat pad32
+pad128 is pad64 concat pad64
+pad256 is pad128 concat pad128
+pad512 is pad256 concat pad256
+pad1024 is pad512 concat pad512
+pad2048 is pad1024 concat pad1024
+blank is pad2048 concat pad2048
+clear is pad64 concat blank
+
+# The test supplies one row per observed record. A negative count
+# denotes that many observed zero bytes. Check the full expanded size
+# and never borrow a missing byte from a subsequent record.
+extend is fn (bytes : List Int, value : Int) -> List Int
+  value < 0
+    true then bytes concat (clear select-index (0 .. (0 - value)))
+    false then bytes append value
+
+expand is fn ((valid : Boolean, bytes : List Int), value : Int) -> (Boolean, List Int)
+  valid and ((value >= -4160) and (value <= 255))
+    false then (false, bytes)
+    true then (true, extend (bytes, value))
+
+complete is fn ((valid : Boolean, bytes : List Int)) -> List Int
+  valid and ((entry-count bytes) = 4160)
+    false then empty
+    true then bytes
+
+decode is fn (row : List Int) -> List Int
+  complete (row fold (true, empty) { state, value } expand (state, value))
+
+at is fn (records : List List Int, index : Int) -> List Int
+  first (records select-index (index .. (index + 1)))
+    None then empty
+    Some bytes then bytes
+
+# The file provider supplies ordinary text through two private readers.
+source is (31, 7, 42, 42, 5, 2024544)
+submitted is empty append 47 append 98 append 105 append 110 append 47 append 100 append 101 append 109 append 111
+loader is empty append 47 append 108 append 105 append 98 append 47 append 108 append 100
+demo is empty append 100 append 101 append 109 append 111
+ld is empty append 108 append 100
+primary is (5, 3, 1048576, 2097152, 13, 27, 32768, 493, 2)
+secondary is (5, 3, 1048576, 2097152, 14, 28, 4096, 365, 1)
+primary-query is (7, demo, true, 40)
+secondary-query is (9, ld, true, 40)
+times is (0, 0, 0, 0, 0, 0)
+main-stat is Some (primary-query, 8, primary, (10, 11, 1024, 64), times)
+peer-stat is Some (secondary-query, 8, secondary, (10, 11, 1024, 8), times)
+pin is vfs immutable-file range-pin-member
+member is pin (main-stat, Some (Some (31, 7, submitted), primary-query, 8, primary, 8))
+other-member is pin (peer-stat, Some (Some (8, 41, loader), secondary-query, 8, secondary, 5))
+main-grant is Some (source, submitted, 8, 32768, 493, 41)
+allowed is Some (8, 41, loader, 5, 4096, 365, 42)
+grant is (confirmed is main-grant, query is primary-query, view is primary, maximum is 65536, capacity is 256)
+other-grant is (confirmed is allowed, query is secondary-query, view is secondary, maximum is 65536, capacity is 256)
+original-file is vfs immutable-file range-open-main ((member, main-grant), grant)
+readers is vfs immutable-file range-program-pair ((original-file, other-member, allowed), other-grant)
+keys is vfs immutable-file range-program-keys
+read-file is vfs immutable-file range-program-image-read
+advance is vfs immutable-file range-program-advance
+answer is vfs immutable-file range-program-answer
+stop is vfs immutable-file range-program-stop
+done : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+
+# Copy the request, reserve the pair, and obtain the first 232 bytes
+# from two observations of the main file.
+request is (source is Some source, target is Some (8, 41, 32768), soft is 8388608, staging is 8388608, filename is submitted append 0)
+vectors : List (List Int, Optional Boolean) is Empty
+one-empty is vectors append (empty, Some true)
+argv is Some (one-empty append (empty append 255 append 128, Some true), Some true)
+envp is Some (vectors append (empty append 75 append 61 append 65, Some true) append (empty, Some true), Some true)
+program is startup exec request-input (request, (argv, envp))
+copied is startup exec request-load program
+empty-rows : List (Int, Int, Int, Int, Int, Int, Int) is Empty
+unused : List (Int, Int) is Empty
+no-files : List (Int, Int, Int) is Empty
+files is no-files append (8, 41, 32768) append (5, 42, 4096)
+main-rows is empty-rows append (0, 4, 0, 4096, 232, 232, 4096) append (2, 5, 4097, 12289, 0, 2, 8192)
+main is Some (8, 41, 32768, 3, 12289, 64, 3, main-rows)
+peer is Some (5, 42, 4096, 3, 8194, 64, 1, empty-rows append (0, 5, 0, 8192, 2, 4, 4096))
+inputs is (order is unused append (8, 41) append (5, 42), main is main, interpreter is peer, versions is files)
+space is (main is Some (8, 41, 12288), interpreter is Some (5, 42, 28672), page is 4096, minimum is 4096, ceiling is 65536, occupied is unused append (32768, 36864), low is 56848, high is 65536)
+reserved is policy elf-loads reserve-program (inputs, space)
+admitted is (program, (main is main-grant, retained is allowed, versions is files))
+owners is startup exec request-owners
+live is owners (admitted, (keys readers, Some source, Some (31, 8)))
+session is policy elf-loads private-image-begin ((reserved, copied), (live, 11, 18, 256, 6))
+read is policy elf-loads private-image-read
+stage is policy elf-loads private-image-stage
+fill is policy elf-loads private-image-zero
+confirm is policy elf-loads private-image-stored
+offer is policy elf-loads private-image-words
+front is read-file ((readers, 256), read (session, live))
+eight is empty append 97 append 98 append 99 append 100 append 101 append 102 append 103 append 104
+sixteen is eight concat eight
+chunk is sixteen concat sixteen
+block is chunk concat chunk
+left is Some (primary, 0, block concat block)
+right is Some (primary, 128, (block concat chunk) concat eight)
+start is Some (41, 0, 232)
+more is Some (primary, 128, 104)
+partial is advance ((front, left), (start, left, more))
+whole is advance ((partial, right), (start, right, done))
+first-live is owners (admitted, (keys whole, Some source, Some (31, 8)))
+a is stage ((session, first-live), (answer whole, ((31, 8, 11, 12288), blank)))
+main-tail is stop whole
+second-live is owners (admitted, (keys main-tail, Some source, Some (31, 8)))
+peer-data is Some (secondary, 0, empty append 111 append 107)
+tail-key is (31, 8, 13, 28672)
+layout : List (Int, Int, Int, Int, Int, Int, Int, Int, Int) is Empty
+header is (8, 41, 0, 0, 232, 232, 12288, 4096, 4)
+zero is (8, 41, 2, 4097, 0, 2, 20481, 4096, 5)
+other is (5, 42, 0, 0, 2, 4, 28672, 4096, 5)
+segments is layout append header append zero append other
+
+# Independent expected access, slot coverage and descriptor decision.
+cpu is Some (2147483649, 2, 4096, Some 32768, true)
+ids is Some (101, 102, 103, 104, true, true, Some 0)
+entropy is collect (0 iterate ({ i } i + 1) take-while ({ i } i < 16))
+machine is (owner is (31, 8), adjustment is 8191, machine is cpu, task is ids, entropy is entropy)
+key0 is (31, 8, 15, 53248)
+key1 is (31, 8, 16, 57344)
+key2 is (31, 8, 17, 61440)
+no-access : List (Int, Int, Boolean, Boolean, Boolean) is Empty
+file-access is no-access append (12288, 16384, true, false, false) append (20480, 24576, true, false, true) append (28672, 32768, true, false, true)
+access is file-access append (53248, 65536, true, true, false)
+no-runs : List (Int, Int, Int, Int, Int, Int, Boolean, Boolean, Boolean) is Empty
+file-runs is no-runs append (31, 8, 11, 0, 12288, 16384, true, false, false) append (31, 8, 11, 1, 20480, 24576, true, false, true) append (31, 8, 11, 2, 28672, 32768, true, false, true)
+runs is file-runs append (31, 8, 11, 3, 53248, 65536, true, true, false)
+granted is Some (source, 8, 41, 32768, 8)
+write-stack is startup exec stack-stage
+accept-stack is startup exec stack-stored
+stack-words is startup exec stack-slot-words
+no-facts : Optional (Int, Int, Int, Int, Int, Int, Int, Int) is None
+no-words : List (Int, Int, Int) is Empty
+no-transfer is (no-facts, no-words)
+no-approval : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int) is None
+
+choose is fn ((
+  wanted : Boolean,
+  prior : (Optional (Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int)),
+  next : (Optional (Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int))
+)) -> (Optional (Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int))
+  wanted
+    true then next
+    false then prior
+
+# Four file confirmations, a current three-slot file inventory,
+# up to three stack confirmations, then the separate stack inventory.
+exchange is fn (records : List List Int) -> ((Optional (Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int))
+  count is entry-count records
+  after-a is confirm ((a, first-live), ((11, 8, 41, 0, 0, 232, false), (12288, 4096, 0, 4), at (records, 0)))
+  b is fill ((after-a, second-live), ((31, 8, 12, 20480), blank))
+  after-b is confirm ((b, second-live), ((12, 8, 41, 2, 0, 2, true), (20480, 4096, 1, 5), at (records, 1)))
+  window is read-file ((main-tail, 256), read (after-b, second-live))
+  short is advance ((window, peer-data), (Some (42, 0, 2), peer-data, done))
+  third-live is owners (admitted, (keys short, Some source, Some (31, 8)))
+  c is stage ((after-b, third-live), (answer short, (tail-key, blank)))
+  after-c is confirm ((c, third-live), ((13, 5, 42, 0, 0, 2, false), (28672, 4096, 0, 5), at (records, 2)))
+  prior is policy elf-loads observe-slot (4096, at (records, 2))
+  final-live is owners (admitted, (keys (stop short), Some source, Some (31, 8)))
+  d is fill ((after-c, final-live), (tail-key, prior bytes))
+  after-d is confirm ((d, final-live), ((14, 5, 42, 0, 2, 2, true), (28672, 4096, 2, 5), at (records, 3)))
+  stored is policy elf-loads private-slot-pages (4096, records select-index (4 .. 7))
+  held is (receipt is Some (tail-key, 14, 56848, 65536), rows is segments, pages is stored)
+  delivery is policy elf-loads private-image-delivery ((after-d, final-live), held)
+  plan is startup exec plan-loaded-stack ((program, delivery), machine)
+  initial is startup exec stack-begin plan
+  bottom is write-stack ((initial, plan), (key0, blank))
+  after-bottom is accept-stack ((bottom, plan), at (records, 7))
+  middle is write-stack ((after-bottom, plan), (key1, blank))
+  after-middle is accept-stack ((middle, plan), at (records, 8))
+  top is write-stack ((after-middle, plan), (key2, blank))
+  after-top is accept-stack ((top, plan), at (records, 9))
+  pages is startup exec stack-slot-pages (plan, records select-index (10 .. 13))
+  report is (last is Some key2, pages is pages, access is access, runs is runs)
+  approved is startup exec stack-approval ((after-top, plan), (report, granted))
+  first-read is choose (count = 0, no-transfer, offer (a, first-live))
+  main-zero is choose (count = 1, first-read, offer (b, second-live))
+  second-read is choose (count = 2, main-zero, offer (c, third-live))
+  peer-zero is choose (count = 3, second-read, offer (d, final-live))
+  low is choose (count = 7, peer-zero, stack-words (bottom, (plan, key0)))
+  gap is choose (count = 8, low, stack-words (middle, (plan, key1)))
+  transfer is choose (count = 9, gap, stack-words (top, (plan, key2)))
+  count = 13
+    true then (no-transfer, approved)
+    false then (transfer, no-approval)
+
+solve is fn (text : String) -> ((Optional (Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int))
+  rows is std parse integer-rows text
+  none : List List Int is Empty
+  exchange (rows fold none { records, row } records append (decode row))

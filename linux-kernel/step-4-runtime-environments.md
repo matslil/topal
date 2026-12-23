@@ -1018,9 +1018,9 @@ calls, 2,206 accepted and 58 refused controls, object digest and both
 resource bounds remained unchanged. The loader runs in the hosted
 interpreter. The compiled action runs on ordinary x86-64 arrays.
 This gives no compiled result for the interrupted file comparison.
-The full-size stack and paired readers still need an exchange with
-their storage owner. Live frame ownership, installation, permissions
-and application entry remain open.
+The [six-slot case](#sharing-six-slots-between-two-readers-and-the-stack)
+extends this exchange to full-size pages. Live frame ownership,
+installation, permissions and application entry remain open.
 
 ### Reading the stack inventory at approval
 
@@ -1044,6 +1044,67 @@ failure. The inventory, receipt and backing cases then passed both
 interpreter modes and both x86-64 builds, manifests and results at
 `-O0` and `-O2` under the [hosted bounds](tools/device-tree/README.md#check-complete-slot-observations).
 These cases use synthetic records.
+
+### Sharing six slots between two readers and the stack
+
+The [paired request](tools/toolchain-gate-builder/tests/x86_64/paired-slots.t)
+uses synthetic immutable readers for a program and interpreter.
+The [test](tools/toolchain-gate-builder/tests/x86_64/paired_slots.rs)
+gives the interpreter seven fixed modules in an otherwise empty
+library root. The [array owner](tools/toolchain-gate-builder/tests/x86_64/image_slots.c)
+uses the same [compiled action](kernel/memory/image-slots.t) as the
+small file case. Every transfer has eight facts and 512 word triples.
+Every observation has a 64-byte header and a 4,096-byte page.
+
+| Transfer | Slot | Page base | Expected contents |
+| --- | --- | --- | --- |
+| 11 | 0 | 12288 | Two observations of 128 and 104 bytes from the main reader |
+| 12 | 1 | 20480 | Zero-filled main segment |
+| 13, 14 | 2 | 28672 | Two bytes from the interpreter followed by a zero fill on the same page |
+| 15 | 3 | 53248 | Argument and environment pointers, auxiliary values, synthetic entropy and platform string |
+| 16 | 4 | 57344 | Alignment space |
+| 17 | 5 | 61440 | Copied argument, environment and filename bytes |
+
+Rust constructs the expected header and payload independently.
+Only the observed bytes enter the next loader decision. The test
+passes one signed decimal row per record to `std parse integer-rows`.
+A negative number counts consecutive observed zeros. The request
+checks the expanded size of each row. Neither the records nor the
+temporary executable enter version control.
+
+The owner supplies a new inventory of all three file slots before
+each stack transfer and again before approval. The fourth file piece
+uses the prior observed page with ticket 13. Only the current ticket
+advances to 14. The first stack page uses slot 3 and ticket 15.
+The last decision requires a separate complete read of the stack as
+well as the independent access, backing and descriptor observations.
+
+All 22 observed records matched. The loader supplied the expected
+descriptor decision for object 8 at description 41 and successor
+generation 8. After retirement, two separate comparisons changed
+copies of the observations. Reporting the interpreter page at
+ticket 13 in the last file inventory withheld approval even with
+identical bytes. Changing the final byte of the otherwise blank
+alignment page in the stack inventory also withheld approval.
+The action accepted 21,511 calls. It refused 15 crossed comparisons
+and six comparisons after erasure. The owner checked the full
+arrays and surrounding bytes after every call.
+
+The initial caller named an unused direct library. The interpreter
+reported that library unavailable. The startup module already
+selects the x86-64 auxiliary module. Removing the extra declaration
+let the first request produce all 512 words.
+
+The exact `paired_slots::paired_file_and_stack` selection in the
+`image_slots` integration target passed in 488 seconds under the
+[same bounded Cargo profile](#passing-the-file-offers-to-two-storage-slots).
+That time includes recomputing the pure loader state from the
+observations for each decision. Both earlier exact tests passed
+again with their original counts. All three reproduced the same
+storage object, allocation and stack bounds. The file readers,
+access reports and approval decision are synthetic. The test
+changes no live descriptors and qualifies no physical allocation,
+mapping, privilege transition or application execution.
 
 ### Distinguishing reader loss from a failed load
 

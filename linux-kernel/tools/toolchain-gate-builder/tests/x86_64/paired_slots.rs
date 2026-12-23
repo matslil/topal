@@ -1,0 +1,239 @@
+//! TK-X64-EXEC-STACK-HANDOFF-001. Two immutable readers, four file
+//! pieces, three stack pages and a fresh observation of all six slots.
+
+use super::{
+    Caller, Command, EvaluationRequest, Interpreter, Read, Reply, Scratch, Stdio, Write,
+    append_words, build_caller, fs, policy_library, transfer_or_decision, tuple,
+};
+use std::fmt::Write as _;
+
+const HEADER: usize = 64;
+const WIDTH: usize = 4096;
+type Record = [u8; HEADER + WIDTH];
+
+fn paired_library() -> Scratch {
+    let root = policy_library();
+    for (name, source) in [
+        (
+            "policy/exec-input.t",
+            include_str!("../../../../kernel/policy/exec-input.t"),
+        ),
+        (
+            "policy/exec-auxiliary.t",
+            include_str!("../../../../kernel/arch/x86_64/policy/exec-auxiliary.t"),
+        ),
+        (
+            "linux/elf64-auxiliary.t",
+            include_str!("../../../../kernel/arch/x86_64/linux/elf64-auxiliary.t"),
+        ),
+        (
+            "startup/exec.t",
+            include_str!("../../../../kernel/arch/x86_64/startup/exec.t"),
+        ),
+        (
+            "vfs/immutable-file.t",
+            include_str!("../../../../kernel/vfs/immutable-file.t"),
+        ),
+        (
+            "std/parse.t",
+            include_str!("../../../../../library/std/parse.t"),
+        ),
+    ] {
+        let path = root.0.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, source).unwrap();
+    }
+    root
+}
+
+// Keep long alignment gaps inexpensive to read through the ordinary
+// String input. Count every observed zero, including trailing padding.
+fn application_input(records: &[Record]) -> String {
+    let mut text = String::new();
+    for record in records {
+        let mut zeros = 0;
+        for &byte in record {
+            if byte == 0 {
+                zeros += 1;
+            } else {
+                if zeros > 0 {
+                    write!(&mut text, "-{zeros} ").unwrap();
+                    zeros = 0;
+                }
+                write!(&mut text, "{byte} ").unwrap();
+            }
+        }
+        if zeros > 0 {
+            write!(&mut text, "-{zeros}").unwrap();
+        }
+        text.push('\n');
+    }
+    text
+}
+
+fn exchange(root: &Scratch, records: &[Record]) -> Reply {
+    assert!(matches!(records.len(), 0..=3 | 7..=9 | 13));
+    let text = application_input(records);
+    let request = EvaluationRequest {
+        source: include_str!("paired-slots.t"),
+        source_name: "paired-slots.t",
+        library_root: Some(&root.0),
+        application_input: Some(&text),
+    };
+    let result = Interpreter::new()
+        .evaluate(request, &mut std::io::sink())
+        .unwrap_or_else(|error| panic!("{error}"));
+    transfer_or_decision(&result, WIDTH / 8, |decision| {
+        let fields = tuple(decision, 5);
+        let mut bytes = Vec::new();
+        append_words(&mut bytes, tuple(&fields[0], 6));
+        append_words(&mut bytes, &fields[1..]);
+        let expected = [31_u64, 7, 42, 42, 5, 2024544, 8, 41, 32768, 8];
+        assert_eq!(bytes, expected.map(u64::to_le_bytes).concat());
+    })
+}
+
+// Independent layout for an 8,191-byte adjustment. Only the lower
+// frame moves down by 8,192 bytes. The strings remain next to 65,536.
+fn stack_pages() -> [u8; WIDTH * 3] {
+    let mut pages = [0; WIDTH * 3];
+    let mut pos = 56848 - 53248;
+    let words = [2_u64, 65517, 65518, 0, 65521, 65525, 0];
+    let pairs = [
+        (33, 32768),
+        (51, 4096),
+        (16, 0x80000001),
+        (6, 4096),
+        (17, 100),
+        (3, 12352),
+        (4, 56),
+        (5, 3),
+        (7, 20480),
+        (8, 1),
+        (9, 20481),
+        (11, 101),
+        (12, 102),
+        (13, 103),
+        (14, 104),
+        (23, 1),
+        (25, 57289),
+        (26, 2),
+        (31, 65526),
+        (15, 57305),
+        (2, 0),
+        (27, 33),
+        (28, 64),
+        (0, 0),
+    ];
+    for word in words
+        .into_iter()
+        .chain(pairs.into_iter().flat_map(|(k, v)| [k, v]))
+    {
+        pages[pos..pos + 8].copy_from_slice(&word.to_le_bytes());
+        pos += 8;
+    }
+    for byte in 0_u8..16 {
+        pages[57289 - 53248 + usize::from(byte)] = byte;
+    }
+    pages[57305 - 53248..57312 - 53248].copy_from_slice(b"x86_64\0");
+    pages[65517 - 53248..].copy_from_slice(b"\0\xff\x80\0K=A\0\0/bin/demo\0");
+    pages
+}
+
+fn expected(piece: usize) -> Record {
+    let slot = [0, 1, 2, 2, 3, 4, 5][piece];
+    let page = [11, 12, 13, 15, 16, 17][slot];
+    let base = [12288, 20480, 28672, 53248, 57344, 61440][slot];
+    let fields = [
+        31_u64,
+        8,
+        11,
+        slot as u64,
+        page,
+        base,
+        11 + piece as u64,
+        8192,
+    ];
+    let mut record = [0; HEADER + WIDTH];
+    record[..HEADER].copy_from_slice(&fields.map(u64::to_le_bytes).concat());
+    let data = &mut record[HEADER..];
+    match piece {
+        0 => data[..232].copy_from_slice(&b"abcdefgh".repeat(29)),
+        1 => {}
+        2 | 3 => data[..2].copy_from_slice(b"ok"),
+        4..=6 => {
+            let start = (piece - 4) * WIDTH;
+            data.copy_from_slice(&stack_pages()[start..start + WIDTH]);
+        }
+        _ => unreachable!(),
+    }
+    record
+}
+
+fn observed(output: &mut impl Read, piece: usize) -> Record {
+    let mut record = [0; HEADER + WIDTH];
+    output.read_exact(&mut record).unwrap();
+    let wanted = expected(piece);
+    if let Some(i) = record.iter().zip(wanted).position(|(a, b)| *a != b) {
+        panic!(
+            "piece {piece}, byte {i}, expected {}, observed {}",
+            wanted[i], record[i]
+        );
+    }
+    record
+}
+
+#[test]
+fn paired_file_and_stack() {
+    let root = paired_library();
+    let mut reply = exchange(&root, &[]);
+    assert!(matches!(reply, Reply::Transfer(_)));
+    let work = Scratch::new();
+    let mut caller = Caller(
+        Command::new(build_caller(&work))
+            .arg("paired")
+            .current_dir(&work.0)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let mut input = caller.0.stdin.take().unwrap();
+    let mut output = caller.0.stdout.take().unwrap();
+    let mut records = Vec::with_capacity(13);
+    for piece in 0..7 {
+        let Reply::Transfer(frame) = &reply else {
+            panic!("missing paired transfer {piece}");
+        };
+        input.write_all(frame).unwrap();
+        records.push(observed(&mut output, piece));
+        if piece >= 3 {
+            // Replace the file inventory on every stack decision.
+            if piece == 3 {
+                records.resize(7, [0; HEADER + WIDTH]);
+            }
+            for (slot, last) in [0, 1, 3].into_iter().enumerate() {
+                records[4 + slot] = observed(&mut output, last);
+            }
+        }
+        if piece == 6 {
+            for last in 4..=6 {
+                records.push(observed(&mut output, last));
+            }
+        }
+        eprintln!("checked paired transfer {}", piece + 1);
+        reply = exchange(&root, &records);
+    }
+    assert!(matches!(reply, Reply::Delivered));
+    drop(input);
+    assert_eq!(output.read(&mut [0]).unwrap(), 0);
+    assert!(caller.0.wait().unwrap().success());
+
+    // Alter only copies after retirement. Neither a stale file
+    // inventory nor a changed alignment page can authorize entry.
+    let mut stale = records.clone();
+    stale[6] = records[2];
+    assert!(matches!(exchange(&root, &stale), Reply::Refused));
+    records[11][HEADER + WIDTH - 1] = 1;
+    assert!(matches!(exchange(&root, &records), Reply::Refused));
+}
