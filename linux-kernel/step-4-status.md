@@ -667,9 +667,11 @@ checks the copied spelling, original decisions and current private
 reader keys before returning a caller, successor or file versions.
 The [combined reader case](step-4-runtime-environments.md#from-private-reads-to-an-entry-proposal)
 checks 4 KiB text and zero pages against a numeric layout through entry planning.
-An earlier storage report for the same final file page or a
-changed stack terminator leaves the original process and marked
-descriptor intact.
+A [changed main page](step-4-runtime-environments.md#rechecking-all-three-file-pages-before-entry),
+earlier storage report for the same final file page or changed stack
+terminator leaves the original process and marked descriptor intact.
+The separate failure-path comparison lacks its optimized result after
+signal 15.
 The [x86-64 adapter](step-4-runtime-environments.md#checking-the-entry-after-loading)
 uses those exact bounds and rechecks the name and both vectors.
 One missing byte of usable stack prevents the entry proposal.

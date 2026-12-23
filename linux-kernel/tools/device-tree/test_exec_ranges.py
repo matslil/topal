@@ -1,4 +1,4 @@
-"""TK-LINUX-ELF-PRIVATE-PAGE-001. Private text pages through a proposed x86-64 entry."""
+"""TK-LINUX-ELF-PRIVATE-IMAGE-001. Private text pages through a proposed x86-64 entry."""
 
 import unittest
 
@@ -6,7 +6,7 @@ from auxiliary_records import CALLER, GROUP
 from published_directory import PublishedComparison, VFS_LIBRARY
 from test_device_tree import Some, display
 from test_elf_auxiliary import BOOT, FULL
-from test_elf_pages import NO_CHANGE, PAGES
+from test_elf_pages import IMAGE
 from test_elf_session import CONTENT, FILE_INPUTS
 from test_elf_stack import FILENAME, auxiliary
 from test_exec_commit import DROP, MARKED, NEW, ORIGINAL
@@ -21,6 +21,7 @@ from test_stack_load import OPERATIONS, bind_observation
 from test_stack_pages import expected_pages
 
 
+NO_IMAGE = "NoPrivateImage"
 FIRST = (*BACKING[:6], 32768, *BACKING[7:])
 SECOND = (*PEER[:6], 4096, *PEER[7:])
 PATH = FILENAME[:-1]
@@ -64,8 +65,8 @@ live is observe (admitted, (pinned, original, fresh))
 busy is unused append (32768, 36864)
 space-offer is space with (occupied is busy)
 reserved is joint (inputs, space-offer)
-session is begin-pages ((reserved, copied), (live, 11, 15, 256))
-first-read is next-page (session, live)
+session is begin-image ((reserved, copied), (live, 11, 15, 256, 3))
+first-read is next-image (session, live)
 front is begin-read (readers, (256, first-read read))
 left is Some (primary, 0, block concat block)
 right is Some (primary, 128, (block concat chunk32) concat eight)
@@ -75,44 +76,42 @@ partial is confirm-read ((front, left), (start, left, more))
 whole is confirm-read ((partial, right), (start, right, done))
 first-live is observe (admitted, (keys whole, original, fresh))
 first-blank is ((31, 8, 11, 12288), pad4096)
-first-piece is stage-page ((session, first-live), (answer-read whole, first-blank))
+first-piece is stage-image ((session, first-live), (answer-read whole, first-blank))
 first-page is body concat (pad4096 select-index (232 .. 4096))
 first-reply is ((31, 8, 11, 12288), (11, 8, 41, 0, 0, 232, false), (12288, 4096, 0, 4), first-page)
-after-a is confirm-page ((first-piece, first-live), Some first-reply)
+after-a is confirm-image ((first-piece, first-live), Some first-reply)
 first-stop is stop-read whole
-second-read is next-page (after-a, observe (admitted, (keys first-stop, original, fresh)))
+second-read is next-image (after-a, observe (admitted, (keys first-stop, original, fresh)))
 main-tail is begin-read (first-stop, (256, second-read read))
 second-live is observe (admitted, (keys main-tail, original, fresh))
 second-blank is ((31, 8, 12, 20480), pad4096)
-second-piece is stage-page ((after-a, second-live), (answer-read main-tail, second-blank))
+second-piece is stage-image ((after-a, second-live), (answer-read main-tail, second-blank))
 second-reply is ((31, 8, 12, 20480), (12, 8, 41, 2, 0, 2, true), (20480, 4096, 1, 5), pad4096)
-after-b is confirm-page ((second-piece, second-live), Some second-reply)
+after-b is confirm-image ((second-piece, second-live), Some second-reply)
 second-stop is stop-read main-tail
-third-read is next-page (after-b, observe (admitted, (keys second-stop, original, fresh)))
+third-read is next-image (after-b, observe (admitted, (keys second-stop, original, fresh)))
 peer-window is begin-read (second-stop, (256, third-read read))
 text is (empty append 111) append 107
 source is Some (secondary, 0, text)
 short is confirm-read ((peer-window, source), (Some (42, 0, 2), source, done))
 third-live is observe (admitted, (keys short, original, fresh))
 third-blank is ((31, 8, 13, 28672), pad4096)
-third-piece is stage-page ((after-b, third-live), (answer-read short, third-blank))
+third-piece is stage-image ((after-b, third-live), (answer-read short, third-blank))
 other-page is ok concat (pad4096 select-index (2 .. 4096))
 third-reply is ((31, 8, 13, 28672), (13, 5, 42, 0, 0, 2, false), (28672, 4096, 0, 5), other-page)
-after-c is confirm-page ((third-piece, third-live), Some third-reply)
+after-c is confirm-image ((third-piece, third-live), Some third-reply)
 third-stop is stop-read short
-fourth-read is next-page (after-c, observe (admitted, (keys third-stop, original, fresh)))
+fourth-read is next-image (after-c, observe (admitted, (keys third-stop, original, fresh)))
 peer-tail is begin-read (third-stop, (256, fourth-read read))
 fourth-live is observe (admitted, (keys peer-tail, original, fresh))
 retained is ((31, 8, 13, 28672), other-page)
-fourth-piece is stage-page ((after-c, fourth-live), (answer-read peer-tail, retained))
+fourth-piece is stage-image ((after-c, fourth-live), (answer-read peer-tail, retained))
 fourth-reply is ((31, 8, 13, 28672), (14, 5, 42, 0, 2, 2, true), (28672, 4096, 2, 5), other-page)
-after-d is confirm-page ((fourth-piece, fourth-live), Some fourth-reply)
+after-d is confirm-image ((fourth-piece, fourth-live), Some fourth-reply)
 last-readers is stop-read peer-tail
 final-live is observe (admitted, (keys last-readers, original, fresh))
-loaded is finish-pages (after-d, final-live)
 """
-PROGRAM = COPY + FILE_INPUTS + CONTENT + READERS + PAGES + PIN + PADDING + PRIVATE + READY
-STORAGE = """
+INVENTORY = """
 empty-set : List (Int, Int, Int, Int, Int, Int, Int, Int, Int) is Empty
 header-row is (8, 41, 0, 0, 232, 232, 12288, 4096, 4)
 zero-row is (8, 41, 2, 4097, 0, 2, 20481, 4096, 5)
@@ -120,11 +119,25 @@ other-row is (5, 42, 0, 0, 2, 4, 28672, 4096, 5)
 main-rows is (empty-set append header-row) append zero-row
 all-rows is main-rows append other-row
 last-key is (31, 8, 13, 28672)
-held is (receipt is Some (last-key, 14, 65040, 65536), rows is all-rows)
+first-slot is ((31, 8, 11, 12288), 11, first-page)
+middle-slot is ((31, 8, 12, 20480), 12, pad4096)
+last-slot is (last-key, 14, other-page)
+main-slots is empty-slots append first-slot append middle-slot
+snapshots is main-slots append last-slot
+held is (receipt is Some (last-key, 14, 65040, 65536), rows is all-rows, pages is snapshots)
+loaded is check-image ((after-d, final-live), held)
+"""
+PROGRAM = COPY + FILE_INPUTS + CONTENT + READERS + IMAGE + PIN + PADDING + PRIVATE + INVENTORY + READY
+STORAGE = """
 earlier is held with (receipt is Some (last-key, 13, 65040, 65536))
-incomplete is handoff ((after-c, third-live), earlier)
-outdated is handoff ((after-d, final-live), earlier)
-latest is handoff ((after-d, observe (admitted, (keys last-readers, original, fresh))), held)
+before-tail is main-slots append (last-key, 13, other-page)
+incomplete is check-image ((after-c, third-live), earlier with (pages is before-tail))
+outdated is check-image ((after-d, final-live), earlier)
+latest is check-image ((after-d, observe (admitted, (keys last-readers, original, fresh))), held)
+changed-text is (first-page select-index (1 .. 4096)) prepend 0
+changed-first is ((31, 8, 11, 12288), 11, changed-text)
+changed-slots is empty-slots append changed-first append middle-slot append last-slot
+damaged-main is check-image ((after-d, final-live), held with (pages is changed-slots))
 """
 
 
@@ -143,15 +156,15 @@ class ExecRanges(PublishedComparison):
             ("pinned main", display(Some((SOURCE, PATH, 8, 32768, 493, 41)))),
             ("pinned retained", display(Some((8, 41, LINK, 5, 4096, 365, 42)))),
             ("ask-read front", display(Some((41, FIRST, 0, 232)))),
-            ("stage-page ((session, live), (answer-read partial, first-blank))", NO_CHANGE),
-            ("matches? (offer-page (first-piece, first-live), first-reply)", "true"),
+            ("stage-image ((session, live), (answer-read partial, first-blank))", NO_IMAGE),
+            ("matches? (offer-image (first-piece, first-live), first-reply)", "true"),
             ("ask-read main-tail", "None"),
-            ("matches? (offer-page (second-piece, second-live), second-reply)", "true"),
+            ("matches? (offer-image (second-piece, second-live), second-reply)", "true"),
             ("ask-read peer-window", display(Some((42, SECOND, 0, 2)))),
-            ("matches? (offer-page (third-piece, third-live), third-reply)", "true"),
+            ("matches? (offer-image (third-piece, third-live), third-reply)", "true"),
             ("ask-read peer-tail", "None"),
-            ("matches? (offer-page (fourth-piece, fourth-live), fourth-reply)", "true"),
-            ("matches? (offer-page (fourth-piece, fourth-live), third-reply)", "false"),
+            ("matches? (offer-image (fourth-piece, fourth-live), fourth-reply)", "true"),
+            ("matches? (offer-image (fourth-piece, fourth-live), third-reply)", "false"),
             ("loaded proposal", display(PROPOSAL)),
             ("ready", PREPARED),
             ("key-of ready", display(KEY)),
@@ -168,16 +181,16 @@ matches? is fn (
 
     def test_failed(self):
         self.compare_rows([
-            ("stage-page ((after-b, live), (answer-read whole, third-blank))", NO_CHANGE),
-            ("stage-page ((after-b, live), (answer-read refused, third-blank))", NO_CHANGE),
-            ("stage-page ((after-b, live), (answer-read cancelled, third-blank))", NO_CHANGE),
-            ("stage-page ((after-c, live), (answer-read peer-tail, third-blank))", NO_CHANGE),
-            ("stage-page ((after-c, live), (answer-read peer-tail, renamed))", NO_CHANGE),
+            ("stage-image ((after-b, live), (answer-read whole, third-blank))", NO_IMAGE),
+            ("stage-image ((after-b, live), (answer-read refused, third-blank))", NO_IMAGE),
+            ("stage-image ((after-b, live), (answer-read cancelled, third-blank))", NO_IMAGE),
+            ("stage-image ((after-c, live), (answer-read peer-tail, third-blank))", NO_IMAGE),
+            ("stage-image ((after-c, live), (answer-read peer-tail, renamed))", NO_IMAGE),
             ("no-work part", "None"),
             ("no-work read", "None"),
-            ("stage-page ((after-c, retired), (answer-read peer-tail, retained))", NO_CHANGE),
-            ("offer-page (fourth-piece, retired)", "None"),
-            ("confirm-page ((fourth-piece, retired), Some fourth-reply)", "NoPageLoad"),
+            ("stage-image ((after-c, retired), (answer-read peer-tail, retained))", NO_IMAGE),
+            ("offer-image (fourth-piece, retired)", "None"),
+            ("confirm-image ((fourth-piece, retired), Some fourth-reply)", NO_IMAGE),
             ("revoked proposal", "None"),
             ("invalid proposal", "None"),
             ("stage ((program, invalid), machine-report)", NO_ENTRY),
@@ -190,16 +203,16 @@ refused is confirm-read ((peer-window, source), (Some (41, 0, 2), source, done))
 cancelled is stop-read short
 renamed is ((31, 8, 14, 28672), other-page)
 wrong is Some ((31, 8, 13, 28672), (13, 5, 42, 0, 0, 2, false), (28672, 4096, 0, 5), pad4096)
-bad is confirm-page ((third-piece, live), wrong)
-invalid is finish-pages (bad, live)
+bad is confirm-image ((third-piece, live), wrong)
+invalid is check-image ((bad, live), held)
 dirty is (other-page select-index (0 .. 4095)) append 1
 changed is Some ((31, 8, 13, 28672), (14, 5, 42, 0, 2, 2, true), (28672, 4096, 2, 5), dirty)
-damaged is finish-pages (confirm-page ((fourth-piece, live), changed), live)
-pending is finish-pages (after-c, live)
+damaged is check-image ((confirm-image ((fourth-piece, live), changed), live), held)
+pending is check-image ((after-c, live), held)
 released is closed-keys (close-files third-stop)
 retired is observe (admitted, (released, original, fresh))
-no-work is next-page (after-c, retired)
-revoked is finish-pages (after-d, retired)
+no-work is next-image (after-c, retired)
+revoked is check-image ((after-d, retired), held)
 """)
 
     def test_storage(self):
@@ -213,16 +226,26 @@ revoked is finish-pages (after-d, retired)
             ("stage ((program, altered), machine-report)", NO_ENTRY),
             ("stage ((program, replaced), machine-report)", NO_ENTRY),
             ("stage ((program, stale), machine-report)", NO_ENTRY),
+            ("stage ((program, damaged-main), machine-report)", NO_ENTRY),
+            ("stage ((program, damaged-zero), machine-report)", NO_ENTRY),
+            ("stage ((program, missed-tail), machine-report)", NO_ENTRY),
+            ("stage ((program, exchanged), machine-report)", NO_ENTRY),
         ], STORAGE + """
 without-zero is (empty-set append header-row) append other-row
 reversed is ((empty-set append other-row) append header-row) append zero-row
 changed is (8, 41, 0, 0, 232, 232, 12288, 4096, 5)
 different is ((empty-set append changed) append zero-row) append other-row
-lost is handoff ((after-d, final-live), held with (rows is without-zero))
-switched is handoff ((after-d, final-live), held with (rows is reversed))
-altered is handoff ((after-d, final-live), held with (rows is different))
-replaced is handoff ((after-d, final-live), held with (receipt is Some ((31, 8, 14, 28672), 14, 65040, 65536)))
-stale is handoff ((after-d, live with (files is main-key)), held)
+lost is check-image ((after-d, final-live), held with (rows is without-zero))
+switched is check-image ((after-d, final-live), held with (rows is reversed))
+altered is check-image ((after-d, final-live), held with (rows is different))
+replaced is check-image ((after-d, final-live), held with (receipt is Some ((31, 8, 14, 28672), 14, 65040, 65536)))
+stale is check-image ((after-d, live with (files is main-key)), held)
+changed-zero is ((31, 8, 12, 20480), 12, (pad4096 select-index (0 .. 4095)) append 1)
+dirty-slots is empty-slots append first-slot append changed-zero append last-slot
+swapped is empty-slots append middle-slot append first-slot append last-slot
+damaged-zero is check-image ((after-d, final-live), held with (pages is dirty-slots))
+missed-tail is check-image ((after-d, final-live), held with (pages is before-tail))
+exchanged is check-image ((after-d, final-live), held with (pages is swapped))
 """)
 
     def test_publication(self):
@@ -255,6 +278,11 @@ approved is approve-stack ((confirmed, current), (Some stack-key, received))
             ("visible (after old-result)", display(ORIGINAL)),
             ("entry (table old-plan, 0)", display(MARKED)),
             ("drops old-plan", "Empty"),
+            ("answer changed-plan", "OwnerMismatch"),
+            ("visible (after changed-result)", display(ORIGINAL)),
+            ("entry (table changed-plan, 0)", display(MARKED)),
+            ("drops changed-plan", "Empty"),
+            ("backing (authorize (selected, (visible (after changed-result), access, published)))", "None"),
             ("answer bad-plan", "OwnerMismatch"),
             ("visible (after bad-result)", display(ORIGINAL)),
             ("entry (table bad-plan, 0)", display(MARKED)),
@@ -278,6 +306,10 @@ old-entry is stage ((program, outdated), machine-report)
 old-decision is approve-stack ((confirmed, old-entry), (Some stack-key, received))
 old-result is finish (before, (change, closed, old-decision))
 old-plan is plan old-result
+changed-entry is stage ((program, damaged-main), machine-report)
+changed-decision is approve-stack ((confirmed, changed-entry), (Some stack-key, received))
+changed-result is finish (before, (change, closed, changed-decision))
+changed-plan is plan changed-result
 dirty is (stack-copy select-index (0 .. 4095)) append 1
 bad-stack is accept-stack ((candidate, current), (stack-key, dirty))
 bad-decision is approve-stack ((bad-stack, current), (Some stack-key, received))
@@ -287,7 +319,7 @@ last-keys is keys last-readers
 other-mode is Some (8, 41, loader, 5, 4096, 493, 42)
 changed-keys is last-keys with (retained is other-mode)
 no-owners is observe (admitted, (changed-keys, original, fresh))
-no-files-held is handoff ((after-d, no-owners), held)
+no-files-held is check-image ((after-d, no-owners), held)
 no-entry is stage ((program, no-files-held), machine-report)
 lost-approval is approve-stack ((confirmed, no-entry), (Some stack-key, received))
 lost-result is finish (before, (change, closed, lost-approval))

@@ -3074,8 +3074,13 @@ and original decisions. Closing both readers before ticket 14 must
 block even the final zero fill, which requests no bytes.
 Check that a storage report through ticket 13 cannot approve the
 construction completed at ticket 14, even with identical page bytes.
+Check the [three page snapshots](../../step-4-runtime-environments.md#rechecking-all-three-file-pages-before-entry)
+against the [image owner](#check-every-private-image-page). Change
+only the first text byte, only the last byte of the zero-only page
+or just the ticket of the interpreter page. Keep the final receipt
+and all load rows unchanged. Expect refusal in each case.
 For ticket 15 review the [independent stack observation](test_stack_load.py).
-Check that changing the last filename byte or just the retained
+Check that changing the earlier main page, last filename byte or retained
 interpreter mode preserves the marked descriptor and denies the
 successor's procfs data.
 The providers use only synthetic records and lists. No program is installed.

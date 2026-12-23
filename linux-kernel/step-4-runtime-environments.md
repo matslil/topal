@@ -444,6 +444,37 @@ decodes actual fields from synthetic read-only data. Those tables
 cannot support entry. Generating the numeric rows and owner decisions
 from a live source remains open.
 
+### Rechecking all three file pages before entry
+
+The [paired reader comparison](tools/device-tree/README.md#check-entry-from-private-reads)
+now uses the [private image owner](step-4-elf-interpreter.md#checking-every-private-page-at-handoff)
+for both the original proposal and the final entry check. Three
+4096-byte slots hold the main text, a zero-only segment and the
+interpreter text. The observations come from the fixed text and
+padding, independently of the page offers.
+
+The [entry decision](kernel/arch/x86_64/startup/exec.t) rejected a
+changed first byte on the main page, changed final padding on the
+zero-only page and swapped main pages. Reporting ticket 13 for the
+interpreter page also failed with a correct final receipt for 14.
+Both tickets leave exactly the same bytes. The last ticket must
+match on the page itself and in the receipt.
+
+With the correct stack observation, changing just the earlier main
+page still left the original process visible and descriptor zero
+marked. The release list stayed empty and the proposed successor's
+auxiliary data remained unavailable. The matching controls still
+released descriptor zero and returned the expected auxiliary bytes
+after confirmation.
+
+Delivery, storage and publication passed both interpreter modes,
+hosted x86-64 builds, manifests and exact results at `-O0` and `-O2`
+under 512 MiB without swap and 60 seconds per invocation. In the
+separate `ExecRanges.test_failed` case both interpreter results and
+all `-O0` checks passed. The bounded runner then reported signal 15
+for its direct child before confirming the optimized build. The cause
+and `-O2` result for that case remain open. No live process changed.
+
 ### Checking the current load owners
 
 [TK-DEC-594](design/exec-input.md#tk-x64-exec-readers-001) connects
