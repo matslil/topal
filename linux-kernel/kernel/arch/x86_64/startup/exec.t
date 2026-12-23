@@ -581,21 +581,49 @@ advance-stack is fn (
     true then HeldStack (plan, (life, generation, tag, base), pages)
     false then PendingStack (plan, (life, generation, tag + 1, next), stop, pages)
 
+# TK-DEC-647. Count completed stack pages after all file slots.
+next-stack-slot is fn (
+  (life : Int, generation : Int, first : Int, files : Int), prior : Int
+) -> Optional (Int, Int, Int, Int)
+  Some (life, generation, first, files + prior)
+
+assigned-slot is fn (plan : StackPlan, prior : Int) -> Optional (Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int) is None
+  plan
+    NoStackPlan then absent
+    PlannedStack fields then next-stack-slot (plan-storage fields, prior)
+
+staged-slot is fn (
+  (plan : StackPlan, key : (Int, Int, Int, Int), stop : Int, bytes : List Int, pages : List ((Int, Int, Int, Int), List Int)),
+  current : StackPlan
+) -> Optional (Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int) is None
+  same-stack-plan? (plan, current)
+    false then absent
+    true then assigned-slot (plan, entry-count pages)
+
+pub stack-slot is fn (change : StackChange, current : StackPlan) -> Optional (Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int) is None
+  change
+    NoStackChange then absent
+    StagedStack fields then staged-slot (fields, current)
+
 confirm-stack is fn (
   (plan : StackPlan, key : (Int, Int, Int, Int), stop : Int, bytes : List Int, pages : List ((Int, Int, Int, Int), List Int)),
-  (current : StackPlan, supplied : (Int, Int, Int, Int), observed : List Int)
+  (current : StackPlan, slot : (Int, Int, Int, Int), supplied : (Int, Int, Int, Int), observed : List Int)
 ) -> StackLoad
   same is (key = supplied) and (same-stack-plan? (plan, current))
-  same and (observed = bytes)
+  held is stack-held? (slot, assigned-slot (plan, entry-count pages))
+  (same and held) and (observed = bytes)
     false then NoStackLoad
     true then advance-stack ((plan, stop, pages append (key, bytes)), key)
 
 pub stack-confirm is fn (
-  (change : StackChange, current : StackPlan), (key : (Int, Int, Int, Int), observed : List Int)
+  (change : StackChange, current : StackPlan), (slot : (Int, Int, Int, Int), key : (Int, Int, Int, Int), observed : List Int)
 ) -> StackLoad
   change
     NoStackChange then NoStackLoad
-    StagedStack fields then confirm-stack (fields, (current, key, observed))
+    StagedStack fields then confirm-stack (fields, (current, slot, key, observed))
 
 stack-held? is fn (key : (Int, Int, Int, Int), held : Optional (Int, Int, Int, Int)) -> Boolean
   held

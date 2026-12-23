@@ -784,6 +784,54 @@ results at `-O0` and `-O2`. The bound was 512 MiB without swap and
 60 seconds per tool invocation. These synthetic observations leave
 actual frame identity, guard enforcement and installation unverified.
 
+### Confirming the slot of each page
+
+[TK-DEC-647](design/elf-placement.md#tk-linux-elf-image-slot-001)
+requires the storage owner to report the reservation and slot
+before the [file owner](kernel/policy/elf-loads.t) or
+[stack owner](kernel/arch/x86_64/startup/exec.t) can accept a
+page. A slot identifies the destination. A ticket identifies
+one piece. The page key carries the first ticket for that page.
+
+In the [direct file case](tools/device-tree/README.md#check-every-private-image-page),
+two reads and a zero fill all used slot zero under ticket 21.
+The next page used slot one. Its page key started with ticket
+24 but the reservation still started with ticket 21. Substituting
+24 for 21 discarded the image even with an accurate page reply.
+
+In the [stack comparison](tools/device-tree/README.md#check-stack-confirmation-and-approval)
+four file pages left slots four, five and six for the stack.
+The stack tickets were 71 through 73. Using ticket 71 to identify
+the reservation instead of the original 63 failed. Reusing the
+last file slot or skipping a stack slot also failed with unchanged
+keys and bytes. A different plan withheld the slot observation.
+
+The [paired reader case](tools/device-tree/README.md#check-entry-from-private-reads)
+used slots zero, one, two and two for tickets 11 through 14. The
+stack required slot three with ticket 15. The last file confirmation
+failed when it named the stack slot. The stack confirmation failed
+when it named the interpreter slot. The independent final comparison
+still rejected slot reuse after all page confirmations were correct.
+
+The [synthetic ext4 reader](tools/device-tree/test_ext4_private_pages.py)
+used slot zero for two reads and the following eight-byte fill.
+The four-byte fill on the next page used slot one. Both reports
+identified the same reservation beginning at ticket seven.
+
+All 33 comparisons passed in both interpreter modes and the hosted
+x86-64 builds at `-O0` and `-O2`, including manifests and exact
+results. These covered seven image, thirteen stack, four paired
+reader, one ext4, two standalone page, four access and two request
+and descriptor cases. The limit was 512 MiB with swap disabled
+and 60 seconds per tool invocation. The fixtures supply logical
+slot observations. Binding slots to independently verified live
+frames and retiring them still require provider evidence.
+
+The [seven-window comparison](tools/device-tree/README.md#compare-the-seven-window-inputs-and-expected-answer)
+gave input SHA-256 `34cbdee94e9d35fd1aedf187ff8c9905f543fcbc654bcc5c2f3c6cf4335e8c4c`.
+The 32,727-byte caller and expected output digest were unchanged.
+This source check leaves execution of that combined case unverified.
+
 ### Distinguishing reader loss from a failed load
 
 The [two readers](tools/device-tree/README.md#check-entry-from-private-reads)

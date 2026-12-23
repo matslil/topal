@@ -472,6 +472,24 @@ ticket reuse and keep the binding stable through approval or discard.
 These numbers identify a reservation for comparison. They convey no
 authority over the storage and impose no physical contiguity.
 
+## TK-LINUX-ELF-IMAGE-SLOT-001
+
+TK-DEC-647 binds each [staged change](#tk-linux-elf-private-image-001)
+to a slot of the same [reservation](#tk-linux-elf-image-storage-001)
+checked at publication. Offer the slot only for a staged page with a
+current offer. Its label contains the lifetime, successor generation,
+first file ticket and zero-based slot. Use the first retained page's
+key for the reservation, or the staged page key while building the
+first page. Count completed earlier pages for the slot. Neither a
+split read nor a zero fill advances the slot within a page.
+
+At confirmation recompute the slot and compare an independent
+observation from the storage owner. A mismatch fails the construction,
+including when every byte and the page key match. Retain the full
+piece, page and owner checks. Keep the standalone page builder
+independent of this whole-image reservation. It cannot deliver a
+slot receipt for an image.
+
 ## TK-LINUX-ELF-IMAGE-ACCESS-001
 
 TK-DEC-643 describes the requested access at entry for a

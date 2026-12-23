@@ -1054,6 +1054,9 @@ four piece tickets remain. Use the delivered row for the
 [logical access comparison](#check-image-access-ranges) with an
 adjacent hypothetical stack. This does not start a stack with
 the exhausted file grant. A failed delivery must withhold both lists.
+For [slot confirmation](../../design/elf-placement.md#tk-linux-elf-image-slot-001),
+check that the eight-byte zero fill after the two reads retains
+slot zero. The final four-byte zero fill must use slot one.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_private_pages.py -f -v Ext4PrivatePages.test_split
@@ -3159,6 +3162,10 @@ and descriptor, no releases and no successor auxiliary bytes.
 Repeat with the correct permissions but assign slot two to both
 the interpreter and stack. Require the same refusal. The control
 uses slots zero through three under first file ticket 11.
+Also check the staged slots before confirmation. Expect slots
+zero, one, two and two for the four file pieces. The stack needs
+slot three. Interchanging the last file and stack slots must fail
+even when the page keys and contents are correct.
 The providers use only synthetic records and lists. No program is installed.
 
 ```sh
@@ -3374,12 +3381,16 @@ split the two text pages and three stack pages into separate runs.
 Keep the four access ranges unchanged. Accept the stack in one run
 or two. Refuse missing runs, overlap with the interpreter slot, a
 stale first ticket, changed rights on the last page or an extra slot.
+Check each [staged slot](../../design/exec-input.md#tk-x64-exec-stack-layout-001)
+before confirmation. Require slots four through six. Retain all
+three page keys and all bytes while changing the reported slot or
+reservation. A stale plan cannot return a slot.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_stack_load.py -f -v \
   StackLoad.test_delivery StackLoad.test_receipt StackLoad.test_keys StackLoad.test_current \
   StackLoad.test_supply StackLoad.test_reservation StackLoad.test_storage StackLoad.test_layout \
-  StackLoad.test_access StackLoad.test_backing StackLoad.test_inventory StackLoad.test_contents
+  StackLoad.test_access StackLoad.test_slots StackLoad.test_backing StackLoad.test_inventory StackLoad.test_contents
 ```
 
 ## Check the ordinary x86-64 auxiliary vector
@@ -3629,9 +3640,15 @@ pieces. Check the first unused ticket even on a zero fill. An invalid
 image must withhold the remaining supply. Verify that only successful
 delivery returns the [versions and rows](../../design/elf-placement.md#tk-linux-elf-image-layout-001).
 
+For the [slot observation](../../design/elf-placement.md#tk-linux-elf-image-slot-001),
+expect slot zero for the first three pieces and slot one for the
+last. Keep the first ticket at 21. Change the slot, ticket or owner
+without changing the original page reply. Each mismatch must
+discard the construction.
+
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_elf_image.py -f -v \
-  ElfImage.test_dispatch ElfImage.test_steps ElfImage.test_supply \
+  ElfImage.test_dispatch ElfImage.test_steps ElfImage.test_supply ElfImage.test_slots \
   ElfImage.test_inventory ElfImage.test_snapshot ElfImage.test_ownership
 ```
 

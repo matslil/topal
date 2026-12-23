@@ -25,6 +25,7 @@ next-image is policy elf-loads private-image-next
 image-spans is policy elf-loads private-image-file-spans
 stage-image is policy elf-loads private-image-stage
 offer-image is policy elf-loads private-image-offer
+slot-image is policy elf-loads private-image-slot
 confirm-image is policy elf-loads private-image-confirm
 check-image is policy elf-loads private-image-handoff
 empty-slots : List ((Int, Int, Int, Int), Int, List Int) is Empty
@@ -86,13 +87,14 @@ def direct_pages(case, *, image, stop=25, slots=2):
             PARTS, DESTINATIONS, ["Some sampleleft", "Some sampleright", "absent", "absent"],
             ["blank", "prefix", "page", "blank"], ["prefix", "page", "page", "blank"], strict=True)):
         key = KEY if i < 3 else LAST
+        receipt = f"((31, 8, 21, {0 if i < 3 else 1}), observed{i})" if image else f"observed{i}"
         bindings.extend([
             f"request{i} is next-{owner} ({prior}, current)",
             f"answer{i} is (ticket is request{i} read, bytes is {content})",
             f"backing{i} is ({display(key)}, sample{before})",
             f"change{i} is stage-{owner} (({prior}, current), (answer{i}, backing{i}))",
             f"observed{i} is Some ({display(key)}, {display(part)}, {display(dest)}, sample{after})",
-            f"after{i} is confirm-{owner} ((change{i}, current), observed{i})",
+            f"after{i} is confirm-{owner} ((change{i}, current), {receipt})",
         ])
         prior = f"after{i}"
     return "\n".join(bindings) + "\n"

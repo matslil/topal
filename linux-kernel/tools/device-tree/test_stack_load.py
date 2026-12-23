@@ -16,6 +16,7 @@ begin-stack is startup exec stack-begin
 ask-stack is startup exec stack-next
 write-stack is startup exec stack-stage
 show-stack is startup exec stack-offer
+slot-stack is startup exec stack-slot
 accept-stack is startup exec stack-confirm
 approve-stack is startup exec stack-approval
 expected-access is startup exec stack-access
@@ -73,9 +74,10 @@ class StackLoad(PublishedComparison):
             data = bind_observation(self, f"page{i}", page, bindings)
             bindings.extend([
                 f"key{i} is {display(key)}",
+                f"slot{i} is (31, 8, 63, {4 + i})",
                 f"observed{i} is {data}",
                 f"change{i} is write-stack (({prior}, chosen), (key{i}, pad4096))",
-                f"after{i} is accept-stack ((change{i}, chosen), (key{i}, observed{i}))",
+                f"after{i} is accept-stack ((change{i}, chosen), (slot{i}, key{i}, observed{i}))",
             ])
             prior = f"after{i}"
         # TK-DEC-634. The independent Python layout supplies every
@@ -126,13 +128,14 @@ matches? is fn (page : Optional List Int, expected : List Int) -> Boolean
 
     def test_receipt(self):
         self.compare_rows([
-            ("accept-stack ((change0, chosen), (key1, observed0))", FAILED),
-            ("accept-stack ((change1, chosen), (key1, dirty))", FAILED),
-            ("accept-stack ((change1, chosen), (key1, short))", FAILED),
-            ("accept-stack ((change1, chosen), (key1, pad4096 append 0))", FAILED),
-            ("accept-stack ((change2, chosen), (key2, observed0))", FAILED),
-            ("accept-stack ((change2, chosen), (key2, pad4096))", FAILED),
-            ("accept-stack ((bad, chosen), (key1, observed1))", FAILED),
+            ("accept-stack ((change0, chosen), (slot0, key1, observed0))", FAILED),
+            ("accept-stack ((change1, chosen), (slot1, key1, dirty))", FAILED),
+            ("accept-stack ((change1, chosen), (slot1, key1, short))", FAILED),
+            ("accept-stack ((change1, chosen), (slot1, key1, pad4096 append 0))", FAILED),
+            ("accept-stack ((change2, chosen), (slot2, key2, observed0))", FAILED),
+            ("accept-stack ((change2, chosen), (slot2, key2, pad4096))", FAILED),
+            ("accept-stack ((bad, chosen), (slot1, key1, observed1))", FAILED),
+            ("slot-stack (bad, chosen)", None),
             ("show-stack (bad, (chosen, key1))", None),
             ("approved", KEY),
         ], """
@@ -170,7 +173,7 @@ failed is make-plan ((program, delivery with (loaded is loaded with (low is 5684
             ("ask-stack (after0, other)", None),
             ("write-stack ((after0, other), (key1, pad4096))", NO_CHANGE),
             ("show-stack (change1, (other, key1))", None),
-            ("accept-stack ((change1, other), (key1, observed1))", FAILED),
+            ("accept-stack ((change1, other), (slot1, key1, observed1))", FAILED),
             ("approve-stack ((after2, other), (report, granted))", None),
             ("approve-stack ((after1, chosen), (report, granted))", None),
             ("approve-stack ((after2, chosen), (report with (last is Some key1), granted))", None),
@@ -210,7 +213,7 @@ other is make-plan ((program, delivery), machine-report with (adjustment is 0))
                 (f"ask-stack (after0, {plan})", None),
                 (f"write-stack ((after0, {plan}), (key1, pad4096))", NO_CHANGE),
                 (f"show-stack (change1, ({plan}, key1))", None),
-                (f"accept-stack ((change1, {plan}), (key1, observed1))", FAILED),
+                (f"accept-stack ((change1, {plan}), (slot1, key1, observed1))", FAILED),
                 (f"approve-stack ((after2, {plan}), (report, granted))", None),
             ])
         self.compare_rows([*cases, ("approved", KEY)], f"""
@@ -249,7 +252,7 @@ changed is make-plan ((program, delivery with (storage is Some (31, 8, 63, 3))),
                 (f"ask-stack (after0, {plan})", None),
                 (f"write-stack ((after0, {plan}), (key1, pad4096))", NO_CHANGE),
                 (f"show-stack (change1, ({plan}, key1))", None),
-                (f"accept-stack ((change1, {plan}), (key1, observed1))", FAILED),
+                (f"accept-stack ((change1, {plan}), (slot1, key1, observed1))", FAILED),
                 (f"approve-stack ((after2, {plan}), (report, granted))", None),
             ])
         self.compare_rows([*cases,
@@ -305,6 +308,22 @@ writable is (12288, 16384, true, true, false)
 short is (20480, 24576, true, false, true)
 no-execute is (28672, 32768, true, false, false)
 other is make-plan ((program, delivery with (files is main-key)), machine-report)
+""")
+
+    def test_slots(self):
+        # TK-DEC-647. Four confirmed file pages consume slots 0..3.
+        # The amount of file work and remaining ticket range differ.
+        self.compare_rows([
+            *((f"slot-stack (change{i}, chosen)", Some((31, 8, 63, 4 + i))) for i in range(3)),
+            ("slot-stack (change1, earlier)", None),
+            *((f"accept-stack ((change{i}, chosen), ({display(slot)}, key{i}, observed{i}))", FAILED)
+              for i, slot in [
+                  (0, (31, 8, 63, 3)), (0, (31, 8, 71, 4)), (1, (31, 8, 63, 4)),
+                  (1, (31, 8, 63, 6)), (2, (31, 7, 63, 6)), (2, (32, 8, 63, 6)),
+              ]),
+            ("approved", KEY),
+        ], """
+earlier is make-plan ((program, delivery with (storage is Some (31, 8, 62, 4))), machine-report)
 """)
 
     def test_backing(self):

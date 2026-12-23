@@ -60,7 +60,7 @@ stale is current with (successor is Some (31, 9))
 missing : Optional (Int, Int, Int, Int, Int, Int) is None
 absent-source is current with (running is missing)
 denied is begin-image ((reserved, copied), (current, 21, 24, 64, 2))
-rejected is confirm-image ((change3, current), observed2)
+rejected is confirm-image ((change3, current), ((31, 8, 21, 1), observed2))
 failed is check-image ((after3, current), report with (pages is empty-slots))
 """)
 
@@ -91,12 +91,30 @@ zero-image is policy elf-loads private-image-zero
 stale is current with (successor is Some (31, 9))
 rejected is zero-image ((initial, current), backing0)
 pending is zero-image ((after1, current), backing2)
-filled is confirm-image ((pending, current), observed2)
+filled is confirm-image ((pending, current), ((31, 8, 21, 0), observed2))
 tail is zero-image ((filled, current), backing3)
 held-back is check-image ((tail, current), report)
-complete is confirm-image ((tail, current), observed3)
+complete is confirm-image ((tail, current), ((31, 8, 21, 1), observed3))
 loaded is check-image ((complete, current), report)
 """)
+
+    def test_slots(self):
+        # TK-DEC-647. Two reads and a zero tail share the first slot.
+        # Only the last zero fill starts a different page.
+        self.compare_rows([
+            ("slot-image (initial, current)", "None"),
+            *((f"slot-image (change{i}, current)", display(Some((31, 8, 21, slot))))
+              for i, slot in enumerate((0, 0, 0, 1))),
+            ("slot-image (change3, expired)", "None"),
+            ("slot-image (after3, current)", "None"),
+            *((f"confirm-image ((change{i}, current), ({display(slot)}, observed{i}))", FAILED)
+              for i, slot in [
+                  (0, (31, 8, 21, 1)), (1, (31, 8, 22, 0)), (2, (31, 8, 21, 1)),
+                  (3, (31, 8, 21, 0)), (3, (31, 8, 24, 1)), (3, (30, 8, 21, 1)),
+                  (3, (31, 7, 21, 1)),
+              ]),
+            ("ready proposal", display(PROPOSAL)),
+        ], "\nexpired is current with (successor is Some (31, 9))\n")
 
     def test_supply(self):
         # TK-DEC-635. Four pieces occupy only two pages. A zero fill
@@ -202,9 +220,9 @@ short is sampleblank select-index (0 .. 127)
         self.compare_rows([
             ("stage-image ((initial, current), (answer0, backing1))", FAILED),
             ("stage-image ((change0, current), (answer0, backing0))", FAILED),
-            ("confirm-image ((initial, current), observed0)", FAILED),
-            ("confirm-image ((change1, current), observed0)", FAILED),
-            ("confirm-image ((change3, stale), observed3)", FAILED),
+            ("confirm-image ((initial, current), ((31, 8, 21, 0), observed0))", FAILED),
+            ("confirm-image ((change1, current), ((31, 8, 21, 0), observed0))", FAILED),
+            ("confirm-image ((change3, stale), ((31, 8, 21, 1), observed3))", FAILED),
             ("offer-image (change3, stale)", "None"),
             ("denied proposal", "None"),
             ("expired proposal", "None"),
@@ -214,7 +232,7 @@ short is sampleblank select-index (0 .. 127)
             ("ready proposal", display(PROPOSAL)),
         ], """
 stale is current with (successor is Some (31, 9))
-rejected is confirm-image ((change3, current), observed2)
+rejected is confirm-image ((change3, current), ((31, 8, 21, 1), observed2))
 denied is check-image ((rejected, current), report)
 expired is check-image ((after3, stale), report)
 lost is check-image ((after3, live), report)

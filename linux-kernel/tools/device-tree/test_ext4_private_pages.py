@@ -98,7 +98,7 @@ collected is steps fold (readers, grants, builder, no-results) {{ (held, storage
   owners is live with (files is now)
   change is stage-image ((state, owners), (body-answer, (key, before)))
   observation is Some (key, (tag, 101, 41, 0, start, count, false), (256, 128, start, 5), after)
-  advanced is confirm-image ((change, owners), observation)
+  advanced is confirm-image ((change, owners), ((31, 8, 7, 0), observation))
   delivered-piece is (wanted ticket, body-request, body-report initial, body-report prior, body-answer bytes)
   (retired, body-idle, advanced, results append delivered-piece)
 }}
@@ -114,15 +114,15 @@ owners-now is live with (files is final-files)
 zero-front is next-image (loaded progress, owners-now)
 first-change is zero-image ((loaded progress, owners-now), (key, filled))
 first-observed is Some (key, (9, 101, 41, 0, 120, 8, true), (256, 128, 120, 5), filled)
-after-front is confirm-image ((first-change, owners-now), first-observed)
+after-front is confirm-image ((first-change, owners-now), ((31, 8, 7, 0), first-observed))
 changed is (filled select-index (1 .. 128)) prepend 1
 wrong is Some (key, (9, 101, 41, 0, 120, 8, true), (256, 128, 120, 5), changed)
-refused is confirm-image ((first-change, owners-now), wrong)
+refused is confirm-image ((first-change, owners-now), ((31, 8, 7, 0), wrong))
 zero-end is next-image (after-front, owners-now)
 last-key is (31, 8, 10, 384)
 second-change is zero-image ((after-front, owners-now), (last-key, blank))
 second-observed is Some (last-key, (10, 101, 41, 0, 128, 4, true), (384, 128, 0, 5), blank)
-done-pages is confirm-image ((second-change, owners-now), second-observed)
+done-pages is confirm-image ((second-change, owners-now), ((31, 8, 7, 1), second-observed))
 empty-set : List (Int, Int, Int, Int, Int, Int, Int, Int, Int) is Empty
 rows is empty-set append (101, 41, 0, 0, 120, 132, 256, 128, 5)
 slots is empty-slots append (key, 9, filled) append (last-key, 10, blank)
@@ -178,6 +178,8 @@ class Ext4PrivatePages(RootFileComparison):
             ("remaining", display(Some((101, 41, 25, 25, 2)))),
             ("zero-front read", "None"),
             ("zero-end read", "None"),
+            ("slot-image (first-change, owners-now)", display(Some((31, 8, 7, 0)))),
+            ("slot-image (second-change, owners-now)", display(Some((31, 8, 7, 1)))),
             ("zero-front part", display(Some((9, 101, 41, 0, 120, 8, True)))),
             ("zero-end part", display(Some((10, 101, 41, 0, 128, 4, True)))),
             ("refused", "NoPrivateImage"),

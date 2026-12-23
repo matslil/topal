@@ -79,13 +79,13 @@ first-blank is ((31, 8, 11, 12288), pad4096)
 first-piece is stage-image ((session, first-live), (answer-read whole, first-blank))
 first-page is body concat (pad4096 select-index (232 .. 4096))
 first-reply is ((31, 8, 11, 12288), (11, 8, 41, 0, 0, 232, false), (12288, 4096, 0, 4), first-page)
-after-a is confirm-image ((first-piece, first-live), Some first-reply)
+after-a is confirm-image ((first-piece, first-live), ((31, 8, 11, 0), Some first-reply))
 main-tail is stop-read whole
 second-live is observe (admitted, (keys main-tail, original, fresh))
 second-blank is ((31, 8, 12, 20480), pad4096)
 second-piece is zero-image ((after-a, second-live), second-blank)
 second-reply is ((31, 8, 12, 20480), (12, 8, 41, 2, 0, 2, true), (20480, 4096, 1, 5), pad4096)
-after-b is confirm-image ((second-piece, second-live), Some second-reply)
+after-b is confirm-image ((second-piece, second-live), ((31, 8, 11, 1), Some second-reply))
 third-read is read-image (after-b, observe (admitted, (keys main-tail, original, fresh)))
 peer-window is dispatch-read ((main-tail, 256), third-read)
 text is (empty append 111) append 107
@@ -96,13 +96,13 @@ third-blank is ((31, 8, 13, 28672), pad4096)
 third-piece is stage-image ((after-b, third-live), (answer-read short, third-blank))
 other-page is ok concat (pad4096 select-index (2 .. 4096))
 third-reply is ((31, 8, 13, 28672), (13, 5, 42, 0, 0, 2, false), (28672, 4096, 0, 5), other-page)
-after-c is confirm-image ((third-piece, third-live), Some third-reply)
+after-c is confirm-image ((third-piece, third-live), ((31, 8, 11, 2), Some third-reply))
 peer-tail is stop-read short
 fourth-live is observe (admitted, (keys peer-tail, original, fresh))
 retained is ((31, 8, 13, 28672), other-page)
 fourth-piece is zero-image ((after-c, fourth-live), retained)
 fourth-reply is ((31, 8, 13, 28672), (14, 5, 42, 0, 2, 2, true), (28672, 4096, 2, 5), other-page)
-after-d is confirm-image ((fourth-piece, fourth-live), Some fourth-reply)
+after-d is confirm-image ((fourth-piece, fourth-live), ((31, 8, 11, 2), Some fourth-reply))
 last-readers is peer-tail
 final-live is observe (admitted, (keys last-readers, original, fresh))
 """
@@ -181,6 +181,10 @@ class ExecRanges(PublishedComparison):
             ("matches? (offer-image (fourth-piece, fourth-live), fourth-reply)", "true"),
             ("matches? (offer-image (fourth-piece, fourth-live), third-reply)", "false"),
             ("step (after-d, final-live)", "ObserveImageStorage"),
+            ("slot-image (first-piece, first-live)", display(Some((31, 8, 11, 0)))),
+            ("slot-image (second-piece, second-live)", display(Some((31, 8, 11, 1)))),
+            ("slot-image (third-piece, third-live)", display(Some((31, 8, 11, 2)))),
+            ("slot-image (fourth-piece, fourth-live)", display(Some((31, 8, 11, 2)))),
             ("loaded proposal", display(PROPOSAL)),
             ("delivery supply", display(Some((31, 8, 4096, 15, 16, 1)))),
             ("delivery storage", display(Some((31, 8, 11, 3)))),
@@ -213,7 +217,8 @@ matches? is fn (
             "zero-image ((after-c, live), third-blank)",
             "zero-image ((after-c, live), renamed)",
             "zero-image ((after-c, retired), retained)",
-            "confirm-image ((fourth-piece, retired), Some fourth-reply)",
+            "confirm-image ((fourth-piece, retired), ((31, 8, 11, 2), Some fourth-reply))",
+            "confirm-image ((fourth-piece, fourth-live), ((31, 8, 11, 3), Some fourth-reply))",
         ]
         self.compare_rows([
             *((f"step ({attempt}, live)", "ImageDiscarded") for attempt in attempts),
@@ -240,11 +245,11 @@ refused is confirm-read ((peer-window, source), (Some (41, 0, 2), source, done))
 cancelled is stop-read short
 renamed is ((31, 8, 14, 28672), other-page)
 wrong is Some ((31, 8, 13, 28672), (13, 5, 42, 0, 0, 2, false), (28672, 4096, 0, 5), pad4096)
-bad is confirm-image ((third-piece, live), wrong)
+bad is confirm-image ((third-piece, live), ((31, 8, 11, 2), wrong))
 invalid is check-image ((bad, live), held)
 dirty is (other-page select-index (0 .. 4095)) append 1
 changed is Some ((31, 8, 13, 28672), (14, 5, 42, 0, 2, 2, true), (28672, 4096, 2, 5), dirty)
-damaged is check-image ((confirm-image ((fourth-piece, live), changed), live), held)
+damaged is check-image ((confirm-image ((fourth-piece, live), ((31, 8, 11, 2), changed)), live), held)
 pending is check-image ((after-c, live), held)
 released is closed-keys (close-files peer-tail)
 retired is observe (admitted, (released, original, fresh))
@@ -302,7 +307,7 @@ stack-key is (31, 8, 15, 61440)
 stack-start is begin-stack original-plan
 candidate is write-stack ((stack-start, current), (stack-key, pad4096))
 stack-copy is {observed}
-confirmed is accept-stack ((candidate, current), (stack-key, stack-copy))
+confirmed is accept-stack ((candidate, current), ((31, 8, 11, 3), stack-key, stack-copy))
 empty-stack : List ((Int, Int, Int, Int), List Int) is Empty
 empty-access : List (Int, Int, Boolean, Boolean, Boolean) is Empty
 header-access is (12288, 16384, true, false, false)
@@ -321,6 +326,8 @@ approved is approve-stack ((confirmed, current), (stack-report, received))
 """)
         self.compare_rows([
             ("ask-stack (stack-start, current)", display(Some((31, 8, 15, 61440)))),
+            ("slot-stack (candidate, current)", display(Some((31, 8, 11, 3)))),
+            ("accept-stack ((candidate, current), ((31, 8, 11, 2), stack-key, stack-copy))", "NoStackLoad"),
             ("expected-access (stack-start, current)", "Empty"),
             ("expected-access (confirmed, current)", display([
                 (12288, 16384, True, False, False), (20480, 24576, True, False, True),
@@ -420,7 +427,7 @@ changed-decision is approve-stack ((confirmed, changed-entry), (stack-report, re
 changed-result is finish (before, (change, closed, changed-decision))
 changed-plan is plan changed-result
 dirty is (stack-copy select-index (0 .. 4095)) append 1
-bad-stack is accept-stack ((candidate, current), (stack-key, dirty))
+bad-stack is accept-stack ((candidate, current), ((31, 8, 11, 3), stack-key, dirty))
 bad-decision is approve-stack ((bad-stack, current), (stack-report, received))
 bad-result is finish (before, (change, closed, bad-decision))
 bad-plan is plan bad-result

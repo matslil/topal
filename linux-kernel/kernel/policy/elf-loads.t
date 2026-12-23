@@ -1723,6 +1723,43 @@ pub private-image-offer is fn (image : PrivateImage, live : Record (running : Op
     UpdatingImage fields then page-load-offer (image-change fields, live)
     otherwise no-page-offer ()
 
+# TK-DEC-647. Prior contains exactly the pages closed before this
+# change. The first page keeps its own key across all its pieces.
+offered-slot is fn (
+  prior : List ((Int, Int, Int, Int), Int, List Int),
+  (transfer : LoadTransfer, key : (Int, Int, Int, Int), bytes : List Int)
+) -> Optional (Int, Int, Int, Int)
+  empty? prior
+    true then storage-key (key, 0)
+    false then file-storage prior
+
+current-slot is fn (
+  (change : PageChange, budget : (Int, Int, Int, Int), prior : List ((Int, Int, Int, Int), Int, List Int))
+) -> Optional (Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int) is None
+  change
+    NoPageChange then absent
+    StagedPage fields then offered-slot (prior, fields)
+
+pub private-image-slot is fn (
+  image : PrivateImage, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))
+) -> Optional (Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int) is None
+  private-image-offer (image, live)
+    None then absent
+    Some offer then image-slot image
+
+image-slot is fn (image : PrivateImage) -> Optional (Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int) is None
+  image
+    UpdatingImage fields then current-slot fields
+    otherwise absent
+
+same-slot? is fn (wanted : Optional (Int, Int, Int, Int), slot : (Int, Int, Int, Int)) -> Boolean
+  wanted
+    None then false
+    Some key then key = slot
+
 confirm-image is fn (
   (change : PageChange, budget : (Int, Int, Int, Int), prior : List ((Int, Int, Int, Int), Int, List Int)),
   (live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int)), observed : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Boolean), (Int, Int, Int, Int), List Int))
@@ -1730,6 +1767,15 @@ confirm-image is fn (
   keep-image (page-load-confirm ((change, live), observed), (budget, prior))
 
 pub private-image-confirm is fn (
+  (image : PrivateImage, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))),
+  (slot : (Int, Int, Int, Int), observed : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Boolean), (Int, Int, Int, Int), List Int))
+) -> PrivateImage
+  # page-load-confirm independently rechecks the live offer.
+  same-slot? (image-slot image, slot)
+    false then NoPrivateImage
+    true then accept-image ((image, live), observed)
+
+accept-image is fn (
   (image : PrivateImage, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))),
   observed : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Boolean), (Int, Int, Int, Int), List Int)
 ) -> PrivateImage

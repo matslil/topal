@@ -444,6 +444,15 @@ first stack ticket. A changed first ticket or occupied count cannot
 continue a stack even when the remaining capacity, entries, layouts
 and stack keys agree.
 
+TK-DEC-647 extends the [file slot check](elf-placement.md#tk-linux-elf-image-slot-001)
+to the stack. For each staged page under the same plan, take the
+original reservation and add the number of already confirmed stack
+pages to the file slot count. Require the owner's independent slot
+observation alongside the page key and complete contents. Withhold
+the slot when there is no staged change or the plan has changed.
+Reject a mismatched slot before advancing. Never derive the stack
+slot from the number of file pieces or the stack ticket alone.
+
 ## TK-X64-EXEC-STACK-ACCESS-001
 
 TK-DEC-644 requires a complete observation of entry permissions
