@@ -3163,6 +3163,23 @@ results passed at `-O0` and `-O2` in 67 seconds under 512 MiB without
 swap and 60 seconds per invocation. The observations are synthetic.
 This leaves live block reads, frame installation and execution open.
 
+### Checking the device before the first private read
+
+The [split-read case](tools/device-tree/README.md#check-a-split-read-into-private-pages)
+now uses the [same reservation check](#matching-both-files-to-one-device)
+as a paired load. The caller passes the checked reader observations
+to ext4. The resulting request and the driver's receipt were both
+(7, 3, 21, 25, 30). The three-ticket supply produced no request.
+
+The driver separately approved the same prefix for device 7,
+generation 4. With that receipt the pinned generation 3 file was
+unavailable and the private image issued no read. With the original
+receipt both file pieces, zero fills, the full page comparison and
+reader release still matched. Both interpreter modes, hosted x86-64
+builds, manifests and exact results passed at `-O0` and `-O2` in
+68 seconds under 512 MiB without swap and 60 seconds per invocation.
+Both device generations and all block responses were synthetic.
+
 ### Reading two interpreter windows on ext4
 
 The [storage comparison](tools/device-tree/README.md#check-interpreter-reads-on-ext4)

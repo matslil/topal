@@ -5,7 +5,7 @@ from textwrap import indent
 
 from published_directory import VFS_LIBRARY
 from test_block_read import DRIVERS
-from test_block_tickets import RESERVE, TICKETS
+from test_block_tickets import TICKETS
 from test_device_tree import Some, display
 from test_elf_interpreter import FILE, POLICY
 from test_elf_loads import LOADS
@@ -16,6 +16,7 @@ from test_ext4 import REGION
 from test_ext4_interpreter import DATA, VIEW
 from test_ext4_program_files import volume_window
 from test_ext4_program_ranges import NO_REPORTS
+from test_ext4_queue_reservation import QUEUE
 from test_ext4_storage import IDLE_CALLS, TRANSFER_CALLS
 from test_ext4_storage_pair import RootFileComparison
 from test_program_ranges import READERS
@@ -29,7 +30,7 @@ PROPOSAL = Some((CALLER, *VERSION, (31, 8, 128, 268, 320, 1, 268, 0)))
 def admission():
     # Supply the format and approval decisions. The lookup and storage
     # use one real Topal component search on the synthetic root.
-    return READERS + IDLE_CALLS + TRANSFER_CALLS + NO_REPORTS + IMAGE + RESERVE + f"""
+    return READERS + IDLE_CALLS + TRANSFER_CALLS + NO_REPORTS + IMAGE + QUEUE + f"""
 pin is vfs immutable-file range-pin-member
 acquire is vfs immutable-file range-open-main
 views is vfs immutable-file range-program-views
@@ -58,19 +59,19 @@ live is (running is Some {display(CALLER)}, successor is Some (31, 8), files is 
 copy is (selection is Some ({display(CALLER)}, 101, 41, 120), arguments is zero, environment is zero, filename is submitted append 0)
 builder is begin-image ((reserved, copy), (live, 7, 11, 64, 2))
 spans is image-spans (builder, live)
-allocate is filesystems ext4 program-idle-allocate-spans
 interval is filesystems ext4 program-allocation-interval
-accept-grants is filesystems ext4 program-allocation-confirm
-queue-key : Function is {{ (device, generation, base, span, inode, version, size, mode, links) }} (device, generation)
 proposal is allocate ((spent, evidence), (spans, 21, 30))
 short-grant is allocate ((spent, evidence), (spans, 21, 24))
-request-tickets is (queue-key file-id, interval proposal)
-assignment is reserve-tickets ((7, 3, 21, 30), request-tickets)
-grants is accept-grants (proposal, ((views readers, versions), assignment receipt))
-short-confirmed is accept-grants (short-grant, (evidence, assignment receipt))
-stale is reserve-tickets (assignment remaining, request-tickets)
-unavailable is accept-grants (proposal, (evidence, stale receipt))
+request-tickets is ask-queue (proposal, evidence)
+assignment is reserve-queue ((7, 3, 21, 30), request-tickets)
+grants is accept-queue (proposal, ((views readers, versions), assignment receipt))
+short-confirmed is accept-queue (short-grant, (evidence, assignment receipt))
+stale is reserve-queue (assignment remaining, request-tickets)
+unavailable is accept-queue (proposal, (evidence, stale receipt))
 denied is next-image (builder, live with (files is idle-versions (unavailable, evidence)))
+new-media is reserve-queue ((7, 4, 21, 30), Some (7, 4, 21, 25, 30))
+crossed is accept-queue (proposal, (evidence, new-media receipt))
+wrong-media is next-image (builder, live with (files is idle-versions (crossed, evidence)))
 """
 
 
@@ -160,11 +161,15 @@ class Ext4PrivatePages(RootFileComparison):
             ("spans interpreter", "None"),
             ("interval short-grant", "None"),
             ("idle-versions (short-confirmed, evidence)", "Empty"),
-            ("assignment receipt", display(Some((21, 25, 30)))),
+            ("ask-queue (short-grant, evidence)", "None"),
+            ("request-tickets", display(Some((7, 3, 21, 25, 30)))),
+            ("assignment receipt", display(Some((7, 3, 21, 25, 30)))),
             ("assignment remaining", display((7, 3, 25, 30))),
             ("stale receipt", "None"),
             ("stale remaining", display((7, 3, 25, 30))),
             ("denied read", "None"),
+            ("new-media receipt", display(Some((7, 4, 21, 25, 30)))),
+            ("wrong-media read", "None"),
             ("loaded replies", display(replies)),
             ("final-files", display([VERSION])),
             ("remaining", display(Some((101, 41, 25, 25, 2)))),

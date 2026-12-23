@@ -1026,10 +1026,13 @@ files. The caller supplies the format and approval decisions. No file
 contents are executed or mapped.
 
 Check the [reservation for this page builder](../../step-4-root-block.md#reserving-the-split-reads-before-page-construction).
-Use the device and generation of the pinned view. Expect the driver
-to reserve [21, 25) and keep [25, 30). Repeating the proposal against
-that remainder must yield no receipt or read. After both reads the
-file must have no assigned tickets left.
+Have the [ext4 owner](#check-the-device-on-a-program-reservation) take
+the device and generation from the pinned view. Expect the request
+and receipt (7, 3, 21, 25, 30). The driver keeps [25, 30). Repeating
+the proposal against that remainder must yield no receipt or read.
+Supply a valid receipt for [generation 4](../../step-4-root-block.md#checking-the-device-before-the-first-private-read)
+with the same boundaries and expect no first read. After both correct
+reads the file must have no assigned tickets left.
 
 Check [both reads and both zero pieces](../../step-4-root-block.md#filling-private-pages-from-an-ext4-file).
 The first request reads 64 bytes and the second reads the final 56

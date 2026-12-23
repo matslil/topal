@@ -587,7 +587,8 @@ All four hosted cases passed. Live device pinning, queue serialization
 and reservations across devices remain open.
 The [driver and page builder](step-4-root-block.md#reserving-the-split-reads-before-page-construction)
 now check that reservation together for one file. A stale ticket
-proposal withheld the first read. The seven-module comparison passed
+proposal and a [receipt for a later media generation](step-4-root-block.md#checking-the-device-before-the-first-private-read)
+each withheld the first read. The seven-module comparison passed
 both interpreter and compiler modes. The [full image comparison](step-4-root-block.md#rechecking-the-first-ext4-page-at-handoff)
 also passed in all four modes. Changing the first byte after the last
 confirmation withheld the proposal and filename even with the correct
