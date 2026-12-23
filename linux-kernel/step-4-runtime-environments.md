@@ -1022,6 +1022,29 @@ The full-size stack and paired readers still need an exchange with
 their storage owner. Live frame ownership, installation, permissions
 and application entry remain open.
 
+### Reading the stack inventory at approval
+
+[TK-DEC-651](design/exec-input.md#tk-x64-exec-stack-handoff-001)
+checks the exact record count from the occupied interval. The
+[entry module](kernel/arch/x86_64/startup/exec.t) starts at the
+confirmed file page count and the first stack ticket. Each new
+record must name the same reservation, next slot, page and ticket.
+The [three-page comparison](tools/device-tree/test_stack_load.py)
+rejected a changed middle slot, owner, reservation, base, either
+ticket and incomplete verification. A duplicate, reordered, short
+or extra inventory also returned no pages. With the correct header,
+changing the last byte of the alignment page produced three observed
+pages and withheld descriptor approval. The unchanged stack still
+needed the independent last key and grant.
+
+Both interpreters handled the first implementation. The compiler
+rejected the optional list as a fold state. Keeping a validity flag
+beside the accumulated rows preserves the complete rejection on
+failure. The inventory, receipt and backing cases then passed both
+interpreter modes and both x86-64 builds, manifests and results at
+`-O0` and `-O2` under the [hosted bounds](tools/device-tree/README.md#check-complete-slot-observations).
+These cases use synthetic records.
+
 ### Distinguishing reader loss from a failed load
 
 The [two readers](tools/device-tree/README.md#check-entry-from-private-reads)

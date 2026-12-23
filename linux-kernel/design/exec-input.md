@@ -372,6 +372,22 @@ The owner must keep the storage private and non-executable, serialize
 the final observation with publication and dispose of transient
 values. Other targets use their own stack layout and page width.
 
+TK-DEC-651 checks the owner's new [complete slot
+observations](elf-placement.md#tk-linux-elf-slot-receipt-001) at
+handoff. Count the occupied pages in the current plan, including
+alignment space. Require exactly that many records in increasing
+address order. Starting at the original file page count, advance
+one slot per page in the same reservation. Starting at the first
+stack key, advance one ticket and 4,096 bytes per page. Require
+both stored tickets to equal the expected page ticket.
+
+On any failure withhold the entire list. Pass the observed keys
+and payloads to the existing stack approval with the independent
+last key, permissions, backing runs and owner decision. This step
+checks the shape and identity of the inventory. Approval still
+compares every byte to the confirmed stack and rechecks the full
+plan. The file owner must recheck its own slots as well.
+
 ## TK-X64-EXEC-STACK-SUPPLY-001
 
 TK-DEC-636 takes the [remaining file image supply](elf-placement.md#tk-linux-elf-image-supply-001)

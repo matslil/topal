@@ -348,13 +348,17 @@ earlier is make-plan ((program, delivery with (storage is Some (31, 8, 62, 4))),
 missing is write-stack ((initial, chosen), (key1, pad4096))
 """)
 
-    def test_storage_receipts(self):
-        # TK-DEC-650. Each stack page must still have its initial ticket.
-        setup = ["stored is startup exec stack-stored"]
+    def held_records(self):
+        setup = []
         for i, (_, _, ticket, base) in enumerate(KEYS):
             header = struct.pack("<8Q", 31, 8, 63, 4 + i, ticket, base, ticket, 8192)
             head = self.bind_bytes(f"head{i}", header, setup)
             setup.append(f"record{i} is {head} concat observed{i}")
+        return setup
+
+    def test_storage_receipts(self):
+        # TK-DEC-650. Each stack page must still have its initial ticket.
+        setup = ["stored is startup exec stack-stored", *self.held_records()]
         cases = []
         for name, pos, value in [("prior", 16, 62), ("crossed", 24, 5),
                                  ("later", 48, 72), ("short", 57, 31), ("dirty", 64, 1)]:
@@ -370,6 +374,40 @@ missing is write-stack ((initial, chosen), (key1, pad4096))
             ("stored ((change2, chosen), record2 select-index (0 .. 4159))", FAILED),
         ], "\n" + "\n".join(setup) + """
 complete is stored ((change2, chosen), record2)
+earlier is make-plan ((program, delivery with (storage is Some (31, 8, 62, 4))), machine-report)
+""")
+
+    def test_storage_inventory(self):
+        # TK-DEC-651. A new complete read of every held slot is needed.
+        setup = self.held_records()
+        cases = []
+        for name, pos, value in [("prior", 16, 62), ("crossed", 24, 4),
+                                 ("later", 48, 73), ("partial", 57, 31),
+                                 ("owner", 8, 9), ("moved", 41, 208)]:
+            setup.append(f"{name} is ((record1 select-index (0 .. {pos})) append {value})"
+                         f" concat (record1 select-index ({pos + 1} .. 4160))")
+            cases.append((f"read-pages (chosen, front append {name} append record2)", []))
+        self.compare_rows(cases + [
+            ("read-pages (chosen, front append record1)", []),
+            ("read-pages (chosen, held append record2)", []),
+            ("read-pages (chosen, front append record2 append record1)", []),
+            ("read-pages (chosen, front append record1 append record1)", []),
+            ("read-pages (chosen, front append shifted append record2)", []),
+            ("read-pages (earlier, held)", []),
+            ("entry-count dirty-pages", 3),
+            ("approve-stack ((after2, chosen), (report with (pages is dirty-pages), granted))", None),
+            ("approve-stack ((after2, chosen), (fresh, unknown))", None),
+            ("approve-stack ((after2, chosen), (fresh with (last is Some key1), granted))", None),
+            ("approve-stack ((after2, chosen), (fresh, granted))", KEY),
+        ], "\n" + "\n".join(setup) + """
+read-pages is startup exec stack-slot-pages
+records : List List Int is Empty
+front is records append record0
+held is front append record1 append record2
+fresh is report with (pages is read-pages (chosen, held))
+shifted is ((record1 select-index (0 .. 32)) append 73) concat (later select-index (33 .. 4160))
+dirty is (record1 select-index (0 .. 4159)) append 1
+dirty-pages is read-pages (chosen, front append dirty append record2)
 earlier is make-plan ((program, delivery with (storage is Some (31, 8, 62, 4))), machine-report)
 """)
 

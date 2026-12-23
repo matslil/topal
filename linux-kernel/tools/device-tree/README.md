@@ -3642,8 +3642,14 @@ eight-byte payloads. The stack cases use the normal fixed plans.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_elf_image.py -f -v ElfImage.test_receipt_limits
-rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_stack_load.py -f -v StackLoad.test_storage_receipts StackLoad.test_slots
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_stack_load.py -f -v StackLoad.test_storage_inventory StackLoad.test_storage_receipts StackLoad.test_slots StackLoad.test_backing
 ```
+
+At [stack handoff](../../design/exec-input.md#tk-x64-exec-stack-handoff-001),
+check the alignment page even though all its expected bytes are zero.
+An incorrect header must invalidate the entire list. An accurate
+header with a changed payload must carry the changed byte through
+to approval, which must withhold the descriptor decision.
 
 In the separate `ElfImage.test_storage_receipts` case, compare
 tickets 22 and 23 with identical page bytes. A stale ticket must

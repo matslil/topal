@@ -685,6 +685,76 @@ complete-stack? is fn ((remaining : List ((Int, Int, Int, Int), List Int), valid
 stack-base is fn ((life : Int, generation : Int, tag : Int, base : Int)) -> Int
   base
 
+# TK-DEC-651. Read a fresh inventory from the same reservation. Keep
+# the owner's actual bytes for the separate comparison at approval.
+stack-record-key is fn (
+  (life : Int, generation : Int, tag : Int, base : Int), index : Int
+) -> (Int, Int, Int, Int)
+  (life, generation, tag + index, base + (4096 * index))
+
+append-stack-record is fn (
+  (life : Int, generation : Int, first : Int, slot : Int, page : Int, base : Int, last : Int, ticket : Int),
+  (storage : (Int, Int, Int, Int), initial : (Int, Int, Int, Int), pages : List ((Int, Int, Int, Int), List Int), bytes : List Int)
+) -> (Boolean, List ((Int, Int, Int, Int), List Int))
+  index is entry-count pages
+  key is (life, generation, page, base)
+  held is stack-held? ((life, generation, first, slot), next-stack-slot (storage, index))
+  same is (key = (stack-record-key (initial, index))) and ((ticket = page) and (last = 4095))
+  held and same
+    false then (false, pages)
+    true then (true, pages append (key, bytes))
+
+read-stack-record is fn (
+  (storage : (Int, Int, Int, Int), initial : (Int, Int, Int, Int), record : List Int),
+  pages : List ((Int, Int, Int, Int), List Int)
+) -> (Boolean, List ((Int, Int, Int, Int), List Int))
+  observed is policy elf-loads observe-slot (4096, record)
+  observed facts
+    None then (false, pages)
+    Some fields then append-stack-record (fields, (storage, initial, pages, observed bytes))
+
+read-stack-inventory is fn (
+  (valid : Boolean, pages : List ((Int, Int, Int, Int), List Int)),
+  input : ((Int, Int, Int, Int), (Int, Int, Int, Int), List Int)
+) -> (Boolean, List ((Int, Int, Int, Int), List Int))
+  valid
+    false then (false, pages)
+    true then read-stack-record (input, pages)
+
+complete-inventory is fn (
+  (valid : Boolean, pages : List ((Int, Int, Int, Int), List Int))
+) -> List ((Int, Int, Int, Int), List Int)
+  empty : List ((Int, Int, Int, Int), List Int) is Empty
+  valid
+    false then empty
+    true then pages
+
+stack-inventory is fn (
+  (entry : EntryProposal, layout : StackLayout, key : (Int, Int, Int, Int), budget : (Int, Int, Int)),
+  records : List List Int
+) -> List ((Int, Int, Int, Int), List Int)
+  empty : List ((Int, Int, Int, Int), List Int) is Empty
+  storage is layout-reservation layout
+  held is records fold (true, empty) { prior, record } read-stack-inventory (prior, (storage, key, record))
+  complete-inventory held
+
+checked-stack-inventory is fn (
+  (entry : EntryProposal, layout : StackLayout, key : (Int, Int, Int, Int), budget : (Int, Int, Int)),
+  records : List List Int
+) -> List ((Int, Int, Int, Int), List Int)
+  empty : List ((Int, Int, Int, Int), List Int) is Empty
+  (4096 * (entry-count records)) = ((stack-stop budget) - (stack-base key))
+    false then empty
+    true then stack-inventory ((entry, layout, key, budget), records)
+
+pub stack-slot-pages is fn (
+  plan : StackPlan, records : List List Int
+) -> List ((Int, Int, Int, Int), List Int)
+  empty : List ((Int, Int, Int, Int), List Int) is Empty
+  plan
+    NoStackPlan then empty
+    PlannedStack fields then checked-stack-inventory (fields, records)
+
 layout-access is fn (
   (window : (Int, Int), files : List (Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int), storage : (Int, Int, Int, Int)),
   (initial : (Int, Int, Int, Int), stop : Int)
