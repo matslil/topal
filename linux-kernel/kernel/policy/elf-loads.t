@@ -1902,6 +1902,111 @@ accept-image is fn (
     UpdatingImage fields then confirm-image (fields, (live, observed))
     otherwise NoPrivateImage
 
+# TK-DEC-650. Decode the owner's independent observation. Only a
+# completed verification can expose the header facts and page together.
+no-record is fn () -> Record (facts : Optional (Int, Int, Int, Int, Int, Int, Int, Int), bytes : List Int)
+  missing : Optional (Int, Int, Int, Int, Int, Int, Int, Int) is None
+  empty : List Int is Empty
+  (facts is missing, bytes is empty)
+
+decode-slot is fn (
+  header : List Int, (width : Int, data : List Int)
+) -> Record (facts : Optional (Int, Int, Int, Int, Int, Int, Int, Int), bytes : List Int)
+  life is slot-word (header, 0)
+  generation is slot-word (header, 8)
+  first is slot-word (header, 16)
+  slot is slot-word (header, 24)
+  page is slot-word (header, 32)
+  base is slot-word (header, 40)
+  ticket is slot-word (header, 48)
+  progress is slot-word (header, 56)
+  empty : List Int is Empty
+  complete is progress = (width * 2)
+  issued is slot-tickets? ((life, generation, first, slot), (page, ticket))
+  geometry is slot-geometry? ((base, width), (empty, data))
+  (complete and issued) and geometry
+    false then no-record ()
+    true then (facts is Some (life, generation, first, slot, page, base, width - 1, ticket), bytes is data)
+
+split-slot is fn (
+  width : Int, (header : List Int, data : List Int)
+) -> Record (facts : Optional (Int, Int, Int, Int, Int, Int, Int, Int), bytes : List Int)
+  segment-octets? header
+    false then no-record ()
+    true then decode-slot (header, (width, data))
+
+pub observe-slot is fn (
+  width : Int, record : List Int
+) -> Record (facts : Optional (Int, Int, Int, Int, Int, Int, Int, Int), bytes : List Int)
+  size is entry-count record
+  (width >= 8) and (size = (64 + width))
+    false then no-record ()
+    true then split-slot (width, (record select-index (0 .. 64), record select-index (64 .. size)))
+
+observed-file is fn (
+  (life : Int, generation : Int, first : Int, slot : Int, page : Int, base : Int, last : Int, ticket : Int),
+  (image : PrivateImage, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int)), part : (Int, Int, Int, Int, Int, Int, Boolean), destination : (Int, Int, Int, Int), bytes : List Int)
+) -> PrivateImage
+  label is (life, generation, first, slot)
+  key is (life, generation, page, base)
+  same is (ticket = (piece-ticket part)) and (file-extent? (destination, (base, last + 1)))
+  same
+    false then NoPrivateImage
+    true then private-image-confirm ((image, live), (label, Some (key, part, destination, bytes)))
+
+destination-width is fn ((base : Int, width : Int, start : Int, flags : Int)) -> Int
+  width
+
+pub private-image-stored is fn (
+  (image : PrivateImage, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))),
+  (part : (Int, Int, Int, Int, Int, Int, Boolean), destination : (Int, Int, Int, Int), record : List Int)
+) -> PrivateImage
+  observed is observe-slot (destination-width destination, record)
+  observed facts
+    None then NoPrivateImage
+    Some fields then observed-file (fields, (image, live, part, destination, observed bytes))
+
+# Require the original reservation in slot order before dropping
+# the slot labels for the existing full-image handoff comparison.
+append-observation is fn (
+  (life : Int, generation : Int, first : Int, slot : Int, page : Int, base : Int, last : Int, ticket : Int),
+  (pages : List ((Int, Int, Int, Int), Int, List Int), bytes : List Int)
+) -> (Boolean, List ((Int, Int, Int, Int), Int, List Int))
+  label is (life, generation, first, slot)
+  held is ((empty? pages) and (slot = 0)) or (same-slot? (file-storage pages, label))
+  held
+    false then (false, pages)
+    true then (true, pages append ((life, generation, page, base), ticket, bytes))
+
+read-observation is fn (
+  pages : List ((Int, Int, Int, Int), Int, List Int), (width : Int, record : List Int)
+) -> (Boolean, List ((Int, Int, Int, Int), Int, List Int))
+  observed is observe-slot (width, record)
+  observed facts
+    None then (false, pages)
+    Some fields then append-observation (fields, (pages, observed bytes))
+
+read-inventory is fn (
+  (valid : Boolean, pages : List ((Int, Int, Int, Int), Int, List Int)), input : (Int, List Int)
+) -> (Boolean, List ((Int, Int, Int, Int), Int, List Int))
+  valid
+    false then (false, pages)
+    true then read-observation (pages, input)
+
+complete-inventory is fn (
+  (valid : Boolean, pages : List ((Int, Int, Int, Int), Int, List Int))
+) -> List ((Int, Int, Int, Int), Int, List Int)
+  empty : List ((Int, Int, Int, Int), Int, List Int) is Empty
+  valid
+    false then empty
+    true then pages
+
+pub private-slot-pages is fn (
+  width : Int, records : List List Int
+) -> List ((Int, Int, Int, Int), Int, List Int)
+  empty : List ((Int, Int, Int, Int), Int, List Int) is Empty
+  complete-inventory (records fold (true, empty) { state, record } read-inventory (state, (width, record)))
+
 match-image-page is fn (
   (remaining : List ((Int, Int, Int, Int), Int, List Int), valid : Boolean), expected : ((Int, Int, Int, Int), Int, List Int)
 ) -> (List ((Int, Int, Int, Int), Int, List Int), Boolean)

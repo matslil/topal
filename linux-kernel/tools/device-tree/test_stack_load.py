@@ -1,5 +1,6 @@
 """TK-X64-EXEC-STACK-001. Independent observations of fixed stack lists."""
 
+import struct
 import unittest
 
 from published_directory import PublishedComparison
@@ -345,6 +346,31 @@ earlier is make-plan ((program, delivery with (storage is Some (31, 8, 62, 4))),
 slot-words is startup exec stack-slot-words
 earlier is make-plan ((program, delivery with (storage is Some (31, 8, 62, 4))), machine-report)
 missing is write-stack ((initial, chosen), (key1, pad4096))
+""")
+
+    def test_storage_receipts(self):
+        # TK-DEC-650. Each stack page must still have its initial ticket.
+        setup = ["stored is startup exec stack-stored"]
+        for i, (_, _, ticket, base) in enumerate(KEYS):
+            header = struct.pack("<8Q", 31, 8, 63, 4 + i, ticket, base, ticket, 8192)
+            head = self.bind_bytes(f"head{i}", header, setup)
+            setup.append(f"record{i} is {head} concat observed{i}")
+        cases = []
+        for name, pos, value in [("prior", 16, 62), ("crossed", 24, 5),
+                                 ("later", 48, 72), ("short", 57, 31), ("dirty", 64, 1)]:
+            setup.append(f"{name} is ((record0 select-index (0 .. {pos})) append {value})"
+                         f" concat (record0 select-index ({pos + 1} .. 4160))")
+            cases.append((f"stored ((change0, chosen), {name})", FAILED))
+        self.compare_rows(cases + [
+            ("ask-stack (stored ((change0, chosen), record0), chosen)", Some(KEYS[1])),
+            ("ask-stack (stored ((change1, chosen), record1), chosen)", Some(KEYS[2])),
+            ("approve-stack ((complete, chosen), (report, granted))", KEY),
+            ("stored ((change0, earlier), record0)", FAILED),
+            ("stored ((change1, chosen), record0)", FAILED),
+            ("stored ((change2, chosen), record2 select-index (0 .. 4159))", FAILED),
+        ], "\n" + "\n".join(setup) + """
+complete is stored ((change2, chosen), record2)
+earlier is make-plan ((program, delivery with (storage is Some (31, 8, 62, 4))), machine-report)
 """)
 
     def test_backing(self):

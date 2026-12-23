@@ -646,6 +646,25 @@ pub stack-confirm is fn (
     NoStackChange then NoStackLoad
     StagedStack fields then confirm-stack (fields, (current, slot, key, observed))
 
+# TK-DEC-650. The stack has exactly one ticket per occupied page.
+stored-stack is fn (
+  (life : Int, generation : Int, first : Int, slot : Int, page : Int, base : Int, last : Int, ticket : Int),
+  (change : StackChange, current : StackPlan, bytes : List Int)
+) -> StackLoad
+  label is (life, generation, first, slot)
+  key is (life, generation, page, base)
+  (ticket = page) and (last = 4095)
+    false then NoStackLoad
+    true then stack-confirm ((change, current), (label, key, bytes))
+
+pub stack-stored is fn (
+  (change : StackChange, current : StackPlan), record : List Int
+) -> StackLoad
+  observed is policy elf-loads observe-slot (4096, record)
+  observed facts
+    None then NoStackLoad
+    Some fields then stored-stack (fields, (change, current, observed bytes))
+
 stack-held? is fn (key : (Int, Int, Int, Int), held : Optional (Int, Int, Int, Int)) -> Boolean
   held
     None then false

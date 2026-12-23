@@ -574,6 +574,35 @@ verification and later comparison. The issued values alone cannot
 confirm storage. Preserve the independent [receipt and inventory
 checks](#tk-linux-elf-private-image-001) and owner lifetime rules.
 
+## TK-LINUX-ELF-SLOT-RECEIPT-001
+
+TK-DEC-650 consumes an independent observation of a [private
+slot](#tk-linux-elf-slot-bytes-001). The owner copies all 64 header
+bytes and the entire page together while it excludes other users
+and holds the same backing. Accept exactly the declared page width
+after the header, with every element in 0..255. Decode the eight
+header fields little-endian. Require valid [shared input
+facts](#tk-linux-elf-slot-words-001) and progress exactly twice the
+page width. Partial writes, partial verification, erasure and empty
+headers cannot return a receipt. A malformed observation withholds
+the identity and the payload together.
+
+The file owner still needs the transfer's piece and destination
+from the independently retained request. Check the observed current
+ticket against that piece, even on a zero fill. Use the observed
+reservation, slot, page key and complete payload with the existing
+[confirmation](#tk-linux-elf-image-slot-001). Recheck the live
+owners, retained transfer, whole page and destination before
+advancing. Never reconstruct observed bytes from the offer.
+
+For the [final inventory](#tk-linux-elf-private-image-001) take new
+observations in slot order beginning at zero. Require a common
+first file ticket and the expected slot index on every page. Drop
+the entire inventory on failure. Preserve the final receipt, original
+layout and exact ordered comparison of all keys, last tickets and
+payloads against the retained image. A matching byte record alone
+cannot establish exclusivity, physical identity or freshness.
+
 ## TK-LINUX-ELF-IMAGE-ACCESS-001
 
 TK-DEC-643 describes the requested access at entry for a

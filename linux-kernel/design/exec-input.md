@@ -460,6 +460,13 @@ supplies 512 zero prior words. Keep the reservation's first file
 ticket and use this page's ticket for both its key and single write.
 Withhold all words when the plan, key or offer fails.
 
+TK-DEC-650 takes a [complete slot observation](elf-placement.md#tk-linux-elf-slot-receipt-001)
+for each stack confirmation. Require the 4,096-byte payload and
+the same first and current page ticket. Compare the observed
+reservation, slot, page key and bytes with the pending change
+under its original plan. A different ticket cannot confirm a
+stack page even if the entire payload agrees.
+
 ## TK-X64-EXEC-STACK-ACCESS-001
 
 TK-DEC-644 requires a complete observation of entry permissions

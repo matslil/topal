@@ -3631,6 +3631,27 @@ confirms a zero fill. All stack pages have zero prior words. Missing
 or stale offers must return `(None, Empty)`. These comparisons leave
 storage and publication to the owner.
 
+## Check complete slot observations
+
+Use the [same tool builds and bounds](#check-storage-words-from-current-offers).
+Review the [file and boundary cases](test_elf_image.py) and the
+[stack pages](test_stack_load.py). Each caller builds the header
+from eight little-endian fields and supplies the expected bytes
+independently. The boundary case uses just the file policy and
+eight-byte payloads. The stack cases use the normal fixed plans.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_elf_image.py -f -v ElfImage.test_receipt_limits
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_stack_load.py -f -v StackLoad.test_storage_receipts StackLoad.test_slots
+```
+
+In the separate `ElfImage.test_storage_receipts` case, compare
+tickets 22 and 23 with identical page bytes. A stale ticket must
+fail even when the owner, slot and page key agree. Preserve the
+[interrupted comparison](../../step-4-runtime-environments.md#reading-complete-storage-receipts)
+as partial evidence. The two interpreter answers establish no
+compiled result.
+
 ## Check every private image page
 
 Review the [image cases](test_elf_image.py), [shared page data](test_elf_pages.py)

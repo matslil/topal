@@ -1,5 +1,6 @@
 """TK-LINUX-ELF-PRIVATE-IMAGE-001. Recheck all logical pages at handoff."""
 
+import struct
 import unittest
 
 from published_directory import PublishedComparison
@@ -137,6 +138,64 @@ slot-words is policy elf-loads private-image-words
 expired is current with (successor is Some (31, 9))
 """)
 
+    def test_storage_receipts(self):
+        # TK-DEC-650. The zero tail leaves the bytes unchanged. Only
+        # the ticket distinguishes the two complete observations.
+        setup = ["stored is policy elf-loads private-image-stored",
+                 "step is policy elf-loads private-image-step",
+                 "stale is current with (successor is Some (31, 9))"]
+        for i, data in enumerate(("prefix", "page", "page", "blank")):
+            slot, page, base = (0, 21, 256) if i < 3 else (1, 24, 384)
+            header = struct.pack("<8Q", 31, 8, 21, slot, page, base, 21 + i, 256)
+            head = self.bind_bytes(f"head{i}", header, setup)
+            setup.extend([f"record{i} is {head} concat sample{data}",
+                          f"part{i} is {display(PARTS[i])}",
+                          f"dest{i} is {display(DESTINATIONS[i])}"])
+        cases = [
+            (f"step (stored ((change{i}, current), (part{i}, dest{i}, record{i})), current)", step)
+            for i, step in enumerate(("ReadImageFile", "FillImageZeros", "FillImageZeros",
+                                      "ObserveImageStorage"))
+        ]
+        for name, pos, value in [
+                ("owner", 8, 9), ("reservation", 16, 20), ("slot", 24, 2),
+                ("address", 40, 0), ("crossed", 32, 23), ("partial", 57, 0),
+                ("past", 56, 8), ("large", 7, 256), ("padding", 64, 1),
+                ("negative", 65, "(0 - 1)")]:
+            setup.append(f"{name} is ((record3 select-index (0 .. {pos})) append {value})"
+                         f" concat (record3 select-index ({pos + 1} .. 192))")
+            cases.append((f"stored ((change3, current), (part3, dest3, {name}))", FAILED))
+        self.compare_rows(cases + [
+            ("stored ((change2, current), (part2, dest2, record1))", FAILED),
+            ("stored ((change1, current), (part1, dest1, record2))", FAILED),
+            ("stored ((change2, current), (part1, dest2, record1))", FAILED),
+            ("stored ((change2, current), (part2, dest1, record2))", FAILED),
+            ("stored ((change3, stale), (part3, dest3, record3))", FAILED),
+            ("stored ((change3, current), (part3, dest3, record3 append 0))", FAILED),
+            ("stored ((change3, current), (part3, dest3, record3 select-index (0 .. 191)))", FAILED),
+            ("invalid facts", "None"), ("invalid bytes", "Empty"),
+            ("bad-header facts", "None"), ("bad-header bytes", "Empty"),
+            ("bad-data facts", "None"), ("bad-data bytes", "Empty"),
+            ("approved proposal", display(PROPOSAL)),
+            ("missing proposal", "None"), ("dirty proposal", "None"),
+            ("old proposal", "None"),
+            *((f"read-pages (128, raw {items})", "Empty") for items in (
+                "append record3 append record2", "append record2 append record2",
+                "append record2 append reservation", "append record2 append partial append record3")),
+        ], "\n" + "\n".join(setup) + """
+observe is policy elf-loads observe-slot
+invalid is observe (128, partial)
+bad-header is observe (128, large)
+bad-data is observe (128, negative)
+raw : List List Int is Empty
+read-pages is policy elf-loads private-slot-pages
+front-only is raw append record2
+all-pages is read-pages (128, front-only append record3)
+approved is check-image ((after3, current), report with (pages is all-pages))
+missing is check-image ((after3, current), report with (pages is read-pages (128, front-only)))
+dirty is check-image ((after3, current), report with (pages is read-pages (128, front-only append padding)))
+old is check-image ((after3, current), report with (pages is read-pages (128, raw append record1 append record3)))
+""")
+
     def test_word_bounds(self):
         # A value outside one byte or one unsigned fact must refuse the
         # entire offer, even when truncating it would give a valid input.
@@ -171,6 +230,29 @@ one-byte : List Int is Empty
 pair is one-byte append 255 append 255
 eight is (pair concat pair) concat (pair concat pair)
 """)
+
+    def test_receipt_limits(self):
+        # A minimal page at the top of the unsigned range exercises
+        # header decoding independently of the ELF example.
+        maximum = 2**64 - 1
+        base = maximum - 15
+        first = maximum - 2
+        header = (maximum, 1, first, 0, first, base, maximum, 16)
+        payload = bytes(range(248, 256))
+        setup = ["observe is policy elf-loads observe-slot"]
+        cases = []
+        for i, (position, value) in enumerate([
+                (7, 16), (7, 8), (7, 24), (5, base + 8), (5, base + 1),
+                (2, 0), (3, 1), (6, first - 1), (0, 0)]):
+            fields = list(header)
+            fields[position] = value
+            data = self.bind_bytes(f"limit{i}", struct.pack("<8Q", *fields) + payload, setup)
+            setup.append(f"result{i} is observe (8, {data})")
+            facts = Some((*header[:6], 7, maximum)) if i == 0 else None
+            cases.extend([(f"result{i} facts", display(facts)),
+                          (f"result{i} bytes", display(payload if i == 0 else []))])
+        self.compare_text("\n".join(setup) + "\n(" + ", ".join(q for q, _ in cases) + ")\n",
+                          POLICY, [LOADS], "(" + ", ".join(v for _, v in cases) + ")", check_file=True)
 
     def test_supply(self):
         # TK-DEC-635. Four pieces occupy only two pages. A zero fill

@@ -961,6 +961,36 @@ physical frame ownership, installation and the entry transition
 unverified. The full-size stack and paired reader comparisons above
 check the outgoing values only.
 
+### Reading complete storage receipts
+
+[TK-DEC-650](design/elf-placement.md#tk-linux-elf-slot-receipt-001)
+reads the owner's complete header and page. The [file
+test](tools/device-tree/test_elf_image.py) uses four observations.
+Tickets 22 and 23 leave identical bytes in slot zero. Substituting
+one observation for the other failed at the piece check and using
+22 at final handoff withheld the proposal. Missing or reordered
+pages, a changed reservation and an incomplete second record could
+not deliver the image. Both interpreter modes passed. The bounded
+runner then reported signal 15 for its direct child before confirming
+the first compiled build of `ElfImage.test_storage_receipts`. The
+cause and both compiled results remain open. The remaining cases
+in that invocation did not start.
+
+The independent eight-byte boundary case accepted the maximum
+unsigned ticket and returned all eight high-valued octets. It
+withheld both facts and data for a wrapping end, misaligned base,
+wrong progress or inconsistent ticket order. The [stack
+test](tools/device-tree/test_stack_load.py) confirmed three 4,096-byte
+records in slots 4 through 6. Changing the first page's current
+ticket alone failed. A stale plan, wrong slot, partial verification,
+changed padding and a short top page also failed.
+
+The boundary, stack receipt and stack slot cases passed both
+interpreter modes and both hosted x86-64 builds, manifests and
+exact results at `-O0` and `-O2`. These [synthetic observations](tools/device-tree/README.md#check-complete-slot-observations)
+use the existing 512 MiB budget without swap and 60 seconds per
+invocation. They cannot establish that a live owner read its backing.
+
 ### Distinguishing reader loss from a failed load
 
 The [two readers](tools/device-tree/README.md#check-entry-from-private-reads)

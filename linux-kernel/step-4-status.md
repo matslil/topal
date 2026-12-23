@@ -700,8 +700,12 @@ now writes, verifies and erases private page bytes in an ordinary
 x86-64 array test. The [file and stack owners](step-4-runtime-environments.md#preparing-words-from-file-and-stack-offers)
 derive its shared inputs, prior words and proposed words from
 current offers. The [two-slot comparison](step-4-runtime-environments.md#passing-the-file-offers-to-two-storage-slots)
-passes typed file offers into the compiled action. Returning receipts
-to a live loader and installing the occupied pages remain open.
+passes typed file offers into the compiled action. The [receipt
+reader](step-4-runtime-environments.md#reading-complete-storage-receipts)
+checks the header and page for each transfer. Both compiled results
+for the synthetic file receipt case remain open after signal 15.
+Returning receipts to a live loader and installing the occupied
+pages remain open.
 The [requested access ranges](step-4-elf-interpreter.md#computing-the-requested-access-at-entry)
 cover the complete memory extent of each load and the occupied
 stack. [Descriptor approval](step-4-runtime-environments.md#checking-access-before-descriptor-approval)
