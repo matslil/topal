@@ -270,7 +270,25 @@ This admission rule concerns the private page builder. A standalone
 logical [segment comparison](#tk-linux-elf-segments-001) can still
 inspect a prefix with a short grant and must refuse completion on
 exhaustion. The owner retains control of unused tickets and supplies
-a separate grant for [stack construction](exec-input.md#tk-x64-exec-stack-001).
+the [unused suffix](#tk-linux-elf-image-supply-001) for
+[stack construction](exec-input.md#tk-x64-exec-stack-supply-001).
+
+## TK-LINUX-ELF-TICKET-RANGE-001
+
+TK-DEC-637 makes the ticket calculation available for a separate
+[numeric compilation check](../../docs/systems-profile.md#owned-runtime-for-pure-numeric-libraries).
+Use the same calculation as [page admission](#tk-linux-elf-page-demand-001).
+Given the first ticket, file piece count, zero piece count and
+exclusive stop, require both counts to be nonnegative and at least
+one to be positive. The first ticket must be positive. Accept exactly
+when the sum of the first three inputs is at most the stop.
+
+The portable calculation uses exact integers. For four unsigned
+64-bit arguments the two counts can total 65 bits and adding the
+first ticket can require 66. A target with a different word width
+must establish its own bounds. The Boolean answer grants no tickets.
+Admission still requires a current reservation and a positive page
+count. It uses the exact end from the same calculation.
 
 ## TK-LINUX-ELF-PRIVATE-PAGE-001
 

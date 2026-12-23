@@ -774,7 +774,7 @@ no-segment is fn () -> Record (part : Optional (Int, Int, Int, Int, Int, Int, Bo
   missing : Optional (Int, Int, Int, Int) is None
   (part is empty, read is absent, destination is missing)
 
-piece-size is fn (left : Int, limit : Int) -> Int
+smaller is fn (left : Int, limit : Int) -> Int
   left < limit
     true then left
     false then limit
@@ -787,11 +787,11 @@ segment-piece is fn (
   position is start + used
   base is page-start (position, page)
   within is position - base
-  available is piece-size (page - within, limit)
+  available is smaller (page - within, limit)
   target is Some (base, page, within, flags)
   used < stored
-    true then file-piece ((tag, object, description, index, used, offset, target), piece-size (stored - used, available))
-    false then (part is Some (tag, object, description, index, used, piece-size (total - used, available), true), read is absent, destination is target)
+    true then file-piece ((tag, object, description, index, used, offset, target), smaller (stored - used, available))
+    false then (part is Some (tag, object, description, index, used, smaller (total - used, available), true), read is absent, destination is target)
 
 file-piece is fn (
   (tag : Int, object : Int, description : Int, index : Int, used : Int, offset : Int, target : Optional (Int, Int, Int, Int)), count : Int
@@ -1025,7 +1025,7 @@ remaining-pieces is fn ((pages : Int, tail : Int), (width : Int, limit : Int)) -
   (pages * (units (width, limit))) + (units (tail, limit))
 
 source-pieces is fn ((start : Int, amount : Int), (width : Int, limit : Int)) -> Int
-  first is piece-size (amount, width - (start - (page-start (start, width))))
+  first is smaller (amount, width - (start - (page-start (start, width))))
   width = 0
     true then 0
     false then (units (first, limit)) + (remaining-pieces ((amount - first) /% width, (width, limit)))
@@ -1274,15 +1274,34 @@ retain-page is fn ((session : LoadSession, previous : Optional ((Int, Int, Int, 
     NoLoadSession then NoPageLoad
     otherwise LoadingPages (session, previous, last)
 
+# TK-DEC-637. Retain the full sum until the exclusive stop is checked.
+# Zero cannot be the end of a nonempty interval of positive tickets.
+bounded-ticket-end is fn (end : Int, stop : Int) -> Int
+  end <= stop
+    true then end
+    false then 0
+
+positive-ticket-end is fn ((first : Int, pieces : Int, stop : Int)) -> Int
+  (smaller (first, pieces)) > 0
+    false then 0
+    true then bounded-ticket-end (first + pieces, stop)
+
+piece-ticket-end is fn ((first : Int, reads : Int, zeros : Int, stop : Int)) -> Int
+  (smaller (reads, zeros)) >= 0
+    false then 0
+    true then positive-ticket-end (first, reads + zeros, stop)
+
+pub page-tickets-fit? is fn ((first : Int, reads : Int, zeros : Int, stop : Int)) -> Boolean
+  (piece-ticket-end (first, reads, zeros, stop)) > 0
+
 # TK-DEC-596. Admit the entire construction before starting a read.
 # Confine the session to precisely the tickets in the calculation.
 page-ticket-end is fn (
   (pages : Int, reads : Int, zeros : Int), (first : Int, stop : Int)
 ) -> Int
-  end is first + reads + zeros
-  ((pages > 0) and (first > 0)) and ((first < end) and (end <= stop))
+  pages > 0
     false then 0
-    true then end
+    true then piece-ticket-end (first, reads, zeros, stop)
 
 page-ticket-limit is fn (
   demand : Optional (Int, Int, Int), grant : (Int, Int)

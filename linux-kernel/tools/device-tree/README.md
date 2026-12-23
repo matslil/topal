@@ -3452,10 +3452,29 @@ missing zero ticket must give `NoPageLoad` before any file read.
 The [construction case](#check-private-page-construction) then uses
 exactly the four tickets needed for the two-page example.
 
+For the [ticket interval](../../design/elf-placement.md#tk-linux-elf-ticket-range-001)
+check the two counts independently, including a negative count offset
+by a positive one. Compare the remaining capacity by subtraction.
+Check the paired load with four tickets left at the top of the
+unsigned 64-bit range, then move the first ticket forward by one.
+Only the first case should issue a request.
+
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_elf_demand.py -f -v \
   ElfDemand.test_sets ElfDemand.test_boundaries ElfDemand.test_large \
-  ElfDemand.test_grants ElfDemand.test_page_crossing
+  ElfDemand.test_ticket_range ElfDemand.test_grants ElfDemand.test_page_crossing
+```
+
+For the separate [compiler test](../../../src/topal-compiler/src/systems_word_predicate.rs)
+review the complete source module and the numeric helpers reachable
+from `page-tickets-fit?`. The selected test checks the four word
+conversions, storage bound and generated x86-64 LLVM with the verifier.
+Use the approved compiler budget. Expect one matching test. This
+check does not install or run the component.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 1455M -- env RUST_MIN_STACK=16777216 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_DEV_CODEGEN_UNITS=1024 CARGO_INCREMENTAL=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_PROFILE_TEST_CODEGEN_UNITS=1024 cargo test --locked --offline -j1 -p topal-compiler --lib -- --exact --test-threads=1 \
+  systems_numeric_library::predicate::tests::elf_page_tickets_keep_both_carries_before_comparing_the_stop
 ```
 
 ## Check private page construction

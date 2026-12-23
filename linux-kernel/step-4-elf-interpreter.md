@@ -1129,6 +1129,42 @@ reject an incomplete plan when the tickets run out. These checks
 used both interpreter paths and both hosted profiles under the
 same resource limits. They do not measure live page availability.
 
+### Checking the ticket sum at full word width
+
+[TK-DEC-637](design/elf-placement.md#tk-linux-elf-ticket-range-001)
+uses one calculation for the public predicate, private page
+admission and the image owner's remaining capacity. For a first
+ticket of `2^64 - 5`, two file pieces and two zero fills fit exactly
+before the exclusive stop `2^64 - 1`. The [paired case](tools/device-tree/test_elf_demand.py)
+requested the first 232 bytes. Moving the first ticket forward by
+one left no session, request or destination.
+
+The [hosted comparison](tools/device-tree/README.md#check-page-and-ticket-counts)
+checked 17 combinations by subtracting from the stop independently.
+With the first ticket and both counts each equal to `2^64 - 1`,
+the sum exceeds any unsigned 64-bit stop. Ordinary Topal accepts
+the exact larger stop and rejects one less. All six demand cases,
+the four [private image cases](tools/device-tree/README.md#check-every-private-image-page)
+and the [paired publication case](tools/device-tree/README.md#check-entry-from-private-reads)
+passed both interpreter modes, hosted x86-64 builds, manifests and
+exact results at `-O0` and `-O2` under 512 MiB without swap and 60
+seconds per invocation.
+
+The [seven-window comparison](tools/device-tree/README.md#compare-the-seven-window-inputs-and-expected-answer)
+still has a 32,727-byte caller and the same expected output. The
+input SHA-256 including the changed module is
+`c2c38a9179040e94e8d30f89c8128be68f4d45cebc8ce2f79c7b97a08f812398`.
+This check covered only source and expected output.
+
+The [compiler test](../src/topal-compiler/src/systems_word_predicate.rs)
+selected `page-tickets-fit?` from the complete module. The two
+additions require up to 65 and 66 bits. The compiler bounded their
+temporary storage at 640 bytes. Four word conversions use another
+96 bytes and the header uses 32, for a total of 768 bytes. The
+test checked the argument order, Boolean result conversion and
+LLVM verification under 1,455 MiB without swap. This isolated
+x86-64 result leaves stack bounds, execution and publication open.
+
 ### Building private pages
 
 [TK-DEC-589](design/elf-placement.md#tk-linux-elf-private-page-001)

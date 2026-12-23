@@ -101,16 +101,38 @@ refused is joint (inputs, space with (low is 28672))
             ("need (reserved0, (main-key, 16384))", Some((end // width, 1, end // width))),
         ], example(0, 9, 8, end - 9, width, 2 * end))
 
+    def test_ticket_range(self):
+        # TK-DEC-637. Check available capacity by subtraction, without
+        # wrapping either sum or enumerating the declared pieces.
+        high = 2**64 - 1
+        cases = []
+        for first, reads, zeros, stop in [
+            (11, 2, 2, 15), (11, 2, 2, 14), (11, 2, 2, 16),
+            (11, 0, 0, 15), (11, -1, 2, 15), (11, 2, -1, 15),
+            (0, 2, 2, 15), (-1, 2, 2, 15), (11, 1, 0, -1),
+            (1, 0, high - 1, high), (1, high - 1, 0, high),
+            (high - 4, 2, 2, high), (high - 3, 2, 2, high),
+            (1, high, 1, high), (high, high, high, high),
+            (high, high, high, 3 * high), (high, high, high, 3 * high - 1),
+        ]:
+            fits = (first > 0 and reads >= 0 and zeros >= 0 and (reads > 0 or zeros > 0)
+                    and reads <= stop - first - zeros)
+            cases.append((f"fits ({first}, {reads}, {zeros}, {stop})", fits))
+        self.compare_rows(cases, "\nfits is policy elf-loads page-tickets-fit?\n")
+
     def test_grants(self):
         # A pair needs four tickets across three pages. A direct load
         # needs both its file piece and its zero-only second segment.
         first = Some((11, 8, 41, 0, 232))
+        high = 2**64 - 1
         cases = [
             ("pair-start read", first), ("larger read", first), ("one-start read", first),
+            ("last-start read", Some((high - 4, 8, 41, 0, 232))),
             ("short-direct", "NoPageLoad"), ("small read", None), ("small part", None),
             ("small destination", None),
         ]
-        bindings = [ADMIT, """
+        bindings = [ADMIT, f"""
+last-start is ask (begin ((reserved, copied), (paired, {high - 4}, {high}, 256)), paired)
 pair-start is ask (begin ((reserved, copied), (paired, 11, 15, 256)), paired)
 larger is ask (begin ((reserved, copied), (paired, 11, 99, 256)), paired)
 one-start is ask (begin ((direct, copied), (current, 11, 13, 256)), current)
@@ -120,6 +142,7 @@ lost is paired with (files is main-key)
 old is paired with (successor is Some (31, 7))
 """]
         for i, args in enumerate([
+            f"paired, {high - 3}, {high}, 256",
             "paired, 11, 14, 256", "paired, 11, 15, 231", "paired, 11, 11, 256",
             "paired, 0, 15, 256", "paired, -1, 15, 256", "paired, 11, 10, 256",
             "paired, 11, 15, 0", "paired, 11, 15, -1", "lost, 11, 15, 256", "old, 11, 15, 256",

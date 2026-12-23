@@ -648,7 +648,9 @@ also splits stored bytes and zeros at the placed page boundary.
 The [resource calculation](step-4-elf-interpreter.md#counting-pages-and-piece-tickets)
 counts segment pages, reads and zero pieces without expanding the
 declared memory intervals. A short ticket grant stops private page
-construction before its first read.
+construction before its first read. The [ticket comparison](step-4-elf-interpreter.md#checking-the-ticket-sum-at-full-word-width)
+also passed isolated x86-64 LLVM verification with a 66-bit sum and
+a 768-byte temporary storage bound. Freestanding execution remains open.
 The [private page check](step-4-elf-interpreter.md#building-private-pages)
 compares the whole page, including earlier bytes and zero padding,
 before advancing to the next piece.
