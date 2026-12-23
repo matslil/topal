@@ -954,12 +954,9 @@ comparison profile. The original 2,206 successes and 58 refusals
 still matched. The new comparison required 260 successes and four
 refusals. Both reproduced the same storage object and bounds.
 
-The small file request uses independent expected confirmations to
-advance the loader. This checks its actual outgoing data against
-ordinary compiled stores. It leaves the return of live receipts,
-physical frame ownership, installation and the entry transition
-unverified. The full-size stack and paired reader comparisons above
-check the outgoing values only.
+This first version used independent expected confirmations to
+advance the loader. The [updated comparison](#returning-the-stored-bytes-to-the-loader)
+now supplies observations of the arrays instead.
 
 ### Reading complete storage receipts
 
@@ -990,6 +987,40 @@ interpreter modes and both hosted x86-64 builds, manifests and
 exact results at `-O0` and `-O2`. These [synthetic observations](tools/device-tree/README.md#check-complete-slot-observations)
 use the existing 512 MiB budget without swap and 60 seconds per
 invocation. They cannot establish that a live owner read its backing.
+
+### Returning the stored bytes to the loader
+
+The [fixed Topal request](tools/toolchain-gate-builder/tests/x86_64/slot-offers.t)
+now gets the first transfer with empty application input. After each
+of the first three transfers the [test](tools/toolchain-gate-builder/tests/image_slots.rs)
+reads the complete 192-byte record from the [array owner](tools/toolchain-gate-builder/tests/x86_64/image_slots.c).
+It compares that record with independent expected bytes in Rust.
+It then passes the observed records to the interpreter as application
+input, with three decimal digits per byte. Only the pure loader
+decisions are recomputed. The owner performs each transfer once.
+The loader uses each of the first two observations of slot zero as
+the prior contents for the next update to that same page.
+
+After transfer four, the owner compares both slots again and supplies
+two separate observations before erasure. The [receipt reader](#reading-complete-storage-receipts)
+checks all four transfers. The complete handoff uses the last two
+observations and the expected segment layout. Only then did the
+loader return storage `(31, 8, 21, 2)`. Replacing the third record
+with the second withheld transfer four. Changing the fourth slot
+index, omitting the last inventory record, changing the first page's
+padding or reversing the inventory withheld delivery.
+
+The interpreter rejected nested decisions and a three-operand helper
+before the array caller started. Splitting decisions and packaging
+the helper input resolved both. With the [same bounded profiles](#passing-the-file-offers-to-two-storage-slots)
+both exact tests passed. The 260 accepted and four refused storage
+calls, 2,206 accepted and 58 refused controls, object digest and both
+resource bounds remained unchanged. The loader runs in the hosted
+interpreter. The compiled action runs on ordinary x86-64 arrays.
+This gives no compiled result for the interrupted file comparison.
+The full-size stack and paired readers still need an exchange with
+their storage owner. Live frame ownership, installation, permissions
+and application entry remain open.
 
 ### Distinguishing reader loss from a failed load
 

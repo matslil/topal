@@ -2,16 +2,16 @@
 //! TOPAL-SYSTEMS-REGION-UNSIGNED-001. One closed source file and plain arrays.
 
 use std::fs;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 use topal_compiler::{
     LlvmTools, SystemsSourceLibraryInput, build_systems_region_framed_action_library,
     inspect_systems_region_read_only_data, verify_systems_region_framed_action_library,
 };
-use topal_language::interpreter::{Session, Value};
-use topal_language::modules::resolve_source_file;
+use topal_interpreter::{EvaluationRequest, Interpreter};
+use topal_language::interpreter::Value;
 
 struct Scratch(PathBuf);
 
@@ -111,9 +111,7 @@ fn append_words(frame: &mut Vec<u8>, values: &[Value]) {
     }
 }
 
-// TK-LINUX-ELF-SLOT-WORDS-001. Resolve only the fixed application and
-// the single policy module. Transfer values directly, without text parsing.
-fn loader_values() -> Vec<u8> {
+fn policy_library() -> Scratch {
     let root = Scratch::new();
     let policy = root.0.join("policy");
     fs::create_dir(&policy).unwrap();
@@ -122,55 +120,148 @@ fn loader_values() -> Vec<u8> {
         include_str!("../../../kernel/policy/elf-loads.t"),
     )
     .unwrap();
-    let mut trace = std::io::sink();
-    let source = include_str!("x86_64/slot-offers.t");
-    let file = resolve_source_file(source, Some(&root.0), &mut trace).unwrap();
-    let result = file
-        .evaluate(&mut Session::default(), &mut trace)
-        .unwrap_or_else(|error| panic!("{}", error.render("slot-offers.t")));
+    root
+}
+
+enum Reply {
+    Transfer(Vec<u8>),
+    Delivered,
+    Refused,
+}
+
+// TK-LINUX-ELF-SLOT-RECEIPT-001. Only the application input varies.
+// The storage arrays never supply source, file names or operations.
+fn loader_values(root: &Scratch, records: &[[u8; 192]]) -> Reply {
+    use std::fmt::Write as _;
+    assert!(records.len() <= 6);
+    let mut text = String::new();
+    for byte in records.iter().flatten() {
+        write!(&mut text, "{byte:03}").unwrap();
+    }
+    let request = EvaluationRequest {
+        source: include_str!("x86_64/slot-offers.t"),
+        source_name: "slot-offers.t",
+        library_root: Some(&root.0),
+        application_input: Some(&text),
+    };
+    let result = Interpreter::new()
+        .evaluate(request, &mut std::io::sink())
+        .unwrap_or_else(|error| panic!("{error}"));
+    let reply = tuple(&result, 2);
+    let fields = tuple(&reply[0], 2);
+    let Value::Optional { payload: facts, .. } = &fields[0] else {
+        panic!("expected transfer facts");
+    };
+    let Value::List { entries, .. } = &fields[1] else {
+        panic!("expected a list of words");
+    };
+    let Value::Optional { payload: held, .. } = &reply[1] else {
+        panic!("expected a storage decision");
+    };
     let mut frame = Vec::new();
-    for offer in tuple(&result, 4) {
-        let fields = tuple(offer, 2);
-        let Value::Optional {
-            payload: Some(data),
-            ..
-        } = &fields[0]
-        else {
-            panic!("missing file transfer");
-        };
+    if let Some(data) = facts {
+        assert!(held.is_none());
         append_words(&mut frame, tuple(data, 8));
-        let Value::List { entries, .. } = &fields[1] else {
-            panic!("expected a list of words");
-        };
         assert_eq!(entries.len(), 16);
         for entry in entries {
             append_words(&mut frame, tuple(entry, 3));
         }
+        assert_eq!(frame.len(), (8 + 16 * 3) * 8);
+        return Reply::Transfer(frame);
     }
-    assert_eq!(frame.len(), 4 * (8 + 16 * 3) * 8);
-    frame
+    assert!(entries.is_empty());
+    if let Some(storage) = held {
+        append_words(&mut frame, tuple(storage, 4));
+        assert_eq!(frame, [31_u64, 8, 21, 2].map(u64::to_le_bytes).concat());
+        return Reply::Delivered;
+    }
+    Reply::Refused
 }
 
-#[test]
-fn loader_to_private_slots() {
-    let frame = loader_values();
-    let work = Scratch::new();
-    let mut child = Command::new(build_caller(&work))
-        .arg("loader")
-        .current_dir(&work.0)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let sent = child.stdin.take().unwrap().write_all(&frame);
-    let result = child.wait_with_output().unwrap();
-    sent.unwrap();
-    assert!(result.status.success(), "{}", result.status);
+// Close the pipes on an assertion failure as well. The caller only
+// waits for the next fixed-size frame or EOF before retiring storage.
+struct Caller(Child);
 
+impl Drop for Caller {
+    fn drop(&mut self) {
+        drop(self.0.stdin.take());
+        drop(self.0.stdout.take());
+        let _ = self.0.wait();
+    }
+}
+
+fn expected_records() -> [[u8; 192]; 4] {
     let mut prefix = [0_u8; 128];
     prefix[4..68].copy_from_slice(&b"abcdefgh".repeat(8));
     let mut page = prefix;
     page[68..124].copy_from_slice(&b"klmnopqr".repeat(7));
     page[124..126].copy_from_slice(b"st");
-    assert_eq!(result.stdout, [prefix, page, page, [0; 128]].concat());
+    let mut records = [[0_u8; 192]; 4];
+    for (i, bytes) in [prefix, page, page, [0; 128]].iter().enumerate() {
+        let (slot, first, base) = if i == 3 { (1, 24, 384) } else { (0, 21, 256) };
+        let header = [31_u64, 8, 21, slot, first, base, 21 + i as u64, 256];
+        records[i][..64].copy_from_slice(&header.map(u64::to_le_bytes).concat());
+        records[i][64..].copy_from_slice(bytes);
+    }
+    records
+}
+
+#[test]
+fn loader_to_private_slots() {
+    let root = policy_library();
+    let mut records = [[0_u8; 192]; 6];
+    let mut reply = loader_values(&root, &[]);
+    assert!(matches!(reply, Reply::Transfer(_)));
+    let work = Scratch::new();
+    let mut caller = Caller(
+        Command::new(build_caller(&work))
+            .arg("loader")
+            .current_dir(&work.0)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let expected = expected_records();
+    let mut input = caller.0.stdin.take().unwrap();
+    let mut output = caller.0.stdout.take().unwrap();
+    for piece in 0..4 {
+        let Reply::Transfer(frame) = &reply else {
+            panic!("missing file transfer {piece}");
+        };
+        input.write_all(frame).unwrap();
+        output.read_exact(&mut records[piece]).unwrap();
+        assert_eq!(records[piece], expected[piece]);
+        if piece < 3 {
+            reply = loader_values(&root, &records[..=piece]);
+        }
+    }
+    // The final inventory comes from new observations of both arrays.
+    for slot in 0..2 {
+        output.read_exact(&mut records[4 + slot]).unwrap();
+        assert_eq!(records[4 + slot], expected[2 + slot]);
+    }
+    assert!(matches!(loader_values(&root, &records), Reply::Delivered));
+    drop(input);
+    assert_eq!(output.read(&mut [0]).unwrap(), 0);
+    assert!(caller.0.wait().unwrap().success());
+
+    // Alter only copies in the comparison. A stale zero-fill ticket
+    // must block the next transfer even when both pages look identical.
+    let mut stale = records;
+    stale[2] = records[1];
+    assert!(matches!(loader_values(&root, &stale[..3]), Reply::Refused));
+    let mut wrong_last = records;
+    wrong_last[3][24] = 0;
+    assert!(matches!(loader_values(&root, &wrong_last), Reply::Refused));
+    assert!(matches!(
+        loader_values(&root, &records[..5]),
+        Reply::Refused
+    ));
+    let mut dirty = records;
+    dirty[4][64] = 1;
+    assert!(matches!(loader_values(&root, &dirty), Reply::Refused));
+    let mut swapped = records;
+    swapped.swap(4, 5);
+    assert!(matches!(loader_values(&root, &swapped), Reply::Refused));
 }

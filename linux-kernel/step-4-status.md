@@ -704,8 +704,11 @@ passes typed file offers into the compiled action. The [receipt
 reader](step-4-runtime-environments.md#reading-complete-storage-receipts)
 checks the header and page for each transfer. Both compiled results
 for the synthetic file receipt case remain open after signal 15.
-Returning receipts to a live loader and installing the occupied
-pages remain open.
+The [hosted exchange](step-4-runtime-environments.md#returning-the-stored-bytes-to-the-loader)
+now returns four complete observations and a fresh inventory from
+the two arrays to the interpreted file loader. The stack and paired
+readers still need this exchange. Live ownership and installation
+of occupied pages remain open.
 The [requested access ranges](step-4-elf-interpreter.md#computing-the-requested-access-at-entry)
 cover the complete memory extent of each load and the occupied
 stack. [Descriptor approval](step-4-runtime-environments.md#checking-access-before-descriptor-approval)

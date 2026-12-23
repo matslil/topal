@@ -667,6 +667,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "topal-compiler",
+ "topal-interpreter",
  "topal-language",
 ]
 

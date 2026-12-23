@@ -263,16 +263,22 @@ static void boundaries(void) {
 
 /* The integration case supplies only typed scalar data from slot-offers.t.
    The test fixes the number of transfers, extents and operation order. */
-static void loader_pages(void) {
+static int loader_pages(void) {
     uint64_t offers[4][8 + 16 * 3];
-    assert(fread(offers, sizeof offers, 1, stdin) == 1);
-    assert(getchar() == EOF && !ferror(stdin));
     struct Key last[2];
     select_slot(1);
     reset(128);
     select_slot(0);
     reset(128);
     for (unsigned piece = 0; piece < 4; ++piece) {
+        /* Wait for the next loader decision before touching either page. */
+        if (fread(offers[piece], sizeof offers[piece], 1, stdin) != 1) {
+            if (piece) {
+                select_slot(0);
+                retire(last[0], 0);
+            }
+            return 1;
+        }
         const uint64_t *p = offers[piece];
         assert(p[0] == 31 && p[1] == 8 && p[2] == 21 && p[3] == (piece == 3));
         assert(p[4] == (piece == 3 ? 24 : 21) && p[5] == (piece == 3 ? 384 : 256));
@@ -288,7 +294,8 @@ static void loader_pages(void) {
                 check(k, op, word[0], op == WRITE ? word[1] : 0, word[2], 1);
             }
         }
-        assert(fwrite(storage + 1 + 64, 128, 1, stdout) == 1);
+        assert(fwrite(storage + 1, extent, 1, stdout) == 1);
+        assert(fflush(stdout) == 0);
     }
     /* Recheck the first page after the second is fully stored. */
     for (unsigned slot = 0; slot < 2; ++slot) {
@@ -296,19 +303,22 @@ static void loader_pages(void) {
         check(last[1 - slot], COMPARE, 0, 0, offers[2 + slot][10], 0);
         for (unsigned i = 0; i < 16; ++i)
             check(last[slot], COMPARE, 8 * i, 0, offers[2 + slot][8 + 3 * i + 2], 1);
+        assert(fwrite(storage + 1, extent, 1, stdout) == 1);
     }
+    /* Hold both slots through the independent inventory comparison. */
+    assert(fflush(stdout) == 0);
+    assert(getchar() == EOF && !ferror(stdin));
     for (unsigned slot = 0; slot < 2; ++slot) {
         select_slot(slot);
         retire(last[slot], 0);
     }
     assert(accepted == 260 && refused == 4);
+    return 0;
 }
 
 int main(int argc, char **argv) {
-    if (argc == 2 && !strcmp(argv[1], "loader")) {
-        loader_pages();
-        return 0;
-    }
+    if (argc == 2 && !strcmp(argv[1], "loader"))
+        return loader_pages();
     assert(argc == 1);
     split_file();
     stack_page();
