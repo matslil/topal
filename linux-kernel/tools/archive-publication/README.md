@@ -6,6 +6,17 @@ outside version control. See [qualification artifacts](../../README.md#qualifica
 Historical manifests describe the original archive layout. Hydrating
 a third-party dependency alone cannot recover missing first-party files.
 
+Three TK281 `publication-projection.json` recipes contained compressed
+initramfs material. The `final`, `namespace-consumer` and
+`before-v6-consumer-fixture-refresh/namespace-consumer` directories
+keep the SHA-256 of each original recipe in the
+`publication_projection_sha256` field of `qualification.json`.
+The original checkout kept local copies under
+`linux-kernel/.cache/qualification-external/recipes/<sha256>.json`.
+Other checkouts need independently retained copies. Compare the entire
+file to its recorded hash. Keep the historical record unchanged and
+leave verification open when a required file is unavailable.
+
 The VM runners retain complete raw artifacts locally. Some contain the pinned
 external BusyBox ELF directly or inside a generated initramfs. Those dependencies
 stay outside Git under [TK-BINARY-001](../../design/license-and-provenance.md).
@@ -50,7 +61,8 @@ The publish command accepts only the BusyBox digest declared by the current lab.
 It refuses an already projected archive. Original VM scratch artifacts remain
 untouched. No third-party binary is imported or assigned a first-party license.
 
-On a checkout without the external blob cache, obtain the exact
+For a complete local archive with the original projection but without
+the external blob cache, obtain the exact
 [pinned qualification dependency](../../knowledge/x86_64/static-busybox-launch.md)
 and hydrate each published archive before running its publication contracts:
 

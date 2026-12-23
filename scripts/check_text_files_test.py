@@ -1,5 +1,7 @@
 """Use temporary Git objects to check binary detection and history coverage."""
 
+import base64
+import gzip
 from pathlib import Path
 import subprocess
 import sys
@@ -64,6 +66,22 @@ class TextFiles(unittest.TestCase):
         self.stage("merge-only", b"\0")
         merged = self.commit(clean, other)
         self.check("--history", f"{root}..{merged}", rejected=("later", "merge-only"))
+
+    def test_compressed_recipe(self):
+        self.stage("notes", b"An example prefix is H4sI.\n")
+        self.stage("manifest", b'{"external_payload": true}')
+        self.check()
+        encoded = base64.b64encode(gzip.compress(b"synthetic", mtime=0))
+        start = b'{"literal_gzip_base64": "'
+        # Split the signature across two reads and include a full copy.
+        self.stage("recipe", start + encoded + b'"}')
+        self.stage("split", start.rjust(65534) + encoded + b'"}')
+        self.check(rejected=("recipe", "split"))
+        root = self.commit()
+        self.git("rm", "--cached", "--force", "--", "recipe", "split")
+        clean = self.commit(root)
+        self.check()
+        self.check("--history", clean, rejected=("recipe", "split"))
 
 
 if __name__ == "__main__":

@@ -19,7 +19,10 @@ in ignored local storage or a separate artifact store, following
 Track the recipe, input identities, hashes and result summary.
 
 Older reports describe the archives available at the time of each
-experiment. The gzip files have been removed from Git history.
+experiment. The gzip files and three TK281 reconstruction recipes
+containing Base64 gzip data have been removed from Git history.
+The [archive guide](tools/archive-publication/README.md) explains
+how to identify external copies by their recorded hashes.
 The preserved manifests document those runs. A checkout alone cannot
 replay checks that require the archived bytes. Verify any independently
 retained inputs against their recorded hashes before use. If required
@@ -36,22 +39,22 @@ establish that a recorded test ran on a new revision.
 
 | Historical commit | Corresponding commit |
 | --- | --- |
-| `05268e8aae6a` | `c065bbb01265` |
-| `18bcaf1a1c39` | `20d0f4448e29` |
-| `29d56bea5a46` | `fdd1ae6b2ddb` |
-| `327c685fc785` | `e22583d9ef53` |
-| `3dfc45b1c135` | `402469bf1182` |
-| `7041fe2c858d` | `0820a47c1435` |
-| `7449d65fa22d` | `22683f21ba29` |
+| `05268e8aae6a` | `00f682bcd32a` |
+| `18bcaf1a1c39` | `939836accd2c` |
+| `29d56bea5a46` | `cc086ee4115a` |
+| `327c685fc785` | `894895ecf863` |
+| `3dfc45b1c135` | `cca13b8418de` |
+| `7041fe2c858d` | `37009dd65c3c` |
+| `7449d65fa22d` | `62c74ee3468f` |
 | `86c72c443be8` | `6a8de3663a5a` |
-| `9a06d4af2760` | `b9f6070248ee` |
-| `9c84c21a305f` | `8fc66041e49c` |
+| `9a06d4af2760` | `fc904876a29f` |
+| `9c84c21a305f` | `9b7c2821a8a3` |
 | `9e3d0277c692` | `09c3a12adcb6` |
 | `9e7875eb9731` | `e4fe0840242b` |
-| `b1a2273d0fa9` | `ff0ef2039490` |
-| `dbd6d44bdfd9` | `e698286bce44` |
-| `f67760072002` | `8943a2ff5283` |
-| `fa98138eeafe` | `1c562a19ce77` |
+| `b1a2273d0fa9` | `1be6fb137586` |
+| `dbd6d44bdfd9` | `be5dc82ec117` |
+| `f67760072002` | `0a6601c88e5a` |
+| `fa98138eeafe` | `05e6843a4534` |
 
 </details>
 

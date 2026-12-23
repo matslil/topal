@@ -4,8 +4,15 @@
 import argparse
 import codecs
 import os
+import re
 import subprocess
 import sys
+
+
+# A Base64 gzip member starts with the magic bytes, deflate method
+# and a flags byte with its three reserved bits clear. Look for a
+# member long enough to contain the header, stream and trailer.
+GZIP_BASE64 = re.compile(rb"H4sI[A-H][A-Za-z0-9+/]{21}")
 
 
 def git(*args, data=None):
@@ -44,6 +51,7 @@ def text_blob(reader, oid):
         raise ValueError("unexpected Git object")
     decode = codecs.getincrementaldecoder("utf-8")()
     valid = True
+    tail = b""
     left = int(size)
     while left:
         data = reader.stdout.read(min(left, 65536))
@@ -53,7 +61,9 @@ def text_blob(reader, oid):
         if valid:
             try:
                 decode.decode(data, final=left == 0)
-                valid = b"\0" not in data
+                window = tail + data
+                valid = b"\0" not in data and not GZIP_BASE64.search(window)
+                tail = window[-25:]  # The 26-byte signature may cross a read boundary.
             except UnicodeDecodeError:
                 valid = False
     if reader.stdout.read(1) != b"\n":

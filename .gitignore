@@ -34,5 +34,6 @@
 /linux-kernel/.cache/
 /linux-kernel/build/
 /linux-kernel/downloads/
+/linux-kernel/**/publication-projection.json
 /linux-kernel/**/__pycache__/
 /linux-kernel/**/*.py[cod]
