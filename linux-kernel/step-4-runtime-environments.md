@@ -684,6 +684,34 @@ gave SHA-256 `c07d10a1e1e86516e78e2a7b749f3e8e283cbdfad025f9eb58a4edccb83802c6`.
 That source comparison leaves its optimized build unverified.
 These cases do not establish physical ownership or installation.
 
+### Retaining the original file reservation
+
+[TK-DEC-645](design/elf-placement.md#tk-linux-elf-image-storage-001)
+keeps the first confirmed file ticket and the number of occupied
+file slots with the [stack plan](design/exec-input.md#tk-x64-exec-stack-layout-001).
+The [direct comparison](tools/device-tree/test_elf_image.py) retained
+ticket 21 and two slots after four pieces. Pending, stale and altered
+observations supplied no reservation. The [split ext4 read](tools/device-tree/test_ext4_private_pages.py)
+retained ticket 7 and two slots even though the last ticket was 10
+and no spare slot remained.
+
+The [stack comparison](tools/device-tree/README.md#check-stack-confirmation-and-approval)
+kept the first stack ticket at 71. A second reservation starting at
+62 instead of 63 produced the same entry and stack keys. It could
+start separately but could not continue the original construction
+or approve its result. The stack rejected missing, zero, mismatched
+and insufficient reservations. The four-ticket boundary for four
+slots checks a necessary condition at this interface. The file owner
+still checks the actual number of pieces and every byte.
+
+The [paired readers](tools/device-tree/README.md#check-entry-from-private-reads)
+delivered first ticket 11 and three file slots. Publication retained
+the fourth slot for the stack. Six image, four stack, one split ext4
+and two paired entry comparisons passed in both interpreter modes
+and the hosted x86-64 builds at `-O0` and `-O2`, including manifests
+and exact results. The runner used 512 MiB with swap disabled and
+60 seconds per tool invocation. Actual slot allocation remains open.
+
 ### Checking access before descriptor approval
 
 [TK-DEC-644](design/exec-input.md#tk-x64-exec-stack-access-001)

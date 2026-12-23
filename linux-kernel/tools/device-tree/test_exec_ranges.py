@@ -183,6 +183,7 @@ class ExecRanges(PublishedComparison):
             ("step (after-d, final-live)", "ObserveImageStorage"),
             ("loaded proposal", display(PROPOSAL)),
             ("delivery supply", display(Some((31, 8, 4096, 15, 16, 1)))),
+            ("delivery storage", display(Some((31, 8, 11, 3)))),
             ("delivery files", display([(8, 41, 32768), (5, 42, 4096)])),
             ("delivery rows", display([
                 (8, 41, 0, 0, 232, 232, 12288, 4096, 4),

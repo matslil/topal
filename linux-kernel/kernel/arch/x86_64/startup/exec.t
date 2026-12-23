@@ -367,7 +367,7 @@ pub entry-stack-page is fn (
 
 # TK-DEC-642. The same entry can describe two different placements.
 pub StackLayout is Union
-  DeliveredLayout : ((Int, Int), List (Int, Int, Int), List (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+  DeliveredLayout : ((Int, Int), List (Int, Int, Int), List (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
 
 # TK-DEC-638. Keep the entry, exact usable byte window, initial
 # page key and (exclusive ticket limit, supplied slots, page end).
@@ -376,12 +376,30 @@ pub StackPlan is Union
   NoStackPlan
   PlannedStack : (EntryProposal, StackLayout, (Int, Int, Int, Int), (Int, Int, Int))
 
+# TK-DEC-645. The first unused ticket follows all file pieces.
+# A page can consume several tickets but must consume at least one.
+file-reservation is fn (
+  (window : (Int, Int), files : List (Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int), storage : (Int, Int, Int, Int))
+) -> (Int, Int, Int, Int)
+  storage
+
+layout-reservation is fn (layout : StackLayout) -> (Int, Int, Int, Int)
+  layout
+    DeliveredLayout fields then file-reservation fields
+
+same-reservation? is fn (
+  (life : Int, generation : Int, start : Int, count : Int), (owner : Int, fresh : Int, first : Int)
+) -> Boolean
+  same is (life, generation) = (owner, fresh)
+  same and (((start > 0) and (count > 0)) and ((start + count) <= first))
+
 # TK-DEC-636. Each occupied page needs one slot and one ticket.
 check-stack-supply is fn (
   (entry : EntryProposal, layout : StackLayout, area : (Int, Int, Int, Int)),
   (owner : Int, fresh : Int, page : Int, first : Int, limit : Int, slots : Int)
 ) -> StackPlan
-  page = 4096
+  reserved is same-reservation? (layout-reservation layout, (owner, fresh, first))
+  (page = 4096) and reserved
     false then NoStackPlan
     true then check-stack-area ((entry, layout, owner, fresh, first, limit, slots), area)
 
@@ -404,15 +422,22 @@ supplied-stack is fn (
     Some area then check-stack-supply ((entry, layout, area), supply)
 
 pub plan-loaded-stack is fn (
-  (request : OrdinaryRequest, delivery : Record (loaded : Record (proposal : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int)), low : Int, high : Int, arguments : List Int, environment : List Int, filename : List Int), supply : Optional (Int, Int, Int, Int, Int, Int), files : List (Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int))),
+  (request : OrdinaryRequest, delivery : Record (loaded : Record (proposal : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int)), low : Int, high : Int, arguments : List Int, environment : List Int, filename : List Int), supply : Optional (Int, Int, Int, Int, Int, Int), files : List (Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int), storage : Optional (Int, Int, Int, Int))),
   report : Record (owner : (Int, Int), adjustment : Int, machine : Optional (Int, Int, Int, Optional Int, Boolean), task : Optional (Int, Int, Int, Int, Boolean, Boolean, Optional Int), entropy : List Int)
 ) -> StackPlan
   loaded is delivery loaded
-  layout is DeliveredLayout ((loaded low, loaded high), delivery files, delivery rows)
   missing is (empty? (delivery files)) or (empty? (delivery rows))
   grant-for-layout (delivery supply, missing)
     None then NoStackPlan
-    Some grant then supplied-stack ((plan-loaded-entry ((request, loaded), report), layout), grant)
+    Some grant then bind-storage ((plan-loaded-entry ((request, loaded), report), grant), ((loaded low, loaded high), delivery files, delivery rows, delivery storage))
+
+bind-storage is fn (
+  (entry : EntryProposal, grant : (Int, Int, Int, Int, Int, Int)),
+  (window : (Int, Int), files : List (Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int), storage : Optional (Int, Int, Int, Int))
+) -> StackPlan
+  storage
+    None then NoStackPlan
+    Some held then supplied-stack ((entry, DeliveredLayout (window, files, rows, held)), grant)
 
 grant-for-layout is fn (supply : Optional (Int, Int, Int, Int, Int, Int), missing : Boolean) -> Optional (Int, Int, Int, Int, Int, Int)
   absent : Optional (Int, Int, Int, Int, Int, Int) is None
@@ -431,13 +456,14 @@ pub stack-entry is fn (plan : StackPlan) -> EntryProposal
     PlannedStack fields then planned-entry fields
 
 same-layout-fields? is fn (
-  (window : (Int, Int), files : List (Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
-  (bounds : (Int, Int), versions : List (Int, Int, Int), segments : List (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+  (window : (Int, Int), files : List (Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int), storage : (Int, Int, Int, Int)),
+  (bounds : (Int, Int), versions : List (Int, Int, Int), segments : List (Int, Int, Int, Int, Int, Int, Int, Int, Int), held : (Int, Int, Int, Int))
 ) -> Boolean
-  ((window = bounds) and (files = versions)) and (policy elf-loads same-image-rows? (rows, segments))
+  same is (storage = held) and (window = bounds)
+  (same and (files = versions)) and (policy elf-loads same-image-rows? (rows, segments))
 
 current-layout? is fn (
-  original : ((Int, Int), List (Int, Int, Int), List (Int, Int, Int, Int, Int, Int, Int, Int, Int)), current : StackLayout
+  original : ((Int, Int), List (Int, Int, Int), List (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)), current : StackLayout
 ) -> Boolean
   current
     DeliveredLayout fields then same-layout-fields? (original, fields)
@@ -592,7 +618,7 @@ stack-base is fn ((life : Int, generation : Int, tag : Int, base : Int)) -> Int
   base
 
 layout-access is fn (
-  (window : (Int, Int), files : List (Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  (window : (Int, Int), files : List (Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int), storage : (Int, Int, Int, Int)),
   (initial : (Int, Int, Int, Int), stop : Int)
 ) -> List (Int, Int, Boolean, Boolean, Boolean)
   policy elf-loads image-access (rows, (4096, stack-base initial, stop))

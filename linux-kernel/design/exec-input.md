@@ -436,6 +436,14 @@ an earlier one, confirm its pending change or approve its publication.
 The same comparison applies to direct loads and pairs. The file owner
 still verifies storage and serialized ownership for every new delivery.
 
+TK-DEC-645 also retains the [storage reservation](elf-placement.md#tk-linux-elf-image-storage-001)
+through every stack operation. Require its lifetime and generation
+to match the unused supply. Require a positive first ticket and file
+page count, with at least one spent ticket per file page before the
+first stack ticket. A changed first ticket or occupied count cannot
+continue a stack even when the remaining capacity, entries, layouts
+and stack keys agree.
+
 ## TK-X64-EXEC-STACK-ACCESS-001
 
 TK-DEC-644 requires a complete observation of entry permissions

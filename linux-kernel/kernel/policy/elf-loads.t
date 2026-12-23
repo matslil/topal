@@ -1945,16 +1945,37 @@ image-supply is fn (
     BuildingImage fields then proposal-supply (proposal, fields)
     otherwise absent
 
+# TK-DEC-645. Count slots, not pieces. The first page carries the
+# first file ticket even when later pieces changed its contents.
+file-storage is fn (
+  pages : List ((Int, Int, Int, Int), Int, List Int)
+) -> Optional (Int, Int, Int, Int)
+  missing : Optional (Int, Int, Int, Int) is None
+  pages
+    Empty then missing
+    Entry (front, rest) then first-storage (front, entry-count pages)
+
+first-storage is fn (
+  (key : (Int, Int, Int, Int), last : Int, bytes : List Int), count : Int
+) -> Optional (Int, Int, Int, Int)
+  storage-key (key, count)
+
+storage-key is fn (
+  (life : Int, generation : Int, first : Int, base : Int), count : Int
+) -> Optional (Int, Int, Int, Int)
+  Some (life, generation, first, count)
+
 # TK-DEC-642. Keep the two lists that just matched the placement.
 # A failed handoff must not forward any of the supplied rows.
 pub private-image-delivery is fn (
   (image : PrivateImage, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))),
   report : Record (receipt : Optional ((Int, Int, Int, Int), Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int), pages : List ((Int, Int, Int, Int), Int, List Int))
-) -> Record (loaded : Record (proposal : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int)), low : Int, high : Int, arguments : List Int, environment : List Int, filename : List Int), supply : Optional (Int, Int, Int, Int, Int, Int), files : List (Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> Record (loaded : Record (proposal : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int)), low : Int, high : Int, arguments : List Int, environment : List Int, filename : List Int), supply : Optional (Int, Int, Int, Int, Int, Int), files : List (Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int), storage : Optional (Int, Int, Int, Int))
   absent : Optional (Int, Int, Int, Int, Int, Int) is None
+  no-storage : Optional (Int, Int, Int, Int) is None
   no-files : List (Int, Int, Int) is Empty
   no-rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int) is Empty
   loaded is private-image-handoff ((image, live), report)
   loaded proposal
-    None then (loaded is loaded, supply is absent, files is no-files, rows is no-rows)
-    Some proposal then (loaded is loaded, supply is image-supply (image, proposal), files is live files, rows is report rows)
+    None then (loaded is loaded, supply is absent, files is no-files, rows is no-rows, storage is no-storage)
+    Some proposal then (loaded is loaded, supply is image-supply (image, proposal), files is live files, rows is report rows, storage is file-storage (report pages))

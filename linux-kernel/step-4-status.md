@@ -692,6 +692,7 @@ from the file image. [Every stack operation](step-4-runtime-environments.md#carr
 requires the original usable window and capacity even when two
 different reservations produce the same entry and page keys. It also
 requires the [same file versions and segment rows](step-4-runtime-environments.md#binding-the-file-layout-to-the-stack).
+It also keeps the [first file ticket and occupied slot count](step-4-runtime-environments.md#retaining-the-original-file-reservation).
 The [requested access ranges](step-4-elf-interpreter.md#computing-the-requested-access-at-entry)
 cover the complete memory extent of each load and the occupied
 stack. [Descriptor approval](step-4-runtime-environments.md#checking-access-before-descriptor-approval)

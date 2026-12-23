@@ -3344,6 +3344,13 @@ passes the complete entry comparison. Switch plans partway through
 the original stack. Expect refusal at request, stage, offer,
 confirmation and approval. Keep the matching control.
 
+For the [file reservation](../../design/elf-placement.md#tk-linux-elf-image-storage-001),
+keep the first stack ticket at 71. Move the first file ticket from
+63 to 62 and repeat the switch. Try a missing reservation, changed
+owner or generation, zero first ticket or count and a reservation
+starting at 68 with four file pages. None can start the stack.
+Starting at 67 leaves exactly four tickets and succeeds.
+
 For the [file layout](../../design/exec-input.md#tk-x64-exec-stack-layout-001)
 repeat the comparison with a one-byte increase in interpreter size or
 a change from read-only to writable header data. Also test missing
@@ -3362,7 +3369,7 @@ and the supplied report both give empty lists.
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_stack_load.py -f -v \
   StackLoad.test_delivery StackLoad.test_receipt StackLoad.test_keys StackLoad.test_current \
-  StackLoad.test_supply StackLoad.test_reservation StackLoad.test_layout \
+  StackLoad.test_supply StackLoad.test_reservation StackLoad.test_storage StackLoad.test_layout \
   StackLoad.test_access StackLoad.test_inventory StackLoad.test_contents
 ```
 

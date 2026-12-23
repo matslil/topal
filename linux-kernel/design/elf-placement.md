@@ -453,6 +453,25 @@ This adds no page copies or access rights. The live owner must still
 retain the original image, compare every page at handoff and keep
 permissions and storage current.
 
+## TK-LINUX-ELF-IMAGE-STORAGE-001
+
+TK-DEC-645 identifies the occupied part of the [page reservation](#tk-linux-elf-image-supply-001)
+when the file owner delivers the image. Keep the lifetime, successor
+generation and first file ticket from the first confirmed page key.
+Include the count of confirmed file pages, in construction order.
+Derive these values from the same complete inventory that passed the
+[byte and ticket comparisons](#tk-linux-elf-private-image-001).
+Withhold the entire observation if that handoff fails.
+
+The owner reserves logical slots in order, starting at zero. Bind the
+first slot for a page when its first piece arrives. A later piece on
+the same page uses a new ticket and retains the slot. The stack starts
+at the file page count. Neither the last ticket nor the next unused
+ticket identifies where the reservation began. The owner must prevent
+ticket reuse and keep the binding stable through approval or discard.
+These numbers identify a reservation for comparison. They convey no
+authority over the storage and impose no physical contiguity.
+
 ## TK-LINUX-ELF-IMAGE-ACCESS-001
 
 TK-DEC-643 describes the requested access at entry for a

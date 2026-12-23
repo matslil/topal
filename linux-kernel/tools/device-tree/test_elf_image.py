@@ -103,6 +103,9 @@ loaded is check-image ((complete, current), report)
         # advances the ticket even when the last page remains blank.
         self.compare_rows([
             ("delivered supply", display(Some((31, 8, 128, 25, 31, 5)))),
+            ("delivered storage", display(Some((31, 8, 21, 2)))),
+            *((f"{state} storage", "None")
+              for state in ("pending", "staging", "stale", "wrong", "changed")),
             ("delivered files", display([TARGET])),
             ("delivered rows", display([ROW])),
             *((f"{state} {field}", "Empty")
@@ -136,6 +139,7 @@ denied is changed loaded
     def test_inventory(self):
         self.compare_rows([
             ("spent supply", display(Some((31, 8, 128, 25, 25, 0)))),
+            ("spent storage", display(Some((31, 8, 21, 2)))),
             ("spans main", display(Some((8, 41, 32768, 128, 64, [(4, 122)])))),
             ("busy main", "None"),
             ("advanced main", "None"),

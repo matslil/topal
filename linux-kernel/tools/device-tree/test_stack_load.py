@@ -30,7 +30,8 @@ header-row is (8, 41, 0, 0, 232, 300, 12288, 4096, 4)
 text-row is (8, 41, 2, 4097, 2, 4096, 20481, 4096, 5)
 loader-row is (5, 42, 0, 0, 64, 120, 28672, 4096, 5)
 image-rows is empty-layout append header-row append text-row append loader-row
-delivery is (loaded is loaded, supply is supply, files is files, rows is image-rows)
+storage is Some (31, 8, 63, 4)
+delivery is (loaded is loaded, supply is supply, files is files, rows is image-rows, storage is storage)
 chosen is make-plan ((program, delivery), machine-report)
 initial is begin-stack chosen
 granted is {display(KEY)}
@@ -194,9 +195,9 @@ other is make-plan ((program, delivery), machine-report with (adjustment is 0))
 
     def test_reservation(self):
         # TK-DEC-638. Each alternate plan starts successfully with the
-        # same keys and bytes. Neither can continue the original stack.
+        # same keys and bytes. None can continue the original stack.
         cases = []
-        for plan in ("wider", "extra"):
+        for plan in ("wider", "extra", "earlier"):
             cases.extend([
                 (f"compare ((plan-entry chosen, plan-entry {plan}), granted)", KEY),
                 (f"ask-stack (begin-stack {plan}, {plan})", Some(KEYS[0])),
@@ -210,6 +211,25 @@ other is make-plan ((program, delivery), machine-report with (adjustment is 0))
 compare is startup exec entry-approval
 wider is make-plan ((program, delivery with (loaded is loaded with (low is 56847))), machine-report)
 extra is {with_supply("Some (31, 8, 4096, 71, 74, 4)")}
+earlier is make-plan ((program, delivery with (storage is Some (31, 8, 62, 4))), machine-report)
+""")
+
+    def test_storage(self):
+        # TK-DEC-645. The supply begins at ticket 71. Four file slots
+        # need at least four tickets, independently of the stack grant.
+        invalid = ["lost", "Some (30, 8, 63, 4)", "Some (31, 9, 63, 4)",
+                   "Some (31, 8, 0, 4)", "Some (31, 8, 63, 0)", "Some (31, 8, 68, 4)"]
+        self.compare_rows([
+            *((f"begin-stack (make-plan ((program, delivery with (storage is {item})), machine-report))", FAILED)
+              for item in invalid),
+            ("ask-stack (begin-stack exact, exact)", Some(KEYS[0])),
+            ("ask-stack (after0, exact)", None),
+            ("expected-access (after2, changed)", []),
+            ("approve-stack ((after2, changed), (report, granted))", None),
+            ("approved", KEY),
+        ], """
+exact is make-plan ((program, delivery with (storage is Some (31, 8, 67, 4))), machine-report)
+changed is make-plan ((program, delivery with (storage is Some (31, 8, 63, 3))), machine-report)
 """)
 
     def test_layout(self):
