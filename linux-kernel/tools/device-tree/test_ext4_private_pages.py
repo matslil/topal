@@ -4,6 +4,8 @@ import unittest
 from textwrap import indent
 
 from published_directory import VFS_LIBRARY
+from test_block_read import DRIVERS
+from test_block_tickets import RESERVE, TICKETS
 from test_device_tree import Some, display
 from test_elf_interpreter import FILE, POLICY
 from test_elf_loads import LOADS
@@ -27,7 +29,7 @@ PROPOSAL = Some((CALLER, *VERSION, (31, 8, 128, 268, 320, 1, 268, 0)))
 def admission():
     # Supply the format and approval decisions. The lookup and storage
     # use one real Topal component search on the synthetic root.
-    return READERS + IDLE_CALLS + TRANSFER_CALLS + NO_REPORTS + PAGES + f"""
+    return READERS + IDLE_CALLS + TRANSFER_CALLS + NO_REPORTS + PAGES + RESERVE + f"""
 pin is vfs immutable-file range-pin-member
 acquire is vfs immutable-file range-open-main
 views is vfs immutable-file range-program-views
@@ -56,9 +58,19 @@ live is (running is Some {display(CALLER)}, successor is Some (31, 8), files is 
 copy is (selection is Some ({display(CALLER)}, 101, 41, 120), arguments is zero, environment is zero, filename is submitted append 0)
 builder is begin-pages ((reserved, copy), (live, 7, 11, 64))
 spans is policy elf-loads page-load-file-spans (builder, live)
-cover is filesystems ext4 program-idle-cover-spans
-grants is cover ((spent, evidence), (spans, 21, 25))
-short-grant is cover ((spent, evidence), (spans, 21, 24))
+allocate is filesystems ext4 program-idle-allocate-spans
+interval is filesystems ext4 program-allocation-interval
+accept-grants is filesystems ext4 program-allocation-confirm
+queue-key : Function is {{ (device, generation, base, span, inode, version, size, mode, links) }} (device, generation)
+proposal is allocate ((spent, evidence), (spans, 21, 30))
+short-grant is allocate ((spent, evidence), (spans, 21, 24))
+request-tickets is (queue-key file-id, interval proposal)
+assignment is reserve-tickets ((7, 3, 21, 30), request-tickets)
+grants is accept-grants (proposal, ((views readers, versions), assignment receipt))
+short-confirmed is accept-grants (short-grant, (evidence, assignment receipt))
+stale is reserve-tickets (assignment remaining, request-tickets)
+unavailable is accept-grants (proposal, (evidence, stale receipt))
+denied is next-page (builder, live with (files is idle-versions (unavailable, evidence)))
 """
 
 
@@ -96,6 +108,7 @@ loaded is unpack collected
 
 TAIL = """
 final-files is idle-versions (loaded grants, (views (loaded files), versions))
+remaining is filesystems ext4 program-idle-demand ((loaded grants, evidence), ((101, 41), (0, 64)))
 owners-now is live with (files is final-files)
 no-source is answer-read (loaded files)
 zero-front is next-page (loaded progress, owners-now)
@@ -121,7 +134,9 @@ released is close-files (loaded files)
 
 class Ext4PrivatePages(RootFileComparison):
     def compare_text(self, body, libraries, modules, answer, *, check_file=False):
-        super().compare_text(body, libraries + POLICY + VFS_LIBRARY, [*modules, LOADS, FILE],
+        crc, *filesystem = modules
+        super().compare_text(body, libraries + DRIVERS + POLICY + VFS_LIBRARY,
+                             [crc, TICKETS, *filesystem, LOADS, FILE],
                              answer, check_file=check_file)
 
     def test_split(self):
@@ -140,9 +155,16 @@ class Ext4PrivatePages(RootFileComparison):
             ("verified", display([VERSION])),
             ("spans main", display(Some((*VERSION, 128, 64, [(0, 120)])))),
             ("spans interpreter", "None"),
-            ("idle-versions (short-grant, evidence)", "Empty"),
+            ("interval short-grant", "None"),
+            ("idle-versions (short-confirmed, evidence)", "Empty"),
+            ("assignment receipt", display(Some((21, 25, 30)))),
+            ("assignment remaining", display((7, 3, 25, 30))),
+            ("stale receipt", "None"),
+            ("stale remaining", display((7, 3, 25, 30))),
+            ("denied read", "None"),
             ("loaded replies", display(replies)),
             ("final-files", display([VERSION])),
+            ("remaining", display(Some((101, 41, 25, 25, 2)))),
             ("zero-front read", "None"),
             ("zero-end read", "None"),
             ("zero-front part", display(Some((9, 101, 41, 0, 120, 8, True)))),

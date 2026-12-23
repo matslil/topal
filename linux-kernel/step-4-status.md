@@ -581,6 +581,12 @@ format decisions. It passed both interpreter and compiler modes.
 The [reservation decision](step-4-root-block.md#confirming-the-assigned-ticket-range)
 reports the exact prefix assigned to both files and checks a supplied
 confirmation against the original version order and current views.
+The [driver and page builder](step-4-root-block.md#reserving-the-split-reads-before-page-construction)
+now check that reservation together for one file. A stale ticket
+proposal withheld the first read. The seven-module comparison passed
+both interpreter and compiler modes. A separate [paired-window
+refusal](step-4-root-block.md#confirming-the-assigned-ticket-range)
+still lacks both compiled results after signal 15.
 Live admission, page installation and execution remain open.
 The [storage owner](step-4-root-block.md#keeping-storage-between-private-reads)
 checks the original VFS ticket across a read clipped at EOF and

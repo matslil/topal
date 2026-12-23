@@ -1020,9 +1020,16 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
 Use the [paired read builds](#build-the-tools-for-paired-ext4-reads).
 Review the [caller](test_ext4_private_pages.py), [synthetic root](test_ext4_storage_pair.py),
 [numbered bytes](test_ext4_storage.py) and [window delivery](test_ext4_program_files.py).
-The six modules are CRC32C, ext4 with its directory and extent helpers,
-ELF placement and immutable files. The caller supplies the format
-and approval decisions. No file contents are executed or mapped.
+The seven modules are CRC32C, [block tickets](#check-block-ticket-reservations),
+ext4 with its directory and extent helpers, ELF placement and immutable
+files. The caller supplies the format and approval decisions. No file
+contents are executed or mapped.
+
+Check the [reservation for this page builder](../../step-4-root-block.md#reserving-the-split-reads-before-page-construction).
+Use the device and generation of the pinned view. Expect the driver
+to reserve [21, 25) and keep [25, 30). Repeating the proposal against
+that remainder must yield no receipt or read. After both reads the
+file must have no assigned tickets left.
 
 Check [both reads and both zero pieces](../../step-4-root-block.md#filling-private-pages-from-an-ext4-file).
 The first request reads 64 bytes and the second reads the final 56

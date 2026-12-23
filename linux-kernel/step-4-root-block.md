@@ -3076,7 +3076,7 @@ counter covers only the completed child for that text build.
 
 ### Filling private pages from an ext4 file
 
-The [six-module comparison](tools/device-tree/README.md#check-a-split-read-into-private-pages)
+The [original six-module comparison](https://github.com/matslil/topal/blob/4afeca9ca622a5d29a25144117dd29313696dddf/linux-kernel/tools/device-tree/test_ext4_private_pages.py)
 starts with a component search on the synthetic root. The private
 VFS reader and ext4 backing refer to object 101, description 41,
 inode 13. The caller supplies the approval and a numeric load row.
@@ -3111,6 +3111,34 @@ modes, hosted x86-64 builds, manifests and exact results at `-O0`
 and `-O2` in 62 seconds under 512 MiB without swap and 60 seconds
 per invocation. Format inspection, live I/O, allocation, installation
 and process startup remain separate checks.
+
+### Reserving the split reads before page construction
+
+The [seven-module case](tools/device-tree/README.md#check-a-split-read-into-private-pages)
+adds the [ticket driver](#reserving-tickets-on-one-device) to the
+split read above. It takes the device and generation from the pinned
+view. The [allocated range](#confirming-the-assigned-ticket-range)
+comes from the page builder's spans and the retained ext4 file.
+
+For supply [21, 30), the driver returned (21, 25, 30). The storage
+owner checked that receipt and the current reader before either
+read. The same proposal against [25, 30) gave no receipt, preserved
+the five remaining tickets and withheld the first page read. A
+three-ticket supply gave no proposal even with a receipt from the
+successful request.
+
+The two completed reads left the file cursor and its exclusive end
+at 25. Reading the first piece again would need two more tickets.
+Both zero pieces, the changed-byte refusal, final handoff and release
+gave the same answers as before.
+
+An initial check caught a missing empty list in the generated load
+rows. With that binding restored, both interpreter modes, hosted
+x86-64 builds, manifests and exact results passed at `-O0` and
+`-O2` in 64 seconds under 512 MiB without swap and 60 seconds per
+invocation. The caller still supplies format and approval decisions,
+block contents and page observations. Live queue ownership and
+installation remain open.
 
 ### Reading two interpreter windows on ext4
 
