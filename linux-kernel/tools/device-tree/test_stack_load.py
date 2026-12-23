@@ -18,6 +18,7 @@ write-stack is startup exec stack-stage
 show-stack is startup exec stack-offer
 accept-stack is startup exec stack-confirm
 approve-stack is startup exec stack-approval
+expected-access is startup exec stack-access
 """
 START = f"""
 copied is startup exec request-load program
@@ -84,7 +85,14 @@ bottom is (key0, observed0)
 middle is (key1, observed1)
 top is (key2, observed2)
 stack-pages is no-pages append bottom append middle append top
-report is (last is Some key2, pages is stack-pages)
+no-access : List (Int, Int, Boolean, Boolean, Boolean) is Empty
+header-access is (12288, 16384, true, false, false)
+text-access is (20480, 28672, true, false, true)
+loader-access is (28672, 32768, true, false, true)
+stack-access is (53248, 65536, true, true, false)
+file-access is no-access append header-access append text-access append loader-access
+observed-access is file-access append stack-access
+report is (last is Some key2, pages is stack-pages, access is observed-access)
 approved is approve-stack ((after2, chosen), (report, granted))
 """)
         body = "\n".join(bindings) + setup + "\n(\n  " + ",\n  ".join(calls) + "\n)\n"
@@ -239,6 +247,38 @@ no-versions is make-plan ((program, delivery with (files is no-files)), machine-
 extra is make-plan ((program, delivery with (rows is image-rows append loader-row)), machine-report)
 fewer is make-plan ((program, delivery with (rows is partial)), machine-report)
 swapped is make-plan ((program, delivery with (rows is reversed)), machine-report)
+""")
+
+    def test_access(self):
+        # TK-DEC-644. Independently supply the whole logical map with
+        # the stack observation. Keep every page, ticket and byte fixed.
+        bad = [
+            "no-access", "file-access", "observed-access append stack-access",
+            "no-access append header-access append loader-access append text-access append stack-access",
+            "no-access append writable append text-access append loader-access append stack-access",
+            "no-access append header-access append short append loader-access append stack-access",
+            "no-access append header-access append text-access append no-execute append stack-access",
+            "file-access append (57344, 65536, true, true, false)",
+            "file-access append (53248, 65536, true, false, false)",
+            "file-access append (53248, 65536, true, true, true)",
+        ]
+        self.compare_rows([
+            ("expected-access (initial, chosen)", []),
+            ("expected-access (after1, chosen)", []),
+            ("expected-access (after2, other)", []),
+            ("approve-stack ((after2, other), (report with (access is no-access), granted))", None),
+            ("expected-access (after2, chosen)", [
+                (12288, 16384, True, False, False), (20480, 28672, True, False, True),
+                (28672, 32768, True, False, True), (53248, 65536, True, True, False),
+            ]),
+            *((f"approve-stack ((after2, chosen), (report with (access is {item}), granted))", None)
+              for item in bad),
+            ("approved", KEY),
+        ], """
+writable is (12288, 16384, true, true, false)
+short is (20480, 24576, true, false, true)
+no-execute is (28672, 32768, true, false, false)
+other is make-plan ((program, delivery with (files is main-key)), machine-report)
 """)
 
     def test_inventory(self):

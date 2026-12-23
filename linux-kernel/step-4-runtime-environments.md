@@ -684,6 +684,39 @@ gave SHA-256 `c07d10a1e1e86516e78e2a7b749f3e8e283cbdfad025f9eb58a4edccb83802c6`.
 That source comparison leaves its optimized build unverified.
 These cases do not establish physical ownership or installation.
 
+### Checking access before descriptor approval
+
+[TK-DEC-644](design/exec-input.md#tk-x64-exec-stack-access-001)
+requires a separate access report with the current [stack observations](kernel/arch/x86_64/startup/exec.t).
+The [three-page comparison](tools/device-tree/README.md#check-stack-confirmation-and-approval)
+withheld the [requested ranges](step-4-elf-interpreter.md#computing-the-requested-access-at-entry)
+until the last confirmation. It then returned the header, two text
+pages, the adjacent interpreter and the occupied stack as four
+distinct ranges. A changed layout withheld every range. Supplying
+an empty report in that case could not authorize replacement.
+
+Both interpreters accepted equality of lists of five-field tuples
+containing integers and Booleans. The hosted compiler rejected that
+comparison at `-O0`. The current code checks each row in order and
+requires the two lists to end together. It rejected missing, extra
+and exchanged ranges, a shorter file or stack range, writable
+headers, a non-executable interpreter and changed stack permissions.
+
+The [paired entry case](tools/device-tree/README.md#check-entry-from-private-reads)
+confirmed separate ranges for the read-only header, zero-filled
+text, interpreter and writable stack. Changing only the reported
+stack execute bit withheld approval. The descriptor owner returned
+`OwnerMismatch`, kept the original process and descriptor zero,
+released nothing and exposed no successor auxiliary bytes.
+
+All ten stack and four paired entry cases passed in both interpreter
+modes and the hosted x86-64 builds at `-O0` and `-O2`, including
+manifest and exact result checks. The two request and descriptor
+controls and five earlier loaded-entry cases also passed. The runner
+limited each group to 512 MiB with swap disabled and each tool
+invocation to 60 seconds. These synthetic lists leave hardware
+permissions and live installation in the VM unverified.
+
 ### Distinguishing reader loss from a failed load
 
 The [two readers](tools/device-tree/README.md#check-entry-from-private-reads)

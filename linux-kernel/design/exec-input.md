@@ -436,6 +436,32 @@ an earlier one, confirm its pending change or approve its publication.
 The same comparison applies to direct loads and pairs. The file owner
 still verifies storage and serialized ownership for every new delivery.
 
+## TK-X64-EXEC-STACK-ACCESS-001
+
+TK-DEC-644 requires a complete observation of entry permissions
+before forwarding [stack approval](#tk-x64-exec-stack-handoff-001).
+Offer the [requested ranges](elf-placement.md#tk-linux-elf-image-access-001)
+only after the last stack page has been confirmed. Require the
+same current [layout](#tk-x64-exec-stack-layout-001), entry and
+grant. Use the occupied stack pages, including alignment gaps,
+from that plan and the x86-64 width of 4096 bytes. Do not extend
+the range over unused stack capacity.
+
+The storage owner must independently check the whole private
+image and supply its observed ranges together with the last key
+and stack pages. Require the exact ordered start, exclusive end
+and read, write and execute decisions of every segment and the
+stack. Recompute the expected ranges from the retained plan.
+An empty result cannot pass, even with an empty report. A mismatch
+withholds the descriptor decision. Retain all existing checks of
+page contents, ownership, the current entry and separate approval.
+
+The owner cannot use the request as its own receipt. It must keep
+the verified instance private and stable, check guards and unused
+ranges, and refuse any rights the target cannot realize. A matching
+record alone cannot prove those properties, identify backing frames
+or perform a transition.
+
 ## TK-VFS-PROGRAM-IMAGE-001
 
 TK-DEC-435 extends [image replacement](repeated-static-exec.md#tk-vfs-process-image-001)

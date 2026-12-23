@@ -586,12 +586,65 @@ match-stack-page is fn (
 complete-stack? is fn ((remaining : List ((Int, Int, Int, Int), List Int), valid : Boolean)) -> Boolean
   valid and (empty? remaining)
 
+# TK-DEC-644. Use the occupied pages of the original stack, including
+# alignment gaps, after the last page has been confirmed.
+stack-base is fn ((life : Int, generation : Int, tag : Int, base : Int)) -> Int
+  base
+
+layout-access is fn (
+  (window : (Int, Int), files : List (Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  (initial : (Int, Int, Int, Int), stop : Int)
+) -> List (Int, Int, Boolean, Boolean, Boolean)
+  policy elf-loads image-access (rows, (4096, stack-base initial, stop))
+
+plan-access is fn (
+  (entry : EntryProposal, layout : StackLayout, key : (Int, Int, Int, Int), budget : (Int, Int, Int))
+) -> List (Int, Int, Boolean, Boolean, Boolean)
+  layout
+    DeliveredLayout fields then layout-access (fields, (key, stack-stop budget))
+
+current-access is fn (plan : StackPlan, current : StackPlan) -> List (Int, Int, Boolean, Boolean, Boolean)
+  empty : List (Int, Int, Boolean, Boolean, Boolean) is Empty
+  same-stack-plan? (plan, current)
+    false then empty
+    true then original-access plan
+
+original-access is fn (plan : StackPlan) -> List (Int, Int, Boolean, Boolean, Boolean)
+  empty : List (Int, Int, Boolean, Boolean, Boolean) is Empty
+  plan
+    NoStackPlan then empty
+    PlannedStack fields then plan-access fields
+
+held-access is fn (
+  (plan : StackPlan, key : (Int, Int, Int, Int), pages : List ((Int, Int, Int, Int), List Int)), current : StackPlan
+) -> List (Int, Int, Boolean, Boolean, Boolean)
+  current-access (plan, current)
+
+pub stack-access is fn (load : StackLoad, current : StackPlan) -> List (Int, Int, Boolean, Boolean, Boolean)
+  empty : List (Int, Int, Boolean, Boolean, Boolean) is Empty
+  load
+    HeldStack fields then held-access (fields, current)
+    otherwise empty
+
+match-access is fn (
+  (remaining : List (Int, Int, Boolean, Boolean, Boolean), valid : Boolean), expected : (Int, Int, Boolean, Boolean, Boolean)
+) -> (List (Int, Int, Boolean, Boolean, Boolean), Boolean)
+  remaining
+    Empty then (remaining, false)
+    Entry (row, rest) then (rest, valid and (row = expected))
+
+complete-access? is fn ((remaining : List (Int, Int, Boolean, Boolean, Boolean), valid : Boolean)) -> Boolean
+  valid and (empty? remaining)
+
 held-approval is fn (
   (plan : StackPlan, key : (Int, Int, Int, Int), pages : List ((Int, Int, Int, Int), List Int)),
-  (current : StackPlan, report : Record (last : Optional (Int, Int, Int, Int), pages : List ((Int, Int, Int, Int), List Int)), approval : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int))
+  (current : StackPlan, report : Record (last : Optional (Int, Int, Int, Int), pages : List ((Int, Int, Int, Int), List Int), access : List (Int, Int, Boolean, Boolean, Boolean)), approval : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int))
 ) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)
   absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int) is None
-  initial is (same-stack-plan? (plan, current)) and (stack-held? (key, report last))
+  expected is current-access (plan, current)
+  start is (report access, not (empty? expected))
+  matched is expected fold start { state, row } match-access (state, row)
+  initial is (complete-access? matched) and (stack-held? (key, report last))
   checked is pages fold (report pages, initial) { state, page } match-stack-page (state, page)
   complete-stack? checked
     false then absent
@@ -599,7 +652,7 @@ held-approval is fn (
 
 pub stack-approval is fn (
   (load : StackLoad, current : StackPlan),
-  (report : Record (last : Optional (Int, Int, Int, Int), pages : List ((Int, Int, Int, Int), List Int)), approval : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int))
+  (report : Record (last : Optional (Int, Int, Int, Int), pages : List ((Int, Int, Int, Int), List Int), access : List (Int, Int, Boolean, Boolean, Boolean)), approval : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int))
 ) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)
   absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int) is None
   load

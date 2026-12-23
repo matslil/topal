@@ -3152,6 +3152,10 @@ Check both versions and all three segment rows from the file delivery.
 Then change only the header flags in the delivery supplied to the
 stack. Expect the same entry key but no stack ticket, publication
 or descriptor release for the original construction.
+Check the [four access ranges](#check-image-access-ranges) after
+the stack page is confirmed. Supply a separate report that differs
+only in permitting stack execution. Expect the original process
+and descriptor, no releases and no successor auxiliary bytes.
 The providers use only synthetic records and lists. No program is installed.
 
 ```sh
@@ -3346,11 +3350,20 @@ a change from read-only to writable header data. Also test missing
 lists, fewer rows, an extra row and exchanged rows. These cases
 supply synthetic layout records at the stack boundary.
 
+For the [access report](../../design/exec-input.md#tk-x64-exec-stack-access-001),
+check the two-page text range, adjacent interpreter and three
+occupied stack pages against independent intervals. Withhold the
+offer while a page is pending or the plan has changed. Check missing,
+extra, reordered and shortened ranges. Change header, interpreter
+and stack rights separately. Keep every observed byte and the last
+stack ticket fixed. Require refusal even if an unavailable plan
+and the supplied report both give empty lists.
+
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_stack_load.py -f -v \
   StackLoad.test_delivery StackLoad.test_receipt StackLoad.test_keys StackLoad.test_current \
   StackLoad.test_supply StackLoad.test_reservation StackLoad.test_layout \
-  StackLoad.test_inventory StackLoad.test_contents
+  StackLoad.test_access StackLoad.test_inventory StackLoad.test_contents
 ```
 
 ## Check the ordinary x86-64 auxiliary vector

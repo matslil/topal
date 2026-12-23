@@ -694,7 +694,9 @@ different reservations produce the same entry and page keys. It also
 requires the [same file versions and segment rows](step-4-runtime-environments.md#binding-the-file-layout-to-the-stack).
 The [requested access ranges](step-4-elf-interpreter.md#computing-the-requested-access-at-entry)
 cover the complete memory extent of each load and the occupied
-stack. Physical installation and protection remain unverified.
+stack. [Descriptor approval](step-4-runtime-environments.md#checking-access-before-descriptor-approval)
+requires the exact observed ranges after the last stack confirmation.
+Physical installation and protection remain unverified.
 The [next action](step-4-elf-interpreter.md#choosing-the-next-private-image-action)
 distinguishes a read, a zero fill, a pending confirmation, the final
 storage check and two failure states. The [image owner](step-4-elf-interpreter.md#keeping-zero-fills-out-of-the-reader)

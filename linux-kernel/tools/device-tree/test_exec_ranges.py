@@ -303,12 +303,30 @@ candidate is write-stack ((stack-start, current), (stack-key, pad4096))
 stack-copy is {observed}
 confirmed is accept-stack ((candidate, current), (stack-key, stack-copy))
 empty-stack : List ((Int, Int, Int, Int), List Int) is Empty
-stack-report is (last is Some stack-key, pages is empty-stack append (stack-key, stack-copy))
+empty-access : List (Int, Int, Boolean, Boolean, Boolean) is Empty
+header-access is (12288, 16384, true, false, false)
+zero-access is (20480, 24576, true, false, true)
+loader-access is (28672, 32768, true, false, true)
+stack-access is (61440, 65536, true, true, false)
+file-access is empty-access append header-access append zero-access append loader-access
+observed-access is file-access append stack-access
+stack-report is (last is Some stack-key, pages is empty-stack append (stack-key, stack-copy), access is observed-access)
 approved is approve-stack ((confirmed, current), (stack-report, received))
 """)
         self.compare_rows([
             ("ask-stack (stack-start, current)", display(Some((31, 8, 15, 61440)))),
+            ("expected-access (stack-start, current)", "Empty"),
+            ("expected-access (confirmed, current)", display([
+                (12288, 16384, True, False, False), (20480, 24576, True, False, True),
+                (28672, 32768, True, False, True), (61440, 65536, True, True, False),
+            ])),
             ("approved", display(KEY)),
+            ("access-decision", "None"),
+            ("answer access-plan", "OwnerMismatch"),
+            ("visible (after access-result)", display(ORIGINAL)),
+            ("entry (table access-plan, 0)", display(MARKED)),
+            ("drops access-plan", "Empty"),
+            ("backing (authorize (selected, (visible (after access-result), access, published)))", "None"),
             ("begin-stack changed-entry", "NoStackLoad"),
             ("ask-stack (stack-start, changed-entry)", "None"),
             ("ask-stack (stack-start, crossed)", "None"),
@@ -368,6 +386,11 @@ approved is approve-stack ((confirmed, current), (stack-report, received))
 access is Some ({display(GROUP)}, (31, 8, 72, true))
 active is visible running
 published is retain (ready, active)
+executable-stack is file-access append (61440, 65536, true, true, true)
+wrong-access is stack-report with (access is executable-stack)
+access-decision is approve-stack ((confirmed, current), (wrong-access, received))
+access-result is finish (before, (change, closed, access-decision))
+access-plan is plan access-result
 early is make-plan ((program, pending-files), machine-report)
 denied is approve-stack ((confirmed, early), (stack-report, received))
 refusal is finish (before, (change, closed, denied))
