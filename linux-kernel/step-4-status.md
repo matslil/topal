@@ -714,8 +714,11 @@ compiled storage action. The interpreted loader rechecks the
 file inventory before each stack transfer and checks all six
 pages before returning descriptor approval. The [frame comparison](step-4-runtime-environments.md#comparing-retained-frame-bindings)
 checks each first assignment, current grant and page read as data.
-Binding the six slots to distinct owned frames, installing the pages
-and starting a live process remain open.
+The [allocator model](step-4-runtime-environments.md#holding-six-pages-in-the-allocator-model)
+holds six distinct frames through approval and releases partial
+reservations on exhaustion. The freestanding provider still needs
+to bind and verify actual frames, install the pages and start a
+live process.
 The [requested access ranges](step-4-elf-interpreter.md#computing-the-requested-access-at-entry)
 cover the complete memory extent of each load and the occupied
 stack. [Descriptor approval](step-4-runtime-environments.md#checking-access-before-descriptor-approval)

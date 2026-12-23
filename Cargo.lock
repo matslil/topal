@@ -669,6 +669,7 @@ dependencies = [
  "topal-compiler",
  "topal-interpreter",
  "topal-language",
+ "topal-semantics",
 ]
 
 [[package]]

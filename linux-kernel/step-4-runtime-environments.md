@@ -1047,11 +1047,12 @@ These cases use synthetic records.
 
 ### Sharing six slots between two readers and the stack
 
-The [paired request](tools/toolchain-gate-builder/tests/x86_64/paired-slots.t)
+The original [paired request](tools/toolchain-gate-builder/tests/x86_64/paired-slots.t)
 uses synthetic immutable readers for a program and interpreter.
 The [test](tools/toolchain-gate-builder/tests/x86_64/paired_slots.rs)
-gives the interpreter seven fixed modules in an otherwise empty
-library root. The [array owner](tools/toolchain-gate-builder/tests/x86_64/image_slots.c)
+initially gave the interpreter seven fixed modules in an otherwise
+empty library root. The [frame comparison](#holding-six-pages-in-the-allocator-model)
+adds an eighth module. The [array owner](tools/toolchain-gate-builder/tests/x86_64/image_slots.c)
 uses the same [compiled action](kernel/memory/image-slots.t) as the
 small file case. Every transfer has eight facts and 512 word triples.
 Every observation has a 64-byte header and a 4,096-byte page.
@@ -1127,6 +1128,62 @@ slot count inside a tuple of integers. The check now widens the
 count before constructing the key. Both interpreter modes and
 both hosted builds at `-O0` and `-O2` agreed on the results and the
 two manifests matched their inputs. These fixtures hold no frames.
+
+### Holding six pages in the allocator model
+
+The [owner](tools/toolchain-gate-builder/tests/x86_64/image_frames.rs)
+uses the [frame allocator](../src/topal-semantics/src/systems_frames.rs)
+and [mapping model](../src/topal-semantics/src/systems_mapping.rs).
+The synthetic description alternates usable and reserved pages.
+The owner reserves all six pages before the first transfer. Each
+extent goes into its own read-write, non-executable mapping.
+The owner initializes and checks all 4,096 bytes. Only the test
+assertions see the mathematical frame indices. The loader receives
+provider 73 and grants 101 through 106.
+
+The [exchange](tools/toolchain-gate-builder/tests/x86_64/paired_slots.rs)
+uses each word offer twice. The model checks all offsets and
+previous bytes before storing the new words. The compiled action
+uses the existing independent arrays. The exchange compares each
+mapped page with the array payload and checks the whole array
+record against the separate expected layout. It retains the first
+assignment from the original offer through the decision, including
+the interpreter page shared by tickets 13 and 14.
+
+The [Topal caller](tools/toolchain-gate-builder/tests/x86_64/paired-slots.t)
+reads a separate row for each mapped page in the inventory. Each
+row carries the eight fields of the first assignment, the current
+provider and grant, then the page read. The [binding comparison](kernel/memory/image-frames.t)
+checks all three file pages before each stack transfer and all six
+pages together before approval. Only then can the two owners check
+their respective inventories. The caller constructs word triples
+only for the next requested transfer.
+
+The exact `paired_slots::frames::incomplete_reservation_releases_all_pages`
+test covered one through five available frames. Every partial
+reservation ended in exhaustion. The owner cleared and checked
+each mapped page, recovered the original extent on unmap,
+released it and completed the allocator.
+
+With six usable frames, `paired_slots::paired_file_and_stack`
+confirmed that a seventh allocation failed. All seven transfers,
+22 array observations and the descriptor decision matched.
+The owner retired all six pages after the decision. Three changes
+to copies of the observations each withheld approval.
+
+- A stale interpreter ticket retained the same page contents.
+- The zero-filled segment and the blank alignment page reported
+  the same grant in both the retained and current fields. Only the
+  full inventory reveals this duplicate.
+- Both reads of the alignment page agreed on a changed final
+  byte. The original stack plan still required zero there.
+
+The paired test took 241 seconds under the [bounded Cargo profile](#passing-the-file-offers-to-two-storage-slots).
+The compiled storage action reproduced the same object and bounds.
+This tests allocator ownership and byte access in the Rust reference
+model. No host mappings change. A freestanding provider still has
+to establish exclusive frame ownership, bind the grants, install
+and check the target translations and safely retire them.
 
 ### Distinguishing reader loss from a failed load
 

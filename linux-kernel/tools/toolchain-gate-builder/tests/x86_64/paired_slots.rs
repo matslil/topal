@@ -7,6 +7,9 @@ use super::{
 };
 use std::fmt::Write as _;
 
+#[path = "image_frames.rs"]
+mod frames;
+
 const HEADER: usize = 64;
 const WIDTH: usize = 4096;
 type Record = [u8; HEADER + WIDTH];
@@ -14,6 +17,10 @@ type Record = [u8; HEADER + WIDTH];
 fn paired_library() -> Scratch {
     let root = policy_library();
     for (name, source) in [
+        (
+            "memory/image-frames.t",
+            include_str!("../../../../kernel/memory/image-frames.t"),
+        ),
         (
             "policy/exec-input.t",
             include_str!("../../../../kernel/policy/exec-input.t"),
@@ -48,32 +55,46 @@ fn paired_library() -> Scratch {
 
 // Keep long alignment gaps inexpensive to read through the ordinary
 // String input. Count every observed zero, including trailing padding.
-fn application_input(records: &[Record]) -> String {
+fn application_input(records: &[Record], pages: &[frames::Observation]) -> String {
     let mut text = String::new();
     for record in records {
-        let mut zeros = 0;
-        for &byte in record {
-            if byte == 0 {
-                zeros += 1;
-            } else {
-                if zeros > 0 {
-                    write!(&mut text, "-{zeros} ").unwrap();
-                    zeros = 0;
-                }
-                write!(&mut text, "{byte} ").unwrap();
-            }
+        append_bytes(&mut text, record);
+    }
+    for page in pages {
+        for field in page.retained {
+            write!(&mut text, "{field} ").unwrap();
         }
-        if zeros > 0 {
-            write!(&mut text, "-{zeros}").unwrap();
-        }
-        text.push('\n');
+        write!(&mut text, "{} {} ", page.instance, page.grant).unwrap();
+        append_bytes(&mut text, &page.data);
     }
     text
 }
 
-fn exchange(root: &Scratch, records: &[Record]) -> Reply {
-    assert!(matches!(records.len(), 0..=3 | 7..=9 | 13));
-    let text = application_input(records);
+fn append_bytes(text: &mut String, data: &[u8]) {
+    let mut zeros = 0;
+    for &byte in data {
+        if byte == 0 {
+            zeros += 1;
+        } else {
+            if zeros > 0 {
+                write!(text, "-{zeros} ").unwrap();
+                zeros = 0;
+            }
+            write!(text, "{byte} ").unwrap();
+        }
+    }
+    if zeros > 0 {
+        write!(text, "-{zeros}").unwrap();
+    }
+    text.push('\n');
+}
+
+fn exchange(root: &Scratch, records: &[Record], pages: &[frames::Observation]) -> Reply {
+    assert!(matches!(
+        (records.len(), pages.len()),
+        (0..=3, 0) | (7..=9, 3) | (13, 6)
+    ));
+    let text = application_input(records, pages);
     let request = EvaluationRequest {
         source: include_str!("paired-slots.t"),
         source_name: "paired-slots.t",
@@ -186,7 +207,8 @@ fn observed(output: &mut impl Read, piece: usize) -> Record {
 #[test]
 fn paired_file_and_stack() {
     let root = paired_library();
-    let mut reply = exchange(&root, &[]);
+    let mut owner = frames::Owner::reserve(6).unwrap();
+    let mut reply = exchange(&root, &[], &[]);
     assert!(matches!(reply, Reply::Transfer(_)));
     let work = Scratch::new();
     let mut caller = Caller(
@@ -201,12 +223,17 @@ fn paired_file_and_stack() {
     let mut input = caller.0.stdin.take().unwrap();
     let mut output = caller.0.stdout.take().unwrap();
     let mut records = Vec::with_capacity(13);
+    let mut pages = Vec::with_capacity(6);
     for piece in 0..7 {
         let Reply::Transfer(frame) = &reply else {
             panic!("missing paired transfer {piece}");
         };
+        let slot = owner.apply(frame);
         input.write_all(frame).unwrap();
-        records.push(observed(&mut output, piece));
+        let record = observed(&mut output, piece);
+        assert_eq!(owner.observe(slot).data, record[HEADER..]);
+        records.push(record);
+        pages.clear();
         if piece >= 3 {
             // Replace the file inventory on every stack decision.
             if piece == 3 {
@@ -214,26 +241,39 @@ fn paired_file_and_stack() {
             }
             for (slot, last) in [0, 1, 3].into_iter().enumerate() {
                 records[4 + slot] = observed(&mut output, last);
+                pages.push(owner.observe(slot));
             }
         }
         if piece == 6 {
             for last in 4..=6 {
                 records.push(observed(&mut output, last));
+                pages.push(owner.observe(last - 1));
             }
         }
         eprintln!("checked paired transfer {}", piece + 1);
-        reply = exchange(&root, &records);
+        reply = exchange(&root, &records, &pages);
     }
     assert!(matches!(reply, Reply::Delivered));
+    owner.retire();
     drop(input);
     assert_eq!(output.read(&mut [0]).unwrap(), 0);
     assert!(caller.0.wait().unwrap().success());
 
-    // Alter only copies after retirement. Neither a stale file
-    // inventory nor a changed alignment page can authorize entry.
+    // Alter only copies after retirement. A stale ticket still fails
+    // when the page bytes in both reports match exactly.
     let mut stale = records.clone();
     stale[6] = records[2];
-    assert!(matches!(exchange(&root, &stale), Reply::Refused));
+    assert!(matches!(exchange(&root, &stale, &pages), Reply::Refused));
+    // A blank segment and the alignment page cannot share a grant.
+    assert_eq!(pages[1].data, pages[4].data);
+    let original = pages[4].grant;
+    pages[4].grant = pages[1].grant;
+    pages[4].retained[7] = pages[1].grant;
+    assert!(matches!(exchange(&root, &records, &pages), Reply::Refused));
+    pages[4].grant = original;
+    pages[4].retained[7] = original;
+    // The stack plan still has to agree even if both reads change.
     records[11][HEADER + WIDTH - 1] = 1;
-    assert!(matches!(exchange(&root, &records), Reply::Refused));
+    pages[4].data[WIDTH - 1] = 1;
+    assert!(matches!(exchange(&root, &records, &pages), Reply::Refused));
 }

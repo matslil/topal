@@ -1,10 +1,11 @@
 use language (version is v0.1)
+use library memory (version is v0.1)
 use library policy (version is v0.1)
 use library startup (version is v0.1)
 use library std (version is v0.1)
 use library vfs (version is v0.1)
 
-# TK-DEC-650, TK-DEC-651. A synthetic program and interpreter share
+# TK-DEC-650, TK-DEC-651, TK-DEC-652. A synthetic program and interpreter share
 # one reservation with the stack. Each reply is a transfer or a final
 # descriptor decision. Only observations enter through application input.
 empty : List Int is Empty
@@ -35,13 +36,13 @@ expand is fn ((valid : Boolean, bytes : List Int), value : Int) -> (Boolean, Lis
     false then (false, bytes)
     true then (true, extend (bytes, value))
 
-complete is fn ((valid : Boolean, bytes : List Int)) -> List Int
-  valid and ((entry-count bytes) = 4160)
+complete is fn ((valid : Boolean, bytes : List Int), size : Int) -> List Int
+  valid and ((entry-count bytes) = size)
     false then empty
     true then bytes
 
 decode is fn (row : List Int) -> List Int
-  complete (row fold (true, empty) { state, value } expand (state, value))
+  complete ((row fold (true, empty) { state, value } expand (state, value)), 4160)
 
 at is fn (records : List List Int, index : Int) -> List Int
   first (records select-index (index .. (index + 1)))
@@ -151,18 +152,29 @@ no-words : List (Int, Int, Int) is Empty
 no-transfer is (no-facts, no-words)
 no-approval : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int) is None
 
-choose is fn ((
-  wanted : Boolean,
-  prior : (Optional (Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int)),
-  next : (Optional (Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int))
-)) -> (Optional (Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int))
-  wanted
-    true then next
-    false then prior
+# Each mapping row starts with eight retained fields and the observed
+# provider and grant. The remaining fields encode only the page read.
+field is fn (row : List Int, index : Int) -> Int
+  first (row select-index (index .. (index + 1)))
+    Some value then value
+    None then -1
+
+binding is fn (row : List Int, record : List Int) -> ((Int, Int, Int, Int, Int, Int, Int, Int), List Int, Int, Int, List Int)
+  key is (field (row, 0), field (row, 1), field (row, 2), field (row, 3), field (row, 4), field (row, 5), field (row, 6), field (row, 7))
+  data is row select-index (10 .. (entry-count row))
+  bytes is complete ((data fold (true, empty) { state, value } expand (state, value)), 4096)
+  (key, record, field (row, 8), field (row, 9), bytes)
+
+inventory is fn (records : List List Int, frames : List List Int) -> List List Int
+  current is (records select-index (4 .. 7)) concat (records select-index (10 .. 13))
+  none : List ((Int, Int, Int, Int, Int, Int, Int, Int), List Int, Int, Int, List Int) is Empty
+  rows is frames fold none { result, row } result append (binding (row, at (current, entry-count result)))
+  occupied : Int is entry-count current
+  memory image-frames checked-records ((31, 8, 11, 73, 4096, occupied), rows)
 
 # Four file confirmations, a current three-slot file inventory,
 # up to three stack confirmations, then the separate stack inventory.
-exchange is fn (records : List List Int) -> ((Optional (Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int))
+exchange is fn (records : List List Int, frames : List List Int) -> ((Optional (Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int))
   count is entry-count records
   after-a is confirm ((a, first-live), ((11, 8, 41, 0, 0, 232, false), (12288, 4096, 0, 4), at (records, 0)))
   b is fill ((after-a, second-live), ((31, 8, 12, 20480), blank))
@@ -176,7 +188,8 @@ exchange is fn (records : List List Int) -> ((Optional (Int, Int, Int, Int, Int,
   final-live is owners (admitted, (keys (stop short), Some source, Some (31, 8)))
   d is fill ((after-c, final-live), (tail-key, prior bytes))
   after-d is confirm ((d, final-live), ((14, 5, 42, 0, 2, 2, true), (28672, 4096, 2, 5), at (records, 3)))
-  stored is policy elf-loads private-slot-pages (4096, records select-index (4 .. 7))
+  verified is inventory (records, frames)
+  stored is policy elf-loads private-slot-pages (4096, verified select-index (0 .. 3))
   held is (receipt is Some (tail-key, 14, 56848, 65536), rows is segments, pages is stored)
   delivery is policy elf-loads private-image-delivery ((after-d, final-live), held)
   plan is startup exec plan-loaded-stack ((program, delivery), machine)
@@ -187,21 +200,36 @@ exchange is fn (records : List List Int) -> ((Optional (Int, Int, Int, Int, Int,
   after-middle is accept-stack ((middle, plan), at (records, 8))
   top is write-stack ((after-middle, plan), (key2, blank))
   after-top is accept-stack ((top, plan), at (records, 9))
-  pages is startup exec stack-slot-pages (plan, records select-index (10 .. 13))
+  pages is startup exec stack-slot-pages (plan, verified select-index (3 .. 6))
   report is (last is Some key2, pages is pages, access is access, runs is runs)
   approved is startup exec stack-approval ((after-top, plan), (report, granted))
-  first-read is choose (count = 0, no-transfer, offer (a, first-live))
-  main-zero is choose (count = 1, first-read, offer (b, second-live))
-  second-read is choose (count = 2, main-zero, offer (c, third-live))
-  peer-zero is choose (count = 3, second-read, offer (d, final-live))
-  low is choose (count = 7, peer-zero, stack-words (bottom, (plan, key0)))
-  gap is choose (count = 8, low, stack-words (middle, (plan, key1)))
-  transfer is choose (count = 9, gap, stack-words (top, (plan, key2)))
-  count = 13
-    true then (no-transfer, approved)
-    false then (transfer, no-approval)
+  # Construct only the requested 512-word offer.
+  count
+    <= 0 then (offer (a, first-live), no-approval)
+    <= 1 then (offer (b, second-live), no-approval)
+    <= 2 then (offer (c, third-live), no-approval)
+    <= 3 then (offer (d, final-live), no-approval)
+    <= 6 then (no-transfer, no-approval)
+    <= 7 then (stack-words (bottom, (plan, key0)), no-approval)
+    <= 8 then (stack-words (middle, (plan, key1)), no-approval)
+    <= 9 then (stack-words (top, (plan, key2)), no-approval)
+    <= 12 then (no-transfer, no-approval)
+    <= 13 then (no-transfer, approved)
+    otherwise (no-transfer, no-approval)
+
+request-rows is fn (rows : List List Int, count : Int) -> ((Optional (Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int))
+  none : List List Int is Empty
+  raw is rows select-index (0 .. count)
+  records is raw fold none { result, row } result append (decode row)
+  exchange (records, rows select-index (count .. (entry-count rows)))
 
 solve is fn (text : String) -> ((Optional (Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int))
   rows is std parse integer-rows text
-  none : List List Int is Empty
-  exchange (rows fold none { records, row } records append (decode row))
+  size is entry-count rows
+  size
+    <= 3 then request-rows (rows, size)
+    <= 9 then (no-transfer, no-approval)
+    <= 12 then request-rows (rows, size - 3)
+    <= 18 then (no-transfer, no-approval)
+    <= 19 then request-rows (rows, 13)
+    otherwise (no-transfer, no-approval)
