@@ -2950,8 +2950,8 @@ manifest and result remain unverified. All comparisons retained
 
 ### Sizing both grants for the segment reads
 
-The [two callers](tools/device-tree/test_ext4_segment_reads.py)
-now give the [idle pair](#sharing-one-ticket-interval-between-two-windows)
+The [earlier callers](https://github.com/matslil/topal/blob/98ff91574612e9fbf29f5f976d29fb5de8a99edd/linux-kernel/tools/device-tree/test_ext4_segment_reads.py)
+gave the [idle pair](#sharing-one-ticket-interval-between-two-windows)
 one supply of tickets, [31, 35). Each load row in this fixture reads
 the whole stored file in one window. The versions give the identities
 and lengths in file order. The independent content observations and
@@ -3001,6 +3001,59 @@ reported signal 15 for its direct child (outer exit 241) before
 confirmation of the `-O2` build. The report identifies neither the
 sender nor the cause. The optimized executable, manifest and result
 remain unverified.
+
+### Using the same plan to size and read
+
+The [two hosted callers](tools/device-tree/test_ext4_segment_reads.py)
+check the last idle files against the observed views and versions
+before starting a segment plan. They pass its [stored spans and split
+rules](step-4-elf-interpreter.md#returning-the-initial-file-spans)
+to the [grant calculation](#sizing-grants-for-all-stored-spans).
+They check the renewed files against the same observation. The
+original plan then issues each read against the current versions.
+
+The two stored spans cover 187 and 120 bytes, respectively. Neither
+crosses a 4,096-byte page or the 256-byte transfer limit. Both
+grants are exhausted after inspection. The expected bitmap and
+data tickets remain 31 and 32 for the main file and 33 and 34 for
+its interpreter. The 113-byte zero tail needs no block ticket.
+The [split cases](#sizing-grants-for-all-stored-spans) separately
+exercise repeated block visits. These two callers still have one
+stored read per file.
+
+The three [source checks](tools/device-tree/README.md#compare-the-seven-window-inputs-and-expected-answer)
+and both [profile controls](tools/device-tree/README.md#check-optimized-text-for-the-seven-reads)
+passed. The ten-module caller has 32,727 bytes. The [expected output](#sizing-both-grants-for-the-segment-reads)
+including the final newline is unchanged.
+
+| SHA-256 | Digest |
+| --- | --- |
+| Caller and ordered dependencies | `0c4a6dc219fd1ec1093bc5cbe26b113e5cdb099611c8e7955b8be70f0cd00eab` |
+| Expected output | `e0c5343fef09a4792ac0c51199260df76271183c68be7db1afc246b55a662534` |
+| Unoptimized private functions and main | `d8dbd1305330d5040fd885906e4ed96cdd50334fb97eb4b208d7086b9c1d9acd` |
+
+The [six-module control](tools/device-tree/README.md#check-segment-reads-after-renewal)
+passed both interpreter modes and both hosted x86-64 builds,
+manifests and exact results at `-O0` and `-O2`. The [ten-module
+comparison](tools/device-tree/README.md#check-both-segments-from-the-original-name)
+passed both interpreter modes and the `-O0` build, manifest and exact
+result. The bounded runner reported signal 15 for its direct child
+before confirmation of the `-O2` build. The sender and cause are
+unknown. The optimized executable, manifest and result remain
+unverified. Both cases used 512 MiB without swap and a 60-second
+timeout per invocation.
+
+The [separate text checks](tools/device-tree/README.md#check-optimized-text-for-the-seven-reads)
+verified the same ten-module input, profiles, pipelines and output
+digests. The unoptimized module had 1,429 private definitions and
+3,159 `phi`, 14,441 `insertvalue` and 14,310 `extractvalue` lines.
+Main occupied 2,324,359 bytes and made 156 private calls. Each RSS
+counter covers only the completed child for that text build.
+
+| Hosted x86-64 text | Verified LLVM bytes | Completed child maximum RSS (KiB) |
+| --- | ---: | ---: |
+| `-O0` | 19,530,952 | 279,044 |
+| `-O2` | 22,175,666 | 278,924 |
 
 ### Reading two interpreter windows on ext4
 

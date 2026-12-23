@@ -988,8 +988,9 @@ and [placement rows](test_elf_placement.py). The workspace contains
 CRC32C, three ext4 modules, immutable files and the ELF load policy.
 Check the [two read-only rows and zero tail](../../step-4-root-block.md#reading-both-segments-after-grant-renewal)
 against each of the five earlier answers, the fresh storage tickets
-and the independent content observations. Check that [sizing both grants](../../step-4-root-block.md#sizing-both-grants-for-the-segment-reads)
-uses the original descriptions and the exhausted cursors at 24 and 31.
+and the independent content observations. Check that [sizing both grants](../../step-4-root-block.md#using-the-same-plan-to-size-and-read)
+uses the original descriptions, the exhausted cursors at 24 and 31
+and the stored spans of the initial segment plan.
 Both segments cover the entire stored file in one window each.
 Expect bitmap tickets 31 and 33 from one supply of four tickets.
 No guest or disk is involved.
@@ -1007,9 +1008,11 @@ The [combined comparison](test_ext4_segment_reads.py) adds only the
 [placement and segment policy](../../kernel/policy/elf-loads.t).
 Follow the five metadata requests from `/tmp/app` through the selected
 interpreter. Check that the [inspected inputs](test_ext4_program_files.py)
-supply the file order and both load rows. The caller takes the two
-file lengths from the versions and passes [both windows](#check-renewal-of-block-tickets)
-to the last idle pair. Check both content replies and account for the zero
+supply the file order and both load rows. Check the idle versions
+before planning. The [initial plan](../../step-4-root-block.md#using-the-same-plan-to-size-and-read)
+supplies the stored spans, page width and transfer limit to
+[both grants](#check-renewal-of-block-tickets). Check the versions
+again after renewal. Check both content replies and account for the zero
 tail without a block request. Check that neither outstanding reply
 contributes a version to the combined list and that released readers
 cannot supply a completed layout. All observations use invented data
@@ -1020,7 +1023,7 @@ with one bitmap and one data report. Keep the [active transfer](#check-a-transfe
 until VFS confirms the reply. Only [idle files](#check-idle-files-between-program-windows)
 pass to the next window. Confirm that the approval check and the
 storage comparison use the [same reader observation](#check-private-reader-selection).
-The [earlier verification record](../../step-4-root-block.md#sizing-both-grants-for-the-segment-reads)
+The [verification record](../../step-4-root-block.md#using-the-same-plan-to-size-and-read)
 confirms both interpreter results, the hosted `-O0` executable
 comparison and both separate LLVM text builds. The wrapper reported
 signal 15 before confirmation of the `-O2` executable build. An [earlier run](../../step-4-root-block.md#carrying-idle-files-through-the-seven-windows)
@@ -1066,7 +1069,7 @@ and the [measurement](measure_ext4_queue.py). The `--segments` case
 intercepts that caller before either interpreter. It checks the source
 selection, builds verified hosted `-O0` LLVM text, checks the manifest
 and counts instructions as in the [child read measurement](#measure-the-child-read-llvm-text).
-Match the printed input digest to the [recorded input](../../step-4-root-block.md#sizing-grants-for-all-stored-spans)
+Match the printed input digest to the [recorded input](../../step-4-root-block.md#using-the-same-plan-to-size-and-read)
 before comparing sizes. The [completed child counter](#measure-the-child-read-llvm-text)
 cannot establish the whole command's peak memory, explain a termination
 or verify the executable.
@@ -1078,7 +1081,7 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
 ### Check optimized text for the seven reads
 
 To check whether the [ten-module caller](#measure-the-combined-ext4-caller)
-can produce verified optimized text, start with the [latest result](../../step-4-root-block.md#sizing-both-grants-for-the-segment-reads)
+can produce verified optimized text, start with the [latest result](../../step-4-root-block.md#using-the-same-plan-to-size-and-read)
 and [profile comparison](../../step-4-root-block.md#verifying-optimized-text-for-seven-reads).
 For a changed input, check the [source selection](#compare-the-seven-window-inputs-and-expected-answer)
 and the [measurement](measure_ext4_queue.py) first. These [mock checks](test_ext4_measurement.py)

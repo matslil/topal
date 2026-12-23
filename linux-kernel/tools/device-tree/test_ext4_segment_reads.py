@@ -79,23 +79,6 @@ spent is before grants
 """
 
 
-# TK-DEC-625. Each fixture has one read covering the whole file.
-# Use the two versions in file order, independently of the content
-# observations and the expected bitmap and data ticket numbers.
-RENEW = """
-views is vfs immutable-file range-program-views
-cover is filesystems ext4 program-idle-cover-pair
-evidence is (pins, file-versions)
-no-window is ((0, 0), (0, 0))
-planned is file-versions fold (no-window, no-window) { (prior, last), (object, description, size) } (last, ((object, description), (0, size)))
-proposals : Function is { (one, two) } (one, two, 31, 35)
-renewed is cover ((spent, evidence), proposals planned)
-matched is idle-versions (renewed, evidence)
-place is policy elf-loads place-program
-ask is policy elf-loads segment-next
-advance is policy elf-loads segment-confirm
-placement is policy elf-loads segment-result
-"""
 SUPPLIED = f"""
 pins is vfs immutable-file range-program-views idle
 file-versions : List (Int, Int, Int) is {display(VERSIONS)}
@@ -113,11 +96,23 @@ order is inputs order
 main-copy is main-head concat (record concat raw-name)
 peer-copy is peer-head concat peer-table
 """
-PLACEMENT = RENEW + """
+# TK-DEC-627 and TK-DEC-628. Size the grants from the same initial
+# plan that issues the reads. Recheck the retained views after renewal.
+PLACEMENT = """
+views is vfs immutable-file range-program-views
+place is policy elf-loads place-program
+ask is policy elf-loads segment-next
+advance is policy elf-loads segment-confirm
+placement is policy elf-loads segment-result
+evidence is (pins, file-versions)
+held-versions is idle-versions (spent, evidence)
 unused : List (Int, Int) is Empty
 offers is (Some (101, 41, 4096), Some (102, 42, 8192), 4096, 4096, 12288, unused)
 layout is place ((order, main-input, peer-input), offers)
-initial-plan is policy elf-loads segment-start (layout, (matched, 7, 10, 256))
+initial-plan is policy elf-loads segment-start (layout, (held-versions, 7, 10, 256))
+stored-spans is policy elf-loads segment-file-spans (initial-plan, held-versions)
+renewed is filesystems ext4 program-idle-cover-spans ((spent, evidence), (stored-spans, 31, 35))
+matched is idle-versions (renewed, evidence)
 """
 
 
