@@ -372,6 +372,27 @@ The owner must keep the storage private and non-executable, serialize
 the final observation with publication and dispose of transient
 values. Other targets use their own stack layout and page width.
 
+## TK-X64-EXEC-STACK-SUPPLY-001
+
+TK-DEC-636 takes the [remaining file image supply](elf-placement.md#tk-linux-elf-image-supply-001)
+and the loaded program from one delivery. Prepare the entry from that
+program and the original copied request. Start the stack only if the
+supply names the same lifetime, successor generation and 4096-byte
+page width. Consume one slot and one ticket per occupied stack page,
+starting at the first unused piece ticket. The exclusive end bounds
+the whole operation. An absent supply or exhausted budget cannot
+start a stack.
+
+Retain the supplied interval and capacity through each confirmation.
+At [stack handoff](#tk-x64-exec-stack-handoff-001), repeat the file
+delivery with current readers and observations. Recompute the entry
+and require the same six supply fields, including any surplus. An
+identical descriptor key, entry and stack contents cannot compensate
+for an absent or different reservation. A repeat observation checks
+the original grant. It cannot grant the same slots or tickets again.
+Only the live owner can ensure that both deliveries refer to one
+serialized allocation and dispose of the unused suffix.
+
 ## TK-VFS-PROGRAM-IMAGE-001
 
 TK-DEC-435 extends [image replacement](repeated-static-exec.md#tk-vfs-process-image-001)

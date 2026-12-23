@@ -582,6 +582,36 @@ manifests and exact results at `-O0` and `-O2` under 512 MiB without
 swap and 60 seconds per invocation. These synthetic lists leave
 frame ownership, installation, erasure and live execution open.
 
+### Sharing file and stack capacity
+
+[TK-DEC-636](design/exec-input.md#tk-x64-exec-stack-supply-001)
+connects the [remaining file capacity](step-4-elf-interpreter.md#passing-the-remaining-capacity-to-the-stack)
+to the x86-64 stack. The [paired readers](tools/device-tree/README.md#check-entry-from-private-reads)
+start with four slots and tickets 11 through 15. Two main pages and
+one interpreter page use three slots. The interpreter's zero fill
+uses ticket 14 on its existing page. That leaves one 4096-byte slot
+and ticket 15 for the stack at 61440, for lifetime 31 and generation 8.
+
+The stack takes this remainder from the completed image and compares
+it with a fresh delivery at approval. Changing the first main byte
+withholds the remainder. Reporting ticket 14 as available after the
+stack was confirmed leaves the original process and marked descriptor
+in place, with no drops and no successor auxiliary bytes. The
+[three-page stack](tools/device-tree/README.md#check-stack-confirmation-and-approval)
+also refused an absent or exhausted supply, a different lifetime,
+generation or width, and changes to any of the six fields at approval.
+Even an increase in the ticket limit or slot count failed.
+
+All seven stack cases and the delivery, storage and publication cases
+passed both interpreter modes, hosted x86-64 builds, manifests and
+exact results at `-O0` and `-O2` under 512 MiB without swap and 60
+seconds per invocation. The revised `ExecRanges.test_failed` also
+checked that closing the readers withdraws the supply. Both interpreter
+results and all `-O0` checks passed. The bounded runner reported
+signal 15 for its direct child before confirming the `-O2` build.
+The cause and optimized result remain open. These synthetic checks
+leave live allocation, serialization and publication unverified.
+
 ## Looking up the main executable
 
 [TK-DEC-437 and 438](design/exec-input.md#tk-x64-exec-lookup-001) use

@@ -3112,7 +3112,12 @@ against the [image owner](#check-every-private-image-page). Change
 only the first text byte, only the last byte of the zero-only page
 or just the ticket of the interpreter page. Keep the final receipt
 and all load rows unchanged. Expect refusal in each case.
-For ticket 15 review the [independent stack observation](test_stack_load.py).
+Check that closing the readers also withdraws the remaining capacity.
+For ticket 15 review the [independent stack observation](test_stack_load.py)
+and the [shared budget](../../step-4-runtime-environments.md#sharing-file-and-stack-capacity).
+Expect one slot and the interval `[15,16)` from the four initial slots
+and `[11,16)`. Report ticket 14 as available at approval with all pages
+unchanged. Expect no descriptor release or successor auxiliary bytes.
 Check that changing the earlier main page, last filename byte or retained
 interpreter mode preserves the marked descriptor and denies the
 successor's procfs data. Test the changed filename byte twice, during
@@ -3293,11 +3298,15 @@ generation, lifetime and page base. Alter the argument count, first
 padding byte, blank middle page and final terminator separately.
 Require three slots even if more tickets are available. An oversized
 capacity must still begin with the same first page.
+Check the remaining grant against the entry's lifetime, generation
+and 4096-byte page size. With all pages confirmed, omit the grant
+or change one field at a time, including increases in slots or in
+the exclusive end. Only the original grant can pass.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_stack_load.py -f -v \
   StackLoad.test_delivery StackLoad.test_receipt StackLoad.test_keys StackLoad.test_current \
-  StackLoad.test_inventory StackLoad.test_contents
+  StackLoad.test_supply StackLoad.test_inventory StackLoad.test_contents
 ```
 
 ## Check the ordinary x86-64 auxiliary vector

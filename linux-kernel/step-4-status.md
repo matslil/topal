@@ -685,7 +685,10 @@ checks 4 KiB text and zero pages against a numeric layout through entry planning
 A [changed main page](step-4-runtime-environments.md#rechecking-all-three-file-pages-before-entry),
 earlier storage report for the same final file page or changed stack
 terminator leaves the original process and marked descriptor intact.
-The separate failure-path comparison lacks its optimized result after
+The [stack receives the remaining tickets and slots](step-4-runtime-environments.md#sharing-file-and-stack-capacity)
+from the file image and requires the same reservation at approval.
+The original failure-path comparison and its extension to check
+withdrawal of the reservation both lack optimized results after
 signal 15.
 The [x86-64 adapter](step-4-runtime-environments.md#checking-the-entry-after-loading)
 uses those exact bounds and rechecks the name and both vectors.

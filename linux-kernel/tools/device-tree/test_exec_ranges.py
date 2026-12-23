@@ -65,7 +65,7 @@ live is observe (admitted, (pinned, original, fresh))
 busy is unused append (32768, 36864)
 space-offer is space with (occupied is busy)
 reserved is joint (inputs, space-offer)
-session is begin-image ((reserved, copied), (live, 11, 15, 256, 3))
+session is begin-image ((reserved, copied), (live, 11, 16, 256, 4))
 first-read is next-image (session, live)
 front is begin-read (readers, (256, first-read read))
 left is Some (primary, 0, block concat block)
@@ -125,7 +125,9 @@ last-slot is (last-key, 14, other-page)
 main-slots is empty-slots append first-slot append middle-slot
 snapshots is main-slots append last-slot
 held is (receipt is Some (last-key, 14, 65040, 65536), rows is all-rows, pages is snapshots)
-loaded is check-image ((after-d, final-live), held)
+deliver-image is policy elf-loads private-image-delivery
+delivery is deliver-image ((after-d, final-live), held)
+loaded is delivery loaded
 """
 PROGRAM = COPY + FILE_INPUTS + CONTENT + READERS + IMAGE + PIN + PADDING + PRIVATE + INVENTORY + READY
 STORAGE = """
@@ -133,11 +135,13 @@ earlier is held with (receipt is Some (last-key, 13, 65040, 65536))
 before-tail is main-slots append (last-key, 13, other-page)
 incomplete is check-image ((after-c, third-live), earlier with (pages is before-tail))
 outdated is check-image ((after-d, final-live), earlier)
-latest is check-image ((after-d, observe (admitted, (keys last-readers, original, fresh))), held)
+refreshed is deliver-image ((after-d, observe (admitted, (keys last-readers, original, fresh))), held)
+latest is refreshed loaded
 changed-text is (first-page select-index (1 .. 4096)) prepend 0
 changed-first is ((31, 8, 11, 12288), 11, changed-text)
 changed-slots is empty-slots append changed-first append middle-slot append last-slot
-damaged-main is check-image ((after-d, final-live), held with (pages is changed-slots))
+changed-files is deliver-image ((after-d, final-live), held with (pages is changed-slots))
+damaged-main is changed-files loaded
 """
 
 
@@ -166,6 +170,7 @@ class ExecRanges(PublishedComparison):
             ("matches? (offer-image (fourth-piece, fourth-live), fourth-reply)", "true"),
             ("matches? (offer-image (fourth-piece, fourth-live), third-reply)", "false"),
             ("loaded proposal", display(PROPOSAL)),
+            ("delivery supply", display(Some((31, 8, 4096, 15, 16, 1)))),
             ("ready", PREPARED),
             ("key-of ready", display(KEY)),
             ("close-files last-readers", CLOSED),
@@ -192,6 +197,7 @@ matches? is fn (
             ("offer-image (fourth-piece, retired)", "None"),
             ("confirm-image ((fourth-piece, retired), Some fourth-reply)", NO_IMAGE),
             ("revoked proposal", "None"),
+            ("expired supply", "None"),
             ("invalid proposal", "None"),
             ("stage ((program, invalid), machine-report)", NO_ENTRY),
             ("stage ((program, damaged), machine-report)", NO_ENTRY),
@@ -212,12 +218,15 @@ pending is check-image ((after-c, live), held)
 released is closed-keys (close-files third-stop)
 retired is observe (admitted, (released, original, fresh))
 no-work is next-image (after-c, retired)
-revoked is check-image ((after-d, retired), held)
+expired is deliver-image ((after-d, retired), held)
+revoked is expired loaded
 """)
 
     def test_storage(self):
         self.compare_rows([
             ("latest proposal", display(PROPOSAL)),
+            ("refreshed supply", display(Some((31, 8, 4096, 15, 16, 1)))),
+            ("changed-files supply", "None"),
             ("key-of (stage ((program, latest), machine-report))", display(KEY)),
             ("stage ((program, incomplete), machine-report)", NO_ENTRY),
             ("stage ((program, outdated), machine-report)", NO_ENTRY),
@@ -255,17 +264,18 @@ exchanged is check-image ((after-d, final-live), held with (pages is swapped))
         observed = bind_observation(self, "stack", bytes(memory), bindings)
         bindings.append(f"""
 stack-key is (31, 8, 15, 61440)
-stack-start is begin-stack (ready, (15, 16, 1))
+stack-start is begin-stack (ready, delivery supply)
 candidate is write-stack ((stack-start, current), (stack-key, pad4096))
 stack-copy is {observed}
 confirmed is accept-stack ((candidate, current), (stack-key, stack-copy))
 empty-stack : List ((Int, Int, Int, Int), List Int) is Empty
-stack-report is (last is Some stack-key, pages is empty-stack append (stack-key, stack-copy))
+stack-report is (supply is refreshed supply, last is Some stack-key, pages is empty-stack append (stack-key, stack-copy))
 approved is approve-stack ((confirmed, current), (stack-report, received))
 """)
         self.compare_rows([
             ("ask-stack (stack-start, current)", display(Some((31, 8, 15, 61440)))),
             ("approved", display(KEY)),
+            ("begin-stack (ready, changed-files supply)", "NoStackLoad"),
             ("drops filtered", display(DROP)),
             ("visible waiting", "None"),
             ("visible running", display(NEW)),
@@ -296,6 +306,11 @@ approved is approve-stack ((confirmed, current), (stack-report, received))
             ("entry (table late-plan, 0)", display(MARKED)),
             ("drops late-plan", "Empty"),
             ("backing (authorize (selected, (visible (after late-result), access, published)))", "None"),
+            ("answer crossed-plan", "OwnerMismatch"),
+            ("visible (after crossed-result)", display(ORIGINAL)),
+            ("entry (table crossed-plan, 0)", display(MARKED)),
+            ("drops crossed-plan", "Empty"),
+            ("backing (authorize (selected, (visible (after crossed-result), access, published)))", "None"),
             ("answer lost-plan", "OwnerMismatch"),
             ("visible (after lost-result)", display(ORIGINAL)),
             ("entry (table lost-plan, 0)", display(MARKED)),
@@ -327,6 +342,10 @@ late-report is stack-report with (pages is empty-stack append (stack-key, dirty)
 late-decision is approve-stack ((confirmed, current), (late-report, received))
 late-result is finish (before, (change, closed, late-decision))
 late-plan is plan late-result
+crossed-report is stack-report with (supply is Some (31, 8, 4096, 14, 16, 1))
+crossed-decision is approve-stack ((confirmed, current), (crossed-report, received))
+crossed-result is finish (before, (change, closed, crossed-decision))
+crossed-plan is plan crossed-result
 last-keys is keys last-readers
 other-mode is Some (8, 41, loader, 5, 4096, 493, 42)
 changed-keys is last-keys with (retained is other-mode)

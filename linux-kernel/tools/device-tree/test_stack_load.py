@@ -20,7 +20,8 @@ approve-stack is startup exec stack-approval
 START = f"""
 window is observed with (low is 56848, adjustment is 8191)
 chosen is stage ((program, proposal), window)
-initial is begin-stack (chosen, (71, 74, 3))
+supply is Some (31, 8, 4096, 71, 74, 3)
+initial is begin-stack (chosen, supply)
 granted is {display(KEY)}
 lost : Optional (Int, Int, Int, Int) is None
 unknown : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int) is None
@@ -69,7 +70,7 @@ bottom is (key0, observed0)
 middle is (key1, observed1)
 top is (key2, observed2)
 stack-pages is no-pages append bottom append middle append top
-report is (last is Some key2, pages is stack-pages)
+report is (supply is supply, last is Some key2, pages is stack-pages)
 approved is approve-stack ((after2, chosen), (report, granted))
 """)
         body = "\n".join(bindings) + setup + "\n(\n  " + ",\n  ".join(calls) + "\n)\n"
@@ -113,13 +114,13 @@ bad is write-stack ((after0, chosen), (key1, dirty))
 
     def test_keys(self):
         self.compare_rows([
-            ("begin-stack (chosen, (71, 73, 3))", FAILED),
-            ("begin-stack (chosen, (71, 74, 2))", FAILED),
-            ("begin-stack (chosen, (71, 80, 0))", FAILED),
-            ("begin-stack (chosen, (71, 80, -1))", FAILED),
-            ("begin-stack (chosen, (0, 4, 4))", FAILED),
-            ("begin-stack (failed, (71, 74, 3))", FAILED),
-            ("ask-stack (begin-stack (chosen, (71, 80, 18446744073709551616)), chosen)", Some(KEYS[0])),
+            ("begin-stack (chosen, Some (31, 8, 4096, 71, 73, 3))", FAILED),
+            ("begin-stack (chosen, Some (31, 8, 4096, 71, 74, 2))", FAILED),
+            ("begin-stack (chosen, Some (31, 8, 4096, 71, 80, 0))", FAILED),
+            ("begin-stack (chosen, Some (31, 8, 4096, 71, 80, -1))", FAILED),
+            ("begin-stack (chosen, Some (31, 8, 4096, 0, 4, 4))", FAILED),
+            ("begin-stack (failed, supply)", FAILED),
+            ("ask-stack (begin-stack (chosen, Some (31, 8, 4096, 71, 80, 18446744073709551616)), chosen)", Some(KEYS[0])),
             ("write-stack ((after0, chosen), (key0, pad4096))", NO_CHANGE),
             ("write-stack ((after0, chosen), (key2, pad4096))", NO_CHANGE),
             ("write-stack ((after0, chosen), ((31, 8, 72, 61440), pad4096))", NO_CHANGE),
@@ -147,6 +148,23 @@ failed is stage ((program, proposal), window with (low is 56849))
             ("approve-stack ((after2, chosen), (report, unknown))", None),
             ("approved", KEY),
         ], "\nkey-of is startup exec entry-key\n")
+
+    def test_supply(self):
+        # TK-DEC-636. Even a larger interval cannot replace the original
+        # one after the file owner delivered a different reservation.
+        changed = [
+            "absent-supply", "Some (32, 8, 4096, 71, 74, 3)",
+            "Some (31, 9, 4096, 71, 74, 3)", "Some (31, 8, 16384, 71, 74, 3)",
+            "Some (31, 8, 4096, 70, 74, 3)", "Some (31, 8, 4096, 71, 75, 3)",
+            "Some (31, 8, 4096, 71, 74, 4)",
+        ]
+        self.compare_rows([
+            *((f"begin-stack (chosen, {grant})", FAILED) for grant in changed[:4]),
+            ("begin-stack (chosen, Some (31, 8, 4096, 71, 71, 3))", FAILED),
+            *((f"approve-stack ((after2, chosen), (report with (supply is {grant}), granted))", None)
+              for grant in changed),
+            ("approved", KEY),
+        ], "\nabsent-supply : Optional (Int, Int, Int, Int, Int, Int) is None\n")
 
     def test_inventory(self):
         # All three confirmations passed. Keep the final key and
