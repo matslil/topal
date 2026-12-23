@@ -1622,7 +1622,7 @@ pub page-load-handoff is fn (
 pub PrivateImage is Union
   NoPrivateImage
   BuildingImage : (PageLoad, (Int, Int, Int, Int), List ((Int, Int, Int, Int), Int, List Int))
-  UpdatingImage : (PageChange, (Int, Int, Int, Int), List ((Int, Int, Int, Int), Int, List Int))
+  UpdatingImage : (PageChange, (Int, Int, Int, Int), List ((Int, Int, Int, Int), Int, List Int), List Int)
 
 keep-image is fn (
   pages : PageLoad, (budget : (Int, Int, Int, Int), prior : List ((Int, Int, Int, Int), Int, List Int))
@@ -1697,15 +1697,15 @@ stage-image is fn (
   change is page-load-stage ((pages, live), (answer, current))
   change
     NoPageChange then NoPrivateImage
-    StagedPage fields then retain-change ((pages, budget, prior, change), fields)
+    StagedPage fields then retain-change ((pages, budget, prior, change), current)
 
 retain-change is fn (
   (pages : PageLoad, budget : (Int, Int, Int, Int), prior : List ((Int, Int, Int, Int), Int, List Int), change : PageChange),
-  (transfer : LoadTransfer, key : (Int, Int, Int, Int), data : List Int)
+  (key : (Int, Int, Int, Int), before : List Int)
 ) -> PrivateImage
   pages
     NoPageLoad then NoPrivateImage
-    LoadingPages fields then UpdatingImage (change, budget, closed-pages (fields, (prior, key)))
+    LoadingPages fields then UpdatingImage (change, budget, closed-pages (fields, (prior, key)), before)
 
 pub private-image-stage is fn (
   (image : PrivateImage, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))),
@@ -1715,7 +1715,7 @@ pub private-image-stage is fn (
     BuildingImage fields then stage-image (fields, (live, answer, current))
     otherwise NoPrivateImage
 
-image-change is fn ((change : PageChange, budget : (Int, Int, Int, Int), prior : List ((Int, Int, Int, Int), Int, List Int))) -> PageChange
+image-change is fn ((change : PageChange, budget : (Int, Int, Int, Int), prior : List ((Int, Int, Int, Int), Int, List Int), before : List Int)) -> PageChange
   change
 
 pub private-image-offer is fn (image : PrivateImage, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))) -> Optional ((Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Boolean), (Int, Int, Int, Int), List Int)
@@ -1734,7 +1734,7 @@ offered-slot is fn (
     false then file-storage prior
 
 current-slot is fn (
-  (change : PageChange, budget : (Int, Int, Int, Int), prior : List ((Int, Int, Int, Int), Int, List Int))
+  (change : PageChange, budget : (Int, Int, Int, Int), prior : List ((Int, Int, Int, Int), Int, List Int), before : List Int)
 ) -> Optional (Int, Int, Int, Int)
   absent : Optional (Int, Int, Int, Int) is None
   change
@@ -1755,13 +1755,132 @@ image-slot is fn (image : PrivateImage) -> Optional (Int, Int, Int, Int)
     UpdatingImage fields then current-slot fields
     otherwise absent
 
+# TK-DEC-649. Pack the old and new bytes together. Empty old input is
+# reserved for a page already checked to be entirely zero at staging.
+no-slot-words is fn () -> (Optional (Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int))
+  missing : Optional (Int, Int, Int, Int, Int, Int, Int, Int) is None
+  empty : List (Int, Int, Int) is Empty
+  (missing, empty)
+
+slot-value is fn ((value : Int, factor : Int)) -> Int
+  value
+
+slot-word is fn (bytes : List Int, start : Int) -> Int
+  part is bytes select-index (start .. (start + 8))
+  slot-value (part fold (0, 1) { (value, factor), byte } (value + (byte * factor), factor * 256))
+
+prior-word is fn (bytes : List Int, start : Int) -> Int
+  empty? bytes
+    true then 0
+    false then slot-word (bytes, start)
+
+# Advance by a complete word. Carry only the output across iterations,
+# never a shrinking copy of the previous page through every byte.
+packed-slot is fn ((before : List Int, data : List Int), width : Int) -> List (Int, Int, Int)
+  empty : List (Int, Int, Int) is Empty
+  starts is collect (0 iterate ({ i } i + 8) take-while ({ i } i < width))
+  starts fold empty { result, i } result append (i, prior-word (before, i), slot-word (data, i))
+
+slot-geometry? is fn ((base : Int, width : Int), (before : List Int, data : List Int)) -> Boolean
+  lengths is ((entry-count data) = width) and ((empty? before) or ((entry-count before) = width))
+  supported is (width >= 8) and (width <= 4611686018427387904)
+  lengths and (supported and (word? base))
+    false then false
+    true then (envelope? (width, base + width)) and ((segment-octets? before) and (segment-octets? data))
+
+slot-tickets? is fn (
+  (life : Int, generation : Int, first : Int, slot : Int),
+  (page : Int, ticket : Int)
+) -> Boolean
+  owner is ((life > 0) and (word? life)) and ((generation > 0) and (word? generation))
+  order is ((first > 0) and (slot >= 0)) and ((first + slot) <= page)
+  initial is (slot > 0) or (page = first)
+  (owner and order) and (initial and ((page <= ticket) and (word? ticket)))
+
+page-first is fn ((life : Int, generation : Int, ticket : Int, base : Int)) -> Int
+  ticket
+
+encode-slot is fn (
+  (life : Int, generation : Int, first : Int, slot : Int),
+  (key : (Int, Int, Int, Int), width : Int, ticket : Int, before : List Int, data : List Int)
+) -> (Optional (Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int))
+  page is page-first key
+  base is page-base key
+  same is key = (life, generation, page, base)
+  issued is slot-tickets? ((life, generation, first, slot), (page, ticket))
+  valid is slot-geometry? ((base, width), (before, data))
+  facts is (life, generation, first, slot, page, base, width - 1, ticket)
+  (same and issued) and valid
+    false then no-slot-words ()
+    true then (Some facts, packed-slot ((before, data), width))
+
+file-extent? is fn ((base : Int, width : Int, start : Int, flags : Int), (address : Int, count : Int)) -> Boolean
+  (base = address) and (width = count)
+
+# A fresh file page already passed fresh-page? at staging. Check it
+# again before using the same zero prior as the stack owner. A later
+# piece must always compare with the retained bytes.
+file-prior is fn (fresh : Boolean, before : List Int) -> List Int
+  blank : List Int is Empty
+  fresh
+    true then blank
+    false then before
+
+file-prior-valid? is fn (fresh : Boolean, before : List Int) -> Boolean
+  fresh
+    true then before fold true { ok, byte } ok and (byte = 0)
+    false then true
+
+file-words is fn (
+  (slot : Optional (Int, Int, Int, Int), before : List Int),
+  (key : (Int, Int, Int, Int), part : (Int, Int, Int, Int, Int, Int, Boolean), destination : (Int, Int, Int, Int), data : List Int)
+) -> (Optional (Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int))
+  width is entry-count before
+  ticket is piece-ticket part
+  fresh is ticket = (page-first key)
+  complete is file-extent? (destination, (page-base key, width))
+  offered is require-slot (complete and (file-prior-valid? (fresh, before)), slot)
+  offered
+    None then no-slot-words ()
+    Some label then encode-slot (label, (key, width, ticket, file-prior (fresh, before), data))
+
+require-slot is fn (valid : Boolean, slot : Optional (Int, Int, Int, Int)) -> Optional (Int, Int, Int, Int)
+  missing : Optional (Int, Int, Int, Int) is None
+  valid
+    true then slot
+    false then missing
+
+pending-words is fn (
+  (change : PageChange, budget : (Int, Int, Int, Int), prior : List ((Int, Int, Int, Int), Int, List Int), before : List Int),
+  live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))
+) -> (Optional (Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int))
+  page-load-offer (change, live)
+    None then no-slot-words ()
+    Some offer then file-words ((current-slot (change, budget, prior, before), before), offer)
+
+pub private-image-words is fn (
+  image : PrivateImage, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))
+) -> (Optional (Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int))
+  image
+    UpdatingImage fields then pending-words (fields, live)
+    otherwise no-slot-words ()
+
+# The stack builder checks the complete blank page before constructing
+# its offer. One ticket covers the page, so no earlier piece can exist.
+pub fresh-slot-words is fn (
+  (slot : (Int, Int, Int, Int), key : (Int, Int, Int, Int)),
+  (width : Int, data : List Int)
+) -> (Optional (Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int))
+  blank : List Int is Empty
+  encode-slot (slot, (key, width, page-first key, blank, data))
+
 same-slot? is fn (wanted : Optional (Int, Int, Int, Int), slot : (Int, Int, Int, Int)) -> Boolean
   wanted
     None then false
     Some key then key = slot
 
 confirm-image is fn (
-  (change : PageChange, budget : (Int, Int, Int, Int), prior : List ((Int, Int, Int, Int), Int, List Int)),
+  (change : PageChange, budget : (Int, Int, Int, Int), prior : List ((Int, Int, Int, Int), Int, List Int), before : List Int),
   (live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int)), observed : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Boolean), (Int, Int, Int, Int), List Int))
 ) -> PrivateImage
   keep-image (page-load-confirm ((change, live), observed), (budget, prior))

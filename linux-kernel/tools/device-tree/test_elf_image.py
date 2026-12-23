@@ -6,7 +6,7 @@ from published_directory import PublishedComparison
 from test_device_tree import Some, display
 from test_elf_interpreter import POLICY
 from test_elf_loads import LOADS
-from test_elf_pages import BLANK, DESTINATIONS, KEY, LAST, PAGE, PARTS, PROPOSAL, ROW, direct_pages
+from test_elf_pages import BLANK, DESTINATIONS, KEY, LAST, PAGE, PARTS, PREFIX, PROPOSAL, ROW, direct_pages
 from test_elf_session import TARGET
 
 
@@ -115,6 +115,62 @@ loaded is check-image ((complete, current), report)
               ]),
             ("ready proposal", display(PROPOSAL)),
         ], "\nexpired is current with (successor is Some (31, 9))\n")
+
+    def test_slot_words(self):
+        # TK-DEC-649. Bytes 64..67 share a word with the second read.
+        cases = []
+        for i, (prior, after) in enumerate(((BLANK, PREFIX), (PREFIX, PAGE),
+                                             (PAGE, PAGE), (BLANK, BLANK))):
+            slot, page, base = (0, 21, 256) if i < 3 else (1, 24, 384)
+            facts = (31, 8, 21, slot, page, base, 127, 21 + i)
+            words = [(j, int.from_bytes(prior[j:j + 8], "little"),
+                      int.from_bytes(after[j:j + 8], "little")) for j in range(0, 128, 8)]
+            cases.append((f"slot-words (change{i}, current)", display((Some(facts), words))))
+        self.compare_rows(cases + [
+            ("slot-words (initial, current)", "(None, Empty)"),
+            ("slot-words (change1, expired)", "(None, Empty)"),
+            ("slot-words (change3, live)", "(None, Empty)"),
+            ("slot-words (after3, current)", "(None, Empty)"),
+            ("ready proposal", display(PROPOSAL)),
+        ], """
+slot-words is policy elf-loads private-image-words
+expired is current with (successor is Some (31, 9))
+""")
+
+    def test_word_bounds(self):
+        # A value outside one byte or one unsigned fact must refuse the
+        # entire offer, even when truncating it would give a valid input.
+        maximum = 2**64 - 1
+        good = (31, 8, 21, 0)
+        key = (31, 8, 21, 256)
+        rejected = [
+            ((0, 8, 21, 0), (0, 8, 21, 256), 8, "eight"),
+            ((31, maximum + 1, 21, 0), (31, maximum + 1, 21, 256), 8, "eight"),
+            ((31, 8, 21, -1), key, 8, "eight"),
+            ((31, 8, 21, 2), (31, 8, 22, 256), 8, "eight"),
+            (good, (30, 8, 21, 256), 8, "eight"),
+            (good, (31, 8, 21, 257), 8, "eight"),
+            (good, (31, 8, 21, maximum - 7), 8, "eight"),
+            (good, key, 4, "four"), (good, key, 16, "eight"),
+            (good, (31, 8, 21, 0), 24, "many"),
+            (good, key, 8, "high"), (good, key, 8, "negative"),
+        ]
+        self.compare_rows([
+            *((f"fresh (({display(slot)}, {display(page)}), ({width}, {data}))", "(None, Empty)")
+              for slot, page, width, data in rejected),
+            ("fresh (((31, 8, 21, 0), (31, 8, 21, 256)), (8, eight))",
+             display((Some((31, 8, 21, 0, 21, 256, 7, 21)), [(0, 0, maximum)]))),
+        ], """
+fresh is policy elf-loads fresh-slot-words
+four is sampleblank select-index (0 .. 4)
+many is sampleblank select-index (0 .. 24)
+seven is sampleblank select-index (0 .. 7)
+high is seven append 256
+negative is seven append (0 - 1)
+one-byte : List Int is Empty
+pair is one-byte append 255 append 255
+eight is (pair concat pair) concat (pair concat pair)
+""")
 
     def test_supply(self):
         # TK-DEC-635. Four pieces occupy only two pages. A zero fill

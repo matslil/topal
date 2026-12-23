@@ -154,6 +154,29 @@ class ExecRanges(PublishedComparison):
         self.compare_text(body, LIBRARIES + VFS_LIBRARY, modules,
                           "(" + ", ".join(expected) + ")", check_file=True)
 
+    def test_slot_words(self):
+        # TK-DEC-649. Real target width, including an interpreter page
+        # whose zero tail has its own ticket but no byte changes.
+        empty = bytes(4096)
+        main = (b"abcdefgh" * 29).ljust(4096, b"\0")
+        peer = b"ok".ljust(4096, b"\0")
+        cases = []
+        for i, (name, slot, base, old, new) in enumerate((
+                ("first", 0, 12288, empty, main), ("second", 1, 20480, empty, empty),
+                ("third", 2, 28672, empty, peer), ("fourth", 2, 28672, peer, peer))):
+            facts = (31, 8, 11, slot, 11 + slot, base, 4095, 11 + i)
+            words = [(j, int.from_bytes(old[j:j + 8], "little"),
+                      int.from_bytes(new[j:j + 8], "little")) for j in range(0, 4096, 8)]
+            cases.append((f"slot-words ({name}-piece, {name}-live)", display((Some(facts), words))))
+        self.compare_rows(cases + [
+            ("slot-words (first-piece, expired)", "(None, Empty)"),
+            ("slot-words (fourth-piece, expired)", "(None, Empty)"),
+            ("delivery storage", display(Some((31, 8, 11, 3)))),
+        ], """
+slot-words is policy elf-loads private-image-words
+expired is final-live with (files is main-key)
+""")
+
     def test_delivery(self):
         self.compare_rows([
             ("pinned main", display(Some((SOURCE, PATH, 8, 32768, 493, 41)))),

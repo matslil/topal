@@ -453,6 +453,13 @@ the slot when there is no staged change or the plan has changed.
 Reject a mismatched slot before advancing. Never derive the stack
 slot from the number of file pieces or the stack ticket alone.
 
+TK-DEC-649 uses the [same word encoding](elf-placement.md#tk-linux-elf-slot-words-001)
+for an occupied stack page. Require both the original plan and the
+pending page key. The 4,096-byte blank checked by the stack builder
+supplies 512 zero prior words. Keep the reservation's first file
+ticket and use this page's ticket for both its key and single write.
+Withhold all words when the plan, key or offer fails.
+
 ## TK-X64-EXEC-STACK-ACCESS-001
 
 TK-DEC-644 requires a complete observation of entry permissions

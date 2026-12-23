@@ -3606,6 +3606,31 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   ElfAccess.test_ranges ElfAccess.test_rights ElfAccess.test_refusal ElfAccess.test_backing
 ```
 
+## Check storage words from current offers
+
+Review the [file owner](../../kernel/policy/elf-loads.t), [stack
+owner](../../kernel/arch/x86_64/startup/exec.t) and the [framed storage
+action](../../kernel/memory/image-slots.t). Only the first two are
+selected by these hosted comparisons. Use the [paired reader tool
+builds](#build-the-tools-for-paired-ext4-reads) and keep the original
+512 MiB comparison budget and 60-second timeout per invocation.
+Review the fixed inputs in the [small page](test_elf_image.py),
+[two-reader](test_exec_ranges.py) and [stack](test_stack_load.py)
+cases. Stop at the first discrepancy.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_elf_image.py -f -v ElfImage.test_slot_words ElfImage.test_word_bounds ElfImage.test_slots ElfImage.test_supply ElfImage.test_inventory
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_exec_ranges.py -f -v ExecRanges.test_slot_words
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_stack_load.py -f -v StackLoad.test_slot_words StackLoad.test_slots StackLoad.test_backing
+```
+
+Compare every shared fact and word triple. The reads sharing offset
+64 on the small page must agree on the prior four bytes. In the
+two-reader case, page ticket 13 remains fixed while piece ticket 14
+confirms a zero fill. All stack pages have zero prior words. Missing
+or stale offers must return `(None, Empty)`. These comparisons leave
+storage and publication to the owner.
+
 ## Check every private image page
 
 Review the [image cases](test_elf_image.py), [shared page data](test_elf_pages.py)

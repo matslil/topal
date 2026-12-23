@@ -608,6 +608,27 @@ pub stack-slot is fn (change : StackChange, current : StackPlan) -> Optional (In
     NoStackChange then absent
     StagedStack fields then staged-slot (fields, current)
 
+# TK-DEC-649. The admitted stack page is always fresh and occupies
+# exactly one ticket. Recheck both the plan and the pending key.
+no-stack-words is fn () -> (Optional (Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int))
+  missing : Optional (Int, Int, Int, Int, Int, Int, Int, Int) is None
+  empty : List (Int, Int, Int) is Empty
+  (missing, empty)
+
+stack-words is fn (
+  (slot : (Int, Int, Int, Int), key : (Int, Int, Int, Int)), offer : Optional List Int
+) -> (Optional (Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int))
+  offer
+    None then no-stack-words ()
+    Some bytes then policy elf-loads fresh-slot-words ((slot, key), (4096, bytes))
+
+pub stack-slot-words is fn (
+  change : StackChange, (current : StackPlan, key : (Int, Int, Int, Int))
+) -> (Optional (Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int))
+  stack-slot (change, current)
+    None then no-stack-words ()
+    Some slot then stack-words ((slot, key), stack-offer (change, (current, key)))
+
 confirm-stack is fn (
   (plan : StackPlan, key : (Int, Int, Int, Int), stop : Int, bytes : List Int, pages : List ((Int, Int, Int, Int), List Int)),
   (current : StackPlan, slot : (Int, Int, Int, Int), supplied : (Int, Int, Int, Int), observed : List Int)

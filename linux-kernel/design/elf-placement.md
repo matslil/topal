@@ -546,6 +546,34 @@ backing, ownership and installation remain the caller's obligations.
 This format is for private staging only. No language rule or
 application interface changes.
 
+## TK-LINUX-ELF-SLOT-WORDS-001
+
+TK-DEC-649 translates a [current page offer](#tk-linux-elf-image-slot-001)
+into the input values for the [private storage action](#tk-linux-elf-slot-bytes-001).
+Keep the checked original bytes alongside the staged file change until
+confirmation or discard. In particular, a split read can modify a word
+that also contains bytes of an earlier piece. A continued file page
+must carry the exact prior bytes that passed staging. On a new file page
+and on every stack page, staging already required a full zero page.
+
+The file owner derives the slot, key, width, piece ticket and page
+from one current change. The stack owner checks the current plan and
+offered key and uses its target width and single ticket per page.
+Withhold the entire transfer on a stale or absent offer, mismatched
+owners, unsupported geometry, malformed bytes or a fact outside
+the transport range. Check all facts before reporting any words.
+
+Return the eight shared inputs in action order as `Some` alongside
+ordered triples of byte offset, prior word and proposed word. On
+failure return `(None, Empty)` together. Cover the full
+page including padding, unchanged bytes and zero fills. Use the same
+least-significant-byte-first encoding as the storage action. This
+produces exactly one triple per eight bytes of one admitted page.
+Pass the shared inputs unchanged through begin, every write, every
+verification and later comparison. The issued values alone cannot
+confirm storage. Preserve the independent [receipt and inventory
+checks](#tk-linux-elf-private-image-001) and owner lifetime rules.
+
 ## TK-LINUX-ELF-IMAGE-ACCESS-001
 
 TK-DEC-643 describes the requested access at entry for a

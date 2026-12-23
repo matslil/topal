@@ -883,6 +883,48 @@ the loans exclusive, retire all temporary storage and establish the
 final mappings. This test neither boots a kernel nor exercises
 application memory.
 
+### Preparing words from file and stack offers
+
+[TK-DEC-649](design/elf-placement.md#tk-linux-elf-slot-words-001)
+connects the [file owner](kernel/policy/elf-loads.t) and
+[x86-64 stack builder](kernel/arch/x86_64/startup/exec.t) to the
+input format of the [storage action](#writing-and-checking-a-private-slot).
+The file owner now retains the original page during an update. Once
+it has checked a fresh page for zeros, it can supply zero prior words
+directly. A continued page still needs every earlier byte. Packing
+steps through the page eight bytes at a time so the accumulator need
+not carry an entire shrinking page on every byte.
+
+The [comparisons](tools/device-tree/README.md#check-storage-words-from-current-offers)
+use independent little-endian conversions. In the 128-byte case,
+the second read starts at offset 68. Its first changed word starts at
+64 and must retain the four earlier bytes. A zero fill on the next
+page changes the slot and the page ticket together. The paired file
+case covers 2,048 word triples over four offers. The three stack
+pages cover another 1,536, including the zero alignment page.
+Expired owners and missing offers must withhold both the shared
+inputs and every word. The maximum unsigned word is preserved. A
+single byte of 256 or a generation of 2^64 is refused.
+
+An unoptimized joint build of the Rust tools exhausted the directory
+interpreter stack in both a new case and an existing control.
+The [separate tool builds](tools/device-tree/README.md#build-the-tools-for-paired-ext4-reads)
+retain development assertions. The hosted compiler rejected the
+first nested optional result. The revised pair returns optional
+shared facts and an ordered word list. An old missing-value name in
+one branch failed interpretation and was corrected.
+
+All nine final comparisons passed both interpreter modes, the
+hosted x86-64 builds, manifests and results at `-O0` and `-O2`.
+The 512 MiB limit, disabled swap and 60-second timeout per invocation
+were unchanged. The five small file cases took 42 seconds together.
+The three stack cases took 57 seconds, down from 106 with a byte
+at a time in the accumulator. The paired reader case took 90 seconds,
+down from 131 when the encoder also packed each known zero prior
+word from individual bytes. These timings describe the complete
+test runs on this host. They establish no production throughput.
+The outputs are requests for storage, and cannot confirm a write.
+
 ### Distinguishing reader loss from a failed load
 
 The [two readers](tools/device-tree/README.md#check-entry-from-private-reads)

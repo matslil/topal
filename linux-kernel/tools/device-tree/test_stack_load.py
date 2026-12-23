@@ -326,6 +326,27 @@ other is make-plan ((program, delivery with (files is main-key)), machine-report
 earlier is make-plan ((program, delivery with (storage is Some (31, 8, 62, 4))), machine-report)
 """)
 
+    def test_slot_words(self):
+        # TK-DEC-649. Include the zero alignment page and both occupied ends.
+        _, _, memory = expected_pages(0, 8192)
+        cases = []
+        for i, (_, _, ticket, base) in enumerate(KEYS):
+            facts = (31, 8, 63, 4 + i, ticket, base, 4095, ticket)
+            page = memory[4096 * i:4096 * (i + 1)]
+            words = [(j, 0, int.from_bytes(page[j:j + 8], "little"))
+                     for j in range(0, 4096, 8)]
+            cases.append((f"slot-words (change{i}, (chosen, key{i}))", (Some(facts), words)))
+        self.compare_rows(cases + [
+            ("slot-words (change0, (chosen, key1))", (None, [])),
+            ("slot-words (change1, (earlier, key1))", (None, [])),
+            ("slot-words (missing, (chosen, key0))", (None, [])),
+            ("approved", KEY),
+        ], """
+slot-words is startup exec stack-slot-words
+earlier is make-plan ((program, delivery with (storage is Some (31, 8, 62, 4))), machine-report)
+missing is write-stack ((initial, chosen), (key1, pad4096))
+""")
+
     def test_backing(self):
         # TK-DEC-646. Keep the separately reported rights, all page
         # contents, the final key and the descriptor decision fixed.
