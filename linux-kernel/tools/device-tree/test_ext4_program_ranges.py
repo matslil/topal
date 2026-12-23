@@ -40,13 +40,17 @@ before-last is filesystems ext4 program-delivery-request
 """
 
 
-def window_inputs(label, readers, ticket, block, physical, payload):
+def window_inputs(label, readers, ticket, block, physical, payload, *, image_limit=None):
     # All callers supply the same two kinds of completed report. The
     # file reader selects both requests and processes the deliveries.
     following = block + 1 if isinstance(block, int) else f"({block} + 1)"
     offset = physical * 1024 if isinstance(physical, int) else f"({physical} * 1024)"
+    if image_limit is None:
+        start = f"begin-read ({readers}, (256, {ticket}))"
+    else:
+        start = f"dispatch-read (({readers}, {image_limit}), {ticket})"
     request = f"""
-{label}-read is begin-read ({readers}, (256, {ticket}))
+{label}-read is {start}
 {label}-request is ask-read {label}-read"""
     reports = (f"{label}-reports is no-reports append (facts, {block}, 3072, 1024, bitmap) "
                f"append (facts, {following}, {offset}, 1024, {payload})")

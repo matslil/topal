@@ -2730,6 +2730,29 @@ pub range-program-window is fn (
     NoProgramRanges then NoProgramRanges
     PrivateRanges readers then select-reader (readers, request)
 
+# TK-DEC-641. A program image needs the whole piece even at EOF.
+image-interval? is fn (
+  versions : List (Int, Int, Int), (tag : Int, object : Int, id : Int, offset : Int, count : Int)
+) -> Boolean
+  selected is versions fold false { found, (number, description, size) } found or (((object, id) = (number, description)) and (file-advance-fits? (offset, count, size)))
+  selected and ((tag > 0) and (count > 0))
+
+image-read? is fn (versions : List (Int, Int, Int), supplied : Optional (Int, Int, Int, Int, Int)) -> Boolean
+  supplied
+    None then false
+    Some ticket then image-interval? (versions, ticket)
+
+pub range-program-image-read is fn (
+  (files : ProgramRanges, limit : Int),
+  request : Record (files : List (Int, Int, Int), ticket : Optional (Int, Int, Int, Int, Int))
+) -> ProgramRanges
+  empty : List (Int, Int, Int) is Empty
+  views is range-program-views files
+  versions is views fold empty { prior, (object, id, view) } prior append (object, id, range-size view)
+  (versions = (request files)) and (image-read? (versions, request ticket))
+    false then range-program-stop files
+    true then range-program-window (files, (limit, request ticket))
+
 reader-request is fn ((main : RangeMain, held : RangeRetention)) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
   reading-main? main
     true then range-main-request main

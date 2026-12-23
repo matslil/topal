@@ -695,7 +695,9 @@ The [next action](step-4-elf-interpreter.md#choosing-the-next-private-image-acti
 distinguishes a read, a zero fill, a pending confirmation, the final
 storage check and two failure states. The [image owner](step-4-elf-interpreter.md#keeping-zero-fills-out-of-the-reader)
 returns the ordered versions with each file ticket and stages
-zero fills locally. The [revised failure cases](step-4-runtime-environments.md#distinguishing-reader-loss-from-a-failed-load)
+zero fills locally. The [private reader](step-4-elf-interpreter.md#checking-the-file-set-before-each-image-read)
+checks both file versions and requires the entire interval to fit
+before requesting any bytes. The [revised failure cases](step-4-runtime-environments.md#distinguishing-reader-loss-from-a-failed-load)
 passed both hosted compiler levels, including withdrawal of the
 reservation. The earlier cases stopped before confirming the optimized
 build after signal 15. The cause remains unknown.

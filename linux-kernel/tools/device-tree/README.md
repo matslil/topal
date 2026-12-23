@@ -1035,6 +1035,9 @@ with the same boundaries and expect no first read. After both correct
 reads the file must have no assigned tickets left.
 
 Check [both reads and both zero pieces](../../step-4-root-block.md#filling-private-pages-from-an-ext4-file).
+Use the [image reader](#check-private-reader-selection) with a 64-byte
+limit and the versions from the idle storage check. Only file pieces
+can ask for blocks. Both zero fills use the private page directly.
 The first request reads 64 bytes and the second reads the final 56
 from the same block. Expect the second allocation check at ticket 23.
 The first eight zeros finish the first page. The last four start the
@@ -3053,9 +3056,17 @@ before and after a read on either description. Compare the
 with the separate consumer key query during a pending read.
 Only the immutable file module is staged. No storage is opened.
 
+For [image reads](../../design/interpreter-file.md#tk-vfs-program-image-read-001),
+check a direct file, two files and two aliases. Change just the peer
+size, reverse the list, exceed the reader's capacity and submit a
+second ticket before retiring the first. Compare a five-byte request
+at offset one on a five-byte file. The ordinary reader asks for four
+bytes. The image reader must issue no request. Also test a sum
+exceeding the largest unsigned 64-bit offset.
+
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_program_ranges.py -f -v \
-  ProgramRanges.test_observation ProgramRanges.test_provider \
+  ProgramRanges.test_image ProgramRanges.test_observation ProgramRanges.test_provider \
   ProgramRanges.test_attach ProgramRanges.test_selection \
   ProgramRanges.test_alias ProgramRanges.test_delivery
 ```
@@ -3107,7 +3118,9 @@ and original decisions. Closing both readers before ticket 14 must
 block even the final zero fill, which requests no bytes.
 Compare the [next action](#check-every-private-image-page) for the
 main and interpreter. Each requires a file read followed by a zero
-fill, with an independent observation after each piece. Only a
+fill, with an independent observation after each piece. Check the
+same ordered pair of versions on file tickets 11 and 13. Retire
+each read before staging the local zero fill. Only a
 discarded construction can return `ImageDiscarded`. Keep a direct
 comparison of the failed image alongside that result. Check reader
 loss before the final fill, during confirmation and after completion.

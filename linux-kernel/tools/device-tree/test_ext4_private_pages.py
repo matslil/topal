@@ -9,7 +9,7 @@ from test_block_tickets import TICKETS
 from test_device_tree import Some, display
 from test_elf_interpreter import FILE, POLICY
 from test_elf_loads import LOADS
-from test_elf_pages import IMAGE
+from test_elf_pages import IMAGE, IMAGE_READER
 from test_elf_placement import source_rows
 from test_exec_lookup import CALLER
 from test_ext4 import REGION
@@ -30,7 +30,7 @@ PROPOSAL = Some((CALLER, *VERSION, (31, 8, 128, 268, 320, 1, 268, 0)))
 def admission():
     # Supply the format and approval decisions. The lookup and storage
     # use one real Topal component search on the synthetic root.
-    return READERS + IDLE_CALLS + TRANSFER_CALLS + NO_REPORTS + IMAGE + QUEUE + f"""
+    return READERS + IDLE_CALLS + TRANSFER_CALLS + NO_REPORTS + IMAGE + IMAGE_READER + QUEUE + f"""
 pin is vfs immutable-file range-pin-member
 acquire is vfs immutable-file range-open-main
 views is vfs immutable-file range-program-views
@@ -78,8 +78,8 @@ wrong-media is next-image (builder, live with (files is idle-versions (crossed, 
 def stored_pieces():
     # TK-DEC-629. Both reads revisit block 30. Only the page builder
     # selects the VFS tickets and only the retained map selects blocks.
-    delivery = volume_window("body", "held", "storage", "wanted read", "number",
-                             physical=30, payload="payload")
+    delivery = volume_window("body", "held", "storage", "wanted", "number",
+                             physical=30, payload="payload", image_limit=64)
     return f"""
 key is (31, 8, 7, 256)
 blank is pad6
@@ -91,7 +91,7 @@ steps is front append (23, 8, 64, 56, half-page, filled)
 no-results : List (Optional (Int, Int, Int, Int, Int), Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int), Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)), Optional List Int) is Empty
 collected is steps fold (readers, grants, builder, no-results) {{ (held, storage, state, results), (number, tag, start, count, before, after) }} {{
   available is idle-versions (storage, (views held, versions))
-  wanted is next-image (state, live with (files is available))
+  wanted is read-image (state, live with (files is available))
 {indent(delivery.strip(), "  ")}
   retired is stop-read body-next
   now is idle-versions (body-idle, (views retired, versions))
@@ -99,7 +99,7 @@ collected is steps fold (readers, grants, builder, no-results) {{ (held, storage
   change is stage-image ((state, owners), (body-answer, (key, before)))
   observation is Some (key, (tag, 101, 41, 0, start, count, false), (256, 128, start, 5), after)
   advanced is confirm-image ((change, owners), observation)
-  delivered-piece is (wanted read, body-request, body-report initial, body-report prior, body-answer bytes)
+  delivered-piece is (wanted ticket, body-request, body-report initial, body-report prior, body-answer bytes)
   (retired, body-idle, advanced, results append delivered-piece)
 }}
 unpack : Function is {{ (r, s, p, a) }} (files is r, grants is s, progress is p, replies is a)
@@ -111,9 +111,8 @@ TAIL = """
 final-files is idle-versions (loaded grants, (views (loaded files), versions))
 remaining is filesystems ext4 program-idle-demand ((loaded grants, evidence), ((101, 41), (0, 64)))
 owners-now is live with (files is final-files)
-no-source is answer-read (loaded files)
 zero-front is next-image (loaded progress, owners-now)
-first-change is stage-image ((loaded progress, owners-now), (no-source, (key, filled)))
+first-change is zero-image ((loaded progress, owners-now), (key, filled))
 first-observed is Some (key, (9, 101, 41, 0, 120, 8, true), (256, 128, 120, 5), filled)
 after-front is confirm-image ((first-change, owners-now), first-observed)
 changed is (filled select-index (1 .. 128)) prepend 1
@@ -121,7 +120,7 @@ wrong is Some (key, (9, 101, 41, 0, 120, 8, true), (256, 128, 120, 5), changed)
 refused is confirm-image ((first-change, owners-now), wrong)
 zero-end is next-image (after-front, owners-now)
 last-key is (31, 8, 10, 384)
-second-change is stage-image ((after-front, owners-now), (no-source, (last-key, blank)))
+second-change is zero-image ((after-front, owners-now), (last-key, blank))
 second-observed is Some (last-key, (10, 101, 41, 0, 128, 4, true), (384, 128, 0, 5), blank)
 done-pages is confirm-image ((second-change, owners-now), second-observed)
 empty-set : List (Int, Int, Int, Int, Int, Int, Int, Int, Int) is Empty

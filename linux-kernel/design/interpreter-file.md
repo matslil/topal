@@ -196,6 +196,28 @@ busy reader. Neither query retires an answer. The owner must use a
 fresh observation on each transition and still verify permission,
 the accepted tables and the current storage versions independently.
 
+## TK-VFS-PROGRAM-IMAGE-READ-001
+
+TK-DEC-641 admits a [file piece](elf-placement.md#tk-linux-elf-image-dispatch-001)
+to the [private readers](#tk-vfs-program-ranges-001) only after
+checking the complete ordered list of object, description and size
+triples from their current [idle views](#tk-vfs-program-views-001).
+Require the exact list supplied with the ticket. A changed peer
+invalidates even a read addressed to the unchanged main file.
+
+Require a positive tag, a matching object and description, a
+nonnegative offset and a positive count. The entire interval must
+fit the selected file. Check its end with exact addition. A piece
+cannot use the short reads that an ordinary positional reader
+allows at EOF. Retain the reader's existing transfer limit, capacity
+and provider checks. A failed submission admits no work and stops
+any current window while preserving the private references.
+
+The loader still owns the choice and order of pieces. This comparison
+does not authenticate a ticket or establish current storage identity.
+The owner must keep the original pins and permissions current and
+check each storage response before confirming the bytes.
+
 ## TK-X64-ELF-HEADER-001
 
 TK-DEC-408 adds a request for the interpreter header. Generate the

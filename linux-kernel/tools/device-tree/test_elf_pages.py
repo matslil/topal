@@ -29,6 +29,11 @@ confirm-image is policy elf-loads private-image-confirm
 check-image is policy elf-loads private-image-handoff
 empty-slots : List ((Int, Int, Int, Int), Int, List Int) is Empty
 """
+IMAGE_READER = """
+read-image is policy elf-loads private-image-read
+zero-image is policy elf-loads private-image-zero
+dispatch-read is vfs immutable-file range-program-image-read
+"""
 START = f"""
 position is {source_rows((*TARGET, 3, 12, 64, 1), [(0, 5, 4, 4, 122, 129, 128)])}
 layout is solo with (main is position)

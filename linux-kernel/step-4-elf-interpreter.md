@@ -1322,6 +1322,49 @@ paths and hosted x86-64 builds, manifests and exact results at
 invocation. These are synthetic lists. Physical page ownership,
 installation and execution remain open.
 
+### Checking the file set before each image read
+
+[TK-DEC-641](design/interpreter-file.md#tk-vfs-program-image-read-001)
+checks an image request against every [idle reader](kernel/vfs/immutable-file.t).
+The [direct and paired tests](tools/device-tree/README.md#check-private-reader-selection)
+selected the right description even for two names of the same inode.
+Changing only the interpreter size prevented a main read. Submitting
+an interpreter read while the main reader was busy cancelled the
+window. Both keys survived and the next submission succeeded.
+
+The regular reader requested four bytes for a five-byte read starting
+one byte into a five-byte file. The image path issued no request.
+It also rejected an interval starting at the largest unsigned 64-bit
+offset and extending two bytes. A read ending exactly at EOF passed.
+An initial fold needed a single expression. Both interpreters then
+accepted the reversed-list fixture but the compiler rejected tuple
+list concatenation. Building the same list with two appends passed
+all seven cases in both interpreter modes and at both compiler levels.
+
+The [paired load](tools/device-tree/README.md#check-entry-from-private-reads)
+carried both versions on tickets 11 and 13 and read 232 and two
+bytes respectively. Tickets 12 and 14 filled zeros locally after
+the corresponding read retired. All four cases passed, including
+reader loss, the final storage check and descriptor approval.
+The [ext4 case](tools/device-tree/README.md#check-a-split-read-into-private-pages)
+passed through the same file check with one version and a limit of
+64. The two reads returned 64 and 56 bytes. The two local fills
+needed no further block tickets.
+
+All twelve hosted cases passed directory and file interpretation,
+builds, manifest checks and exact output at `-O0` and `-O2` under
+512 MiB without swap, with 60 seconds per invocation. Four isolated
+compiler tests checked the revised modules under 1,455 MiB without
+swap. They verified the read size, file position, dense extent and
+ELF ticket arithmetic. This leaves live pinning, I/O and mapping open.
+
+The [seven-window comparison](tools/device-tree/README.md#compare-the-seven-window-inputs-and-expected-answer)
+gave input SHA-256 `24aacb9de5a69a0100dd8422b01ae82e768a2d1b5df69e8e3289610080ebb316`.
+Combining the current 32,727-byte caller with the modules from
+`2859cc1a0297` reproduced the previous input digest. Only the ELF
+and VFS modules changed. The expected output digest is unchanged.
+This checked source only. The earlier optimized build gap remains.
+
 ### Passing the remaining capacity to the stack
 
 [TK-DEC-635](design/elf-placement.md#tk-linux-elf-image-supply-001)

@@ -37,6 +37,56 @@ CLOSED = "ProgramCloseResults (RangeMainReleased, RangeRetentionReleased)"
 
 
 class ProgramRanges(MainComparison):
+    def test_image(self):
+        # TK-DEC-641. Both versions must match even when the ticket
+        # addresses just one reader. Preserve ordinary short reads.
+        bad = [
+            "files is empty", "files is one", "files is reversed", "files is wrong-peer",
+            "files is both append (102, 42, 120)", "ticket is empty-ticket",
+            "ticket is Some (0, 101, 41, 0, 5)", "ticket is Some (7, 101, 42, 0, 5)",
+            "ticket is Some (7, 101, 41, 0, 0)", "ticket is Some (7, 101, 41, 0 - 1, 5)",
+            "ticket is Some (7, 101, 41, 1, 5)", "ticket is Some (7, 101, 41, 5, 1)",
+            "ticket is Some (7, 102, 42, 116, 5)",
+            "ticket is Some (7, 101, 41, 18446744073709551615, 2)",
+        ]
+        self.compare_main([
+            ("ask-read (dispatch ((direct, 5), front with (files is one)))", MAIN),
+            ("ask-read (dispatch ((direct, 5), front))", "None"),
+            ("ask-read (dispatch ((pair, 5), front))", MAIN),
+            ("ask-read (dispatch ((pair, 5), end))", OTHER),
+            ("ask-read (dispatch ((pair, 4), end))", "None"),
+            ("ask-read (dispatch ((pair, 65), large))", "None"),
+            ("ask-read (dispatch ((aliases, 5), shared))", display(Some((42, BACKING, 0, 5)))),
+            ("ask-read (dispatch ((aliases, 5), end))", "None"),
+            ("ask-read (dispatch ((single-file closed, 5), front))", "None"),
+            ("ask-read short", display(Some((41, BACKING, 1, 4)))),
+            *((f"ask-read (dispatch ((pair, 5), front with ({edit})))", "None") for edit in bad),
+            ("ask-read cancelled", "None"),
+            ("cancelled-answer ticket", "None"),
+            ("cancelled-keys main", OPEN),
+            ("cancelled-keys retained", display(Some(KEY))),
+            ("ask-read (dispatch ((cancelled, 5), end))", OTHER),
+            ("close-files cancelled", CLOSED),
+        ], """
+dispatch is vfs immutable-file range-program-image-read
+empty : List (Int, Int, Int) is Empty
+one is empty append (101, 41, 5)
+both is one append (102, 42, 120)
+reversed is empty append (102, 42, 120) append (101, 41, 5)
+wrong-peer is one append (102, 42, 119)
+front is (files is both, ticket is Some (7, 101, 41, 0, 5))
+end is (files is both, ticket is Some (8, 102, 42, 115, 5))
+large is (files is both, ticket is Some (8, 102, 42, 0, 65))
+short is begin-read (pair, (5, Some (7, 101, 41, 1, 5)))
+alias is pin (seen, Some (source, final, 8, backing, 101))
+request is Some (101, 41, spelling, 101, 5, 493, 42)
+aliases is both-files ((main, alias, request), grant with (confirmed is request, view is backing))
+shared is (files is one append (101, 42, 5), ticket is Some (8, 101, 42, 0, 5))
+cancelled is dispatch ((first, 5), end)
+cancelled-keys is keys cancelled
+cancelled-answer is answer-read cancelled
+""", source=SETUP)
+
     def test_observation(self):
         # TK-DEC-617. A key can identify a busy reader for its consumer.
         # Only a complete idle observation can identify files to storage.

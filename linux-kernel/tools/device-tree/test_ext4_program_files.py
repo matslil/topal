@@ -55,10 +55,11 @@ PEER_PROGRESS = """
 """
 
 
-def volume_window(label, readers, stores, ticket, block, *, physical, payload):
+def volume_window(label, readers, stores, ticket, block, *, physical, payload, image_limit=None):
     # TK-DEC-618 through TK-DEC-620. Retain the active transfer until
     # the matching VFS answer returns the files for the next window.
-    request, reports = window_inputs(label, readers, ticket, block, physical, payload)
+    request, reports = window_inputs(label, readers, ticket, block, physical, payload,
+                                     image_limit=image_limit)
     return request + f"""
 {reports}
 {label}-returned is read-idle ({stores}, (answer-read {label}-read, {label}-request, {label}-reports))
