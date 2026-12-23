@@ -365,24 +365,28 @@ pub entry-stack-page is fn (
     NoEntryProposal then missing
     PreparedEntry fields then proposal-page (fields, (owner, base, blank))
 
+# TK-DEC-642. The same entry can describe two different placements.
+pub StackLayout is Union
+  DeliveredLayout : ((Int, Int), List (Int, Int, Int), List (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+
 # TK-DEC-638. Keep the entry, exact usable byte window, initial
 # page key and (exclusive ticket limit, supplied slots, page end).
 # Advancing a page never changes the original plan.
 pub StackPlan is Union
   NoStackPlan
-  PlannedStack : (EntryProposal, (Int, Int), (Int, Int, Int, Int), (Int, Int, Int))
+  PlannedStack : (EntryProposal, StackLayout, (Int, Int, Int, Int), (Int, Int, Int))
 
 # TK-DEC-636. Each occupied page needs one slot and one ticket.
 check-stack-supply is fn (
-  (entry : EntryProposal, window : (Int, Int), area : (Int, Int, Int, Int)),
+  (entry : EntryProposal, layout : StackLayout, area : (Int, Int, Int, Int)),
   (owner : Int, fresh : Int, page : Int, first : Int, limit : Int, slots : Int)
 ) -> StackPlan
   page = 4096
     false then NoStackPlan
-    true then check-stack-area ((entry, window, owner, fresh, first, limit, slots), area)
+    true then check-stack-area ((entry, layout, owner, fresh, first, limit, slots), area)
 
 check-stack-area is fn (
-  (entry : EntryProposal, window : (Int, Int), owner : Int, fresh : Int, first : Int, limit : Int, slots : Int),
+  (entry : EntryProposal, layout : StackLayout, owner : Int, fresh : Int, first : Int, limit : Int, slots : Int),
   (life : Int, generation : Int, base : Int, stop : Int)
 ) -> StackPlan
   size is stop - base
@@ -390,26 +394,34 @@ check-stack-area is fn (
   matches is (owner, fresh) = (life, generation)
   matches and ((first > 0) and ((size > 0) and fits))
     false then NoStackPlan
-    true then PlannedStack (entry, window, (life, generation, first, base), (limit, slots, stop))
+    true then PlannedStack (entry, layout, (life, generation, first, base), (limit, slots, stop))
 
 supplied-stack is fn (
-  (entry : EntryProposal, window : (Int, Int)), supply : (Int, Int, Int, Int, Int, Int)
+  (entry : EntryProposal, layout : StackLayout), supply : (Int, Int, Int, Int, Int, Int)
 ) -> StackPlan
   entry-stack-pages entry
     None then NoStackPlan
-    Some area then check-stack-supply ((entry, window, area), supply)
+    Some area then check-stack-supply ((entry, layout, area), supply)
 
 pub plan-loaded-stack is fn (
-  (request : OrdinaryRequest, delivery : Record (loaded : Record (proposal : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int)), low : Int, high : Int, arguments : List Int, environment : List Int, filename : List Int), supply : Optional (Int, Int, Int, Int, Int, Int))),
+  (request : OrdinaryRequest, delivery : Record (loaded : Record (proposal : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int)), low : Int, high : Int, arguments : List Int, environment : List Int, filename : List Int), supply : Optional (Int, Int, Int, Int, Int, Int), files : List (Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int))),
   report : Record (owner : (Int, Int), adjustment : Int, machine : Optional (Int, Int, Int, Optional Int, Boolean), task : Optional (Int, Int, Int, Int, Boolean, Boolean, Optional Int), entropy : List Int)
 ) -> StackPlan
   loaded is delivery loaded
-  delivery supply
+  layout is DeliveredLayout ((loaded low, loaded high), delivery files, delivery rows)
+  missing is (empty? (delivery files)) or (empty? (delivery rows))
+  grant-for-layout (delivery supply, missing)
     None then NoStackPlan
-    Some grant then supplied-stack ((plan-loaded-entry ((request, loaded), report), (loaded low, loaded high)), grant)
+    Some grant then supplied-stack ((plan-loaded-entry ((request, loaded), report), layout), grant)
+
+grant-for-layout is fn (supply : Optional (Int, Int, Int, Int, Int, Int), missing : Boolean) -> Optional (Int, Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int, Int) is None
+  missing
+    true then absent
+    false then supply
 
 planned-entry is fn (
-  (entry : EntryProposal, window : (Int, Int), key : (Int, Int, Int, Int), budget : (Int, Int, Int))
+  (entry : EntryProposal, layout : StackLayout, key : (Int, Int, Int, Int), budget : (Int, Int, Int))
 ) -> EntryProposal
   entry
 
@@ -418,21 +430,37 @@ pub stack-entry is fn (plan : StackPlan) -> EntryProposal
     NoStackPlan then NoEntryProposal
     PlannedStack fields then planned-entry fields
 
-same-stack-fields? is fn (
-  (entry : EntryProposal, window : (Int, Int), key : (Int, Int, Int, Int), budget : (Int, Int, Int)),
-  (current : EntryProposal, bounds : (Int, Int), initial : (Int, Int, Int, Int), capacity : (Int, Int, Int))
+same-layout-fields? is fn (
+  (window : (Int, Int), files : List (Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  (bounds : (Int, Int), versions : List (Int, Int, Int), segments : List (Int, Int, Int, Int, Int, Int, Int, Int, Int))
 ) -> Boolean
-  same is (window = bounds) and ((key = initial) and (budget = capacity))
+  ((window = bounds) and (files = versions)) and (policy elf-loads same-image-rows? (rows, segments))
+
+current-layout? is fn (
+  original : ((Int, Int), List (Int, Int, Int), List (Int, Int, Int, Int, Int, Int, Int, Int, Int)), current : StackLayout
+) -> Boolean
+  current
+    DeliveredLayout fields then same-layout-fields? (original, fields)
+
+same-layout? is fn (layout : StackLayout, current : StackLayout) -> Boolean
+  layout
+    DeliveredLayout fields then current-layout? (fields, current)
+
+same-stack-fields? is fn (
+  (entry : EntryProposal, layout : StackLayout, key : (Int, Int, Int, Int), budget : (Int, Int, Int)),
+  (current : EntryProposal, observed : StackLayout, initial : (Int, Int, Int, Int), capacity : (Int, Int, Int))
+) -> Boolean
+  same is (same-layout? (layout, observed)) and ((key = initial) and (budget = capacity))
   entry
     NoEntryProposal then false
     PreparedEntry fields then same and (current-entry? (fields, current))
 
 current-stack-plan? is fn (
-  (entry : EntryProposal, window : (Int, Int), key : (Int, Int, Int, Int), budget : (Int, Int, Int)), current : StackPlan
+  (entry : EntryProposal, layout : StackLayout, key : (Int, Int, Int, Int), budget : (Int, Int, Int)), current : StackPlan
 ) -> Boolean
   current
     NoStackPlan then false
-    PlannedStack fields then same-stack-fields? ((entry, window, key, budget), fields)
+    PlannedStack fields then same-stack-fields? ((entry, layout, key, budget), fields)
 
 same-stack-plan? is fn (plan : StackPlan, current : StackPlan) -> Boolean
   plan
@@ -454,7 +482,7 @@ stack-stop is fn ((limit : Int, slots : Int, stop : Int)) -> Int
   stop
 
 start-stack is fn (
-  plan : StackPlan, (entry : EntryProposal, window : (Int, Int), key : (Int, Int, Int, Int), budget : (Int, Int, Int))
+  plan : StackPlan, (entry : EntryProposal, layout : StackLayout, key : (Int, Int, Int, Int), budget : (Int, Int, Int))
 ) -> StackLoad
   empty : List ((Int, Int, Int, Int), List Int) is Empty
   PendingStack (plan, key, stack-stop budget, empty)

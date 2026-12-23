@@ -24,7 +24,12 @@ copied is startup exec request-load program
 loaded is (proposal is proposal, low is 56848, high is 65536, arguments is copied arguments, environment is copied environment, filename is copied filename)
 machine-report is (owner is (31, 8), adjustment is 8191, machine is cpu, task is ids, entropy is random)
 supply is Some (31, 8, 4096, 71, 74, 3)
-delivery is (loaded is loaded, supply is supply)
+empty-layout : List (Int, Int, Int, Int, Int, Int, Int, Int, Int) is Empty
+header-row is (8, 41, 0, 0, 232, 300, 12288, 4096, 4)
+text-row is (8, 41, 2, 4097, 2, 4096, 20481, 4096, 5)
+loader-row is (5, 42, 0, 0, 64, 120, 28672, 4096, 5)
+image-rows is empty-layout append header-row append text-row append loader-row
+delivery is (loaded is loaded, supply is supply, files is files, rows is image-rows)
 chosen is make-plan ((program, delivery), machine-report)
 initial is begin-stack chosen
 granted is {display(KEY)}
@@ -197,6 +202,43 @@ other is make-plan ((program, delivery), machine-report with (adjustment is 0))
 compare is startup exec entry-approval
 wider is make-plan ((program, delivery with (loaded is loaded with (low is 56847))), machine-report)
 extra is {with_supply("Some (31, 8, 4096, 71, 74, 4)")}
+""")
+
+    def test_layout(self):
+        # TK-DEC-642. The entry and capacity alone cannot distinguish
+        # these two changes to the layout supplied by the file owner.
+        cases = []
+        for plan in ("resized", "writable"):
+            cases.extend([
+                (f"compare ((plan-entry chosen, plan-entry {plan}), granted)", KEY),
+                (f"ask-stack (begin-stack {plan}, {plan})", Some(KEYS[0])),
+                (f"ask-stack (after0, {plan})", None),
+                (f"write-stack ((after0, {plan}), (key1, pad4096))", NO_CHANGE),
+                (f"show-stack (change1, ({plan}, key1))", None),
+                (f"accept-stack ((change1, {plan}), (key1, observed1))", FAILED),
+                (f"approve-stack ((after2, {plan}), (report, granted))", None),
+            ])
+        self.compare_rows([*cases,
+            ("begin-stack missing", FAILED),
+            ("begin-stack no-versions", FAILED),
+            ("approve-stack ((after2, extra), (report, granted))", None),
+            ("approve-stack ((after2, fewer), (report, granted))", None),
+            ("approve-stack ((after2, swapped), (report, granted))", None),
+            ("approved", KEY),
+        ], """
+compare is startup exec entry-approval
+larger is main-key append (5, 42, 4097)
+data-row is (8, 41, 0, 0, 232, 300, 12288, 4096, 6)
+different is empty-layout append data-row append text-row append loader-row
+reversed is empty-layout append text-row append header-row append loader-row
+partial is empty-layout append header-row append text-row
+resized is make-plan ((program, delivery with (files is larger)), machine-report)
+writable is make-plan ((program, delivery with (rows is different)), machine-report)
+missing is make-plan ((program, delivery with (rows is empty-layout)), machine-report)
+no-versions is make-plan ((program, delivery with (files is no-files)), machine-report)
+extra is make-plan ((program, delivery with (rows is image-rows append loader-row)), machine-report)
+fewer is make-plan ((program, delivery with (rows is partial)), machine-report)
+swapped is make-plan ((program, delivery with (rows is reversed)), machine-report)
 """)
 
     def test_inventory(self):

@@ -183,6 +183,12 @@ class ExecRanges(PublishedComparison):
             ("step (after-d, final-live)", "ObserveImageStorage"),
             ("loaded proposal", display(PROPOSAL)),
             ("delivery supply", display(Some((31, 8, 4096, 15, 16, 1)))),
+            ("delivery files", display([(8, 41, 32768), (5, 42, 4096)])),
+            ("delivery rows", display([
+                (8, 41, 0, 0, 232, 232, 12288, 4096, 4),
+                (8, 41, 2, 4097, 0, 2, 20481, 4096, 5),
+                (5, 42, 0, 0, 2, 4, 28672, 4096, 5),
+            ])),
             ("ready", PREPARED),
             ("key-of ready", display(KEY)),
             ("close-files last-readers", CLOSED),
@@ -308,6 +314,14 @@ approved is approve-stack ((confirmed, current), (stack-report, received))
             ("ask-stack (stack-start, crossed)", "None"),
             ("ask-stack (stack-start, no-entry)", "None"),
             ("key-of (plan-entry crossed)", display(KEY)),
+            ("key-of (plan-entry changed-layout)", display(KEY)),
+            ("ask-stack (stack-start, changed-layout)", "None"),
+            ("layout-decision", "None"),
+            ("answer layout-plan", "OwnerMismatch"),
+            ("visible (after layout-result)", display(ORIGINAL)),
+            ("entry (table layout-plan, 0)", display(MARKED)),
+            ("drops layout-plan", "Empty"),
+            ("backing (authorize (selected, (visible (after layout-result), access, published)))", "None"),
             ("key-of (plan-entry no-entry)", "None"),
             ("drops filtered", display(DROP)),
             ("visible waiting", "None"),
@@ -380,6 +394,12 @@ crossed is make-plan ((program, crossed-files), machine-report)
 crossed-decision is approve-stack ((confirmed, crossed), (stack-report, received))
 crossed-result is finish (before, (change, closed, crossed-decision))
 crossed-plan is plan crossed-result
+data-row is (8, 41, 0, 0, 232, 232, 12288, 4096, 6)
+other-layout is empty-set append data-row append zero-row append other-row
+changed-layout is make-plan ((program, refreshed with (rows is other-layout)), machine-report)
+layout-decision is approve-stack ((confirmed, changed-layout), (stack-report, received))
+layout-result is finish (before, (change, closed, layout-decision))
+layout-plan is plan layout-result
 last-keys is keys last-readers
 other-mode is Some (8, 41, loader, 5, 4096, 493, 42)
 changed-keys is last-keys with (retained is other-mode)

@@ -1553,11 +1553,16 @@ match-held-row is fn (
 all-held? is fn ((remaining : List (Int, Int, Int, Int, Int, Int, Int, Int, Int), valid : Boolean)) -> Boolean
   valid and (empty? remaining)
 
-held-rows? is fn (layout : ProgramPlacement, rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int)) -> Boolean
-  expected is placed-segments layout
+pub same-image-rows? is fn (
+  expected : List (Int, Int, Int, Int, Int, Int, Int, Int, Int),
+  rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int)
+) -> Boolean
   start is (rows, true)
   result is expected fold start { state, row } match-held-row (state, row)
   all-held? result
+
+held-rows? is fn (layout : ProgramPlacement, rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int)) -> Boolean
+  same-image-rows? (placed-segments layout, rows)
 
 held-layout? is fn (
   (plan : SegmentPlan, choice : ((Int, Int, Int, Int, Int, Int), Int, Int, Int), owner : (Int, Int), low : Int, high : Int, copy : (List Int, List Int, List Int)),
@@ -1899,12 +1904,16 @@ image-supply is fn (
     BuildingImage fields then proposal-supply (proposal, fields)
     otherwise absent
 
+# TK-DEC-642. Keep the two lists that just matched the placement.
+# A failed handoff must not forward any of the supplied rows.
 pub private-image-delivery is fn (
   (image : PrivateImage, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))),
   report : Record (receipt : Optional ((Int, Int, Int, Int), Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int), pages : List ((Int, Int, Int, Int), Int, List Int))
-) -> Record (loaded : Record (proposal : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int)), low : Int, high : Int, arguments : List Int, environment : List Int, filename : List Int), supply : Optional (Int, Int, Int, Int, Int, Int))
+) -> Record (loaded : Record (proposal : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int)), low : Int, high : Int, arguments : List Int, environment : List Int, filename : List Int), supply : Optional (Int, Int, Int, Int, Int, Int), files : List (Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int))
   absent : Optional (Int, Int, Int, Int, Int, Int) is None
+  no-files : List (Int, Int, Int) is Empty
+  no-rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int) is Empty
   loaded is private-image-handoff ((image, live), report)
   loaded proposal
-    None then (loaded is loaded, supply is absent)
-    Some proposal then (loaded is loaded, supply is image-supply (image, proposal))
+    None then (loaded is loaded, supply is absent, files is no-files, rows is no-rows)
+    Some proposal then (loaded is loaded, supply is image-supply (image, proposal), files is live files, rows is report rows)

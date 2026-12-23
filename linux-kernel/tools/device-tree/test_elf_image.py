@@ -103,6 +103,11 @@ loaded is check-image ((complete, current), report)
         # advances the ticket even when the last page remains blank.
         self.compare_rows([
             ("delivered supply", display(Some((31, 8, 128, 25, 31, 5)))),
+            ("delivered files", display([TARGET])),
+            ("delivered rows", display([ROW])),
+            *((f"{state} {field}", "Empty")
+              for state in ("pending", "staging", "stale", "wrong", "changed")
+              for field in ("files", "rows")),
             ("result proposal", display(PROPOSAL)),
             ("result low", "512"),
             ("result high", "640"),

@@ -436,6 +436,23 @@ and owners. Never act on a saved step alone.
 Both paths require the usual independent page confirmation before
 advancing. Neither provides an alternate route to delivery.
 
+## TK-LINUX-ELF-IMAGE-LAYOUT-001
+
+TK-DEC-642 carries the checked layout across the
+[file handoff](#tk-linux-elf-private-image-001). Deliver the complete
+ordered versions and the exact segment rows with the loaded program
+and [remaining supply](#tk-linux-elf-image-supply-001). Use the versions
+and rows just checked against the same completed placement. Withhold
+both lists when delivery fails. A zero-only segment is still a row.
+
+The entry, table address and number of remaining slots alone cannot
+identify the file layout. Two programs can have those same observations
+with different interpreter sizes or different flags on a data segment.
+Keep the compact rows through [stack construction](exec-input.md#tk-x64-exec-stack-layout-001).
+This adds no page copies or access rights. The live owner must still
+retain the original image, compare every page at handoff and keep
+permissions and storage current.
+
 ## TK-LINUX-ELF-IMAGE-SUPPLY-001
 
 TK-DEC-635 lets the [private image owner](#tk-linux-elf-private-image-001)

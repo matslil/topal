@@ -420,6 +420,22 @@ and keep all backing private. Neither a plan nor equality of two
 plans proves those facts. Other targets can apply the same checks
 with their own page size and startup layout.
 
+## TK-X64-EXEC-STACK-LAYOUT-001
+
+TK-DEC-642 binds the [stack plan](#tk-x64-exec-stack-plan-001) to
+the [file layout](elf-placement.md#tk-linux-elf-image-layout-001)
+that supplied its entry. Require nonempty versions and segment rows
+from the successful delivery. Retain them with the usable byte window.
+At each plan comparison check the complete ordered lists. Include the
+interpreter even when the main entry and descriptor key are unchanged.
+Check every segment field, including the original table index and flags.
+Do not accept an extra or missing row.
+
+A different delivery can form its own valid plan. It cannot continue
+an earlier one, confirm its pending change or approve its publication.
+The same comparison applies to direct loads and pairs. The file owner
+still verifies storage and serialized ownership for every new delivery.
+
 ## TK-VFS-PROGRAM-IMAGE-001
 
 TK-DEC-435 extends [image replacement](repeated-static-exec.md#tk-vfs-process-image-001)

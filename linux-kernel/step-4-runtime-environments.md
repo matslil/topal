@@ -648,6 +648,42 @@ builds, manifests and exact results at `-O0` and `-O2` under 512 MiB
 without swap and 60 seconds per invocation. These synthetic checks
 cannot establish live ownership, protection or serialization.
 
+### Binding the file layout to the stack
+
+[TK-DEC-642](design/exec-input.md#tk-x64-exec-stack-layout-001)
+preserves the [ordered file versions and segments](design/elf-placement.md#tk-linux-elf-image-layout-001)
+with the stack plan. The file owner checks the rows against placement
+and reuses the same comparison for the stack. Each attachment uses a
+compact list with one row per segment, including zero-only segments.
+
+The [three-page stack case](tools/device-tree/README.md#check-stack-confirmation-and-approval)
+changed the interpreter size from 4096 to 4097 in one plan and the
+first segment's flags from 4 to 6 in another. These inputs model two
+different deliveries at the stack boundary. Both produced the same
+entry and first stack key. Neither could continue the original
+operation, confirm a page or approve the stack. Missing lists blocked
+admission. Missing, extra or exchanged rows blocked approval.
+
+The [direct image](tools/device-tree/README.md#check-every-private-image-page)
+returned one version and one segment on success. A pending piece,
+outstanding confirmation, stale owner, wrong ticket or changed
+earlier page withheld both lists. The [paired load](tools/device-tree/README.md#check-entry-from-private-reads)
+returned both versions and all three segments. Changing only the
+header flags between delivery and stack approval left the descriptor
+key unchanged. Approval failed, the original process and marked
+descriptor survived, and the successor's auxiliary bytes stayed
+unavailable.
+
+Nine stack, six file image and four paired cases passed, as did
+the [request and descriptor cases](tools/device-tree/test_exec_image.py)
+with the smaller module selection. All used both interpreter paths
+and hosted x86-64 builds, manifests and exact results at `-O0` and
+`-O2` under 512 MiB without swap and 60 seconds per invocation.
+The [seven-window input check](tools/device-tree/README.md#compare-the-seven-window-inputs-and-expected-answer)
+gave SHA-256 `c07d10a1e1e86516e78e2a7b749f3e8e283cbdfad025f9eb58a4edccb83802c6`.
+That source comparison leaves its optimized build unverified.
+These cases do not establish physical ownership or installation.
+
 ### Distinguishing reader loss from a failed load
 
 The [two readers](tools/device-tree/README.md#check-entry-from-private-reads)

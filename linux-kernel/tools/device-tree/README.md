@@ -3145,6 +3145,10 @@ Check that changing the earlier main page, last filename byte or retained
 interpreter mode preserves the marked descriptor and denies the
 successor's procfs data. Test the changed filename byte twice, during
 stack confirmation and in a new observation after successful confirmation.
+Check both versions and all three segment rows from the file delivery.
+Then change only the header flags in the delivery supplied to the
+stack. Expect the same entry key but no stack ticket, publication
+or descriptor release for the original construction.
 The providers use only synthetic records and lists. No program is installed.
 
 ```sh
@@ -3333,10 +3337,17 @@ passes the complete entry comparison. Switch plans partway through
 the original stack. Expect refusal at request, stage, offer,
 confirmation and approval. Keep the matching control.
 
+For the [file layout](../../design/exec-input.md#tk-x64-exec-stack-layout-001)
+repeat the comparison with a one-byte increase in interpreter size or
+a change from read-only to writable header data. Also test missing
+lists, fewer rows, an extra row and exchanged rows. These cases
+supply synthetic layout records at the stack boundary.
+
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_stack_load.py -f -v \
   StackLoad.test_delivery StackLoad.test_receipt StackLoad.test_keys StackLoad.test_current \
-  StackLoad.test_supply StackLoad.test_reservation StackLoad.test_inventory StackLoad.test_contents
+  StackLoad.test_supply StackLoad.test_reservation StackLoad.test_layout \
+  StackLoad.test_inventory StackLoad.test_contents
 ```
 
 ## Check the ordinary x86-64 auxiliary vector
@@ -3559,7 +3570,8 @@ For the [remaining supply](../../step-4-elf-interpreter.md#passing-the-remaining
 compare a grant of seven slots and ten tickets with an exact grant
 of two slots and four tickets. Both use the same two pages and four
 pieces. Check the first unused ticket even on a zero fill. An invalid
-image must withhold the remaining supply.
+image must withhold the remaining supply. Verify that only successful
+delivery returns the [versions and rows](../../design/elf-placement.md#tk-linux-elf-image-layout-001).
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_elf_image.py -f -v \
