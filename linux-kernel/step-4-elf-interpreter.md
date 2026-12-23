@@ -1231,6 +1231,40 @@ With the changed policy the combined input SHA-256 is
 `c2ddfdc24982f92e47f3708332fdec1a84f3b110ec0ce883f4e056e8869a179b`.
 This identifies inputs only.
 
+### Passing the remaining capacity to the stack
+
+[TK-DEC-635](design/elf-placement.md#tk-linux-elf-image-supply-001)
+keeps the first unused piece ticket, original exclusive end and
+remaining slots with the [image](kernel/policy/elf-loads.t).
+Delivery checks that the last confirmed ticket is exactly one below
+that first unused ticket. It takes the lifetime, successor generation
+and page width from the completed proposal.
+
+The [synthetic case](tools/device-tree/README.md#check-every-private-image-page)
+uses [21, 31) and seven slots. Two reads and two zero fills occupy
+two 128-byte pages. The stack supply for lifetime 31 and generation 8
+therefore has [25, 31) and five slots. With exactly four tickets and
+two slots the file still completes and reports [25, 25) and zero slots.
+Before the last confirmation, during a write, after a generation
+change or with an incorrect final ticket the supply is absent. A
+changed earlier page withholds the supply, proposal and filename.
+
+All four image cases passed both interpreter modes, hosted x86-64
+builds, manifests and exact results at `-O0` and `-O2` in 32 seconds
+under 512 MiB without swap and 60 seconds per invocation. The
+[seven-window source comparison](tools/device-tree/README.md#compare-the-seven-window-inputs-and-expected-answer)
+identified input SHA-256
+`ed23bfc967842dce7dc38b89bfc7f2f8afc6cf5fe2a2114a31c5cfa803bbcd72`.
+The 32,727-byte caller and expected output remain unchanged. This
+comparison supplies no fresh execution evidence for the seven reads.
+
+The [split ext4 case](tools/device-tree/README.md#check-a-split-read-into-private-pages)
+checked a third combination. Its four pieces left [11, 15) and zero
+slots. The block driver still held its separate [25, 30) interval.
+The early and changed-page cases supplied no stack resources.
+Both interpreter modes, hosted builds, manifests and exact results
+passed at both compiler levels in 68 seconds under the same limits.
+
 ### Checking both mounted segments
 
 The [mounted caller](tools/device-tree/test_mounted_interpreter.py)

@@ -57,7 +57,7 @@ domain is (main is Some (101, 41, 256), interpreter is no-offer, page is 128, mi
 reserved is policy elf-loads reserve-program (layout, domain)
 live is (running is Some {display(CALLER)}, successor is Some (31, 8), files is verified)
 copy is (selection is Some ({display(CALLER)}, 101, 41, 120), arguments is zero, environment is zero, filename is submitted append 0)
-builder is begin-image ((reserved, copy), (live, 7, 11, 64, 2))
+builder is begin-image ((reserved, copy), (live, 7, 15, 64, 2))
 spans is image-spans (builder, live)
 interval is filesystems ext4 program-allocation-interval
 proposal is allocate ((spent, evidence), (spans, 21, 30))
@@ -128,10 +128,14 @@ empty-set : List (Int, Int, Int, Int, Int, Int, Int, Int, Int) is Empty
 rows is empty-set append (101, 41, 0, 0, 120, 132, 256, 128, 5)
 slots is empty-slots append (key, 9, filled) append (last-key, 10, blank)
 held-pages is (receipt is Some (last-key, 10, 512, 640), rows is rows, pages is slots)
-pending is check-image ((after-front, owners-now), held-pages)
-approved-pages is check-image ((done-pages, owners-now), held-pages)
+deliver-image is policy elf-loads private-image-delivery
+early is deliver-image ((after-front, owners-now), held-pages)
+pending is early loaded
+finished is deliver-image ((done-pages, owners-now), held-pages)
+approved-pages is finished loaded
 altered is empty-slots append (key, 9, changed) append (last-key, 10, blank)
-damaged is check-image ((done-pages, owners-now), held-pages with (pages is altered))
+inconsistent is deliver-image ((done-pages, owners-now), held-pages with (pages is altered))
+damaged is inconsistent loaded
 released is close-files (loaded files)
 """
 
@@ -179,9 +183,12 @@ class Ext4PrivatePages(RootFileComparison):
             ("zero-end part", display(Some((10, 101, 41, 0, 128, 4, True)))),
             ("refused", "NoPrivateImage"),
             ("pending proposal", "None"),
+            ("early supply", "None"),
+            ("inconsistent supply", "None"),
             ("damaged proposal", "None"),
             ("damaged filename", "Empty"),
             ("approved-pages proposal", display(PROPOSAL)),
+            ("finished supply", display(Some((31, 8, 128, 11, 15, 0)))),
             ("approved-pages filename", display(b"/disk/shell\0")),
             ("released", "ProgramCloseResults (RangeMainReleased, NoRangeRetention)"),
         ], source)

@@ -1045,6 +1045,9 @@ confirmations, change only byte zero on the earlier page. Expect
 [no proposal or filename](../../step-4-root-block.md#rechecking-the-first-ext4-page-at-handoff)
 even with the correct final page and receipt. Check the original pair
 against the expected entry, submitted name and reader release.
+Check the [remaining image supply](../../step-4-elf-interpreter.md#passing-the-remaining-capacity-to-the-stack)
+separately from block tickets. Both file slots are used even though
+four piece tickets remain.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_private_pages.py -f -v Ext4PrivatePages.test_split
@@ -3479,9 +3482,15 @@ second. Change a stored byte, a padding byte and the last ticket
 without changing the segment row or the final receipt. Expect no
 proposal, stack window or copies on failure.
 
+For the [remaining supply](../../step-4-elf-interpreter.md#passing-the-remaining-capacity-to-the-stack),
+compare a grant of seven slots and ten tickets with an exact grant
+of two slots and four tickets. Both use the same two pages and four
+pieces. Check the first unused ticket even on a zero fill. An invalid
+image must withhold the remaining supply.
+
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_elf_image.py -f -v \
-  ElfImage.test_inventory ElfImage.test_snapshot ElfImage.test_ownership
+  ElfImage.test_supply ElfImage.test_inventory ElfImage.test_snapshot ElfImage.test_ownership
 ```
 
 ## Check mounted file placement

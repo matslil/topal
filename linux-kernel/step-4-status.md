@@ -658,6 +658,9 @@ stack bounds before the storage handoff.
 The [private image owner](step-4-elf-interpreter.md#checking-every-private-page-at-handoff)
 also checks page capacity at admission and every observed page at
 handoff, including earlier text and zero padding.
+The [remaining supply](step-4-elf-interpreter.md#passing-the-remaining-capacity-to-the-stack)
+identifies that successor and page size. It accounts separately
+for tickets consumed by each piece and slots occupied by file pages.
 The [mounted pair](step-4-elf-interpreter.md#checking-both-mounted-segments)
 supplies those file pieces through two private readers. The caller
 checks 420 logical bytes and withdraws completion on release.

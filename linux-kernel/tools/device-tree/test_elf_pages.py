@@ -65,11 +65,11 @@ NO_CHANGE = "NoPageChange"
 FAILED = "NoPageLoad"
 
 
-def direct_pages(case, *, image):
+def direct_pages(case, *, image, stop=25, slots=2):
     """Deliver identical independent observations to either page owner."""
     bindings = [COPY, FILES, PAGES, START]
     if image:
-        bindings.extend([IMAGE, "initial is begin-image ((reserved, copied), (current, 21, 25, 64, 2))"])
+        bindings.extend([IMAGE, f"initial is begin-image ((reserved, copied), (current, 21, {stop}, 64, {slots}))"])
     else:
         bindings.append("initial is begin-pages ((reserved, copied), (current, 21, 25, 64))")
     for label, data in [("blank", BLANK), ("left", LEFT), ("right", RIGHT),

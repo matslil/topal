@@ -26,13 +26,45 @@ FAILED = "NoPrivateImage"
 class ElfImage(PublishedComparison):
     show_stages = True
 
-    def compare_rows(self, cases, extra=""):
+    def compare_rows(self, cases, extra="", *, stop=25, slots=2):
         calls, expected = zip(*cases, strict=True)
-        body = direct_pages(self, image=True) + REPORT + extra + "\n(\n  " + ",\n  ".join(calls) + "\n)\n"
+        source = direct_pages(self, image=True, stop=stop, slots=slots)
+        body = source + REPORT + extra + "\n(\n  " + ",\n  ".join(calls) + "\n)\n"
         self.compare_text(body, POLICY, [LOADS], "(" + ", ".join(expected) + ")", check_file=True)
+
+    def test_supply(self):
+        # TK-DEC-635. Four pieces occupy only two pages. A zero fill
+        # advances the ticket even when the last page remains blank.
+        self.compare_rows([
+            ("delivered supply", display(Some((31, 8, 128, 25, 31, 5)))),
+            ("result proposal", display(PROPOSAL)),
+            ("result low", "512"),
+            ("result high", "640"),
+            ("result filename", display(b"/bin/demo\0")),
+            ("pending supply", "None"),
+            ("staging supply", "None"),
+            ("stale supply", "None"),
+            ("wrong supply", "None"),
+            ("changed supply", "None"),
+            ("denied proposal", "None"),
+            ("denied filename", "Empty"),
+        ], """
+deliver is policy elf-loads private-image-delivery
+delivered is deliver ((after3, current), report)
+result is delivered loaded
+pending is deliver ((after2, current), report)
+staging is deliver ((change3, current), report)
+stale is deliver ((after3, current with (successor is Some (31, 9))), report)
+wrong is deliver ((after3, current), report with (receipt is Some (last-key, 23, 512, 640)))
+dirty is (samplepage select-index (1 .. 128)) prepend 1
+altered is empty-slots append (first-key, 23, dirty) append tail-page
+changed is deliver ((after3, current), report with (pages is altered))
+denied is changed loaded
+""", stop=31, slots=7)
 
     def test_inventory(self):
         self.compare_rows([
+            ("spent supply", display(Some((31, 8, 128, 25, 25, 0)))),
             ("spans main", display(Some((8, 41, 32768, 128, 64, [(4, 122)])))),
             ("busy main", "None"),
             ("advanced main", "None"),
@@ -54,6 +86,7 @@ class ElfImage(PublishedComparison):
             ("begin-image ((reserved, copied), (live, 21, 25, 64, 2))", FAILED),
         ], """
 pending is check-image ((after2, current), report)
+spent is policy elf-loads private-image-delivery ((after3, current), report)
 writing is check-image ((change3, current), report)
 spans is image-spans (initial, current)
 busy is image-spans (change0, current)

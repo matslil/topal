@@ -377,3 +377,25 @@ count. It grants no access to a physical frame. The live owner must
 still bind slots to distinct private frames, serialize updates, keep
 the observations current, erase abandoned data and control installation
 and final permissions. These rules use the target's supplied page width.
+
+## TK-LINUX-ELF-IMAGE-SUPPLY-001
+
+TK-DEC-635 lets the [private image owner](#tk-linux-elf-private-image-001)
+and the stack owner share one reservation. Keep the file page count,
+the first unused piece ticket, the original exclusive end and the
+unspent page slots together through staging and confirmation. Derive
+these numbers once from the [admitted demand](#tk-linux-elf-page-demand-001).
+Charge one slot per file page and one ticket per piece. A split read
+can use several tickets on one page. A zero fill costs a ticket even
+when the page already contains zeros.
+
+Deliver the remaining supply only with a successful full file handoff.
+Require the final piece ticket to precede the first unused ticket by
+one. Use the lifetime, successor generation and page width from that
+same completed proposal. A stale report, a pending write or a changed
+earlier page withholds both the loaded program and the supply.
+Represent exhausted tickets or slots explicitly. The stack owner must
+check both capacities against the actual occupied pages in the approved
+window. The size of the virtual window alone does not determine that
+count. Native ownership, exclusivity and retirement remain separate
+obligations. No ticket, slot count or report is a frame capability.
