@@ -19,13 +19,22 @@ confirm-page is policy elf-loads page-load-confirm
 finish-pages is policy elf-loads page-load-result
 handoff is policy elf-loads page-load-handoff
 """
+IMAGE = """
+begin-image is policy elf-loads private-image-begin
+next-image is policy elf-loads private-image-next
+image-spans is policy elf-loads private-image-file-spans
+stage-image is policy elf-loads private-image-stage
+offer-image is policy elf-loads private-image-offer
+confirm-image is policy elf-loads private-image-confirm
+check-image is policy elf-loads private-image-handoff
+empty-slots : List ((Int, Int, Int, Int), Int, List Int) is Empty
+"""
 START = f"""
 position is {source_rows((*TARGET, 3, 12, 64, 1), [(0, 5, 4, 4, 122, 129, 128)])}
 layout is solo with (main is position)
 domain is gap with (main is Some (8, 41, 256), page is 128, minimum is 128, ceiling is 768, low is 512, high is 640)
 reserved is joint (layout, domain)
 current is live with (files is main-key)
-initial is begin-pages ((reserved, copied), (current, 21, 25, 64))
 absent : Optional List Int is None
 """
 BLANK = bytes(128)
@@ -56,33 +65,41 @@ NO_CHANGE = "NoPageChange"
 FAILED = "NoPageLoad"
 
 
+def direct_pages(case, *, image):
+    """Deliver identical independent observations to either page owner."""
+    bindings = [COPY, FILES, PAGES, START]
+    if image:
+        bindings.extend([IMAGE, "initial is begin-image ((reserved, copied), (current, 21, 25, 64, 2))"])
+    else:
+        bindings.append("initial is begin-pages ((reserved, copied), (current, 21, 25, 64))")
+    for label, data in [("blank", BLANK), ("left", LEFT), ("right", RIGHT),
+                        ("prefix", PREFIX), ("page", PAGE)]:
+        case.bind_bytes(label, data, bindings)
+    owner = "image" if image else "page"
+    prior = "initial"
+    for i, (part, dest, content, before, after) in enumerate(zip(
+            PARTS, DESTINATIONS, ["Some sampleleft", "Some sampleright", "absent", "absent"],
+            ["blank", "prefix", "page", "blank"], ["prefix", "page", "page", "blank"], strict=True)):
+        key = KEY if i < 3 else LAST
+        bindings.extend([
+            f"request{i} is next-{owner} ({prior}, current)",
+            f"answer{i} is (ticket is request{i} read, bytes is {content})",
+            f"backing{i} is ({display(key)}, sample{before})",
+            f"change{i} is stage-{owner} (({prior}, current), (answer{i}, backing{i}))",
+            f"observed{i} is Some ({display(key)}, {display(part)}, {display(dest)}, sample{after})",
+            f"after{i} is confirm-{owner} ((change{i}, current), observed{i})",
+        ])
+        prior = f"after{i}"
+    return "\n".join(bindings) + "\n"
+
+
 class ElfPages(PublishedComparison):
     show_stages = True
 
     def compare_rows(self, cases, setup=""):
         calls, expected = zip(*cases, strict=True)
-        bindings = [COPY, FILES, PAGES, START]
-        for label, data in [("blank", BLANK), ("left", LEFT), ("right", RIGHT),
-                            ("prefix", PREFIX), ("page", PAGE)]:
-            self.bind_bytes(label, data, bindings)
-        # All confirmations use independent constants. No candidate is
-        # passed back as an observation of itself.
-        prior = "initial"
-        for i, (part, dest, content, before, after) in enumerate(zip(
-                PARTS, DESTINATIONS, ["Some sampleleft", "Some sampleright", "absent", "absent"],
-                ["blank", "prefix", "page", "blank"], ["prefix", "page", "page", "blank"], strict=True)):
-            key = KEY if i < 3 else LAST
-            bindings.extend([
-                f"request{i} is next-page ({prior}, current)",
-                f"answer{i} is (ticket is request{i} read, bytes is {content})",
-                f"backing{i} is ({display(key)}, sample{before})",
-                f"change{i} is stage-page (({prior}, current), (answer{i}, backing{i}))",
-                f"observed{i} is Some ({display(key)}, {display(part)}, {display(dest)}, sample{after})",
-                f"after{i} is confirm-page ((change{i}, current), observed{i})",
-            ])
-            prior = f"after{i}"
-        bindings.append("loaded is finish-pages (after3, current)")
-        body = "\n".join(bindings) + setup + "\n(\n  " + ",\n  ".join(calls) + "\n)\n"
+        source = direct_pages(self, image=False) + "loaded is finish-pages (after3, current)\n"
+        body = source + setup + "\n(\n  " + ",\n  ".join(calls) + "\n)\n"
         self.compare_text(body, POLICY, [LOADS], "(" + ", ".join(expected) + ")", check_file=True)
 
     def test_file_spans(self):

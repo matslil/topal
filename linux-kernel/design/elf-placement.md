@@ -339,3 +339,41 @@ data. An agreeing report permits rechecking the entry. Independent
 approval and the live checks on storage, protection and publication
 remain necessary. A tuple cannot establish actual possession of
 the pages or prove a report fresh.
+
+## TK-LINUX-ELF-PRIVATE-IMAGE-001
+
+TK-DEC-632 checks the complete private image at the [storage
+handoff](#tk-linux-elf-page-handoff-001). The storage owner supplies
+the number of available page slots before the first read. Use the
+[page and piece counts](#tk-linux-elf-page-demand-001) for the same
+reservation, current file versions and piece limit. Refuse insufficient
+space or tickets. Only start from a new reservation. Never expand a
+declared length into a list of empty pages.
+
+Retain the [page builder](#tk-linux-elf-private-page-001) and a separate
+sequence of completed page observations in construction order. The
+builder still keeps just its current page. When a checked change moves
+to a new key, save the previous page's key, last confirmed piece ticket
+and complete contents. On the same key, keep just the latest confirmed
+version. A zero piece can advance the last ticket without changing any
+bytes. While a change awaits confirmation, withhold the next read and
+the completed image. A failed stage or confirmation discards the result.
+Neither an earlier builder nor another change can replace the one held
+for this confirmation. Expose the initial file spans, next piece and
+staged offer through the image owner. Keep its page builder internal so
+the only result operation on this owner checks the complete inventory.
+
+At handoff require a fresh observation of every retained page, including
+the final one. Check the original page count, order, lifetime, generation,
+first ticket, base, last ticket and every byte, including padding. Require
+the independent last receipt, usable stack window, complete segment rows
+and current owners as before. On failure withhold the proposal, bounds
+and copies together. A single segment can occupy several slots. Distinct
+segments and files can have gaps between their pages.
+
+The sequence describes logical storage. It grows only as the owner
+provides complete observations and is bounded by the admitted page
+count. It grants no access to a physical frame. The live owner must
+still bind slots to distinct private frames, serialize updates, keep
+the observations current, erase abandoned data and control installation
+and final permissions. These rules use the target's supplied page width.

@@ -1291,16 +1291,22 @@ page-ticket-limit is fn (
     None then 0
     Some counts then page-ticket-end (counts, grant)
 
+start-page-load is fn (
+  (reserved : ReservedProgram, request : Record (selection : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int), arguments : List Int, environment : List Int, filename : List Int)),
+  (live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int)), first : Int, bound : Int, limit : Int)
+) -> PageLoad
+  absent : Optional ((Int, Int, Int, Int), List Int) is None
+  bound = 0
+    true then NoPageLoad
+    false then retain-page (load-begin ((reserved, request), (live, first, bound, limit)), absent, 0)
+
 pub page-load-begin is fn (
   (reserved : ReservedProgram, request : Record (selection : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int), arguments : List Int, environment : List Int, filename : List Int)),
   (live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int)), first : Int, stop : Int, limit : Int)
 ) -> PageLoad
-  absent : Optional ((Int, Int, Int, Int), List Int) is None
   demand is page-load-demand (reserved, (live files, limit))
   bound is page-ticket-limit (demand, (first, stop))
-  bound = 0
-    true then NoPageLoad
-    false then retain-page (load-begin ((reserved, request), (live, first, bound, limit)), absent, 0)
+  start-page-load ((reserved, request), (live, first, bound, limit))
 
 page-session is fn ((session : LoadSession, previous : Optional ((Int, Int, Int, Int), List Int), last : Int)) -> LoadSession
   session
@@ -1584,3 +1590,172 @@ pub page-load-handoff is fn (
   current-pages? (pages, report)
     false then no-loaded-program ()
     true then page-load-result (pages, live)
+
+# TK-DEC-632. The builder owns the current page. The image owner
+# retains exactly one final observation for each earlier page.
+pub PrivateImage is Union
+  NoPrivateImage
+  BuildingImage : (PageLoad, Int, List ((Int, Int, Int, Int), Int, List Int))
+  UpdatingImage : (PageChange, Int, List ((Int, Int, Int, Int), Int, List Int))
+
+keep-image is fn (
+  pages : PageLoad, (count : Int, prior : List ((Int, Int, Int, Int), Int, List Int))
+) -> PrivateImage
+  pages
+    NoPageLoad then NoPrivateImage
+    LoadingPages fields then BuildingImage (pages, count, prior)
+
+image-capacity is fn ((count : Int, reads : Int, zeros : Int), slots : Int) -> Int
+  count <= slots
+    true then count
+    false then 0
+
+pub private-image-begin is fn (
+  (reserved : ReservedProgram, request : Record (selection : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int), arguments : List Int, environment : List Int, filename : List Int)),
+  (live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int)), first : Int, stop : Int, limit : Int, slots : Int)
+) -> PrivateImage
+  demand is page-load-demand (reserved, (live files, limit))
+  bound is page-ticket-limit (demand, (first, stop))
+  demand
+    None then NoPrivateImage
+    Some counts then start-image ((reserved, request), (live, first, bound, limit, image-capacity (counts, slots)))
+
+start-image is fn (
+  (reserved : ReservedProgram, request : Record (selection : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int), arguments : List Int, environment : List Int, filename : List Int)),
+  (live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int)), first : Int, bound : Int, limit : Int, count : Int)
+) -> PrivateImage
+  empty : List ((Int, Int, Int, Int), Int, List Int) is Empty
+  count > 0
+    false then NoPrivateImage
+    true then keep-image (start-page-load ((reserved, request), (live, first, bound, limit)), (count, empty))
+
+image-builder is fn ((pages : PageLoad, count : Int, prior : List ((Int, Int, Int, Int), Int, List Int))) -> PageLoad
+  pages
+
+image-pages is fn (image : PrivateImage) -> PageLoad
+  image
+    BuildingImage fields then image-builder fields
+    otherwise NoPageLoad
+
+pub private-image-file-spans is fn (
+  image : PrivateImage, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))
+) -> Record (main : Optional (Int, Int, Int, Int, Int, List (Int, Int)), interpreter : Optional (Int, Int, Int, Int, Int, List (Int, Int)))
+  page-load-file-spans (image-pages image, live)
+
+pub private-image-next is fn (
+  image : PrivateImage, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))
+) -> Record (part : Optional (Int, Int, Int, Int, Int, Int, Boolean), read : Optional (Int, Int, Int, Int, Int), destination : Optional (Int, Int, Int, Int))
+  page-load-next (image-pages image, live)
+
+close-page is fn (
+  (key : (Int, Int, Int, Int), data : List Int),
+  (prior : List ((Int, Int, Int, Int), Int, List Int), last : Int, next : (Int, Int, Int, Int))
+) -> List ((Int, Int, Int, Int), Int, List Int)
+  key = next
+    true then prior
+    false then prior append (key, last, data)
+
+closed-pages is fn (
+  (session : LoadSession, previous : Optional ((Int, Int, Int, Int), List Int), last : Int),
+  (prior : List ((Int, Int, Int, Int), Int, List Int), next : (Int, Int, Int, Int))
+) -> List ((Int, Int, Int, Int), Int, List Int)
+  previous
+    None then prior
+    Some fields then close-page (fields, (prior, last, next))
+
+stage-image is fn (
+  (pages : PageLoad, count : Int, prior : List ((Int, Int, Int, Int), Int, List Int)),
+  (live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int)), answer : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int), current : ((Int, Int, Int, Int), List Int))
+) -> PrivateImage
+  change is page-load-stage ((pages, live), (answer, current))
+  change
+    NoPageChange then NoPrivateImage
+    StagedPage fields then retain-change ((pages, count, prior, change), fields)
+
+retain-change is fn (
+  (pages : PageLoad, count : Int, prior : List ((Int, Int, Int, Int), Int, List Int), change : PageChange),
+  (transfer : LoadTransfer, key : (Int, Int, Int, Int), data : List Int)
+) -> PrivateImage
+  pages
+    NoPageLoad then NoPrivateImage
+    LoadingPages fields then UpdatingImage (change, count, closed-pages (fields, (prior, key)))
+
+pub private-image-stage is fn (
+  (image : PrivateImage, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))),
+  (answer : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int), current : ((Int, Int, Int, Int), List Int))
+) -> PrivateImage
+  image
+    BuildingImage fields then stage-image (fields, (live, answer, current))
+    otherwise NoPrivateImage
+
+image-change is fn ((change : PageChange, count : Int, prior : List ((Int, Int, Int, Int), Int, List Int))) -> PageChange
+  change
+
+pub private-image-offer is fn (image : PrivateImage, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))) -> Optional ((Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Boolean), (Int, Int, Int, Int), List Int)
+  image
+    UpdatingImage fields then page-load-offer (image-change fields, live)
+    otherwise no-page-offer ()
+
+confirm-image is fn (
+  (change : PageChange, count : Int, prior : List ((Int, Int, Int, Int), Int, List Int)),
+  (live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int)), observed : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Boolean), (Int, Int, Int, Int), List Int))
+) -> PrivateImage
+  keep-image (page-load-confirm ((change, live), observed), (count, prior))
+
+pub private-image-confirm is fn (
+  (image : PrivateImage, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))),
+  observed : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Boolean), (Int, Int, Int, Int), List Int)
+) -> PrivateImage
+  image
+    UpdatingImage fields then confirm-image (fields, (live, observed))
+    otherwise NoPrivateImage
+
+match-image-page is fn (
+  (remaining : List ((Int, Int, Int, Int), Int, List Int), valid : Boolean), expected : ((Int, Int, Int, Int), Int, List Int)
+) -> (List ((Int, Int, Int, Int), Int, List Int), Boolean)
+  remaining
+    Empty then (remaining, false)
+    Entry (row, rest) then (rest, valid and (row = expected))
+
+last-image-page? is fn (
+  (remaining : List ((Int, Int, Int, Int), Int, List Int), valid : Boolean), expected : ((Int, Int, Int, Int), Int, List Int)
+) -> Boolean
+  remaining
+    Empty then false
+    Entry (row, rest) then valid and ((row = expected) and (empty? rest))
+
+match-current-page? is fn (
+  (key : (Int, Int, Int, Int), data : List Int),
+  (last : Int, prior : List ((Int, Int, Int, Int), Int, List Int), observed : List ((Int, Int, Int, Int), Int, List Int))
+) -> Boolean
+  remaining is prior fold (observed, true) { state, page } match-image-page (state, page)
+  last-image-page? (remaining, (key, last, data))
+
+complete-image? is fn (
+  (session : LoadSession, previous : Optional ((Int, Int, Int, Int), List Int), last : Int),
+  (prior : List ((Int, Int, Int, Int), Int, List Int), observed : List ((Int, Int, Int, Int), Int, List Int))
+) -> Boolean
+  previous
+    None then false
+    Some page then match-current-page? (page, (last, prior, observed))
+
+observed-image is fn (
+  (pages : PageLoad, count : Int, prior : List ((Int, Int, Int, Int), Int, List Int)), observed : List ((Int, Int, Int, Int), Int, List Int)
+) -> PageLoad
+  pages
+    NoPageLoad then NoPageLoad
+    LoadingPages fields then checked-image (pages, ((count = (entry-count observed)) and (complete-image? (fields, (prior, observed)))))
+
+checked-image is fn (pages : PageLoad, accepted : Boolean) -> PageLoad
+  accepted
+    true then pages
+    false then NoPageLoad
+
+pub private-image-handoff is fn (
+  (image : PrivateImage, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))),
+  report : Record (receipt : Optional ((Int, Int, Int, Int), Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int), pages : List ((Int, Int, Int, Int), Int, List Int))
+) -> Record (proposal : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int)), low : Int, high : Int, arguments : List Int, environment : List Int, filename : List Int)
+  held is (receipt is report receipt, rows is report rows)
+  image
+    BuildingImage fields then page-load-handoff ((observed-image (fields, report pages), live), held)
+    otherwise no-loaded-program ()

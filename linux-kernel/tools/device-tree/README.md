@@ -1111,7 +1111,7 @@ and the [measurement](measure_ext4_queue.py). The `--segments` case
 intercepts that caller before either interpreter. It checks the source
 selection, builds verified hosted `-O0` LLVM text, checks the manifest
 and counts instructions as in the [child read measurement](#measure-the-child-read-llvm-text).
-Match the printed input digest to the [recorded input](../../step-4-root-block.md#confirming-the-assigned-ticket-range)
+Match the printed input digest to the [recorded input](../../step-4-elf-interpreter.md#checking-every-private-page-at-handoff)
 before comparing sizes. The [completed child counter](#measure-the-child-read-llvm-text)
 cannot establish the whole command's peak memory, explain a termination
 or verify the executable.
@@ -3420,6 +3420,23 @@ These lists describe synthetic storage. The test maps no pages.
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_elf_pages.py -f -v \
   ElfPages.test_file_spans ElfPages.test_build ElfPages.test_previous ElfPages.test_identity \
   ElfPages.test_confirmation ElfPages.test_owner ElfPages.test_handoff ElfPages.test_layout
+```
+
+## Check every private image page
+
+Review the [image cases](test_elf_image.py), [shared page data](test_elf_pages.py)
+and [load policy](../../kernel/policy/elf-loads.t). Only the policy
+module and a numeric caller with fixed byte lists enter the workspace.
+Compare the [complete inventory](../../step-4-elf-interpreter.md#checking-every-private-page-at-handoff)
+against two independent observations. A short page budget must
+prevent admission. Check the first page again after confirming the
+second. Change a stored byte, a padding byte and the last ticket
+without changing the segment row or the final receipt. Expect no
+proposal, stack window or copies on failure.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_elf_image.py -f -v \
+  ElfImage.test_inventory ElfImage.test_snapshot ElfImage.test_ownership
 ```
 
 ## Check mounted file placement

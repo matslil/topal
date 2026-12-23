@@ -1,0 +1,119 @@
+"""TK-LINUX-ELF-PRIVATE-IMAGE-001. Recheck all logical pages at handoff."""
+
+import unittest
+
+from published_directory import PublishedComparison
+from test_device_tree import Some, display
+from test_elf_interpreter import POLICY
+from test_elf_loads import LOADS
+from test_elf_pages import BLANK, DESTINATIONS, KEY, LAST, PAGE, PARTS, PROPOSAL, ROW, direct_pages
+
+
+REPORT = f"""
+empty-set : List (Int, Int, Int, Int, Int, Int, Int, Int, Int) is Empty
+first-key is {display(KEY)}
+last-key is {display(LAST)}
+front is (first-key, 23, samplepage)
+tail-page is (last-key, 24, sampleblank)
+snapshots is empty-slots append front append tail-page
+rows is empty-set append {display(ROW)}
+report is (receipt is Some (last-key, 24, 512, 640), rows is rows, pages is snapshots)
+ready is check-image ((after3, current), report)
+"""
+FAILED = "NoPrivateImage"
+
+
+class ElfImage(PublishedComparison):
+    show_stages = True
+
+    def compare_rows(self, cases, extra=""):
+        calls, expected = zip(*cases, strict=True)
+        body = direct_pages(self, image=True) + REPORT + extra + "\n(\n  " + ",\n  ".join(calls) + "\n)\n"
+        self.compare_text(body, POLICY, [LOADS], "(" + ", ".join(expected) + ")", check_file=True)
+
+    def test_inventory(self):
+        self.compare_rows([
+            ("spans main", display(Some((8, 41, 32768, 128, 64, [(4, 122)])))),
+            ("busy main", "None"),
+            ("advanced main", "None"),
+            ("request0 read", display(Some((21, 8, 41, 4, 64)))),
+            ("request1 read", display(Some((22, 8, 41, 68, 58)))),
+            ("request2 read", "None"),
+            ("request3 read", "None"),
+            ("offer-image (change2, current)", display(Some((KEY, PARTS[2], DESTINATIONS[2], PAGE)))),
+            ("offer-image (change3, current)", display(Some((LAST, PARTS[3], DESTINATIONS[3], BLANK)))),
+            ("ready proposal", display(PROPOSAL)),
+            ("ready low", "512"),
+            ("ready high", "640"),
+            ("ready filename", display(b"/bin/demo\0")),
+            ("pending proposal", "None"),
+            ("writing proposal", "None"),
+            ("blocked read", "None"),
+            ("begin-image ((reserved, copied), (current, 21, 25, 64, 1))", FAILED),
+            ("begin-image ((reserved, copied), (current, 21, 24, 64, 2))", FAILED),
+            ("begin-image ((reserved, copied), (live, 21, 25, 64, 2))", FAILED),
+        ], """
+pending is check-image ((after2, current), report)
+writing is check-image ((change3, current), report)
+spans is image-spans (initial, current)
+busy is image-spans (change0, current)
+advanced is image-spans (after0, current)
+blocked is next-image (change0, current)
+""")
+
+    def test_snapshot(self):
+        # Even with an unchanged final receipt and segment row, every
+        # earlier ticket, key and byte must be checked again.
+        setup = ["""
+dirty is (samplepage select-index (1 .. 128)) prepend 1
+changed is ((samplepage select-index (0 .. 64)) append 1) concat (samplepage select-index (65 .. 128))
+short is sampleblank select-index (0 .. 127)
+"""]
+        cases = []
+        bad = [
+            "empty-slots", "empty-slots append tail-page", "snapshots append tail-page",
+            "empty-slots append tail-page append front", "empty-slots append front append front",
+            "empty-slots append (first-key, 22, samplepage) append tail-page",
+            "empty-slots append ((31, 8, 22, 256), 23, samplepage) append tail-page",
+            "empty-slots append (first-key, 23, dirty) append tail-page",
+            "empty-slots append (first-key, 23, changed) append tail-page",
+            "empty-slots append (first-key, 23, sampleprefix) append tail-page",
+            "empty-slots append front append (last-key, 24, short)",
+            "empty-slots append front append (last-key, 24, short append 1)",
+        ]
+        for i, slots in enumerate(bad):
+            setup.append(f"bad{i} is check-image ((after3, current), report with (pages is {slots}))")
+            cases.append((f"bad{i} proposal", "None"))
+        self.compare_rows(cases + [
+            ("bad7 low", "0"), ("bad7 high", "0"), ("bad7 arguments", "Empty"),
+            ("bad7 environment", "Empty"), ("bad7 filename", "Empty"),
+            ("ready proposal", display(PROPOSAL)),
+        ], "\n".join(setup))
+
+    def test_ownership(self):
+        self.compare_rows([
+            ("stage-image ((initial, current), (answer0, backing1))", FAILED),
+            ("stage-image ((change0, current), (answer0, backing0))", FAILED),
+            ("confirm-image ((initial, current), observed0)", FAILED),
+            ("confirm-image ((change1, current), observed0)", FAILED),
+            ("confirm-image ((change3, stale), observed3)", FAILED),
+            ("offer-image (change3, stale)", "None"),
+            ("denied proposal", "None"),
+            ("expired proposal", "None"),
+            ("lost proposal", "None"),
+            ("short-stack proposal", "None"),
+            ("missing-row proposal", "None"),
+            ("ready proposal", display(PROPOSAL)),
+        ], """
+stale is current with (successor is Some (31, 9))
+rejected is confirm-image ((change3, current), observed2)
+denied is check-image ((rejected, current), report)
+expired is check-image ((after3, stale), report)
+lost is check-image ((after3, live), report)
+short-stack is check-image ((after3, current), report with (receipt is Some (last-key, 24, 513, 640)))
+missing-row is check-image ((after3, current), report with (rows is empty-set))
+""")
+
+
+if __name__ == "__main__":
+    unittest.main()

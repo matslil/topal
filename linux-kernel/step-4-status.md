@@ -643,6 +643,9 @@ before advancing to the next piece.
 The [owner report](step-4-elf-interpreter.md#checking-the-final-storage-report)
 must cover the original rows, last page and ticket, and usable
 stack bounds before the storage handoff.
+The [private image owner](step-4-elf-interpreter.md#checking-every-private-page-at-handoff)
+also checks page capacity at admission and every observed page at
+handoff, including earlier text and zero padding.
 The [mounted pair](step-4-elf-interpreter.md#checking-both-mounted-segments)
 supplies those file pieces through two private readers. The caller
 checks 420 logical bytes and withdraws completion on release.

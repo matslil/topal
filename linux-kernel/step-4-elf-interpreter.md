@@ -1191,6 +1191,46 @@ under 512 MiB with swap disabled. I reviewed ordering, stale
 ownership and disclosure as high risk. The report is synthetic.
 It cannot establish that the pages remain allocated or unchanged.
 
+### Checking every private page at handoff
+
+[TK-DEC-632](design/elf-placement.md#tk-linux-elf-private-image-001)
+adds a storage owner around the [page builder](#building-private-pages).
+The [owner](kernel/policy/elf-loads.t) checks the available page slots
+and piece tickets against the same demand before the first read.
+Only a confirmed page can enter the retained sequence. The first
+three pieces of the [two-page comparison](tools/device-tree/README.md#check-every-private-image-page)
+use the same key. Ticket 23 confirms zeros without changing the bytes.
+
+| Page base | First ticket | Last ticket | Contents at handoff |
+| ---: | ---: | ---: | --- |
+| 256 | 21 | 23 | Four leading zeros, 122 text bytes, two trailing zeros |
+| 384 | 24 | 24 | Five declared zero bytes and 123 padding zeros |
+
+With the same segment row and final receipt, a change to the earlier
+text, padding, first ticket or last ticket withheld the result.
+Missing, additional, reversed, repeated, short and changed pages
+also failed. A pending change supplied neither a read nor a result.
+The valid observation preserved the proposed entry, exact stack
+window and filename. These are synthetic lists. The comparison
+does not check live frame ownership or permissions.
+
+All three image cases passed both interpreter modes, hosted x86-64
+builds, manifests and exact results at `-O0` and `-O2` in 25 seconds
+under 512 MiB without swap and 60 seconds per invocation.
+The [eight builder cases](tools/device-tree/README.md#check-private-page-construction)
+passed in 60 seconds and the [large count, grant and crossing controls](tools/device-tree/README.md#check-page-and-ticket-counts)
+in 12 seconds with the same checks and limits. I reviewed this change
+as high risk for stale data, partial results and ownership. The image
+interface exposes file spans, piece requests and offers while keeping
+its builder internal. The only image result requires a fresh inventory.
+
+The [source comparison](tools/device-tree/README.md#compare-the-seven-window-inputs-and-expected-answer)
+identified the same 32,727-byte caller and expected output as the
+[seven reads](step-4-root-block.md#using-the-same-plan-to-size-and-read).
+With the changed policy the combined input SHA-256 is
+`c2ddfdc24982f92e47f3708332fdec1a84f3b110ec0ce883f4e056e8869a179b`.
+This identifies inputs only.
+
 ### Checking both mounted segments
 
 The [mounted caller](tools/device-tree/test_mounted_interpreter.py)
