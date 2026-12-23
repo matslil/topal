@@ -5,6 +5,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef NDEBUG
+#error slot comparisons require assertions
+#endif
+
 struct Control;
 typedef uint64_t (*Entry)(struct Control *, uint64_t, uint64_t, const uint64_t *, uint64_t);
 extern uint64_t topal_kernel_region_frame_apply_v1(struct Control *, uint64_t, uint64_t,
@@ -18,7 +22,7 @@ struct Control {
 _Static_assert(sizeof(struct Control) == 64, "framed action control");
 
 static _Alignas(16) unsigned char arena[65536];
-static uint64_t cursor, epoch;
+static uint64_t cursor, generations[2];
 static unsigned accepted, refused;
 
 _Noreturn void topal_kernel_region_frame_abort_v1(void) {
@@ -39,15 +43,25 @@ struct Key {
 };
 
 /* Deliberately unaligned. Check the entire surrounding array on every call. */
-static unsigned char storage[1 + 64 + 4096 + 1], expected[sizeof storage];
+enum { CAPACITY = 1 + 64 + 4096 + 1 };
+static unsigned char pages[2][CAPACITY], copies[2][CAPACITY];
+static unsigned char *storage = pages[0], *expected = copies[0];
 static uint64_t extent;
+static unsigned selected;
+
+static void select_slot(unsigned slot) {
+    assert(slot < 2);
+    selected = slot;
+    storage = pages[slot];
+    expected = copies[slot];
+}
 
 static void reset(uint64_t width) {
     extent = 64 + width;
-    assert(extent <= sizeof storage - 2);
-    memset(storage, 0xa5, sizeof storage);
+    assert(extent <= CAPACITY - 2);
+    memset(storage, 0xa5, CAPACITY);
     memset(storage + 1, 0, extent);
-    memcpy(expected, storage, sizeof storage);
+    memcpy(expected, storage, CAPACITY);
 }
 
 static void encode(uint64_t offset, uint64_t value) {
@@ -94,11 +108,13 @@ static void check(struct Key k, unsigned op, uint64_t offset, uint64_t prior, ui
                   uint64_t want) {
     uint64_t words[] = {op, k.life, k.generation, k.first, k.slot, k.page, k.base,
                         k.width - 1, k.ticket, offset, prior, value};
-    struct Control c = {.code = topal_kernel_region_frame_apply_v1, .owner = 42,
-                        .generation = epoch, .base = storage + 1, .count = extent,
+    const uint64_t owner = 42 + selected;
+    struct Control c = {.code = topal_kernel_region_frame_apply_v1, .owner = owner,
+                        .generation = generations[selected], .base = storage + 1, .count = extent,
                         .writable = 1};
     cursor = 32;
-    uint64_t result = c.code(&c, 42, ++epoch, words, sizeof words / sizeof words[0]);
+    const uint64_t epoch = ++generations[selected];
+    uint64_t result = c.code(&c, owner, epoch, words, sizeof words / sizeof words[0]);
     memset(words, 0, sizeof words);
     memset(arena, 0, sizeof arena);
     cursor = 0;
@@ -110,7 +126,7 @@ static void check(struct Key k, unsigned op, uint64_t offset, uint64_t prior, ui
     } else {
         ++refused;
     }
-    if (result != want || memcmp(storage, expected, sizeof storage)) {
+    if (result != want || memcmp(pages, copies, sizeof pages)) {
         fprintf(stderr, "slot call %llu operation %u offset %llu expected %llu got %llu\n",
                 (unsigned long long)epoch, op, (unsigned long long)offset,
                 (unsigned long long)want, (unsigned long long)result);
@@ -245,7 +261,55 @@ static void boundaries(void) {
     retire(k, 0);
 }
 
-int main(void) {
+/* The integration case supplies only typed scalar data from slot-offers.t.
+   The test fixes the number of transfers, extents and operation order. */
+static void loader_pages(void) {
+    uint64_t offers[4][8 + 16 * 3];
+    assert(fread(offers, sizeof offers, 1, stdin) == 1);
+    assert(getchar() == EOF && !ferror(stdin));
+    struct Key last[2];
+    select_slot(1);
+    reset(128);
+    select_slot(0);
+    reset(128);
+    for (unsigned piece = 0; piece < 4; ++piece) {
+        const uint64_t *p = offers[piece];
+        assert(p[0] == 31 && p[1] == 8 && p[2] == 21 && p[3] == (piece == 3));
+        assert(p[4] == (piece == 3 ? 24 : 21) && p[5] == (piece == 3 ? 384 : 256));
+        assert(p[6] == 127 && p[7] == 21 + piece);
+        struct Key k = {p[0], p[1], p[2], p[3], p[4], p[5], p[6] + 1, p[7]};
+        select_slot((unsigned)k.slot);
+        last[k.slot] = k;
+        check(k, BEGIN, 0, 0, 0, 1);
+        for (unsigned op = WRITE; op <= COMPARE; ++op) {
+            for (unsigned i = 0; i < 16; ++i) {
+                const uint64_t *word = p + 8 + 3 * i;
+                assert(word[0] == 8 * i);
+                check(k, op, word[0], op == WRITE ? word[1] : 0, word[2], 1);
+            }
+        }
+        assert(fwrite(storage + 1 + 64, 128, 1, stdout) == 1);
+    }
+    /* Recheck the first page after the second is fully stored. */
+    for (unsigned slot = 0; slot < 2; ++slot) {
+        select_slot(slot);
+        check(last[1 - slot], COMPARE, 0, 0, offers[2 + slot][10], 0);
+        for (unsigned i = 0; i < 16; ++i)
+            check(last[slot], COMPARE, 8 * i, 0, offers[2 + slot][8 + 3 * i + 2], 1);
+    }
+    for (unsigned slot = 0; slot < 2; ++slot) {
+        select_slot(slot);
+        retire(last[slot], 0);
+    }
+    assert(accepted == 260 && refused == 4);
+}
+
+int main(int argc, char **argv) {
+    if (argc == 2 && !strcmp(argv[1], "loader")) {
+        loader_pages();
+        return 0;
+    }
+    assert(argc == 1);
     split_file();
     stack_page();
     interrupted_page();

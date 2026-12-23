@@ -925,6 +925,42 @@ word from individual bytes. These timings describe the complete
 test runs on this host. They establish no production throughput.
 The outputs are requests for storage, and cannot confirm a write.
 
+### Passing the file offers to two storage slots
+
+The [integration test](tools/toolchain-gate-builder/tests/image_slots.rs)
+evaluates a [fixed file request](tools/toolchain-gate-builder/tests/x86_64/slot-offers.t)
+with just the [file policy](kernel/policy/elf-loads.t) in its library
+root. The interpreter returns four typed transfers. The test checks
+the tuple and list lengths, requires exact unsigned conversion of
+each integer and passes 1,792 bytes of numeric input through a pipe.
+The [x86-64 caller](tools/toolchain-gate-builder/tests/x86_64/image_slots.c)
+checks the identities and offsets. The operation order is fixed in
+the caller. No transfer can select a program or an operation.
+
+The compiled [Topal storage action](kernel/memory/image-slots.t)
+wrote two distinct 128-byte page arrays with separate owner identities
+and generations. The first held two reads and a zero fill. The
+second held the next zero fill. All four 128-byte observations
+matched the independent expected pages in Rust. After both pages
+were present, the caller compared all 32 words again, rejected
+crossed page identities even with matching word values, then erased
+each slot and checked that it could no longer be compared.
+
+Both `private_slot_bytes` and `loader_to_private_slots` passed as
+separate exact selections in the [same test target](#writing-and-checking-a-private-slot).
+Use the same bounded settings with Rust optimization level 2 for
+both dev and test so the in-process interpreter uses the hosted
+comparison profile. The original 2,206 successes and 58 refusals
+still matched. The new comparison required 260 successes and four
+refusals. Both reproduced the same storage object and bounds.
+
+The small file request uses independent expected confirmations to
+advance the loader. This checks its actual outgoing data against
+ordinary compiled stores. It leaves the return of live receipts,
+physical frame ownership, installation and the entry transition
+unverified. The full-size stack and paired reader comparisons above
+check the outgoing values only.
+
 ### Distinguishing reader loss from a failed load
 
 The [two readers](tools/device-tree/README.md#check-entry-from-private-reads)
