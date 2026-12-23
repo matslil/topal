@@ -9,7 +9,7 @@ from test_block_tickets import RESERVE, TICKETS
 from test_device_tree import Some, display
 from test_elf_interpreter import FILE, POLICY
 from test_elf_loads import LOADS
-from test_elf_pages import PAGES
+from test_elf_pages import IMAGE
 from test_elf_placement import source_rows
 from test_exec_lookup import CALLER
 from test_ext4 import REGION
@@ -29,7 +29,7 @@ PROPOSAL = Some((CALLER, *VERSION, (31, 8, 128, 268, 320, 1, 268, 0)))
 def admission():
     # Supply the format and approval decisions. The lookup and storage
     # use one real Topal component search on the synthetic root.
-    return READERS + IDLE_CALLS + TRANSFER_CALLS + NO_REPORTS + PAGES + RESERVE + f"""
+    return READERS + IDLE_CALLS + TRANSFER_CALLS + NO_REPORTS + IMAGE + RESERVE + f"""
 pin is vfs immutable-file range-pin-member
 acquire is vfs immutable-file range-open-main
 views is vfs immutable-file range-program-views
@@ -56,8 +56,8 @@ domain is (main is Some (101, 41, 256), interpreter is no-offer, page is 128, mi
 reserved is policy elf-loads reserve-program (layout, domain)
 live is (running is Some {display(CALLER)}, successor is Some (31, 8), files is verified)
 copy is (selection is Some ({display(CALLER)}, 101, 41, 120), arguments is zero, environment is zero, filename is submitted append 0)
-builder is begin-pages ((reserved, copy), (live, 7, 11, 64))
-spans is policy elf-loads page-load-file-spans (builder, live)
+builder is begin-image ((reserved, copy), (live, 7, 11, 64, 2))
+spans is image-spans (builder, live)
 allocate is filesystems ext4 program-idle-allocate-spans
 interval is filesystems ext4 program-allocation-interval
 accept-grants is filesystems ext4 program-allocation-confirm
@@ -70,7 +70,7 @@ grants is accept-grants (proposal, ((views readers, versions), assignment receip
 short-confirmed is accept-grants (short-grant, (evidence, assignment receipt))
 stale is reserve-tickets (assignment remaining, request-tickets)
 unavailable is accept-grants (proposal, (evidence, stale receipt))
-denied is next-page (builder, live with (files is idle-versions (unavailable, evidence)))
+denied is next-image (builder, live with (files is idle-versions (unavailable, evidence)))
 """
 
 
@@ -90,14 +90,14 @@ steps is front append (23, 8, 64, 56, half-page, filled)
 no-results : List (Optional (Int, Int, Int, Int, Int), Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int), Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)), Optional List Int) is Empty
 collected is steps fold (readers, grants, builder, no-results) {{ (held, storage, state, results), (number, tag, start, count, before, after) }} {{
   available is idle-versions (storage, (views held, versions))
-  wanted is next-page (state, live with (files is available))
+  wanted is next-image (state, live with (files is available))
 {indent(delivery.strip(), "  ")}
   retired is stop-read body-next
   now is idle-versions (body-idle, (views retired, versions))
   owners is live with (files is now)
-  change is stage-page ((state, owners), (body-answer, (key, before)))
+  change is stage-image ((state, owners), (body-answer, (key, before)))
   observation is Some (key, (tag, 101, 41, 0, start, count, false), (256, 128, start, 5), after)
-  advanced is confirm-page ((change, owners), observation)
+  advanced is confirm-image ((change, owners), observation)
   delivered-piece is (wanted read, body-request, body-report initial, body-report prior, body-answer bytes)
   (retired, body-idle, advanced, results append delivered-piece)
 }}
@@ -111,23 +111,26 @@ final-files is idle-versions (loaded grants, (views (loaded files), versions))
 remaining is filesystems ext4 program-idle-demand ((loaded grants, evidence), ((101, 41), (0, 64)))
 owners-now is live with (files is final-files)
 no-source is answer-read (loaded files)
-zero-front is next-page (loaded progress, owners-now)
-first-change is stage-page ((loaded progress, owners-now), (no-source, (key, filled)))
+zero-front is next-image (loaded progress, owners-now)
+first-change is stage-image ((loaded progress, owners-now), (no-source, (key, filled)))
 first-observed is Some (key, (9, 101, 41, 0, 120, 8, true), (256, 128, 120, 5), filled)
-after-front is confirm-page ((first-change, owners-now), first-observed)
+after-front is confirm-image ((first-change, owners-now), first-observed)
 changed is (filled select-index (1 .. 128)) prepend 1
 wrong is Some (key, (9, 101, 41, 0, 120, 8, true), (256, 128, 120, 5), changed)
-refused is confirm-page ((first-change, owners-now), wrong)
-zero-end is next-page (after-front, owners-now)
+refused is confirm-image ((first-change, owners-now), wrong)
+zero-end is next-image (after-front, owners-now)
 last-key is (31, 8, 10, 384)
-second-change is stage-page ((after-front, owners-now), (no-source, (last-key, blank)))
+second-change is stage-image ((after-front, owners-now), (no-source, (last-key, blank)))
 second-observed is Some (last-key, (10, 101, 41, 0, 128, 4, true), (384, 128, 0, 5), blank)
-done-pages is confirm-page ((second-change, owners-now), second-observed)
+done-pages is confirm-image ((second-change, owners-now), second-observed)
 empty-set : List (Int, Int, Int, Int, Int, Int, Int, Int, Int) is Empty
 rows is empty-set append (101, 41, 0, 0, 120, 132, 256, 128, 5)
-held-pages is (receipt is Some (last-key, 10, 512, 640), rows is rows)
-pending is handoff ((after-front, owners-now), held-pages)
-approved-pages is handoff ((done-pages, owners-now), held-pages)
+slots is empty-slots append (key, 9, filled) append (last-key, 10, blank)
+held-pages is (receipt is Some (last-key, 10, 512, 640), rows is rows, pages is slots)
+pending is check-image ((after-front, owners-now), held-pages)
+approved-pages is check-image ((done-pages, owners-now), held-pages)
+altered is empty-slots append (key, 9, changed) append (last-key, 10, blank)
+damaged is check-image ((done-pages, owners-now), held-pages with (pages is altered))
 released is close-files (loaded files)
 """
 
@@ -169,8 +172,10 @@ class Ext4PrivatePages(RootFileComparison):
             ("zero-end read", "None"),
             ("zero-front part", display(Some((9, 101, 41, 0, 120, 8, True)))),
             ("zero-end part", display(Some((10, 101, 41, 0, 128, 4, True)))),
-            ("refused", "NoPageLoad"),
+            ("refused", "NoPrivateImage"),
             ("pending proposal", "None"),
+            ("damaged proposal", "None"),
+            ("damaged filename", "Empty"),
             ("approved-pages proposal", display(PROPOSAL)),
             ("approved-pages filename", display(b"/disk/shell\0")),
             ("released", "ProgramCloseResults (RangeMainReleased, NoRangeRetention)"),

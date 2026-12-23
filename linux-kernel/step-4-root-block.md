@@ -3140,6 +3140,29 @@ invocation. The caller still supplies format and approval decisions,
 block contents and page observations. Live queue ownership and
 installation remain open.
 
+### Rechecking the first ext4 page at handoff
+
+The [split-read case](tools/device-tree/README.md#check-a-split-read-into-private-pages)
+now gives the [private image owner](design/elf-placement.md#tk-linux-elf-private-image-001)
+a budget of two slots.
+It takes the storage spans from that same image. The two reads supplied
+bytes 0 through 119. Ticket 9 confirmed eight zeros at the end of the
+page at 256. Ticket 10 confirmed four zeros on the page at 384.
+
+The caller supplied both complete 128-byte pages independently of the
+owner's offers. After the last confirmation it changed only the first
+byte of the earlier page from 0 to 1. Both keys, last tickets, the
+second page, the receipt and the segment row still matched. The owner
+withheld the proposal and filename. The original pair returned the
+expected entry and `/disk/shell` with its terminating zero. The reader
+then closed. The separate checks for a changed byte during ticket 9
+and a handoff before ticket 10 still passed.
+
+Both interpreter modes, hosted x86-64 builds, manifests and exact
+results passed at `-O0` and `-O2` in 67 seconds under 512 MiB without
+swap and 60 seconds per invocation. The observations are synthetic.
+This leaves live block reads, frame installation and execution open.
+
 ### Reading two interpreter windows on ext4
 
 The [storage comparison](tools/device-tree/README.md#check-interpreter-reads-on-ext4)

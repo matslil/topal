@@ -1037,6 +1037,11 @@ from the same block. Expect the second allocation check at ticket 23.
 The first eight zeros finish the first page. The last four start the
 second. A changed byte from the first read must invalidate the later
 zero confirmation. Compare the handoff before and after the last piece.
+Supply both complete pages with final tickets 9 and 10. After both
+confirmations, change only byte zero on the earlier page. Expect
+[no proposal or filename](../../step-4-root-block.md#rechecking-the-first-ext4-page-at-handoff)
+even with the correct final page and receipt. Check the original pair
+against the expected entry, submitted name and reader release.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_private_pages.py -f -v Ext4PrivatePages.test_split

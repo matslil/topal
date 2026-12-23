@@ -584,7 +584,10 @@ confirmation against the original version order and current views.
 The [driver and page builder](step-4-root-block.md#reserving-the-split-reads-before-page-construction)
 now check that reservation together for one file. A stale ticket
 proposal withheld the first read. The seven-module comparison passed
-both interpreter and compiler modes. A separate [paired-window
+both interpreter and compiler modes. The [full image comparison](step-4-root-block.md#rechecking-the-first-ext4-page-at-handoff)
+also passed in all four modes. Changing the first byte after the last
+confirmation withheld the proposal and filename even with the correct
+second page and receipt. A separate [paired-window
 refusal](step-4-root-block.md#confirming-the-assigned-ticket-range)
 still lacks both compiled results after signal 15.
 Live admission, page installation and execution remain open.
