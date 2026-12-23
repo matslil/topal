@@ -1069,7 +1069,7 @@ and the [measurement](measure_ext4_queue.py). The `--segments` case
 intercepts that caller before either interpreter. It checks the source
 selection, builds verified hosted `-O0` LLVM text, checks the manifest
 and counts instructions as in the [child read measurement](#measure-the-child-read-llvm-text).
-Match the printed input digest to the [recorded input](../../step-4-root-block.md#using-the-same-plan-to-size-and-read)
+Match the printed input digest to the [recorded input](../../step-4-elf-interpreter.md#sizing-storage-from-the-admitted-page-builder)
 before comparing sizes. The [completed child counter](#measure-the-child-read-llvm-text)
 cannot establish the whole command's peak memory, explain a termination
 or verify the executable.
@@ -3352,6 +3352,9 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
 
 Review the [fixed caller](test_elf_pages.py) and the
 [load policy](../../kernel/policy/elf-loads.t), its only Topal module.
+Check the [initial storage spans](../../step-4-elf-interpreter.md#sizing-storage-from-the-admitted-page-builder)
+for both file sets. A changed caller, missing successor, short ticket
+grant or any confirmed piece must withhold both entries.
 Compare the [two pages](../../step-4-elf-interpreter.md#building-private-pages)
 against the expected text and padding. Check the original page key
 on continuation and the new key at the next base. Reject altered
@@ -3362,7 +3365,7 @@ These lists describe synthetic storage. The test maps no pages.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_elf_pages.py -f -v \
-  ElfPages.test_build ElfPages.test_previous ElfPages.test_identity \
+  ElfPages.test_file_spans ElfPages.test_build ElfPages.test_previous ElfPages.test_identity \
   ElfPages.test_confirmation ElfPages.test_owner ElfPages.test_handoff ElfPages.test_layout
 ```
 

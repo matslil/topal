@@ -85,6 +85,36 @@ class ElfPages(PublishedComparison):
         body = "\n".join(bindings) + setup + "\n(\n  " + ",\n  ".join(calls) + "\n)\n"
         self.compare_text(body, POLICY, [LOADS], "(" + ", ".join(expected) + ")", check_file=True)
 
+    def test_file_spans(self):
+        # TK-DEC-629. One stored interval produces two file reads and
+        # two zero pieces. The paired layout has a zero-only row.
+        direct = Some((*TARGET, 128, 64, [(4, 122)]))
+        main = Some((*TARGET, 4096, 256, [(0, 232), (4097, 0)]))
+        peer = Some((5, 42, 4096, 4096, 256, [(0, 2)]))
+        self.compare_rows([
+            ("pair (spans (initial, current))", display((direct, None))),
+            ("pair (spans (both-pages, live))", display((main, peer))),
+            *((f"pair (spans ({state}, {owner}))", "(None, None)") for state, owner in (
+                ("initial", "lost"), ("initial", "changed"), ("initial", "missing"),
+                ("initial", "stale"), ("initial", "live"), ("both-pages", "current"),
+                ("short", "current"), ("after0", "current"), ("after2", "current"),
+                ("after3", "current"),
+            )),
+            ("request0 read", display(Some((21, 8, 41, 4, 64)))),
+            ("loaded proposal", display(PROPOSAL)),
+        ], """
+spans is policy elf-loads page-load-file-spans
+pair : Function is { report } (report main, report interpreter)
+both-pages is begin-pages ((joint (inputs, space), copied), (live, 11, 15, 256))
+short is begin-pages ((reserved, copied), (current, 21, 24, 64))
+no-source : Optional (Int, Int, Int, Int, Int, Int) is None
+no-owner : Optional (Int, Int) is None
+lost is current with (running is no-source)
+changed is current with (running is Some (31, 7, 42, 42, 5, 2024545))
+missing is current with (successor is no-owner)
+stale is current with (successor is Some (31, 9))
+""")
+
     def test_build(self):
         cases = []
         for i, data in enumerate([PREFIX, PAGE, PAGE, BLANK]):

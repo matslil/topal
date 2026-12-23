@@ -1059,6 +1059,31 @@ passed both interpreter modes, hosted x86-64 builds, manifests and
 results at `-O0` and `-O2` in 17 seconds under 512 MiB without swap
 and 60 seconds per invocation. This observation allocates no storage.
 
+### Sizing storage from the admitted page builder
+
+[TK-DEC-629](design/elf-placement.md#tk-linux-elf-file-spans-001)
+lets the [page builder](kernel/policy/elf-loads.t) supply the
+[ext4 grant calculation](step-4-root-block.md#sizing-grants-for-all-stored-spans)
+with the spans of its own plan. A direct load at file offset 4
+returns length 122, page width 128 and transfer limit 64. Its
+first request still asks for bytes 4 through 67. A paired load
+keeps the zero-length row at offset 4,097 and the interpreter's
+two stored bytes. Losing either owner, changing the caller or
+successor, changing the file set or supplying one ticket too few
+withholds both entries. No confirmed page state can size a fresh grant.
+
+The [span, construction, ownership and handoff cases](tools/device-tree/README.md#check-private-page-construction)
+passed both interpreter modes, hosted x86-64 builds, manifests and
+exact results at `-O0` and `-O2` in 20 seconds under 512 MiB without
+swap and 60 seconds per invocation. They use synthetic lists only.
+
+The [source comparison](tools/device-tree/README.md#compare-the-seven-window-inputs-and-expected-answer)
+found the same 32,727-byte caller and expected output as the
+[earlier seven reads](step-4-root-block.md#using-the-same-plan-to-size-and-read).
+With the changed policy the combined input SHA-256 is
+`0b259917718e7d5d507119b4e72cc5b9da9420b423dd47f2ff9eccb364aa77a0`.
+The earlier executable checks apply to the earlier input.
+
 ### Counting pages and piece tickets
 
 [TK-DEC-595](design/elf-placement.md#tk-linux-elf-page-demand-001)

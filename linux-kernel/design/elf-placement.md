@@ -132,6 +132,16 @@ neither advances the plan nor grants storage. It does not prove a
 sufficient piece budget, current permissions or successful delivery.
 Use the same plan for the subsequent reads and check every receipt.
 
+TK-DEC-629 lets the [private page builder](#tk-linux-elf-private-page-001)
+supply these spans from its own admitted session. Check the original
+caller and successor as for [each piece](#tk-linux-elf-load-session-001).
+Require the initial state with no confirmed page or ticket. Apply the
+same fresh plan and ordered version checks to the retained plan.
+On any mismatch withhold both entries, including when a short
+[piece grant](#tk-linux-elf-page-demand-001) prevented admission.
+Observing the spans leaves the first request pending. The owner
+still checks the independent block grant and the reader answers.
+
 ## TK-LINUX-ELF-RESERVATION-001
 
 TK-DEC-580 checks the proposed [stack window](elf-auxiliary.md#tk-x64-elf-stack-001)

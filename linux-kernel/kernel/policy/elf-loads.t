@@ -1310,6 +1310,42 @@ current-session is fn (pages : PageLoad) -> LoadSession
     NoPageLoad then NoLoadSession
     LoadingPages fields then page-session fields
 
+# TK-DEC-629. Keep storage sizing on the admitted plan. A later
+# page or a stale owner cannot start a second grant calculation.
+first-page? is fn (
+  previous : Optional ((Int, Int, Int, Int), List Int), last : Int
+) -> Boolean
+  previous
+    Some prior then false
+    None then last = 0
+
+initial-page-session is fn (
+  (session : LoadSession, previous : Optional ((Int, Int, Int, Int), List Int), last : Int)
+) -> LoadSession
+  first-page? (previous, last)
+    false then NoLoadSession
+    true then session
+
+unstarted-session is fn (pages : PageLoad) -> LoadSession
+  pages
+    NoPageLoad then NoLoadSession
+    LoadingPages fields then initial-page-session fields
+
+owned-segment-plan is fn (
+  (plan : SegmentPlan, choice : ((Int, Int, Int, Int, Int, Int), Int, Int, Int), owner : (Int, Int), low : Int, high : Int, copy : (List Int, List Int, List Int)),
+  live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))
+) -> SegmentPlan
+  same-load? ((choice, owner), live)
+    false then NoSegmentPlan
+    true then plan
+
+pub page-load-file-spans is fn (
+  pages : PageLoad, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))
+) -> Record (main : Optional (Int, Int, Int, Int, Int, List (Int, Int)), interpreter : Optional (Int, Int, Int, Int, Int, List (Int, Int)))
+  unstarted-session pages
+    NoLoadSession then (main is no-spans (), interpreter is no-spans ())
+    BoundLoad data then segment-file-spans (owned-segment-plan (data, live), live files)
+
 pub page-load-next is fn (
   pages : PageLoad, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))
 ) -> Record (part : Optional (Int, Int, Int, Int, Int, Int, Boolean), read : Optional (Int, Int, Int, Int, Int), destination : Optional (Int, Int, Int, Int))
