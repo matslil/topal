@@ -1106,6 +1106,28 @@ access reports and approval decision are synthetic. The test
 changes no live descriptors and qualifies no physical allocation,
 mapping, privilege transition or application execution.
 
+### Comparing retained frame bindings
+
+The [portable check](kernel/memory/image-frames.t) compares the
+first assignment with a current storage record and an independent
+page read. The [small cases](tools/device-tree/README.md#check-the-frame-observations)
+use eight-byte pages. One pair has identical payloads. The second
+page was first assigned at ticket 13 and last written at 14.
+The comparison preserved both records, including the later ticket,
+and the file inventory accepted two pages. A duplicate grant,
+stale provider, changed key, bad progress, missing or surplus row
+or incomplete second read left no inventory. The highest unsigned
+64-bit identity worked. Zero and the next integer above the limit
+failed for either identity.
+
+The first hosted build required an explicit selection of the
+policy library. The caller now also passes the result through
+the file inventory reader. A second build identified the natural
+slot count inside a tuple of integers. The check now widens the
+count before constructing the key. Both interpreter modes and
+both hosted builds at `-O0` and `-O2` agreed on the results and the
+two manifests matched their inputs. These fixtures hold no frames.
+
 ### Distinguishing reader loss from a failed load
 
 The [two readers](tools/device-tree/README.md#check-entry-from-private-reads)

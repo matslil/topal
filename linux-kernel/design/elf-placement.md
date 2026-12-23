@@ -669,6 +669,35 @@ stable and independently verified through the decision. A report
 cannot turn a logical slot into a frame handle or attest to actual
 hardware state by itself.
 
+## TK-LINUX-ELF-IMAGE-FRAMES-001
+
+TK-DEC-652 checks the binding behind each [logical slot](#tk-linux-elf-image-backing-001).
+The [allocator owner](physical-frame-allocation.md) keeps the actual
+extents and mappings private. It assigns a nonzero unsigned 64-bit
+identity to the provider instance and a distinct nonzero unsigned
+64-bit grant to each live page. Neither number conveys authority or
+encodes an address. Never recycle either identity while an older
+observation might still be accepted. Stop if fresh identities run out.
+
+On first assignment retain the lifetime, successor generation, first
+reservation ticket, slot, first page ticket, virtual base, provider
+and grant independently of the storage header. Further pieces on
+the same page must retain this binding. At handoff require exactly
+the expected occupied prefix in slot order, starting at zero. Compare
+each [complete receipt](#tk-linux-elf-slot-receipt-001) with that
+binding and the current reservation. Check the current provider
+and grant and compare a separate full read of the mapped page with
+the payload, excluding the header. Check grant uniqueness across
+the entire prefix, including the boundary between files and stack.
+Withhold all records on any discrepancy.
+
+Pass the original observations on success. The file and stack
+owners still check the latest piece tickets, bytes and layout
+against their plans. The provider must guarantee a one-to-one
+association between grants and live frames throughout the decision.
+Numbers and byte comparisons alone cannot prove this, exclude
+aliases, install translations or authorize execution.
+
 ## TK-LINUX-ELF-IMAGE-SUPPLY-001
 
 TK-DEC-635 lets the [private image owner](#tk-linux-elf-private-image-001)

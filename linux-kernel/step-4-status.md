@@ -712,9 +712,10 @@ approval. The [six-slot comparison](step-4-runtime-environments.md#sharing-six-s
 passes the two readers and three stack pages through the same
 compiled storage action. The interpreted loader rechecks the
 file inventory before each stack transfer and checks all six
-pages before returning descriptor approval. Binding these slots
-to distinct owned frames, installing the pages and starting a
-live process remain open.
+pages before returning descriptor approval. The [frame comparison](step-4-runtime-environments.md#comparing-retained-frame-bindings)
+checks each first assignment, current grant and page read as data.
+Binding the six slots to distinct owned frames, installing the pages
+and starting a live process remain open.
 The [requested access ranges](step-4-elf-interpreter.md#computing-the-requested-access-at-entry)
 cover the complete memory extent of each load and the occupied
 stack. [Descriptor approval](step-4-runtime-environments.md#checking-access-before-descriptor-approval)

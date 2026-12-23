@@ -3658,6 +3658,23 @@ fail even when the owner, slot and page key agree. Preserve the
 as partial evidence. The two interpreter answers establish no
 compiled result.
 
+## Check the frame observations
+
+Use the [same tool builds and bounds](#check-storage-words-from-current-offers).
+Review the two modules [image-frames](../../kernel/memory/image-frames.t)
+and [elf-loads](../../kernel/policy/elf-loads.t) and the [fixed caller](test_image_frames.py).
+These cases compare numbers and byte lists only.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_image_frames.py -f -v
+```
+
+Check that two pages with identical bytes and distinct grants pass
+in order. Repeating a grant or truncating the second read must leave
+both the returned records and the subsequent file inventory empty.
+The [frame binding](../../design/elf-placement.md#tk-linux-elf-image-frames-001)
+keeps the first page ticket even when the last piece ticket advances.
+
 ## Check every private image page
 
 Review the [image cases](test_elf_image.py), [shared page data](test_elf_pages.py)
