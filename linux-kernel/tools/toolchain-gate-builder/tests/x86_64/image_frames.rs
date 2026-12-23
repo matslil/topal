@@ -2,6 +2,7 @@
 //! Its frame numbers are visible only to assertions about this fixture.
 
 use super::WIDTH;
+use std::collections::BTreeMap;
 use topal_semantics::{
     BootMemoryClass, BootMemoryDescription, BootMemoryProvenance, FrameAllocatorContext,
     FrameAllocatorResult, KernelMapping, KernelMappingRequest, MemoryDescribedContext,
@@ -40,11 +41,34 @@ pub(super) struct Owner {
     retained: Vec<[u64; 8]>,
 }
 
+#[derive(Debug, Eq, PartialEq)]
 pub(super) struct Observation {
     pub retained: [u64; 8],
     pub instance: u64,
     pub grant: u64,
     pub data: Vec<u8>,
+}
+
+// TK-DEC-655. The inactive model takes the entire staging owner.
+// No operation on this state can submit a further word offer.
+pub(super) struct Inactive {
+    owner: Owner,
+    pages: BTreeMap<u64, Leaf>,
+}
+
+enum Leaf {
+    Pinned,
+    Image {
+        slot: usize,
+        write: bool,
+        execute: bool,
+    },
+}
+
+#[derive(Clone)]
+pub(super) struct Report {
+    pub header: [u64; 6],
+    pub spans: Vec<[u64; 7]>,
 }
 
 fn allocator(available: u64) -> FrameAllocatorContext {
@@ -159,6 +183,28 @@ impl Owner {
         }
     }
 
+    pub fn prepare(self) -> Inactive {
+        assert_eq!(self.retained.len(), 6);
+        let mut pages = BTreeMap::from([(32768, Leaf::Pinned)]);
+        for (slot, key) in self.retained.iter().enumerate() {
+            let base = key[5];
+            assert_eq!(key[..4], [31, 8, 11, slot as u64]);
+            assert_eq!(key[6..], [PROVIDER, self.pages[slot].grant]);
+            assert_eq!(base % WIDTH as u64, 0);
+            assert!((4096..65536).contains(&base));
+            assert_ne!(base, 49152, "stack guard");
+            // These are the synthetic application roles. The model's
+            // private mappings stay non-executable for their lifetime.
+            let leaf = Leaf::Image {
+                slot,
+                write: slot >= 3,
+                execute: matches!(slot, 1 | 2),
+            };
+            assert!(pages.insert(base, leaf).is_none());
+        }
+        Inactive { owner: self, pages }
+    }
+
     pub fn retire(self) {
         let mut allocator = self.allocator;
         for (i, mut page) in self.pages.into_iter().enumerate() {
@@ -168,6 +214,55 @@ impl Owner {
             allocator.release(extent).unwrap();
         }
         allocator.complete().unwrap();
+    }
+}
+
+impl Inactive {
+    pub fn readback(&self, observed: &[Observation]) -> Report {
+        assert_eq!(observed.len(), 6);
+        let mut spans = Vec::new();
+        let mut next = 4096;
+        for (&base, leaf) in &self.pages {
+            assert!(base >= next);
+            if base > next {
+                spans.push([0, 0, next, base, 0, 0, 0]);
+            }
+            next = base + WIDTH as u64;
+            spans.push(match *leaf {
+                Leaf::Pinned => [83, 201, base, next, 1, 0, 1],
+                Leaf::Image {
+                    slot,
+                    write,
+                    execute,
+                } => {
+                    let page = self.owner.observe(slot);
+                    assert_eq!(page, observed[slot]);
+                    assert_eq!(page.retained[5], base);
+                    [
+                        page.instance,
+                        page.grant,
+                        base,
+                        next,
+                        1,
+                        write.into(),
+                        execute.into(),
+                    ]
+                }
+            });
+        }
+        if next < 65536 {
+            spans.push([0, 0, next, 65536, 0, 0, 0]);
+        }
+        let key = self.owner.retained[0];
+        Report {
+            header: [key[0], key[1], key[2], key[6], 91, 1],
+            spans,
+        }
+    }
+
+    pub fn retire(self) {
+        drop(self.pages);
+        self.owner.retire();
     }
 }
 

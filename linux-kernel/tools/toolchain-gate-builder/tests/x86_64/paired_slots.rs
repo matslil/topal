@@ -22,6 +22,10 @@ fn paired_library() -> Scratch {
             include_str!("../../../../kernel/memory/image-frames.t"),
         ),
         (
+            "memory/image-space.t",
+            include_str!("../../../../kernel/memory/image-space.t"),
+        ),
+        (
             "policy/exec-input.t",
             include_str!("../../../../kernel/policy/exec-input.t"),
         ),
@@ -55,7 +59,11 @@ fn paired_library() -> Scratch {
 
 // Keep long alignment gaps inexpensive to read through the ordinary
 // String input. Count every observed zero, including trailing padding.
-fn application_input(records: &[Record], pages: &[frames::Observation]) -> String {
+fn application_input(
+    records: &[Record],
+    pages: &[frames::Observation],
+    space: Option<&frames::Report>,
+) -> String {
     let mut text = String::new();
     for record in records {
         append_bytes(&mut text, record);
@@ -66,6 +74,21 @@ fn application_input(records: &[Record], pages: &[frames::Observation]) -> Strin
         }
         write!(&mut text, "{} {} ", page.instance, page.grant).unwrap();
         append_bytes(&mut text, &page.data);
+    }
+    if let Some(report) = space {
+        let [life, generation, first, provider, construction, inactive] = report.header;
+        writeln!(
+            &mut text,
+            "{life} {generation} {first} {provider} {construction} {inactive}"
+        )
+        .unwrap();
+        for [instance, grant, low, high, read, write, execute] in &report.spans {
+            writeln!(
+                &mut text,
+                "{instance} {grant} {low} {high} {read} {write} {execute}"
+            )
+            .unwrap();
+        }
     }
     text
 }
@@ -89,12 +112,18 @@ fn append_bytes(text: &mut String, data: &[u8]) {
     text.push('\n');
 }
 
-fn exchange(root: &Scratch, records: &[Record], pages: &[frames::Observation]) -> Reply {
+fn exchange(
+    root: &Scratch,
+    records: &[Record],
+    pages: &[frames::Observation],
+    space: Option<&frames::Report>,
+) -> Reply {
     assert!(matches!(
         (records.len(), pages.len()),
         (0..=3, 0) | (7..=9, 3) | (13, 6)
     ));
-    let text = application_input(records, pages);
+    assert_eq!(space.is_some(), records.len() == 13);
+    let text = application_input(records, pages, space);
     let request = EvaluationRequest {
         source: include_str!("paired-slots.t"),
         source_name: "paired-slots.t",
@@ -224,7 +253,7 @@ fn observed(
 fn paired_file_and_stack() {
     let root = paired_library();
     let mut owner = frames::Owner::reserve(6).unwrap();
-    let mut reply = exchange(&root, &[], &[]);
+    let mut reply = exchange(&root, &[], &[], None);
     assert!(matches!(reply, Reply::Transfer(_)));
     let work = Scratch::new();
     let mut caller = Caller(
@@ -278,35 +307,73 @@ fn paired_file_and_stack() {
             }
         }
         eprintln!("checked paired transfer {}", piece + 1);
-        reply = exchange(&root, &records, &pages);
+        if piece < 6 {
+            reply = exchange(&root, &records, &pages, None);
+        }
     }
-    assert!(matches!(reply, Reply::Delivered));
+    let inactive = owner.prepare();
+    let report = inactive.readback(&pages);
+    assert_eq!(report.spans.len(), 11);
+    assert!(matches!(
+        exchange(&root, &records, &pages, Some(&report)),
+        Reply::Delivered
+    ));
     // Keep every grant live through erasure of both compiled arrays.
     drop(input);
     assert_eq!(output.read(&mut [0]).unwrap(), 0);
     assert!(caller.0.wait().unwrap().success());
-    owner.retire();
+    inactive.retire();
+    eprintln!("checked inactive space, descriptor decision and retirement");
 
-    // Alter only copies after retirement. A stale ticket still fails
-    // when the page bytes in both reports match exactly.
+    // Alter only copies after retirement. Keep the walk contiguous
+    // while filling the guard. All six expected grants are unchanged.
+    let mut extra = report.clone();
+    assert_eq!(extra.spans[7], [0, 0, 36864, 53248, 0, 0, 0]);
+    extra.spans[7][3] = 49152;
+    extra.spans.insert(8, [73, 107, 49152, 53248, 1, 0, 0]);
+    assert!(matches!(
+        exchange(&root, &records, &pages, Some(&extra)),
+        Reply::Refused
+    ));
+    let mut previous = report.clone();
+    previous.header[4] -= 1;
+    assert!(matches!(
+        exchange(&root, &records, &pages, Some(&previous)),
+        Reply::Refused
+    ));
+    eprintln!("rejected an occupied guard and a stale construction");
+
+    // A stale ticket still fails when the page bytes in both reports match exactly.
     let mut stale = records.clone();
     stale[6] = records[2];
-    assert!(matches!(exchange(&root, &stale, &pages), Reply::Refused));
+    assert!(matches!(
+        exchange(&root, &stale, &pages, Some(&report)),
+        Reply::Refused
+    ));
     // A blank segment and the alignment page cannot share a grant.
     assert_eq!(pages[1].data, pages[4].data);
     let original = pages[4].grant;
     pages[4].grant = pages[1].grant;
     pages[4].retained[7] = pages[1].grant;
-    assert!(matches!(exchange(&root, &records, &pages), Reply::Refused));
+    assert!(matches!(
+        exchange(&root, &records, &pages, Some(&report)),
+        Reply::Refused
+    ));
     // A distinct grant preserves uniqueness but disagrees with the
     // target provider's proposed binding for this same virtual page.
     pages[4].grant = 107;
     pages[4].retained[7] = 107;
-    assert!(matches!(exchange(&root, &records, &pages), Reply::Refused));
+    assert!(matches!(
+        exchange(&root, &records, &pages, Some(&report)),
+        Reply::Refused
+    ));
     pages[4].grant = original;
     pages[4].retained[7] = original;
     // The stack plan still has to agree even if both reads change.
     records[11][HEADER + WIDTH - 1] = 1;
     pages[4].data[WIDTH - 1] = 1;
-    assert!(matches!(exchange(&root, &records, &pages), Reply::Refused));
+    assert!(matches!(
+        exchange(&root, &records, &pages, Some(&report)),
+        Reply::Refused
+    ));
 }

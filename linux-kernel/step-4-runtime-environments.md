@@ -1052,7 +1052,8 @@ uses synthetic immutable readers for a program and interpreter.
 The [test](tools/toolchain-gate-builder/tests/x86_64/paired_slots.rs)
 initially gave the interpreter seven fixed modules in an otherwise
 empty library root. The [frame comparison](#holding-six-pages-in-the-allocator-model)
-adds an eighth module. The [array owner](tools/toolchain-gate-builder/tests/x86_64/image_slots.c)
+adds an eighth module and the [inactive space check](#reading-the-inactive-space-before-descriptor-approval)
+adds a ninth. The [array owner](tools/toolchain-gate-builder/tests/x86_64/image_slots.c)
 uses the same [compiled action](kernel/memory/image-slots.t) as the
 small file case. Every transfer has eight facts and 512 word triples.
 Every observation has a 64-byte header and a 4,096-byte page.
@@ -1303,6 +1304,34 @@ the supplied rows. The list searches can take quadratic time in
 the number of present pages. This tests the completeness of a
 reported walk. Actual hardware coverage and physical alias
 exclusion still depend on the target provider.
+
+### Reading the inactive space before descriptor approval
+
+The [paired request](tools/toolchain-gate-builder/tests/x86_64/paired-slots.t)
+excludes the pinned page and stack guard during placement. After the
+seventh transfer the [allocator model](tools/toolchain-gate-builder/tests/x86_64/image_frames.rs)
+consumes the writable owner. Its inactive state can report the space
+or retire it. It has no operation to submit another transfer. The
+model orders the retained page bases, assigns rights by page role
+and checks a fresh read of each grant against the six final reads
+from the compiled page action.
+
+The walk covers `[4096, 65536)` in eleven intervals. Six pages belong
+to the image and one to a separate provider. The four gaps include
+`[36864, 53248)`, which contains the stack guard. The loader checks
+the whole walk and construction identity before it passes the image
+targets to the frame comparison. The [test](tools/toolchain-gate-builder/tests/x86_64/paired_slots.rs)
+retains the grants until the compiled arrays have been erased. It
+then drops the inactive map before clearing and returning the frames.
+
+The paired test passed in 310 seconds with the [bounded Cargo profile](#passing-the-file-offers-to-two-storage-slots).
+It rejected six altered copies after retirement. Two kept all six
+pages intact. One split the last gap and placed an extra readable
+page in the guard. The other reported construction 90 in place of
+91. The earlier stale ticket, repeated grant, substituted grant and
+incorrect alignment byte also failed. All four storage controls
+passed. The walk is synthetic. Actual translations, alias exclusion
+and entry into an application remain unverified.
 
 ### Distinguishing reader loss from a failed load
 

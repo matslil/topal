@@ -95,7 +95,11 @@ main-rows is empty-rows append (0, 4, 0, 4096, 232, 232, 4096) append (2, 5, 409
 main is Some (8, 41, 32768, 3, 12289, 64, 3, main-rows)
 peer is Some (5, 42, 4096, 3, 8194, 64, 1, empty-rows append (0, 5, 0, 8192, 2, 4, 4096))
 inputs is (order is unused append (8, 41) append (5, 42), main is main, interpreter is peer, versions is files)
-space is (main is Some (8, 41, 12288), interpreter is Some (5, 42, 28672), page is 4096, minimum is 4096, ceiling is 65536, occupied is unused append (32768, 36864), low is 56848, high is 65536)
+no-targets : List (Int, Int, Int, Int, Boolean, Boolean, Boolean) is Empty
+guards is unused append (49152, 53248)
+pinned is no-targets append (83, 201, 32768, 36864, true, false, true)
+reserved-ranges is memory image-space exclusions (guards, pinned)
+space is (main is Some (8, 41, 12288), interpreter is Some (5, 42, 28672), page is 4096, minimum is 4096, ceiling is 65536, occupied is reserved-ranges, low is 56848, high is 65536)
 reserved is policy elf-loads reserve-program (inputs, space)
 admitted is (program, (main is main-grant, retained is allowed, versions is files))
 owners is startup exec request-owners
@@ -142,7 +146,6 @@ file-access is no-access append (12288, 16384, true, false, false) append (20480
 access is file-access append (53248, 65536, true, true, false)
 # TK-DEC-654. The synthetic target names each grant separately, even
 # for the contiguous stack. Only checked bindings supply slot runs.
-no-targets : List (Int, Int, Int, Int, Boolean, Boolean, Boolean) is Empty
 file-targets is no-targets append (73, 101, 12288, 16384, true, false, false) append (73, 102, 20480, 24576, true, false, true) append (73, 103, 28672, 32768, true, false, true)
 targets is file-targets append (73, 104, 53248, 57344, true, true, false) append (73, 105, 57344, 61440, true, true, false) append (73, 106, 61440, 65536, true, true, false)
 granted is Some (source, 8, 41, 32768, 8)
@@ -167,12 +170,41 @@ binding is fn (row : List Int, record : List Int) -> ((Int, Int, Int, Int, Int, 
   bytes is complete ((data fold (true, empty) { state, value } expand (state, value)), 4096)
   (key, record, field (row, 8), field (row, 9), bytes)
 
+# TK-DEC-655. The final six page reads are followed by one space
+# identity and the independent walk. Never coerce malformed rights.
+bit? is fn (value : Int) -> Boolean
+  (value = 0) or (value = 1)
+
+span is fn (row : List Int) -> (Int, Int, Int, Int, Boolean, Boolean, Boolean)
+  readable is field (row, 4)
+  writable is field (row, 5)
+  executable is field (row, 6)
+  flags is (bit? readable) and ((bit? writable) and (bit? executable))
+  flags and ((entry-count row) = 7)
+    false then (0, 0, 0, 0, false, false, false)
+    true then (field (row, 0), field (row, 1), field (row, 2), field (row, 3), readable = 1, writable = 1, executable = 1)
+
+walk is fn (frames : List List Int) -> List (Int, Int, Int, Int, Boolean, Boolean, Boolean)
+  context is at (frames, 6)
+  identity is (field (context, 0), field (context, 1), field (context, 2), field (context, 3), field (context, 4))
+  held is ((entry-count context) = 6) and ((field (context, 5)) = 1)
+  rows is frames select-index (7 .. (entry-count frames))
+  spans is rows fold no-targets { result, row } result append (span row)
+  expected is (owner is (31, 8, 11, 73, 91), width is space page, minimum is space minimum, ceiling is space ceiling, guards is guards, pinned is pinned, targets is targets)
+  memory image-space verified-targets (expected, (owner is identity, inactive is held, spans is spans))
+
+proposal is fn (occupied : Int, frames : List List Int) -> List (Int, Int, Int, Int, Boolean, Boolean, Boolean)
+  occupied = 6
+    true then walk frames
+    false then targets select-index (0 .. occupied)
+
 inventory is fn (records : List List Int, frames : List List Int) -> Record (records : List List Int, runs : List (Int, Int, Int, Int, Int, Int, Boolean, Boolean, Boolean))
   current is (records select-index (4 .. 7)) concat (records select-index (10 .. 13))
   none : List ((Int, Int, Int, Int, Int, Int, Int, Int), List Int, Int, Int, List Int) is Empty
-  rows is frames fold none { result, row } result append (binding (row, at (current, entry-count result)))
   occupied : Int is entry-count current
-  proposed is targets select-index (0 .. occupied)
+  reads is frames select-index (0 .. occupied)
+  rows is reads fold none { result, row } result append (binding (row, at (current, entry-count result)))
+  proposed is proposal (occupied, frames)
   memory image-frames checked-handoff ((31, 8, 11, 73, 4096, occupied), (rows, proposed))
 
 # Four file confirmations, a current three-slot file inventory,
@@ -233,6 +265,5 @@ solve is fn (text : String) -> ((Optional (Int, Int, Int, Int, Int, Int, Int, In
     <= 3 then request-rows (rows, size)
     <= 9 then (no-transfer, no-approval)
     <= 12 then request-rows (rows, size - 3)
-    <= 18 then (no-transfer, no-approval)
-    <= 19 then request-rows (rows, 13)
-    otherwise (no-transfer, no-approval)
+    <= 20 then (no-transfer, no-approval)
+    otherwise request-rows (rows, 13)
