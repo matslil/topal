@@ -662,15 +662,31 @@ match-access is fn (
 complete-access? is fn ((remaining : List (Int, Int, Boolean, Boolean, Boolean), valid : Boolean)) -> Boolean
   valid and (empty? remaining)
 
+# TK-DEC-646. Use the original reservation and confirmed stack
+# count, independently of the observer's rights and slot reports.
+plan-storage is fn (
+  (entry : EntryProposal, layout : StackLayout, key : (Int, Int, Int, Int), budget : (Int, Int, Int))
+) -> (Int, Int, Int, Int)
+  layout-reservation layout
+
+backed-stack? is fn (
+  (plan : StackPlan, count : Int),
+  observations : (List (Int, Int, Boolean, Boolean, Boolean), List (Int, Int, Int, Int, Int, Int, Boolean, Boolean, Boolean))
+) -> Boolean
+  plan
+    NoStackPlan then false
+    PlannedStack fields then policy elf-loads image-backed? ((plan-storage fields, 4096, count), observations)
+
 held-approval is fn (
   (plan : StackPlan, key : (Int, Int, Int, Int), pages : List ((Int, Int, Int, Int), List Int)),
-  (current : StackPlan, report : Record (last : Optional (Int, Int, Int, Int), pages : List ((Int, Int, Int, Int), List Int), access : List (Int, Int, Boolean, Boolean, Boolean)), approval : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int))
+  (current : StackPlan, report : Record (last : Optional (Int, Int, Int, Int), pages : List ((Int, Int, Int, Int), List Int), access : List (Int, Int, Boolean, Boolean, Boolean), runs : List (Int, Int, Int, Int, Int, Int, Boolean, Boolean, Boolean)), approval : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int))
 ) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)
   absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int) is None
   expected is current-access (plan, current)
   start is (report access, not (empty? expected))
   matched is expected fold start { state, row } match-access (state, row)
-  initial is (complete-access? matched) and (stack-held? (key, report last))
+  backed is backed-stack? ((plan, entry-count pages), (expected, report runs))
+  initial is backed and ((complete-access? matched) and (stack-held? (key, report last)))
   checked is pages fold (report pages, initial) { state, page } match-stack-page (state, page)
   complete-stack? checked
     false then absent
@@ -678,7 +694,7 @@ held-approval is fn (
 
 pub stack-approval is fn (
   (load : StackLoad, current : StackPlan),
-  (report : Record (last : Optional (Int, Int, Int, Int), pages : List ((Int, Int, Int, Int), List Int), access : List (Int, Int, Boolean, Boolean, Boolean)), approval : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int))
+  (report : Record (last : Optional (Int, Int, Int, Int), pages : List ((Int, Int, Int, Int), List Int), access : List (Int, Int, Boolean, Boolean, Boolean), runs : List (Int, Int, Int, Int, Int, Int, Boolean, Boolean, Boolean)), approval : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int))
 ) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)
   absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int) is None
   load

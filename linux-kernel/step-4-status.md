@@ -697,6 +697,9 @@ The [requested access ranges](step-4-elf-interpreter.md#computing-the-requested-
 cover the complete memory extent of each load and the occupied
 stack. [Descriptor approval](step-4-runtime-environments.md#checking-access-before-descriptor-approval)
 requires the exact observed ranges after the last stack confirmation.
+The [storage comparison](step-4-runtime-environments.md#checking-the-slots-behind-each-range)
+also checks that the original file and stack slots cover those
+ranges exactly, even when the owner reports a range in several parts.
 Physical installation and protection remain unverified.
 The [next action](step-4-elf-interpreter.md#choosing-the-next-private-image-action)
 distinguishes a read, a zero fill, a pending confirmation, the final

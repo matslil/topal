@@ -745,6 +745,45 @@ limited each group to 512 MiB with swap disabled and each tool
 invocation to 60 seconds. These synthetic lists leave hardware
 permissions and live installation in the VM unverified.
 
+### Checking the slots behind each range
+
+[TK-DEC-646](design/elf-placement.md#tk-linux-elf-image-backing-001)
+checks the logical slots reported by the storage owner at
+[descriptor approval](design/exec-input.md#tk-x64-exec-stack-access-001).
+The [policy](kernel/policy/elf-loads.t) advances through the
+confirmed file and stack slots in construction order. Splitting a
+range consumes successive slots. Gaps consume none. When the file
+and stack counts change in opposite directions, the total stays
+the same but the transition between them fails.
+
+The [numeric comparison](tools/device-tree/README.md#check-image-access-ranges)
+covered four file slots and three stack slots in either four or
+six runs. It rejected stale reservations, skipped and repeated
+slots, a partial page, changed rights, an incomplete stack and
+a run spanning two adjacent executable segments. A separate case
+covered 2^34 file slots at 16 KiB per page and a lower stack
+address using two runs.
+
+Both interpreters accepted nested observation rows. The hosted
+compiler rejected the list classifier at `-O0`. The current row
+keeps the same nine fields in a flat tuple. The first stack
+fixture also repeated a name from the shared input. Renaming
+the local one-run control resolved that interpreter error.
+
+The [stack checks](tools/device-tree/README.md#check-stack-confirmation-and-approval)
+accepted one or two runs for the three stack pages. Changing only
+the [paired reader](tools/device-tree/README.md#check-entry-from-private-reads)
+stack slot from three to two reused the interpreter slot. The
+accurate permissions and matching bytes could not override this
+error. Approval returned `None`. The process and descriptor zero
+survived without releases or successor auxiliary bytes.
+
+All four access, twelve stack and four paired reader cases passed
+both interpreter modes, hosted x86-64 builds, manifests and exact
+results at `-O0` and `-O2`. The bound was 512 MiB without swap and
+60 seconds per tool invocation. These synthetic observations leave
+actual frame identity, guard enforcement and installation unverified.
+
 ### Distinguishing reader loss from a failed load
 
 The [two readers](tools/device-tree/README.md#check-entry-from-private-reads)

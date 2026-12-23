@@ -470,6 +470,13 @@ ranges, and refuse any rights the target cannot realize. A matching
 record alone cannot prove those properties, identify backing frames
 or perform a transition.
 
+TK-DEC-646 additionally requires the [slot comparison](elf-placement.md#tk-linux-elf-image-backing-001)
+for the same retained reservation, requested ranges and confirmed
+stack count. Use 4096-byte pages for x86-64. An accurate list of
+permissions cannot compensate for a missing slot or a run from a
+different reservation. Keep every earlier access, page, entry and
+descriptor check.
+
 ## TK-VFS-PROGRAM-IMAGE-001
 
 TK-DEC-435 extends [image replacement](repeated-static-exec.md#tk-vfs-process-image-001)

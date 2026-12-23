@@ -505,6 +505,39 @@ identity and permissions, and serialize publication. AArch64 and
 RISC-V can use the same observations with their own translation
 and cache rules.
 
+## TK-LINUX-ELF-IMAGE-BACKING-001
+
+TK-DEC-646 compares the [requested ranges](#tk-linux-elf-image-access-001)
+with an independent observation of the [reserved slots](#tk-linux-elf-image-storage-001).
+Use the target page width, the confirmed file page count and the
+confirmed stack page count. The input ranges come from the checked
+placement and occupied stack. Keep the final stack row separate.
+
+The storage owner reports runs in construction order. Each run
+names the lifetime, successor generation, first file ticket, first
+logical slot, half-open logical interval and observed read, write
+and execute decisions. Within a run each successive page must use
+the next slot with identical effective rights. The owner checks
+this against every actual binding before reporting a run. It may
+split one range into several runs. Stop at each segment boundary
+even if the next segment is adjacent and has the same rights.
+
+Start at slot zero. Require a nonempty whole-page prefix of the
+current interval, the original reservation, the next unused slot
+and the exact rights. Advance by the observed page count. A gap
+between segments consumes no slot. The file runs must consume
+exactly the file slots before the first stack run. Require both
+sequences to end together with every occupied slot accounted for.
+Consume only supplied observations, without expanding an extent
+into pages. Any mismatch rejects the entire comparison.
+
+The check deals in logical slots. Each target still owns frame
+identity, alias exclusion, absent ranges, guard checks and any
+translation or cache operations. It must keep bindings private,
+stable and independently verified through the decision. A report
+cannot turn a logical slot into a frame handle or attest to actual
+hardware state by itself.
+
 ## TK-LINUX-ELF-IMAGE-SUPPLY-001
 
 TK-DEC-635 lets the [private image owner](#tk-linux-elf-private-image-001)

@@ -93,7 +93,13 @@ loader-access is (28672, 32768, true, false, true)
 stack-access is (53248, 65536, true, true, false)
 file-access is no-access append header-access append text-access append loader-access
 observed-access is file-access append stack-access
-report is (last is Some key2, pages is stack-pages, access is observed-access)
+no-runs : List (Int, Int, Int, Int, Int, Int, Boolean, Boolean, Boolean) is Empty
+header-run is no-runs append (31, 8, 63, 0, 12288, 16384, true, false, false)
+text-runs is header-run append (31, 8, 63, 1, 20480, 24576, true, false, true) append (31, 8, 63, 2, 24576, 28672, true, false, true)
+file-runs is text-runs append (31, 8, 63, 3, 28672, 32768, true, false, true)
+first-stack is file-runs append (31, 8, 63, 4, 53248, 61440, true, true, false)
+all-runs is first-stack append (31, 8, 63, 6, 61440, 65536, true, true, false)
+report is (last is Some key2, pages is stack-pages, access is observed-access, runs is all-runs)
 approved is approve-stack ((after2, chosen), (report, granted))
 """)
         body = "\n".join(bindings) + setup + "\n(\n  " + ",\n  ".join(calls) + "\n)\n"
@@ -299,6 +305,26 @@ writable is (12288, 16384, true, true, false)
 short is (20480, 24576, true, false, true)
 no-execute is (28672, 32768, true, false, false)
 other is make-plan ((program, delivery with (files is main-key)), machine-report)
+""")
+
+    def test_backing(self):
+        # TK-DEC-646. Keep the separately reported rights, all page
+        # contents, the final key and the descriptor decision fixed.
+        bad = [
+            "no-runs", "file-runs", "first-stack",
+            "first-stack append (31, 8, 63, 5, 61440, 65536, true, true, false)",
+            "first-stack append (31, 8, 62, 6, 61440, 65536, true, true, false)",
+            "first-stack append (31, 8, 63, 6, 61440, 65536, true, false, false)",
+            "file-runs append (31, 8, 63, 3, 53248, 65536, true, true, false)",
+            "all-runs append (31, 8, 63, 7, 65536, 69632, true, true, false)",
+        ]
+        self.compare_rows([
+            *((f"approve-stack ((after2, chosen), (report with (runs is {item}), granted))", None)
+              for item in bad),
+            ("approve-stack ((after2, chosen), (report with (runs is single-stack-run), granted))", KEY),
+            ("approved", KEY),
+        ], """
+single-stack-run is file-runs append (31, 8, 63, 4, 53248, 65536, true, true, false)
 """)
 
     def test_inventory(self):

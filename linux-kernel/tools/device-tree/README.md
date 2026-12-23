@@ -3156,6 +3156,9 @@ Check the [four access ranges](#check-image-access-ranges) after
 the stack page is confirmed. Supply a separate report that differs
 only in permitting stack execution. Expect the original process
 and descriptor, no releases and no successor auxiliary bytes.
+Repeat with the correct permissions but assign slot two to both
+the interpreter and stack. Require the same refusal. The control
+uses slots zero through three under first file ticket 11.
 The providers use only synthetic records and lists. No program is installed.
 
 ```sh
@@ -3366,11 +3369,17 @@ and stack rights separately. Keep every observed byte and the last
 stack ticket fixed. Require refusal even if an unavailable plan
 and the supplied report both give empty lists.
 
+For the [slot report](../../design/elf-placement.md#tk-linux-elf-image-backing-001),
+split the two text pages and three stack pages into separate runs.
+Keep the four access ranges unchanged. Accept the stack in one run
+or two. Refuse missing runs, overlap with the interpreter slot, a
+stale first ticket, changed rights on the last page or an extra slot.
+
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_stack_load.py -f -v \
   StackLoad.test_delivery StackLoad.test_receipt StackLoad.test_keys StackLoad.test_current \
   StackLoad.test_supply StackLoad.test_reservation StackLoad.test_storage StackLoad.test_layout \
-  StackLoad.test_access StackLoad.test_inventory StackLoad.test_contents
+  StackLoad.test_access StackLoad.test_backing StackLoad.test_inventory StackLoad.test_contents
 ```
 
 ## Check the ordinary x86-64 auxiliary vector
@@ -3575,9 +3584,15 @@ disagreement, invalid stack bounds and page overlap. A late refusal
 must withhold all earlier rows. These tests use no file contents,
 page mappings or guest execution.
 
+Compare [slot coverage](../../design/elf-placement.md#tk-linux-elf-image-backing-001)
+for four file slots and three stack slots. Keep the sum fixed while
+moving the boundary in either direction. Reject any run crossing
+an original segment boundary, even with equal permissions. Use two
+runs to cover the 16 KiB example without allocating a list of pages.
+
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_elf_access.py -f -v \
-  ElfAccess.test_ranges ElfAccess.test_rights ElfAccess.test_refusal
+  ElfAccess.test_ranges ElfAccess.test_rights ElfAccess.test_refusal ElfAccess.test_backing
 ```
 
 ## Check every private image page

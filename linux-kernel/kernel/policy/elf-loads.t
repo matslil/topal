@@ -1923,6 +1923,100 @@ pub image-access is fn (
     false then empty
     true then include-stack (rows fold (true, empty, width, first, stop) { state, row } access-row (state, row))
 
+# TK-DEC-646. Consume observed slot runs against the checked ranges.
+# The cursor retains only the unconsumed part of the current row
+# and the rows that follow it. No count generates a list of pages.
+SlotCheck is Union
+  BadSlots
+  CheckingSlots : ((Int, Int, Int), Int, Int, Int, List (Int, Int, Boolean, Boolean, Boolean))
+
+slot-prefix? is fn (
+  (low : Int, high : Int, read : Boolean, write : Boolean, execute : Boolean),
+  (start : Int, stop : Int, readable : Boolean, writable : Boolean, executable : Boolean)
+) -> Boolean
+  interval is ((start = low) and (stop > start)) and (stop <= high)
+  interval and ((read, write, execute) = (readable, writable, executable))
+
+after-prefix is fn (
+  (rows : List (Int, Int, Boolean, Boolean, Boolean), stop : Int),
+  (low : Int, high : Int, read : Boolean, write : Boolean, execute : Boolean)
+) -> List (Int, Int, Boolean, Boolean, Boolean)
+  stop = high
+    true then rows
+    false then rows prepend (stop, high, read, write, execute)
+
+advance-slots is fn (
+  (owner : (Int, Int, Int), width : Int, files : Int, slot : Int, rest : List (Int, Int, Boolean, Boolean, Boolean)),
+  (wanted : (Int, Int, Boolean, Boolean, Boolean), start : Int, stop : Int)
+) -> SlotCheck
+  aligned is (congruent? ((start, 0), width)) and (congruent? ((stop, 0), width))
+  next is slot + (units (stop - start, width))
+  stack is empty? rest
+  within is (stack and (slot >= files)) or ((not stack) and (next <= files))
+  (aligned and within) and ((word? start) and (word? stop))
+    false then BadSlots
+    true then CheckingSlots (owner, width, files, next, after-prefix ((rest, stop), wanted))
+
+consume-slots is fn (
+  (owner : (Int, Int, Int), width : Int, files : Int, slot : Int, rows : List (Int, Int, Boolean, Boolean, Boolean)),
+  (start : Int, stop : Int, read : Boolean, write : Boolean, execute : Boolean)
+) -> SlotCheck
+  rows
+    Empty then BadSlots
+    Entry (wanted, rest) then accept-prefix ((owner, width, files, slot, rest), (wanted, start, stop, slot-prefix? (wanted, (start, stop, read, write, execute))))
+
+accept-prefix is fn (
+  cursor : ((Int, Int, Int), Int, Int, Int, List (Int, Int, Boolean, Boolean, Boolean)),
+  (wanted : (Int, Int, Boolean, Boolean, Boolean), start : Int, stop : Int, valid : Boolean)
+) -> SlotCheck
+  valid
+    false then BadSlots
+    true then advance-slots (cursor, (wanted, start, stop))
+
+held-slots is fn (
+  (owner : (Int, Int, Int), width : Int, files : Int, slot : Int, rows : List (Int, Int, Boolean, Boolean, Boolean)),
+  (life : Int, generation : Int, ticket : Int, first : Int, low : Int, high : Int, read : Boolean, write : Boolean, execute : Boolean)
+) -> SlotCheck
+  (owner = (life, generation, ticket)) and (slot = first)
+    false then BadSlots
+    true then consume-slots ((owner, width, files, slot, rows), (low, high, read, write, execute))
+
+check-slots is fn (
+  cursor : SlotCheck, run : (Int, Int, Int, Int, Int, Int, Boolean, Boolean, Boolean)
+) -> SlotCheck
+  cursor
+    BadSlots then BadSlots
+    CheckingSlots fields then held-slots (fields, run)
+
+all-slots? is fn (
+  (owner : (Int, Int, Int), width : Int, files : Int, slot : Int, rows : List (Int, Int, Boolean, Boolean, Boolean)), stack : Int
+) -> Boolean
+  (empty? rows) and (slot = (files + stack))
+
+finished-slots? is fn (cursor : SlotCheck, stack : Int) -> Boolean
+  cursor
+    BadSlots then false
+    CheckingSlots fields then all-slots? (fields, stack)
+
+begin-slots is fn (
+  (life : Int, generation : Int, first : Int, files : Int),
+  (width : Int, stack : Int, rows : List (Int, Int, Boolean, Boolean, Boolean))
+) -> SlotCheck
+  owner is ((life > 0) and (generation > 0)) and (first > 0)
+  counts is (files > 0) and (stack > 0)
+  (owner and counts) and (envelope? (width, width))
+    false then BadSlots
+    true then CheckingSlots ((life, generation, first), width, files, 0, rows)
+
+# The caller supplies the result of image-access, never a layout
+# inferred from the storage report.
+pub image-backed? is fn (
+  (storage : (Int, Int, Int, Int), width : Int, stack : Int),
+  (ranges : List (Int, Int, Boolean, Boolean, Boolean), runs : List (Int, Int, Int, Int, Int, Int, Boolean, Boolean, Boolean))
+) -> Boolean
+  start is begin-slots (storage, (width, stack, ranges))
+  finished-slots? (runs fold start { cursor, run } check-slots (cursor, run), stack)
+
 # Pass only the suffix after the last confirmed file piece. Use the
 # completed startup facts for identity and target page width.
 stack-supply is fn (

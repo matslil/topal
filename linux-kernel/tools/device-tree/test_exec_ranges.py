@@ -311,7 +311,12 @@ loader-access is (28672, 32768, true, false, true)
 stack-access is (61440, 65536, true, true, false)
 file-access is empty-access append header-access append zero-access append loader-access
 observed-access is file-access append stack-access
-stack-report is (last is Some stack-key, pages is empty-stack append (stack-key, stack-copy), access is observed-access)
+no-runs : List (Int, Int, Int, Int, Int, Int, Boolean, Boolean, Boolean) is Empty
+header-run is no-runs append (31, 8, 11, 0, 12288, 16384, true, false, false)
+main-runs is header-run append (31, 8, 11, 1, 20480, 24576, true, false, true)
+file-runs is main-runs append (31, 8, 11, 2, 28672, 32768, true, false, true)
+reserved-runs is file-runs append (31, 8, 11, 3, 61440, 65536, true, true, false)
+stack-report is (last is Some stack-key, pages is empty-stack append (stack-key, stack-copy), access is observed-access, runs is reserved-runs)
 approved is approve-stack ((confirmed, current), (stack-report, received))
 """)
         self.compare_rows([
@@ -322,6 +327,12 @@ approved is approve-stack ((confirmed, current), (stack-report, received))
                 (28672, 32768, True, False, True), (61440, 65536, True, True, False),
             ])),
             ("approved", display(KEY)),
+            ("slot-decision", "None"),
+            ("answer slot-plan", "OwnerMismatch"),
+            ("visible (after slot-result)", display(ORIGINAL)),
+            ("entry (table slot-plan, 0)", display(MARKED)),
+            ("drops slot-plan", "Empty"),
+            ("backing (authorize (selected, (visible (after slot-result), access, published)))", "None"),
             ("access-decision", "None"),
             ("answer access-plan", "OwnerMismatch"),
             ("visible (after access-result)", display(ORIGINAL)),
@@ -387,6 +398,10 @@ approved is approve-stack ((confirmed, current), (stack-report, received))
 access is Some ({display(GROUP)}, (31, 8, 72, true))
 active is visible running
 published is retain (ready, active)
+reused-slot is file-runs append (31, 8, 11, 2, 61440, 65536, true, true, false)
+slot-decision is approve-stack ((confirmed, current), (stack-report with (runs is reused-slot), received))
+slot-result is finish (before, (change, closed, slot-decision))
+slot-plan is plan slot-result
 executable-stack is file-access append (61440, 65536, true, true, true)
 wrong-access is stack-report with (access is executable-stack)
 access-decision is approve-stack ((confirmed, current), (wrong-access, received))
