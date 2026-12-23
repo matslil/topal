@@ -550,6 +550,38 @@ under 512 MiB with swap disabled. I reviewed ticket reuse, stale
 entries and early approval as high risk. The owner reports remain
 synthetic. Live storage and release obligations are still open.
 
+### Rechecking the stack at approval
+
+[TK-DEC-634](design/exec-input.md#tk-x64-exec-stack-handoff-001)
+requires the [stack owner](kernel/arch/x86_64/startup/exec.t) to
+check the page budget before issuing a ticket. It keeps each confirmed
+key and page through the final decision. Approval requires the current
+entry, last key, complete page observations and independent decision.
+
+The [three-page comparison](tools/device-tree/README.md#check-stack-confirmation-and-approval)
+refused two slots even with all three tickets. Supplying 2⁶⁴ slots
+still requested only the first page. With the correct last key the
+owner rejected incomplete, duplicate, reordered and extra pages,
+changed keys and short or long observations. Changing only the
+argument count at offset 3600, the first padding byte, the last byte
+of the alignment gap or the filename terminator prevented approval.
+
+The [two-reader comparison](tools/device-tree/README.md#check-entry-from-private-reads)
+confirmed all three file pages and one stack page. A changed filename
+terminator at handoff then prevented the descriptor transition. The
+original process and marked descriptor remained visible. No reference
+was dropped and the proposed successor's auxiliary bytes stayed
+unavailable. The unchanged stack still permitted the transition.
+
+Direct equality of the nested page lists passed both interpreters.
+The compiler declined it at `-O0`. The current comparison consumes
+one reported row per confirmed page, compares the full key and bytes
+and requires an empty remainder. All six stack cases and the
+publication case passed both interpreter modes, hosted x86-64 builds,
+manifests and exact results at `-O0` and `-O2` under 512 MiB without
+swap and 60 seconds per invocation. These synthetic lists leave
+frame ownership, installation, erasure and live execution open.
+
 ## Looking up the main executable
 
 [TK-DEC-437 and 438](design/exec-input.md#tk-x64-exec-lookup-001) use

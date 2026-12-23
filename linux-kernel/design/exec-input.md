@@ -343,6 +343,35 @@ pages on refusal. The comparisons cannot create those guarantees.
 The stack remains private and non-executable. Guards, unused storage,
 live initialization and the transition remain separate obligations.
 
+## TK-X64-EXEC-STACK-HANDOFF-001
+
+TK-DEC-634 makes the [holding report](#tk-x64-exec-stack-001)
+checkable for every page before forwarding the independent owner
+decision. A last key alone cannot detect a change to an earlier
+page after its confirmation.
+
+Require enough private slots as well as enough tickets before
+starting. Compare each capacity with the occupied page interval,
+including alignment space. Do the arithmetic on exact integers.
+Never expand the declared capacity into an allocation. Retain the
+confirmed keys and full page values in increasing address order,
+adding one row only after a successful independent confirmation.
+Keep this history with the pending work and the final entry.
+
+Require both the last key and an independent current report of
+the whole stack. Match every row, including its lifetime, generation,
+ticket, base, and all 4096 bytes. Reject missing, duplicated, reordered
+or extra pages. A change to unused padding or a page occupied only by
+alignment space also invalidates the report. Require the existing
+full entry comparison, current file handoff and independent approval.
+On disagreement supply no descriptor approval. The running process
+and descriptor table stay with their existing owner.
+
+These immutable observations give no authority over live frames.
+The owner must keep the storage private and non-executable, serialize
+the final observation with publication and dispose of transient
+values. Other targets use their own stack layout and page width.
+
 ## TK-VFS-PROGRAM-IMAGE-001
 
 TK-DEC-435 extends [image replacement](repeated-static-exec.md#tk-vfs-process-image-001)

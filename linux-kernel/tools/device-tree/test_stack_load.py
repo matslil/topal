@@ -20,7 +20,7 @@ approve-stack is startup exec stack-approval
 START = f"""
 window is observed with (low is 56848, adjustment is 8191)
 chosen is stage ((program, proposal), window)
-initial is begin-stack (chosen, (71, 74))
+initial is begin-stack (chosen, (71, 74, 3))
 granted is {display(KEY)}
 lost : Optional (Int, Int, Int, Int) is None
 unknown : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int) is None
@@ -61,7 +61,17 @@ class StackLoad(PublishedComparison):
                 f"after{i} is accept-stack ((change{i}, chosen), (key{i}, observed{i}))",
             ])
             prior = f"after{i}"
-        bindings.append("approved is approve-stack ((after2, chosen), (Some key2, granted))")
+        # TK-DEC-634. The independent Python layout supplies every
+        # page a second time at handoff, including the alignment gap.
+        bindings.append("""
+no-pages : List ((Int, Int, Int, Int), List Int) is Empty
+bottom is (key0, observed0)
+middle is (key1, observed1)
+top is (key2, observed2)
+stack-pages is no-pages append bottom append middle append top
+report is (last is Some key2, pages is stack-pages)
+approved is approve-stack ((after2, chosen), (report, granted))
+""")
         body = "\n".join(bindings) + setup + "\n(\n  " + ",\n  ".join(calls) + "\n)\n"
         results = [v if isinstance(v, str) else display(v) for v in expected]
         self.compare_text(body, LIBRARIES, PLANS, "(" + ", ".join(results) + ")", check_file=True)
@@ -103,9 +113,13 @@ bad is write-stack ((after0, chosen), (key1, dirty))
 
     def test_keys(self):
         self.compare_rows([
-            ("begin-stack (chosen, (71, 73))", FAILED),
-            ("begin-stack (chosen, (0, 4))", FAILED),
-            ("begin-stack (failed, (71, 74))", FAILED),
+            ("begin-stack (chosen, (71, 73, 3))", FAILED),
+            ("begin-stack (chosen, (71, 74, 2))", FAILED),
+            ("begin-stack (chosen, (71, 80, 0))", FAILED),
+            ("begin-stack (chosen, (71, 80, -1))", FAILED),
+            ("begin-stack (chosen, (0, 4, 4))", FAILED),
+            ("begin-stack (failed, (71, 74, 3))", FAILED),
+            ("ask-stack (begin-stack (chosen, (71, 80, 18446744073709551616)), chosen)", Some(KEYS[0])),
             ("write-stack ((after0, chosen), (key0, pad4096))", NO_CHANGE),
             ("write-stack ((after0, chosen), (key2, pad4096))", NO_CHANGE),
             ("write-stack ((after0, chosen), ((31, 8, 72, 61440), pad4096))", NO_CHANGE),
@@ -126,13 +140,51 @@ failed is stage ((program, proposal), window with (low is 56849))
             ("write-stack ((after0, ready), (key1, pad4096))", NO_CHANGE),
             ("show-stack (change1, (ready, key1))", None),
             ("accept-stack ((change1, ready), (key1, observed1))", FAILED),
-            ("approve-stack ((after2, ready), (Some key2, granted))", None),
-            ("approve-stack ((after1, chosen), (Some key2, granted))", None),
-            ("approve-stack ((after2, chosen), (Some key1, granted))", None),
-            ("approve-stack ((after2, chosen), (lost, granted))", None),
-            ("approve-stack ((after2, chosen), (Some key2, unknown))", None),
+            ("approve-stack ((after2, ready), (report, granted))", None),
+            ("approve-stack ((after1, chosen), (report, granted))", None),
+            ("approve-stack ((after2, chosen), (report with (last is Some key1), granted))", None),
+            ("approve-stack ((after2, chosen), (report with (last is lost), granted))", None),
+            ("approve-stack ((after2, chosen), (report, unknown))", None),
             ("approved", KEY),
         ], "\nkey-of is startup exec entry-key\n")
+
+    def test_inventory(self):
+        # All three confirmations passed. Keep the final key and
+        # owner approval constant while changing the fresh report.
+        cases = [
+            "no-pages", "no-pages append top", "no-pages append bottom append top",
+            "no-pages append bottom append bottom append top",
+            "no-pages append middle append bottom append top", "stack-pages append top",
+            "no-pages append ((31, 8, 70, 53248), observed0) append middle append top",
+            "no-pages append bottom append ((31, 9, 72, 57344), observed1) append top",
+            "no-pages append bottom append ((31, 8, 72, 53248), observed1) append top",
+            "no-pages append bottom append middle append ((32, 8, 73, 61440), observed2)",
+        ]
+        self.compare_reports(cases)
+
+    def test_contents(self):
+        cases = [
+            "no-pages append (key0, changed-word) append middle append top",
+            "no-pages append (key0, changed-padding) append middle append top",
+            "no-pages append bottom append (key1, dirty-gap) append top",
+            "no-pages append bottom append (key1, short) append top",
+            "no-pages append bottom append (key1, observed1 append 0) append top",
+            "no-pages append bottom append middle append (key2, changed-name)",
+        ]
+        self.compare_reports(cases, """
+changed-word is ((observed0 select-index (0 .. 3600)) append 3) concat (observed0 select-index (3601 .. 4096))
+changed-padding is (observed0 select-index (1 .. 4096)) prepend 1
+short is observed1 select-index (0 .. 4095)
+dirty-gap is short append 1
+changed-name is (observed2 select-index (0 .. 4095)) append 1
+""")
+
+    def compare_reports(self, cases, setup=""):
+        self.compare_rows([
+            *((f"approve-stack ((after2, chosen), (report with (pages is {rows}), granted))", None)
+              for rows in cases),
+            ("approved", KEY),
+        ], setup)
 
 
 if __name__ == "__main__":

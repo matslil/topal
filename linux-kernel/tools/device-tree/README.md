@@ -3112,7 +3112,8 @@ and all load rows unchanged. Expect refusal in each case.
 For ticket 15 review the [independent stack observation](test_stack_load.py).
 Check that changing the earlier main page, last filename byte or retained
 interpreter mode preserves the marked descriptor and denies the
-successor's procfs data.
+successor's procfs data. Test the changed filename byte twice, during
+stack confirmation and in a new observation after successful confirmation.
 The providers use only synthetic records and lists. No program is installed.
 
 ```sh
@@ -3282,9 +3283,18 @@ against the expected page contents. The wrong current proposal
 has the right descriptor key. The owner decisions, pages and
 positions are synthetic.
 
+For the [complete stack report](../../step-4-runtime-environments.md#rechecking-the-stack-at-approval),
+use the layout from the independent page calculation. With the final
+key and approval unchanged, vary the order, number of rows, ticket,
+generation, lifetime and page base. Alter the argument count, first
+padding byte, blank middle page and final terminator separately.
+Require three slots even if more tickets are available. An oversized
+capacity must still begin with the same first page.
+
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_stack_load.py -f -v \
-  StackLoad.test_delivery StackLoad.test_receipt StackLoad.test_keys StackLoad.test_current
+  StackLoad.test_delivery StackLoad.test_receipt StackLoad.test_keys StackLoad.test_current \
+  StackLoad.test_inventory StackLoad.test_contents
 ```
 
 ## Check the ordinary x86-64 auxiliary vector

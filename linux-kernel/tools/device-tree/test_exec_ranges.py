@@ -255,11 +255,13 @@ exchanged is check-image ((after-d, final-live), held with (pages is swapped))
         observed = bind_observation(self, "stack", bytes(memory), bindings)
         bindings.append(f"""
 stack-key is (31, 8, 15, 61440)
-stack-start is begin-stack (ready, (15, 16))
+stack-start is begin-stack (ready, (15, 16, 1))
 candidate is write-stack ((stack-start, current), (stack-key, pad4096))
 stack-copy is {observed}
 confirmed is accept-stack ((candidate, current), (stack-key, stack-copy))
-approved is approve-stack ((confirmed, current), (Some stack-key, received))
+empty-stack : List ((Int, Int, Int, Int), List Int) is Empty
+stack-report is (last is Some stack-key, pages is empty-stack append (stack-key, stack-copy))
+approved is approve-stack ((confirmed, current), (stack-report, received))
 """)
         self.compare_rows([
             ("ask-stack (stack-start, current)", display(Some((31, 8, 15, 61440)))),
@@ -288,6 +290,12 @@ approved is approve-stack ((confirmed, current), (Some stack-key, received))
             ("entry (table bad-plan, 0)", display(MARKED)),
             ("drops bad-plan", "Empty"),
             ("backing (authorize (selected, (visible (after bad-result), access, published)))", "None"),
+            ("late-decision", "None"),
+            ("answer late-plan", "OwnerMismatch"),
+            ("visible (after late-result)", display(ORIGINAL)),
+            ("entry (table late-plan, 0)", display(MARKED)),
+            ("drops late-plan", "Empty"),
+            ("backing (authorize (selected, (visible (after late-result), access, published)))", "None"),
             ("answer lost-plan", "OwnerMismatch"),
             ("visible (after lost-result)", display(ORIGINAL)),
             ("entry (table lost-plan, 0)", display(MARKED)),
@@ -299,29 +307,33 @@ access is Some ({display(GROUP)}, (31, 8, 72, true))
 active is visible running
 published is retain (ready, active)
 early is stage ((program, incomplete), machine-report)
-denied is approve-stack ((confirmed, early), (Some stack-key, received))
+denied is approve-stack ((confirmed, early), (stack-report, received))
 refusal is finish (before, (change, closed, denied))
 kept is plan refusal
 old-entry is stage ((program, outdated), machine-report)
-old-decision is approve-stack ((confirmed, old-entry), (Some stack-key, received))
+old-decision is approve-stack ((confirmed, old-entry), (stack-report, received))
 old-result is finish (before, (change, closed, old-decision))
 old-plan is plan old-result
 changed-entry is stage ((program, damaged-main), machine-report)
-changed-decision is approve-stack ((confirmed, changed-entry), (Some stack-key, received))
+changed-decision is approve-stack ((confirmed, changed-entry), (stack-report, received))
 changed-result is finish (before, (change, closed, changed-decision))
 changed-plan is plan changed-result
 dirty is (stack-copy select-index (0 .. 4095)) append 1
 bad-stack is accept-stack ((candidate, current), (stack-key, dirty))
-bad-decision is approve-stack ((bad-stack, current), (Some stack-key, received))
+bad-decision is approve-stack ((bad-stack, current), (stack-report, received))
 bad-result is finish (before, (change, closed, bad-decision))
 bad-plan is plan bad-result
+late-report is stack-report with (pages is empty-stack append (stack-key, dirty))
+late-decision is approve-stack ((confirmed, current), (late-report, received))
+late-result is finish (before, (change, closed, late-decision))
+late-plan is plan late-result
 last-keys is keys last-readers
 other-mode is Some (8, 41, loader, 5, 4096, 493, 42)
 changed-keys is last-keys with (retained is other-mode)
 no-owners is observe (admitted, (changed-keys, original, fresh))
 no-files-held is check-image ((after-d, no-owners), held)
 no-entry is stage ((program, no-files-held), machine-report)
-lost-approval is approve-stack ((confirmed, no-entry), (Some stack-key, received))
+lost-approval is approve-stack ((confirmed, no-entry), (stack-report, received))
 lost-result is finish (before, (change, closed, lost-approval))
 lost-plan is plan lost-result
 """, publication=True)
