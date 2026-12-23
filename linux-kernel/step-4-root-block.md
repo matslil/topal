@@ -15,6 +15,25 @@ checks those records as data. The [selector](kernel/arch/x86_64/board/q35-root.t
 requires matching device and generation observations and partition one.
 The seed slot fails even with a matching serial and capacity.
 
+## Reserving tickets on one device
+
+[TK-DEC-631](design/root-block.md#tk-block-tickets-001) keeps an
+exclusive interval with one device and generation. The [driver](kernel/drivers/block-tickets.t)
+returns the next supply and an optional receipt. The [hosted check](tools/device-tree/README.md#check-block-ticket-reservations)
+starts on device 7, generation 3, with [21, 30). Reserving [21, 25)
+leaves [25, 30). The same request against that successor leaves it
+unchanged and gives no receipt. Assigning zero tickets succeeds even
+after the last five are assigned. A separate range split at 2⁶⁴
+preserved the following ticket boundary exactly.
+
+All twelve invalid proposals or supplies preserved the input with
+no receipt. An initial fixture name conflicted with the numeric
+`zero` operation. After renaming it both cases passed both interpreter
+modes, hosted x86-64 builds, manifests and exact results at `-O0`
+and `-O2` under 512 MiB without swap and 60 seconds per invocation.
+Live serialization and device lifetime management remain with the
+queue owner.
+
 ## Loading the allocated root
 
 [TK-DEC-539](design/root-block.md#tk-ext4-root-load-001) puts the

@@ -36,6 +36,32 @@ after partial success exposes no prefix. Deliver the result only to
 the matching device, generation and ticket. Terminal states ignore
 further replies.
 
+## TK-BLOCK-TICKETS-001
+
+TK-DEC-631 reserves a consecutive range of [read tickets](#tk-block-read-001)
+for a single device lifetime. The owner supplies the device, generation,
+next unused ticket and exclusive end of an interval that it controls.
+Match the consumer's device and generation. Require positive identities,
+a positive first ticket and a nondecreasing interval. Use exact arithmetic
+independently of target word size.
+
+The proposed first ticket and exclusive end must match the current
+supply exactly. Accept a split anywhere from the first ticket through
+the end. On success return those three boundaries as the receipt and
+move the next unused ticket to the split. An empty prefix has an
+explicit receipt. A full assignment leaves an empty supply. On a
+missing proposal, crossed lifetime, stale cursor or invalid boundary
+return the supplied state unchanged and no receipt. An invalid supply
+remains invalid.
+
+The owner serializes all users of that supply and retains only its
+successor, even when the consumer cancels after assignment. It must
+check that all files using one reservation belong to that lifetime.
+The [ext4 decision](#tk-ext4-program-allocation-001) can then check
+the receipt against the proposal for that same request. This pure
+step cannot distinguish two owners presenting the same state, prevent
+replay of a discarded state or publish a device command.
+
 ## TK-VIRTIO-BLOCK-001
 
 TK-DEC-452 accepts a bound storage session and a partition observation

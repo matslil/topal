@@ -69,6 +69,21 @@ comparing the provider's cell count with the remaining bytes. Reference
 resolution covers the three [supported lists](../../step-4-device-tree.md#provider-references).
 The reader also preserves raw property bytes.
 
+## Check block ticket reservations
+
+Review the [driver](../../kernel/drivers/block-tickets.t) and
+[fixed examples](test_block_tickets.py). The workspace contains
+only that module and the numeric caller. Compare the [receipt and
+remaining range](../../step-4-root-block.md#reserving-tickets-on-one-device)
+after each request, including an old proposal submitted against
+the new cursor. Check both device labels and each boundary. No
+queue, volume or executable payload is needed.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_block_tickets.py -f -v \
+  BlockTickets.test_supply BlockTickets.test_refusals
+```
+
 ## Check a root partition read
 
 For a question about the Debian root, read only the [manifest](../../labs/qemu/x86_64/manifest.json)
