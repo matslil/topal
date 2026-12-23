@@ -3574,6 +3574,57 @@ Its dependencies changed. Neither source comparison ran an application.
 | Retry | `e58147c8a2477d14345a7fb7254fe9c90d7e9855ebbbbeac85f49628cf5b91e5` |
 | Seven windows | `4c886363e14b5bee2375cb383418d8bc7d5841e02259e7cb3c457bf0b8d28409` |
 
+### Confirming the assigned ticket range
+
+[TK-DEC-630](design/root-block.md#tk-ext4-program-allocation-001)
+keeps the first unassigned ticket with the proposed grants. The
+[owner](kernel/filesystems/ext4.t) can now see how many tickets to
+reserve without repeating the file walks. Confirmation checks the
+three boundaries and the original version order against fresh views.
+The [synthetic cases](tools/device-tree/README.md#check-renewal-of-block-tickets)
+use the same two descriptions and spans as the sizing checks above.
+
+| Load | Supply | Assigned | Unassigned |
+| --- | --- | --- | --- |
+| Main and interpreter | [25, 37) | [25, 31) and [31, 35) | [35, 37) |
+| Same pair before either read | [35, 37) | None | [35, 37) |
+| Main alone | [25, 32) | [25, 31) | [31, 32) |
+
+The pair still matches storage after reversing both views and
+versions together. Confirmation refused that order, an altered
+inode generation, missing confirmation and each changed boundary.
+The short supply [25, 34) and the collision at ticket 34 gave no
+interval and no files. The unchanged pair needed explicit confirmation
+of its empty assignment. Neither case reserved live queue space.
+
+The interpreter refused a tuple result containing a union and a
+helper with three operands. The compiler then refused equality of
+optional triples at `-O0`. A named union, grouped arguments and a
+separate check for absence let the same two cases pass in 109 seconds
+in both interpreter modes, hosted builds, manifests and exact results
+at `-O0` and `-O2` under 512 MiB without swap, with 60 seconds per
+invocation.
+
+Five existing comparisons also passed both interpreter and compiler
+modes under those limits. They checked paired windows, direct and
+paired spans, changed versions and split rules. For the separate
+`test_cover_refusals` window case both interpreter results passed.
+The bounded runner then reported signal 15 for its direct child
+before the first build confirmation. The cause and both compiled
+results for that case remain unknown.
+
+The [child](tools/device-tree/README.md#compare-the-child-read-inputs)
+and [seven-window](tools/device-tree/README.md#compare-the-seven-window-inputs-and-expected-answer)
+source comparisons identify the changed dependency. The 32,727-byte
+caller still expects the [same output](#using-the-same-plan-to-size-and-read).
+These hashes give no execution evidence.
+
+| Caller | Input SHA-256 |
+| --- | --- |
+| Publication | `e7a2cab626b94486e99e6b750abca9812f45fa3e5886bc0304eff200e5186969` |
+| Retry | `70c66250301ce1f76e2d92f412145509da30d919dfc5e45aa6e85260474e31e0` |
+| Seven windows | `32bda5ddec325d9d751ebb46a561a1d771dfc98bfe08636d2f60dbda9ee9da32` |
+
 ### Checking idle storage against both file versions
 
 [TK-DEC-612](design/root-block.md#tk-ext4-program-versions-001)

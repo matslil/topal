@@ -67,8 +67,63 @@ paired-plan is (main is main-spans, interpreter is peer-spans)
 direct-plan is (main is main-spans, interpreter is no-plan-file)
 """
 
+ALLOCATE = COVER_SPANS + WINDOW_DEMAND + """
+allocate is filesystems ext4 program-idle-allocate-spans
+interval is filesystems ext4 program-allocation-interval
+accept-grants is filesystems ext4 program-allocation-confirm
+offer is allocate ((files, both), (paired-plan, 25, 37))
+reservation is Some (25, 35, 37)
+ready is accept-grants (offer, (both, reservation))
+no-reservation : Optional (Int, Int, Int) is None
+"""
+
 
 class Ext4Renewal(RootFileComparison):
+    def test_allocation(self):
+        # TK-DEC-630. The owner supplies more than either plan needs.
+        # Only the assigned prefix is reserved, even on a repeated plan.
+        self.compare_root_file([
+            ("interval offer", display(Some((25, 35, 37)))),
+            ("need ((ready, both), one-window)", display(Some((101, 41, 25, 31, 2)))),
+            ("need ((ready, both), two-window)", display(Some((101, 42, 31, 35, 2)))),
+            ("interval retained", display(Some((35, 35, 37)))),
+            ("need ((unchanged, both), two-window)", display(Some((101, 42, 31, 35, 2)))),
+            ("interval direct", display(Some((25, 31, 32)))),
+            ("need ((one-ready, single), one-window)", display(Some((101, 41, 25, 31, 2)))),
+            *refusals("restore-files (accept-grants (retained, (both, no-reservation)))"),
+        ], self.second_search() + ALLOCATE + """
+retained is allocate ((ready, both), (paired-plan, 35, 37))
+unchanged is accept-grants (retained, (both, Some (35, 35, 37)))
+direct is allocate ((as-idle main, single), (direct-plan, 25, 32))
+one-ready is accept-grants (direct, (single, Some (25, 31, 32)))
+""")
+
+    def test_reservation(self):
+        # A reversed observation still describes both storage files.
+        # The retained plan fixes a stricter order at confirmation.
+        self.compare_root_file([
+            ("idle-versions (ready, reversed)", display([(101, 42, 120), (101, 41, 120)])),
+            ("interval short", "None"),
+            ("interval conflict", "None"),
+            *refusals(
+                "restore-files (accept-grants (short, (both, reservation)))",
+                "restore-files (accept-grants (conflict, (both, reservation)))",
+                "restore-files (accept-grants (offer, (both, no-reservation)))",
+                "restore-files (accept-grants (offer, (both, Some (24, 35, 37))))",
+                "restore-files (accept-grants (offer, (both, Some (25, 34, 37))))",
+                "restore-files (accept-grants (offer, (both, Some (25, 36, 37))))",
+                "restore-files (accept-grants (offer, (both, Some (25, 35, 38))))",
+                "restore-files (accept-grants (offer, (reversed, reservation)))",
+                "restore-files (accept-grants (offer, (stale, reservation)))",
+            ),
+        ], self.second_search() + ALLOCATE + f"""
+reversed is (no-views append (101, 42, file-id) append (101, 41, file-id), no-files append (101, 42, 120) append (101, 41, 120))
+stale is (one-view append (101, 42, {display((*VIEW[:5], VIEW[5] + 1, *VIEW[6:]))}), both-files)
+short is allocate ((files, both), (paired-plan, 25, 34))
+late-pair is as-idle (join-files (store (peer, (101, 34, 35, 1024)), main))
+conflict is allocate ((late-pair, both), (paired-plan, 25, 37))
+""")
+
     def test_cover_spans(self):
         # TK-DEC-628. Three reads on 41 and two on 42 revisit the
         # same block. The third main row is a zero-only segment.

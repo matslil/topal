@@ -578,6 +578,9 @@ both executable comparisons. These results predate the
 The [split-read case](step-4-root-block.md#filling-private-pages-from-an-ext4-file)
 checks two private page lists from one ext4 file with supplied
 format decisions. It passed both interpreter and compiler modes.
+The [reservation decision](step-4-root-block.md#confirming-the-assigned-ticket-range)
+reports the exact prefix assigned to both files and checks a supplied
+confirmation against the original version order and current views.
 Live admission, page installation and execution remain open.
 The [storage owner](step-4-root-block.md#keeping-storage-between-private-reads)
 checks the original VFS ticket across a read clipped at EOF and

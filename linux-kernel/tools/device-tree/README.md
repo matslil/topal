@@ -1089,7 +1089,7 @@ and the [measurement](measure_ext4_queue.py). The `--segments` case
 intercepts that caller before either interpreter. It checks the source
 selection, builds verified hosted `-O0` LLVM text, checks the manifest
 and counts instructions as in the [child read measurement](#measure-the-child-read-llvm-text).
-Match the printed input digest to the [recorded input](../../step-4-elf-interpreter.md#sizing-storage-from-the-admitted-page-builder)
+Match the printed input digest to the [recorded input](../../step-4-root-block.md#confirming-the-assigned-ticket-range)
 before comparing sizes. The [completed child counter](#measure-the-child-read-llvm-text)
 cannot establish the whole command's peak memory, explain a termination
 or verify the executable.
@@ -1314,6 +1314,14 @@ Check the direct load separately. A zero-length span needs no tickets.
 An omitted file, stale size, conflicting split rules or insufficient
 capacity must withhold the entire result.
 
+For [queue reservation](../../step-4-root-block.md#confirming-the-assigned-ticket-range),
+offer twelve tickets for the pair. Check that the first ten go to the
+two descriptions and the remaining two stay with the owner. Cover the
+same plan again and expect an explicit empty assignment. Check that a
+short supply or a collision on the second file yields no interval.
+Change each reservation boundary and the inode generation separately.
+Also reverse both the views and the versions together.
+
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_renewal.py -f -v \
   Ext4Renewal.test_history Ext4Renewal.test_searches \
@@ -1321,7 +1329,8 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4Renewal.test_demand Ext4Renewal.test_sparse_demand \
   Ext4Renewal.test_cover_pair Ext4Renewal.test_cover_refusals \
   Ext4Renewal.test_cover_spans Ext4Renewal.test_stored_main_only \
-  Ext4Renewal.test_span_versions Ext4Renewal.test_span_refusals
+  Ext4Renewal.test_span_versions Ext4Renewal.test_span_refusals \
+  Ext4Renewal.test_allocation Ext4Renewal.test_reservation
 ```
 
 ### Check interleaved VFS and ext4 reads
@@ -1954,7 +1963,9 @@ It refuses workspace creation and tool execution through the harness.
 rtk proxy python3 -B linux-kernel/tools/device-tree/ext4_queue_inputs.py
 ```
 
-Compare the two lines to the [inputs after sizing all stored spans](../../step-4-root-block.md#sizing-grants-for-all-stored-spans).
+Compare the two lines to the [inputs after adding ticket confirmation](../../step-4-root-block.md#confirming-the-assigned-ticket-range).
+The [span sizing comparison](../../step-4-root-block.md#sizing-grants-for-all-stored-spans)
+used an earlier storage module.
 The [two-window comparison](../../step-4-root-block.md#sharing-one-ticket-interval-between-two-windows)
 predates the split span calculation.
 The [ticket count](../../step-4-root-block.md#counting-tickets-against-the-retained-file)

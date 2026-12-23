@@ -1210,6 +1210,34 @@ plan identity by themselves. Neither the observation nor this sizing
 operation authorizes a read. Check the original file versions, actual
 piece tickets and all storage replies throughout delivery.
 
+## TK-EXT4-PROGRAM-ALLOCATION-001
+
+TK-DEC-630 lets the queue owner reserve the exact prefix assigned by
+[span sizing](#tk-ext4-program-spans-001). Keep the proposed files,
+the original ordered versions and the three ticket boundaries together.
+Report the supplied first ticket, the first unassigned ticket and the
+supplied exclusive end. The middle boundary comes from the same
+calculation that assigns the last grant. Never report any interval
+if either file fails, even after a successful first replacement.
+
+An offer of [25, 37) with replacements of six and four tickets reports
+(25, 35, 37). Reserve [25, 35) together. The suffix [35, 37) stays with
+the owner. If both grants already suffice, report (25, 25, 37) and
+reserve nothing. This says nothing about other uses of the suffix.
+
+For confirmation, require an explicit owner observation matching all
+three boundaries, even for an empty prefix. Check the complete current
+file views against the proposed files and the original version order.
+Return the idle files together only on success. A changed order, stale
+view, absent observation or changed boundary withholds both files.
+The existing sizing interface still returns a proposal for callers
+that already control the supplied interval.
+
+These are pure decisions. The owner must bind the observation to the
+same live request, serialize reservation against other users and retire
+unused reservations on cancellation. Equal numbers alone cannot prove
+ownership, freshness, authorization or exclusive access to a queue.
+
 ## TK-EXT4-FILE-COLLECTION-001
 
 TK-DEC-549 binds [each piece](#tk-ext4-file-load-001) to the

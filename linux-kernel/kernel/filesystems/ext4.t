@@ -4881,31 +4881,52 @@ cover-window is fn (
     true then idle
     false then replace-idle-grant (idle, ((object, id), (next, stop), (first, end)))
 
+# TK-DEC-630. Report only a fully assigned prefix. Keep the proposed
+# grants and version order until the owner confirms the reservation.
+pub ProgramAllocation is Union
+  NoProgramAllocation
+  ProposedAllocation : (IdleProgram, (Int, Int, Int), List (Int, Int, Int))
+
+propose-allocation is fn (
+  idle : IdleProgram, (bounds : (Int, Int, Int), versions : List (Int, Int, Int))
+) -> ProgramAllocation
+  idle
+    NoIdleProgram then NoProgramAllocation
+    IdleFiles files then ProposedAllocation (idle, bounds, versions)
+
+allocation-files is fn ((idle : IdleProgram, bounds : (Int, Int, Int), versions : List (Int, Int, Int))) -> IdleProgram
+  idle
+
+covered-files is fn (allocation : ProgramAllocation) -> IdleProgram
+  allocation
+    NoProgramAllocation then NoIdleProgram
+    ProposedAllocation fields then allocation-files fields
+
 cover-windows is fn (
-  (idle : IdleProgram, first : Int, stop : Int),
+  (idle : IdleProgram, first : Int, stop : Int, versions : List (Int, Int, Int)),
   (left : (Int, Int, Int, Int, Int), right : (Int, Int, Int, Int, Int))
-) -> IdleProgram
+) -> ProgramAllocation
   middle is first + (replacement-size left)
   end is middle + (replacement-size right)
   (first > 0) and (end <= stop)
-    false then NoIdleProgram
-    true then cover-window ((cover-window ((idle, first, middle), left), middle, end), right)
+    false then NoProgramAllocation
+    true then propose-allocation (cover-window ((cover-window ((idle, first, middle), left), middle, end), right), ((first, end, stop), versions))
 
 cover-peer is fn (
-  (idle : IdleProgram, first : Int, stop : Int, left : (Int, Int, Int, Int, Int)),
+  (idle : IdleProgram, first : Int, stop : Int, versions : List (Int, Int, Int), left : (Int, Int, Int, Int, Int)),
   right : Optional (Int, Int, Int, Int, Int)
-) -> IdleProgram
+) -> ProgramAllocation
   right
-    None then NoIdleProgram
-    Some other then cover-windows ((idle, first, stop), (left, other))
+    None then NoProgramAllocation
+    Some other then cover-windows ((idle, first, stop, versions), (left, other))
 
 cover-first is fn (
-  (idle : IdleProgram, first : Int, stop : Int, peer : ((Int, Int), (Int, Int))),
+  (idle : IdleProgram, first : Int, stop : Int, versions : List (Int, Int, Int), peer : ((Int, Int), (Int, Int))),
   left : Optional (Int, Int, Int, Int, Int)
 ) -> IdleProgram
   left
     None then NoIdleProgram
-    Some wanted then cover-peer ((idle, first, stop, wanted), observed-demand (idle, peer))
+    Some wanted then covered-files (cover-peer ((idle, first, stop, versions, wanted), observed-demand (idle, peer)))
 
 window-description is fn ((owner : (Int, Int), window : (Int, Int))) -> Int
   description-number owner
@@ -4914,9 +4935,10 @@ pub program-idle-cover-pair is fn (
   (idle : IdleProgram, current : (List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), List (Int, Int, Int))),
   (left : ((Int, Int), (Int, Int)), right : ((Int, Int), (Int, Int)), first : Int, stop : Int)
 ) -> IdleProgram
-  (window-description left) = (window-description right)
+  versions is program-idle-versions (idle, current)
+  (empty? versions) or ((window-description left) = (window-description right))
     true then NoIdleProgram
-    false then cover-first ((idle, first, stop, right), program-idle-demand ((idle, current), left))
+    false then cover-first ((idle, first, stop, versions, right), observed-demand (idle, left))
 
 # TK-DEC-628. Match both optional files against the entire ordered
 # observation. The two maps may be in the opposite storage order.
@@ -4936,43 +4958,44 @@ span-demand is fn (
 ) -> Optional (Int, Int, Int, Int, Int)
   retained-demand (idle, ((object, id), SplitSpans (page, limit, spans)))
 
-cover-direct is fn (
-  (idle : IdleProgram, first : Int, stop : Int), demand : Optional (Int, Int, Int, Int, Int)
-) -> IdleProgram
-  demand
-    None then NoIdleProgram
-    Some row then cover-single ((idle, first, stop), row)
-
 cover-single is fn (
-  (idle : IdleProgram, first : Int, stop : Int), row : (Int, Int, Int, Int, Int)
-) -> IdleProgram
+  (idle : IdleProgram, first : Int, stop : Int, versions : List (Int, Int, Int)), row : (Int, Int, Int, Int, Int)
+) -> ProgramAllocation
   end is first + (replacement-size row)
   end <= stop
-    false then NoIdleProgram
-    true then cover-window ((idle, first, end), row)
+    false then NoProgramAllocation
+    true then propose-allocation (cover-window ((idle, first, end), row), ((first, end, stop), versions))
+
+cover-direct is fn (
+  (idle : IdleProgram, first : Int, stop : Int, versions : List (Int, Int, Int)),
+  demand : Optional (Int, Int, Int, Int, Int)
+) -> ProgramAllocation
+  demand
+    None then NoProgramAllocation
+    Some row then cover-single ((idle, first, stop, versions), row)
 
 cover-both is fn (
-  (idle : IdleProgram, first : Int, stop : Int, peer : (Int, Int, Int, Int, Int, List (Int, Int))),
+  (idle : IdleProgram, first : Int, stop : Int, versions : List (Int, Int, Int), peer : (Int, Int, Int, Int, Int, List (Int, Int))),
   demand : Optional (Int, Int, Int, Int, Int)
-) -> IdleProgram
+) -> ProgramAllocation
   demand
-    None then NoIdleProgram
-    Some row then cover-peer ((idle, first, stop, row), span-demand (idle, peer))
+    None then NoProgramAllocation
+    Some row then cover-peer ((idle, first, stop, versions, row), span-demand (idle, peer))
 
 cover-matching is fn (
   (idle : IdleProgram, first : Int, stop : Int, versions : List (Int, Int, Int)),
   (main : (Int, Int, Int, Int, Int, List (Int, Int)), peer : (Int, Int, Int, Int, Int, List (Int, Int)))
-) -> IdleProgram
+) -> ProgramAllocation
   empty : List (Int, Int, Int) is Empty
   expected is empty append (span-version main) append (span-version peer)
   (expected = versions) and ((span-rules main) = (span-rules peer))
-    false then NoIdleProgram
-    true then cover-both ((idle, first, stop, peer), span-demand (idle, main))
+    false then NoProgramAllocation
+    true then cover-both ((idle, first, stop, versions, peer), span-demand (idle, main))
 
 cover-plan is fn (
   (idle : IdleProgram, first : Int, stop : Int, versions : List (Int, Int, Int)),
   (main : (Int, Int, Int, Int, Int, List (Int, Int)), peer : Optional (Int, Int, Int, Int, Int, List (Int, Int)))
-) -> IdleProgram
+) -> ProgramAllocation
   peer
     None then cover-main ((idle, first, stop, versions), main)
     Some other then cover-matching ((idle, first, stop, versions), (main, other))
@@ -4980,27 +5003,64 @@ cover-plan is fn (
 cover-main is fn (
   (idle : IdleProgram, first : Int, stop : Int, versions : List (Int, Int, Int)),
   main : (Int, Int, Int, Int, Int, List (Int, Int))
-) -> IdleProgram
+) -> ProgramAllocation
   empty : List (Int, Int, Int) is Empty
   versions = (empty append (span-version main))
-    false then NoIdleProgram
-    true then cover-direct ((idle, first, stop), span-demand (idle, main))
+    false then NoProgramAllocation
+    true then cover-direct ((idle, first, stop, versions), span-demand (idle, main))
 
 cover-sources is fn (
   (idle : IdleProgram, first : Int, stop : Int, versions : List (Int, Int, Int)),
   sources : Record (main : Optional (Int, Int, Int, Int, Int, List (Int, Int)), interpreter : Optional (Int, Int, Int, Int, Int, List (Int, Int)))
-) -> IdleProgram
+) -> ProgramAllocation
   sources main
-    None then NoIdleProgram
+    None then NoProgramAllocation
     Some main then cover-plan ((idle, first, stop, versions), (main, sources interpreter))
+
+pub program-idle-allocate-spans is fn (
+  (idle : IdleProgram, current : (List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), List (Int, Int, Int))),
+  (sources : Record (main : Optional (Int, Int, Int, Int, Int, List (Int, Int)), interpreter : Optional (Int, Int, Int, Int, Int, List (Int, Int))), first : Int, stop : Int)
+) -> ProgramAllocation
+  (first > 0) and (first <= stop)
+    false then NoProgramAllocation
+    true then cover-sources ((idle, first, stop, program-idle-versions (idle, current)), sources)
+
+allocation-interval is fn ((idle : IdleProgram, bounds : (Int, Int, Int), versions : List (Int, Int, Int))) -> Optional (Int, Int, Int)
+  Some bounds
+
+pub program-allocation-interval is fn (allocation : ProgramAllocation) -> Optional (Int, Int, Int)
+  absent : Optional (Int, Int, Int) is None
+  allocation
+    NoProgramAllocation then absent
+    ProposedAllocation fields then allocation-interval fields
+
+reservation-matches? is fn (observed : Optional (Int, Int, Int), bounds : (Int, Int, Int)) -> Boolean
+  observed
+    None then false
+    Some reserved then reserved = bounds
+
+confirm-allocation is fn (
+  (idle : IdleProgram, bounds : (Int, Int, Int), versions : List (Int, Int, Int)),
+  (current : (List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), List (Int, Int, Int)), observed : Optional (Int, Int, Int))
+) -> IdleProgram
+  matched is (reservation-matches? (observed, bounds)) and (not (empty? versions))
+  matched and ((program-idle-versions (idle, current)) = versions)
+    false then NoIdleProgram
+    true then idle
+
+pub program-allocation-confirm is fn (
+  allocation : ProgramAllocation,
+  reply : ((List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), List (Int, Int, Int)), Optional (Int, Int, Int))
+) -> IdleProgram
+  allocation
+    NoProgramAllocation then NoIdleProgram
+    ProposedAllocation fields then confirm-allocation (fields, reply)
 
 pub program-idle-cover-spans is fn (
   (idle : IdleProgram, current : (List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), List (Int, Int, Int))),
   (sources : Record (main : Optional (Int, Int, Int, Int, Int, List (Int, Int)), interpreter : Optional (Int, Int, Int, Int, Int, List (Int, Int))), first : Int, stop : Int)
 ) -> IdleProgram
-  (first > 0) and (first <= stop)
-    false then NoIdleProgram
-    true then cover-sources ((idle, first, stop, program-idle-versions (idle, current)), sources)
+  covered-files (program-idle-allocate-spans ((idle, current), (sources, first, stop)))
 
 program-count is fn (
   (device : Int, generation : Int, base : Int, span : Int, number : Int, version : Int, size : Int, mode : Int, links : Int),
