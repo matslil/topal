@@ -722,7 +722,9 @@ array. The [paired exchange](step-4-runtime-environments.md#reading-the-separate
 compares all 22 separate reads with the model and staging records.
 The [target check](step-4-runtime-environments.md#checking-each-proposed-target-against-the-frame-owner)
 now derives one run per proposed virtual page from the checked
-grants. The freestanding provider still needs to bind and verify
+grants. A separate [inactive space check](step-4-runtime-environments.md#accounting-for-the-complete-inactive-space)
+accounts for reported gaps, pinned pages and guards throughout the
+application interval. The freestanding provider still needs to bind and verify
 actual frames, install the pages and start a live process.
 The [requested access ranges](step-4-elf-interpreter.md#computing-the-requested-access-at-entry)
 cover the complete memory extent of each load and the occupied

@@ -765,6 +765,52 @@ and file and stack counts. The provider must keep the original
 bindings pinned through that decision. Actual translation checks,
 guard pages and exclusion of writable aliases remain target duties.
 
+## TK-LINUX-ELF-INACTIVE-SPACE-001
+
+TK-DEC-655 checks a complete observation of the proposed application
+address space before [frame handoff](#tk-linux-elf-frame-targets-001).
+Use the page width and aligned half-open domain from [reservation](#tk-linux-elf-reservation-001).
+The owner supplies the same guard intervals and independently pinned
+pages at both steps. Include both in the placement exclusions. A
+pinned system page must keep its own provider, grant, interval and
+rights. A guard must remain absent. Neither consumes an image slot.
+
+Bind the observation to the expected lifetime, successor generation,
+first ticket, frame provider and a fresh construction identity. All
+five are nonzero unsigned 64-bit facts. Require an inactive space.
+Keep the construction exclusive and the snapshot stable until the
+decision. A provider must never reuse a construction identity while
+an earlier observation might be accepted.
+
+Walk the provider's report in increasing virtual address order.
+Start exactly at the lower bound. Every row must start where the
+previous row ended and cover a nonempty whole-page interval inside
+the domain. End exactly at the ceiling. Accept two kinds of row.
+
+- A present page has the same seven fields as a target. Require a
+  positive provider and grant, one page, no simultaneous write and
+  execute, no guard overlap and an exact match to a proposed or
+  pinned page. Each provider and grant pair may occur only once.
+- An absent interval may span many pages. Require zero for both
+  identities and false for all three rights. Never expand a hole.
+
+Require exactly as many distinct present pages as proposed and
+pinned pages together. The ordered walk cannot repeat a virtual
+interval. Together with exact membership and unique grants this
+checks the entire set, including when slot order differs from
+virtual order. Only a complete match returns the image targets in
+their original slot order. Any failure withholds the entire list.
+The [backing check](#tk-linux-elf-image-backing-001) still compares
+these pages with the independent requested rights.
+
+These observations convey no access or execution authority. A
+provider must account for every translation in the domain, enforce
+physical identity and alias exclusion across domains, and complete
+the target's ordering and lifetime protocol. The same interval
+contract admits different page widths on x86-64, AArch64 and RISC-V
+without exposing hardware table entries. It leaves the [bounded
+static profile](bounded-static-elf-final-permissions.md) unchanged.
+
 ## TK-LINUX-ELF-IMAGE-SUPPLY-001
 
 TK-DEC-635 lets the [private image owner](#tk-linux-elf-private-image-001)

@@ -1281,6 +1281,29 @@ withheld. This compares proposals only. The target has yet to
 establish that actual translations give the proposed access
 without exposing guards or writable aliases.
 
+### Accounting for the complete inactive space
+
+The [address space check](kernel/memory/image-space.t) follows
+the reported virtual intervals from the minimum through the
+exclusive ceiling. Every present page must match an image target
+or a separately pinned page. Grant identity includes its provider.
+The [small cases](tools/device-tree/README.md#check-the-inactive-application-space)
+put the stack before the file in address order and require the
+opposite order in the result. The pinned page has the same grant
+number as the stack with a different provider. Giving both the
+same provider and grant failed even when the plan and walk agreed.
+Mapping the guard failed under the same conditions.
+
+All 44 cases passed both interpreter modes and the hosted x86-64
+builds, manifests and outputs at `-O0` and `-O2` under 512 MiB with
+swap disabled. The compiler rejected list concatenation for this
+element type. A typed fold now appends the pinned pages. A single
+hole and a 16 KiB page covered a 2^62-byte domain. Work depends on
+the supplied rows. The list searches can take quadratic time in
+the number of present pages. This tests the completeness of a
+reported walk. Actual hardware coverage and physical alias
+exclusion still depend on the target provider.
+
 ### Distinguishing reader loss from a failed load
 
 The [two readers](tools/device-tree/README.md#check-entry-from-private-reads)

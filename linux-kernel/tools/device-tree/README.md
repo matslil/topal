@@ -3682,6 +3682,23 @@ stack to read-only should preserve the binding observations and fail
 the independent access comparison. Granting both write and execute
 must stop at the target comparison.
 
+## Check the inactive application space
+
+Use the [same tools and bounds](#check-storage-words-from-current-offers).
+Review the [fixed intervals](test_image_space.py) and the [single
+module](../../kernel/memory/image-space.t). This comparison handles
+numbers and lists only. No live mappings or guest programs are involved.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_image_space.py -f -v
+```
+
+In the small [space](../../design/elf-placement.md#tk-linux-elf-inactive-space-001)
+the stack precedes the file in virtual order. Expect file then stack
+in the successful result. Require the exact pinned system page and
+an absent guard even when the report and the targets both include an
+extra page. The large case must cover a 2^62-byte domain with two rows.
+
 ## Check every private image page
 
 Review the [image cases](test_elf_image.py), [shared page data](test_elf_pages.py)
