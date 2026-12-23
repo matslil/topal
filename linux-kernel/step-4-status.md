@@ -720,9 +720,10 @@ reservations on exhaustion. The [compiled page action](step-4-runtime-environmen
 can write and check a separate header-free payload in a borrowed
 array. The [paired exchange](step-4-runtime-environments.md#reading-the-separate-page-at-every-transfer)
 compares all 22 separate reads with the model and staging records.
-The freestanding provider still needs
-to bind and verify actual frames, install the pages and start a
-live process.
+The [target check](step-4-runtime-environments.md#checking-each-proposed-target-against-the-frame-owner)
+now derives one run per proposed virtual page from the checked
+grants. The freestanding provider still needs to bind and verify
+actual frames, install the pages and start a live process.
 The [requested access ranges](step-4-elf-interpreter.md#computing-the-requested-access-at-entry)
 cover the complete memory extent of each load and the occupied
 stack. [Descriptor approval](step-4-runtime-environments.md#checking-access-before-descriptor-approval)

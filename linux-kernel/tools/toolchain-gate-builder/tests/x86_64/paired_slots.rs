@@ -298,6 +298,11 @@ fn paired_file_and_stack() {
     pages[4].grant = pages[1].grant;
     pages[4].retained[7] = pages[1].grant;
     assert!(matches!(exchange(&root, &records, &pages), Reply::Refused));
+    // A distinct grant preserves uniqueness but disagrees with the
+    // target provider's proposed binding for this same virtual page.
+    pages[4].grant = 107;
+    pages[4].retained[7] = 107;
+    assert!(matches!(exchange(&root, &records, &pages), Reply::Refused));
     pages[4].grant = original;
     pages[4].retained[7] = original;
     // The stack plan still has to agree even if both reads change.

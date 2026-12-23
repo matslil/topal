@@ -1244,6 +1244,43 @@ were unchanged. This establishes the byte flow through ordinary
 arrays. It leaves the live binding from a physical frame to a
 borrowed region and the subsequent address space transition open.
 
+### Checking each proposed target against the frame owner
+
+The [target comparison](kernel/memory/image-frames.t) checks the
+complete readback and matches each proposed target against the
+retained provider, grant and virtual interval. It produces separate
+one-page runs for the [existing backing check](kernel/policy/elf-loads.t).
+The [paired request](tools/toolchain-gate-builder/tests/x86_64/paired-slots.t)
+now derives its runs from these checks. Its target rows are fixed
+synthetic proposals independent of the model grants returned with
+the actual reads. All three contiguous stack pages must match
+separately before the runs can cover the original stack range.
+
+The [small comparison](tools/device-tree/README.md#check-the-frame-observations)
+has 11 cases for a file and stack with identical bytes. A missing,
+extra, reordered or mismatched target returned neither inventory
+nor runs. A stale page observation or writable executable target
+also returned neither. A read-only stack target preserved both
+records and both runs. The separate comparison against the requested
+access correctly refused that proposal.
+
+The compiler rejected `empty?` on a list of lists and a test
+function's reference to a caller binding. The source now checks
+the count and the test keeps its expected access local. All 35
+cases including the prior frame comparisons passed directory and
+file interpretation and both hosted builds, manifests and results
+at `-O0` and `-O2` under 512 MiB with swap disabled.
+
+The [paired test](tools/toolchain-gate-builder/tests/x86_64/paired_slots.rs)
+passed in 270 seconds with the [same bounded Cargo profile](#passing-the-file-offers-to-two-storage-slots).
+It retained the three earlier refusals and added one where both
+the recorded assignment and current read of the alignment page
+reported grant 107. All grants were distinct and all bytes were
+correct. The target still named grant 105, so approval was
+withheld. This compares proposals only. The target has yet to
+establish that actual translations give the proposed access
+without exposing guards or writable aliases.
+
 ### Distinguishing reader loss from a failed load
 
 The [two readers](tools/device-tree/README.md#check-entry-from-private-reads)

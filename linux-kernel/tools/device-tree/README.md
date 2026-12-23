@@ -3675,6 +3675,13 @@ both the returned records and the subsequent file inventory empty.
 The [frame binding](../../design/elf-placement.md#tk-linux-elf-image-frames-001)
 keeps the first page ticket even when the last piece ticket advances.
 
+For `test_targets`, compare the [target rows](../../design/elf-placement.md#tk-linux-elf-frame-targets-001)
+with the first assignments before checking access. A changed grant
+or interval must leave both records and runs empty. Changing the
+stack to read-only should preserve the binding observations and fail
+the independent access comparison. Granting both write and execute
+must stop at the target comparison.
+
 ## Check every private image page
 
 Review the [image cases](test_elf_image.py), [shared page data](test_elf_pages.py)

@@ -51,3 +51,73 @@ pub checked-records is fn (
   ready
     false then empty
     true then finish (rows fold (true, grants, empty) { state, (key, record, instance, grant, payload) } advance (state, (reservation, key, record, instance, grant, payload)))
+
+# TK-DEC-654. Only the complete checked inventory can supply the keys.
+# The provider reports target rights independently of staging rights.
+Targets is Union
+  BadTargets
+  CheckingTargets : (List (Int, Int, Int, Int, Boolean, Boolean, Boolean), List (Int, Int, Int, Int, Int, Int, Boolean, Boolean, Boolean))
+
+accept-target is fn (
+  (life : Int, generation : Int, first : Int, slot : Int, page : Int, base : Int, provider : Int, grant : Int),
+  (width : Int, target : (Int, Int, Int, Int, Boolean, Boolean, Boolean), rest : List (Int, Int, Int, Int, Boolean, Boolean, Boolean), runs : List (Int, Int, Int, Int, Int, Int, Boolean, Boolean, Boolean))
+) -> Targets
+  expected is (provider, grant, base, base + width)
+  push-target (target, (expected, (life, generation, first, slot), rest, runs))
+
+push-target is fn (
+  (provider : Int, grant : Int, low : Int, high : Int, read : Boolean, write : Boolean, execute : Boolean),
+  (expected : (Int, Int, Int, Int), owner : (Int, Int, Int, Int), rest : List (Int, Int, Int, Int, Boolean, Boolean, Boolean), runs : List (Int, Int, Int, Int, Int, Int, Boolean, Boolean, Boolean))
+) -> Targets
+  matches is expected = (provider, grant, low, high)
+  matches and (not (write and execute))
+    false then BadTargets
+    true then CheckingTargets (rest, runs append (target-run (owner, (low, high, read, write, execute))))
+
+target-run is fn (
+  (life : Int, generation : Int, first : Int, slot : Int),
+  (low : Int, high : Int, read : Boolean, write : Boolean, execute : Boolean)
+) -> (Int, Int, Int, Int, Int, Int, Boolean, Boolean, Boolean)
+  (life, generation, first, slot, low, high, read, write, execute)
+
+next-target is fn (
+  (targets : List (Int, Int, Int, Int, Boolean, Boolean, Boolean), runs : List (Int, Int, Int, Int, Int, Int, Boolean, Boolean, Boolean)),
+  (width : Int, key : (Int, Int, Int, Int, Int, Int, Int, Int))
+) -> Targets
+  targets
+    Empty then BadTargets
+    Entry (target, rest) then accept-target (key, (width, target, rest, runs))
+
+check-target is fn (cursor : Targets, input : (Int, (Int, Int, Int, Int, Int, Int, Int, Int))) -> Targets
+  cursor
+    BadTargets then BadTargets
+    CheckingTargets fields then next-target (fields, input)
+
+no-handoff is fn () -> Record (records : List List Int, runs : List (Int, Int, Int, Int, Int, Int, Boolean, Boolean, Boolean))
+  records : List List Int is Empty
+  runs : List (Int, Int, Int, Int, Int, Int, Boolean, Boolean, Boolean) is Empty
+  (records is records, runs is runs)
+
+finish-targets is fn (
+  (remaining : List (Int, Int, Int, Int, Boolean, Boolean, Boolean), runs : List (Int, Int, Int, Int, Int, Int, Boolean, Boolean, Boolean)),
+  records : List List Int
+) -> Record (records : List List Int, runs : List (Int, Int, Int, Int, Int, Int, Boolean, Boolean, Boolean))
+  empty? remaining
+    false then no-handoff ()
+    true then (records is records, runs is runs)
+
+handoff is fn (cursor : Targets, records : List List Int) -> Record (records : List List Int, runs : List (Int, Int, Int, Int, Int, Int, Boolean, Boolean, Boolean))
+  cursor
+    BadTargets then no-handoff ()
+    CheckingTargets fields then finish-targets (fields, records)
+
+pub checked-handoff is fn (
+  (life : Int, generation : Int, first : Int, provider : Int, width : Int, count : Int),
+  (rows : List ((Int, Int, Int, Int, Int, Int, Int, Int), List Int, Int, Int, List Int), targets : List (Int, Int, Int, Int, Boolean, Boolean, Boolean))
+) -> Record (records : List List Int, runs : List (Int, Int, Int, Int, Int, Int, Boolean, Boolean, Boolean))
+  records is checked-records ((life, generation, first, provider, width, count), rows)
+  empty : List (Int, Int, Int, Int, Int, Int, Boolean, Boolean, Boolean) is Empty
+  start is CheckingTargets (targets, empty)
+  (entry-count records) = 0
+    true then no-handoff ()
+    false then handoff ((rows fold start { cursor, (key, record, instance, grant, data) } check-target (cursor, (width, key))), records)

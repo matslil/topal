@@ -88,6 +88,52 @@ class ImageFrames(PublishedComparison):
             case(data=record),
         ])
 
+    def test_targets(self):
+        # A file page and a stack page have identical bytes. The target
+        # provider reports the virtual ranges separately from the loader.
+        bindings = []
+        a = self.bind_bytes("a", struct.pack("<8Q", *FIRST, 11, 16) + DATA, bindings)
+        b = self.bind_bytes("b", struct.pack("<8Q", *SECOND, 14, 16) + DATA, bindings)
+        data = self.bind_bytes("d", DATA, bindings)
+        body = "\n".join(bindings) + f"""
+rows : List ((Int, Int, Int, Int, Int, Int, Int, Int), List Int, Int, Int, List Int) is Empty
+file is rows append ((31, 8, 11, 0, 11, 128, 7, 1), {a}, 7, 1, {data})
+pages is file append ((31, 8, 11, 1, 13, 144, 7, 2), {b}, 7, 2, {data})
+stale is file append ((31, 8, 11, 1, 13, 144, 7, 2), {b}, 7, 3, {data})
+none : List (Int, Int, Int, Int, Boolean, Boolean, Boolean) is Empty
+left is (7, 1, 128, 136, true, false, true)
+right is (7, 2, 144, 152, true, true, false)
+first-row is none append left
+both is first-row append right
+review is fn (targets : List (Int, Int, Int, Int, Boolean, Boolean, Boolean), current : List ((Int, Int, Int, Int, Int, Int, Int, Int), List Int, Int, Int, List Int)) -> (Nat, List (Int, Int, Int, Int, Int, Int, Boolean, Boolean, Boolean), Boolean)
+  access : List (Int, Int, Boolean, Boolean, Boolean) is Empty
+  expected is access append (128, 136, true, false, true) append (144, 152, true, true, false)
+  result is memory image-frames checked-handoff ((31, 8, 11, 7, 8, 2), (current, targets))
+  backed is policy elf-loads image-backed? (((31, 8, 11, 1), 8, 1), (expected, result runs))
+  (entry-count (result records), result runs, backed)
+(
+  review (both, pages),
+  review (both, stale),
+  review (first-row, pages),
+  review (both append right, pages),
+  review (none append right append left, pages),
+  review (first-row append (8, 2, 144, 152, true, true, false), pages),
+  review (first-row append (7, 1, 144, 152, true, true, false), pages),
+  review (first-row append (7, 2, 136, 144, true, true, false), pages),
+  review (first-row append (7, 2, 144, 160, true, true, false), pages),
+  review (first-row append (7, 2, 144, 152, true, true, true), pages),
+  review (first-row append (7, 2, 144, 152, true, false, false), pages)
+)
+"""
+        left = (31, 8, 11, 0, 128, 136, True, False, True)
+        right = (31, 8, 11, 1, 144, 152, True, True, False)
+        read_only = (31, 8, 11, 1, 144, 152, True, False, False)
+        answer = ((2, [left, right], True),) + ((0, [], False),) * 9 + (
+            (2, [left, read_only], False),
+        )
+        self.compare_text(body, "use library memory (version is v0.1)\n" + POLICY,
+                          [FRAMES, LOADS], display(answer), check_file=True)
+
 
 if __name__ == "__main__":
     unittest.main()

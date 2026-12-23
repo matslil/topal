@@ -739,6 +739,32 @@ and independent observations. AArch64 and RISC-V can use the same
 byte representation and their own page sizes. Each target still
 requires separate caller, translation and reclamation evidence.
 
+## TK-LINUX-ELF-FRAME-TARGETS-001
+
+TK-DEC-654 joins the [complete page observations](#tk-linux-elf-image-frames-001)
+to the target provider's proposed bindings before the [access
+comparison](#tk-linux-elf-image-backing-001). Keep the existing
+staging mappings private and non-executable. Target rights describe
+the proposed application view. They cannot change staging rights.
+
+Require one target row per occupied slot in construction order.
+It carries the provider, grant, half-open virtual interval and
+three independent read, write and execute decisions. Check the
+complete inventory first. Match each row to the provider, grant
+and virtual base retained for that slot and require exactly one
+page. Reject simultaneous write and execute. Do not infer a grant
+from an address, an array index or equality of bytes.
+
+Return the verified records and a separate one-page run for every
+slot together. Take lifetime, generation, first ticket and slot
+from the retained binding and the observed interval and rights
+from the corresponding target. A missing, extra or mismatched
+target withholds both lists. Before approval, compare the runs with
+the independently computed [requested ranges](#tk-linux-elf-image-access-001)
+and file and stack counts. The provider must keep the original
+bindings pinned through that decision. Actual translation checks,
+guard pages and exclusion of writable aliases remain target duties.
+
 ## TK-LINUX-ELF-IMAGE-SUPPLY-001
 
 TK-DEC-635 lets the [private image owner](#tk-linux-elf-private-image-001)

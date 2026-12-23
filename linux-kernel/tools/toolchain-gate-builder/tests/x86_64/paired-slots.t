@@ -140,9 +140,11 @@ key2 is (31, 8, 17, 61440)
 no-access : List (Int, Int, Boolean, Boolean, Boolean) is Empty
 file-access is no-access append (12288, 16384, true, false, false) append (20480, 24576, true, false, true) append (28672, 32768, true, false, true)
 access is file-access append (53248, 65536, true, true, false)
-no-runs : List (Int, Int, Int, Int, Int, Int, Boolean, Boolean, Boolean) is Empty
-file-runs is no-runs append (31, 8, 11, 0, 12288, 16384, true, false, false) append (31, 8, 11, 1, 20480, 24576, true, false, true) append (31, 8, 11, 2, 28672, 32768, true, false, true)
-runs is file-runs append (31, 8, 11, 3, 53248, 65536, true, true, false)
+# TK-DEC-654. The synthetic target names each grant separately, even
+# for the contiguous stack. Only checked bindings supply slot runs.
+no-targets : List (Int, Int, Int, Int, Boolean, Boolean, Boolean) is Empty
+file-targets is no-targets append (73, 101, 12288, 16384, true, false, false) append (73, 102, 20480, 24576, true, false, true) append (73, 103, 28672, 32768, true, false, true)
+targets is file-targets append (73, 104, 53248, 57344, true, true, false) append (73, 105, 57344, 61440, true, true, false) append (73, 106, 61440, 65536, true, true, false)
 granted is Some (source, 8, 41, 32768, 8)
 write-stack is startup exec stack-stage
 accept-stack is startup exec stack-stored
@@ -165,12 +167,13 @@ binding is fn (row : List Int, record : List Int) -> ((Int, Int, Int, Int, Int, 
   bytes is complete ((data fold (true, empty) { state, value } expand (state, value)), 4096)
   (key, record, field (row, 8), field (row, 9), bytes)
 
-inventory is fn (records : List List Int, frames : List List Int) -> List List Int
+inventory is fn (records : List List Int, frames : List List Int) -> Record (records : List List Int, runs : List (Int, Int, Int, Int, Int, Int, Boolean, Boolean, Boolean))
   current is (records select-index (4 .. 7)) concat (records select-index (10 .. 13))
   none : List ((Int, Int, Int, Int, Int, Int, Int, Int), List Int, Int, Int, List Int) is Empty
   rows is frames fold none { result, row } result append (binding (row, at (current, entry-count result)))
   occupied : Int is entry-count current
-  memory image-frames checked-records ((31, 8, 11, 73, 4096, occupied), rows)
+  proposed is targets select-index (0 .. occupied)
+  memory image-frames checked-handoff ((31, 8, 11, 73, 4096, occupied), (rows, proposed))
 
 # Four file confirmations, a current three-slot file inventory,
 # up to three stack confirmations, then the separate stack inventory.
@@ -189,7 +192,7 @@ exchange is fn (records : List List Int, frames : List List Int) -> ((Optional (
   d is fill ((after-c, final-live), (tail-key, prior bytes))
   after-d is confirm ((d, final-live), ((14, 5, 42, 0, 2, 2, true), (28672, 4096, 2, 5), at (records, 3)))
   verified is inventory (records, frames)
-  stored is policy elf-loads private-slot-pages (4096, verified select-index (0 .. 3))
+  stored is policy elf-loads private-slot-pages (4096, (verified records) select-index (0 .. 3))
   held is (receipt is Some (tail-key, 14, 56848, 65536), rows is segments, pages is stored)
   delivery is policy elf-loads private-image-delivery ((after-d, final-live), held)
   plan is startup exec plan-loaded-stack ((program, delivery), machine)
@@ -200,8 +203,8 @@ exchange is fn (records : List List Int, frames : List List Int) -> ((Optional (
   after-middle is accept-stack ((middle, plan), at (records, 8))
   top is write-stack ((after-middle, plan), (key2, blank))
   after-top is accept-stack ((top, plan), at (records, 9))
-  pages is startup exec stack-slot-pages (plan, verified select-index (3 .. 6))
-  report is (last is Some key2, pages is pages, access is access, runs is runs)
+  pages is startup exec stack-slot-pages (plan, (verified records) select-index (3 .. 6))
+  report is (last is Some key2, pages is pages, access is access, runs is verified runs)
   approved is startup exec stack-approval ((after-top, plan), (report, granted))
   # Construct only the requested 512-word offer.
   count
