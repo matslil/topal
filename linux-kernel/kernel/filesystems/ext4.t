@@ -5039,12 +5039,17 @@ reservation-matches? is fn (observed : Optional (Int, Int, Int), bounds : (Int, 
     None then false
     Some reserved then reserved = bounds
 
+allocation-current? is fn (
+  (idle : IdleProgram, bounds : (Int, Int, Int), versions : List (Int, Int, Int)),
+  current : (List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), List (Int, Int, Int))
+) -> Boolean
+  (not (empty? versions)) and ((program-idle-versions (idle, current)) = versions)
+
 confirm-allocation is fn (
   (idle : IdleProgram, bounds : (Int, Int, Int), versions : List (Int, Int, Int)),
   (current : (List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), List (Int, Int, Int)), observed : Optional (Int, Int, Int))
 ) -> IdleProgram
-  matched is (reservation-matches? (observed, bounds)) and (not (empty? versions))
-  matched and ((program-idle-versions (idle, current)) = versions)
+  (reservation-matches? (observed, bounds)) and (allocation-current? ((idle, bounds, versions), current))
     false then NoIdleProgram
     true then idle
 
@@ -5055,6 +5060,81 @@ pub program-allocation-confirm is fn (
   allocation
     NoProgramAllocation then NoIdleProgram
     ProposedAllocation fields then confirm-allocation (fields, reply)
+
+# TK-DEC-633. Use only checked file views to select a single queue.
+view-device is fn (
+  (device : Int, media : Int, base : Int, span : Int, inode : Int, generation : Int, size : Int, mode : Int, links : Int)
+) -> (Int, Int)
+  (device, media)
+
+program-device is fn (
+  (object : Int, id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> (Int, Int)
+  view-device view
+
+queue-interval is fn (
+  (device : Int, media : Int), (first : Int, end : Int, stop : Int)
+) -> Optional (Int, Int, Int, Int, Int)
+  Some (device, media, first, end, stop)
+
+shared-queue is fn (
+  (first : (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), rest : List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))),
+  bounds : (Int, Int, Int)
+) -> Optional (Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  source is program-device first
+  shared is rest fold true { ok, row } ok and ((program-device row) = source)
+  shared
+    false then absent
+    true then queue-interval (source, bounds)
+
+queue-views is fn (
+  views : List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), bounds : (Int, Int, Int)
+) -> Optional (Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  views
+    Empty then absent
+    Entry (first, rest) then shared-queue ((first, rest), bounds)
+
+queue-request is fn (
+  (idle : IdleProgram, bounds : (Int, Int, Int), order : List (Int, Int, Int)),
+  (views : List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), versions : List (Int, Int, Int))
+) -> Optional (Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  allocation-current? ((idle, bounds, order), (views, versions))
+    false then absent
+    true then queue-views (views, bounds)
+
+pub program-allocation-request is fn (
+  allocation : ProgramAllocation,
+  current : (List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), List (Int, Int, Int))
+) -> Optional (Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  allocation
+    NoProgramAllocation then absent
+    ProposedAllocation fields then queue-request (fields, current)
+
+queue-confirmed? is fn (
+  expected : (Int, Int, Int, Int, Int), receipt : Optional (Int, Int, Int, Int, Int)
+) -> Boolean
+  receipt
+    None then false
+    Some observed then observed = expected
+
+queue-accepted? is fn (
+  requested : Optional (Int, Int, Int, Int, Int), receipt : Optional (Int, Int, Int, Int, Int)
+) -> Boolean
+  requested
+    None then false
+    Some expected then queue-confirmed? (expected, receipt)
+
+pub program-allocation-accept is fn (
+  allocation : ProgramAllocation,
+  (current : (List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), List (Int, Int, Int)), receipt : Optional (Int, Int, Int, Int, Int))
+) -> IdleProgram
+  queue-accepted? (program-allocation-request (allocation, current), receipt)
+    false then NoIdleProgram
+    true then covered-files allocation
 
 pub program-idle-cover-spans is fn (
   (idle : IdleProgram, current : (List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), List (Int, Int, Int))),

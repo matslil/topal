@@ -1360,6 +1360,28 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4Renewal.test_allocation Ext4Renewal.test_reservation
 ```
 
+### Check the device on a program reservation
+
+The [five-module comparison](test_ext4_queue_reservation.py) adds
+the [ticket driver](../../kernel/drivers/block-tickets.t) to the
+[renewal cases](#check-renewal-of-block-tickets). Check both file
+views, the exact receipt and the supply left over. Try the same
+ticket numbers on another device and on a later media generation.
+Reversing the file order or changing only the inode generation must
+also prevent acceptance.
+
+The [mixed cases](../../step-4-root-block.md#matching-both-files-to-one-device)
+use a second synthetic partition and root lookup. Verify that both
+views and the ordinary interval are available before checking that
+the pair cannot share a queue. The second file already has enough
+tickets. Neither case opens a device or mounts a filesystem.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_queue_reservation.py -f -v \
+  Ext4QueueReservation.test_pair Ext4QueueReservation.test_receipt \
+  Ext4QueueReservation.test_device Ext4QueueReservation.test_generation
+```
+
 ### Check interleaved VFS and ext4 reads
 
 Review the [three windows](test_ext4_program_ranges.py), [storage

@@ -62,6 +62,30 @@ the receipt against the proposal for that same request. This pure
 step cannot distinguish two owners presenting the same state, prevent
 replay of a discarded state or publish a device command.
 
+## TK-BLOCK-PROGRAM-QUEUE-001
+
+TK-DEC-633 binds a [program allocation](#tk-ext4-program-allocation-001)
+to a single [ticket supply](#tk-block-tickets-001). Before asking the
+driver, check the current views and version order against the proposed
+files. Take the device and media generation from the first checked
+view. Require the same pair on every file, including a file needing
+no new tickets. Use the media generation, independently of inode
+generation or mount identity. A mixed pair requires separate device
+ownership and cannot use this operation.
+
+Carry that device and generation with the three boundaries through
+both request and receipt. The driver applies the same supply and
+prefix checks as for an individual reservation. A refusal preserves
+the supply and gives no receipt. At confirmation derive the request
+again from the allocation and current views. Require an actual receipt
+matching all five numbers, even for an empty prefix. Withhold all files
+on disagreement. A failed confirmation after a successful reservation
+does not undo the driver's advance.
+
+Only callers already controlling the interval may use the shorter
+boundary check on its own. The live owner must still protect the
+request and receipt, pin the device and serialize the cursor.
+
 ## TK-VIRTIO-BLOCK-001
 
 TK-DEC-452 accepts a bound storage session and a partition observation

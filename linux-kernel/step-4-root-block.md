@@ -3695,6 +3695,54 @@ These hashes give no execution evidence.
 | Retry | `70c66250301ce1f76e2d92f412145509da30d919dfc5e45aa6e85260474e31e0` |
 | Seven windows | `32bda5ddec325d9d751ebb46a561a1d771dfc98bfe08636d2f60dbda9ee9da32` |
 
+### Matching both files to one device
+
+[TK-DEC-633](design/root-block.md#tk-block-program-queue-001) lets the
+[ext4 owner](kernel/filesystems/ext4.t) derive the device and media
+generation from the checked file views. The [ticket driver](kernel/drivers/block-tickets.t)
+returns both with the three boundaries. Confirmation repeats the
+view check and compares all five fields. The [paired cases](tools/device-tree/README.md#check-the-device-on-a-program-reservation)
+keep the main and interpreter descriptions in reverse storage order.
+
+On device 7, generation 3, the driver returned (7, 3, 25, 35, 37).
+The main file got [25, 31) and the interpreter got [31, 35).
+The next request needed no replacement. It still required an explicit
+receipt for [35, 35). Reusing the first request left [35, 37) intact.
+Receipts for the same boundaries on device 8 or generation 4 withheld
+both files. Changing the split, changing only the inode generation
+or reversing the file observations also prevented confirmation.
+
+The other cases loaded a second synthetic root through the group
+descriptor, bitmap and inode checks. Each lookup returned a valid
+120-byte file. Only the main file needed two new tickets. The ordinary
+allocation proposed [25, 27) from [25, 37). Even though the other
+file retained its old grant, the pair could not use a single queue
+across different devices or generations.
+
+The nested optional result initially passed interpretation but
+exceeded the compiler's supported result types at `-O0`. The request
+and receipt now use one optional five-integer tuple. A second fixture
+needed distinct names for the peer entry and query.
+
+All four cases passed both interpreter modes, hosted x86-64 builds,
+manifests and exact results at `-O0` and `-O2`. The two paired cases
+took 97 seconds and the two mixed cases 92 seconds under 512 MiB
+without swap and 60 seconds per invocation. Both original allocation
+and reservation cases passed under the same conditions in 109 seconds
+after sharing the file view check.
+
+The [source comparisons](tools/device-tree/README.md#compare-the-child-read-inputs)
+identified these inputs after the storage change. The [seven-window
+caller](tools/device-tree/README.md#compare-the-seven-window-inputs-and-expected-answer)
+remained 32,727 bytes with the same expected output. These checks do
+not establish compiled results or live queue ownership.
+
+| Caller | Input SHA-256 |
+| --- | --- |
+| Publication | `37378478bf6f4d9f64462a7986128ccdf472d43637b71820404d9febd8ea16cb` |
+| Retry | `c7bcd29cd393d930b4a09b3ce25c2419be18d2bb26f55e22fba5dabec046c535` |
+| Seven windows | `042b3537e885e8a9f15a3ef98e290720650ffd0e937f79d213afbb40aecf46dd` |
+
 ### Checking idle storage against both file versions
 
 [TK-DEC-612](design/root-block.md#tk-ext4-program-versions-001)

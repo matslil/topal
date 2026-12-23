@@ -581,6 +581,10 @@ format decisions. It passed both interpreter and compiler modes.
 The [reservation decision](step-4-root-block.md#confirming-the-assigned-ticket-range)
 reports the exact prefix assigned to both files and checks a supplied
 confirmation against the original version order and current views.
+The [single-queue check](step-4-root-block.md#matching-both-files-to-one-device)
+binds both files and the receipt to one device and media generation.
+All four hosted cases passed. Live device pinning, queue serialization
+and reservations across devices remain open.
 The [driver and page builder](step-4-root-block.md#reserving-the-split-reads-before-page-construction)
 now check that reservation together for one file. A stale ticket
 proposal withheld the first read. The seven-module comparison passed
