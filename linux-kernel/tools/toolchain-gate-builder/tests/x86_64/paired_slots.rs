@@ -191,7 +191,11 @@ fn expected(piece: usize) -> Record {
     record
 }
 
-fn observed(output: &mut impl Read, piece: usize) -> Record {
+fn observed(
+    output: &mut impl Read,
+    piece: usize,
+    page: frames::Observation,
+) -> (Record, frames::Observation) {
     let mut record = [0; HEADER + WIDTH];
     output.read_exact(&mut record).unwrap();
     let wanted = expected(piece);
@@ -201,7 +205,19 @@ fn observed(output: &mut impl Read, piece: usize) -> Record {
             wanted[i], record[i]
         );
     }
-    record
+    // The Rust mapping is an independent expectation. Return the
+    // separate compiled page read to the Topal inventory comparison.
+    let mut actual = vec![0; WIDTH];
+    output.read_exact(&mut actual).unwrap();
+    assert_eq!(actual, page.data, "model read for piece {piece}");
+    assert_eq!(actual, record[HEADER..], "staged payload for piece {piece}");
+    (
+        record,
+        frames::Observation {
+            data: actual,
+            ..page
+        },
+    )
 }
 
 #[test]
@@ -229,9 +245,18 @@ fn paired_file_and_stack() {
             panic!("missing paired transfer {piece}");
         };
         let slot = owner.apply(frame);
+        let page = owner.observe(slot);
+        let binding = [
+            page.retained[6],
+            page.retained[7],
+            page.instance,
+            page.grant,
+        ];
         input.write_all(frame).unwrap();
-        let record = observed(&mut output, piece);
-        assert_eq!(owner.observe(slot).data, record[HEADER..]);
+        input
+            .write_all(&binding.map(u64::to_le_bytes).concat())
+            .unwrap();
+        let (record, _) = observed(&mut output, piece, page);
         records.push(record);
         pages.clear();
         if piece >= 3 {
@@ -240,24 +265,27 @@ fn paired_file_and_stack() {
                 records.resize(7, [0; HEADER + WIDTH]);
             }
             for (slot, last) in [0, 1, 3].into_iter().enumerate() {
-                records[4 + slot] = observed(&mut output, last);
-                pages.push(owner.observe(slot));
+                let (record, page) = observed(&mut output, last, owner.observe(slot));
+                records[4 + slot] = record;
+                pages.push(page);
             }
         }
         if piece == 6 {
             for last in 4..=6 {
-                records.push(observed(&mut output, last));
-                pages.push(owner.observe(last - 1));
+                let (record, page) = observed(&mut output, last, owner.observe(last - 1));
+                records.push(record);
+                pages.push(page);
             }
         }
         eprintln!("checked paired transfer {}", piece + 1);
         reply = exchange(&root, &records, &pages);
     }
     assert!(matches!(reply, Reply::Delivered));
-    owner.retire();
+    // Keep every grant live through erasure of both compiled arrays.
     drop(input);
     assert_eq!(output.read(&mut [0]).unwrap(), 0);
     assert!(caller.0.wait().unwrap().success());
+    owner.retire();
 
     // Alter only copies after retirement. A stale ticket still fails
     // when the page bytes in both reports match exactly.

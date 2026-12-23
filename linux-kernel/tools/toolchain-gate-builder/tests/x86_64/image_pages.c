@@ -51,6 +51,7 @@ struct Page {
 };
 static struct Page pages[COUNT];
 static unsigned char expected[COUNT][CAPACITY];
+static struct Binding observed[COUNT];
 
 static void initialize(unsigned slot, uint64_t extent, struct Binding held) {
     assert(slot < COUNT && extent > 0 && extent <= WIDTH);
@@ -91,6 +92,67 @@ static void check(unsigned slot, struct Binding current, unsigned op, uint64_t l
         ++accepted;
     else
         ++refused;
+}
+
+static void clear_page(unsigned slot) {
+    for (unsigned i = 0; i < WIDTH; i += 8)
+        check(slot, observed[slot], CLEAR, WIDTH - 1, i, 0, 0, 1);
+    for (unsigned i = 0; i < WIDTH; i += 8)
+        check(slot, observed[slot], COMPARE, WIDTH - 1, i, 0, 0, 1);
+}
+
+void apply_image_page(unsigned slot, const uint64_t binding[4], const uint64_t *triples) {
+    assert(slot < COUNT);
+    struct Binding held = {binding[0], binding[1]};
+    struct Binding live = {binding[2], binding[3]};
+    assert(live.provider == 73 && live.grant == 101 + slot);
+    assert(held.provider == live.provider && held.grant == live.grant);
+    if (!pages[slot].extent) {
+        initialize(slot, WIDTH, held);
+        observed[slot] = live;
+        clear_page(slot);
+    } else {
+        assert(pages[slot].held.provider == held.provider && pages[slot].held.grant == held.grant);
+        assert(observed[slot].provider == live.provider && observed[slot].grant == live.grant);
+    }
+
+    /* Check every old word before modifying any part of the page. */
+    for (unsigned i = 0; i < WIDTH / 8; ++i) {
+        const uint64_t *word = triples + 3 * i;
+        assert(word[0] == 8 * i);
+        check(slot, live, COMPARE, WIDTH - 1, word[0], 0, word[1], 1);
+    }
+    for (unsigned i = 0; i < WIDTH / 8; ++i) {
+        const uint64_t *word = triples + 3 * i;
+        check(slot, live, REPLACE, WIDTH - 1, word[0], word[1], word[2], 1);
+    }
+}
+
+void observe_image_page(unsigned slot, const uint64_t *staged) {
+    assert(slot < COUNT && pages[slot].extent == WIDTH);
+    struct Binding crossed = {observed[slot].provider, observed[slot].grant + 1};
+    check(slot, crossed, COMPARE, WIDTH - 1, 0, 0, staged[0], 0);
+    for (unsigned i = 0; i < WIDTH / 8; ++i)
+        check(slot, observed[slot], COMPARE, WIDTH - 1, 8 * i, 0, staged[i], 1);
+    assert(fwrite(pages[slot].bytes + 1, WIDTH, 1, stdout) == 1);
+}
+
+void release_image_page(unsigned slot) {
+    assert(slot < COUNT && pages[slot].extent == WIDTH);
+    clear_page(slot);
+    pages[slot].extent = 0;
+    pages[slot].held = observed[slot] = (struct Binding){0};
+}
+
+void check_image_page_counts(void) {
+    /* Six full preparations and retirements, seven two-pass writes,
+       then one correct and one crossed check for each observation. */
+    assert(accepted == (6 * 4 + 7 * 2 + 22) * (WIDTH / 8) && refused == 22);
+    for (unsigned slot = 0; slot < COUNT; ++slot) {
+        assert(!pages[slot].extent && !pages[slot].held.grant && !observed[slot].grant);
+        for (unsigned i = 1; i <= WIDTH; ++i)
+            assert(pages[slot].bytes[i] == 0);
+    }
 }
 
 int test_image_page(void) {

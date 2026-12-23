@@ -331,12 +331,14 @@ static void inventory(unsigned start) {
         for (unsigned i = 0; i < WORDS; ++i)
             check(current[slot], COMPARE, 8 * i, 0, contents[slot][i], 1);
         assert(fwrite(storage + 1, extent, 1, stdout) == 1);
+        observe_image_page(slot, contents[slot]);
     }
 }
 
 static void clear_image(unsigned count) {
     for (unsigned slot = 0; slot < count; ++slot) {
         select_slot(slot);
+        release_image_page(slot);
         retire(current[slot], 0);
     }
 }
@@ -351,8 +353,9 @@ static int paired_pages(void) {
         reset(4096);
     }
     for (unsigned piece = 0; piece < 7; ++piece) {
-        uint64_t p[8 + 3 * WORDS];
-        if (fread(p, sizeof p, 1, stdin) != 1) {
+        uint64_t p[8 + 3 * WORDS], binding[4];
+        if (fread(p, sizeof p, 1, stdin) != 1 ||
+            fread(binding, sizeof binding, 1, stdin) != 1) {
             clear_image(held);
             return 1;
         }
@@ -374,7 +377,9 @@ static int paired_pages(void) {
         for (unsigned op = VERIFY; op <= COMPARE; ++op)
             for (unsigned i = 0; i < WORDS; ++i)
                 check(k, op, 8 * i, 0, contents[slot][i], 1);
+        apply_image_page(slot, binding, p + 8);
         assert(fwrite(storage + 1, extent, 1, stdout) == 1);
+        observe_image_page(slot, contents[slot]);
         if (piece >= 3)
             inventory(0);
         if (piece == 6)
@@ -384,6 +389,7 @@ static int paired_pages(void) {
     assert(getchar() == EOF && !ferror(stdin));
     clear_image(held);
     assert(accepted == 21511 && refused == 21);
+    check_image_page_counts();
     return 0;
 }
 

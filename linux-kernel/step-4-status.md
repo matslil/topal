@@ -718,7 +718,9 @@ The [allocator model](step-4-runtime-environments.md#holding-six-pages-in-the-al
 holds six distinct frames through approval and releases partial
 reservations on exhaustion. The [compiled page action](step-4-runtime-environments.md#writing-a-page-without-a-staging-header)
 can write and check a separate header-free payload in a borrowed
-array. The freestanding provider still needs
+array. The [paired exchange](step-4-runtime-environments.md#reading-the-separate-page-at-every-transfer)
+compares all 22 separate reads with the model and staging records.
+The freestanding provider still needs
 to bind and verify actual frames, install the pages and start a
 live process.
 The [requested access ranges](step-4-elf-interpreter.md#computing-the-requested-access-at-entry)

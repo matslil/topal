@@ -1215,6 +1215,35 @@ maximum unsigned word. The separate `private_slot_bytes` selection
 retained the original 2,206 successes and 58 refusals. Both tests
 use ordinary process memory.
 
+### Reading the separate page at every transfer
+
+The [paired test](tools/toolchain-gate-builder/tests/x86_64/paired_slots.rs)
+passes the first and current provider and grant from the allocator
+model alongside each transfer. The [staging caller](tools/toolchain-gate-builder/tests/x86_64/image_slots.c)
+finishes verification before the [page caller](tools/toolchain-gate-builder/tests/x86_64/image_pages.c)
+uses the second compiled object. A fresh array starts filled with
+nonzero bytes. The action clears and verifies every word, checks
+the whole prior page, then compares and replaces each word. The
+second interpreter piece keeps its first binding and prior contents.
+
+Each reply contains the complete 4,160-byte staging record followed
+by the separate 4,096-byte page. Rust checks these against the
+independently constructed layout and model mapping. The new page
+read supplies the payload to the Topal binding check. The model
+holds its grants until both compiled arrays have been erased and
+the caller has exited successfully.
+
+The exact `paired_slots::paired_file_and_stack` selection passed
+in 243 seconds with the [same bounded Cargo profile](#passing-the-file-offers-to-two-storage-slots).
+The new instance accepted 30,720 word operations. Six preparations
+and retirements took 24 passes, seven transfers took 14 passes
+and 22 independent reads took 22 passes, each of 512 words.
+All 22 comparisons with a different grant failed without mutation.
+All page reads matched. Both object identities and resource bounds
+were unchanged. This establishes the byte flow through ordinary
+arrays. It leaves the live binding from a physical frame to a
+borrowed region and the subsequent address space transition open.
+
 ### Distinguishing reader loss from a failed load
 
 The [two readers](tools/device-tree/README.md#check-entry-from-private-reads)
