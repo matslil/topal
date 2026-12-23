@@ -126,6 +126,7 @@ main-slots is empty-slots append first-slot append middle-slot
 snapshots is main-slots append last-slot
 held is (receipt is Some (last-key, 14, 65040, 65536), rows is all-rows, pages is snapshots)
 deliver-image is policy elf-loads private-image-delivery
+step is policy elf-loads private-image-step
 delivery is deliver-image ((after-d, final-live), held)
 loaded is delivery loaded
 """
@@ -162,16 +163,25 @@ class ExecRanges(PublishedComparison):
         self.compare_rows([
             ("pinned main", display(Some((SOURCE, PATH, 8, 32768, 493, 41)))),
             ("pinned retained", display(Some((8, 41, LINK, 5, 4096, 365, 42)))),
+            ("step (session, live)", "ReadImageFile"),
             ("ask-read front", display(Some((41, FIRST, 0, 232)))),
             ("stage-image ((session, live), (answer-read partial, first-blank))", NO_IMAGE),
+            ("step (first-piece, first-live)", "ObserveImagePage"),
             ("matches? (offer-image (first-piece, first-live), first-reply)", "true"),
+            ("step (after-a, second-live)", "FillImageZeros"),
             ("ask-read main-tail", "None"),
+            ("step (second-piece, second-live)", "ObserveImagePage"),
             ("matches? (offer-image (second-piece, second-live), second-reply)", "true"),
+            ("step (after-b, third-live)", "ReadImageFile"),
             ("ask-read peer-window", display(Some((42, SECOND, 0, 2)))),
+            ("step (third-piece, third-live)", "ObserveImagePage"),
             ("matches? (offer-image (third-piece, third-live), third-reply)", "true"),
+            ("step (after-c, fourth-live)", "FillImageZeros"),
             ("ask-read peer-tail", "None"),
+            ("step (fourth-piece, fourth-live)", "ObserveImagePage"),
             ("matches? (offer-image (fourth-piece, fourth-live), fourth-reply)", "true"),
             ("matches? (offer-image (fourth-piece, fourth-live), third-reply)", "false"),
+            ("step (after-d, final-live)", "ObserveImageStorage"),
             ("loaded proposal", display(PROPOSAL)),
             ("delivery supply", display(Some((31, 8, 4096, 15, 16, 1)))),
             ("ready", PREPARED),
@@ -188,26 +198,38 @@ matches? is fn (
 """)
 
     def test_failed(self):
+        # Only NoPrivateImage reports ImageDiscarded. Inspect the
+        # action without rendering each complete image union.
+        attempts = [
+            "stage-image ((after-b, live), (answer-read whole, third-blank))",
+            "stage-image ((after-b, live), (answer-read refused, third-blank))",
+            "stage-image ((after-b, live), (answer-read cancelled, third-blank))",
+            "stage-image ((after-c, live), (answer-read peer-tail, third-blank))",
+            "stage-image ((after-c, live), (answer-read peer-tail, renamed))",
+            "stage-image ((after-c, retired), (answer-read peer-tail, retained))",
+            "confirm-image ((fourth-piece, retired), Some fourth-reply)",
+        ]
         self.compare_rows([
-            ("stage-image ((after-b, live), (answer-read whole, third-blank))", NO_IMAGE),
-            ("stage-image ((after-b, live), (answer-read refused, third-blank))", NO_IMAGE),
-            ("stage-image ((after-b, live), (answer-read cancelled, third-blank))", NO_IMAGE),
-            ("stage-image ((after-c, live), (answer-read peer-tail, third-blank))", NO_IMAGE),
-            ("stage-image ((after-c, live), (answer-read peer-tail, renamed))", NO_IMAGE),
+            *((f"step ({attempt}, live)", "ImageDiscarded") for attempt in attempts),
+            ("step (after-c, retired)", "ImageUnavailable"),
+            ("step (fourth-piece, retired)", "ImageUnavailable"),
+            ("step (after-d, retired)", "ImageUnavailable"),
+            ("step (after-d, final-live)", "ObserveImageStorage"),
             ("no-work part", "None"),
             ("no-work read", "None"),
-            ("stage-image ((after-c, retired), (answer-read peer-tail, retained))", NO_IMAGE),
             ("offer-image (fourth-piece, retired)", "None"),
-            ("confirm-image ((fourth-piece, retired), Some fourth-reply)", NO_IMAGE),
+            ("bad", NO_IMAGE),
+            ("step (bad, live)", "ImageDiscarded"),
             ("revoked proposal", "None"),
             ("expired supply", "None"),
+            ("begin-stack (make-plan ((program, expired), machine-report))", "NoStackLoad"),
             ("invalid proposal", "None"),
             ("stage ((program, invalid), machine-report)", NO_ENTRY),
             ("stage ((program, damaged), machine-report)", NO_ENTRY),
             ("stage ((program, pending), machine-report)", NO_ENTRY),
             ("close-files refused", CLOSED),
             ("key-of ready", display(KEY)),
-        ], """
+        ], OPERATIONS + """
 refused is confirm-read ((peer-window, source), (Some (41, 0, 2), source, done))
 cancelled is stop-read short
 renamed is ((31, 8, 14, 28672), other-page)

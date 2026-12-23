@@ -3105,6 +3105,13 @@ and the [separate read-only admission check](#check-mounted-file-placement).
 Check that each current owner report comes from the reader keys
 and original decisions. Closing both readers before ticket 14 must
 block even the final zero fill, which requests no bytes.
+Compare the [next action](#check-every-private-image-page) for the
+main and interpreter. Each requires a file read followed by a zero
+fill, with an independent observation after each piece. Only a
+discarded construction can return `ImageDiscarded`. Keep a direct
+comparison of the failed image alongside that result. Check reader
+loss before the final fill, during confirmation and after completion.
+The expired delivery must supply neither a grant nor a stack load.
 Check that a storage report through ticket 13 cannot approve the
 construction completed at ticket 14, even with identical page bytes.
 Check the [three page snapshots](../../step-4-runtime-environments.md#rechecking-all-three-file-pages-before-entry)
@@ -3513,6 +3520,13 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
 Review the [image cases](test_elf_image.py), [shared page data](test_elf_pages.py)
 and [load policy](../../kernel/policy/elf-loads.t). Only the policy
 module and a numeric caller with fixed byte lists enter the workspace.
+For the [next action](../../design/elf-placement.md#tk-linux-elf-image-step-001)
+expect two file reads and two zero fills. Require a separate page
+observation after each piece and a complete storage report after the
+fourth. Change the successor during every step, then withhold the
+caller or change the file list at the end. An unavailable observation
+and a failed transition must give distinct answers. Check that the
+request for a storage report cannot substitute for a valid report.
 Compare the [complete inventory](../../step-4-elf-interpreter.md#checking-every-private-page-at-handoff)
 against two independent observations. A short page budget must
 prevent admission. Check the first page again after confirming the
@@ -3528,7 +3542,7 @@ image must withhold the remaining supply.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_elf_image.py -f -v \
-  ElfImage.test_supply ElfImage.test_inventory ElfImage.test_snapshot ElfImage.test_ownership
+  ElfImage.test_steps ElfImage.test_supply ElfImage.test_inventory ElfImage.test_snapshot ElfImage.test_ownership
 ```
 
 ## Check mounted file placement

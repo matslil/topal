@@ -32,6 +32,37 @@ class ElfImage(PublishedComparison):
         body = source + REPORT + extra + "\n(\n  " + ",\n  ".join(calls) + "\n)\n"
         self.compare_text(body, POLICY, [LOADS], "(" + ", ".join(expected) + ")", check_file=True)
 
+    def test_steps(self):
+        # TK-DEC-639. The same absent read occurs at each zero piece,
+        # during confirmation, at completion and on owner loss.
+        cases = []
+        for i, state in enumerate(("initial", "after0", "after1", "after2")):
+            cases.extend([
+                (f"step ({state}, current)", "ReadImageFile" if i < 2 else "FillImageZeros"),
+                (f"step (change{i}, current)", "ObserveImagePage"),
+                (f"step ({state}, stale)", "ImageUnavailable"),
+                (f"step (change{i}, stale)", "ImageUnavailable"),
+            ])
+        self.compare_rows([*cases,
+            ("step (after3, current)", "ObserveImageStorage"),
+            ("step (after3, stale)", "ImageUnavailable"),
+            ("step (after3, live)", "ImageUnavailable"),
+            ("step (after3, absent-source)", "ImageUnavailable"),
+            ("step (denied, current)", "ImageDiscarded"),
+            ("step (rejected, current)", "ImageDiscarded"),
+            ("rejected", FAILED),
+            ("failed proposal", "None"),
+            ("ready proposal", display(PROPOSAL)),
+        ], """
+step is policy elf-loads private-image-step
+stale is current with (successor is Some (31, 9))
+missing : Optional (Int, Int, Int, Int, Int, Int) is None
+absent-source is current with (running is missing)
+denied is begin-image ((reserved, copied), (current, 21, 24, 64, 2))
+rejected is confirm-image ((change3, current), observed2)
+failed is check-image ((after3, current), report with (pages is empty-slots))
+""")
+
     def test_supply(self):
         # TK-DEC-635. Four pieces occupy only two pages. A zero fill
         # advances the ticket even when the last page remains blank.

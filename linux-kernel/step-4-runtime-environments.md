@@ -648,6 +648,33 @@ builds, manifests and exact results at `-O0` and `-O2` under 512 MiB
 without swap and 60 seconds per invocation. These synthetic checks
 cannot establish live ownership, protection or serialization.
 
+### Distinguishing reader loss from a failed load
+
+The [two readers](tools/device-tree/README.md#check-entry-from-private-reads)
+use the [image action](step-4-elf-interpreter.md#choosing-the-next-private-image-action)
+to distinguish two failures. After reader closure the pending zero
+fill, staged page and completed file construction all reported
+`ImageUnavailable`. The owner received no request, page offer,
+entry proposal, remaining supply or stack load. With both readers
+present the same completed construction requested the full storage
+report.
+
+Seven failed transitions cover the wrong file answer, a refused or
+cancelled read, a blank or renamed interpreter page and staging or
+confirming after closure. The comparison now checks the
+`ImageDiscarded` action for each transition. Only `NoPrivateImage`
+returns that action. A separate incorrect page confirmation checks
+both the union result and its action directly. The successful control
+alternates file reads and zero fills with four page observations.
+
+The revised `ExecRanges.test_failed`, `test_delivery`, `test_storage`
+and `test_publication` passed both interpreter modes, hosted x86-64
+builds, manifests and exact results
+at `-O0` and `-O2` under 512 MiB without swap and 60 seconds per
+invocation. The earlier comparisons printed each full union directly.
+Their missing optimized results and the cause of signal 15 remain
+unknown. These checks use synthetic readers and private byte lists.
+
 ## Looking up the main executable
 
 [TK-DEC-437 and 438](design/exec-input.md#tk-x64-exec-lookup-001) use

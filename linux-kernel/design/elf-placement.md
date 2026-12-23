@@ -396,6 +396,28 @@ still bind slots to distinct private frames, serialize updates, keep
 the observations current, erase abandoned data and control installation
 and final permissions. These rules use the target's supplied page width.
 
+## TK-LINUX-ELF-IMAGE-STEP-001
+
+TK-DEC-639 tells the storage owner which observation the
+[private image](#tk-linux-elf-private-image-001) needs next. An
+absent file read alone cannot distinguish these cases.
+
+| State with current owners | Next action |
+| --- | --- |
+| No construction remains | Discard the attempt and retire its resources. |
+| Pending file piece | Request only the designated file bytes. |
+| Pending zero piece | Prepare the zero fill without a file read. |
+| Staged change with a current offer | Obtain an independent observation of the written page. |
+| Completed load with matching page and ticket counts | Obtain the full storage report. |
+| Any other combination, including lost ownership | Withhold all work and abandon the attempt. |
+
+Use the same load, offer and owner checks as delivery. A lost
+observation of an existing construction is distinct from a failed
+transition that returned no image. Neither permits continuing.
+Recheck the live inputs when acting on the answer. The step cannot
+confirm a page, consume a ticket, replace the full storage report
+or authorize an entry. It carries no addresses, bytes or authority.
+
 ## TK-LINUX-ELF-IMAGE-SUPPLY-001
 
 TK-DEC-635 lets the [private image owner](#tk-linux-elf-private-image-001)

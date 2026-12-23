@@ -1759,6 +1759,73 @@ image-budget? is fn (
   same is (count = reported) and (next = (last + 1))
   same and ((next <= stop) and (slots >= 0))
 
+# TK-DEC-639. A missing read can also mean zero fill, a staged
+# change, completion or a lost reader. Never infer success from it.
+pub PrivateImageStep is Enum (ImageDiscarded, ImageUnavailable, ReadImageFile, FillImageZeros, ObserveImagePage, ObserveImageStorage)
+
+# Only segment-piece constructs an available part. Its source flag
+# distinguishes a zero interval from an actual file request.
+image-piece-step is fn (
+  (tag : Int, object : Int, description : Int, index : Int, used : Int, count : Int, zero : Boolean)
+) -> PrivateImageStep
+  zero
+    true then FillImageZeros
+    false then ReadImageFile
+
+image-inventory-step is fn (
+  (session : LoadSession, previous : Optional ((Int, Int, Int, Int), List Int), last : Int),
+  (budget : (Int, Int, Int, Int), prior : List ((Int, Int, Int, Int), Int, List Int), live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int)))
+) -> PrivateImageStep
+  result is load-result (session, live)
+  result proposal
+    None then ImageUnavailable
+    Some proposal then counted-image-step (previous, (budget, prior, last))
+
+counted-image-step is fn (
+  previous : Optional ((Int, Int, Int, Int), List Int),
+  (budget : (Int, Int, Int, Int), prior : List ((Int, Int, Int, Int), Int, List Int), last : Int)
+) -> PrivateImageStep
+  previous
+    None then ImageUnavailable
+    Some page then inventory-step (budget, ((entry-count prior) + 1, last))
+
+inventory-step is fn (budget : (Int, Int, Int, Int), counts : (Int, Int)) -> PrivateImageStep
+  image-budget? (budget, counts)
+    true then ObserveImageStorage
+    false then ImageUnavailable
+
+finished-image-step is fn (
+  pages : PageLoad,
+  (budget : (Int, Int, Int, Int), prior : List ((Int, Int, Int, Int), Int, List Int), live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int)))
+) -> PrivateImageStep
+  pages
+    NoPageLoad then ImageUnavailable
+    LoadingPages fields then image-inventory-step (fields, (budget, prior, live))
+
+building-image-step is fn (
+  (pages : PageLoad, budget : (Int, Int, Int, Int), prior : List ((Int, Int, Int, Int), Int, List Int)),
+  live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))
+) -> PrivateImageStep
+  request is page-load-next (pages, live)
+  request part
+    Some piece then image-piece-step piece
+    None then finished-image-step (pages, (budget, prior, live))
+
+staged-image-step is fn (
+  image : PrivateImage, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))
+) -> PrivateImageStep
+  private-image-offer (image, live)
+    None then ImageUnavailable
+    Some offer then ObserveImagePage
+
+pub private-image-step is fn (
+  image : PrivateImage, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))
+) -> PrivateImageStep
+  image
+    NoPrivateImage then ImageDiscarded
+    BuildingImage fields then building-image-step (fields, live)
+    UpdatingImage fields then staged-image-step (image, live)
+
 complete-image? is fn (
   (session : LoadSession, previous : Optional ((Int, Int, Int, Int), List Int), last : Int),
   (budget : (Int, Int, Int, Int), prior : List ((Int, Int, Int, Int), Int, List Int), observed : List ((Int, Int, Int, Int), Int, List Int))

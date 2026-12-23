@@ -1267,6 +1267,40 @@ With the changed policy the combined input SHA-256 is
 `c2ddfdc24982f92e47f3708332fdec1a84f3b110ec0ce883f4e056e8869a179b`.
 This identifies inputs only.
 
+### Choosing the next private image action
+
+[TK-DEC-639](design/elf-placement.md#tk-linux-elf-image-step-001)
+adds a decision for the [image owner](kernel/policy/elf-loads.t).
+The [two-page case](tools/device-tree/README.md#check-every-private-image-page)
+required two file reads and two zero fills. After each piece the
+decision requested a separate page observation. After the fourth
+confirmation it requested a storage report. An empty inventory still
+withheld the entry proposal. The request alone cannot establish
+possession of any page.
+
+Changing the successor before or during any of the four writes gave
+`ImageUnavailable`. Losing the caller or changing the file list at
+completion had the same result. A short grant and a confirmation
+for the wrong piece both gave `ImageDiscarded`. The latter also
+returned `NoPrivateImage` in the direct comparison.
+
+An initial helper used three operands. Passing the page count and
+last ticket as a pair corrected the declaration. All five image
+cases passed both interpreter paths, hosted x86-64 builds, manifests
+and exact results at `-O0` and `-O2` under 512 MiB without swap and
+60 seconds per invocation. The [paired case](step-4-runtime-environments.md#distinguishing-reader-loss-from-a-failed-load)
+checks alternating reads and zero fills with two file owners.
+The [isolated ticket calculation](#checking-the-ticket-sum-at-full-word-width)
+still passed the compiler test with the complete revised module
+under 1,455 MiB without swap. Its 768-byte bound covers only that
+arithmetic predicate.
+
+The [seven-window input check](tools/device-tree/README.md#compare-the-seven-window-inputs-and-expected-answer)
+gave SHA-256 `51fb93e517443d5c6695206f53eaec844e15700998aa3c256c0a4cf3f6f59402`
+with the revised policy. The 32,727-byte caller and expected output
+are unchanged. This source comparison leaves execution of that
+combined ext4 case unverified on this revision.
+
 ### Passing the remaining capacity to the stack
 
 [TK-DEC-635](design/elf-placement.md#tk-linux-elf-image-supply-001)

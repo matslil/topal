@@ -691,9 +691,12 @@ The [stack receives the remaining tickets and slots](step-4-runtime-environments
 from the file image. [Every stack operation](step-4-runtime-environments.md#carrying-the-file-delivery-through-every-stack-operation)
 requires the original usable window and capacity even when two
 different reservations produce the same entry and page keys.
-The original failure-path comparison and its extension to check
-withdrawal of the reservation both lack optimized results after
-signal 15.
+The [next action](step-4-elf-interpreter.md#choosing-the-next-private-image-action)
+distinguishes a read, a zero fill, a pending confirmation, the final
+storage check and two failure states. The [revised failure cases](step-4-runtime-environments.md#distinguishing-reader-loss-from-a-failed-load)
+passed both hosted compiler levels, including withdrawal of the
+reservation. The earlier cases stopped before confirming the optimized
+build after signal 15. The cause remains unknown.
 The [x86-64 adapter](step-4-runtime-environments.md#checking-the-entry-after-loading)
 uses those exact bounds and rechecks the name and both vectors.
 One missing byte of usable stack prevents the entry proposal.
