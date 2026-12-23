@@ -18,7 +18,6 @@ received is {display(KEY)}
 key is key-of ready
 before is (initial, saved)
 change is offer (before, key)
-current is stage ((program, latest), machine-report)
 """
 PUBLISH = """
 outcome is finish (before, (change, closed, approved))
@@ -27,6 +26,7 @@ filtered is plan outcome
 running is confirm (waiting, (31, 8, true))
 """
 COMMIT = PROGRAM + "latest is finish-load (after-d, live)\n" + PREPARE + """
+current is stage ((program, latest), machine-report)
 approval is startup exec entry-approval
 approved is approval ((ready, current), received)
 """ + PUBLISH

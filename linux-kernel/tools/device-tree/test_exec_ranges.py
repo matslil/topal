@@ -129,12 +129,14 @@ deliver-image is policy elf-loads private-image-delivery
 delivery is deliver-image ((after-d, final-live), held)
 loaded is delivery loaded
 """
-PROGRAM = COPY + FILE_INPUTS + CONTENT + READERS + IMAGE + PIN + PADDING + PRIVATE + INVENTORY + READY
+PROGRAM = COPY + FILE_INPUTS + CONTENT + READERS + IMAGE + PIN + PADDING + PRIVATE + INVENTORY
 STORAGE = """
 earlier is held with (receipt is Some (last-key, 13, 65040, 65536))
 before-tail is main-slots append (last-key, 13, other-page)
-incomplete is check-image ((after-c, third-live), earlier with (pages is before-tail))
-outdated is check-image ((after-d, final-live), earlier)
+pending-files is deliver-image ((after-c, third-live), earlier with (pages is before-tail))
+incomplete is pending-files loaded
+old-files is deliver-image ((after-d, final-live), earlier)
+outdated is old-files loaded
 refreshed is deliver-image ((after-d, observe (admitted, (keys last-readers, original, fresh))), held)
 latest is refreshed loaded
 changed-text is (first-page select-index (1 .. 4096)) prepend 0
@@ -150,7 +152,8 @@ class ExecRanges(PublishedComparison):
 
     def compare_rows(self, cases, setup="", *, publication=False):
         calls, expected = zip(*cases, strict=True)
-        body = PROGRAM + setup + "\n(\n  " + ",\n  ".join(calls) + "\n)\n"
+        preparation = "" if publication else READY
+        body = PROGRAM + preparation + setup + "\n(\n  " + ",\n  ".join(calls) + "\n)\n"
         modules = [BOOT, *PLANS, DESCRIPTORS, FILE] if publication else [*PLANS, FILE]
         self.compare_text(body, LIBRARIES + VFS_LIBRARY, modules,
                           "(" + ", ".join(expected) + ")", check_file=True)
@@ -258,24 +261,33 @@ exchanged is check-image ((after-d, final-live), held with (pages is swapped))
 """)
 
     def test_publication(self):
-        bindings = [STORAGE, PREPARE, OPERATIONS]
+        bindings = [STORAGE, OPERATIONS, """
+original-plan is make-plan ((program, delivery), machine-report)
+ready is plan-entry original-plan
+current is make-plan ((program, refreshed), machine-report)
+""", PREPARE]
         first, stop, memory = expected_pages(0, 0)
         self.assertEqual((first, stop), (61440, 65536))
         observed = bind_observation(self, "stack", bytes(memory), bindings)
         bindings.append(f"""
 stack-key is (31, 8, 15, 61440)
-stack-start is begin-stack (ready, delivery supply)
+stack-start is begin-stack original-plan
 candidate is write-stack ((stack-start, current), (stack-key, pad4096))
 stack-copy is {observed}
 confirmed is accept-stack ((candidate, current), (stack-key, stack-copy))
 empty-stack : List ((Int, Int, Int, Int), List Int) is Empty
-stack-report is (supply is refreshed supply, last is Some stack-key, pages is empty-stack append (stack-key, stack-copy))
+stack-report is (last is Some stack-key, pages is empty-stack append (stack-key, stack-copy))
 approved is approve-stack ((confirmed, current), (stack-report, received))
 """)
         self.compare_rows([
             ("ask-stack (stack-start, current)", display(Some((31, 8, 15, 61440)))),
             ("approved", display(KEY)),
-            ("begin-stack (ready, changed-files supply)", "NoStackLoad"),
+            ("begin-stack changed-entry", "NoStackLoad"),
+            ("ask-stack (stack-start, changed-entry)", "None"),
+            ("ask-stack (stack-start, crossed)", "None"),
+            ("ask-stack (stack-start, no-entry)", "None"),
+            ("key-of (plan-entry crossed)", display(KEY)),
+            ("key-of (plan-entry no-entry)", "None"),
             ("drops filtered", display(DROP)),
             ("visible waiting", "None"),
             ("visible running", display(NEW)),
@@ -321,15 +333,15 @@ approved is approve-stack ((confirmed, current), (stack-report, received))
 access is Some ({display(GROUP)}, (31, 8, 72, true))
 active is visible running
 published is retain (ready, active)
-early is stage ((program, incomplete), machine-report)
+early is make-plan ((program, pending-files), machine-report)
 denied is approve-stack ((confirmed, early), (stack-report, received))
 refusal is finish (before, (change, closed, denied))
 kept is plan refusal
-old-entry is stage ((program, outdated), machine-report)
+old-entry is make-plan ((program, old-files), machine-report)
 old-decision is approve-stack ((confirmed, old-entry), (stack-report, received))
 old-result is finish (before, (change, closed, old-decision))
 old-plan is plan old-result
-changed-entry is stage ((program, damaged-main), machine-report)
+changed-entry is make-plan ((program, changed-files), machine-report)
 changed-decision is approve-stack ((confirmed, changed-entry), (stack-report, received))
 changed-result is finish (before, (change, closed, changed-decision))
 changed-plan is plan changed-result
@@ -342,16 +354,17 @@ late-report is stack-report with (pages is empty-stack append (stack-key, dirty)
 late-decision is approve-stack ((confirmed, current), (late-report, received))
 late-result is finish (before, (change, closed, late-decision))
 late-plan is plan late-result
-crossed-report is stack-report with (supply is Some (31, 8, 4096, 14, 16, 1))
-crossed-decision is approve-stack ((confirmed, current), (crossed-report, received))
+crossed-files is refreshed with (supply is Some (31, 8, 4096, 14, 16, 1))
+crossed is make-plan ((program, crossed-files), machine-report)
+crossed-decision is approve-stack ((confirmed, crossed), (stack-report, received))
 crossed-result is finish (before, (change, closed, crossed-decision))
 crossed-plan is plan crossed-result
 last-keys is keys last-readers
 other-mode is Some (8, 41, loader, 5, 4096, 493, 42)
 changed-keys is last-keys with (retained is other-mode)
 no-owners is observe (admitted, (changed-keys, original, fresh))
-no-files-held is check-image ((after-d, no-owners), held)
-no-entry is stage ((program, no-files-held), machine-report)
+no-files-held is deliver-image ((after-d, no-owners), held)
+no-entry is make-plan ((program, no-files-held), machine-report)
 lost-approval is approve-stack ((confirmed, no-entry), (stack-report, received))
 lost-result is finish (before, (change, closed, lost-approval))
 lost-plan is plan lost-result

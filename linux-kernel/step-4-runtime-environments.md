@@ -612,6 +612,42 @@ signal 15 for its direct child before confirming the `-O2` build.
 The cause and optimized result remain open. These synthetic checks
 leave live allocation, serialization and publication unverified.
 
+### Carrying the file delivery through every stack operation
+
+[TK-DEC-638](design/exec-input.md#tk-x64-exec-stack-plan-001)
+moves the choice of entry and remaining supply into the
+[x86-64 startup module](kernel/arch/x86_64/startup/exec.t). It takes
+one file delivery and prepares a stack plan with the copied request
+and current machine report. Every operation requires a current plan.
+The independent page report now supplies the last key and page
+observations. The plan carries the grant throughout.
+
+The [three-page comparison](tools/device-tree/README.md#check-stack-confirmation-and-approval)
+changed the usable lower bound from 56848 to 56847 in one plan and
+increased the slot count from three to four in another. Both passed
+the complete entry comparison and started with the same ticket 71
+at 53248. Switching plans after the first page withheld the request,
+staging decision, offered bytes and confirmation for the middle page.
+Switching only at the end withheld approval. The unchanged plan
+completed all three pages and passed approval.
+
+The [paired readers](tools/device-tree/README.md#check-entry-from-private-reads)
+supplied the original and current file deliveries. A changed first
+main byte or a lost interpreter decision withheld the stack ticket.
+An earlier first ticket of 14 still gave the same descriptor key.
+It could neither continue the pending stack nor authorize descriptor
+release. The matching plan admitted ticket 15 and the expected
+auxiliary bytes became available after startup confirmation.
+
+The directory interpreter initially rejected a tuple parameter
+containing the entry union. Binding its fields separately preserved
+the comparison. All eight stack cases, the paired storage and
+publication cases and the five [descriptor and procfs controls](tools/device-tree/test_loaded_commit.py)
+passed the two interpreter paths, hosted x86-64
+builds, manifests and exact results at `-O0` and `-O2` under 512 MiB
+without swap and 60 seconds per invocation. These synthetic checks
+cannot establish live ownership, protection or serialization.
+
 ## Looking up the main executable
 
 [TK-DEC-437 and 438](design/exec-input.md#tk-x64-exec-lookup-001) use

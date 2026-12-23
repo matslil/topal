@@ -393,6 +393,33 @@ the original grant. It cannot grant the same slots or tickets again.
 Only the live owner can ensure that both deliveries refer to one
 serialized allocation and dispose of the unused suffix.
 
+## TK-X64-EXEC-STACK-PLAN-001
+
+TK-DEC-638 binds the [stack operation](#tk-x64-exec-stack-001)
+to a complete [file delivery](elf-placement.md#tk-linux-elf-image-supply-001).
+Use the copied request, that delivery and current processor and task
+observations to prepare one plan. Derive the entry from its loaded
+program and validate the remaining grant against that entry. Keep
+the exact usable byte interval, the initial page key, the exclusive
+ticket limit, the number of supplied slots and the end of the last
+occupied page. No page key or entry follows from an invalid plan.
+
+At each request, stage, offer, confirmation and final decision,
+require a plan from the current delivery. Match all retained fields
+and the complete [entry](#tk-x64-exec-loaded-001) against the original.
+Changing an unused part of the window can leave every stack byte,
+page key and descriptor key unchanged. That is still a different
+reservation. A larger grant cannot replace the original during a
+write. Withhold the page or approval on any difference. Discard a
+failed confirmation. The final decision still needs the complete
+independent page report and owner approval.
+
+The storage owner must repeat delivery from the same private image
+with current readers and observations. It must serialize the checks
+and keep all backing private. Neither a plan nor equality of two
+plans proves those facts. Other targets can apply the same checks
+with their own page size and startup layout.
+
 ## TK-VFS-PROGRAM-IMAGE-001
 
 TK-DEC-435 extends [image replacement](repeated-static-exec.md#tk-vfs-process-image-001)

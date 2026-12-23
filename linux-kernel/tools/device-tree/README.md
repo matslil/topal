@@ -3117,7 +3117,10 @@ For ticket 15 review the [independent stack observation](test_stack_load.py)
 and the [shared budget](../../step-4-runtime-environments.md#sharing-file-and-stack-capacity).
 Expect one slot and the interval `[15,16)` from the four initial slots
 and `[11,16)`. Report ticket 14 as available at approval with all pages
-unchanged. Expect no descriptor release or successor auxiliary bytes.
+unchanged. This alternative must still produce the same descriptor key.
+It must withhold the pending stack ticket, descriptor release and
+successor auxiliary bytes. Withdrawing the interpreter decision or
+changing the first file page must also withhold the pending ticket.
 Check that changing the earlier main page, last filename byte or retained
 interpreter mode preserves the marked descriptor and denies the
 successor's procfs data. Test the changed filename byte twice, during
@@ -3303,10 +3306,17 @@ and 4096-byte page size. With all pages confirmed, omit the grant
 or change one field at a time, including increases in slots or in
 the exclusive end. Only the original grant can pass.
 
+For the [stack plan](../../design/exec-input.md#tk-x64-exec-stack-plan-001),
+lower the usable byte boundary by one or add one unused slot.
+Check that each plan independently starts with the same ticket and
+passes the complete entry comparison. Switch plans partway through
+the original stack. Expect refusal at request, stage, offer,
+confirmation and approval. Keep the matching control.
+
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_stack_load.py -f -v \
   StackLoad.test_delivery StackLoad.test_receipt StackLoad.test_keys StackLoad.test_current \
-  StackLoad.test_supply StackLoad.test_inventory StackLoad.test_contents
+  StackLoad.test_supply StackLoad.test_reservation StackLoad.test_inventory StackLoad.test_contents
 ```
 
 ## Check the ordinary x86-64 auxiliary vector

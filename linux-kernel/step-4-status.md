@@ -688,7 +688,9 @@ A [changed main page](step-4-runtime-environments.md#rechecking-all-three-file-p
 earlier storage report for the same final file page or changed stack
 terminator leaves the original process and marked descriptor intact.
 The [stack receives the remaining tickets and slots](step-4-runtime-environments.md#sharing-file-and-stack-capacity)
-from the file image and requires the same reservation at approval.
+from the file image. [Every stack operation](step-4-runtime-environments.md#carrying-the-file-delivery-through-every-stack-operation)
+requires the original usable window and capacity even when two
+different reservations produce the same entry and page keys.
 The original failure-path comparison and its extension to check
 withdrawal of the reservation both lack optimized results after
 signal 15.

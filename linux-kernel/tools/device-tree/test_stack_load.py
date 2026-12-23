@@ -10,6 +10,8 @@ from test_stack_pages import ZERO_PAGE, expected_pages
 
 
 OPERATIONS = """
+make-plan is startup exec plan-loaded-stack
+plan-entry is startup exec stack-entry
 begin-stack is startup exec stack-begin
 ask-stack is startup exec stack-next
 write-stack is startup exec stack-stage
@@ -18,10 +20,13 @@ accept-stack is startup exec stack-confirm
 approve-stack is startup exec stack-approval
 """
 START = f"""
-window is observed with (low is 56848, adjustment is 8191)
-chosen is stage ((program, proposal), window)
+copied is startup exec request-load program
+loaded is (proposal is proposal, low is 56848, high is 65536, arguments is copied arguments, environment is copied environment, filename is copied filename)
+machine-report is (owner is (31, 8), adjustment is 8191, machine is cpu, task is ids, entropy is random)
 supply is Some (31, 8, 4096, 71, 74, 3)
-initial is begin-stack (chosen, supply)
+delivery is (loaded is loaded, supply is supply)
+chosen is make-plan ((program, delivery), machine-report)
+initial is begin-stack chosen
 granted is {display(KEY)}
 lost : Optional (Int, Int, Int, Int) is None
 unknown : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int) is None
@@ -29,6 +34,10 @@ unknown : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int) is None
 KEYS = [(31, 8, 71, 53248), (31, 8, 72, 57344), (31, 8, 73, 61440)]
 FAILED = "NoStackLoad"
 NO_CHANGE = "NoStackChange"
+
+
+def with_supply(grant):
+    return f"make-plan ((program, delivery with (supply is {grant})), machine-report)"
 
 
 def bind_observation(case, label, page, bindings):
@@ -70,7 +79,7 @@ bottom is (key0, observed0)
 middle is (key1, observed1)
 top is (key2, observed2)
 stack-pages is no-pages append bottom append middle append top
-report is (supply is supply, last is Some key2, pages is stack-pages)
+report is (last is Some key2, pages is stack-pages)
 approved is approve-stack ((after2, chosen), (report, granted))
 """)
         body = "\n".join(bindings) + setup + "\n(\n  " + ",\n  ".join(calls) + "\n)\n"
@@ -113,14 +122,14 @@ bad is write-stack ((after0, chosen), (key1, dirty))
 """)
 
     def test_keys(self):
+        grants = [display(Some((31, 8, 4096, *grant))) for grant in
+                  [(71, 73, 3), (71, 74, 2), (71, 80, 0), (71, 80, -1), (0, 4, 4)]]
+        large = with_supply("Some (31, 8, 4096, 71, 80, 18446744073709551616)")
         self.compare_rows([
-            ("begin-stack (chosen, Some (31, 8, 4096, 71, 73, 3))", FAILED),
-            ("begin-stack (chosen, Some (31, 8, 4096, 71, 74, 2))", FAILED),
-            ("begin-stack (chosen, Some (31, 8, 4096, 71, 80, 0))", FAILED),
-            ("begin-stack (chosen, Some (31, 8, 4096, 71, 80, -1))", FAILED),
-            ("begin-stack (chosen, Some (31, 8, 4096, 0, 4, 4))", FAILED),
-            ("begin-stack (failed, supply)", FAILED),
-            ("ask-stack (begin-stack (chosen, Some (31, 8, 4096, 71, 80, 18446744073709551616)), chosen)", Some(KEYS[0])),
+            *((f"begin-stack ({with_supply(grant)})", FAILED) for grant in grants),
+            ("begin-stack failed", FAILED),
+            ("plan-entry failed", "NoEntryProposal"),
+            ("ask-stack (begin-stack large, large)", Some(KEYS[0])),
             ("write-stack ((after0, chosen), (key0, pad4096))", NO_CHANGE),
             ("write-stack ((after0, chosen), (key2, pad4096))", NO_CHANGE),
             ("write-stack ((after0, chosen), ((31, 8, 72, 61440), pad4096))", NO_CHANGE),
@@ -128,26 +137,30 @@ bad is write-stack ((after0, chosen), (key1, dirty))
             ("write-stack ((after2, chosen), (key2, pad4096))", NO_CHANGE),
             ("show-stack (change0, (chosen, key1))", None),
             ("approved", KEY),
-        ], """
-failed is stage ((program, proposal), window with (low is 56849))
+        ], f"""
+large is {large}
+failed is make-plan ((program, delivery with (loaded is loaded with (low is 56849))), machine-report)
 """)
 
     def test_current(self):
         # Both entries have the same descriptor key and different layouts.
         self.compare_rows([
-            ("key-of ready", KEY),
-            ("key-of chosen", KEY),
-            ("ask-stack (after0, ready)", None),
-            ("write-stack ((after0, ready), (key1, pad4096))", NO_CHANGE),
-            ("show-stack (change1, (ready, key1))", None),
-            ("accept-stack ((change1, ready), (key1, observed1))", FAILED),
-            ("approve-stack ((after2, ready), (report, granted))", None),
+            ("key-of (plan-entry other)", KEY),
+            ("key-of (plan-entry chosen)", KEY),
+            ("ask-stack (after0, other)", None),
+            ("write-stack ((after0, other), (key1, pad4096))", NO_CHANGE),
+            ("show-stack (change1, (other, key1))", None),
+            ("accept-stack ((change1, other), (key1, observed1))", FAILED),
+            ("approve-stack ((after2, other), (report, granted))", None),
             ("approve-stack ((after1, chosen), (report, granted))", None),
             ("approve-stack ((after2, chosen), (report with (last is Some key1), granted))", None),
             ("approve-stack ((after2, chosen), (report with (last is lost), granted))", None),
             ("approve-stack ((after2, chosen), (report, unknown))", None),
             ("approved", KEY),
-        ], "\nkey-of is startup exec entry-key\n")
+        ], """
+key-of is startup exec entry-key
+other is make-plan ((program, delivery), machine-report with (adjustment is 0))
+""")
 
     def test_supply(self):
         # TK-DEC-636. Even a larger interval cannot replace the original
@@ -159,12 +172,32 @@ failed is stage ((program, proposal), window with (low is 56849))
             "Some (31, 8, 4096, 71, 74, 4)",
         ]
         self.compare_rows([
-            *((f"begin-stack (chosen, {grant})", FAILED) for grant in changed[:4]),
-            ("begin-stack (chosen, Some (31, 8, 4096, 71, 71, 3))", FAILED),
-            *((f"approve-stack ((after2, chosen), (report with (supply is {grant}), granted))", None)
+            *((f"begin-stack ({with_supply(grant)})", FAILED) for grant in changed[:4]),
+            (f"begin-stack ({with_supply('Some (31, 8, 4096, 71, 71, 3)')})", FAILED),
+            *((f"approve-stack ((after2, {with_supply(grant)}), (report, granted))", None)
               for grant in changed),
             ("approved", KEY),
         ], "\nabsent-supply : Optional (Int, Int, Int, Int, Int, Int) is None\n")
+
+    def test_reservation(self):
+        # TK-DEC-638. Each alternate plan starts successfully with the
+        # same keys and bytes. Neither can continue the original stack.
+        cases = []
+        for plan in ("wider", "extra"):
+            cases.extend([
+                (f"compare ((plan-entry chosen, plan-entry {plan}), granted)", KEY),
+                (f"ask-stack (begin-stack {plan}, {plan})", Some(KEYS[0])),
+                (f"ask-stack (after0, {plan})", None),
+                (f"write-stack ((after0, {plan}), (key1, pad4096))", NO_CHANGE),
+                (f"show-stack (change1, ({plan}, key1))", None),
+                (f"accept-stack ((change1, {plan}), (key1, observed1))", FAILED),
+                (f"approve-stack ((after2, {plan}), (report, granted))", None),
+            ])
+        self.compare_rows([*cases, ("approved", KEY)], f"""
+compare is startup exec entry-approval
+wider is make-plan ((program, delivery with (loaded is loaded with (low is 56847))), machine-report)
+extra is {with_supply("Some (31, 8, 4096, 71, 74, 4)")}
+""")
 
     def test_inventory(self):
         # All three confirmations passed. Keep the final key and
