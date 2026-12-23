@@ -1,0 +1,159 @@
+"""Use numbered bytes from synthetic ext4 to check two private page lists."""
+
+import unittest
+from textwrap import indent
+
+from published_directory import VFS_LIBRARY
+from test_device_tree import Some, display
+from test_elf_interpreter import FILE, POLICY
+from test_elf_loads import LOADS
+from test_elf_pages import PAGES
+from test_elf_placement import source_rows
+from test_exec_lookup import CALLER
+from test_ext4 import REGION
+from test_ext4_interpreter import DATA, VIEW
+from test_ext4_program_files import volume_window
+from test_ext4_program_ranges import NO_REPORTS
+from test_ext4_storage import IDLE_CALLS, TRANSFER_CALLS
+from test_ext4_storage_pair import RootFileComparison
+from test_program_ranges import READERS
+
+
+VERSION = (101, 41, 120)
+ROW = (0, 5, 0, 0, 120, 132, 128)
+PROPOSAL = Some((CALLER, *VERSION, (31, 8, 128, 268, 320, 1, 268, 0)))
+
+
+def admission():
+    # Supply the format and approval decisions. The lookup and storage
+    # use one real Topal component search on the synthetic root.
+    return READERS + IDLE_CALLS + TRANSFER_CALLS + NO_REPORTS + PAGES + f"""
+pin is vfs immutable-file range-pin-member
+acquire is vfs immutable-file range-open-main
+views is vfs immutable-file range-program-views
+member-stat is filesystems ext4 component-stat ((complete, Some q), (Some file-id, true))
+details is filesystems ext4 path-stat-fields member-stat
+member is pin (details, Some (Some (31, 7, submitted), q, 8, file-id, 101))
+approved is Some ({display(CALLER)}, submitted, 101, 120, 365, 41)
+owner is (confirmed is approved, query is q, view is file-id, maximum is 4096, capacity is 256)
+readers is single-file (acquire ((member, approved), owner))
+provider is filesystems ext4 component-program-file (complete, (Some (q, 41, file-id), true))
+spent is as-idle (filesystems ext4 program-storage (provider, (101, 18, 18, 1024)))
+window-report is filesystems ext4 program-window-report
+no-files : List (Int, Int, Int) is Empty
+versions is no-files append {display(VERSION)}
+evidence is (views readers, versions)
+verified is idle-versions (spent, evidence)
+empty-rows : List (Int, Int, Int, Int, Int, Int, Int) is Empty
+unused : List (Int, Int) is Empty
+no-offer : Optional (Int, Int, Int) is None
+no-input : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)) is None
+position is {source_rows((*VERSION, 3, 12, 64, 1), [ROW])}
+layout is (order is unused append (101, 41), main is position, interpreter is no-input, versions is verified)
+domain is (main is Some (101, 41, 256), interpreter is no-offer, page is 128, minimum is 128, ceiling is 768, occupied is unused, low is 512, high is 640)
+reserved is policy elf-loads reserve-program (layout, domain)
+live is (running is Some {display(CALLER)}, successor is Some (31, 8), files is verified)
+copy is (selection is Some ({display(CALLER)}, 101, 41, 120), arguments is zero, environment is zero, filename is submitted append 0)
+builder is begin-pages ((reserved, copy), (live, 7, 11, 64))
+spans is policy elf-loads page-load-file-spans (builder, live)
+cover is filesystems ext4 program-idle-cover-spans
+grants is cover ((spent, evidence), (spans, 21, 25))
+short-grant is cover ((spent, evidence), (spans, 21, 24))
+"""
+
+
+def stored_pieces():
+    # TK-DEC-629. Both reads revisit block 30. Only the page builder
+    # selects the VFS tickets and only the retained map selects blocks.
+    delivery = volume_window("body", "held", "storage", "wanted read", "number",
+                             physical=30, payload="payload")
+    return f"""
+key is (31, 8, 7, 256)
+blank is pad6
+half-page is (expected select-index (0 .. 64)) concat pad5
+filled is expected concat pad2
+no-reads : List (Int, Int, Int, Int, List Int, List Int) is Empty
+front is no-reads append (21, 7, 0, 64, blank, half-page)
+steps is front append (23, 8, 64, 56, half-page, filled)
+no-results : List (Optional (Int, Int, Int, Int, Int), Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int), Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)), Optional List Int) is Empty
+collected is steps fold (readers, grants, builder, no-results) {{ (held, storage, state, results), (number, tag, start, count, before, after) }} {{
+  available is idle-versions (storage, (views held, versions))
+  wanted is next-page (state, live with (files is available))
+{indent(delivery.strip(), "  ")}
+  retired is stop-read body-next
+  now is idle-versions (body-idle, (views retired, versions))
+  owners is live with (files is now)
+  change is stage-page ((state, owners), (body-answer, (key, before)))
+  observation is Some (key, (tag, 101, 41, 0, start, count, false), (256, 128, start, 5), after)
+  advanced is confirm-page ((change, owners), observation)
+  delivered-piece is (wanted read, body-request, body-report initial, body-report prior, body-answer bytes)
+  (retired, body-idle, advanced, results append delivered-piece)
+}}
+unpack : Function is {{ (r, s, p, a) }} (files is r, grants is s, progress is p, replies is a)
+loaded is unpack collected
+"""
+
+
+TAIL = """
+final-files is idle-versions (loaded grants, (views (loaded files), versions))
+owners-now is live with (files is final-files)
+no-source is answer-read (loaded files)
+zero-front is next-page (loaded progress, owners-now)
+first-change is stage-page ((loaded progress, owners-now), (no-source, (key, filled)))
+first-observed is Some (key, (9, 101, 41, 0, 120, 8, true), (256, 128, 120, 5), filled)
+after-front is confirm-page ((first-change, owners-now), first-observed)
+changed is (filled select-index (1 .. 128)) prepend 1
+wrong is Some (key, (9, 101, 41, 0, 120, 8, true), (256, 128, 120, 5), changed)
+refused is confirm-page ((first-change, owners-now), wrong)
+zero-end is next-page (after-front, owners-now)
+last-key is (31, 8, 10, 384)
+second-change is stage-page ((after-front, owners-now), (no-source, (last-key, blank)))
+second-observed is Some (last-key, (10, 101, 41, 0, 128, 4, true), (384, 128, 0, 5), blank)
+done-pages is confirm-page ((second-change, owners-now), second-observed)
+empty-set : List (Int, Int, Int, Int, Int, Int, Int, Int, Int) is Empty
+rows is empty-set append (101, 41, 0, 0, 120, 132, 256, 128, 5)
+held-pages is (receipt is Some (last-key, 10, 512, 640), rows is rows)
+pending is handoff ((after-front, owners-now), held-pages)
+approved-pages is handoff ((done-pages, owners-now), held-pages)
+released is close-files (loaded files)
+"""
+
+
+class Ext4PrivatePages(RootFileComparison):
+    def compare_text(self, body, libraries, modules, answer, *, check_file=False):
+        super().compare_text(body, libraries + POLICY + VFS_LIBRARY, [*modules, LOADS, FILE],
+                             answer, check_file=check_file)
+
+    def test_split(self):
+        # Compare the reads independently against the two known portions
+        # of the numbered file. Never use a page offer as its own receipt.
+        replies = []
+        for tag, block, offset, data in [(7, 21, 0, DATA[:64]), (8, 23, 64, DATA[64:])]:
+            replies.append((
+                Some((tag, 101, 41, offset, len(data))), Some((41, VIEW, offset, len(data))),
+                Some((REGION, (block, 3072, 1024, 1024))),
+                Some((REGION, (block + 1, 30720, 1024, 1024))), Some(data),
+            ))
+        source = (self.bind("submitted", b"/disk/shell") + self.bind("expected", DATA)
+                  + self.numbered_block() + admission() + stored_pieces() + TAIL)
+        self.compare_root_file([
+            ("verified", display([VERSION])),
+            ("spans main", display(Some((*VERSION, 128, 64, [(0, 120)])))),
+            ("spans interpreter", "None"),
+            ("idle-versions (short-grant, evidence)", "Empty"),
+            ("loaded replies", display(replies)),
+            ("final-files", display([VERSION])),
+            ("zero-front read", "None"),
+            ("zero-end read", "None"),
+            ("zero-front part", display(Some((9, 101, 41, 0, 120, 8, True)))),
+            ("zero-end part", display(Some((10, 101, 41, 0, 128, 4, True)))),
+            ("refused", "NoPageLoad"),
+            ("pending proposal", "None"),
+            ("approved-pages proposal", display(PROPOSAL)),
+            ("approved-pages filename", display(b"/disk/shell\0")),
+            ("released", "ProgramCloseResults (RangeMainReleased, NoRangeRetention)"),
+        ], source)
+
+
+if __name__ == "__main__":
+    unittest.main()

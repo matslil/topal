@@ -3055,6 +3055,44 @@ counter covers only the completed child for that text build.
 | `-O0` | 19,530,952 | 279,044 |
 | `-O2` | 22,175,666 | 278,924 |
 
+### Filling private pages from an ext4 file
+
+The [six-module comparison](tools/device-tree/README.md#check-a-split-read-into-private-pages)
+starts with a component search on the synthetic root. The private
+VFS reader and ext4 backing refer to object 101, description 41,
+inode 13. The caller supplies the approval and a numeric load row.
+The file contains the numbers 0 through 119. Nothing reads a host
+file as the payload, maps a page or runs those bytes.
+
+The [admitted page builder](step-4-elf-interpreter.md#sizing-storage-from-the-admitted-page-builder)
+reports one file span of 120 bytes, a transfer limit of 64 and
+128-byte pages. The grant from the search has no tickets left.
+Three new tickets fail. Four suffice for a repeated visit to block
+30. Each request comes from the same builder, and each actual reply
+passes through the [VFS confirmation](#holding-only-the-active-transfer).
+The test rechecks both owners' file views after retiring each reply.
+
+| Piece ticket | File range | Block tickets for bitmap and data | Page base | Bytes within page |
+| ---: | --- | --- | ---: | --- |
+| 7 | [0, 64) | 21, 22 | 256 | [0, 64) |
+| 8 | [64, 120) | 23, 24 | 256 | [64, 120) |
+| 9 | Zero fill | None | 256 | [120, 128) |
+| 10 | Zero fill | None | 384 | [0, 4) |
+
+The [page comparison](step-4-elf-interpreter.md#building-private-pages)
+uses independent expected byte lists. Changing byte 0 at ticket 9
+invalidated the entire result even with the correct eight zeros.
+The final storage report withheld the proposal before ticket 10.
+With the last confirmation it returned the original selection,
+startup fields and copied filename. The VFS reader then released.
+
+Two preliminary interpreter checks exposed overlapping names in the
+fixture. After renaming them the entire case passed both interpreter
+modes, hosted x86-64 builds, manifests and exact results at `-O0`
+and `-O2` in 62 seconds under 512 MiB without swap and 60 seconds
+per invocation. Format inspection, live I/O, allocation, installation
+and process startup remain separate checks.
+
 ### Reading two interpreter windows on ext4
 
 The [storage comparison](tools/device-tree/README.md#check-interpreter-reads-on-ext4)

@@ -1000,6 +1000,26 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4SegmentReads.test_contents
 ```
 
+### Check a split read into private pages
+
+Use the [paired read builds](#build-the-tools-for-paired-ext4-reads).
+Review the [caller](test_ext4_private_pages.py), [synthetic root](test_ext4_storage_pair.py),
+[numbered bytes](test_ext4_storage.py) and [window delivery](test_ext4_program_files.py).
+The six modules are CRC32C, ext4 with its directory and extent helpers,
+ELF placement and immutable files. The caller supplies the format
+and approval decisions. No file contents are executed or mapped.
+
+Check [both reads and both zero pieces](../../step-4-root-block.md#filling-private-pages-from-an-ext4-file).
+The first request reads 64 bytes and the second reads the final 56
+from the same block. Expect the second allocation check at ticket 23.
+The first eight zeros finish the first page. The last four start the
+second. A changed byte from the first read must invalidate the later
+zero confirmation. Compare the handoff before and after the last piece.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_private_pages.py -f -v Ext4PrivatePages.test_split
+```
+
 ### Check both segments from the original name
 
 Review the [paired read builds](#build-the-tools-for-paired-ext4-reads)

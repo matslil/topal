@@ -562,17 +562,22 @@ views against the exhausted grants before returning the two rows.
 The [content case](step-4-root-block.md#reading-both-segments-after-grant-renewal)
 supplies those two rows and the five metadata requests. After
 renewal it checks both file reads and a 113-byte zero tail against
-the placement. The [combined case](step-4-root-block.md#sizing-both-grants-for-the-segment-reads)
+the placement. The [combined case](step-4-root-block.md#using-the-same-plan-to-size-and-read)
 connects both inspections to those content checks. Both callers
-use the file lengths and [retained block maps](step-4-root-block.md#counting-tickets-against-the-retained-file)
-to [share four tickets](step-4-root-block.md#sharing-one-ticket-interval-between-two-windows)
+use the plan's [stored spans](step-4-elf-interpreter.md#returning-the-initial-file-spans)
+and [retained block maps](step-4-root-block.md#sizing-grants-for-all-stored-spans)
+to share four tickets
 between two whole-file reads. A shortage or conflict withholds both files.
 Both interpreter modes, the separate LLVM text checks at `-O0`
 and `-O2` and the hosted x86-64 `-O0` executable comparison passed.
 The bounded runner reported signal 15 for its direct child before
 confirmation of the combined `-O2` executable build. The cause and
 optimized result remain open. The separate content case passed
-both executable comparisons.
+both executable comparisons. These results predate the
+[page builder observation](step-4-elf-interpreter.md#sizing-storage-from-the-admitted-page-builder).
+The [split-read case](step-4-root-block.md#filling-private-pages-from-an-ext4-file)
+checks two private page lists from one ext4 file with supplied
+format decisions. It passed both interpreter and compiler modes.
 Live admission, page installation and execution remain open.
 The [storage owner](step-4-root-block.md#keeping-storage-between-private-reads)
 checks the original VFS ticket across a read clipped at EOF and
