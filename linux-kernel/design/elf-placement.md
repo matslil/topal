@@ -453,6 +453,39 @@ This adds no page copies or access rights. The live owner must still
 retain the original image, compare every page at handoff and keep
 permissions and storage current.
 
+## TK-LINUX-ELF-IMAGE-ACCESS-001
+
+TK-DEC-643 describes the requested access at entry for a
+[delivered image](#tk-linux-elf-image-layout-001) and its occupied
+stack. Take one segment row per original load, the target page
+width and the half-open interval of occupied stack pages. Produce
+one half-open range per row in delivery order followed by the
+stack range. Use separate read, write and execute decisions. Do
+not expose page-table bits, allocate storage or enumerate pages.
+
+Round each placed start down and the end of its full memory extent
+up to the supplied page boundary. Preserve gaps, adjacent segments,
+zero tails and wholly zero segments. Decode the three ELF permission
+bits independently. Keep the original flags with the delivery for
+target-specific checks. The private stack requests read and write
+access with execution disabled.
+
+Require at least one segment, a valid page width, an aligned
+nonempty stack interval and the same page width on every row.
+Require valid unsigned bounds including the rounded end, nonempty
+memory extents and file lengths within them. Refuse any intersection
+of rounded ranges, including with the stack, or any writable and
+executable segment. Failure returns an empty list, never a prefix.
+
+These are requested logical rights before any later relocation
+protection changes. They cannot authorize installation or weaken
+the [bounded static permission protocol](bounded-static-elf-final-permissions.md).
+The provider must determine whether the target can realize the
+rights, preserve guards and absent ranges, verify actual frame
+identity and permissions, and serialize publication. AArch64 and
+RISC-V can use the same observations with their own translation
+and cache rules.
+
 ## TK-LINUX-ELF-IMAGE-SUPPLY-001
 
 TK-DEC-635 lets the [private image owner](#tk-linux-elf-private-image-001)

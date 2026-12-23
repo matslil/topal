@@ -1365,6 +1365,41 @@ Combining the current 32,727-byte caller with the modules from
 and VFS modules changed. The expected output digest is unchanged.
 This checked source only. The earlier optimized build gap remains.
 
+### Computing the requested access at entry
+
+[TK-DEC-643](design/elf-placement.md#tk-linux-elf-image-access-001)
+adds a compact [range calculation](kernel/policy/elf-loads.t)
+over the delivered file layout and occupied stack. A separate
+[numeric comparison](tools/device-tree/README.md#check-image-access-ranges)
+used the [recorded static intervals](tools/device-tree/test_elf_loads.py).
+The result agreed with the [entry roles](design/bounded-static-elf-final-permissions.md#exact-bounded-plan)
+before the later RELRO change. The 503 file pages include 89 read-only,
+396 executable and 18 writable pages. The supplied three stack pages
+formed a separate writable range with execution disabled.
+
+An unaligned extent spanning two pages kept both, with a gap before
+the following lower range in file order. A 16 KiB example represented
+2^34 pages in one row. Both writable executable combinations failed.
+An intersection with a previous page or either edge of the stack
+withheld the whole answer. All three groups passed both interpreter
+paths and hosted x86-64 builds, manifests and exact results at
+`-O0` and `-O2` under 512 MiB without swap, with 60 seconds per
+invocation. The [ticket arithmetic](#checking-the-ticket-sum-at-full-word-width)
+passed its isolated compiler test again under 1,455 MiB without swap.
+This does not qualify freestanding range processing.
+
+The [split ext4 read](tools/device-tree/README.md#check-a-split-read-into-private-pages)
+passed the same hosted checks with one delivered file. Its 132-byte
+extent covered two 128-byte pages, from 256 through 511. A hypothetical
+stack began at 512. The grant had no remaining slots, so this compared
+only the logical ranges. An inconsistent first page withheld both the
+file version and the segment row.
+
+The [seven-window input digest](tools/device-tree/README.md#compare-the-seven-window-inputs-and-expected-answer)
+is `c2d4fdb92e4ad962427ba36972ecb313d2e677cfa1ca1f689c32508245b0b523`.
+The 32,727-byte caller and expected output digest were unchanged.
+Execution of that combined case remains unverified on this revision.
+
 ### Passing the remaining capacity to the stack
 
 [TK-DEC-635](design/elf-placement.md#tk-linux-elf-image-supply-001)

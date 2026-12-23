@@ -1882,6 +1882,47 @@ pub private-image-handoff is fn (
     BuildingImage fields then page-load-handoff ((observed-image (fields, report pages), live), held)
     otherwise no-loaded-program ()
 
+# TK-DEC-643. Describe whole occupied ranges in load order. Each
+# range carries its requested read, write and execute decisions.
+access-free? is fn (
+  prior : List (Int, Int, Boolean, Boolean, Boolean), (low : Int, high : Int)
+) -> Boolean
+  prior fold true { free, (left, right, read, write, execute) } free and ((right <= low) or (high <= left))
+
+access-row is fn (
+  (valid : Boolean, prior : List (Int, Int, Boolean, Boolean, Boolean), width : Int, first : Int, stop : Int),
+  (object : Int, description : Int, index : Int, offset : Int, stored : Int, total : Int, start : Int, page : Int, flags : Int)
+) -> (Boolean, List (Int, Int, Boolean, Boolean, Boolean), Int, Int, Int)
+  low is page-start (start, width)
+  high is page-end (start + total, width)
+  file is ((word? offset) and (stored >= 0)) and (word? (offset + stored))
+  memory is ((word? start) and (total > 0)) and ((stored <= total) and (word? high))
+  bits is (flags >= 0) and (flags < 4294967296)
+  read is (flags % 8) >= 4
+  write is (flags % 4) >= 2
+  execute is (flags % 2) = 1
+  allowed is bits and (not (write and execute))
+  separate is ((high <= first) or (stop <= low)) and (access-free? (prior, (low, high)))
+  checked is (valid and (page = width)) and ((file and memory) and (allowed and separate))
+  (checked, prior append (low, high, read, write, execute), width, first, stop)
+
+include-stack is fn (
+  (valid : Boolean, prior : List (Int, Int, Boolean, Boolean, Boolean), width : Int, first : Int, stop : Int)
+) -> List (Int, Int, Boolean, Boolean, Boolean)
+  empty : List (Int, Int, Boolean, Boolean, Boolean) is Empty
+  valid and (not (empty? prior))
+    false then empty
+    true then prior append (first, stop, true, true, false)
+
+pub image-access is fn (
+  rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int), (width : Int, first : Int, stop : Int)
+) -> List (Int, Int, Boolean, Boolean, Boolean)
+  empty : List (Int, Int, Boolean, Boolean, Boolean) is Empty
+  aligned is (envelope? (width, stop)) and (reservation? ((width, 0, stop), (first, stop)))
+  aligned
+    false then empty
+    true then include-stack (rows fold (true, empty, width, first, stop) { state, row } access-row (state, row))
+
 # Pass only the suffix after the last confirmed file piece. Use the
 # completed startup facts for identity and target page width.
 stack-supply is fn (

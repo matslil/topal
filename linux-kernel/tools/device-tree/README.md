@@ -1050,7 +1050,10 @@ even with the correct final page and receipt. Check the original pair
 against the expected entry, submitted name and reader release.
 Check the [remaining image supply](../../step-4-elf-interpreter.md#passing-the-remaining-capacity-to-the-stack)
 separately from block tickets. Both file slots are used even though
-four piece tickets remain.
+four piece tickets remain. Use the delivered row for the
+[logical access comparison](#check-image-access-ranges) with an
+adjacent hypothetical stack. This does not start a stack with
+the exhausted file grant. A failed delivery must withhold both lists.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_private_pages.py -f -v Ext4PrivatePages.test_split
@@ -3537,6 +3540,24 @@ These lists describe synthetic storage. The test maps no pages.
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_elf_pages.py -f -v \
   ElfPages.test_file_spans ElfPages.test_build ElfPages.test_previous ElfPages.test_identity \
   ElfPages.test_confirmation ElfPages.test_owner ElfPages.test_handoff ElfPages.test_layout
+```
+
+## Check image access ranges
+
+Review the [numeric cases](test_elf_access.py), [recorded intervals](test_elf_loads.py)
+and [ELF policy](../../kernel/policy/elf-loads.t). Only that policy
+module is staged. Compare the four [static ranges](../../design/bounded-static-elf-final-permissions.md#exact-bounded-plan)
+at entry, combining the two writable portions before relocation.
+Exercise all eight combinations of the permission bits, unsorted
+ranges, adjacent endpoints and an extent of 2^34 pages with a
+16 KiB page width. Check file and rounded memory overflow, width
+disagreement, invalid stack bounds and page overlap. A late refusal
+must withhold all earlier rows. These tests use no file contents,
+page mappings or guest execution.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_elf_access.py -f -v \
+  ElfAccess.test_ranges ElfAccess.test_rights ElfAccess.test_refusal
 ```
 
 ## Check every private image page
