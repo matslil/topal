@@ -51,20 +51,34 @@ pub(super) struct Observation {
     pub data: Vec<u8>,
 }
 
+// TK-DEC-660. The checked request carries facts, never frame handles.
+pub(super) struct Construction {
+    pub owner: [u64; 5],
+    pub domain: [u64; 3],
+    pub guards: Vec<[u64; 2]>,
+    pub pinned: Vec<[u64; 7]>,
+    pub targets: Vec<[u64; 7]>,
+}
+
 // TK-DEC-655. The inactive model takes the entire staging owner.
 // No operation on this state can submit a further word offer.
 pub(super) struct Inactive {
     owner: Owner,
+    construction: u64,
+    domain: [u64; 3],
     pages: BTreeMap<u64, Leaf>,
 }
 
-enum Leaf {
-    Pinned,
-    Image {
-        slot: usize,
-        write: bool,
-        execute: bool,
-    },
+enum Backing {
+    Pinned { provider: u64, grant: u64 },
+    Image { slot: usize },
+}
+
+struct Leaf {
+    backing: Backing,
+    read: bool,
+    write: bool,
+    execute: bool,
 }
 
 #[derive(Clone)]
@@ -204,28 +218,57 @@ impl Owner {
         }
     }
 
-    pub fn prepare(self) -> Inactive {
+    pub fn prepare(self, request: Construction) -> Inactive {
         assert_eq!(self.retained.len(), 6);
-        assert_eq!(self.proposals.len(), 6);
-        let mut pages = BTreeMap::from([(32768, Leaf::Pinned)]);
-        for (slot, key) in self.retained.iter().enumerate() {
-            let base = key[5];
-            assert_eq!(key[..4], [31, 8, 11, slot as u64]);
-            assert_eq!(key[6..], [PROVIDER, self.pages[slot].grant]);
-            assert_eq!(base % WIDTH as u64, 0);
-            assert!((4096..65536).contains(&base));
-            assert_ne!(base, 45056, "stack guard");
+        assert_eq!(request.targets.len(), self.retained.len());
+        assert_eq!(request.targets, self.proposals);
+        // Independently check this fixture's reservation and system holdings.
+        assert_eq!(request.owner, [31, 8, 11, PROVIDER, 91]);
+        assert_eq!(request.domain, [WIDTH as u64, 4096, 65536]);
+        assert_eq!(request.guards, [[45056, 49152]]);
+        assert_eq!(request.pinned, [[83, 201, 32768, 36864, 1, 0, 1]]);
+        let [width, minimum, ceiling] = request.domain;
+        let mut pages = BTreeMap::new();
+        let mut grants = std::collections::BTreeSet::new();
+        for (slot, &[provider, grant, base, stop, read, write, execute]) in
+            request.targets.iter().chain(&request.pinned).enumerate()
+        {
+            assert!(grants.insert((provider, grant)));
+            assert!(minimum <= base && base < stop && stop <= ceiling);
+            assert_eq!(base % width, 0);
+            assert_eq!(stop - base, width);
+            for &[low, high] in &request.guards {
+                assert!(stop <= low || high <= base);
+            }
             assert_ne!(base, 49152, "unoccupied stack capacity");
-            // These are the synthetic application roles. The model's
-            // private mappings stay non-executable for their lifetime.
-            let leaf = Leaf::Image {
-                slot,
-                write: slot >= 3,
-                execute: matches!(slot, 1 | 2),
+            let backing = if slot < request.targets.len() {
+                let key = self.retained[slot];
+                assert_eq!(key[..3], request.owner[..3]);
+                assert_eq!(key[3], slot as u64);
+                assert_eq!(key[5..], [base, provider, grant]);
+                assert_eq!(grant, self.pages[slot].grant);
+                assert_eq!(provider, PROVIDER);
+                Backing::Image { slot }
+            } else {
+                Backing::Pinned { provider, grant }
+            };
+            // These are proposed rights in a model. The actual private
+            // mappings remain non-executable throughout the test.
+            assert!(read <= 1 && write <= 1 && execute <= 1 && write + execute <= 1);
+            let leaf = Leaf {
+                backing,
+                read: read == 1,
+                write: write == 1,
+                execute: execute == 1,
             };
             assert!(pages.insert(base, leaf).is_none());
         }
-        Inactive { owner: self, pages }
+        Inactive {
+            owner: self,
+            construction: request.owner[4],
+            domain: request.domain,
+            pages,
+        }
     }
 
     pub fn retire(self) {
@@ -244,41 +287,38 @@ impl Inactive {
     pub fn readback(&self, observed: &[Observation]) -> Report {
         assert_eq!(observed.len(), 6);
         let mut spans = Vec::new();
-        let mut next = 4096;
+        let [width, mut next, ceiling] = self.domain;
         for (&base, leaf) in &self.pages {
             assert!(base >= next);
             if base > next {
                 spans.push([0, 0, next, base, 0, 0, 0]);
             }
-            next = base + WIDTH as u64;
-            spans.push(match *leaf {
-                Leaf::Pinned => [83, 201, base, next, 1, 0, 1],
-                Leaf::Image {
-                    slot,
-                    write,
-                    execute,
-                } => {
+            next = base + width;
+            let (provider, grant) = match leaf.backing {
+                Backing::Pinned { provider, grant } => (provider, grant),
+                Backing::Image { slot } => {
                     let page = self.owner.observe(slot);
                     assert_eq!(page, observed[slot]);
                     assert_eq!(page.retained[5], base);
-                    [
-                        page.instance,
-                        page.grant,
-                        base,
-                        next,
-                        1,
-                        write.into(),
-                        execute.into(),
-                    ]
+                    (page.instance, page.grant)
                 }
-            });
+            };
+            spans.push([
+                provider,
+                grant,
+                base,
+                next,
+                leaf.read.into(),
+                leaf.write.into(),
+                leaf.execute.into(),
+            ]);
         }
-        if next < 65536 {
-            spans.push([0, 0, next, 65536, 0, 0, 0]);
+        if next < ceiling {
+            spans.push([0, 0, next, ceiling, 0, 0, 0]);
         }
         let key = self.owner.retained[0];
         Report {
-            header: [key[0], key[1], key[2], key[6], 91, 1],
+            header: [key[0], key[1], key[2], key[6], self.construction, 1],
             spans,
         }
     }

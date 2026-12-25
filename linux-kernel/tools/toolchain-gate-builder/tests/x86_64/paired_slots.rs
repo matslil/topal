@@ -134,25 +134,13 @@ fn exchange(
         (0..=3, 0) | (7..=9, 3) | (13, 6)
     ));
     assert_eq!(space.is_some(), records.len() == 13);
-    let text = application_input(records, pages, space);
-    let request = EvaluationRequest {
-        source: include_str!("paired-slots.t"),
-        source_name: "paired-slots.t",
-        library_root: Some(&root.0),
-        application_input: Some(&text),
-    };
-    let result = Interpreter::new()
-        .evaluate(request, &mut std::io::sink())
-        .unwrap_or_else(|error| panic!("{error}"));
-    let response = tuple(&result, 2);
-    let reply = transfer_or_decision(&response[0], WIDTH / 8, |decision| {
-        let fields = tuple(decision, 5);
-        let mut bytes = Vec::new();
-        append_words(&mut bytes, tuple(&fields[0], 6));
-        append_words(&mut bytes, &fields[1..]);
-        let expected = [31_u64, 7, 42, 42, 5, 2024544, 8, 41, 32768, 8];
-        assert_eq!(bytes, expected.map(u64::to_le_bytes).concat());
-    });
+    let result = evaluate(root, records, pages, space);
+    let response = tuple(&result, 3);
+    assert!(
+        optional(&response[2]).is_none(),
+        "unexpected construction request"
+    );
+    let reply = transfer_or_decision(&response[0], WIDTH / 8, check_delivery);
     let observation = optional(&response[1]);
     if space.is_some() {
         check_installation(
@@ -163,6 +151,82 @@ fn exchange(
         assert!(observation.is_none(), "premature descriptor decision");
     }
     reply
+}
+
+fn evaluate(
+    root: &Scratch,
+    records: &[Record],
+    pages: &[frames::Observation],
+    space: Option<&frames::Report>,
+) -> Value {
+    let text = application_input(records, pages, space);
+    let request = EvaluationRequest {
+        source: include_str!("paired-slots.t"),
+        source_name: "paired-slots.t",
+        library_root: Some(&root.0),
+        application_input: Some(&text),
+    };
+    Interpreter::new()
+        .evaluate(request, &mut std::io::sink())
+        .unwrap_or_else(|error| panic!("{error}"))
+}
+
+fn check_delivery(decision: &Value) {
+    let fields = tuple(decision, 5);
+    let mut bytes = Vec::new();
+    append_words(&mut bytes, tuple(&fields[0], 6));
+    append_words(&mut bytes, &fields[1..]);
+    let expected = [31_u64, 7, 42, 42, 5, 2024544, 8, 41, 32768, 8];
+    assert_eq!(bytes, expected.map(u64::to_le_bytes).concat());
+}
+
+fn construction(
+    root: &Scratch,
+    records: &[Record],
+    pages: &[frames::Observation],
+) -> Option<frames::Construction> {
+    assert_eq!((records.len(), pages.len()), (13, 6));
+    let result = evaluate(root, records, pages, None);
+    let response = tuple(&result, 3);
+    let outcome = transfer_or_decision(&response[0], WIDTH / 8, check_delivery);
+    assert!(
+        matches!(outcome, Reply::Refused),
+        "unexpected transfer or approval"
+    );
+    assert!(
+        optional(&response[1]).is_none(),
+        "premature descriptor decision"
+    );
+    let fields = tuple(optional(&response[2])?, 5);
+    let owner = tuple(&fields[0], 5);
+    let domain = tuple(&fields[1], 3);
+    let guards = list(&fields[2])
+        .iter()
+        .map(|value| {
+            let row = tuple(value, 2);
+            [number(&row[0]), number(&row[1])]
+        })
+        .collect();
+    Some(frames::Construction {
+        owner: std::array::from_fn(|i| number(&owner[i])),
+        domain: std::array::from_fn(|i| number(&domain[i])),
+        guards,
+        pinned: list(&fields[3]).iter().map(target).collect(),
+        targets: list(&fields[4]).iter().map(target).collect(),
+    })
+}
+
+fn target(value: &Value) -> [u64; 7] {
+    let fields = tuple(value, 7);
+    std::array::from_fn(|i| {
+        if i < 4 {
+            return number(&fields[i]);
+        }
+        let Value::Boolean(flag) = &fields[i] else {
+            panic!("expected a page permission");
+        };
+        u64::from(*flag)
+    })
 }
 
 fn optional(value: &Value) -> Option<&Value> {
@@ -514,9 +578,29 @@ fn paired_file_and_stack() {
             reply = exchange(&root, &records, &pages, None);
         }
     }
-    let inactive = owner.prepare();
+    let request = construction(&root, &records, &pages).expect("missing construction request");
+    let inactive = owner.prepare(request);
     let report = inactive.readback(&pages);
-    assert_eq!(report.spans.len(), 11);
+    // Independent address order and permissions for the seven present
+    // pages and four gaps. No slot arithmetic chooses application rights.
+    assert_eq!(report.header, [31, 8, 11, 73, 91, 1]);
+    assert_eq!(
+        report.spans,
+        [
+            [0, 0, 4096, 12288, 0, 0, 0],
+            [73, 401, 12288, 16384, 1, 0, 0],
+            [0, 0, 16384, 20480, 0, 0, 0],
+            [73, 17, 20480, 24576, 1, 0, 1],
+            [0, 0, 24576, 28672, 0, 0, 0],
+            [73, 211, 28672, 32768, 1, 0, 1],
+            [83, 201, 32768, 36864, 1, 0, 1],
+            [0, 0, 36864, 53248, 0, 0, 0],
+            [73, 32, 53248, 57344, 1, 1, 0],
+            [73, 803, 57344, 61440, 1, 1, 0],
+            [73, 71, 61440, 65536, 1, 1, 0],
+        ]
+    );
+    eprintln!("checked the construction request and all eleven independent spans");
     assert!(matches!(
         exchange(&root, &records, &pages, Some(&report)),
         Reply::Delivered
@@ -556,6 +640,7 @@ fn paired_file_and_stack() {
     assert_eq!(pages[2].target, [73, 211, 28672, 32768, 1, 0, 1]);
     pages[2].target[6] = 0;
     changed.spans[5][6] = 0;
+    assert!(construction(&root, &records, &pages).is_none());
     assert!(matches!(
         exchange(&root, &records, &pages, Some(&changed)),
         Reply::Refused
@@ -611,6 +696,8 @@ fn paired_file_and_stack() {
     // The stack plan still has to agree even if both reads change.
     records[11][HEADER + WIDTH - 1] = 1;
     pages[4].data[WIDTH - 1] = 1;
+    assert!(construction(&root, &records, &pages).is_none());
+    eprintln!("withheld construction on changed permissions and a changed stack read");
     assert!(matches!(
         exchange(&root, &records, &pages, Some(&report)),
         Reply::Refused

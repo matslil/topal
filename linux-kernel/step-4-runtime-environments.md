@@ -1662,6 +1662,36 @@ its fields. Both modules passed lint. These observations concern
 numeric requests only. They do not establish that a provider built
 an address space or bound it to live frames.
 
+### Building the inactive model from the request
+
+The [paired caller](tools/toolchain-gate-builder/tests/x86_64/paired-slots.t)
+now has a separate decision between the seventh transfer and
+the final walk. It supplies the complete inventory and confirmed
+access requirements to the [construction request](#requesting-construction-before-the-walk).
+The [Rust comparison](tools/toolchain-gate-builder/tests/x86_64/paired_slots.rs)
+requires a request without a transfer, approval or descriptor
+decision. A walk cannot double as another construction request.
+
+The [model owner](tools/toolchain-gate-builder/tests/x86_64/image_frames.rs)
+checks the request against the reservation, private grants and
+original proposals. It takes the bounds, pinned page and three
+permission bits from the request. Each image page still refers to
+the owner's mapping by slot. Reading the model walks the resulting
+pages in address order and reports gaps. An independent expectation
+checks the owner and all eleven intervals, including the guard and
+unused stack capacity in one absent interval. The Topal loader then
+checks the walk and the original frame and access evidence again.
+
+The exact `paired_slots::paired_file_and_stack` selection passed in
+547 seconds under the [bounded Cargo profile](#passing-the-file-offers-to-two-storage-slots).
+The launch positions, descriptor outcomes, auxiliary bytes and
+all nine refusals still matched. Two additional decisions withheld
+construction on a missing interpreter execute permission and a
+changed stack byte, even when both byte reads agreed. The six other
+storage tests passed. The model still proposes rights for the fixed
+program using known virtual addresses. This leaves real translations,
+activation and application entry open.
+
 ### Distinguishing reader loss from a failed load
 
 The [two readers](tools/device-tree/README.md#check-entry-from-private-reads)

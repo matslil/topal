@@ -6,8 +6,8 @@ use library std (version is v0.1)
 use library vfs (version is v0.1)
 
 # TK-DEC-650, TK-DEC-651, TK-DEC-652. A synthetic program and interpreter share
-# one reservation with the stack. Each reply is a transfer or a final
-# descriptor decision. Only observations enter through application input.
+# one reservation with the stack. Each reply carries at most one
+# transfer, construction request or descriptor decision.
 empty : List Int is Empty
 zeros is empty append 0 append 0
 pad4 is zeros concat zeros
@@ -231,19 +231,55 @@ inventory is fn (
 
 # Only the confirmed plan knows the original file budget and the
 # occupied stack. Keep the provider's report separate from both.
+expected-plan is fn (
+  (life : Int, generation : Int, first : Int, files : Int, stack : Int, requested : List (Int, Int, Boolean, Boolean, Boolean))
+) -> Record (owner : (Int, Int, Int, Int, Int), width : Int, minimum : Int, ceiling : Int, guards : List (Int, Int), pinned : List (Int, Int, Int, Int, Boolean, Boolean, Boolean), files : Int, stack : Int, access : List (Int, Int, Boolean, Boolean, Boolean))
+  (owner is (life, generation, first, 73, 91), width is space page, minimum is space minimum, ceiling is space ceiling, guards is guards, pinned is pinned, files is files, stack is stack, access is requested)
+
+current-pages is fn (
+  records : List List Int, frames : List List Int
+) -> Record (rows : List ((Int, Int, Int, Int, Int, Int, Int, Int), List Int, Int, Int, List Int), targets : List (Int, Int, Int, Int, Boolean, Boolean, Boolean))
+  current is (records select-index (4 .. 7)) concat (records select-index (10 .. 13))
+  inventory (current, frames)
+
+# TK-DEC-660. The fresh stack inventory must match all three earlier
+# confirmations. The file inventory already supplied the delivery.
+no-construction : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int), List (Int, Int), List (Int, Int, Int, Int, Boolean, Boolean, Boolean), List (Int, Int, Int, Int, Boolean, Boolean, Boolean)) is None
+
+requested-space is fn (value : Record (owner : Optional (Int, Int, Int, Int, Int), domain : (Int, Int, Int), guards : List (Int, Int), pinned : List (Int, Int, Int, Int, Boolean, Boolean, Boolean), targets : List (Int, Int, Int, Int, Boolean, Boolean, Boolean))) -> Optional ((Int, Int, Int, Int, Int), (Int, Int, Int), List (Int, Int), List (Int, Int, Int, Int, Boolean, Boolean, Boolean), List (Int, Int, Int, Int, Boolean, Boolean, Boolean))
+  value owner
+    None then no-construction
+    Some key then Some (key, value domain, value guards, value pinned, value targets)
+
+construct is fn (
+  requirements : Optional (Int, Int, Int, Int, Int, List (Int, Int, Boolean, Boolean, Boolean)),
+  (records : List List Int, frames : List List Int)
+) -> Optional ((Int, Int, Int, Int, Int), (Int, Int, Int), List (Int, Int), List (Int, Int, Int, Int, Boolean, Boolean, Boolean), List (Int, Int, Int, Int, Boolean, Boolean, Boolean))
+  same is (records select-index (7 .. 10)) = (records select-index (10 .. 13))
+  same
+    false then no-construction
+    true then proposal-for (requirements, current-pages (records, frames))
+
+proposal-for is fn (
+  requirements : Optional (Int, Int, Int, Int, Int, List (Int, Int, Boolean, Boolean, Boolean)),
+  pages : Record (rows : List ((Int, Int, Int, Int, Int, Int, Int, Int), List Int, Int, Int, List Int), targets : List (Int, Int, Int, Int, Boolean, Boolean, Boolean))
+) -> Optional ((Int, Int, Int, Int, Int), (Int, Int, Int), List (Int, Int), List (Int, Int, Int, Int, Boolean, Boolean, Boolean), List (Int, Int, Int, Int, Boolean, Boolean, Boolean))
+  requirements
+    None then no-construction
+    Some fields then requested-space (memory image-handoff construction-request (expected-plan fields, pages))
+
 handoff is fn (
   (life : Int, generation : Int, first : Int, files : Int, stack : Int, requested : List (Int, Int, Boolean, Boolean, Boolean)),
   (records : List List Int, frames : List List Int)
 ) -> Record (records : List List Int, runs : List (Int, Int, Int, Int, Int, Int, Boolean, Boolean, Boolean), owner : Optional (Int, Int, Int, Int, Int))
-  current is (records select-index (4 .. 7)) concat (records select-index (10 .. 13))
-  pages is inventory (current, frames)
+  pages is current-pages (records, frames)
   count is files + stack
   context is at (frames, count)
   identity is (field (context, 0), field (context, 1), field (context, 2), field (context, 3), field (context, 4))
   held is ((entry-count context) = 6) and ((field (context, 5)) = 1)
   rows is frames select-index ((count + 1) .. (entry-count frames))
   spans is rows fold no-targets { result, row } result append (span row)
-  expected is (owner is (life, generation, first, 73, 91), width is space page, minimum is space minimum, ceiling is space ceiling, guards is guards, pinned is pinned, files is files, stack is stack, access is requested)
+  expected is expected-plan (life, generation, first, files, stack, requested)
   observed is (owner is identity, inactive is held, spans is spans, targets is pages targets, rows is pages rows)
   memory image-handoff checked-image (expected, observed)
 
@@ -258,9 +294,17 @@ confirmed is fn (
     None then (records is records, runs is runs, owner is missing)
     Some fields then handoff (fields, observations)
 
+final-result is fn (
+  (required : Optional (Int, Int, Int, Int, Int, List (Int, Int, Boolean, Boolean, Boolean)), records : List List Int, frames : List List Int),
+  (approved : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int), observed : Optional (List (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Int, Int, Int), Optional (Int, Int, List Int), Optional ((Int, Int, Int, Int, Int), Int, Int)))
+) -> (((Optional (Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)), Optional (List (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Int, Int, Int), Optional (Int, Int, List Int), Optional ((Int, Int, Int, Int, Int), Int, Int)), Optional ((Int, Int, Int, Int, Int), (Int, Int, Int), List (Int, Int), List (Int, Int, Int, Int, Boolean, Boolean, Boolean), List (Int, Int, Int, Int, Boolean, Boolean, Boolean)))
+  (entry-count frames) = 6
+    true then ((no-transfer, no-approval), unobserved, construct (required, (records, frames)))
+    false then ((no-transfer, approved), observed, no-construction)
+
 # Four file confirmations, a current three-slot file inventory,
 # up to three stack confirmations, then the separate stack inventory.
-exchange is fn (records : List List Int, frames : List List Int) -> (((Optional (Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)), Optional (List (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Int, Int, Int), Optional (Int, Int, List Int), Optional ((Int, Int, Int, Int, Int), Int, Int)))
+exchange is fn (records : List List Int, frames : List List Int) -> (((Optional (Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)), Optional (List (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Int, Int, Int), Optional (Int, Int, List Int), Optional ((Int, Int, Int, Int, Int), Int, Int)), Optional ((Int, Int, Int, Int, Int), (Int, Int, Int), List (Int, Int), List (Int, Int, Int, Int, Boolean, Boolean, Boolean), List (Int, Int, Int, Int, Boolean, Boolean, Boolean)))
   count is entry-count records
   after-a is confirm ((a, first-live), ((11, 8, 41, 0, 0, 232, false), (12288, 4096, 0, 4), at (records, 0)))
   b is fill ((after-a, second-live), ((31, 8, 12, 20480), blank))
@@ -313,30 +357,32 @@ exchange is fn (records : List List Int, frames : List List Int) -> (((Optional 
   observed is Some (vfs descriptors slots-releases decision, slots, images, vector, positions)
   # Construct only the requested 512-word offer.
   count
-    <= 0 then ((offer (a, first-live), no-approval), unobserved)
-    <= 1 then ((offer (b, second-live), no-approval), unobserved)
-    <= 2 then ((offer (c, third-live), no-approval), unobserved)
-    <= 3 then ((offer (d, final-live), no-approval), unobserved)
-    <= 6 then ((no-transfer, no-approval), unobserved)
-    <= 7 then ((stack-words (bottom, (plan, key0)), no-approval), unobserved)
-    <= 8 then ((stack-words (middle, (plan, key1)), no-approval), unobserved)
-    <= 9 then ((stack-words (top, (plan, key2)), no-approval), unobserved)
-    <= 12 then ((no-transfer, no-approval), unobserved)
-    <= 13 then ((no-transfer, approved), observed)
-    otherwise ((no-transfer, no-approval), unobserved)
+    <= 0 then ((offer (a, first-live), no-approval), unobserved, no-construction)
+    <= 1 then ((offer (b, second-live), no-approval), unobserved, no-construction)
+    <= 2 then ((offer (c, third-live), no-approval), unobserved, no-construction)
+    <= 3 then ((offer (d, final-live), no-approval), unobserved, no-construction)
+    <= 6 then ((no-transfer, no-approval), unobserved, no-construction)
+    <= 7 then ((stack-words (bottom, (plan, key0)), no-approval), unobserved, no-construction)
+    <= 8 then ((stack-words (middle, (plan, key1)), no-approval), unobserved, no-construction)
+    <= 9 then ((stack-words (top, (plan, key2)), no-approval), unobserved, no-construction)
+    <= 12 then ((no-transfer, no-approval), unobserved, no-construction)
+    <= 13 then final-result ((required, records, frames), (approved, observed))
+    otherwise ((no-transfer, no-approval), unobserved, no-construction)
 
-request-rows is fn (rows : List List Int, count : Int) -> (((Optional (Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)), Optional (List (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Int, Int, Int), Optional (Int, Int, List Int), Optional ((Int, Int, Int, Int, Int), Int, Int)))
+request-rows is fn (rows : List List Int, count : Int) -> (((Optional (Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)), Optional (List (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Int, Int, Int), Optional (Int, Int, List Int), Optional ((Int, Int, Int, Int, Int), Int, Int)), Optional ((Int, Int, Int, Int, Int), (Int, Int, Int), List (Int, Int), List (Int, Int, Int, Int, Boolean, Boolean, Boolean), List (Int, Int, Int, Int, Boolean, Boolean, Boolean)))
   none : List List Int is Empty
   raw is rows select-index (0 .. count)
   records is raw fold none { result, row } result append (decode row)
   exchange (records, rows select-index (count .. (entry-count rows)))
 
-solve is fn (text : String) -> (((Optional (Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)), Optional (List (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Int, Int, Int), Optional (Int, Int, List Int), Optional ((Int, Int, Int, Int, Int), Int, Int)))
+solve is fn (text : String) -> (((Optional (Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)), Optional (List (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Int, Int, Int), Optional (Int, Int, List Int), Optional ((Int, Int, Int, Int, Int), Int, Int)), Optional ((Int, Int, Int, Int, Int), (Int, Int, Int), List (Int, Int), List (Int, Int, Int, Int, Boolean, Boolean, Boolean), List (Int, Int, Int, Int, Boolean, Boolean, Boolean)))
   rows is std parse integer-rows text
   size is entry-count rows
   size
     <= 3 then request-rows (rows, size)
-    <= 9 then ((no-transfer, no-approval), unobserved)
+    <= 9 then ((no-transfer, no-approval), unobserved, no-construction)
     <= 12 then request-rows (rows, size - 3)
-    <= 20 then ((no-transfer, no-approval), unobserved)
+    <= 18 then ((no-transfer, no-approval), unobserved, no-construction)
+    <= 19 then request-rows (rows, 13)
+    <= 20 then ((no-transfer, no-approval), unobserved, no-construction)
     otherwise request-rows (rows, 13)
