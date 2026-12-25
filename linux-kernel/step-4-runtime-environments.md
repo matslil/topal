@@ -1497,6 +1497,26 @@ and hosted builds, manifests and results at `-O0` and `-O2` passed
 under 512 MiB with swap disabled. This case assumes the earlier file
 and frame checks. The provider still owns actual process entry.
 
+### Publishing the saved vector with the executable
+
+The [descriptor owner](kernel/vfs/descriptors.t) now retains the
+accepted auxiliary bytes under [TK-DEC-658](design/exec-input.md#tk-vfs-image-launch-001).
+It requires confirmation of the construction and both positions.
+Reporting main entry 20481 instead of interpreter entry 28674 left
+the image waiting. A failed receipt at stack position 56832 also
+left it waiting for 56848. Only a matching failure ended the image.
+
+The [four hosted cases](tools/device-tree/README.md#check-process-startup-and-the-saved-vector)
+checked 44 observations. A refused next attempt preserved the
+original 384 bytes. A successful one installed a different vector
+for generation 9. The procfs comparison returned the bytes only
+with current permission. The initial retry fixture reused a name
+from the shared setup. Renaming that local binding fixed the
+interpreter error. All four cases and the three earlier construction
+cases passed both interpreter modes and the builds, manifests and
+results at `-O0` and `-O2` under 512 MiB with swap disabled.
+Live adoption, real access decisions and startup remain open.
+
 ### Distinguishing reader loss from a failed load
 
 The [two readers](tools/device-tree/README.md#check-entry-from-private-reads)

@@ -743,6 +743,9 @@ confirmation and comparison of the saved auxiliary vector.
 The [startup adapter](step-4-runtime-environments.md#retaining-the-entry-from-the-approved-stack)
 now derives the file boundary from the plan and keeps the accepted
 instruction position, stack position and auxiliary bytes together.
+The [process owner](step-4-runtime-environments.md#publishing-the-saved-vector-with-the-executable)
+requires both positions at confirmation and publishes only the
+vector retained through the matching descriptor commit.
 The freestanding provider still needs to bind and verify
 actual frames, install the pages and start a live process.
 The [requested access ranges](step-4-elf-interpreter.md#computing-the-requested-access-at-entry)

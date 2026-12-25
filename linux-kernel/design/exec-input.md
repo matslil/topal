@@ -609,3 +609,30 @@ program starts at its interpreter while the main entry remains in
 Only the serialized process owner can adopt it, after validating all
 live bindings. The positions describe an x86-64 layout. They confer
 no memory access or right to enter a process.
+
+## TK-VFS-IMAGE-LAUNCH-001
+
+TK-DEC-658 commits the [approved entry](#tk-x64-exec-launch-001)
+with the [descriptor change](#tk-vfs-image-installation-001).
+Require the matching key, construction, current image, original table
+and complete release report. Positions must be nonnegative and the
+saved vector must be a nonempty sequence of octets. The target checks
+its own address range, stack alignment, permissions and vector layout.
+If any prerequisite fails, retain the original table, executable and
+any previously saved vector. Return no releases or startup request.
+
+While waiting, expose only the construction and both positions to the
+process owner. Keep the executable and vector unavailable. Require
+an exact receipt for all three fields, including on failure. Earlier
+confirmation protocols cannot finish this launch. A matching failure
+ends the image. A matching success publishes the successor and its
+own vector, dropping the startup request. Do not accept another
+entry proposal to obtain these bytes. Apply the existing
+[procfs permission check](proc-directory.md#tk-linux-proc-auxv-001)
+on every open. Preserve the running image across refused later
+program changes. Leave bounded static replacement separate.
+
+This decision cannot prove that the target installed the accepted
+positions or made the process runnable. The process owner must
+serialize adoption with the descriptor table and preserve the
+construction across installation and confirmation.

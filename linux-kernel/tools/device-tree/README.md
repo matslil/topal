@@ -3288,6 +3288,25 @@ Only a confirmation for the accepted attempt can expose the new
 executable. These comparisons model the decision with data and leave
 actual descriptor release, page installation and process startup open.
 
+## Check process startup and the saved vector
+
+The [launch cases](test_launch.py) stage the
+[descriptor owner](../../kernel/vfs/descriptors.t). Only the procfs
+case adds the [boot namespace](../../kernel/linux/boot-namespace.t).
+The [caller records](auxiliary_records.py), [stack bytes](test_elf_stack.py)
+and [construction](test_installation.py) use invented data. The
+[runner](published_directory.py) checks directory and file interpretation
+and hosted builds, manifests and results at both compiler levels.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_launch.py -f -v
+```
+
+Expect four groups covering commit, a second attempt, procfs access
+and startup receipts. Only an exact positive confirmation exposes
+the new image and vector. A failed next attempt must preserve both.
+This tests no live process, register state or host procfs file.
+
 ## Check the ordinary x86-64 entry stack
 
 Read the [fixed strings and records](test_elf_stack.py), the

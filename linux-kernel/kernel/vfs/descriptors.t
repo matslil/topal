@@ -483,6 +483,8 @@ pub ProcessImage is Union
   StartingImage : ((Int, Int, Int, Int, Int, Int), Int)
   StartingProgram : (Int, Int, Int, Int, Int, Int)
   InstallingProgram : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int))
+  StartingLaunch : ((Int, Int, Int, Int, Int, Int), ((Int, Int, Int, Int, Int), Int, Int), List Int)
+  RunningLaunch : ((Int, Int, Int, Int, Int, Int), List Int)
   EndedImage
 
 match-member is fn (
@@ -506,10 +508,14 @@ pub slots-running-image is fn (active : Optional (Int, Int, Int, Int, Int, Int),
     None then NoProcessImage
     Some identity then admitted-member (identity, metadata)
 
+launch-image is fn ((identity : (Int, Int, Int, Int, Int, Int), bytes : List Int)) -> Optional (Int, Int, Int, Int, Int, Int)
+  Some identity
+
 pub slots-executable is fn (image : ProcessImage) -> Optional (Int, Int, Int, Int, Int, Int)
   absent : Optional (Int, Int, Int, Int, Int, Int) is None
   image
     RunningImage identity then Some identity
+    RunningLaunch data then launch-image data
     otherwise absent
 
 pub Replacement is Union
@@ -751,9 +757,9 @@ program-current? is fn (
   (source : (Int, Int, Int, Int, Int, Int), object : Int, description : Int, size : Int, fresh : Int)
 ) -> Boolean
   target is ((object > 0) and (description > 0)) and (size > 0)
-  image
-    RunningImage current then (source = current) and (target and (valid-source? (source, fresh)))
-    otherwise false
+  slots-executable image
+    Some current then (source = current) and (target and (valid-source? (source, fresh)))
+    None then false
 
 finish-program is fn (
   (image : ProcessImage, table : DescriptorTable, report : SlotReport, pending : ProgramChange),
@@ -879,6 +885,94 @@ pub slots-confirm-installation is fn (
   image
     InstallingProgram fields then confirm-installation (fields, receipt)
     otherwise image
+
+# TK-DEC-658. Never accept a separate entry or vector after commit.
+# Keep the layout opaque here. The target checks positions, encoding
+# and backing before it supplies an approved launch.
+launch-payload? is fn ((initial : Int, position : Int, bytes : List Int)) -> Boolean
+  valid is bytes fold true { ok, byte } ok and ((byte >= 0) and (byte <= 255))
+  valid and ((not (empty? bytes)) and ((initial >= 0) and (position >= 0)))
+
+waiting-launch is fn (
+  (next : (Int, Int, Int, Int, Int, Int), space : (Int, Int, Int, Int, Int)),
+  (initial : Int, position : Int, bytes : List Int)
+) -> ProcessImage
+  StartingLaunch (next, (space, initial, position), bytes)
+
+attach-launch is fn (
+  (image : ProcessImage, table : DescriptorTable, result : ImageOutcome),
+  data : (Int, Int, List Int)
+) -> ImageOutcome
+  plan is slots-result-plan result
+  slots-reply plan
+    ImageReplaced then complete-launch ((image, table, plan), (slots-result-image result, data))
+    otherwise result
+
+complete-launch is fn (
+  (image : ProcessImage, table : DescriptorTable, plan : SlotPlan),
+  (next : ProcessImage, data : (Int, Int, List Int))
+) -> ImageOutcome
+  next
+    InstallingProgram fields then ImageDecision (waiting-launch (fields, data), plan)
+    otherwise reject-replacement (image, table)
+
+commit-launch is fn (
+  (image : ProcessImage, table : DescriptorTable, pending : Installation, report : SlotReport),
+  (key : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int), space : (Int, Int, Int, Int, Int), initial : Int, position : Int, bytes : List Int)
+) -> ImageOutcome
+  launch-payload? (initial, position, bytes)
+    false then reject-replacement (image, table)
+    true then attach-launch ((image, table, slots-finish-installation ((image, table), (pending, report, Some key, Some space))), (initial, position, bytes))
+
+pub slots-finish-launch is fn (
+  (image : ProcessImage, table : DescriptorTable),
+  (pending : Installation, report : SlotReport, approved : Optional (((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int), (Int, Int, Int, Int, Int), Int, Int, List Int))
+) -> ImageOutcome
+  approved
+    None then reject-replacement (image, table)
+    Some fields then commit-launch ((image, table, pending, report), fields)
+
+launch-request is fn (
+  (next : (Int, Int, Int, Int, Int, Int), request : ((Int, Int, Int, Int, Int), Int, Int), bytes : List Int)
+) -> Optional ((Int, Int, Int, Int, Int), Int, Int)
+  Some request
+
+pub slots-launch-request is fn (image : ProcessImage) -> Optional ((Int, Int, Int, Int, Int), Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int), Int, Int) is None
+  image
+    StartingLaunch fields then launch-request fields
+    otherwise absent
+
+publish-launch is fn (next : (Int, Int, Int, Int, Int, Int), (bytes : List Int, success : Boolean)) -> ProcessImage
+  success
+    false then EndedImage
+    true then RunningLaunch (next, bytes)
+
+confirm-launch is fn (
+  (next : (Int, Int, Int, Int, Int, Int), request : ((Int, Int, Int, Int, Int), Int, Int), bytes : List Int),
+  (observed : ((Int, Int, Int, Int, Int), Int, Int), success : Boolean)
+) -> ProcessImage
+  request = observed
+    false then StartingLaunch (next, request, bytes)
+    true then publish-launch (next, (bytes, success))
+
+pub slots-confirm-launch is fn (
+  image : ProcessImage, receipt : (((Int, Int, Int, Int, Int), Int, Int), Boolean)
+) -> ProcessImage
+  image
+    StartingLaunch fields then confirm-launch (fields, receipt)
+    otherwise image
+
+launch-vector is fn (
+  (life : Int, generation : Int, pid : Int, thread : Int, object : Int, size : Int), bytes : List Int
+) -> Optional (Int, Int, List Int)
+  Some (life, generation, bytes)
+
+pub slots-launch-auxv is fn (image : ProcessImage) -> Optional (Int, Int, List Int)
+  absent : Optional (Int, Int, List Int) is None
+  image
+    RunningLaunch fields then launch-vector fields
+    otherwise absent
 
 # TK-VFS-DESCRIPTOR-CONTROL-001. A valid request selects exactly one
 # action. Inspect the live row before interpreting the action fields.
