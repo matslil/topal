@@ -10,6 +10,6 @@ void observe_image_binding(unsigned slot, const unsigned char header[48],
                            uint64_t provider, uint64_t grant, uint64_t last);
 void retire_image_binding(unsigned slot, const unsigned char header[48],
                           uint64_t provider, uint64_t grant, uint64_t last);
-void check_image_binding_counts(void);
+void check_image_bindings(unsigned held, unsigned pieces, unsigned reads);
 
 #endif

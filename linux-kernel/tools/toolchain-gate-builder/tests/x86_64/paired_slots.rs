@@ -369,6 +369,98 @@ fn observed(
     )
 }
 
+fn send_piece(input: &mut impl Write, frame: &[u8], page: &frames::Observation) {
+    let binding = [
+        page.retained[6],
+        page.retained[7],
+        page.instance,
+        page.grant,
+    ];
+    input.write_all(frame).unwrap();
+    input
+        .write_all(&binding.map(u64::to_le_bytes).concat())
+        .unwrap();
+}
+
+// Generate only the fixed byte fixture for early withdrawal. Keep
+// the successful load below dependent on actual Topal transfer offers.
+fn synthetic_offer(piece: usize) -> Vec<u8> {
+    let record = expected(piece);
+    let prior = if piece == 3 {
+        expected(2)
+    } else {
+        [0; HEADER + WIDTH]
+    };
+    let mut frame = record[..48].to_vec();
+    frame.extend(((WIDTH - 1) as u64).to_le_bytes());
+    frame.extend_from_slice(&record[48..56]);
+    for offset in (0..WIDTH).step_by(8) {
+        let start = HEADER + offset;
+        frame.extend((offset as u64).to_le_bytes());
+        frame.extend_from_slice(&prior[start..start + 8]);
+        frame.extend_from_slice(&record[start..start + 8]);
+    }
+    frame
+}
+
+#[test]
+fn incomplete_transfer_retires_held_slots() {
+    let work = Scratch::new();
+    let program = build_caller(&work);
+    for completed in 0..7 {
+        let mut next = synthetic_offer(completed);
+        let offer_length = next.len();
+        next.extend(73_u64.to_le_bytes());
+        // Stop before the offer, one byte early, or after only the
+        // first word of the provider observation has arrived.
+        for stop in [0, offer_length - 1, next.len()] {
+            let mut owner = frames::Owner::reserve(6).unwrap();
+            let mut caller = Caller(
+                Command::new(&program)
+                    .arg("paired")
+                    .current_dir(&work.0)
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped())
+                    .spawn()
+                    .unwrap(),
+            );
+            let mut input = caller.0.stdin.take().unwrap();
+            let mut output = caller.0.stdout.take().unwrap();
+            for piece in 0..completed {
+                let frame = synthetic_offer(piece);
+                let slot = owner.apply(&frame);
+                let page = owner.observe(slot);
+                send_piece(&mut input, &frame, &page);
+                observed(&mut output, piece, page);
+                if piece >= 3 {
+                    for (slot, last) in [0, 1, 3].into_iter().enumerate() {
+                        observed(&mut output, last, owner.observe(slot));
+                    }
+                }
+            }
+            input.write_all(&next[..stop]).unwrap();
+            drop(input);
+            assert_eq!(output.read(&mut [0]).unwrap(), 0);
+            let mut receipt = String::new();
+            caller
+                .0
+                .stderr
+                .take()
+                .unwrap()
+                .read_to_string(&mut receipt)
+                .unwrap();
+            assert_eq!(caller.0.wait().unwrap().code(), Some(1), "{receipt}");
+            let held = [0, 1, 2, 3, 3, 4, 5][completed];
+            assert_eq!(
+                receipt,
+                format!("retired {held} slots after {completed} transfers\n")
+            );
+            owner.retire();
+        }
+    }
+}
+
 #[test]
 fn paired_file_and_stack() {
     let root = paired_library();
@@ -395,16 +487,7 @@ fn paired_file_and_stack() {
         };
         let slot = owner.apply(frame);
         let page = owner.observe(slot);
-        let binding = [
-            page.retained[6],
-            page.retained[7],
-            page.instance,
-            page.grant,
-        ];
-        input.write_all(frame).unwrap();
-        input
-            .write_all(&binding.map(u64::to_le_bytes).concat())
-            .unwrap();
+        send_piece(&mut input, frame, &page);
         let (record, _) = observed(&mut output, piece, page);
         records.push(record);
         pages.clear();

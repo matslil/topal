@@ -1605,6 +1605,34 @@ launch decision still required the exact positions and all 384
 auxiliary bytes. This checks a hosted exchange on synthetic data.
 It supplies no evidence of a live frame mapping or process entry.
 
+### Retiring slots when an offer ends early
+
+The [withdrawal test](tools/toolchain-gate-builder/tests/x86_64/paired_slots.rs)
+uses fixed synthetic offers built from the expected page bytes.
+It closes the input after zero through six complete transfers,
+each time at three points. It stops before the next offer, one byte
+short of the final word, or with only the first provider word. The
+[caller](tools/toolchain-gate-builder/tests/x86_64/image_slots.c)
+must return every preceding observation in order and produce no
+observation for the incomplete transfer.
+
+The caller checks the number of reads, comparisons and erasures.
+It verifies every staging record, [page](tools/toolchain-gate-builder/tests/x86_64/image_pages.c)
+and [binding](tools/toolchain-gate-builder/tests/x86_64/image_bindings.c)
+is clear before reporting the count and returning failure. The
+test requires both this receipt and exit code 1. Three and four
+completed transfers each require three retirements because the
+interpreter pieces share a page. The allocator model releases its
+entire reservation only after the caller has exited.
+
+The exact `paired_slots::incomplete_transfer_retires_held_slots`
+selection passed all 21 cases under the [bounded Cargo profile](#passing-the-file-offers-to-two-storage-slots).
+The five storage controls passed. The [full exchange](#reading-the-first-assignment-alongside-each-page)
+passed again in 435 seconds with offers from the Topal loader.
+This covers short input between complete actions. It leaves
+interruption during a store, concurrent access and physical frame
+cleanup unverified.
+
 ### Distinguishing reader loss from a failed load
 
 The [two readers](tools/device-tree/README.md#check-entry-from-private-reads)

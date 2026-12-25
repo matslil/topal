@@ -148,12 +148,13 @@ void release_image_page(unsigned slot, const unsigned char header[48]) {
     pages[slot].held = observed[slot] = (struct Binding){0};
 }
 
-void check_image_page_counts(void) {
-    /* Six full preparations and retirements, seven two-pass writes,
-       then one correct and one crossed check for each observation. */
-    assert(accepted == (6 * 4 + 7 * 2 + 22) * (WIDTH / 8) && refused == 22);
+void check_image_pages(unsigned held, unsigned pieces, unsigned reads) {
+    /* Two passes each to prepare, retire and write. Each read also
+       includes a single comparison against the wrong grant. */
+    assert(accepted == (held * 4 + pieces * 2 + reads) * (WIDTH / 8) && refused == reads);
     for (unsigned slot = 0; slot < COUNT; ++slot) {
         assert(!pages[slot].extent && !pages[slot].held.grant && !observed[slot].grant);
+        assert(!pages[slot].held.provider && !observed[slot].provider);
         for (unsigned i = 1; i <= WIDTH; ++i)
             assert(pages[slot].bytes[i] == 0);
     }

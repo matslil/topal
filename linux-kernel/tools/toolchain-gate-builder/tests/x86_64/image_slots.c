@@ -336,7 +336,11 @@ static void inventory(unsigned start) {
     }
 }
 
-static void clear_image(unsigned count) {
+static void clear_image(unsigned count, unsigned pieces) {
+    /* Each completed piece returns a read. Once both files are in
+       place, each decision reads all three file slots again. */
+    static const unsigned reads[] = {0, 1, 2, 3, 7, 11, 15, 22};
+    assert(pieces <= 7 && count == pieces - (pieces >= 4));
     for (unsigned slot = 0; slot < count; ++slot) {
         select_slot(slot);
         /* Verify both erasures before retiring the first assignment. */
@@ -345,6 +349,14 @@ static void clear_image(unsigned count) {
         retire(current[slot], 0);
         release_image_page(slot, header);
     }
+    for (unsigned slot = 0; slot < SLOTS; ++slot)
+        for (unsigned i = 1; i <= extent; ++i)
+            assert(pages[slot][i] == 0);
+    unsigned repeated = reads[pieces] - pieces;
+    assert(accepted == pieces * (1 + 3 * WORDS) + (repeated + count) * WORDS);
+    assert(refused == repeated + count);
+    check_image_pages(count, pieces, reads[pieces]);
+    check_image_bindings(count, pieces, reads[pieces]);
 }
 
 static int paired_pages(void) {
@@ -361,7 +373,8 @@ static int paired_pages(void) {
         uint64_t p[8 + 3 * WORDS], binding[4];
         if (fread(p, sizeof p, 1, stdin) != 1 ||
             fread(binding, sizeof binding, 1, stdin) != 1) {
-            clear_image(held);
+            clear_image(held, piece);
+            fprintf(stderr, "retired %u slots after %u transfers\n", held, piece);
             return 1;
         }
         unsigned slot = slots[piece];
@@ -393,10 +406,8 @@ static int paired_pages(void) {
         assert(fflush(stdout) == 0);
     }
     assert(getchar() == EOF && !ferror(stdin));
-    clear_image(held);
+    clear_image(held, 7);
     assert(accepted == 21511 && refused == 21);
-    check_image_page_counts();
-    check_image_binding_counts();
     return 0;
 }
 

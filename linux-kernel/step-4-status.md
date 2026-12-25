@@ -724,7 +724,8 @@ The [paired exchange](step-4-runtime-environments.md#reading-the-separate-page-a
 compares all 22 separate reads with the model and staging records.
 Each read now returns the [stored assignment](step-4-runtime-environments.md#reading-the-first-assignment-alongside-each-page)
 to the Topal inventory check. The model checks the expected identity
-independently.
+independently. The [withdrawal cases](step-4-runtime-environments.md#retiring-slots-when-an-offer-ends-early)
+verify all three stores are clear after an incomplete offer.
 The [target check](step-4-runtime-environments.md#checking-each-proposed-target-against-the-frame-owner)
 now derives one run per proposed virtual page from the checked
 grants. The [inactive space check](step-4-runtime-environments.md#accounting-for-the-complete-inactive-space)

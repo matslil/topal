@@ -126,9 +126,9 @@ void retire_image_binding(unsigned slot, const unsigned char header[48],
     exact(slot, RETIRE, from_header(slot, header, provider, grant, last), 1);
 }
 
-void check_image_binding_counts(void) {
-    /* Six new assignments, one continuation, 22 reads and six retirements. */
-    assert(accepted == 6 + 1 + 22 + 6 && refused == 22);
+void check_image_bindings(unsigned held, unsigned pieces, unsigned reads) {
+    /* Each piece assigns or confirms. Only occupied slots retire. */
+    assert(accepted == pieces + reads + held && refused == reads);
     for (unsigned slot = 0; slot < COUNT; ++slot)
         for (unsigned i = 1; i <= LENGTH; ++i)
             assert(storage[slot][i] == 0);
