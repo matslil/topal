@@ -1423,6 +1423,25 @@ other storage controls passed. This checks a hosted model and
 compiled storage arrays. Physical installation, exclusion of aliases
 and starting the application remain open.
 
+### Keeping the construction through startup
+
+The [descriptor owner](kernel/vfs/descriptors.t) retains the expected
+construction with the prepared change under
+[TK-DEC-656](design/exec-input.md#tk-vfs-image-installation-001).
+Two attempts to install object 8 at generation 8 can use constructions
+90 and 91. A report for 91 cannot complete the proposal for 90.
+The old executable and its marked descriptor survive a refusal.
+After a successful commit the new executable stays hidden until its
+own startup confirmation. A matching failure ends the image.
+
+The [hosted comparisons](tools/device-tree/README.md#check-the-construction-through-startup)
+passed 12 preparation, 24 commit and 20 startup observations in both
+interpreter modes and in the builds, manifests and results at `-O0`
+and `-O2`. All 12 earlier program cases and both selected static
+startup controls passed under the same 512 MiB limit with swap disabled.
+These cases supply the observations as data. They cannot establish
+freshness, atomic adoption or startup by a live process owner.
+
 ### Distinguishing reader loss from a failed load
 
 The [two readers](tools/device-tree/README.md#check-entry-from-private-reads)

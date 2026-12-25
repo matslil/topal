@@ -482,6 +482,7 @@ pub ProcessImage is Union
   RunningImage : (Int, Int, Int, Int, Int, Int)
   StartingImage : ((Int, Int, Int, Int, Int, Int), Int)
   StartingProgram : (Int, Int, Int, Int, Int, Int)
+  InstallingProgram : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int))
   EndedImage
 
 match-member is fn (
@@ -778,6 +779,106 @@ confirm-program is fn (
   (life = owner) and (generation = expected)
     false then StartingProgram identity
     true then started-image (identity, success)
+
+# TK-DEC-656. Prepare against an independent construction key. A
+# program key alone cannot distinguish retries of the same image.
+pub Installation is Union
+  NoInstallation
+  PendingInstallation : (ProgramChange, (Int, Int, Int, Int, Int))
+
+installation-id? is fn (value : Int) -> Boolean
+  (value > 0) and (value < 18446744073709551616)
+
+program-lifetime is fn ((life : Int, generation : Int, pid : Int, tid : Int, object : Int, size : Int)) -> Int
+  life
+
+installation-owner? is fn (
+  (owner : Int, expected : Int, first : Int, provider : Int, construction : Int),
+  (source : (Int, Int, Int, Int, Int, Int), fresh : Int)
+) -> Boolean
+  same is (owner, expected) = (program-lifetime source, fresh)
+  process is (installation-id? owner) and (installation-id? expected)
+  space is (installation-id? provider) and (installation-id? construction)
+  (same and process) and ((installation-id? first) and space)
+
+prepare-installation is fn (
+  (image : ProcessImage, table : DescriptorTable, space : (Int, Int, Int, Int, Int)),
+  (source : (Int, Int, Int, Int, Int, Int), object : Int, description : Int, size : Int, fresh : Int)
+) -> Installation
+  key is (source, object, description, size, fresh)
+  (installation-owner? (space, (source, fresh))) and (program-current? (image, key))
+    false then NoInstallation
+    true then PendingInstallation (program-change ((image, table), key), space)
+
+pub slots-prepare-installation is fn (
+  (image : ProcessImage, table : DescriptorTable),
+  (proposal : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int), space : (Int, Int, Int, Int, Int))
+) -> Installation
+  proposal
+    None then NoInstallation
+    Some key then prepare-installation ((image, table, space), key)
+
+installation-releases is fn ((change : ProgramChange, space : (Int, Int, Int, Int, Int))) -> List (Int, Int, Int, Boolean)
+  slots-program-releases change
+
+pub slots-installation-releases is fn (pending : Installation) -> List (Int, Int, Int, Boolean)
+  empty : List (Int, Int, Int, Boolean) is Empty
+  pending
+    NoInstallation then empty
+    PendingInstallation fields then installation-releases fields
+
+# Only a successful program transition may consume the old table.
+# A failed replay can itself return a waiting image as the original.
+bind-installation is fn (
+  result : ImageOutcome, (image : ProcessImage, table : DescriptorTable, space : (Int, Int, Int, Int, Int))
+) -> ImageOutcome
+  plan is slots-result-plan result
+  slots-reply plan
+    ImageReplaced then bind-waiting ((slots-result-image result, plan), (image, table, space))
+    otherwise result
+
+bind-waiting is fn (
+  (image : ProcessImage, plan : SlotPlan), (original : ProcessImage, table : DescriptorTable, space : (Int, Int, Int, Int, Int))
+) -> ImageOutcome
+  image
+    StartingProgram next then ImageDecision (InstallingProgram (next, space), plan)
+    otherwise reject-replacement (original, table)
+
+same-construction? is fn (space : (Int, Int, Int, Int, Int), observed : Optional (Int, Int, Int, Int, Int)) -> Boolean
+  observed
+    None then false
+    Some key then space = key
+
+finish-installation is fn (
+  (change : ProgramChange, space : (Int, Int, Int, Int, Int)),
+  (image : ProcessImage, table : DescriptorTable, report : SlotReport, approved : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int), observed : Optional (Int, Int, Int, Int, Int))
+) -> ImageOutcome
+  same-construction? (space, observed)
+    false then reject-replacement (image, table)
+    true then bind-installation (slots-finish-program ((image, table), (change, report, approved)), (image, table, space))
+
+pub slots-finish-installation is fn (
+  (image : ProcessImage, table : DescriptorTable),
+  (pending : Installation, report : SlotReport, approved : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int), observed : Optional (Int, Int, Int, Int, Int))
+) -> ImageOutcome
+  pending
+    NoInstallation then reject-replacement (image, table)
+    PendingInstallation fields then finish-installation (fields, (image, table, report, approved, observed))
+
+confirm-installation is fn (
+  (next : (Int, Int, Int, Int, Int, Int), space : (Int, Int, Int, Int, Int)),
+  (observed : (Int, Int, Int, Int, Int), success : Boolean)
+) -> ProcessImage
+  space = observed
+    false then InstallingProgram (next, space)
+    true then started-image (next, success)
+
+pub slots-confirm-installation is fn (
+  image : ProcessImage, receipt : ((Int, Int, Int, Int, Int), Boolean)
+) -> ProcessImage
+  image
+    InstallingProgram fields then confirm-installation (fields, receipt)
+    otherwise image
 
 # TK-VFS-DESCRIPTOR-CONTROL-001. A valid request selects exactly one
 # action. Inspect the live row before interpreting the action fields.

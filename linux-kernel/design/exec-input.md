@@ -553,3 +553,38 @@ IDs, object and size before projecting them. Require the existing
 on each open. Discard transient data after installation or failure.
 The serialized owner must keep only the current generation, exclude
 races, guarantee label freshness and erase abandoned copies.
+
+## TK-VFS-IMAGE-INSTALLATION-001
+
+TK-DEC-656 binds [program replacement](#tk-vfs-program-image-001)
+to a particular [inactive construction](elf-placement.md#tk-linux-elf-inactive-space-001).
+Two attempts can propose the same program and generation. A delayed
+observation from the first must never commit or start the second.
+
+Before checking the provider's report, retain the expected lifetime,
+successor generation, first file ticket, frame provider and construction
+identity with the prepared descriptor change. Require five positive
+unsigned 64-bit values. The first two must match the lifetime and
+successor in the proposed program key. An invalid preparation offers
+no releases. Keep the table, current image and private construction
+stable through the decision.
+
+Require both the independent [stack approval](#tk-x64-exec-stack-access-001)
+and the complete [handoff](elf-placement.md#tk-linux-elf-inactive-space-001)
+from the same decision. Compare all five handoff fields with the saved
+expectation. Recheck the original program key, live source, descriptor
+table and exact release report. A mismatch preserves the current image
+and table without releasing any reference. On success adopt the filtered
+table together with a waiting program bound to the construction.
+
+Keep the executable hidden until the process owner confirms startup
+for that exact construction. A shorter receipt naming only lifetime and
+generation cannot finish this transition. Ignore a crossed confirmation.
+A matching success publishes the successor. A matching failure ends the
+image without restoring the old program or repeating descriptor releases.
+Leave the earlier program and bounded static startup protocols separate.
+
+This comparison grants no mapping authority. The serialized owner must
+guarantee freshness, exclusive preparation, indivisible adoption and
+actual startup or retirement. Other targets can use the same identities
+with their own translation and cache completion rules.

@@ -3269,6 +3269,25 @@ changes object 5 to object 8. The waiting state exposes neither
 executable. Only a confirmed successor with a positive access report
 can offer the 384 saved bytes. This check stops before live delivery.
 
+## Check the construction through startup
+
+The [installation cases](test_installation.py) use the
+[descriptor owner](../../kernel/vfs/descriptors.t) and fixed numeric
+records. The [runner](published_directory.py) stages that single module
+and a fresh caller for each group. It compares directory and file
+interpretation, then the hosted builds, manifests and results at
+`-O0` and `-O2`. Stop at the first discrepancy.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_installation.py -f -v
+```
+
+Expect three groups covering preparation, commit and startup.
+The same proposed executable can belong to two separate attempts.
+Only a confirmation for the accepted attempt can expose the new
+executable. These comparisons model the decision with data and leave
+actual descriptor release, page installation and process startup open.
+
 ## Check the ordinary x86-64 entry stack
 
 Read the [fixed strings and records](test_elf_stack.py), the
