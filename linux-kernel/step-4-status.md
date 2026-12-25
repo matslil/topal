@@ -273,7 +273,9 @@ A [single root block](step-4-root-block.md#reading-a-root-block-in-another-group
 now yields checked names from the short final group. Its allocation
 bitmap was in group zero. The [continuing walk](step-4-root-block.md#crossing-groups-during-a-directory-walk)
 also switches allocation maps within one contiguous extent and
-publishes the listing only after both blocks pass. Inode selection
+publishes the listing only after both blocks pass. The
+[inode bitmap request](step-4-root-block.md#finding-the-inode-bitmap-across-groups)
+now uses the retained descriptor for the inode's group. Name lookup
 and regular file reads still require local storage.
 
 The [root block reader](step-4-root-block.md#mapping-root-data)

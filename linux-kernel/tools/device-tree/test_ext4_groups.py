@@ -327,6 +327,38 @@ last-block is receive ((last-map, 20, 1024), Some (facts, 20, 132096, 1024, seco
         # A plain single leaf with the directory index feature may use hash cookies.
         self.walk([("ready? done", "true"), ("failed? initial", "true")], count=1)
 
+    def inode_scan(self, cases, *, flags=4, changes=None):
+        one = descriptor(1, bitmap=25, allocation=26, start=27, width=32)
+        two = descriptor(2, bitmap=43, allocation=44, start=45, width=32, flags=flags)
+        self.volume(cases, self.bind("one", one) + self.bind("two", two) + """
+next is finish (start, Some (facts, 15, 2080, 32, one))
+done is finish (next, Some (facts, 16, 2112, 32, two))
+probe is filesystems ext4 scanned-inode-map-read
+""", changes=changes)
+
+    def test_inode_groups(self):
+        # The three inode maps lie in group zero. The inode number chooses
+        # which one to read, including the final slot in each group.
+        self.inode_scan([
+            (f"probe (done, ({number}, 17, 8))", display(Some((REGION, (17, offset, 8, 8)))))
+            for number, offset in ((11, 4096), (64, 4096), (65, 26624), (128, 26624),
+                                   (129, 45056), (192, 45056))
+        ] + [
+            ("probe (next, (65, 17, 8))", "None"),
+            ("probe (done, (129, 17, 7))", "None"),
+        ] + [
+            (f"probe (done, (129, {ticket}, 8))", "None") for ticket in (0, *range(11, 17))
+        ])
+
+    def test_inode_refusals(self):
+        self.inode_scan([
+            (f"probe (done, ({number}, 17, 8))", "None")
+            for number in (-1, 0, 2, 10, 65, 129, 192, 193)
+        ] + [
+            ("ready? done", "true"),
+            ("probe (done, (66, 17, 8))", display(Some((REGION, (17, 26624, 8, 8))))),
+        ], flags=5, changes={224: 65})
+
 
 if __name__ == "__main__":
     unittest.main()

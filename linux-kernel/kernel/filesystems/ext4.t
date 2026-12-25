@@ -859,10 +859,10 @@ WalkQuery is Union
 
 # TK-DEC-682. The directory supplies ticket history, size, flags, inode
 # seed and bytes. The scan owns (first ticket, group count, space),
-# disjoint physical reservations and one bitmap summary per group.
+# disjoint physical reservations and the verified descriptor rows.
 pub GroupScan is Union
   InvalidGroups
-  GroupRows : (Primary, (Int, Int, Int, Int), (Int, Int, Int, List Int), (Int, Int, Int), List (Int, Int), List (Int, Int, Int, Int))
+  GroupRows : (Primary, (Int, Int, Int, Int), (Int, Int, Int, List Int), (Int, Int, Int), List (Int, Int), List (Int, List Int))
 
 # TK-DEC-494. Each child retains the same allocation observation as
 # its parent. The path names the current and parent inodes, all visited
@@ -1220,21 +1220,20 @@ row-ranges is fn (
     Some interval then reserve-row (facts, (interval, ranges, row))
 
 store-group is fn (
-  (primary : Primary, tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), ranges : List (Int, Int), maps : List (Int, Int, Int, Int)),
-  (row : List Int, reserved : Optional List (Int, Int))
+  (primary : Primary, tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int)),
+  (serial : Int, row : List Int, reserved : Optional List (Int, Int))
 ) -> GroupScan
-  bitmap is (pointer (row, 0), little (row, 24, 2), block-high row, little (row, 18, 2))
   reserved
     None then InvalidGroups
-    Some updated then GroupRows (primary, tickets, directory, grant, updated, maps append bitmap)
+    Some updated then GroupRows (primary, tickets, directory, grant, updated, rows append (serial, row))
 
 record-group is fn (
-  (primary : Primary, tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), ranges : List (Int, Int), maps : List (Int, Int, Int, Int)),
-  row : List Int
+  (primary : Primary, tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int)),
+  (serial : Int, row : List Int)
 ) -> GroupScan
-  state is (primary, tickets, directory, grant, ranges, maps)
+  state is (primary, tickets, directory, grant, ranges, rows)
   primary
-    ChecksummedGeometry info then store-group (state, (row, row-ranges (info, (entry-count maps, ranges, row))))
+    ChecksummedGeometry info then store-group (state, (serial, row, row-ranges (info, (entry-count rows, ranges, row))))
     otherwise InvalidGroups
 
 scan-grant? is fn (tickets : (Int, Int, Int, Int), (ticket : Int, stop : Int, groups : Int)) -> Boolean
@@ -1246,20 +1245,20 @@ GroupOrigin is Union
   RootGroups : (Primary, Int, List Int, Int, Int, (Int, Int, Int, List Int), (Int, Int, Int))
 
 open-groups is fn (
-  (primary : Primary, row : List Int, directory : (Int, Int, Int, List Int), tickets : (Int, Int, Int, Int), groups : Int, width : Int),
+  (primary : Primary, serial : Int, row : List Int, directory : (Int, Int, Int, List Int), tickets : (Int, Int, Int, Int), groups : Int, width : Int),
   (ticket : Int, stop : Int, space : Int)
 ) -> GroupScan
   ranges : List (Int, Int) is Empty
-  maps : List (Int, Int, Int, Int) is Empty
+  rows : List (Int, List Int) is Empty
   (space >= width) and (scan-grant? (tickets, (ticket, stop, groups)))
     false then InvalidGroups
-    true then record-group ((primary, tickets, directory, (ticket, groups, space), ranges, maps), row)
+    true then record-group ((primary, tickets, directory, (ticket, groups, space), ranges, rows), (serial, row))
 
 admit-groups is fn (
   (primary : Primary, serial : Int, row : List Int, allocation : Int, slot : Int, directory : (Int, Int, Int, List Int), grant : (Int, Int, Int)),
   (prior : Int, groups : Int, width : Int)
 ) -> GroupScan
-  open-groups ((primary, row, directory, (prior, serial, allocation, slot), groups, width), grant)
+  open-groups ((primary, serial, row, directory, (prior, serial, allocation, slot), groups, width), grant)
 
 first-group is fn (
   (region : (Int, Int, Int, Int, Int, Int), prior : Int, size : Int, blocks : Int, first : Int, groups : Int, span : Int, per-group : Int, inode : Int, width : Int, compatible : Int, incompatible : Int, readonly : Int),
@@ -1327,8 +1326,8 @@ pub group-scan is fn (entry : RootEntry, grant : (Int, Int, Int)) -> GroupScan
 scan-input is fn ((ticket : Int, groups : Int, space : Int), group : Int) -> (Int, Int, Int)
   (group, (ticket + group) - 1, space)
 
-scan-selection is fn ((primary : Primary, tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), ranges : List (Int, Int), maps : List (Int, Int, Int, Int))) -> Selection
-  selection (primary, scan-input (grant, entry-count maps))
+scan-selection is fn ((primary : Primary, tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int))) -> Selection
+  selection (primary, scan-input (grant, entry-count rows))
 
 pub group-scan-read is fn (scan : GroupScan) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
   absent : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
@@ -1339,8 +1338,8 @@ pub group-scan-read is fn (scan : GroupScan) -> Optional ((Int, Int, Int, Int, I
 group-count is fn ((ticket : Int, groups : Int, space : Int)) -> Int
   groups
 
-scan-complete? is fn ((primary : Primary, tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), ranges : List (Int, Int), maps : List (Int, Int, Int, Int))) -> Boolean
-  (entry-count maps) = (group-count grant)
+scan-complete? is fn ((primary : Primary, tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int))) -> Boolean
+  (entry-count rows) = (group-count grant)
 
 pub groups-ready? is fn (scan : GroupScan) -> Boolean
   scan
@@ -1352,16 +1351,16 @@ received-row is fn (
 ) -> GroupScan
   scan
     InvalidGroups then InvalidGroups
-    GroupRows fields then record-group (fields, row)
+    GroupRows fields then record-group (fields, (serial, row))
 
 receive-group is fn (
-  (primary : Primary, tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), ranges : List (Int, Int), maps : List (Int, Int, Int, Int)),
+  (primary : Primary, tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int)),
   reply : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
 ) -> GroupScan
-  fields is (primary, tickets, directory, grant, ranges, maps)
+  fields is (primary, tickets, directory, grant, ranges, rows)
   reply
     None then InvalidGroups
-    Some observed then add-group (GroupRows fields, from-selection ((primary, entry-count maps, observed), scan-selection fields))
+    Some observed then add-group (GroupRows fields, from-selection ((primary, entry-count rows, observed), scan-selection fields))
 
 add-group is fn (scan : GroupScan, descriptor : Descriptor) -> GroupScan
   descriptor
@@ -1551,66 +1550,132 @@ physical-group is fn (
 ) -> Int
   divide (physical - first, span)
 
-bitmap-at is fn (
-  (index : Int, answer : Optional (Int, Int, Int, Int)), (wanted : Int, bitmap : (Int, Int, Int, Int))
-) -> (Int, Optional (Int, Int, Int, Int))
+# TK-DEC-685. The same row supplies the two bitmap locations.
+descriptor-at is fn (
+  (index : Int, answer : Optional (Int, List Int)), (wanted : Int, row : (Int, List Int))
+) -> (Int, Optional (Int, List Int))
   index = wanted
-    true then (index + 1, Some bitmap)
+    true then (index + 1, Some row)
     false then (index + 1, answer)
+
+scan-row is fn (rows : List (Int, List Int), group : Int) -> (Int, Optional (Int, List Int))
+  absent : Optional (Int, List Int) is None
+  rows fold (0, absent) { state, row } descriptor-at (state, (group, row))
+
+# Select by the inode group, independently of the physical group
+# holding its bitmap or the directory's last data block.
+inode-group is fn (
+  (region : (Int, Int, Int, Int, Int, Int), prior : Int, size : Int, blocks : Int, first : Int, groups : Int, span : Int, per-group : Int, inode : Int, width : Int, compatible : Int, incompatible : Int, readonly : Int),
+  number : Int
+) -> Int
+  divide (number - 1, per-group)
+
+row-descriptor is fn (
+  (primary : Primary, group : Int), (serial : Int, row : List Int)
+) -> Descriptor
+  ChecksummedDescriptor (primary, group, serial, row)
+
+retained-descriptor is fn (
+  (primary : Primary, group : Int), (count : Int, selected : Optional (Int, List Int))
+) -> Descriptor
+  selected
+    None then UnavailableDescriptor
+    Some row then row-descriptor ((primary, group), row)
+
+inode-descriptor is fn (
+  (facts : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), seed : Int, creator : Int, reserved : Int, bounds : (Int, Int, Int, Int, Int, Int)),
+  (primary : Primary, rows : List (Int, List Int), number : Int)
+) -> Descriptor
+  group is inode-group (facts, number)
+  ordinary-inode? (primary, number)
+    false then UnavailableDescriptor
+    true then retained-descriptor ((primary, group), scan-row (rows, group))
+
+scan-ticket? is fn ((first : Int, groups : Int, space : Int), ticket : Int) -> Boolean
+  (ticket >= first) and (ticket < ((first + groups) - 1))
+
+scan-inode is fn (
+  (primary : Primary, tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int)),
+  (number : Int, ticket : Int)
+) -> Descriptor
+  complete is (entry-count rows) = (group-count grant)
+  fresh is (next-ticket? (tickets, ticket)) and (not (scan-ticket? (grant, ticket)))
+  complete and fresh
+    false then UnavailableDescriptor
+    true then scan-ordinary ((primary, rows), number)
+
+scan-ordinary is fn (
+  (primary : Primary, rows : List (Int, List Int)), number : Int
+) -> Descriptor
+  primary
+    ChecksummedGeometry info then inode-descriptor (info, (primary, rows, number))
+    otherwise UnavailableDescriptor
+
+scanned-inode is fn (scan : GroupScan, input : (Int, Int)) -> Descriptor
+  scan
+    InvalidGroups then UnavailableDescriptor
+    GroupRows fields then scan-inode (fields, input)
+
+pub scanned-inode-map-read is fn (
+  scan : GroupScan, (number : Int, ticket : Int, space : Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  inode-bitmap-read (scanned-inode (scan, (number, ticket)), (ticket, space))
+
+bitmap-fields is fn ((serial : Int, row : List Int)) -> (Int, Int, Int, Int)
+  (pointer (row, 0), little (row, 24, 2), block-high row, little (row, 18, 2))
 
 selected-group is fn (
   (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int, Int, Int), grant : (Int, Int, Int), seed : Int, initial : Int, mapping : (Int, Int, Int, Int), ranges : List (Int, Int)),
-  (count : Int, selected : Optional (Int, Int, Int, Int))
+  (count : Int, selected : Optional (Int, List Int))
 ) -> BlockPlan
   context is (region, tickets, layout, grant, seed, initial, mapping, ranges)
   selected
     None then NoRootBlock
-    Some bitmap then group-candidate (context, bitmap)
+    Some record then group-candidate (context, bitmap-fields record)
 
 group-run is fn (
-  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), volume : (Int, Int, Int, Int, Int, Int, Int), grant : (Int, Int, Int), ranges : List (Int, Int), maps : List (Int, Int, Int, Int), seed : Int, initial : Int, length : Int, flags : Int, logical : Int),
+  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), volume : (Int, Int, Int, Int, Int, Int, Int), grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int), seed : Int, initial : Int, length : Int, flags : Int, logical : Int),
   (physical : Int, start : Int, stop : Int)
 ) -> BlockPlan
   group is physical-group (volume, physical)
   layout is group-layout (volume, group)
   mapping is (length, flags, logical, physical)
-  absent : Optional (Int, Int, Int, Int) is None
-  selected is maps fold (0, absent) { state, bitmap } bitmap-at (state, (group, bitmap))
+  selected is scan-row (rows, group)
   context is (region, tickets, layout, grant, seed, initial, mapping, ranges)
   clear-interval? (ranges, (start, stop))
     false then NoRootBlock
     true then selected-group (context, selected)
 
 group-extent is fn (
-  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), volume : (Int, Int, Int, Int, Int, Int, Int), grant : (Int, Int, Int), ranges : List (Int, Int), maps : List (Int, Int, Int, Int), seed : Int, logical : Int, blocks : Int),
+  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), volume : (Int, Int, Int, Int, Int, Int, Int), grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int), seed : Int, logical : Int, blocks : Int),
   (length : Int, flags : Int, initial : Int, bytes : List Int)
 ) -> BlockPlan
   extent-address (volume, (blocks, logical, length, flags, bytes))
     None then NoRootBlock
-    Some run then group-run ((region, tickets, volume, grant, ranges, maps, seed, initial, length, flags, logical), run)
+    Some run then group-run ((region, tickets, volume, grant, ranges, rows, seed, initial, length, flags, logical), run)
 
 group-volume is fn (
   (region : (Int, Int, Int, Int, Int, Int), prior : Int, size : Int, blocks : Int, first : Int, groups : Int, span : Int, per-group : Int, inode : Int, width : Int, compatible : Int, incompatible : Int, readonly : Int),
-  (tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), ranges : List (Int, Int), maps : List (Int, Int, Int, Int), seed : Int, reserved : Int, logical : Int)
+  (tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int), seed : Int, reserved : Int, logical : Int)
 ) -> BlockPlan
   floor is first + (fixed-blocks ((0, readonly), (groups, size, width, reserved)))
   volume is (size, first, blocks, span, floor, incompatible, groups * per-group)
-  (entry-count maps) = groups
+  (entry-count rows) = groups
     false then NoRootBlock
-    true then group-extent ((region, tickets, volume, grant, ranges, maps, seed, logical, blocks), directory)
+    true then group-extent ((region, tickets, volume, grant, ranges, rows, seed, logical, blocks), directory)
 
 group-geometry is fn (
   (facts : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), seed : Int, creator : Int, reserved : Int, bounds : (Int, Int, Int, Int, Int, Int)),
-  (tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), ranges : List (Int, Int), maps : List (Int, Int, Int, Int), logical : Int)
+  (tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int), logical : Int)
 ) -> BlockPlan
-  group-volume (facts, (tickets, directory, grant, ranges, maps, seed, reserved, logical))
+  group-volume (facts, (tickets, directory, grant, ranges, rows, seed, reserved, logical))
 
 scanned-block is fn (
-  (primary : Primary, tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), ranges : List (Int, Int), maps : List (Int, Int, Int, Int)),
+  (primary : Primary, tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int)),
   logical : Int
 ) -> BlockPlan
   primary
-    ChecksummedGeometry info then group-geometry (info, (tickets, directory, grant, ranges, maps, logical))
+    ChecksummedGeometry info then group-geometry (info, (tickets, directory, grant, ranges, rows, logical))
     otherwise NoRootBlock
 
 pub grouped-root-block is fn (scan : GroupScan, logical : Int) -> BlockPlan
@@ -2129,7 +2194,7 @@ begin-grouped is fn (
     true then walk-plan ((GroupedListing scan, 0, length, tickets, rows), grouped-root-block (scan, 0))
 
 grouped-walk is fn (
-  (primary : Primary, tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), ranges : List (Int, Int), maps : List (Int, Int, Int, Int)),
+  (primary : Primary, tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int)),
   scan : GroupScan
 ) -> RootWalk
   walk-group-format primary

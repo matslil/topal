@@ -1304,6 +1304,29 @@ name, ticket history and target cases also passed. These observations
 cover the synthetic iterator through EOF. Device delivery and
 directory publication remain separate.
 
+## Finding the inode bitmap across groups
+
+[TK-DEC-685](design/root-block.md#tk-ext4-groups-001) keeps each
+checked descriptor and its ticket in the scan. The block reader
+derives the existing allocation fields from those same bytes. With
+64 inodes per group, [the boundary cases](tools/device-tree/test_ext4_groups.py)
+selected eight bytes on ticket 17.
+
+| Inode numbers | Group | Inode bitmap byte offset |
+| --- | --- | --- |
+| 11 and 64 | 0 | 4,096 |
+| 65 and 128 | 1 | 26,624 |
+| 129 and 192 | 2 | 45,056 |
+
+No request was available for a partial scan, reused ticket, short
+buffer, reserved or out-of-range inode, the journal at 65 or an
+uninitialized last table. Its descriptor still counted towards
+the reservations. These are storage selections before name lookup.
+
+Both comparisons and the earlier scan, two-block walk and uninitialized
+block bitmap cases passed both interpreter modes, x86-64 builds,
+manifest checks and results at `-O0` and `-O2` under 512 MiB.
+
 ## Mapping root data
 
 [TK-EXT4-BLOCK-001](design/root-block.md#tk-ext4-block-001) starts from

@@ -653,6 +653,18 @@ allocated result permits a data request with a distinct ticket.
 Retain the inode seed, actual logical position, feature word and
 total inode count for the [directory reader](#tk-ext4-directory-001).
 
+TK-DEC-685 keeps the original descriptor bytes and ticket for each
+group, in group order, alongside the reservations. Derive the
+bitmap fields from this record for both block and inode reads.
+Use a complete scan to locate the [ordinary inode](#tk-ext4-lookup-001)
+by dividing its number minus one by the checked inodes per group.
+An invalid number, internal inode, incomplete scan or uninitialized
+inode table yields no bitmap request. Check the original four
+tickets and the consumed descriptor range before selecting the
+[inode bitmap](#tk-ext4-allocation-001). This is a storage operation.
+A pathname lookup also requires a completed directory search and
+the full history of tickets used since the scan.
+
 ## TK-EXT4-BLOCK-001
 
 TK-DEC-469 reads the [extent map](../knowledge/common/kernel-design.md#lk-core-ext4-006--extents-and-block-allocation)

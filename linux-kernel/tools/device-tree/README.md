@@ -894,6 +894,14 @@ incomplete walk nor an invalid second block may expose earlier rows.
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_groups.py -f -v Ext4Groups.test_walk Ext4Groups.test_late Ext4Groups.test_hash
 ```
 
+Check the [inode group boundaries](../../step-4-root-block.md#finding-the-inode-bitmap-across-groups)
+with all three bitmaps in the first physical group. Each group
+holds 64 inodes. The first inode of group one is number 65.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_groups.py -f -v Ext4Groups.test_inode_groups Ext4Groups.test_inode_refusals
+```
+
 The [allocation and read cases](test_ext4_blocks.py) reuse the
 [synthetic root](#check-a-root-allocation). Check the staged source
 files and the expected replies first. In the 1 KiB example, bits 57
