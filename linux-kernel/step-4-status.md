@@ -759,6 +759,8 @@ The [pending write](step-4-runtime-environments.md#keeping-the-file-request-thro
 retains the request independently of the observed bytes. Both compiled
 answers for each of `ElfImage.test_backing_records` and
 `ElfImage.test_write_sequence` remain open.
+The [two-slot test](step-4-runtime-environments.md#driving-the-two-slots-from-the-load-plan)
+now uses the requested file ranges and backing throughout the exchange.
 The [final request](step-4-runtime-environments.md#using-only-the-confirmed-stack-pages)
 takes counts and ranges from the completed stack even when the
 reservation includes an unused page.
@@ -1895,11 +1897,10 @@ merely because a PR is open.
 
 ## Review packaging
 
-[PR #1027](https://github.com/matslil/topal/pull/1027) consolidates the earlier
-Step 4 work against the default branch and is ready for human review.
-The [follow-up PR #1041](https://github.com/matslil/topal/pull/1041) starts
-from that branch so its diff shows the root lookup work separately.
-Review and merge the base first. Check GitHub for the current bases,
-heads and review state before updating either PR. Keep each further
+[PR #1027](https://github.com/matslil/topal/pull/1027) merged the earlier
+Step 4 work and text-only artifact policy into `main` at `d474409854eb`.
+The [follow-up PR #1041](https://github.com/matslil/topal/pull/1041)
+now targets `main`. Check GitHub for the current base, head and
+review state before updating the PR. Keep each further
 stage in its own commit on the active follow-up. Earlier increment PRs
 retain their historical evidence. No automatic merge is authorized.

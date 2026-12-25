@@ -3,7 +3,7 @@
 
 use super::{
     Caller, Command, EvaluationRequest, Interpreter, Read, Reply, Scratch, Stdio, Value, Write,
-    append_words, build_caller, fs, policy_library, transfer_bytes, transfer_or_decision, tuple,
+    append_words, build_caller, fs, page_transfer, policy_library, transfer_or_decision, tuple,
 };
 use std::fmt::Write as _;
 
@@ -185,18 +185,6 @@ fn evaluate(
     Interpreter::new()
         .evaluate(request, &mut std::io::sink())
         .unwrap_or_else(|error| panic!("{error}"))
-}
-
-fn page_transfer(header: &Value, words: &[Value]) -> (Vec<u8>, [bool; 3]) {
-    let fields = tuple(header, 2);
-    let rights = tuple(&fields[1], 3);
-    let requested = std::array::from_fn(|i| {
-        let Value::Boolean(flag) = &rights[i] else {
-            panic!("expected a requested page permission");
-        };
-        *flag
-    });
-    (transfer_bytes(&fields[0], words), requested)
 }
 
 fn check_delivery(decision: &Value) {

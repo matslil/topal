@@ -233,10 +233,15 @@ enum Reply<T = Vec<u8>> {
 // TK-LINUX-ELF-SLOT-RECEIPT-001. Only the application input varies.
 // The storage arrays never supply source, file names or operations.
 fn loader_values(root: &Scratch, records: &[[u8; 192]]) -> Reply {
-    use std::fmt::Write as _;
     assert!(records.len() <= 6);
+    loader_bytes(root, records.as_flattened())
+}
+
+fn loader_bytes(root: &Scratch, observations: &[u8]) -> Reply {
+    use std::fmt::Write as _;
+    assert!(observations.len() <= 6 * 192);
     let mut text = String::new();
-    for byte in records.iter().flatten() {
+    for byte in observations {
         write!(&mut text, "{byte:03}").unwrap();
     }
     let request = EvaluationRequest {
@@ -248,11 +253,32 @@ fn loader_values(root: &Scratch, records: &[[u8; 192]]) -> Reply {
     let result = Interpreter::new()
         .evaluate(request, &mut std::io::sink())
         .unwrap_or_else(|error| panic!("{error}"));
-    transfer_or_decision(&result, 16, transfer_bytes, |storage| {
-        let mut bytes = Vec::new();
-        append_words(&mut bytes, tuple(storage, 4));
-        assert_eq!(bytes, [31_u64, 8, 21, 2].map(u64::to_le_bytes).concat());
-    })
+    transfer_or_decision(
+        &result,
+        16,
+        |header, words| {
+            let (frame, rights) = page_transfer(header, words);
+            assert_eq!(rights, [true, false, true]);
+            frame
+        },
+        |storage| {
+            let mut bytes = Vec::new();
+            append_words(&mut bytes, tuple(storage, 4));
+            assert_eq!(bytes, [31_u64, 8, 21, 2].map(u64::to_le_bytes).concat());
+        },
+    )
+}
+
+fn page_transfer(header: &Value, words: &[Value]) -> (Vec<u8>, [bool; 3]) {
+    let fields = tuple(header, 2);
+    let rights = tuple(&fields[1], 3);
+    let requested = std::array::from_fn(|i| {
+        let Value::Boolean(flag) = &rights[i] else {
+            panic!("expected a requested page permission");
+        };
+        *flag
+    });
+    (transfer_bytes(&fields[0], words), requested)
 }
 
 fn transfer_bytes(header: &Value, entries: &[Value]) -> Vec<u8> {
@@ -365,9 +391,16 @@ fn loader_to_private_slots() {
 
     // Alter only copies in the comparison. A stale zero-fill ticket
     // must block the next transfer even when both pages look identical.
+    for length in [1, 191, 193, 383, 575, 767, 1151] {
+        assert!(matches!(
+            loader_bytes(&root, &records.as_flattened()[..length]),
+            Reply::Refused
+        ));
+    }
     let mut stale = records;
     stale[2] = records[1];
     assert!(matches!(loader_values(&root, &stale[..3]), Reply::Refused));
+    assert!(matches!(loader_values(&root, &stale), Reply::Refused));
     let mut wrong_last = records;
     wrong_last[3][24] = 0;
     assert!(matches!(loader_values(&root, &wrong_last), Reply::Refused));

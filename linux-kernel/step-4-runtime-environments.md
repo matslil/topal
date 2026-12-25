@@ -1923,6 +1923,33 @@ The 512 MiB runner reported signal 15 for its direct child before
 confirming the first compiled build. The cause and both compiled
 results are unknown.
 
+### Driving the two slots from the load plan
+
+The [small caller](tools/toolchain-gate-builder/tests/x86_64/slot-offers.t)
+now folds the complete write observations in order. It reads the
+requested range of a synthetic file and uses the requested page key.
+A continuation gets the preceding 192-byte record. Only a fresh
+page starts blank. The caller has no table of pieces, destinations
+or offsets for confirmations. The four-write limit and separate
+two-page inventory still belong to this example.
+
+The [Rust comparison](tools/toolchain-gate-builder/tests/image_slots.rs)
+checks each read and execute proposal before passing the words to
+the [compiled array owner](tools/toolchain-gate-builder/tests/x86_64/image_slots.c).
+The interpreter first rejected a third operand, a nested record
+result and an untyped absent file answer. Pairing the backing inputs,
+constructing the response at the call and typing the absence resolved
+them. The four observations and both inventory records then matched.
+The [earlier five refusals](#returning-the-stored-bytes-to-the-loader)
+still passed. So did seven incomplete inputs and a full sequence
+whose third observation repeated ticket 22. Later correct records
+could not restore the failed load.
+
+All eight offline storage controls passed with the 1,455 MiB
+ceiling. The interpreter drives the loader. The compiled objects
+handle storage on ordinary arrays. These checks leave the two
+interrupted compiled loader comparisons open.
+
 ### Distinguishing reader loss from a failed load
 
 The [two readers](tools/device-tree/README.md#check-entry-from-private-reads)
