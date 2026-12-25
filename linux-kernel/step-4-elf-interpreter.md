@@ -1365,6 +1365,34 @@ Combining the current 32,727-byte caller with the modules from
 and VFS modules changed. The expected output digest is unchanged.
 This checked source only. The earlier optimized build gap remains.
 
+### Keeping a single image ticket through partial reads
+
+The [VFS](kernel/vfs/immutable-file.t) now retains the [image
+window](design/interpreter-file.md#tk-vfs-image-window-001) across
+each provider confirmation. For the interpreter's five bytes at
+offset 115 the provider starts once on description 42. A two-byte
+piece leaves three bytes at 117. The VFS withholds the prefix and
+keeps ticket 8 until all five bytes arrive. Stopping returns both
+references with no answer. The next read can select description 41.
+The [direct case](tools/device-tree/test_program_ranges.py) also
+checked a split on the main file and a single full delivery.
+
+The first caller reused a binding. The first implementation treated
+absence of a new dispatch as completion after the prefix. The VFS
+now uses the existing call's remaining range. The compiler rejected
+direct optional equality and a captured function in the test. The
+owner now compares the ticket after matching its presence and the
+caller passes explicit results.
+
+The [hosted comparisons](tools/device-tree/README.md#check-private-reader-selection)
+passed 23 progress and 22 refusal and recovery checks. A failed
+confirmation, an extra piece and a missing suffix each left no
+request, remaining range, ticket or bytes. The existing dispatch
+and attachment methods also passed. All four methods checked
+directory and file interpretation, x86-64 builds, manifests and
+exact answers at `-O0` and `-O2` under 512 MiB. The examples use
+synthetic views and replies. They cannot establish live file pins.
+
 ### Computing the requested access at entry
 
 [TK-DEC-643](design/elf-placement.md#tk-linux-elf-image-access-001)

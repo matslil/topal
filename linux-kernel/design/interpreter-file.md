@@ -218,6 +218,32 @@ does not authenticate a ticket or establish current storage identity.
 The owner must keep the original pins and permissions current and
 check each storage response before confirming the bytes.
 
+## TK-VFS-IMAGE-WINDOW-001
+
+TK-DEC-667 retains one [image read](#tk-vfs-program-image-read-001)
+from dispatch until its last provider confirmation. Keep the ordered
+versions, original five-field ticket and [private readers](#tk-vfs-program-ranges-001)
+together. Require an initial provider request. A failed submission
+cancels any outstanding window and preserves both references for
+retirement. A zero fill never starts this operation.
+
+Show the initial provider request only before the first piece.
+Keep the original ticket and report the remaining range separately.
+Withhold all bytes, including any confirmed prefix. Use the existing
+piece report and independent provider confirmation for each advance.
+A remaining range continues the same ticket. When no bytes remain,
+require a completed answer with that exact ticket, the full byte count
+and the same versions on the stopped readers. Only then return the
+assembled bytes with their ticket. Neither failure nor completion
+offers another provider request.
+
+An extra advance after completion invalidates the answer. A failed
+window cannot recover on another piece. Stopping in any state returns
+the idle references without a pending read or retained answer. The
+owner must keep only the latest state, retire provider work and check
+the idle views against storage again before [staging](elf-placement.md#tk-linux-elf-image-write-001).
+This operation cannot extend storage grants or establish live ownership.
+
 ## TK-X64-ELF-HEADER-001
 
 TK-DEC-408 adds a request for the interpreter header. Generate the

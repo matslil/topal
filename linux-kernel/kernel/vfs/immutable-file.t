@@ -2468,9 +2468,9 @@ attachment-ticket? is fn (
 ) -> Boolean
   received
     None then false
-    Some ticket then same-attachment-ticket? (ticket, approved)
+    Some ticket then matches-read-ticket? (ticket, approved)
 
-same-attachment-ticket? is fn (ticket : (Int, Int, Int, Int, Int), approved : Optional (Int, Int, Int, Int, Int)) -> Boolean
+matches-read-ticket? is fn (ticket : (Int, Int, Int, Int, Int), approved : Optional (Int, Int, Int, Int, Int)) -> Boolean
   approved
     None then false
     Some expected then ticket = expected
@@ -2742,13 +2742,16 @@ image-read? is fn (versions : List (Int, Int, Int), supplied : Optional (Int, In
     None then false
     Some ticket then image-interval? (versions, ticket)
 
+image-versions is fn (files : ProgramRanges) -> List (Int, Int, Int)
+  empty : List (Int, Int, Int) is Empty
+  views is range-program-views files
+  views fold empty { prior, (object, id, view) } prior append (object, id, range-size view)
+
 pub range-program-image-read is fn (
   (files : ProgramRanges, limit : Int),
   request : Record (files : List (Int, Int, Int), ticket : Optional (Int, Int, Int, Int, Int))
 ) -> ProgramRanges
-  empty : List (Int, Int, Int) is Empty
-  views is range-program-views files
-  versions is views fold empty { prior, (object, id, view) } prior append (object, id, range-size view)
+  versions is image-versions files
   (versions = (request files)) and (image-read? (versions, request ticket))
     false then range-program-stop files
     true then range-program-window (files, (limit, request ticket))
@@ -2803,6 +2806,128 @@ pub range-program-answer is fn (files : ProgramRanges) -> Record (ticket : Optio
   files
     NoProgramRanges then range-main-answer NoRangeMain
     PrivateRanges readers then reader-answer readers
+
+# TK-DEC-667. Keep the original loader ticket with the VFS operation
+# across provider pieces. Stopping always returns both private references.
+pub ImageRead is Union
+  FailedImageRead : ProgramRanges
+  ReadingImage : (ProgramRanges, List (Int, Int, Int), (Int, Int, Int, Int, Int))
+  ReceivedImage : (ProgramRanges, (Int, Int, Int, Int, Int), List Int)
+
+abort-image is fn (files : ProgramRanges) -> ImageRead
+  FailedImageRead (range-program-stop files)
+
+start-image-read is fn (
+  files : ProgramRanges, (versions : List (Int, Int, Int), ticket : (Int, Int, Int, Int, Int))
+) -> ImageRead
+  range-program-request files
+    None then abort-image files
+    Some request then ReadingImage (files, versions, ticket)
+
+pub image-read-begin is fn (
+  (files : ProgramRanges, limit : Int),
+  request : Record (files : List (Int, Int, Int), ticket : Optional (Int, Int, Int, Int, Int))
+) -> ImageRead
+  current is range-program-image-read ((files, limit), request)
+  request ticket
+    None then abort-image current
+    Some ticket then start-image-read (current, (request files, ticket))
+
+reading-files is fn ((files : ProgramRanges, versions : List (Int, Int, Int), ticket : (Int, Int, Int, Int, Int))) -> ProgramRanges
+  files
+
+received-files is fn ((files : ProgramRanges, ticket : (Int, Int, Int, Int, Int), bytes : List Int)) -> ProgramRanges
+  files
+
+pub image-read-stop is fn (read : ImageRead) -> ProgramRanges
+  read
+    FailedImageRead files then files
+    ReadingImage fields then range-program-stop (reading-files fields)
+    ReceivedImage fields then received-files fields
+
+active-image-files is fn (read : ImageRead) -> ProgramRanges
+  read
+    ReadingImage fields then reading-files fields
+    otherwise NoProgramRanges
+
+pub image-read-request is fn (read : ImageRead) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+  range-program-request (active-image-files read)
+
+pub image-read-report is fn (read : ImageRead, piece : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)) -> (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+  range-program-report (active-image-files read, piece)
+
+# A provider starts only once. The existing call, not the initial
+# dispatch, knows whether the confirmed prefix needs another piece.
+remaining-interpreter is fn (held : RangeRetention) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+  held
+    ReadingRetained fields then range-call-request (retained-read-call fields)
+    otherwise absent
+
+remaining-reader is fn ((main : RangeMain, held : RangeRetention)) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+  main
+    ReadingMain fields then range-call-request (main-read-call fields)
+    otherwise remaining-interpreter held
+
+image-remaining is fn (files : ProgramRanges) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+  files
+    NoProgramRanges then absent
+    PrivateRanges readers then remaining-reader readers
+
+pub image-read-remaining is fn (read : ImageRead) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+  image-remaining (active-image-files read)
+
+complete-image-read is fn (
+  (files : ProgramRanges, versions : List (Int, Int, Int), bytes : List Int),
+  (tag : Int, object : Int, description : Int, offset : Int, count : Int)
+) -> ImageRead
+  idle is range-program-stop files
+  (versions = (image-versions idle)) and (count = (entry-count bytes))
+    false then FailedImageRead idle
+    true then ReceivedImage (idle, (tag, object, description, offset, count), bytes)
+
+finish-image-read is fn (
+  (files : ProgramRanges, versions : List (Int, Int, Int), ticket : (Int, Int, Int, Int, Int)), bytes : Optional List Int
+) -> ImageRead
+  bytes
+    None then abort-image files
+    Some data then complete-image-read ((files, versions, data), ticket)
+
+retain-image-read is fn (
+  (files : ProgramRanges, versions : List (Int, Int, Int), ticket : (Int, Int, Int, Int, Int)), answer : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+) -> ImageRead
+  image-remaining files
+    None then finish-image-read ((files, versions, ticket), answer bytes)
+    Some request then ReadingImage (files, versions, ticket)
+
+advance-image-read is fn (
+  (files : ProgramRanges, versions : List (Int, Int, Int), ticket : (Int, Int, Int, Int, Int)), (piece : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), confirmed : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)))
+) -> ImageRead
+  next is range-program-advance ((files, piece), confirmed)
+  answer is range-program-answer next
+  matches-read-ticket? (ticket, answer ticket)
+    false then abort-image next
+    true then retain-image-read ((next, versions, ticket), answer)
+
+pub image-read-advance is fn (
+  (read : ImageRead, piece : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)),
+  confirmed : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+) -> ImageRead
+  read
+    ReadingImage fields then advance-image-read (fields, (piece, confirmed))
+    otherwise FailedImageRead (image-read-stop read)
+
+received-image-answer is fn (
+  (files : ProgramRanges, ticket : (Int, Int, Int, Int, Int), bytes : List Int)
+) -> Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+  (ticket is Some ticket, bytes is Some bytes)
+
+pub image-read-answer is fn (read : ImageRead) -> Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+  read
+    FailedImageRead files then range-program-answer NoProgramRanges
+    ReadingImage fields then range-program-answer (reading-files fields)
+    ReceivedImage fields then received-image-answer fields
 
 # TK-DEC-585. Never attach the second file's selection to main bytes.
 interpreter-answer is fn (

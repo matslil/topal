@@ -34,9 +34,124 @@ done : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is Non
 MAIN = display(Some((41, BACKING, 0, 5)))
 OTHER = display(Some((42, PEER, 115, 5)))
 CLOSED = "ProgramCloseResults (RangeMainReleased, RangeRetentionReleased)"
+IMAGE_WINDOW = """
+start-window is vfs immutable-file image-read-begin
+ask-window is vfs immutable-file image-read-request
+remaining-window is vfs immutable-file image-read-remaining
+offer-window is vfs immutable-file image-read-report
+advance-window is vfs immutable-file image-read-advance
+answer-window is vfs immutable-file image-read-answer
+stop-window is vfs immutable-file image-read-stop
+"""
+WINDOW = SETUP + IMAGE_WINDOW + f"""
+empty : List (Int, Int, Int) is Empty
+one is empty append (101, 41, 5)
+both is one append (102, 42, 120)
+wanted is (files is both, ticket is Some (8, 102, 42, 115, 5))
+reading is start-window ((pair, 5), wanted)
+left : List Int is {display(b"ab")}
+right : List Int is {display(b"cde")}
+front is Some (peer, 115, left)
+tail is Some (peer, 117, right)
+origin-key is Some (42, 115, 5)
+rest is Some (peer, 117, 3)
+partial is advance-window ((reading, front), (origin-key, front, rest))
+complete is advance-window ((partial, tail), (origin-key, tail, done))
+"""
 
 
 class ProgramRanges(MainComparison):
+    def test_image_window(self):
+        # TK-DEC-667. Two provider pieces share one loader ticket.
+        ticket = display(Some((8, 102, 42, 115, 5)))
+        self.compare_main([
+            ("ask-window reading", OTHER),
+            ("remaining-window reading", display(Some((PEER, 115, 5)))),
+            ("offer-window (reading, front)", display((Some((42, 115, 5)), Some((PEER, 115, b"ab")),
+                                                       Some((PEER, 117, 3))))),
+            ("pending ticket", ticket),
+            ("pending bytes", "None"),
+            ("ask-window partial", "None"),
+            ("remaining-window partial", display(Some((PEER, 117, 3)))),
+            ("waiting ticket", ticket),
+            ("waiting bytes", "None"),
+            ("offer-window (partial, tail)", display((Some((42, 115, 5)), Some((PEER, 117, b"cde")), None))),
+            ("ask-window complete", "None"),
+            ("remaining-window complete", "None"),
+            ("received ticket", ticket),
+            ("received bytes", display(Some(b"abcde"))),
+            ("stopped-answer ticket", "None"),
+            ("stopped-answer bytes", "None"),
+            ("current main", OPEN),
+            ("current retained", display(Some(KEY))),
+            ("ask-window next", MAIN),
+            ("direct-answer ticket", display(Some((9, 101, 41, 0, 5)))),
+            ("direct-answer bytes", display(Some(b"hello"))),
+            ("close-files (stop-window partial)", CLOSED),
+            ("close-files idle", CLOSED),
+        ], f"""
+pending is answer-window reading
+waiting is answer-window partial
+received is answer-window complete
+idle is stop-window complete
+stopped-answer is answer-read idle
+current is keys idle
+main-request is (files is both, ticket is Some (9, 101, 41, 0, 5))
+next is start-window ((idle, 5), main-request)
+single is start-window ((direct, 5), main-request with (files is one))
+data : List Int is {display(b"hello")}
+piece is Some (backing, 0, data)
+direct-answer is answer-window (advance-window ((single, piece), (Some (41, 0, 5), piece, done)))
+""", source=WINDOW)
+
+    def test_image_window_refusal(self):
+        # A failed or superseded read cannot expose a prefix, accept
+        # a later suffix or lose either reference needed for close.
+        cancelled = "(None, None, None, None)"
+        examples = [
+            "changed-files", "busy", "short-limit", "too-late", "wrong-reader",
+            "wrong-piece", "wrong-offset", "wrong-rest", "lost", "again",
+            "trailing", "absent", "invalid-byte", "wrong-length", "missing-tail",
+        ]
+        self.compare_main([
+            *((f"result ((ask-window {case}, remaining-window {case}), answer-window {case})",
+               cancelled) for case in examples),
+            ("close-files (stop-window busy)", CLOSED),
+            ("close-files (stop-window again)", CLOSED),
+            ("close-files (stop-window trailing)", CLOSED),
+            ("offer-window (lost, front)", "(None, None, None)"),
+            ("ask-window restart", OTHER),
+            ("main-rest", display(Some((BACKING, 2, 3)))),
+            ("main-reply bytes", display(Some(b"abcde"))),
+        ], """
+result : Function is { (first, rest), reply } (first, rest, reply ticket, reply bytes)
+changed-files is start-window ((pair, 5), wanted with (files is one))
+busy is start-window ((first, 5), wanted)
+short-limit is start-window ((pair, 4), wanted)
+too-late is start-window ((pair, 5), wanted with (ticket is Some (8, 102, 42, 116, 5)))
+wrong-reader is advance-window ((reading, front), (Some (41, 115, 5), front, rest))
+wrong-piece is advance-window ((reading, front), (origin-key, tail, rest))
+wrong-offset is advance-window ((reading, tail), (origin-key, tail, done))
+wrong-rest is advance-window ((reading, front), (origin-key, front, Some (peer, 118, 2)))
+lost is advance-window ((reading, front), (origin-key, front, done))
+again is advance-window ((lost, tail), (origin-key, tail, done))
+trailing is advance-window ((complete, tail), (origin-key, tail, done))
+missing : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int) is None
+absent is advance-window ((reading, missing), (origin-key, missing, done))
+invalid is Some (peer, 115, left append 256)
+invalid-byte is advance-window ((reading, invalid), (origin-key, invalid, Some (peer, 118, 2)))
+wrong-length is advance-window ((partial, tail), (Some (42, 115, 4), tail, done))
+missing-tail is advance-window ((partial, missing), (origin-key, missing, done))
+restart is start-window ((stop-window lost, 5), wanted)
+main-read is start-window ((direct, 5), (files is one, ticket is Some (9, 101, 41, 0, 5)))
+main-front is Some (backing, 0, left)
+main-tail is Some (backing, 2, right)
+main-origin is Some (41, 0, 5)
+more is advance-window ((main-read, main-front), (main-origin, main-front, Some (backing, 2, 3)))
+main-rest is remaining-window more
+main-reply is answer-window (advance-window ((more, main-tail), (main-origin, main-tail, done)))
+""", source=WINDOW)
+
     def test_image(self):
         # TK-DEC-641. Both versions must match even when the ticket
         # addresses just one reader. Preserve ordinary short reads.

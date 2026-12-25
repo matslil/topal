@@ -3070,8 +3070,16 @@ at offset one on a five-byte file. The ordinary reader asks for four
 bytes. The image reader must issue no request. Also test a sum
 exceeding the largest unsigned 64-bit offset.
 
+For the [image window](../../design/interpreter-file.md#tk-vfs-image-window-001),
+check both files with two pieces under one ticket. Expect a single
+dispatch. Check the [remaining range](../../step-4-elf-interpreter.md#keeping-a-single-image-ticket-through-partial-reads)
+after the prefix and the exact answer after confirmation. A changed
+reader, wrong range, invalid byte, missing piece or late confirmation
+must withhold all progress. Verify that both references can close.
+
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_program_ranges.py -f -v \
+  ProgramRanges.test_image_window ProgramRanges.test_image_window_refusal \
   ProgramRanges.test_image ProgramRanges.test_observation ProgramRanges.test_provider \
   ProgramRanges.test_attach ProgramRanges.test_selection \
   ProgramRanges.test_alias ProgramRanges.test_delivery
