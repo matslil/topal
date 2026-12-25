@@ -3775,6 +3775,11 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
 ```
 
 Expect the placement exclusions and the first two records separately.
+Before the walk, the [construction request](../../design/elf-placement.md#tk-linux-elf-construction-request-001)
+must preserve the two successful plans in slot order. All 22 refusals
+must withhold the owner, zero the domain fields and clear all three
+lists. Distinguish shared grant numbers across providers from repeated
+provider and grant pairs.
 Require all three original records and one run per page on success.
 Two matching requests for constructions 91 and 92 must each return
 their own five-field identity. Require two empty lists and no identity

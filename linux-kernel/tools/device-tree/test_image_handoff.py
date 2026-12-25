@@ -41,7 +41,7 @@ def case(*, owner=OWNER, observed=OWNER, files=2, stack=1, walk=WALK,
 class ImageHandoff(PublishedComparison):
     show_stages = True
 
-    def test_reservation(self):
+    def samples(self):
         # Two file pages share one requested range. All three pages have
         # identical bytes and the stack precedes the file in virtual order.
         bindings = []
@@ -76,6 +76,62 @@ result is fn (value : Record (records : List List Int, runs : List (Int, Int, In
         bindings.append("pinned is " + pages([PIN]))
         bindings.append("excluded is memory image-space exclusions (guards, pinned)")
         bindings.append("prefix is memory image-frames checked-records ((31, 8, 11, 73, 8, 2), both-files)")
+        return bindings, records
+
+    def test_construction(self):
+        # TK-DEC-660. The request has no provider walk to rely on.
+        bindings, _ = self.samples()
+        bindings.append("""
+prepare is memory image-handoff construction-request
+request is fn (value : Record (owner : Optional (Int, Int, Int, Int, Int), domain : (Int, Int, Int), guards : List (Int, Int), pinned : List (Int, Int, Int, Int, Boolean, Boolean, Boolean), targets : List (Int, Int, Int, Int, Boolean, Boolean, Boolean))) -> (Optional (Int, Int, Int, Int, Int), (Int, Int, Int), List (Int, Int), List (Int, Int, Int, Int, Boolean, Boolean, Boolean), List (Int, Int, Int, Int, Boolean, Boolean, Boolean))
+  (value owner, value domain, value guards, value pinned, value targets)
+""")
+
+        def request(*, owner=OWNER, targets=TARGETS, pins=(PIN,), guard=(96, 104),
+                    width=8, ceiling=144, files=2, stack=1, rows="current", rights="requested"):
+            plan = (f"(owner is {display(owner)}, width is {width}, minimum is 96, "
+                    f"ceiling is {ceiling}, guards is unused append {display(guard)}, "
+                    f"pinned is {pages(pins)}, files is {files}, stack is {stack}, "
+                    f"access is {rights})")
+            return f"request (prepare ({plan}, (rows is {rows}, targets is {pages(targets)})))"
+
+        other = (*OWNER[:4], 92)
+        calls = [
+            request(),
+            request(owner=other, pins=()),
+            request(owner=(*OWNER[:4], 0)),
+            request(owner=(31, 9, 11, 73, 91)),
+            request(width=0),
+            request(ceiling=136),
+            request(guard=(96, 112)),
+            request(guard=(112, 120)),
+            request(guard=(97, 104)),
+            request(pins=[(73, 102, *PIN[2:])]),
+            request(pins=[(83, 101, *FILE[2:])]),
+            request(pins=[PIN, (83, 102, *PIN[2:])]),
+            request(pins=[(83, 0, *PIN[2:])]),
+            request(pins=[(*PIN[:5], True, True)]),
+            request(pins=[(83, 101, 112, 128, True, False, True)]),
+            request(targets=[TAIL, FILE, STACK]),
+            request(targets=[FILE, (73, 104, *TAIL[2:]), STACK]),
+            request(targets=[FILE, (*TAIL[:6], False), STACK]),
+            request(targets=[FILE, TAIL, (*STACK[:6], True)]),
+            request(targets=[FILE, TAIL]),
+            request(files=1, stack=2),
+            request(rows="short"),
+            request(rows="both-files"),
+            request(rights="absent"),
+        ]
+        domain = (8, 96, 144)
+        accepted = ((Some(OWNER), domain, [(96, 104)], [PIN], TARGETS),
+                    (Some(other), domain, [(96, 104)], [], TARGETS))
+        refused = (None, (0, 0, 0), [], [], [])
+        expected = accepted + (refused,) * (len(calls) - len(accepted))
+        body = "\n".join(bindings) + "\n(" + ",\n".join(calls) + ")\n"
+        self.compare_text(body, LIBRARIES, [*MODULES, LOADS], display(expected), check_file=True)
+
+    def test_reservation(self):
+        bindings, records = self.samples()
         generation = (31, 9, 11, 73, 91)
         retry = (*OWNER[:4], 92)
         other = (73, 104, *TAIL[2:])

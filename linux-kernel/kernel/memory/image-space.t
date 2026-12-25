@@ -108,18 +108,52 @@ walk? is fn (
   count : Int is entry-count wanted
   finished? (final, (ceiling, count))
 
+# TK-DEC-660. The provider has not built an inactive space yet.
+# Reject aliases across both sets without assuming an address order.
+admit-page is fn (
+  (valid : Boolean, taken : List (Int, Int), seen : List (Int, Int), domain : (Int, Int, Int)),
+  (provider : Int, grant : Int, low : Int, high : Int, read : Boolean, write : Boolean, execute : Boolean)
+) -> (Boolean, List (Int, Int), List (Int, Int))
+  named is (identity? provider) and (identity? grant)
+  fresh is seen fold true { ok, earlier } ok and (not (earlier = (provider, grant)))
+  exact is one-page? (domain, (low, high))
+  free is (clear? (taken, (low, high))) and (not (write and execute))
+  allowed is (valid and named) and (fresh and (exact and free))
+  (allowed, taken append (low, high), seen append (provider, grant))
+
+one-page? is fn ((width : Int, minimum : Int, ceiling : Int), (low : Int, high : Int)) -> Boolean
+  (high = (low + width)) and (inside? ((width, minimum, ceiling), (low, high)))
+
+admitted? is fn ((valid : Boolean, taken : List (Int, Int), seen : List (Int, Int))) -> Boolean
+  valid
+
+valid-plan? is fn (
+  plan : Record (owner : (Int, Int, Int, Int, Int), width : Int, minimum : Int, ceiling : Int, guards : List (Int, Int), pinned : List (Int, Int, Int, Int, Boolean, Boolean, Boolean), targets : List (Int, Int, Int, Int, Boolean, Boolean, Boolean))
+) -> Boolean
+  domain is (plan width, plan minimum, plan ceiling)
+  valid is (plan guards) fold (domain? domain) { ok, guard } ok and (inside? (domain, guard))
+  provider is frame-provider (plan owner)
+  local is (plan targets) fold true { ok, (source, grant, low, high, read, write, execute) } ok and (source = provider)
+  (owner? (plan owner)) and (valid and local)
+
+pub proposed? is fn (
+  plan : Record (owner : (Int, Int, Int, Int, Int), width : Int, minimum : Int, ceiling : Int, guards : List (Int, Int), pinned : List (Int, Int, Int, Int, Boolean, Boolean, Boolean), targets : List (Int, Int, Int, Int, Boolean, Boolean, Boolean))
+) -> Boolean
+  domain is (plan width, plan minimum, plan ceiling)
+  wanted is (plan pinned) fold (plan targets) { pages, page } pages append page
+  seen : List (Int, Int) is Empty
+  (valid-plan? plan) and (not (empty? (plan targets)))
+    false then false
+    true then admitted? (wanted fold (true, plan guards, seen) { (ok, taken, prior), page } admit-page ((ok, taken, prior, domain), page))
+
 pub verified-targets is fn (
   plan : Record (owner : (Int, Int, Int, Int, Int), width : Int, minimum : Int, ceiling : Int, guards : List (Int, Int), pinned : List (Int, Int, Int, Int, Boolean, Boolean, Boolean), targets : List (Int, Int, Int, Int, Boolean, Boolean, Boolean)),
   report : Record (owner : (Int, Int, Int, Int, Int), inactive : Boolean, spans : List (Int, Int, Int, Int, Boolean, Boolean, Boolean))
 ) -> List (Int, Int, Int, Int, Boolean, Boolean, Boolean)
   empty : List (Int, Int, Int, Int, Boolean, Boolean, Boolean) is Empty
-  same is (report inactive) and ((owner? (plan owner)) and ((plan owner) = (report owner)))
-  domain is (plan width, plan minimum, plan ceiling)
-  valid is (plan guards) fold (domain? domain) { ok, guard } ok and (inside? (domain, guard))
-  provider is frame-provider (plan owner)
-  local is (plan targets) fold true { ok, (source, grant, low, high, read, write, execute) } ok and (source = provider)
+  same is (report inactive) and ((plan owner) = (report owner))
   wanted is (plan pinned) fold (plan targets) { pages, page } pages append page
   checked is walk? ((plan width, plan minimum, plan ceiling, plan guards), (wanted, report spans))
-  (same and valid) and (local and checked)
+  (same and (valid-plan? plan)) and checked
     false then empty
     true then plan targets

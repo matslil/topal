@@ -865,6 +865,36 @@ contract admits different page widths on x86-64, AArch64 and RISC-V
 without exposing hardware table entries. It leaves the [bounded
 static profile](bounded-static-elf-final-permissions.md) unchanged.
 
+## TK-LINUX-ELF-CONSTRUCTION-REQUEST-001
+
+TK-DEC-660 separates the request to prepare a private, inactive
+space from the [independent walk](#tk-linux-elf-inactive-space-001)
+of the result. Issue a request only for a complete file and stack
+inventory. Take the owner, page width, domain, guards, pinned pages,
+file and stack counts and requested access from the original plan.
+The provider supplies its proposed image pages in slot order.
+
+Check all [frame bindings](#tk-linux-elf-frame-targets-001) and
+[requested ranges](#tk-linux-elf-image-backing-001) before returning
+any proposal. Check the same owner and domain constraints as for
+the walk. Every proposed or pinned page must lie inside the domain,
+be exactly one aligned page, avoid the guards and exclude simultaneous
+write and execute. Across both sets require distinct virtual pages
+and distinct positive provider and grant pairs. The image pages
+must use the reserved provider. Compare only supplied pages and
+intervals, without enumerating holes.
+
+Return the five-field owner, width and domain bounds, guards,
+pinned pages and proposed image pages together. Preserve slot
+order even when it differs from address order. Failure returns
+no owner, zero domain fields and empty lists. The provider must
+match every opaque identity to its own live holdings before use
+and retain the original plan through readback. This request
+conveys no frame authority. It cannot
+establish that a translation exists, authorize activation or
+replace a fresh walk and the final handoff. Targets retain their
+own page sizes, translation formats and synchronization rules.
+
 ## TK-LINUX-ELF-IMAGE-SUPPLY-001
 
 TK-DEC-635 lets the [private image owner](#tk-linux-elf-private-image-001)

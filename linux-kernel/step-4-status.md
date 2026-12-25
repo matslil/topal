@@ -735,6 +735,9 @@ requires this check on the model's final walk before descriptor approval.
 The [kernel handoff](step-4-runtime-environments.md#checking-one-reservation-across-the-final-handoff)
 now checks the walk, frame inventory and requested ranges against
 one reservation and its original file and stack counts.
+The [construction request](step-4-runtime-environments.md#requesting-construction-before-the-walk)
+checks proposed pages, the pinned set and guards before an inactive
+space is built.
 The [paired loader](step-4-runtime-environments.md#receiving-page-proposals-from-the-provider)
 uses the model provider's first assignments and nonconsecutive grants.
 The [final request](step-4-runtime-environments.md#using-only-the-confirmed-stack-pages)

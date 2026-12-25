@@ -1633,6 +1633,35 @@ This covers short input between complete actions. It leaves
 interruption during a store, concurrent access and physical frame
 cleanup unverified.
 
+### Requesting construction before the walk
+
+The [handoff module](kernel/memory/image-handoff.t) can now
+[request an inactive space](design/elf-placement.md#tk-linux-elf-construction-request-001)
+before the provider reports its contents. It checks the complete
+frame inventory against the file and stack split and the requested
+access. The [space check](kernel/memory/image-space.t) checks
+the proposed and pinned pages together for repeated grants, overlap
+with other pages or guards, invalid bounds and conflicting rights.
+The request preserves the slot order even when the last slot has
+the lowest address. A separate walk and final inventory comparison
+remain mandatory.
+
+The [construction cases](tools/device-tree/test_image_handoff.py)
+passed twice with different construction identities and refused 22
+other inputs. One valid pinned page shares a grant number with an
+image page from another provider. Repeating the pair failed. Every
+refusal returned no owner, zero domain fields and three empty lists.
+All 14 handoff cases, two controls and the [44 walk cases](tools/device-tree/test_image_space.py)
+passed in both interpreter modes and in hosted x86-64 builds at
+`-O0` and `-O2`, including manifest and output comparisons.
+
+The first hosted build rejected the optional result containing three
+lists. The next rejected equality on an optional owner. The module
+now returns a record and explicitly matches the owner before comparing
+its fields. Both modules passed lint. These observations concern
+numeric requests only. They do not establish that a provider built
+an address space or bound it to live frames.
+
 ### Distinguishing reader loss from a failed load
 
 The [two readers](tools/device-tree/README.md#check-entry-from-private-reads)
