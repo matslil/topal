@@ -3442,16 +3442,21 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
 
 Use the [stack comparison](#check-stack-confirmation-and-approval)
 with four file records and three independent stack observations.
-These two methods supply synthetic records in place of the earlier
+These three methods supply synthetic records in place of the earlier
 file and frame checks. They use the same five modules and stop after
 the first failed comparison.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_stack_load.py -f -v \
-  StackLoad.test_launch StackLoad.test_launch_inventory
+  StackLoad.test_construction StackLoad.test_launch StackLoad.test_launch_inventory
 ```
 
-Expect one complete result with an interpreter entry of 28674, a
+Before construction, expect one complete set of access requirements
+and eleven refusals. Replace the latest ticket of the last file
+page with its first ticket while preserving the page contents.
+The [owner](../../design/exec-input.md#tk-x64-exec-stack-access-001)
+must withhold all requirements. For the two launch methods expect
+one complete result with an interpreter entry of 28674, a
 stack position of 56848 and the full auxiliary bytes for main entry
 20481. The other 18 comparisons must withhold every field. The
 positions are data. The test starts no guest application.

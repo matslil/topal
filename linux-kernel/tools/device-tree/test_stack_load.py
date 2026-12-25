@@ -311,13 +311,17 @@ no-execute is (28672, 32768, true, false, false)
 other is make-plan ((program, delivery with (files is main-key)), machine-report)
 """)
 
-    def test_requirements(self):
-        # Capacity includes spare slots and a lower unused page.
-        # The request must describe only the held image.
-        expected = Some((31, 8, 63, 4, 3, [
+    @staticmethod
+    def expected_requirements():
+        return Some((31, 8, 63, 4, 3, [
             (12288, 16384, True, False, False), (20480, 28672, True, False, True),
             (28672, 32768, True, False, True), (53248, 65536, True, True, False),
         ]))
+
+    def test_requirements(self):
+        # Capacity includes spare slots and a lower unused page.
+        # The request must describe only the held image.
+        expected = self.expected_requirements()
         self.compare_rows([
             ("requirements (initial, chosen)", None),
             ("requirements (after0, chosen)", None),
@@ -413,6 +417,31 @@ handoff is (records is all-slots, runs is all-runs, owner is owner)
 live is (last is Some key2, access is observed-access, files is prefix, approval is granted)
 """
 
+    def test_construction(self):
+        # Four file slots and three occupied stack slots. No walk yet.
+        expected = self.expected_requirements()
+        self.compare_rows([
+            ("prepare (held, (space, prefix, all-slots))", expected),
+            ("prepare ((after1, chosen), (space, prefix, all-slots))", None),
+            ("prepare ((after2, changed), (space, prefix, all-slots))", None),
+            ("prepare (held, ((31, 8, 62, 73, 91), prefix, all-slots))", None),
+            ("prepare (held, ((31, 8, 63, 73, 0), prefix, all-slots))", None),
+            ("prepare (held, (space, three, all-slots))", None),
+            ("prepare (held, (space, wrong, all-slots))", None),
+            ("prepare (held, (space, stale, all-slots))", None),
+            ("prepare (held, (space, prefix, longer))", None),
+            ("prepare (held, (space, prefix, shorter))", None),
+            ("prepare (held, (space, prefix, dirty))", None),
+            ("prepare (held, (space, prefix, swapped))", None),
+        ], self.launch_inputs() + self.changed_inventory() + """
+prepare is startup exec construction-requirements
+space is (31, 8, 63, 73, 91)
+earlier is ((slot-file3 select-index (0 .. 48)) append 69) concat (slot-file3 select-index (49 .. 4160))
+stale is three append earlier
+rotated is (random select-index (1 .. 16)) append 0
+changed is make-plan ((program, delivery), machine-report with (entropy is rotated))
+""")
+
     def test_launch(self):
         # Seven native words precede the 24 auxiliary pairs. The
         # interpreter starts first, while AT_ENTRY names the main file.
@@ -447,13 +476,17 @@ changed is make-plan ((program, delivery), machine-report with (entropy is rotat
             ("launch (held, (live, handoff with (records is shorter)))", None),
             ("launch (held, (live, handoff with (records is dirty)))", None),
             ("launch (held, (live, handoff with (records is swapped)))", None),
-        ], self.launch_inputs() + """
+        ], self.launch_inputs() + self.changed_inventory())
+
+    @staticmethod
+    def changed_inventory():
+        return """
 wrong is three append ((slot-file3 select-index (0 .. 4159)) append 1)
 longer is all-slots append record2
 shorter is prefix append record0 append record1
 dirty is prefix append record0 append ((record1 select-index (0 .. 4159)) append 1) append record2
 swapped is prefix append record1 append record0 append record2
-""")
+"""
 
     def test_storage_receipts(self):
         # TK-DEC-650. Each stack page must still have its initial ticket.

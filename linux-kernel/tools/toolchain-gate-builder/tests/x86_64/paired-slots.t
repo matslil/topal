@@ -236,29 +236,22 @@ expected-plan is fn (
 ) -> Record (owner : (Int, Int, Int, Int, Int), width : Int, minimum : Int, ceiling : Int, guards : List (Int, Int), pinned : List (Int, Int, Int, Int, Boolean, Boolean, Boolean), files : Int, stack : Int, access : List (Int, Int, Boolean, Boolean, Boolean))
   (owner is (life, generation, first, 73, 91), width is space page, minimum is space minimum, ceiling is space ceiling, guards is guards, pinned is pinned, files is files, stack is stack, access is requested)
 
+current-records is fn (records : List List Int) -> List List Int
+  (records select-index (4 .. 7)) concat (records select-index (10 .. 13))
+
 current-pages is fn (
   records : List List Int, frames : List List Int
 ) -> Record (rows : List ((Int, Int, Int, Int, Int, Int, Int, Int), List Int, Int, Int, List Int), targets : List (Int, Int, Int, Int, Boolean, Boolean, Boolean))
-  current is (records select-index (4 .. 7)) concat (records select-index (10 .. 13))
-  inventory (current, frames)
+  inventory (current-records records, frames)
 
-# TK-DEC-660. The fresh stack inventory must match all three earlier
-# confirmations. The file inventory already supplied the delivery.
+# TK-DEC-660, TK-DEC-661. The x86-64 owner checks the confirmed
+# file prefix and the entire stack before the common frame check.
 no-construction : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int), List (Int, Int), List (Int, Int, Int, Int, Boolean, Boolean, Boolean), List (Int, Int, Int, Int, Boolean, Boolean, Boolean)) is None
 
 requested-space is fn (value : Record (owner : Optional (Int, Int, Int, Int, Int), domain : (Int, Int, Int), guards : List (Int, Int), pinned : List (Int, Int, Int, Int, Boolean, Boolean, Boolean), targets : List (Int, Int, Int, Int, Boolean, Boolean, Boolean))) -> Optional ((Int, Int, Int, Int, Int), (Int, Int, Int), List (Int, Int), List (Int, Int, Int, Int, Boolean, Boolean, Boolean), List (Int, Int, Int, Int, Boolean, Boolean, Boolean))
   value owner
     None then no-construction
     Some key then Some (key, value domain, value guards, value pinned, value targets)
-
-construct is fn (
-  requirements : Optional (Int, Int, Int, Int, Int, List (Int, Int, Boolean, Boolean, Boolean)),
-  (records : List List Int, frames : List List Int)
-) -> Optional ((Int, Int, Int, Int, Int), (Int, Int, Int), List (Int, Int), List (Int, Int, Int, Int, Boolean, Boolean, Boolean), List (Int, Int, Int, Int, Boolean, Boolean, Boolean))
-  same is (records select-index (7 .. 10)) = (records select-index (10 .. 13))
-  same
-    false then no-construction
-    true then proposal-for (requirements, current-pages (records, frames))
 
 proposal-for is fn (
   requirements : Optional (Int, Int, Int, Int, Int, List (Int, Int, Boolean, Boolean, Boolean)),
@@ -299,7 +292,7 @@ final-result is fn (
   (approved : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int), observed : Optional (List (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Int, Int, Int), Optional (Int, Int, List Int), Optional ((Int, Int, Int, Int, Int), Int, Int)))
 ) -> (((Optional (Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)), Optional (List (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Int, Int, Int), Optional (Int, Int, List Int), Optional ((Int, Int, Int, Int, Int), Int, Int)), Optional ((Int, Int, Int, Int, Int), (Int, Int, Int), List (Int, Int), List (Int, Int, Int, Int, Boolean, Boolean, Boolean), List (Int, Int, Int, Int, Boolean, Boolean, Boolean)))
   (entry-count frames) = 6
-    true then ((no-transfer, no-approval), unobserved, construct (required, (records, frames)))
+    true then ((no-transfer, no-approval), unobserved, proposal-for (required, current-pages (records, frames)))
     false then ((no-transfer, approved), observed, no-construction)
 
 # Four file confirmations, a current three-slot file inventory,
@@ -333,7 +326,7 @@ exchange is fn (records : List List Int, frames : List List Int) -> (((Optional 
   after-middle is accept-stack ((middle, plan), at (records, 8))
   top is write-stack ((after-middle, plan), (key2, blank))
   after-top is accept-stack ((top, plan), at (records, 9))
-  required is startup exec stack-requirements (after-top, plan)
+  required is startup exec construction-requirements ((after-top, plan), (construction, checked records, current-records records))
   verified is confirmed (required, (records, frames))
   # TK-DEC-657, TK-DEC-658. Supply the delivery prefix and the entire
   # final observation. Only the kernel splits the file and stack slots.

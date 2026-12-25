@@ -744,6 +744,9 @@ uses the model provider's first assignments and nonconsecutive grants.
 The [final request](step-4-runtime-environments.md#using-only-the-confirmed-stack-pages)
 takes counts and ranges from the completed stack even when the
 reservation includes an unused page.
+The [x86-64 owner](step-4-runtime-environments.md#checking-the-inventory-before-construction-on-x86-64)
+now checks the whole file and stack inventory before issuing the
+construction requirements and again at launch.
 The [descriptor owner](step-4-runtime-environments.md#keeping-the-construction-through-startup)
 retains the construction across commit and startup so a late receipt
 from an earlier attempt cannot publish the executable.

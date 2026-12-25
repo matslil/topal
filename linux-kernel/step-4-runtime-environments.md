@@ -1692,6 +1692,34 @@ storage tests passed. The model still proposes rights for the fixed
 program using known virtual addresses. This leaves real translations,
 activation and application entry open.
 
+### Checking the inventory before construction on x86-64
+
+The [x86-64 owner](kernel/arch/x86_64/startup/exec.t) now checks
+the [inventory before construction](design/exec-input.md#tk-x64-exec-stack-access-001).
+It takes the original file count from the held reservation and
+compares the delivery prefix before decoding the stack records.
+Every key and byte must match the held pages. Only then can it
+return the counts and requested ranges for the common frame check.
+The [paired test](tools/toolchain-gate-builder/tests/x86_64/paired-slots.t)
+supplies the complete inventory in place of a test-only comparison
+of two fixed slices. The launch comparison still runs after the walk.
+
+The [four selected methods](tools/device-tree/test_stack_load.py)
+passed both interpreter modes, hosted builds at `-O0` and `-O2`,
+artifact checks and output comparisons. The new construction cases
+used four file pages and three stack pages. One complete inventory
+passed. Eleven others withheld all requirements, including a stale
+file ticket with unchanged bytes, a changed current plan and one
+changed byte on the alignment page. The ten requirements controls
+and nineteen launch observations still matched.
+
+The [bounded paired exchange](#building-the-inactive-model-from-the-request)
+passed again in 538 seconds with three file pages and three stack
+pages. It checked the request, independent walk and launch, two
+construction refusals and nine launch refusals. These results cover
+the hosted adapter and ordinary byte arrays. Live ownership, address
+space activation and process execution remain open.
+
 ### Distinguishing reader loss from a failed load
 
 The [two readers](tools/device-tree/README.md#check-entry-from-private-reads)

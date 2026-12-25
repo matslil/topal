@@ -936,6 +936,26 @@ inventory-suffix is fn (
     false then empty
     true then checked-stack-inventory ((entry, layout, key, budget), records select-index ((entry-count prefix) .. (entry-count records)))
 
+# TK-DEC-661. Reuse the launch decoder before construction. Only
+# the retained plan knows the file boundary and occupied stack.
+construction-pages is fn (
+  (plan : StackPlan, key : (Int, Int, Int, Int), held : List ((Int, Int, Int, Int), List Int)),
+  (current : StackPlan, inventory : ((Int, Int, Int, Int, Int), List List Int, List List Int))
+) -> Optional (Int, Int, Int, Int, Int, List (Int, Int, Boolean, Boolean, Boolean))
+  pages is launch-pages (plan, inventory)
+  matched is held fold (pages, not (empty? pages)) { state, page } match-stack-page (state, page)
+  complete-stack? matched
+    false then no-requirements ()
+    true then held-requirements ((plan, key, held), current)
+
+pub construction-requirements is fn (
+  (load : StackLoad, current : StackPlan),
+  inventory : ((Int, Int, Int, Int, Int), List List Int, List List Int)
+) -> Optional (Int, Int, Int, Int, Int, List (Int, Int, Boolean, Boolean, Boolean))
+  load
+    HeldStack fields then construction-pages (fields, (current, inventory))
+    otherwise no-requirements ()
+
 check-launch is fn (
   (load : StackLoad, plan : StackPlan, space : (Int, Int, Int, Int, Int)),
   (observed : Record (last : Optional (Int, Int, Int, Int), access : List (Int, Int, Boolean, Boolean, Boolean), files : List List Int, approval : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)), records : List List Int, runs : List (Int, Int, Int, Int, Int, Int, Boolean, Boolean, Boolean))

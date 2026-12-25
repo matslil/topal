@@ -525,6 +525,23 @@ and occupied alignment pages. A pending stack, a changed plan or
 missing ranges withholds the entire request. The provider retains
 its own identity, construction and independent observations.
 
+TK-DEC-661 requires the x86-64 owner to recheck the complete
+inventory before issuing a [construction request](elf-placement.md#tk-linux-elf-construction-request-001).
+Use the held file reservation to separate the previously confirmed
+file records from the stack. Compare the file prefix exactly,
+including the latest piece tickets. Check all remaining headers,
+keys and bytes against the original held stack and the current
+plan, including any page occupied only by alignment padding.
+Require the owner to match the lifetime, successor and first
+ticket and to name a valid provider and construction.
+
+Only a complete match supplies the file and stack counts and
+requested ranges for construction. Do not infer the split from
+input lengths or a provider's proposed slots. The common frame
+and access checks still apply before construction. Repeat the
+[launch comparison](#tk-x64-exec-launch-001) after the independent
+walk. A request cannot approve descriptor replacement.
+
 ## TK-VFS-PROGRAM-IMAGE-001
 
 TK-DEC-435 extends [image replacement](repeated-static-exec.md#tk-vfs-process-image-001)
