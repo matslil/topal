@@ -5062,15 +5062,37 @@ member-map-source is fn (
     NoWindow then InvalidIndexedFile
     PreparedWindow fields then check-map-geometry (fields, (target, id))
 
+# TK-DEC-692. Keep the checked group rows with the map. Only a
+# local origin can use the current external index reader.
+grouped-leaf-map is fn (
+  (storage : FileBlocks, bounds : (Int, Int, Int, Int), runs : List (Int, Int, Int), tickets : List Int),
+  (target : MemberTarget, id : Int, grant : (Int, Int, Int))
+) -> IndexLoad
+  filesystems ext4-extents file-bounds? bounds
+    false then EndIndex NoFileLoad
+    true then complete-open-map ((target, RetainedMap (storage, bounds, runs), id), grant)
+
+map-from-leaf is fn (leaf : FileLeaf, (target : MemberTarget, id : Int, grant : (Int, Int, Int))) -> IndexLoad
+  leaf
+    NoFileLeaf then EndIndex NoFileLoad
+    VerifiedLeaf fields then grouped-leaf-map (fields, (target, id, grant))
+
+open-map-source is fn (
+  source : FileSource, (target : MemberTarget, id : Int, ticket : Int, stop : Int, space : Int)
+) -> IndexLoad
+  origin : Optional (Int, Int, Int) is None
+  source
+    GroupedFile fields then map-from-leaf (grouped-file-leaf fields, (target, id, (ticket, stop, space)))
+    otherwise schedule-index (member-map-source (prepare-file source, (target, id)), (ticket, stop, space, origin))
+
 granted-open-map is fn (
   (target : MemberTarget, id : Int, observed : (Int, Int, Int, Int, Int, Int, Int, Int, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
   (ticket : Int, stop : Int, space : Int)
 ) -> IndexLoad
-  origin : Optional (Int, Int, Int) is None
   valid is (ticket > 0) and ((ticket <= stop) and (space >= 0))
   valid and (granted-file? (target, (id, observed, allowed)))
     false then EndIndex NoFileLoad
-    true then schedule-index (member-map-source (prepare-file (file-source target), (target, id)), (ticket, stop, space, origin))
+    true then open-map-source (file-source target, (target, id, ticket, stop, space))
 
 pub open-member-map is fn (result : MemberOpen, grant : (Int, Int, Int)) -> IndexLoad
   result

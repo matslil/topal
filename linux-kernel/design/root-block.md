@@ -1023,6 +1023,14 @@ only holes and unwritten extents supplies an empty list. A subsequent
 read of initialized storage must still select its own allocation
 bitmap. No physical group information crosses the VFS boundary.
 
+TK-DEC-692 permits a grouped regular open to prepare its inode leaf
+before any read. Retain the same [complete scan](#tk-ext4-groups-001)
+and check the file bounds and every run before returning a map. No
+ticket is spent. The first stored read must still exclude all lookup
+tickets and verify the allocation bitmap for its physical group.
+Reject an external index on this path. A group-zero decoder cannot
+establish allocation for a child elsewhere on the volume.
+
 ## TK-EXT4-FILE-DEMAND-001
 
 TK-DEC-623 counts the storage tickets for one [file load](#tk-ext4-file-load-001)

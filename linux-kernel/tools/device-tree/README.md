@@ -950,6 +950,16 @@ ticket exclusions even if the first piece was a hole.
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_groups.py -f -v Ext4Groups.test_file_again Ext4Groups.test_file_again_identity Ext4Groups.test_file_again_history
 ```
 
+Check [the grouped file map before reading](../../step-4-root-block.md#preparing-a-grouped-file-map-before-reading).
+The first stored read must still request the group's bitmap. Compare
+the sparse and stale cases separately from malformed maps. Each
+case has its own temporary application and stops at the first
+failed stage. The optimized builds remain unverified.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_groups.py -v Ext4Groups.test_open_map Ext4Groups.test_open_map_identity Ext4Groups.test_open_map_hole Ext4Groups.test_open_map_overlap Ext4Groups.test_open_map_index
+```
+
 The [allocation and read cases](test_ext4_blocks.py) reuse the
 [synthetic root](#check-a-root-allocation). Check the staged source
 files and the expected replies first. In the 1 KiB example, bits 57

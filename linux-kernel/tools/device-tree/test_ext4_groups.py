@@ -13,6 +13,7 @@ from test_ext4_extents import leaf
 from test_ext4_inode import GENERATION, descriptor, inode
 from test_ext4_integrity import sealed
 from test_ext4_iteration import HEAD, LINUX, TAIL, plan
+from test_ext4_tree import TREE, index
 
 
 GROUPS = SMALL | {0: 28 * 64, 4: 1793, 96: 0xC2, 206: 3}
@@ -24,6 +25,12 @@ primary is decode (current, Some (facts, 11, 1024, 1024, header))
 
 class Ext4Groups(HeaderComparison):
     show_stages = True
+    with_tree = False
+
+    def compare_text(self, body, libraries, modules, answer, *, check_file=False):
+        if self.with_tree:
+            modules = [*modules, TREE]
+        super().compare_text(body, libraries, modules, answer, check_file=check_file)
 
     def test_prefix(self):
         # 28 wide descriptors take two 1 KiB blocks. Three more are reserved.
@@ -901,6 +908,96 @@ fresh is open-read ((picked, hole), (21, 23, 1024))
 prior-step is take (prior, (Some (1, 0, 2), piece prior, no-window))
 fresh-step is take (fresh, (Some (1, 0, 2), piece fresh, no-window))
 """, mapping=leaf((1, 1, 150)), size=1027, sectors=2)
+
+    def member_loader(self, cases, extra="", **options):
+        self.with_tree = True
+        tree = ("filesystems ext4-tree tree-request empty-tree", "None")
+        self.opened([tree, *cases], """
+no-ranges : List (Int, Int) is Empty
+empty-tree is filesystems ext4-tree tree-begin ((3, 58, 1024, 0), (zero, no-ranges))
+pending is filesystems ext4 index-load-request
+handoff is filesystems ext4 index-load-file
+query is filesystems ext4 file-load-request
+resume is filesystems ext4 file-load-return
+piece is filesystems ext4 file-load-piece
+phase is filesystems ext4 file-load-phase
+""" + extra, **options)
+
+    def mapped_file(self, cases, extra="", **options):
+        self.member_loader(cases, """
+map-open is filesystems ext4 open-member-map
+ranges is filesystems ext4 mapped-data-ranges
+read-map is filesystems ext4 mapped-file-load
+ready is map-open (picked, (21, 23, 1024))
+call is Some (1, verified, 1, 4)
+initial is read-map (ready, call)
+""" + extra, **options)
+
+    def test_open_map(self):
+        view = (*REGION[:4], 141, GENERATION, 5, 0o755, 2)
+        self.mapped_file([
+            ("pending ready", "None"),
+            ("piece (handoff ready)", "None"),
+            ("ranges (ready, false)", "None"),
+            ("ranges (ready, true)", display(Some((1, view, [(0, 5)])))),
+            ("query initial", plan(21, 43)),
+            ("query allocated", plan(22, 150)),
+            ("piece offered", display(Some((view, 1, b"bcde")))),
+        ], self.bind("data-head", b"abcdeTAIL") + """
+payload is data-head concat (pad9 select-index (9 .. 1024))
+allocated is resume (initial, (waiting is false, delivered is Some (facts, 21, 44032, 1024, last-bitmap)))
+offered is resume (allocated, (waiting is false, delivered is Some (facts, 22, 153600, 1024, payload)))
+""")
+
+    def test_open_map_identity(self):
+        view = (*REGION[:4], 141, GENERATION, 5, 0o755, 2)
+        stale = (*view[:5], GENERATION + 1, *view[6:])
+        self.mapped_file([
+            ("ranges (map-open (crossed, grant), true)", "None"),
+            ("ranges (map-open (picked, (21, 20, 1024)), true)", "None"),
+            ("ranges (prior, true)", display(Some((1, view, [(0, 5)])))),
+            ("phase (read-map (prior, call))", "FileLoadUnavailable"),
+            ("phase (read-map (ready, Some (2, verified, 1, 4)))", "FileLoadUnavailable"),
+            ("phase (read-map (ready, Some (1, old, 1, 4)))", "FileLoadUnavailable"),
+            ("phase (read-map (ready, Some (1, verified, 1, 5)))", "FileLoadUnavailable"),
+            ("query initial", plan(21, 43)),
+        ], f"""
+another is (7, Some name, 2, false, false, true, 0)
+crossed is choose (member, (Some another, Some (intent, verified)))
+grant is (21, 23, 1024)
+prior is map-open (picked, (20, 23, 1024))
+old is {display(stale)}
+""")
+
+    def test_open_map_hole(self):
+        view = (*REGION[:4], 141, GENERATION, 1027, 0o755, 2)
+        self.mapped_file([
+            ("ranges (no-space, true)", display(Some((1, view, [(1024, 1027)])))),
+            ("piece (read-map (no-space, call))", display(Some((view, 1, bytes(4))))),
+            ("phase (read-map (no-space, stored))", "FileLoadUnavailable"),
+            ("query (read-map (ready, stored))", plan(21, 43)),
+        ], """
+no-space is map-open (picked, (21, 21, 0))
+stored is Some (1, verified, 1024, 3)
+""", size=1027, sectors=2, mapping=leaf((1, 1, 150)))
+
+    def test_open_map_overlap(self):
+        view = (*REGION[:4], 141, GENERATION, 2048, 0o755, 2)
+        self.mapped_file([
+            ("backing picked", display(Some((1, view, view)))),
+            ("pending ready", "None"),
+            ("ranges (ready, true)", "None"),
+            ("phase initial", "FileLoadUnavailable"),
+        ], size=2048, sectors=4, mapping=leaf((0, 1, 150), (1, 1, 44)))
+
+    def test_open_map_index(self):
+        view = (*REGION[:4], 141, GENERATION, 5, 0o755, 2)
+        self.mapped_file([
+            ("backing picked", display(Some((1, view, view)))),
+            ("pending ready", "None"),
+            ("ranges (ready, true)", "None"),
+            ("phase initial", "FileLoadUnavailable"),
+        ], sectors=4, mapping=index((0, 151)), blocks=(150, 151))
 
 
 if __name__ == "__main__":

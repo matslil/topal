@@ -1477,6 +1477,47 @@ also passed all four modes. These synthetic provider checks cover
 internal read confirmation. They
 leave user copies, descriptor publication and media pinning open.
 
+## Preparing a grouped file map before reading
+
+[TK-DEC-692](design/root-block.md#tk-ext4-data-ranges-001) keeps
+the verified grouped leaf with the open when the first operation
+asks for a map. The [grouped map cases](tools/device-tree/test_ext4_groups.py)
+use the same inode 141 as the [direct read](#reading-data-with-a-complete-group-scan).
+Map preparation requested no block and offered no bytes. With
+cache clearance it reported `[0, 5)`. A read of four bytes at
+offset one requested bitmap block 43 on ticket 21 and data
+block 150 on ticket 22, then returned `bcde`.
+
+The map accepted a grant beginning at ticket 20 but
+the first request for storage refused it because the inode slot
+had used that ticket. A crossed open, reversed grant, changed
+description, stale generation and a window past EOF also failed.
+
+A hole supplied four zeros with no block space or tickets left.
+The later initialized range needed both resources. A run covering
+the group 2 inode bitmap invalidated the map even though the
+first extent was clear. An external index gave no map and no
+request through the local decoder. Both rejected files still
+had valid open identities.
+
+All five cases passed both interpreter entry points, the hosted
+x86-64 `-O0` build, artifact checks and comparison under 512 MiB.
+Each `-O2` build exceeded 60 seconds. No optimized result is
+confirmed. The first caller also timed out when the grouped leaf
+passed through the external scheduler. It now hands the complete
+map directly to the open with the unchanged grant.
+
+Two temporary comparisons narrowed the pending index state and
+then separated an unused direct read from the caller. Neither
+established an optimized result. With the narrower state, the
+[existing grant test](tools/device-tree/test_ext4_indexed_file.py)
+`IndexGrants.test_schedule` passed both interpreter modes. The
+runner reported signal 15 for its direct child before confirming
+the first compiled build. The cause is unknown. The later
+regressions in that batch did not run. The shared index state
+and original caller setup are restored. External nodes for
+grouped files and live storage remain open.
+
 ## Mapping root data
 
 [TK-EXT4-BLOCK-001](design/root-block.md#tk-ext4-block-001) starts from
