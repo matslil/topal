@@ -214,7 +214,8 @@ impl Owner {
             assert_eq!(key[6..], [PROVIDER, self.pages[slot].grant]);
             assert_eq!(base % WIDTH as u64, 0);
             assert!((4096..65536).contains(&base));
-            assert_ne!(base, 49152, "stack guard");
+            assert_ne!(base, 45056, "stack guard");
+            assert_ne!(base, 49152, "unoccupied stack capacity");
             // These are the synthetic application roles. The model's
             // private mappings stay non-executable for their lifetime.
             let leaf = Leaf::Image {

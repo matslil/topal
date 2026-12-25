@@ -1388,6 +1388,41 @@ while every byte and grant stayed correct. This first fixture used
 a window whose rounded bounds exactly matched the occupied pages.
 It did not establish the bounds for larger windows.
 
+### Using only the confirmed stack pages
+
+The [startup adapter](kernel/arch/x86_64/startup/exec.t) now exposes
+`stack-requirements` only for a completed load with a matching
+current plan. It takes the lifetime, successor generation, first
+file ticket and file count from the original reservation. It counts
+confirmed stack pages and derives requested ranges from the retained
+segments and occupied stack. A count of reserved slots or the full
+usable byte window would include spare capacity.
+
+The [stack comparison](tools/device-tree/README.md#check-stack-confirmation-and-approval)
+uses four file pages, three occupied stack pages and a second plan
+with an extra page below the stack and nine available stack slots.
+Both returned the same request after their own confirmations.
+Changing only the window, first file ticket or unused supply withheld
+the request, as did each unfinished state. The ten comparisons and
+the sixteen access controls passed both interpreter modes and the
+hosted builds, manifests and outputs at `-O0` and `-O2` under 512 MiB
+with swap disabled.
+
+The [paired loader](tools/toolchain-gate-builder/tests/x86_64/paired-slots.t)
+checks the three file records before constructing the stack plan.
+After confirmation it requests a comparison of all six observations
+from the same inventory. Its guard occupies `[45056, 49152)`.
+The next page is reserved and unused. Only `[53248, 65536)` is
+occupied, including the blank alignment page. The final descriptor
+decision still checks all runs and the separate range report.
+
+The paired test passed in 382 seconds under the [bounded Cargo profile](#passing-the-file-offers-to-two-storage-slots).
+It accepted the intact walk and rejected all seven altered reports.
+The guard case preserved the empty page above the guard. All four
+other storage controls passed. This checks a hosted model and
+compiled storage arrays. Physical installation, exclusion of aliases
+and starting the application remain open.
+
 ### Distinguishing reader loss from a failed load
 
 The [two readers](tools/device-tree/README.md#check-entry-from-private-reads)

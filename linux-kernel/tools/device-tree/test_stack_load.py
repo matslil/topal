@@ -311,6 +311,41 @@ no-execute is (28672, 32768, true, false, false)
 other is make-plan ((program, delivery with (files is main-key)), machine-report)
 """)
 
+    def test_requirements(self):
+        # Capacity includes spare slots and a lower unused page.
+        # The request must describe only the held image.
+        expected = Some((31, 8, 63, 4, 3, [
+            (12288, 16384, True, False, False), (20480, 28672, True, False, True),
+            (28672, 32768, True, False, True), (53248, 65536, True, True, False),
+        ]))
+        self.compare_rows([
+            ("requirements (initial, chosen)", None),
+            ("requirements (after0, chosen)", None),
+            ("requirements (after1, chosen)", None),
+            ("requirements (after2, chosen)", expected),
+            ("requirements (after2, larger)", None),
+            ("requirements (after2, earlier)", None),
+            ("requirements (after2, wider)", None),
+            ("requirements (held, chosen)", None),
+            ("requirements (held, spare)", expected),
+            ("approved", KEY),
+        ], """
+requirements is startup exec stack-requirements
+more is Some (31, 8, 4096, 71, 80, 9)
+room is loaded with (low is 49152)
+larger is make-plan ((program, delivery with (supply is more)), machine-report)
+earlier is make-plan ((program, delivery with (storage is Some (31, 8, 62, 4))), machine-report)
+wider is make-plan ((program, delivery with (loaded is room)), machine-report)
+spare is make-plan ((program, delivery with (loaded is room, supply is more)), machine-report)
+start-spare is begin-stack spare
+bottom-spare is write-stack ((start-spare, spare), (key0, pad4096))
+one-spare is accept-stack ((bottom-spare, spare), (slot0, key0, observed0))
+middle-spare is write-stack ((one-spare, spare), (key1, pad4096))
+two-spare is accept-stack ((middle-spare, spare), (slot1, key1, observed1))
+top-spare is write-stack ((two-spare, spare), (key2, pad4096))
+held is accept-stack ((top-spare, spare), (slot2, key2, observed2))
+""")
+
     def test_slots(self):
         # TK-DEC-647. Four confirmed file pages consume slots 0..3.
         # The amount of file work and remaining ticket range differ.

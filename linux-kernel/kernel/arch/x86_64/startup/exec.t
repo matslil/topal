@@ -807,6 +807,37 @@ plan-storage is fn (
 ) -> (Int, Int, Int, Int)
   layout-reservation layout
 
+# TK-DEC-644, TK-DEC-646. Only the completed stack can request
+# the inactive image checks. The budget can exceed actual use.
+no-requirements is fn () -> Optional (Int, Int, Int, Int, Int, List (Int, Int, Boolean, Boolean, Boolean))
+  missing : Optional (Int, Int, Int, Int, Int, List (Int, Int, Boolean, Boolean, Boolean)) is None
+  missing
+
+required-pages is fn (
+  (life : Int, generation : Int, first : Int, files : Int),
+  (stack : Int, access : List (Int, Int, Boolean, Boolean, Boolean))
+) -> Optional (Int, Int, Int, Int, Int, List (Int, Int, Boolean, Boolean, Boolean))
+  (stack > 0) and (not (empty? access))
+    false then no-requirements ()
+    true then Some (life, generation, first, files, stack, access)
+
+held-requirements is fn (
+  (plan : StackPlan, key : (Int, Int, Int, Int), pages : List ((Int, Int, Int, Int), List Int)),
+  current : StackPlan
+) -> Optional (Int, Int, Int, Int, Int, List (Int, Int, Boolean, Boolean, Boolean))
+  count : Int is entry-count pages
+  access is current-access (plan, current)
+  plan
+    NoStackPlan then no-requirements ()
+    PlannedStack fields then required-pages (plan-storage fields, (count, access))
+
+pub stack-requirements is fn (
+  load : StackLoad, current : StackPlan
+) -> Optional (Int, Int, Int, Int, Int, List (Int, Int, Boolean, Boolean, Boolean))
+  load
+    HeldStack fields then held-requirements (fields, current)
+    otherwise no-requirements ()
+
 backed-stack? is fn (
   (plan : StackPlan, count : Int),
   observations : (List (Int, Int, Boolean, Boolean, Boolean), List (Int, Int, Int, Int, Int, Int, Boolean, Boolean, Boolean))

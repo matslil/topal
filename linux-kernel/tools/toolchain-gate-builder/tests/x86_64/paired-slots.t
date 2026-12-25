@@ -96,10 +96,11 @@ main is Some (8, 41, 32768, 3, 12289, 64, 3, main-rows)
 peer is Some (5, 42, 4096, 3, 8194, 64, 1, empty-rows append (0, 5, 0, 8192, 2, 4, 4096))
 inputs is (order is unused append (8, 41) append (5, 42), main is main, interpreter is peer, versions is files)
 no-targets : List (Int, Int, Int, Int, Boolean, Boolean, Boolean) is Empty
-guards is unused append (49152, 53248)
+guards is unused append (45056, 49152)
 pinned is no-targets append (83, 201, 32768, 36864, true, false, true)
 reserved-ranges is memory image-space exclusions (guards, pinned)
-space is (main is Some (8, 41, 12288), interpreter is Some (5, 42, 28672), page is 4096, minimum is 4096, ceiling is 65536, occupied is reserved-ranges, low is 56848, high is 65536)
+# The reservation starts a page below the occupied stack.
+space is (main is Some (8, 41, 12288), interpreter is Some (5, 42, 28672), page is 4096, minimum is 4096, ceiling is 65536, occupied is reserved-ranges, low is 49152, high is 65536)
 reserved is policy elf-loads reserve-program (inputs, space)
 admitted is (program, (main is main-grant, retained is allowed, versions is files))
 owners is startup exec request-owners
@@ -144,10 +145,6 @@ key2 is (31, 8, 17, 61440)
 no-access : List (Int, Int, Boolean, Boolean, Boolean) is Empty
 file-access is no-access append (12288, 16384, true, false, false) append (20480, 24576, true, false, true) append (28672, 32768, true, false, true)
 access is file-access append (53248, 65536, true, true, false)
-# Derive requested access from the load rows and occupied stack.
-# The final descriptor check also uses the independent ranges above.
-stack-start is (space low) - ((space low) % (space page))
-requested is policy elf-loads image-access (segments, (space page, stack-start, space high))
 granted is Some (source, 8, 41, 32768, 8)
 write-stack is startup exec stack-stage
 accept-stack is startup exec stack-stored
@@ -184,29 +181,42 @@ span is fn (row : List Int) -> (Int, Int, Int, Int, Boolean, Boolean, Boolean)
     false then (0, 0, 0, 0, false, false, false)
     true then (field (row, 0), field (row, 1), field (row, 2), field (row, 3), readable = 1, writable = 1, executable = 1)
 
-handoff is fn (
-  (frames : List List Int, targets : List (Int, Int, Int, Int, Boolean, Boolean, Boolean)),
-  pages : List ((Int, Int, Int, Int, Int, Int, Int, Int), List Int, Int, Int, List Int)
-) -> Record (records : List List Int, runs : List (Int, Int, Int, Int, Int, Int, Boolean, Boolean, Boolean))
-  context is at (frames, 6)
-  identity is (field (context, 0), field (context, 1), field (context, 2), field (context, 3), field (context, 4))
-  held is ((entry-count context) = 6) and ((field (context, 5)) = 1)
-  rows is frames select-index (7 .. (entry-count frames))
-  spans is rows fold no-targets { result, row } result append (span row)
-  expected is (owner is (31, 8, 11, 73, 91), width is space page, minimum is space minimum, ceiling is space ceiling, guards is guards, pinned is pinned, files is 3, stack is 3, access is requested)
-  observed is (owner is identity, inactive is held, spans is spans, targets is targets, rows is pages)
-  memory image-handoff checked-image (expected, observed)
-
-inventory is fn (records : List List Int, frames : List List Int) -> Record (records : List List Int, runs : List (Int, Int, Int, Int, Int, Int, Boolean, Boolean, Boolean))
-  current is (records select-index (4 .. 7)) concat (records select-index (10 .. 13))
+inventory is fn (
+  current : List List Int, frames : List List Int
+) -> Record (rows : List ((Int, Int, Int, Int, Int, Int, Int, Int), List Int, Int, Int, List Int), targets : List (Int, Int, Int, Int, Boolean, Boolean, Boolean))
   none : List ((Int, Int, Int, Int, Int, Int, Int, Int), List Int, Int, Int, List Int) is Empty
-  occupied : Int is entry-count current
-  reads is frames select-index (0 .. occupied)
+  reads is frames select-index (0 .. (entry-count current))
   rows is reads fold none { result, row } result append (binding (row, at (current, entry-count result)))
   proposed is reads fold no-targets { result, row } result append (span (row select-index (10 .. 17)))
-  occupied = 6
-    true then handoff ((frames, proposed), rows)
-    false then memory image-frames checked-handoff ((31, 8, 11, 73, space page, occupied), (rows, proposed))
+  (rows is rows, targets is proposed)
+
+# Only the confirmed plan knows the original file budget and the
+# occupied stack. Keep the provider's report separate from both.
+handoff is fn (
+  (life : Int, generation : Int, first : Int, files : Int, stack : Int, requested : List (Int, Int, Boolean, Boolean, Boolean)),
+  (records : List List Int, frames : List List Int)
+) -> Record (records : List List Int, runs : List (Int, Int, Int, Int, Int, Int, Boolean, Boolean, Boolean))
+  current is (records select-index (4 .. 7)) concat (records select-index (10 .. 13))
+  pages is inventory (current, frames)
+  count is files + stack
+  context is at (frames, count)
+  identity is (field (context, 0), field (context, 1), field (context, 2), field (context, 3), field (context, 4))
+  held is ((entry-count context) = 6) and ((field (context, 5)) = 1)
+  rows is frames select-index ((count + 1) .. (entry-count frames))
+  spans is rows fold no-targets { result, row } result append (span row)
+  expected is (owner is (life, generation, first, 73, 91), width is space page, minimum is space minimum, ceiling is space ceiling, guards is guards, pinned is pinned, files is files, stack is stack, access is requested)
+  observed is (owner is identity, inactive is held, spans is spans, targets is pages targets, rows is pages rows)
+  memory image-handoff checked-image (expected, observed)
+
+confirmed is fn (
+  requirements : Optional (Int, Int, Int, Int, Int, List (Int, Int, Boolean, Boolean, Boolean)),
+  observations : (List List Int, List List Int)
+) -> Record (records : List List Int, runs : List (Int, Int, Int, Int, Int, Int, Boolean, Boolean, Boolean))
+  records : List List Int is Empty
+  runs : List (Int, Int, Int, Int, Int, Int, Boolean, Boolean, Boolean) is Empty
+  requirements
+    None then (records is records, runs is runs)
+    Some fields then handoff (fields, observations)
 
 # Four file confirmations, a current three-slot file inventory,
 # up to three stack confirmations, then the separate stack inventory.
@@ -224,9 +234,10 @@ exchange is fn (records : List List Int, frames : List List Int) -> ((Optional (
   final-live is owners (admitted, (keys (stop short), Some source, Some (31, 8)))
   d is fill ((after-c, final-live), (tail-key, prior bytes))
   after-d is confirm ((d, final-live), ((14, 5, 42, 0, 2, 2, true), (28672, 4096, 2, 5), at (records, 3)))
-  verified is inventory (records, frames)
-  stored is policy elf-loads private-slot-pages (4096, (verified records) select-index (0 .. 3))
-  held is (receipt is Some (tail-key, 14, 56848, 65536), rows is segments, pages is stored)
+  prefix is inventory (records select-index (4 .. 7), frames)
+  checked is memory image-frames checked-handoff ((31, 8, 11, 73, space page, 3), (prefix rows, prefix targets))
+  stored is policy elf-loads private-slot-pages (space page, checked records)
+  held is (receipt is Some (tail-key, 14, 49152, 65536), rows is segments, pages is stored)
   delivery is policy elf-loads private-image-delivery ((after-d, final-live), held)
   plan is startup exec plan-loaded-stack ((program, delivery), machine)
   initial is startup exec stack-begin plan
@@ -236,6 +247,8 @@ exchange is fn (records : List List Int, frames : List List Int) -> ((Optional (
   after-middle is accept-stack ((middle, plan), at (records, 8))
   top is write-stack ((after-middle, plan), (key2, blank))
   after-top is accept-stack ((top, plan), at (records, 9))
+  required is startup exec stack-requirements (after-top, plan)
+  verified is confirmed (required, (records, frames))
   pages is startup exec stack-slot-pages (plan, (verified records) select-index (3 .. 6))
   report is (last is Some key2, pages is pages, access is access, runs is verified runs)
   approved is startup exec stack-approval ((after-top, plan), (report, granted))

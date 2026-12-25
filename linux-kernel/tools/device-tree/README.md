@@ -3376,6 +3376,12 @@ and stack rights separately. Keep every observed byte and the last
 stack ticket fixed. Require refusal even if an unavailable plan
 and the supplied report both give empty lists.
 
+Check the [handoff request](../../step-4-runtime-environments.md#using-only-the-confirmed-stack-pages)
+before and after the last confirmation. With nine available stack slots
+and an unused lower page, require four file pages and three stack
+pages. Confirm the wider plan independently. Switching to it after
+the original confirmations must withhold the request.
+
 For the [slot report](../../design/elf-placement.md#tk-linux-elf-image-backing-001),
 split the two text pages and three stack pages into separate runs.
 Keep the four access ranges unchanged. Accept the stack in one run
@@ -3390,7 +3396,8 @@ reservation. A stale plan cannot return a slot.
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_stack_load.py -f -v \
   StackLoad.test_delivery StackLoad.test_receipt StackLoad.test_keys StackLoad.test_current \
   StackLoad.test_supply StackLoad.test_reservation StackLoad.test_storage StackLoad.test_layout \
-  StackLoad.test_access StackLoad.test_slots StackLoad.test_backing StackLoad.test_inventory StackLoad.test_contents
+  StackLoad.test_access StackLoad.test_requirements StackLoad.test_slots StackLoad.test_backing \
+  StackLoad.test_inventory StackLoad.test_contents
 ```
 
 ## Check the ordinary x86-64 auxiliary vector

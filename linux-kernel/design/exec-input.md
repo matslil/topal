@@ -516,6 +516,15 @@ permissions cannot compensate for a missing slot or a run from a
 different reservation. Keep every earlier access, page, entry and
 descriptor check.
 
+For the [inactive image handoff](elf-placement.md#tk-linux-elf-inactive-space-001)
+return the lifetime, successor generation, first file ticket, file
+page count, confirmed stack page count and requested ranges together.
+Use the retained file reservation and count the pages held after the
+last confirmation. Preserve the difference between unused capacity
+and occupied alignment pages. A pending stack, a changed plan or
+missing ranges withholds the entire request. The provider retains
+its own identity, construction and independent observations.
+
 ## TK-VFS-PROGRAM-IMAGE-001
 
 TK-DEC-435 extends [image replacement](repeated-static-exec.md#tk-vfs-process-image-001)

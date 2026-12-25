@@ -731,6 +731,9 @@ now checks the walk, frame inventory and requested ranges against
 one reservation and its original file and stack counts.
 The [paired loader](step-4-runtime-environments.md#receiving-page-proposals-from-the-provider)
 uses the model provider's first assignments and nonconsecutive grants.
+The [final request](step-4-runtime-environments.md#using-only-the-confirmed-stack-pages)
+takes counts and ranges from the completed stack even when the
+reservation includes an unused page.
 The freestanding provider still needs to bind and verify
 actual frames, install the pages and start a live process.
 The [requested access ranges](step-4-elf-interpreter.md#computing-the-requested-access-at-entry)

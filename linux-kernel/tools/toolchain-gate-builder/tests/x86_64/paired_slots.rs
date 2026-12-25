@@ -336,8 +336,9 @@ fn paired_file_and_stack() {
     // while filling the guard. All six expected grants are unchanged.
     let mut extra = report.clone();
     assert_eq!(extra.spans[7], [0, 0, 36864, 53248, 0, 0, 0]);
-    extra.spans[7][3] = 49152;
-    extra.spans.insert(8, [73, 107, 49152, 53248, 1, 0, 0]);
+    extra.spans[7][3] = 45056;
+    extra.spans.insert(8, [73, 107, 45056, 49152, 1, 0, 0]);
+    extra.spans.insert(9, [0, 0, 49152, 53248, 0, 0, 0]);
     assert!(matches!(
         exchange(&root, &records, &pages, Some(&extra)),
         Reply::Refused
