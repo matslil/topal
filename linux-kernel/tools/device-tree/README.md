@@ -757,6 +757,19 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4Extents.test_data_ranges Ext4Extents.test_windows Ext4Extents.test_intervals
 ```
 
+## Count visits after a private read
+
+The [renewal case](test_ext4_renewal.py) starts from a verified
+private member and spends its entire first grant. Compare the
+count before and after the final VFS receipt. The [split span](../../step-4-root-block.md#keeping-a-verified-map-after-a-private-read)
+visits one block three times. Check the assigned interval, the
+first bitmap request and rejection of a reused ticket.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_renewal.py -f -v \
+  Ext4Renewal.test_retained_demand Ext4Renewal.test_sparse_demand Ext4Renewal.test_allocation
+```
+
 ## Count block tickets across split reads
 
 Review the [piece rule](../../design/root-block.md#tk-ext4-piece-demand-001)

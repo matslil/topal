@@ -230,6 +230,44 @@ late-peer is store (peer, (101, 26, 27, 1024))
 late-pair is as-idle (join-files (late-peer, short-main))
 """)
 
+    def test_retained_demand(self):
+        # TK-DEC-676. A finished private read has spent the first
+        # grant. Sizing and later I/O must agree on the same mapping.
+        setup = self.numbered_block() + STORAGE_SOURCE + OBSERVE + IDLE_CALLS + """
+storage is store (provider, (101, 18, 20, 1024))
+""" + START + """
+checked is deliver (reading, (waiting is false, delivered is Some (facts, 18, 3072, 1024, bitmap)))
+offered is deliver (checked, (waiting is false, delivered is Some (facts, 19, 30720, 1024, payload)))
+no-more : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+collected is collect-piece (offered, (Some (41, 0, 120), piece (load offered), no-more))
+answer is pending with (bytes is Some (payload select-index (0 .. 120)))
+spent is finish-window (collected, answer)
+need is filesystems ext4 program-idle-demand
+job is ((101, 41), (64, 56))
+allocate is filesystems ext4 program-idle-allocate-spans
+interval is filesystems ext4 program-allocation-interval
+accept-grants is filesystems ext4 program-allocation-confirm
+blank : List (Int, Int) is Empty
+spans is blank append (0, 120) append (16, 8) append (120, 0)
+no-peer : Optional (Int, Int, Int, Int, Int, List (Int, Int)) is None
+sources is (main is Some (101, 41, 120, 4096, 64, spans), interpreter is no-peer)
+offer is allocate ((spent, single), (sources, 20, 28))
+ready is accept-grants (offer, (single, Some (20, 26, 28)))
+tail-ticket is pending with (ticket is Some (2, 101, 41, 64, 56))
+tail-window is Some (41, file-id, 64, 56)
+continued is start-read (restore-files ready, (tail-ticket, tail-window))
+"""
+        self.compare_root_file([
+            ("need ((as-idle collected, single), job)", "None"),
+            ("need ((spent, single), job)", display(Some((101, 41, 20, 20, 2)))),
+            ("need ((spent, both), job)", "None"),
+            ("interval (allocate ((spent, single), (sources, 19, 27)))", "None"),
+            ("interval (allocate ((spent, single), (sources, 20, 25)))", "None"),
+            ("interval offer", display(Some((20, 26, 28)))),
+            ("need ((ready, single), job)", display(Some((101, 41, 20, 26, 2)))),
+            ("select-block (load continued)", plan(20, 3)),
+        ], setup)
+
     def test_sparse_demand(self):
         # Two adjacent logical blocks use descending physical addresses.
         # The last two file bytes are in a hole. No tickets remain.

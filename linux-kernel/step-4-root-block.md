@@ -4883,6 +4883,30 @@ and storage changes. Neither command built or executed a caller.
 | Retry | `2bbe8ce0164a90ee8533cacbe0144fedd36e19aba99fac59f55563fadd3c22df` |
 | Seven windows | `c780901beea3e0a607b0eb8bee24f0f61782de8472ac280ef9a72a2b22c1c57c` |
 
+#### Keeping a verified map after a private read
+
+[TK-DEC-676](design/root-block.md#tk-ext4-file-demand-001)
+keeps the [file map](kernel/filesystems/ext4.t) with its private
+description when the VFS confirms the assembled bytes. A later
+window and the [piece calculation](kernel/filesystems/ext4-extents.t)
+use the same verified runs. The map survives grant replacement.
+Each visit to initialized storage still starts with a bitmap read.
+
+The [retained map comparison](tools/device-tree/README.md#count-visits-after-a-private-read)
+spent tickets 18 and 19 on a 120-byte file. A collection waiting
+for VFS confirmation supplied no idle count. After confirmation,
+the last 56 bytes required two tickets even with none left. The
+120-byte span with a 64-byte limit visits the block twice. An
+overlapping eight-byte span visits it once more. A zero-length
+span at EOF adds nothing. The owner rejected a grant starting at
+19 and one with only five tickets. It assigned `[20, 26)` from
+`[20, 28)`. The next read requested the bitmap with ticket 20.
+
+This case and the sparse, paired allocation and two-window controls
+passed directory and file interpretation and both hosted x86-64
+profiles under 512 MiB with checked manifests and exact results.
+These cases use inode leaves and synthetic storage observations.
+
 #### Counting block visits across pieces
 
 [TK-DEC-626](design/root-block.md#tk-ext4-piece-demand-001) counts

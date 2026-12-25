@@ -944,6 +944,22 @@ no result. Counting changes no cursor. The owner must bind any
 [renewal](#tk-ext4-program-renew-001) to the same observation and still
 check each request when reading.
 
+TK-DEC-676 keeps the complete map from the last confirmed private
+read with that [idle backing](#tk-ext4-program-idle-001). Use
+the same map for window demand, [split spans](#tk-ext4-piece-demand-001)
+and later reads, even after replacing the ticket grant. Before a
+map is available, only a fully validated inode leaf can supply a
+count or start a data read. A missing external map gives no count.
+Never infer a zero demand from its absence.
+
+The map belongs to the pinned member, object and description.
+Retain it with that file through pairing, changes in storage order,
+renewal and the final VFS receipt. A partial collection cannot
+replace the map. Every initialized read still needs fresh bitmap
+and data tickets. Count only those data operations here. Lookup
+and map preparation have their own receipts and stay excluded
+from future grants.
+
 ## TK-EXT4-PIECE-DEMAND-001
 
 TK-DEC-626 counts the [block tickets](#tk-ext4-file-demand-001)

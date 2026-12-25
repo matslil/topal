@@ -246,7 +246,9 @@ uses the verified map and fresh allocation and data tickets.
 The [indexed seek comparison](step-4-root-block.md#seeking-on-an-indexed-file-before-reading)
 checks the complete map before any data read. The VFS and x86-64
 adapter agree on both sparse seek modes and a miss at EOF. Live
-cache state, indexed ELF sizing and delivery remain open.
+cache state remains open. A [completed private read](step-4-root-block.md#keeping-a-verified-map-after-a-private-read)
+retains the same map for ELF sizing and subsequent windows.
+Preparing an external tree for a private file remains open.
 The [root block reader](step-4-root-block.md#mapping-root-data)
 checks inode-resident extents and group zero allocation before
 accepting one full synthetic directory block. The [directory reader](step-4-root-block.md#checking-the-first-directory-block)

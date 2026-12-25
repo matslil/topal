@@ -341,6 +341,15 @@ pub member-read-tickets is fn (
     None then absent
     Some rows then window-tickets (bounds, (position, count, rows))
 
+pub retained-read-tickets is fn (
+  (bounds : (Int, Int, Int, Int), runs : List (Int, Int, Int)),
+  (position : Int, count : Int)
+) -> Optional Int
+  absent : Optional Int is None
+  retained-data (bounds, runs)
+    None then absent
+    Some rows then window-tickets (bounds, (position, count, rows))
+
 # TK-DEC-626. Count piece starts strictly inside an initialized
 # portion of one page. A zero stride denotes the empty sequence.
 starts-through is fn ((first : Int, stride : Int), position : Int) -> Int
@@ -472,6 +481,15 @@ pub member-piece-tickets is fn (
   member-data ((limits, bounds), input)
     None then absent
     Some runs then piece-tickets (bounds, (runs, page, limit, spans))
+
+pub retained-piece-tickets is fn (
+  (bounds : (Int, Int, Int, Int), runs : List (Int, Int, Int)),
+  (page : Int, limit : Int, spans : List (Int, Int))
+) -> Optional Int
+  absent : Optional Int is None
+  retained-data (bounds, runs)
+    None then absent
+    Some rows then piece-tickets (bounds, (rows, page, limit, spans))
 
 # TK-DEC-669. An index supplies child requests in logical order.
 # Reserve every node before the first request can leave this index.

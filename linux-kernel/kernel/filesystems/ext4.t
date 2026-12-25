@@ -4900,9 +4900,13 @@ pub program-file-load is fn (
 
 # TK-DEC-597, TK-DEC-598, TK-DEC-614. Retain every original interval
 # separately from the active cursor. A second file can join after a read.
+ProgramMap is Union
+  InitialProgramMap
+  VerifiedProgramMap : FileMap
+
 pub ProgramBacking is Union
   NoProgramBacking
-  PrivateBacking : (MemberTarget, Int, Int, List (Int, Int), Int, Int, Int)
+  PrivateBacking : (MemberTarget, Int, Int, List (Int, Int), Int, Int, Int, ProgramMap)
 
 pub ProgramStorage is Union
   NoProgramStorage
@@ -4967,7 +4971,7 @@ store-program is fn (
   history : List (Int, Int) is Entry ((first, stop), Empty)
   (grant and (granted-file? (target, (id, observed, allowed)))) and (fresh-program-grant? (target, (first, stop)))
     false then NoProgramStorage
-    true then StoredProgram (PrivateBacking (target, object, id, history, first, stop, space), NoProgramBacking)
+    true then StoredProgram (PrivateBacking (target, object, id, history, first, stop, space, InitialProgramMap), NoProgramBacking)
 
 pub program-storage is fn (program : ProgramFile, grant : (Int, Int, Int, Int)) -> ProgramStorage
   program
@@ -5012,8 +5016,8 @@ outside-grants? is fn (history : List (Int, Int), interval : (Int, Int)) -> Bool
   history fold true { clear, prior } clear and (separate-grants? (prior, interval))
 
 independent-grants? is fn (
-  (target : MemberTarget, object : Int, id : Int, grants : List (Int, Int), next : Int, stop : Int, space : Int),
-  (peer : MemberTarget, other : Int, description : Int, history : List (Int, Int), current : Int, end : Int, capacity : Int)
+  (target : MemberTarget, object : Int, id : Int, grants : List (Int, Int), next : Int, stop : Int, space : Int, mapping : ProgramMap),
+  (peer : MemberTarget, other : Int, description : Int, history : List (Int, Int), current : Int, end : Int, capacity : Int, other-map : ProgramMap)
 ) -> Boolean
   separate is grants fold true { ok, interval } ok and (outside-grants? (history, interval))
   left is grants fold true { ok, interval } ok and (fresh-program-grant? (peer, interval))
@@ -5022,12 +5026,12 @@ independent-grants? is fn (
   ((not (id = description)) and (separate and fresh)) and (compatible-targets? ((object = other, peer), member-view target))
 
 independent-peer? is fn (
-  (target : MemberTarget, object : Int, id : Int, grants : List (Int, Int), next : Int, stop : Int, space : Int),
+  (target : MemberTarget, object : Int, id : Int, grants : List (Int, Int), next : Int, stop : Int, space : Int, mapping : ProgramMap),
   peer : ProgramBacking
 ) -> Boolean
   peer
     NoProgramBacking then false
-    PrivateBacking other then independent-grants? ((target, object, id, grants, next, stop, space), other)
+    PrivateBacking other then independent-grants? ((target, object, id, grants, next, stop, space, mapping), other)
 
 independent-files? is fn (file : ProgramBacking, peer : ProgramBacking) -> Boolean
   file
@@ -5044,7 +5048,7 @@ pub program-storage-pair is fn (main : ProgramStorage, interpreter : ProgramStor
 # TK-DEC-612. The last selected backing comes first after a window.
 # Keep the format owner's order and compare every field of each pin.
 stored-program-view is fn (
-  (target : MemberTarget, object : Int, id : Int, grants : List (Int, Int), next : Int, stop : Int, space : Int)
+  (target : MemberTarget, object : Int, id : Int, grants : List (Int, Int), next : Int, stop : Int, space : Int, mapping : ProgramMap)
 ) -> Optional (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
   none : Optional (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)) is None
   member-view target
@@ -5192,14 +5196,33 @@ target-demand is fn (target : MemberTarget, window : FileDemand) -> Optional Int
     NoWindow then absent
     PreparedWindow fields then file-demand (fields, window)
 
+# TK-DEC-676. Use the complete map of this pinned file after the
+# first collection. Demand excludes the metadata already checked.
+mapped-demand is fn (
+  (context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), bounds : (Int, Int, Int, Int), runs : List (Int, Int, Int)),
+  window : FileDemand
+) -> Optional Int
+  window
+    OneWindow request then filesystems ext4-extents retained-read-tickets ((bounds, runs), request)
+    SplitSpans requests then filesystems ext4-extents retained-piece-tickets ((bounds, runs), requests)
+
+map-demand is fn (retained : FileMap, window : FileDemand) -> Optional Int
+  retained
+    RetainedMap fields then mapped-demand (fields, window)
+
+program-demand is fn ((target : MemberTarget, mapping : ProgramMap), window : FileDemand) -> Optional Int
+  mapping
+    InitialProgramMap then target-demand (target, window)
+    VerifiedProgramMap retained then map-demand (retained, window)
+
 backing-demand is fn (
-  (target : MemberTarget, object : Int, id : Int, grants : List (Int, Int), next : Int, stop : Int, space : Int),
+  (target : MemberTarget, object : Int, id : Int, grants : List (Int, Int), next : Int, stop : Int, space : Int, mapping : ProgramMap),
   (wanted : (Int, Int), window : FileDemand)
 ) -> Optional (Int, Int, Int, Int, Int)
   absent : Optional (Int, Int, Int, Int, Int) is None
   (object, id) = wanted
     false then absent
-    true then demand-result ((object, id, next, stop), target-demand (target, window))
+    true then demand-result ((object, id, next, stop), program-demand ((target, mapping), window))
 
 demand-result is fn (
   (object : Int, id : Int, next : Int, stop : Int), required : Optional Int
@@ -5246,7 +5269,7 @@ retained-demand is fn (idle : IdleProgram, (key : (Int, Int), window : FileDeman
 # TK-DEC-615. A later grant can replace an idle interval, even if
 # the last metadata read left too few tickets for the next window.
 unused-interval? is fn (
-  (target : MemberTarget, object : Int, id : Int, grants : List (Int, Int), next : Int, stop : Int, space : Int),
+  (target : MemberTarget, object : Int, id : Int, grants : List (Int, Int), next : Int, stop : Int, space : Int, mapping : ProgramMap),
   interval : (Int, Int)
 ) -> Boolean
   (fresh-program-grant? (target, interval)) and (outside-grants? (grants, interval))
@@ -5257,19 +5280,19 @@ clear-of-file? is fn (file : ProgramBacking, interval : (Int, Int)) -> Boolean
     PrivateBacking fields then unused-interval? (fields, interval)
 
 renew-backing is fn (
-  (target : MemberTarget, object : Int, id : Int, grants : List (Int, Int), next : Int, stop : Int, space : Int),
+  (target : MemberTarget, object : Int, id : Int, grants : List (Int, Int), next : Int, stop : Int, space : Int, mapping : ProgramMap),
   (owner : (Int, Int), remaining : (Int, Int), interval : (Int, Int))
 ) -> ProgramBacking
   ((object, id) = owner) and ((next, stop) = remaining)
     false then NoProgramBacking
-    true then with-grant ((target, object, id, grants, space), interval)
+    true then with-grant ((target, object, id, grants, space, mapping), interval)
 
 with-grant is fn (
-  (target : MemberTarget, object : Int, id : Int, grants : List (Int, Int), space : Int),
+  (target : MemberTarget, object : Int, id : Int, grants : List (Int, Int), space : Int, mapping : ProgramMap),
   (first : Int, stop : Int)
 ) -> ProgramBacking
   history is grants append (first, stop)
-  PrivateBacking (target, object, id, history, first, stop, space)
+  PrivateBacking (target, object, id, history, first, stop, space, mapping)
 
 replace-grant is fn (file : ProgramBacking, proposal : ((Int, Int), (Int, Int), (Int, Int))) -> ProgramBacking
   file
@@ -5628,14 +5651,22 @@ program-window? is fn (
   same is (object = selected) and ((description = id) and (id = owner))
   same and ((offset = start) and (amount = (program-count (view, (offset, count)))))
 
+program-window-load is fn (
+  (target : MemberTarget, mapping : ProgramMap, id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), offset : Int, amount : Int),
+  (next : Int, stop : Int, space : Int)
+) -> FileLoad
+  mapping
+    InitialProgramMap then start-open-window ((target, id, view, offset, amount), (next, stop, space))
+    VerifiedProgramMap retained then next-open-window ((target, retained, id, next, stop, space), (id, view, offset, amount))
+
 begin-program-read is fn (
-  (target : MemberTarget, object : Int, id : Int, grants : List (Int, Int), next : Int, stop : Int, space : Int, peer : ProgramBacking, ticket : (Int, Int, Int, Int, Int)),
+  (target : MemberTarget, object : Int, id : Int, grants : List (Int, Int), next : Int, stop : Int, space : Int, mapping : ProgramMap, peer : ProgramBacking, ticket : (Int, Int, Int, Int, Int)),
   (owner : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), offset : Int, amount : Int)
 ) -> ProgramTransfer
   valid is program-window? (ticket, (object, id, owner, view, offset, amount))
   valid
     false then NoProgramTransfer
-    true then serving-program (start-open-window ((target, id, view, offset, amount), (next, stop, space)), (ticket, grants, peer))
+    true then serving-program (program-window-load ((target, mapping, id, view, offset, amount), (next, stop, space)), (ticket, grants, peer))
 
 serving-program is fn (load : FileLoad, (ticket : (Int, Int, Int, Int, Int), grants : List (Int, Int), peer : ProgramBacking)) -> ProgramTransfer
   load
@@ -5643,15 +5674,15 @@ serving-program is fn (load : FileLoad, (ticket : (Int, Int, Int, Int, Int), gra
     otherwise TransferringProgram (unconfirmed-file load, ticket, grants, peer)
 
 requested-program-read is fn (
-  (target : MemberTarget, object : Int, id : Int, grants : List (Int, Int), next : Int, stop : Int, space : Int),
+  (target : MemberTarget, object : Int, id : Int, grants : List (Int, Int), next : Int, stop : Int, space : Int, mapping : ProgramMap),
   (peer : ProgramBacking, ticket : (Int, Int, Int, Int, Int), request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
 ) -> ProgramTransfer
   request
     None then NoProgramTransfer
-    Some window then begin-program-read ((target, object, id, grants, next, stop, space, peer, ticket), window)
+    Some window then begin-program-read ((target, object, id, grants, next, stop, space, mapping, peer, ticket), window)
 
 backing-owner? is fn (
-  (target : MemberTarget, object : Int, id : Int, grants : List (Int, Int), next : Int, stop : Int, space : Int),
+  (target : MemberTarget, object : Int, id : Int, grants : List (Int, Int), next : Int, stop : Int, space : Int, mapping : ProgramMap),
   (tag : Int, selected : Int, owner : Int, offset : Int, amount : Int)
 ) -> Boolean
   id = owner
@@ -5905,7 +5936,7 @@ resume-program is fn (
 ) -> IdleProgram
   program-delivered? (key, (data, receipt))
     false then NoIdleProgram
-    true then IdleFiles (PrivateBacking (target, object, collected-owner key, grants, next, stop, space), peer)
+    true then IdleFiles (PrivateBacking (target, object, collected-owner key, grants, next, stop, space, VerifiedProgramMap retained), peer)
 
 completed-program is fn (
   (collection : FileCollection, data : List Int, grants : List (Int, Int), peer : ProgramBacking),
@@ -6528,7 +6559,7 @@ pub program-search-storage is fn (
 # TK-DEC-610. The interpreter request belongs to the file which
 # supplied its spelling. Keep the main grant at its current position.
 attachment-owner? is fn (
-  (target : MemberTarget, object : Int, id : Int, grants : List (Int, Int), next : Int, stop : Int, space : Int),
+  (target : MemberTarget, object : Int, id : Int, grants : List (Int, Int), next : Int, stop : Int, space : Int, mapping : ProgramMap),
   (source : Int, description : Int)
 ) -> Boolean
   (object = source) and (id = description)
