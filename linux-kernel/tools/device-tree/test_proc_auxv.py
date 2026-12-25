@@ -2,7 +2,7 @@
 
 import unittest
 
-from auxiliary_records import CALLER, GROUP, THREAD, encoded
+from auxiliary_records import CALLER, GROUP, INHERIT, THREAD, encoded
 from published_directory import LINUX_LIBRARY, VFS_LIBRARY, PublishedComparison
 from test_descriptor_arguments import ADAPTER
 from test_descriptor_read import DELIVERY
@@ -33,19 +33,6 @@ missing-record : Optional (Int, Int, List Int) is None
 """
 
 
-# Preserve the four inherited descriptions across exec. The next open
-# must come from the same table used to commit the successful copy.
-INHERIT = """
-profile is vfs descriptor-arguments descriptor-inheritance ()
-slot-codes is vfs descriptor-arguments descriptor-results ()
-limit is slot-codes limit
-original is vfs descriptors slots-empty limit
-streams : List (Int, Int) is Empty
-receipts is vfs descriptor-arguments descriptor-inherited-owners (streams append (1, 1) append (2, 1) append (3, 1), Some (4, 1))
-inherited is vfs descriptors slots-handoff ((original, limit), (profile statuses, receipts))
-table is vfs descriptors slots-after-handoff inherited
-origins is vfs descriptors slots-inherited-descriptions (inherited, limit)
-"""
 OPEN = STARTUP + INHERIT + SAVE + CALLER + ACCESS + f"""
 active-table is vfs descriptors slots-state (vfs descriptors slots-result-plan outcome)
 attached is linux boot-namespace boot-proc-attach (view, (9, Some (objects (2024544, false))))

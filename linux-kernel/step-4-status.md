@@ -749,6 +749,9 @@ vector retained through the matching descriptor commit.
 The [paired exchange](step-4-runtime-environments.md#checking-the-launch-request-from-the-paired-loader)
 now checks those positions and reads the saved vector directly
 from the confirmed process.
+The [ordinary procfs reads](step-4-proc-directory.md#reading-the-ordinary-vector-across-launches)
+return all 384 bytes in one logical read and retain an earlier
+description's position across a later launch.
 The freestanding provider still needs to bind and verify
 actual frames, install the pages and start a live process.
 The [requested access ranges](step-4-elf-interpreter.md#computing-the-requested-access-at-entry)

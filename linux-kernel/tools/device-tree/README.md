@@ -4205,6 +4205,27 @@ zero still returns data. When only three bytes fit, expect an offer of
 read at the original position. Ordinary files retain the [full capacity
 requirement](../../design/immutable-file-description.md#tk-vfs-immutable-delivery-001).
 
+## Read the ordinary vector across launches
+
+The [ordinary launch reader](test_launch_read.py) supplies synthetic
+startup decisions and the [shared inherited table](auxiliary_records.py).
+Review the [Linux binding](../../kernel/linux/boot-namespace.t),
+[descriptor adapter](../../kernel/arch/x86_64/vfs/descriptor-arguments.t),
+[descriptor owner](../../kernel/vfs/descriptors.t) and
+[snapshot owner](../../kernel/vfs/immutable-file.t). Only those four
+modules enter the [hosted comparison](published_directory.py).
+The input starts at an already delegated name. It opens no real
+procfs file and supplies no bytes to an actual process.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_launch_read.py -f -v
+```
+
+Expect two cases. Confirming only the first piece must preserve the
+position for a retry of the full 384 bytes. After a later launch,
+descriptor 4 must continue the original read at offset 201. A new
+open must reject the old generation's bytes.
+
 ## Check one snapshot read across pieces
 
 Review the [fixed inputs](test_snapshot_read.py) and [hosted runner](published_directory.py)
