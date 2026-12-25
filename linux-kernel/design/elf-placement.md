@@ -436,6 +436,31 @@ and owners. Never act on a saved step alone.
 Both paths require the usual independent page confirmation before
 advancing. Neither provides an alternate route to delivery.
 
+## TK-LINUX-ELF-IMAGE-BACKING-REQUEST-001
+
+TK-DEC-665 selects the backing observation for the [next file or
+zero piece](#tk-linux-elf-image-dispatch-001). Recheck the live
+caller, successor and file versions before requesting backing and
+again when using it. Return the page key, width and previous piece
+ticket together. Withhold the entire request while waiting for a
+write receipt, after completion and on failure or loss of ownership.
+
+At a new page base use the current successor, piece ticket and base
+for the key. Zero in the previous-ticket field denotes a fresh page
+because the load session issues only positive tickets. Require the
+owner's corresponding key and exactly one zeroed page. For a piece
+on the preceding page keep its first key and request its most recent
+confirmed ticket, even when a zero fill did not change the bytes.
+Require the owner to supply that key and the [whole verified slot
+record](#tk-linux-elf-slot-receipt-001). Check its reservation, slot,
+page identity, current ticket and bytes against the retained state.
+Never use a bare payload for a continuation.
+
+Keep the existing source and page checks for both kinds of piece.
+The request cannot confirm a store, reserve a slot, authorize access
+or change the bounds. A mismatched response discards the attempt.
+Page width comes from the placement, independently of target ABI.
+
 ## TK-LINUX-ELF-IMAGE-LAYOUT-001
 
 TK-DEC-642 carries the checked layout across the

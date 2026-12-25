@@ -2030,6 +2030,99 @@ pub observe-slot is fn (
     false then no-record ()
     true then split-slot (width, (record select-index (0 .. 64), record select-index (64 .. size)))
 
+# TK-DEC-665. Zero denotes a new page. A continuation uses the
+# first page key and the last confirmed ticket, which may differ.
+no-backing is fn () -> Optional ((Int, Int, Int, Int), Int, Int)
+  None
+
+prior-backing is fn (
+  (key : (Int, Int, Int, Int), data : List Int),
+  (fresh : (Int, Int, Int, Int), width : Int, last : Int)
+) -> Optional ((Int, Int, Int, Int), Int, Int)
+  (page-base key) = (page-base fresh)
+    true then Some (key, width, last)
+    false then Some (fresh, width, 0)
+
+select-backing is fn (
+  (base : Int, width : Int, start : Int, flags : Int),
+  (owner : (Int, Int), piece : (Int, Int, Int, Int, Int, Int, Boolean), previous : Optional ((Int, Int, Int, Int), List Int), last : Int)
+) -> Optional ((Int, Int, Int, Int), Int, Int)
+  fresh is page-key (owner, (piece-ticket piece, base))
+  previous
+    None then Some (fresh, width, 0)
+    Some fields then prior-backing (fields, (fresh, width, last))
+
+piece-backing is fn (
+  destination : Optional (Int, Int, Int, Int),
+  (owner : (Int, Int), piece : (Int, Int, Int, Int, Int, Int, Boolean), previous : Optional ((Int, Int, Int, Int), List Int), last : Int)
+) -> Optional ((Int, Int, Int, Int), Int, Int)
+  destination
+    None then no-backing ()
+    Some fields then select-backing (fields, (owner, piece, previous, last))
+
+pending-backing is fn (
+  (session : LoadSession, previous : Optional ((Int, Int, Int, Int), List Int), last : Int),
+  (owner : (Int, Int), live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int)))
+) -> Optional ((Int, Int, Int, Int), Int, Int)
+  request is load-next (session, live)
+  request part
+    None then no-backing ()
+    Some piece then piece-backing (request destination, (owner, piece, previous, last))
+
+current-backing is fn (pages : PageLoad, (owner : (Int, Int), live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int)))) -> Optional ((Int, Int, Int, Int), Int, Int)
+  pages
+    NoPageLoad then no-backing ()
+    LoadingPages fields then pending-backing (fields, (owner, live))
+
+pub private-image-backing is fn (image : PrivateImage, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))) -> Optional ((Int, Int, Int, Int), Int, Int)
+  live successor
+    None then no-backing ()
+    Some owner then current-backing (image-pages image, (owner, live))
+
+# The staged change has already checked the complete prior payload.
+# Verify the previous receipt's header against that same slot.
+continued-image is fn (
+  (life : Int, generation : Int, first : Int, slot : Int, page : Int, base : Int, last : Int, ticket : Int),
+  (staged : PrivateImage, key : (Int, Int, Int, Int), previous : Int)
+) -> PrivateImage
+  same is (ticket = previous) and (key = (life, generation, page, base))
+  same and (same-slot? (image-slot staged, (life, generation, first, slot)))
+    false then NoPrivateImage
+    true then staged
+
+prepare-matching is fn (
+  (key : (Int, Int, Int, Int), width : Int, previous : Int),
+  (image : PrivateImage, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int)), answer : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int), data : List Int)
+) -> PrivateImage
+  previous = 0
+    true then private-image-stage ((image, live), (answer, (key, data)))
+    false then prepare-continuation ((image, live, answer), (key, previous, width, data))
+
+prepare-continuation is fn (
+  (image : PrivateImage, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int)), answer : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)),
+  (key : (Int, Int, Int, Int), previous : Int, width : Int, data : List Int)
+) -> PrivateImage
+  observed is observe-slot (width, data)
+  observed facts
+    None then NoPrivateImage
+    Some fields then continued-image (fields, (private-image-stage ((image, live), (answer, (key, observed bytes))), key, previous))
+
+prepare-backing is fn (
+  (key : (Int, Int, Int, Int), width : Int, previous : Int),
+  (image : PrivateImage, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int)), answer : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int), supplied : (Int, Int, Int, Int), data : List Int)
+) -> PrivateImage
+  key = supplied
+    false then NoPrivateImage
+    true then prepare-matching ((key, width, previous), (image, live, answer, data))
+
+pub private-image-prepare is fn (
+  (image : PrivateImage, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))),
+  (answer : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int), supplied : (Int, Int, Int, Int), data : List Int)
+) -> PrivateImage
+  private-image-backing (image, live)
+    None then NoPrivateImage
+    Some fields then prepare-backing (fields, (image, live, answer, supplied, data))
+
 observed-file is fn (
   (life : Int, generation : Int, first : Int, slot : Int, page : Int, base : Int, last : Int, ticket : Int),
   (image : PrivateImage, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int)), part : (Int, Int, Int, Int, Int, Int, Boolean), destination : (Int, Int, Int, Int), bytes : List Int)

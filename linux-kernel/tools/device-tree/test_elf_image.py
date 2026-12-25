@@ -172,6 +172,79 @@ expired is current with (successor is Some (31, 9))
             cases.append((f"transfer (pending{i}, current)", display(expected)))
         self.compare_rows(cases, "\n" + "\n".join(setup))
 
+    def backing_records(self):
+        setup = [
+            "backing is policy elf-loads private-image-backing",
+            "prepare is policy elf-loads private-image-prepare",
+            "step is policy elf-loads private-image-step",
+            "stale is current with (successor is Some (31, 9))",
+        ]
+        for i, data in enumerate(("prefix", "page", "page", "blank")):
+            slot, page, base = (0, 21, 256) if i < 3 else (1, 24, 384)
+            header = struct.pack("<8Q", 31, 8, 21, slot, page, base, 21 + i, 256)
+            head = self.bind_bytes(f"prior{i}", header, setup)
+            setup.append(f"record{i} is {head} concat sample{data}")
+        return setup
+
+    def test_backing_requests(self):
+        # TK-DEC-665. The second read and the first zero fill keep
+        # the same page. Only the prior receipt's ticket advances.
+        cases = []
+        for i, state in enumerate(("initial", "after0", "after1", "after2")):
+            key = KEY if i < 3 else LAST
+            previous = (0, 21, 22, 0)[i]
+            cases.extend([
+                (f"backing ({state}, current)", display(Some((key, 128, previous)))),
+                (f"backing ({state}, stale)", "None"),
+                (f"backing ({state}, live)", "None"),
+                (f"backing (change{i}, current)", "None"),
+            ])
+        self.compare_rows(cases + [
+            ("backing (after3, current)", "None"),
+            ("backing (initial, lost)", "None"),
+            ("backing (failed, current)", "None"),
+        ], """
+backing is policy elf-loads private-image-backing
+stale is current with (successor is Some (31, 9))
+missing : Optional (Int, Int) is None
+lost is current with (successor is missing)
+failed is stage-image ((initial, current), (answer1, backing0))
+""")
+
+    def test_backing_records(self):
+        setup = self.backing_records()
+        cases = []
+        for i, state in enumerate(("initial", "after0", "after1", "after2")):
+            key = "first-key" if i < 3 else "last-key"
+            data = ("sampleblank", "record0", "record1", "sampleblank")[i]
+            setup.append(f"pending{i} is prepare (({state}, current), (answer{i}, {key}, {data}))")
+            cases.append((f"step (pending{i}, current)", "ObserveImagePage"))
+        # Keep every byte of the payload fixed when changing a header field.
+        for label, field, value in [("reservation", 2, 20), ("slot", 3, 1),
+                                    ("ticket", 6, 21), ("progress", 7, 255)]:
+            fields = [31, 8, 21, 0, 21, 256, 22, 256]
+            fields[field] = value
+            head = self.bind_bytes(label, struct.pack("<8Q", *fields), setup)
+            setup.append(f"{label} is {head} concat samplepage")
+        for state, owner, answer, key, data in [
+                ("initial", "current", 0, "last-key", "sampleblank"),
+                ("initial", "current", 0, "first-key", "samplepage"),
+                ("initial", "current", 0, "first-key", "record0"),
+                ("after0", "current", 1, "first-key", "sampleprefix"),
+                ("after0", "stale", 1, "first-key", "record0"),
+                ("after0", "current", 0, "first-key", "record0"),
+                ("after1", "current", 1, "first-key", "record1"),
+                ("after1", "current", 2, "last-key", "record1"),
+                ("after2", "current", 3, "last-key", "record2"),
+                ("pending0", "current", 1, "first-key", "record0"),
+                ("after3", "current", 3, "last-key", "sampleblank"),
+                *(("after1", "current", 2, "first-key", value) for value in
+                  ("reservation", "slot", "ticket", "progress", "record0", "record2",
+                   "samplepage", "(sampleprior1 concat sampleprefix)")),
+        ]:
+            cases.append((f"prepare (({state}, {owner}), (answer{answer}, {key}, {data}))", FAILED))
+        self.compare_rows(cases, "\n" + "\n".join(setup) + "\n")
+
     def test_storage_receipts(self):
         # TK-DEC-650. The zero tail leaves the bytes unchanged. Only
         # the ticket distinguishes the two complete observations.

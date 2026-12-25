@@ -1887,6 +1887,25 @@ All nine launch refusals and eight separate storage controls passed.
 This tests ordinary arrays and a synthetic inactive space. Physical
 translation, activation and process entry remain unverified.
 
+### Requesting backing for the next piece
+
+The [image owner](kernel/policy/elf-loads.t) now derives the
+[backing request](design/elf-placement.md#tk-linux-elf-image-backing-request-001)
+from the live piece and preceding page. In the [small case](tools/device-tree/test_elf_image.py)
+page 256 keeps ticket 21 through a second read and a zero fill.
+The preceding receipt changes from 21 to 22. The next zero fill
+starts a fresh page at 384 with ticket 24. A continuation requires
+the whole verified record. Its supplied key, slot, most recent
+ticket and bytes must agree with the retained page.
+
+All 19 `ElfImage.test_backing_requests` comparisons passed both
+interpreter modes and hosted x86-64 builds, manifests and results
+at `-O0` and `-O2`. Both interpreter modes passed the 23 inputs in
+`ElfImage.test_backing_records`. The bounded runner then reported
+signal 15 for its direct child before confirming the first compiled
+build of that method. The cause and both compiled answers remain
+unknown. The selection used the [512 MiB profile](tools/device-tree/README.md#check-every-private-image-page).
+
 ### Distinguishing reader loss from a failed load
 
 The [two readers](tools/device-tree/README.md#check-entry-from-private-reads)

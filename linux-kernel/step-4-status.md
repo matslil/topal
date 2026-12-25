@@ -753,6 +753,9 @@ The [portable decoder](step-4-runtime-environments.md#decoding-the-binding-witho
 checks the observed bytes and reserved width before returning either identity or rights.
 The [kernel inventory](step-4-runtime-environments.md#checking-compiled-binding-bytes-through-construction-and-launch)
 checks each stored proposal against the independent target before handoff.
+The [backing request](step-4-runtime-environments.md#requesting-backing-for-the-next-piece)
+keeps the first page ticket separate from the most recent receipt.
+Both compiled answers for `ElfImage.test_backing_records` remain open.
 The [final request](step-4-runtime-environments.md#using-only-the-confirmed-stack-pages)
 takes counts and ranges from the completed stack even when the
 reservation includes an unused page.

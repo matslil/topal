@@ -3831,6 +3831,14 @@ page without supplying file data. Reject a stale successor, the
 wrong backing page, a second change before confirmation and a fill
 after completion. Check both offers against independent byte lists.
 
+For `test_backing_requests`, the [backing request](../../design/elf-placement.md#tk-linux-elf-image-backing-request-001)
+must name the page's first ticket and its most recent receipt
+separately. Check the first key through the second read and first
+zero fill. A new base needs a new key and no previous receipt.
+`test_backing_records` also compares a wrong reservation, slot,
+ticket, progress and payload. The [saved comparison](../../step-4-runtime-environments.md#requesting-backing-for-the-next-piece)
+leaves both compiled answers for that method open.
+
 Compare the [complete inventory](../../step-4-elf-interpreter.md#checking-every-private-page-at-handoff)
 against two independent observations. A short page budget must
 prevent admission. Check the first page again after confirming the
@@ -3853,7 +3861,7 @@ discard the construction.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_elf_image.py -f -v \
-  ElfImage.test_dispatch ElfImage.test_steps ElfImage.test_supply ElfImage.test_slots \
+  ElfImage.test_backing_requests ElfImage.test_dispatch ElfImage.test_steps ElfImage.test_supply ElfImage.test_slots \
   ElfImage.test_inventory ElfImage.test_snapshot ElfImage.test_ownership
 ```
 
