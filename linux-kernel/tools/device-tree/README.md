@@ -757,6 +757,21 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4Extents.test_data_ranges Ext4Extents.test_windows Ext4Extents.test_intervals
 ```
 
+## Prepare a private extent map
+
+The [private map cases](test_ext4_indexed_program.py) compare the
+metadata requests with the original grant and check the first
+unused ticket. Exercise an inline leaf, an external leaf, a
+checksum for another inode, two descriptions of one file and
+interrupted deliveries. Check [both observations](../../step-4-root-block.md#preparing-a-private-file-before-the-first-read)
+before using the returned storage.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_indexed_program.py -f -v \
+  IndexedProgram.test_map IndexedProgram.test_refusals IndexedProgram.test_pair \
+  IndexedProgram.test_owner IndexedProgram.test_leaf
+```
+
 ## Count visits after a private read
 
 The [renewal case](test_ext4_renewal.py) starts from a verified

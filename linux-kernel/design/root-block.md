@@ -1225,6 +1225,34 @@ when the caller already has an idle state. Retiring a VFS answer,
 keeping media stable and preventing reuse of superseded values
 remain separate owner obligations.
 
+## TK-EXT4-PROGRAM-MAP-001
+
+TK-DEC-677 prepares one [idle private file](#tk-ext4-program-idle-001)
+for [sizing](#tk-ext4-file-demand-001) and reading. Require the
+complete ordered [version observation](#tk-ext4-program-versions-001)
+and the selected object and description. Find the backing by both
+identities in either storage order. Only storage already acquired
+for this private reader may supply the member, block grant and
+capacity. An application open or a caller-provided extent table
+cannot supply the map.
+
+An existing verified map needs no further metadata requests.
+Otherwise use the [open map decoder](#tk-ext4-data-ranges-001).
+Charge the bitmap and node for every external child to this file's
+grant. Keep the original bounds in the [history](#tk-ext4-program-history-001),
+including all tickets spent preparing the map. A leaf inside the
+inode spends none. Hold the other file unchanged throughout.
+
+Waiting without delivery preserves the exact request. A crossed,
+missing or contradictory report, invalid node, insufficient grant
+or cancellation supplies no idle files. The owner retires any
+outstanding transfer. Ignore further input after a terminal result.
+Only a completed map and a fresh observation matching the original
+order and both complete views may return the idle files. Keep the
+selected file first internally, with the first unused ticket. The
+owner must keep the media stable, serialize transitions and discard
+superseded values. Preparation produces no application file data.
+
 ## TK-EXT4-PROGRAM-TRANSFER-001
 
 TK-DEC-620 separates the [active transfer](#tk-ext4-program-storage-001)

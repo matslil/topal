@@ -5157,6 +5157,140 @@ pub program-storage-versions is fn (
 ) -> List (Int, Int, Int)
   program-idle-versions (program-storage-idle storage, current)
 
+# TK-DEC-677. The private file supplies its own target and grant.
+# Keep the peer, original grant history and reader order until the
+# metadata transfer and the new version observation both agree.
+pub ProgramIndex is Union
+  NoProgramIndex
+  PreparingIndex : (IndexLoad, Int, List (Int, Int), ProgramBacking, List (Int, Int, Int))
+
+pub ProgramIndexPhase is Enum (ProgramIndexUnavailable, ProgramIndexWaiting, ProgramIndexFailed, ProgramIndexCancelled, ProgramIndexReady)
+
+prepare-program-map is fn (
+  (target : MemberTarget, mapping : ProgramMap, id : Int),
+  (next : Int, stop : Int, space : Int)
+) -> IndexLoad
+  origin : Optional (Int, Int, Int) is None
+  mapping
+    VerifiedProgramMap retained then MappedOpen (target, retained, id, next, stop, space)
+    InitialProgramMap then schedule-index (member-map-source (prepare-file (file-source target), (target, id)), (next, stop, space, origin))
+
+select-program-index is fn (
+  (target : MemberTarget, object : Int, id : Int, grants : List (Int, Int), next : Int, stop : Int, space : Int, mapping : ProgramMap),
+  (key : (Int, Int), peer : ProgramBacking, versions : List (Int, Int, Int))
+) -> ProgramIndex
+  (object, id) = key
+    false then NoProgramIndex
+    true then PreparingIndex (prepare-program-map ((target, mapping, id), (next, stop, space)), object, grants, peer, versions)
+
+backing-index is fn (
+  file : ProgramBacking, (key : (Int, Int), peer : ProgramBacking, versions : List (Int, Int, Int))
+) -> ProgramIndex
+  file
+    NoProgramBacking then NoProgramIndex
+    PrivateBacking fields then select-program-index (fields, (key, peer, versions))
+
+start-program-index is fn (
+  (file : ProgramBacking, peer : ProgramBacking), (key : (Int, Int), versions : List (Int, Int, Int))
+) -> ProgramIndex
+  first is backing-index (file, (key, peer, versions))
+  first
+    NoProgramIndex then backing-index (peer, (key, file, versions))
+    PreparingIndex fields then first
+
+verified-program-index is fn (
+  idle : IdleProgram, (key : (Int, Int), versions : List (Int, Int, Int))
+) -> ProgramIndex
+  idle
+    NoIdleProgram then NoProgramIndex
+    IdleFiles files then start-program-index (files, (key, versions))
+
+pub program-idle-index is fn (
+  (idle : IdleProgram, current : (List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), List (Int, Int, Int))),
+  key : (Int, Int)
+) -> ProgramIndex
+  versions is program-idle-versions (idle, current)
+  empty? versions
+    true then NoProgramIndex
+    false then verified-program-index (idle, (key, versions))
+
+private-index is fn (
+  (load : IndexLoad, object : Int, grants : List (Int, Int), peer : ProgramBacking, versions : List (Int, Int, Int))
+) -> IndexLoad
+  load
+
+program-index-load is fn (index : ProgramIndex) -> IndexLoad
+  index
+    NoProgramIndex then EndIndex NoFileLoad
+    PreparingIndex fields then private-index fields
+
+stopped-index-phase is fn (result : FileLoad) -> ProgramIndexPhase
+  result
+    FailedFileLoad then ProgramIndexFailed
+    CancelledFileLoad then ProgramIndexCancelled
+    otherwise ProgramIndexUnavailable
+
+pub program-index-phase is fn (index : ProgramIndex) -> ProgramIndexPhase
+  program-index-load index
+    PendingIndex fields then ProgramIndexWaiting
+    MappedOpen fields then ProgramIndexReady
+    EndIndex result then stopped-index-phase result
+
+pub program-index-request is fn (index : ProgramIndex) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  index-load-request (program-index-load index)
+
+reply-program-index is fn (
+  (load : IndexLoad, object : Int, grants : List (Int, Int), peer : ProgramBacking, versions : List (Int, Int, Int)),
+  report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
+) -> ProgramIndex
+  PreparingIndex (index-load-return (load, report), object, grants, peer, versions)
+
+pub program-index-return is fn (
+  index : ProgramIndex,
+  report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
+) -> ProgramIndex
+  index
+    NoProgramIndex then NoProgramIndex
+    PreparingIndex fields then reply-program-index (fields, report)
+
+stop-program-index is fn (
+  (load : IndexLoad, object : Int, grants : List (Int, Int), peer : ProgramBacking, versions : List (Int, Int, Int))
+) -> ProgramIndex
+  PreparingIndex (cancel-index-load load, object, grants, peer, versions)
+
+pub cancel-program-index is fn (index : ProgramIndex) -> ProgramIndex
+  index
+    NoProgramIndex then NoProgramIndex
+    PreparingIndex fields then stop-program-index fields
+
+mapped-program-files is fn (
+  (target : MemberTarget, retained : FileMap, id : Int, next : Int, stop : Int, space : Int),
+  (object : Int, grants : List (Int, Int), peer : ProgramBacking)
+) -> IdleProgram
+  IdleFiles (PrivateBacking (target, object, id, grants, next, stop, space, VerifiedProgramMap retained), peer)
+
+index-files is fn (load : IndexLoad, (object : Int, grants : List (Int, Int), peer : ProgramBacking)) -> IdleProgram
+  load
+    MappedOpen fields then mapped-program-files (fields, (object, grants, peer))
+    otherwise NoIdleProgram
+
+finish-program-index is fn (
+  (load : IndexLoad, object : Int, grants : List (Int, Int), peer : ProgramBacking, versions : List (Int, Int, Int)),
+  current : (List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), List (Int, Int, Int))
+) -> IdleProgram
+  idle is index-files (load, (object, grants, peer))
+  (not (empty? versions)) and ((program-idle-versions (idle, current)) = versions)
+    false then NoIdleProgram
+    true then idle
+
+pub program-index-finish is fn (
+  index : ProgramIndex,
+  current : (List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), List (Int, Int, Int))
+) -> IdleProgram
+  index
+    NoProgramIndex then NoIdleProgram
+    PreparingIndex fields then finish-program-index (fields, current)
+
 # TK-DEC-624. Count from the retained target before choosing a grant.
 # The current interval may already be exhausted after inspection.
 FileDemand is Union

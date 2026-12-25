@@ -4883,6 +4883,33 @@ and storage changes. Neither command built or executed a caller.
 | Retry | `2bbe8ce0164a90ee8533cacbe0144fedd36e19aba99fac59f55563fadd3c22df` |
 | Seven windows | `c780901beea3e0a607b0eb8bee24f0f61782de8472ac280ef9a72a2b22c1c57c` |
 
+#### Preparing a private file before the first read
+
+[TK-DEC-677](design/root-block.md#tk-ext4-program-map-001)
+lets the [private reader](kernel/filesystems/ext4.t) request a
+map by object and description. Only idle files with complete
+matching views can start. The private file supplies the lookup,
+inode, grant and capacity to the same decoder as an application
+open. The caller must confirm both views in their original order
+after the last node. A pending transfer supplies no idle files.
+
+The [synthetic comparison](tools/device-tree/README.md#prepare-a-private-extent-map)
+followed inode 13 to block 27. Before preparation the external
+map supplied no count. After bitmap ticket 18 and node ticket 19,
+description 41 had two tickets left for block 30. A repeat needed
+no metadata. A leaf inside the inode could start with an empty
+grant. A checksum for inode 12, an incomplete grant, a missing or
+crossed report, a contradictory wait and cancellation supplied
+no map. A late reply left cancellation unchanged.
+
+With two descriptions of the same inode, description 42 spent
+its own two tickets first. Description 41 still began at 18.
+Changing only the peer's link count or reversing both observations
+at confirmation withheld both files. The peer's spent tickets
+remained unavailable to the first file. All five methods passed
+both interpreter modes, the hosted x86-64 builds, manifest checks
+and exact comparisons at `-O0` and `-O2` under 512 MiB.
+
 #### Keeping a verified map after a private read
 
 [TK-DEC-676](design/root-block.md#tk-ext4-file-demand-001)
