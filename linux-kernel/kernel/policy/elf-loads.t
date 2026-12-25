@@ -1950,6 +1950,45 @@ accept-image is fn (
     UpdatingImage fields then confirm-image (fields, (live, observed))
     otherwise NoPrivateImage
 
+# TK-DEC-664. The page width is independent of the stored final index.
+# Decode only the retained metadata. No page-sized value is required.
+missing-binding is fn () -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Boolean, Boolean, Boolean))
+  None
+
+decode-binding is fn (width : Int, bytes : List Int) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Boolean, Boolean, Boolean))
+  life is slot-word (bytes, 0)
+  generation is slot-word (bytes, 8)
+  first is slot-word (bytes, 16)
+  slot is slot-word (bytes, 24)
+  page is slot-word (bytes, 32)
+  base is slot-word (bytes, 40)
+  provider is slot-word (bytes, 48)
+  grant is slot-word (bytes, 56)
+  last is slot-word (bytes, 64)
+  read is slot-word (bytes, 72)
+  write is slot-word (bytes, 80)
+  execute is slot-word (bytes, 88)
+  issued is slot-tickets? ((life, generation, first, slot), (page, page))
+  owner is (provider > 0) and (grant > 0)
+  extent is (last + 1) = width
+  stop is base + width
+  rights is (read <= 1) and ((write + execute) <= 1)
+  valid is (issued and owner) and (extent and (envelope? (width, stop)))
+  valid and rights
+    false then missing-binding ()
+    true then Some ((life, generation, first, slot, page, base, provider, grant), (provider, grant, base, stop, read = 1, write = 1, execute = 1))
+
+binding-octets is fn (width : Int, bytes : List Int) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Boolean, Boolean, Boolean))
+  segment-octets? bytes
+    false then missing-binding ()
+    true then decode-binding (width, bytes)
+
+pub observe-binding is fn (width : Int, bytes : List Int) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Boolean, Boolean, Boolean))
+  supported is (width >= 8) and (width <= 4611686018427387904)
+  supported and ((entry-count bytes) = 96)
+    false then missing-binding ()
+    true then binding-octets (width, bytes)
+
 # TK-DEC-650. Decode the owner's independent observation. Only a
 # completed verification can expose the header facts and page together.
 no-record is fn () -> Record (facts : Optional (Int, Int, Int, Int, Int, Int, Int, Int), bytes : List Int)

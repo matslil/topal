@@ -749,6 +749,8 @@ The [compiled binding](step-4-runtime-environments.md#reading-the-original-permi
 retains those rights with the first grant and supplies the proposal on readback.
 The [array caller](step-4-runtime-environments.md#retiring-the-original-assignment-on-a-refused-transfer)
 keeps the previous ticket for cleanup on a refused continuation.
+The [portable decoder](step-4-runtime-environments.md#decoding-the-binding-without-the-represented-page)
+checks the observed bytes and reserved width before returning either identity or rights.
 The [final request](step-4-runtime-environments.md#using-only-the-confirmed-stack-pages)
 takes counts and ranges from the completed stack even when the
 reservation includes an unused page.

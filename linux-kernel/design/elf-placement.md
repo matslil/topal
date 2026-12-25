@@ -782,6 +782,24 @@ An erased record cannot prove retirement or authorize grant reuse.
 Other targets can use this metadata format with their own supported
 page widths and independent binding protocols.
 
+## TK-LINUX-ELF-BINDING-READ-001
+
+TK-DEC-664 decodes an observation of the [retained binding](#tk-linux-elf-frame-binding-001)
+in portable Topal. Accept the page width from the reservation
+and exactly 96 octets in storage order. Reject a missing, extra
+or out-of-range byte before reading any field. Decode the twelve
+unsigned fields in little-endian order. Check identity, ticket
+order, page geometry and permission encoding as at assignment.
+The stored inclusive index plus one must equal the supplied width.
+Check the whole interval without allocating the page it describes.
+
+Return the eight retained fields and the seven-field [proposal](#tk-linux-elf-frame-targets-001)
+together or neither. Require the independent provider observation,
+staging header and payload at the [inventory check](#tk-linux-elf-image-frames-001).
+When the provider also reports its own target, require exact agreement
+before accepting this row. A failed row invalidates the inventory.
+Decoding alone grants no permission to use a page.
+
 ## TK-LINUX-ELF-FRAME-BYTES-001
 
 TK-DEC-653 separates the [staging record](#tk-linux-elf-slot-bytes-001)

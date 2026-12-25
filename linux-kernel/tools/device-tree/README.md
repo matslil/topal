@@ -3741,8 +3741,14 @@ and [elf-loads](../../kernel/policy/elf-loads.t) and the [fixed caller](test_ima
 These cases compare numbers and byte lists only.
 
 ```sh
-rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_image_frames.py -f -v
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_image_frames.py -f -v ImageFrames.test_binding_record ImageFrames.test_bindings ImageFrames.test_readback ImageFrames.test_targets
 ```
+
+For `test_binding_record`, compare the [decoded proposal](../../design/elf-placement.md#tk-linux-elf-binding-read-001)
+and first assignment together. Only the 96 metadata bytes are
+required, even when the interval spans 2^62 bytes. Check that the
+old extent, partial fields, invalid octets, mismatched width,
+overflow and malformed rights all withhold both results.
 
 Check that two pages with identical bytes and distinct grants pass
 in order. Repeating a grant or truncating the second read must leave

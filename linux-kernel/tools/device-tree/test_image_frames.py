@@ -4,7 +4,7 @@ import struct
 import unittest
 
 from published_directory import PublishedComparison
-from test_device_tree import display
+from test_device_tree import Some, display
 from test_elf_loads import LOADS, POLICY
 
 
@@ -17,6 +17,57 @@ DATA = b"abcd\0\0\0\xff"
 
 class ImageFrames(PublishedComparison):
     show_stages = True
+
+    def test_binding_record(self):
+        # TK-DEC-664. The independent wire layout is twelve unsigned
+        # little-endian fields. Never allocate the represented page.
+        setup = ["decode is policy elf-loads observe-binding"]
+        calls, expected = [], []
+
+        def case(width, data, result=None):
+            name = self.bind_bytes(len(calls), data, setup)
+            calls.append(f"decode ({width}, {name})")
+            expected.append(result)
+            return name
+
+        def pack(key, last, rights):
+            return struct.pack("<12Q", *key, last, *rights)
+
+        key = SECOND + (73, 211)
+        for flags in range(8):
+            bits = tuple(bool(flags & mask) for mask in (4, 2, 1))
+            target = (73, 211, 144, 152, *bits)
+            result = None if bits[1] and bits[2] else Some((key, target))
+            case(8, pack(key, 7, bits), result)
+
+        high = 2**62
+        big = (31, 8, 11, 2, 19, high, 73, 211)
+        edge = (MAX, 8, MAX, 0, MAX, MAX - 15, 73, MAX)
+        case(high, pack(big, high - 1, (1, 0, 1)),
+             Some((big, (73, 211, high, 2 * high, True, False, True))))
+        case(8, pack(edge, 7, (1, 1, 0)),
+             Some((edge, (73, MAX, MAX - 15, MAX - 7, True, True, False))))
+
+        normal = pack(key, 7, (1, 0, 1))
+        for size in (0, 72):
+            case(8, normal[:size])
+        case(8, normal + b"\0")
+        tail = case(8, normal[:-1])
+        for bad in (-1, 256):
+            calls.append(f"decode (8, {tail} append {bad})")
+            expected.append(None)
+        aligned = key[:5] + (0,) + key[6:]
+        for width, last in [(16, 7), (4, 3), (24, 23), (2**63, 2**63 - 1)]:
+            case(width, pack(aligned, last, (1, 0, 1)))
+        for index, value in [(0, 0), (1, 0), (2, 0), (3, 0), (3, MAX), (4, 11),
+                             (5, 145), (5, MAX - 7), (6, 0), (7, 0)]:
+            changed = list(key)
+            changed[index] = value
+            case(8, pack(changed, 7, (1, 0, 1)))
+        for rights in [(2, 0, 0), (1, 2, 0), (1, 0, 2), (1, MAX, 1)]:
+            case(8, pack(key, 7, rights))
+        body = "\n".join(setup) + "\n(\n  " + ",\n  ".join(calls) + "\n)\n"
+        self.compare_text(body, POLICY, [LOADS], display(tuple(expected)), check_file=True)
 
     def compare_rows(self, cases):
         bindings = [

@@ -1832,6 +1832,24 @@ live grants stayed available during cleanup. These results cover
 refusal between calls. Loss of ownership and interruption within
 a store remain open.
 
+### Decoding the binding without the represented page
+
+The [portable reader](kernel/policy/elf-loads.t) takes the reserved
+width and [96 observed bytes](design/elf-placement.md#tk-linux-elf-binding-read-001).
+It shares the staging decoder's word order, ticket checks and interval
+rules. Length and octet checks precede any field read. A valid
+observation yields the first assignment and proposed target together.
+The inventory must still check the live grant and the actual page.
+
+The [independent layout](tools/device-tree/test_image_frames.py)
+covered 34 inputs, including all eight flag combinations, a base
+16 bytes below 2^64 and a 2^62-byte interval. Eight returned both
+results. The other 26 returned neither. The interpreter rejected an
+initial nested decision. Separate length and octet decisions passed
+both interpreter modes, hosted builds, manifests and outputs at
+`-O0` and `-O2`. The [existing comparisons](tools/device-tree/README.md#check-the-frame-observations)
+for bindings, reads and proposed targets passed in the same profiles.
+
 ### Distinguishing reader loss from a failed load
 
 The [two readers](tools/device-tree/README.md#check-entry-from-private-reads)
