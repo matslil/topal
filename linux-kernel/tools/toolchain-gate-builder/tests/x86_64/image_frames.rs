@@ -161,38 +161,39 @@ impl Owner {
 
     // Use the offer independently of the array observation. Check the
     // whole previous page before modifying a single byte of its mapping.
-    pub fn apply(&mut self, offer: &[u8]) -> usize {
+    pub fn apply(&mut self, offer: &[u8], rights: [bool; 3]) -> Option<usize> {
         let word = |bytes: &[u8]| u64::from_le_bytes(bytes.try_into().unwrap());
         let (header, triples) = offer.split_at(64);
         let fields: Vec<_> = header.chunks_exact(8).map(word).collect();
         let slot = usize::try_from(fields[3]).unwrap();
         let page = &mut self.pages[slot];
+        let [read, write, execute] = rights;
+        // This synthetic provider supports R, RW and RX. Never add
+        // read access to an unsupported request or change staging rights.
+        if !read || (write && execute) {
+            return None;
+        }
+        let base = fields[5];
+        let target = [
+            PROVIDER,
+            page.grant,
+            base,
+            base.checked_add(WIDTH as u64)?,
+            read.into(),
+            write.into(),
+            execute.into(),
+        ];
         let key = [
             fields[0], fields[1], fields[2], fields[3], fields[4], fields[5], PROVIDER, page.grant,
         ];
-        if fields[7] == fields[4] {
+        let first = fields[7] == fields[4];
+        if first {
             assert_eq!(slot, self.retained.len());
-            self.retained.push(key);
-            // Propose the binding once, even for a page with two pieces.
-            // The synthetic provider knows the segment roles by address.
-            let base = fields[5];
-            let (write, execute) = match base {
-                12288 => (0, 0),
-                20480 | 28672 => (0, 1),
-                53248 | 57344 | 61440 => (1, 0),
-                _ => panic!("unexpected application page"),
-            };
-            self.proposals.push([
-                PROVIDER,
-                page.grant,
-                base,
-                base + WIDTH as u64,
-                1,
-                write,
-                execute,
-            ]);
         } else {
             assert_eq!(self.retained[slot], key);
+            if self.proposals[slot] != target {
+                return None;
+            }
         }
         assert_eq!(fields[6], WIDTH as u64 - 1);
         assert_eq!(triples.len(), WIDTH * 3);
@@ -201,10 +202,14 @@ impl Owner {
             assert_eq!(word(&triple[..8]), (i * 8) as u64);
             assert_eq!(&triple[8..16], &prior[i * 8..i * 8 + 8]);
         }
+        if first {
+            self.retained.push(key);
+            self.proposals.push(target);
+        }
         for (i, byte) in triples.chunks_exact(24).flat_map(|t| &t[16..]).enumerate() {
             page.mapping.store_byte(i as u64, *byte).unwrap();
         }
-        slot
+        Some(slot)
     }
 
     pub fn observe(&self, slot: usize) -> Observation {

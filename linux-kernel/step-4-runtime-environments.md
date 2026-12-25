@@ -1373,8 +1373,8 @@ The [compiled array test](tools/toolchain-gate-builder/tests/x86_64/image_pages.
 checks each binding against its own fixture. The Topal caller
 has no list of grant numbers.
 
-The model assigns proposed rights by virtual address. The inactive
-walk obtains rights independently by slot role. The loader computes
+In this first comparison the model assigned rights by virtual address
+and the walk obtained rights by slot role. The loader computes
 its requested ranges from the original segments and occupied stack.
 The [kernel handoff](kernel/memory/image-handoff.t) compares all three
 before the file and stack decisions. The descriptor check still uses
@@ -1688,9 +1688,10 @@ The launch positions, descriptor outcomes, auxiliary bytes and
 all nine refusals still matched. Two additional decisions withheld
 construction on a missing interpreter execute permission and a
 changed stack byte, even when both byte reads agreed. The six other
-storage tests passed. The model still proposes rights for the fixed
-program using known virtual addresses. This leaves real translations,
-activation and application entry open.
+storage tests passed. This version still proposed rights using known
+virtual addresses. The [later comparison](#proposing-pages-from-the-transfer-permissions)
+uses the original transfer. Real translations, activation and
+application entry remain open.
 
 ### Checking the inventory before construction on x86-64
 
@@ -1745,6 +1746,36 @@ manifests and outputs passed the [transfer comparisons](tools/device-tree/README
 The prior word comparisons and unsigned bounds also passed.
 These are requests. The provider must still check its capabilities,
 retain the original rights and return an independent observation.
+
+### Proposing pages from the transfer permissions
+
+The [paired caller](tools/toolchain-gate-builder/tests/x86_64/paired-slots.t)
+returns the [requested rights](design/elf-placement.md#tk-linux-elf-transfer-access-001)
+alongside the words. The [model provider](tools/toolchain-gate-builder/tests/x86_64/image_frames.rs)
+combines them with its own grant and the requested page interval.
+On the first piece it checks the prior bytes before retaining the
+proposal. A continuation must match that proposal before any store.
+The [array caller](tools/toolchain-gate-builder/tests/image_slots.rs)
+still uses the same eight storage fields and ordered word triples.
+
+The [provider test](tools/toolchain-gate-builder/tests/x86_64/paired_slots.rs)
+`paired_slots::mismatched_rights_leave_the_page_unchanged` held the
+address and bytes fixed. Separate reservations produced read-only,
+read/write and read/execute proposals. The model refused the other
+five combinations. Three changes to the interpreter's permissions
+on its second piece left the grant, proposal and bytes intact even
+with a different replacement word. The original zero fill then passed.
+
+The six earlier controls and `paired_slots::paired_file_and_stack`
+passed under the [bounded Cargo profile](#passing-the-file-offers-to-two-storage-slots).
+The 566-second exchange checked all seven requests against the fixed program
+and stack, compared 22 reads and verified the eleven intervals of
+the inactive model. Removing execute access from both interpreter
+observations still failed against the original segment at construction
+and launch. The two construction refusals, nine launch refusals,
+descriptor changes, startup values and retirement all matched.
+The model holds the proposals in Rust. This comparison exercises
+synthetic pages and compiled Topal array operations only.
 
 ### Distinguishing reader loss from a failed load
 

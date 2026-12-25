@@ -224,8 +224,8 @@ fn policy_library() -> Scratch {
     root
 }
 
-enum Reply {
-    Transfer(Vec<u8>),
+enum Reply<T = Vec<u8>> {
+    Transfer(T),
     Delivered,
     Refused,
 }
@@ -248,14 +248,29 @@ fn loader_values(root: &Scratch, records: &[[u8; 192]]) -> Reply {
     let result = Interpreter::new()
         .evaluate(request, &mut std::io::sink())
         .unwrap_or_else(|error| panic!("{error}"));
-    transfer_or_decision(&result, 16, |storage| {
+    transfer_or_decision(&result, 16, transfer_bytes, |storage| {
         let mut bytes = Vec::new();
         append_words(&mut bytes, tuple(storage, 4));
         assert_eq!(bytes, [31_u64, 8, 21, 2].map(u64::to_le_bytes).concat());
     })
 }
 
-fn transfer_or_decision(result: &Value, words: usize, check: impl FnOnce(&Value)) -> Reply {
+fn transfer_bytes(header: &Value, entries: &[Value]) -> Vec<u8> {
+    let mut frame = Vec::new();
+    append_words(&mut frame, tuple(header, 8));
+    for entry in entries {
+        append_words(&mut frame, tuple(entry, 3));
+    }
+    assert_eq!(frame.len(), (8 + entries.len() * 3) * 8);
+    frame
+}
+
+fn transfer_or_decision<T>(
+    result: &Value,
+    words: usize,
+    decode: impl FnOnce(&Value, &[Value]) -> T,
+    check: impl FnOnce(&Value),
+) -> Reply<T> {
     let reply = tuple(result, 2);
     let fields = tuple(&reply[0], 2);
     let Value::Optional { payload: facts, .. } = &fields[0] else {
@@ -267,16 +282,10 @@ fn transfer_or_decision(result: &Value, words: usize, check: impl FnOnce(&Value)
     let Value::Optional { payload: held, .. } = &reply[1] else {
         panic!("expected a storage decision");
     };
-    let mut frame = Vec::new();
     if let Some(data) = facts {
         assert!(held.is_none());
-        append_words(&mut frame, tuple(data, 8));
         assert_eq!(entries.len(), words);
-        for entry in entries {
-            append_words(&mut frame, tuple(entry, 3));
-        }
-        assert_eq!(frame.len(), (8 + words * 3) * 8);
-        return Reply::Transfer(frame);
+        return Reply::Transfer(decode(data, entries));
     }
     assert!(entries.is_empty());
     if let Some(storage) = held {

@@ -3,7 +3,7 @@
 
 use super::{
     Caller, Command, EvaluationRequest, Interpreter, Read, Reply, Scratch, Stdio, Value, Write,
-    append_words, build_caller, fs, policy_library, transfer_or_decision, tuple,
+    append_words, build_caller, fs, policy_library, transfer_bytes, transfer_or_decision, tuple,
 };
 use std::fmt::Write as _;
 
@@ -128,7 +128,7 @@ fn exchange(
     records: &[Record],
     pages: &[frames::Observation],
     space: Option<&frames::Report>,
-) -> Reply {
+) -> Reply<(Vec<u8>, [bool; 3])> {
     assert!(matches!(
         (records.len(), pages.len()),
         (0..=3, 0) | (7..=9, 3) | (13, 6)
@@ -140,7 +140,7 @@ fn exchange(
         optional(&response[2]).is_none(),
         "unexpected construction request"
     );
-    let reply = transfer_or_decision(&response[0], WIDTH / 8, check_delivery);
+    let reply = transfer_or_decision(&response[0], WIDTH / 8, page_transfer, check_delivery);
     let observation = optional(&response[1]);
     if space.is_some() {
         check_installation(
@@ -171,6 +171,18 @@ fn evaluate(
         .unwrap_or_else(|error| panic!("{error}"))
 }
 
+fn page_transfer(header: &Value, words: &[Value]) -> (Vec<u8>, [bool; 3]) {
+    let fields = tuple(header, 2);
+    let rights = tuple(&fields[1], 3);
+    let requested = std::array::from_fn(|i| {
+        let Value::Boolean(flag) = &rights[i] else {
+            panic!("expected a requested page permission");
+        };
+        *flag
+    });
+    (transfer_bytes(&fields[0], words), requested)
+}
+
 fn check_delivery(decision: &Value) {
     let fields = tuple(decision, 5);
     let mut bytes = Vec::new();
@@ -188,7 +200,7 @@ fn construction(
     assert_eq!((records.len(), pages.len()), (13, 6));
     let result = evaluate(root, records, pages, None);
     let response = tuple(&result, 3);
-    let outcome = transfer_or_decision(&response[0], WIDTH / 8, check_delivery);
+    let outcome = transfer_or_decision(&response[0], WIDTH / 8, page_transfer, check_delivery);
     assert!(
         matches!(outcome, Reply::Refused),
         "unexpected transfer or approval"
@@ -467,6 +479,66 @@ fn synthetic_offer(piece: usize) -> Vec<u8> {
     frame
 }
 
+// Independent expectations for the fixed fixture only. Two pieces
+// of the interpreter page must carry the same request.
+const EXPECTED_RIGHTS: [[bool; 3]; 7] = [
+    [true, false, false],
+    [true, false, true],
+    [true, false, true],
+    [true, false, true],
+    [true, true, false],
+    [true, true, false],
+    [true, true, false],
+];
+
+#[test]
+fn mismatched_rights_leave_the_page_unchanged() {
+    let first = synthetic_offer(0);
+    // Keep the address and bytes identical across independent owners.
+    for (rights, expected) in [
+        ([true, false, false], [1, 0, 0]),
+        ([true, true, false], [1, 1, 0]),
+        ([true, false, true], [1, 0, 1]),
+    ] {
+        let mut owner = frames::Owner::reserve(6).unwrap();
+        assert_eq!(owner.apply(&first, rights), Some(0));
+        assert_eq!(owner.observe(0).target[4..], expected);
+        owner.retire();
+    }
+
+    let mut owner = frames::Owner::reserve(6).unwrap();
+    for rejected in [
+        [false, false, false],
+        [false, false, true],
+        [false, true, false],
+        [false, true, true],
+        [true, true, true],
+    ] {
+        assert_eq!(owner.apply(&first, rejected), None);
+    }
+    for (piece, rights) in EXPECTED_RIGHTS[..3].iter().enumerate() {
+        assert_eq!(owner.apply(&synthetic_offer(piece), *rights), Some(piece));
+    }
+    let held = owner.observe(2);
+    let mut next = synthetic_offer(3);
+    // Distinguish a refused write from an accepted zero fill.
+    next[HEADER + 16] ^= 1;
+    for rejected in [
+        [true, false, false],
+        [true, true, false],
+        [true, true, true],
+    ] {
+        assert_eq!(owner.apply(&next, rejected), None);
+        assert_eq!(owner.observe(2), held);
+    }
+    assert_eq!(
+        owner.apply(&synthetic_offer(3), EXPECTED_RIGHTS[3]),
+        Some(2)
+    );
+    assert_eq!(owner.observe(2), held);
+    owner.retire();
+}
+
 #[test]
 fn incomplete_transfer_retires_held_slots() {
     let work = Scratch::new();
@@ -491,9 +563,9 @@ fn incomplete_transfer_retires_held_slots() {
             );
             let mut input = caller.0.stdin.take().unwrap();
             let mut output = caller.0.stdout.take().unwrap();
-            for piece in 0..completed {
+            for (piece, &rights) in EXPECTED_RIGHTS[..completed].iter().enumerate() {
                 let frame = synthetic_offer(piece);
-                let slot = owner.apply(&frame);
+                let slot = owner.apply(&frame, rights).unwrap();
                 let page = owner.observe(slot);
                 send_piece(&mut input, &frame, &page);
                 observed(&mut output, piece, page);
@@ -545,11 +617,12 @@ fn paired_file_and_stack() {
     let mut output = caller.0.stdout.take().unwrap();
     let mut records = Vec::with_capacity(13);
     let mut pages = Vec::with_capacity(6);
-    for piece in 0..7 {
-        let Reply::Transfer(frame) = &reply else {
+    for (piece, expected) in EXPECTED_RIGHTS.iter().enumerate() {
+        let Reply::Transfer((frame, rights)) = &reply else {
             panic!("missing paired transfer {piece}");
         };
-        let slot = owner.apply(frame);
+        assert_eq!(rights, expected, "requested permissions on piece {piece}");
+        let slot = owner.apply(frame, *rights).unwrap();
         let page = owner.observe(slot);
         send_piece(&mut input, frame, &page);
         let (record, _) = observed(&mut output, piece, page);

@@ -110,7 +110,7 @@ read is policy elf-loads private-image-read
 stage is policy elf-loads private-image-stage
 fill is policy elf-loads private-image-zero
 confirm is policy elf-loads private-image-stored
-offer is policy elf-loads private-image-words
+offer is policy elf-loads private-image-transfer
 front is read-file ((readers, 256), read (session, live))
 eight is empty append 97 append 98 append 99 append 100 append 101 append 102 append 103 append 104
 sixteen is eight concat eight
@@ -176,8 +176,8 @@ unobserved : Optional (List (Int, Int, Int, Boolean), List Optional (Int, Int, I
 
 write-stack is startup exec stack-stage
 accept-stack is startup exec stack-stored
-stack-words is startup exec stack-slot-words
-no-facts : Optional (Int, Int, Int, Int, Int, Int, Int, Int) is None
+stack-words is startup exec stack-slot-transfer
+no-facts : Optional ((Int, Int, Int, Int, Int, Int, Int, Int), (Boolean, Boolean, Boolean)) is None
 no-words : List (Int, Int, Int) is Empty
 no-transfer is (no-facts, no-words)
 no-approval : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int) is None
@@ -290,14 +290,14 @@ confirmed is fn (
 final-result is fn (
   (required : Optional (Int, Int, Int, Int, Int, List (Int, Int, Boolean, Boolean, Boolean)), records : List List Int, frames : List List Int),
   (approved : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int), observed : Optional (List (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Int, Int, Int), Optional (Int, Int, List Int), Optional ((Int, Int, Int, Int, Int), Int, Int)))
-) -> (((Optional (Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)), Optional (List (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Int, Int, Int), Optional (Int, Int, List Int), Optional ((Int, Int, Int, Int, Int), Int, Int)), Optional ((Int, Int, Int, Int, Int), (Int, Int, Int), List (Int, Int), List (Int, Int, Int, Int, Boolean, Boolean, Boolean), List (Int, Int, Int, Int, Boolean, Boolean, Boolean)))
+) -> (((Optional ((Int, Int, Int, Int, Int, Int, Int, Int), (Boolean, Boolean, Boolean)), List (Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)), Optional (List (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Int, Int, Int), Optional (Int, Int, List Int), Optional ((Int, Int, Int, Int, Int), Int, Int)), Optional ((Int, Int, Int, Int, Int), (Int, Int, Int), List (Int, Int), List (Int, Int, Int, Int, Boolean, Boolean, Boolean), List (Int, Int, Int, Int, Boolean, Boolean, Boolean)))
   (entry-count frames) = 6
     true then ((no-transfer, no-approval), unobserved, proposal-for (required, current-pages (records, frames)))
     false then ((no-transfer, approved), observed, no-construction)
 
 # Four file confirmations, a current three-slot file inventory,
 # up to three stack confirmations, then the separate stack inventory.
-exchange is fn (records : List List Int, frames : List List Int) -> (((Optional (Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)), Optional (List (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Int, Int, Int), Optional (Int, Int, List Int), Optional ((Int, Int, Int, Int, Int), Int, Int)), Optional ((Int, Int, Int, Int, Int), (Int, Int, Int), List (Int, Int), List (Int, Int, Int, Int, Boolean, Boolean, Boolean), List (Int, Int, Int, Int, Boolean, Boolean, Boolean)))
+exchange is fn (records : List List Int, frames : List List Int) -> (((Optional ((Int, Int, Int, Int, Int, Int, Int, Int), (Boolean, Boolean, Boolean)), List (Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)), Optional (List (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Int, Int, Int), Optional (Int, Int, List Int), Optional ((Int, Int, Int, Int, Int), Int, Int)), Optional ((Int, Int, Int, Int, Int), (Int, Int, Int), List (Int, Int), List (Int, Int, Int, Int, Boolean, Boolean, Boolean), List (Int, Int, Int, Int, Boolean, Boolean, Boolean)))
   count is entry-count records
   after-a is confirm ((a, first-live), ((11, 8, 41, 0, 0, 232, false), (12288, 4096, 0, 4), at (records, 0)))
   b is fill ((after-a, second-live), ((31, 8, 12, 20480), blank))
@@ -362,13 +362,13 @@ exchange is fn (records : List List Int, frames : List List Int) -> (((Optional 
     <= 13 then final-result ((required, records, frames), (approved, observed))
     otherwise ((no-transfer, no-approval), unobserved, no-construction)
 
-request-rows is fn (rows : List List Int, count : Int) -> (((Optional (Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)), Optional (List (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Int, Int, Int), Optional (Int, Int, List Int), Optional ((Int, Int, Int, Int, Int), Int, Int)), Optional ((Int, Int, Int, Int, Int), (Int, Int, Int), List (Int, Int), List (Int, Int, Int, Int, Boolean, Boolean, Boolean), List (Int, Int, Int, Int, Boolean, Boolean, Boolean)))
+request-rows is fn (rows : List List Int, count : Int) -> (((Optional ((Int, Int, Int, Int, Int, Int, Int, Int), (Boolean, Boolean, Boolean)), List (Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)), Optional (List (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Int, Int, Int), Optional (Int, Int, List Int), Optional ((Int, Int, Int, Int, Int), Int, Int)), Optional ((Int, Int, Int, Int, Int), (Int, Int, Int), List (Int, Int), List (Int, Int, Int, Int, Boolean, Boolean, Boolean), List (Int, Int, Int, Int, Boolean, Boolean, Boolean)))
   none : List List Int is Empty
   raw is rows select-index (0 .. count)
   records is raw fold none { result, row } result append (decode row)
   exchange (records, rows select-index (count .. (entry-count rows)))
 
-solve is fn (text : String) -> (((Optional (Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)), Optional (List (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Int, Int, Int), Optional (Int, Int, List Int), Optional ((Int, Int, Int, Int, Int), Int, Int)), Optional ((Int, Int, Int, Int, Int), (Int, Int, Int), List (Int, Int), List (Int, Int, Int, Int, Boolean, Boolean, Boolean), List (Int, Int, Int, Int, Boolean, Boolean, Boolean)))
+solve is fn (text : String) -> (((Optional ((Int, Int, Int, Int, Int, Int, Int, Int), (Boolean, Boolean, Boolean)), List (Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)), Optional (List (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Int, Int, Int), Optional (Int, Int, List Int), Optional ((Int, Int, Int, Int, Int), Int, Int)), Optional ((Int, Int, Int, Int, Int), (Int, Int, Int), List (Int, Int), List (Int, Int, Int, Int, Boolean, Boolean, Boolean), List (Int, Int, Int, Int, Boolean, Boolean, Boolean)))
   rows is std parse integer-rows text
   size is entry-count rows
   size

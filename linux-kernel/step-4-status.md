@@ -743,6 +743,8 @@ The [paired loader](step-4-runtime-environments.md#receiving-page-proposals-from
 uses the model provider's first assignments and nonconsecutive grants.
 The [file and stack transfers](step-4-runtime-environments.md#carrying-requested-rights-with-each-transfer)
 carry the requested application permissions with the original storage facts.
+The [model provider](step-4-runtime-environments.md#proposing-pages-from-the-transfer-permissions)
+uses those permissions for each proposal and refuses a change on a later piece.
 The [final request](step-4-runtime-environments.md#using-only-the-confirmed-stack-pages)
 takes counts and ranges from the completed stack even when the
 reservation includes an unused page.
