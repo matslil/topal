@@ -193,18 +193,12 @@ launch-key is fn (launch : Optional (((Int, Int, Int, Int, Int, Int), Int, Int, 
     None then no-approval
     Some fields then program-of fields
 
-# Each mapping row starts with eight retained fields and the observed
-# provider and grant. Seven target fields precede the page read.
+# TK-DEC-664. The 96 stored bytes precede the live provider and grant,
+# the independent target report and the compressed page read.
 field is fn (row : List Int, index : Int) -> Int
   first (row select-index (index .. (index + 1)))
     Some value then value
     None then -1
-
-binding is fn (row : List Int, record : List Int) -> ((Int, Int, Int, Int, Int, Int, Int, Int), List Int, Int, Int, List Int)
-  key is (field (row, 0), field (row, 1), field (row, 2), field (row, 3), field (row, 4), field (row, 5), field (row, 6), field (row, 7))
-  data is row select-index (17 .. (entry-count row))
-  bytes is complete ((data fold (true, empty) { state, value } expand (state, value)), 4096)
-  (key, record, field (row, 8), field (row, 9), bytes)
 
 # TK-DEC-655. The final six page reads are followed by one space
 # identity and the independent walk. Never coerce malformed rights.
@@ -220,14 +214,20 @@ span is fn (row : List Int) -> (Int, Int, Int, Int, Boolean, Boolean, Boolean)
     false then (0, 0, 0, 0, false, false, false)
     true then (field (row, 0), field (row, 1), field (row, 2), field (row, 3), readable = 1, writable = 1, executable = 1)
 
+binding is fn (row : List Int, record : List Int) -> (List Int, List Int, Int, Int, List Int, (Int, Int, Int, Int, Boolean, Boolean, Boolean))
+  metadata is row select-index (0 .. 96)
+  proposed is span (row select-index (98 .. 105))
+  data is row select-index (105 .. (entry-count row))
+  bytes is complete ((data fold (true, empty) { state, value } expand (state, value)), 4096)
+  (metadata, record, field (row, 96), field (row, 97), bytes, proposed)
+
 inventory is fn (
   current : List List Int, frames : List List Int
 ) -> Record (rows : List ((Int, Int, Int, Int, Int, Int, Int, Int), List Int, Int, Int, List Int), targets : List (Int, Int, Int, Int, Boolean, Boolean, Boolean))
-  none : List ((Int, Int, Int, Int, Int, Int, Int, Int), List Int, Int, Int, List Int) is Empty
+  none : List (List Int, List Int, Int, Int, List Int, (Int, Int, Int, Int, Boolean, Boolean, Boolean)) is Empty
   reads is frames select-index (0 .. (entry-count current))
   rows is reads fold none { result, row } result append (binding (row, at (current, entry-count result)))
-  proposed is reads fold no-targets { result, row } result append (span (row select-index (10 .. 17)))
-  (rows is rows, targets is proposed)
+  memory image-frames binding-inventory (space page, rows)
 
 # Only the confirmed plan knows the original file budget and the
 # occupied stack. Keep the provider's report separate from both.

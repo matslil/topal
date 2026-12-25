@@ -1850,6 +1850,43 @@ both interpreter modes, hosted builds, manifests and outputs at
 `-O0` and `-O2`. The [existing comparisons](tools/device-tree/README.md#check-the-frame-observations)
 for bindings, reads and proposed targets passed in the same profiles.
 
+### Checking compiled binding bytes through construction and launch
+
+The [paired reader](tools/toolchain-gate-builder/tests/x86_64/paired_slots.rs)
+passes the 96 bytes from the compiled action unchanged to the
+[Topal caller](tools/toolchain-gate-builder/tests/x86_64/paired-slots.t).
+The provider supplies an independent target row, live provider
+and grant. The [kernel inventory](kernel/memory/image-frames.t)
+decodes the binding and compares all seven target fields before
+appending the retained key and decoded proposal together. A failed
+read or mismatch discards the entire prefix. The next check still
+requires the live grant, staging record and separate page read.
+
+The [two-page comparison](tools/device-tree/test_image_frames.py)
+passed eleven cases in both interpreter modes and hosted builds
+at `-O0` and `-O2`, including manifests and outputs. A valid pair
+reached the file loader. A changed live grant passed decoding and
+stopped at handoff. A repeated or short second record and seven
+changed target fields each withheld both lists. Earlier attempts
+failed on a nested pattern, fixture argument packaging, library
+selection and an unbound captured list. The passing
+caller takes the list explicitly and checks the resulting pages.
+The [four other frame comparisons](tools/device-tree/README.md#check-the-frame-observations)
+passed alongside it.
+
+The exact `paired_slots::paired_file_and_stack` selection passed in
+582 seconds under the [bounded Cargo profile](#passing-the-file-offers-to-two-storage-slots).
+It checked seven transfers and 22 reads, then the construction,
+eleven intervals, launch positions, descriptor outcomes, 384 auxiliary
+bytes and retirement. Three changes withheld construction. The
+stored final byte index alone changed from 4095 to 4094 in one case.
+In another the stored rights, independent proposal and walk agreed
+on losing execute access while the interpreter segment still required
+it. In the third both stack reads agreed on an incorrect byte.
+All nine launch refusals and eight separate storage controls passed.
+This tests ordinary arrays and a synthetic inactive space. Physical
+translation, activation and process entry remain unverified.
+
 ### Distinguishing reader loss from a failed load
 
 The [two readers](tools/device-tree/README.md#check-entry-from-private-reads)

@@ -289,7 +289,7 @@ impl Owner {
 }
 
 impl Inactive {
-    pub fn readback(&self, observed: &[Observation]) -> Report {
+    pub fn readback(&self, observed: &[&Observation]) -> Report {
         assert_eq!(observed.len(), 6);
         let mut spans = Vec::new();
         let [width, mut next, ceiling] = self.domain;
@@ -303,7 +303,7 @@ impl Inactive {
                 Backing::Pinned { provider, grant } => (provider, grant),
                 Backing::Image { slot } => {
                     let page = self.owner.observe(slot);
-                    assert_eq!(page, observed[slot]);
+                    assert_eq!(&page, observed[slot]);
                     assert_eq!(page.retained[5], base);
                     (page.instance, page.grant)
                 }

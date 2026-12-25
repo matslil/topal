@@ -52,6 +52,51 @@ pub checked-records is fn (
     false then empty
     true then finish (rows fold (true, grants, empty) { state, (key, record, instance, grant, payload) } advance (state, (reservation, key, record, instance, grant, payload)))
 
+# TK-DEC-664. Join the observed metadata with the independent target
+# report before checking the staging records, live grants and payloads.
+BindingReads is Union
+  BadBindingRead
+  ReadingBindings : (List ((Int, Int, Int, Int, Int, Int, Int, Int), List Int, Int, Int, List Int), List (Int, Int, Int, Int, Boolean, Boolean, Boolean))
+
+join-binding is fn (
+  (key : (Int, Int, Int, Int, Int, Int, Int, Int), target : (Int, Int, Int, Int, Boolean, Boolean, Boolean)),
+  (rows : List ((Int, Int, Int, Int, Int, Int, Int, Int), List Int, Int, Int, List Int), targets : List (Int, Int, Int, Int, Boolean, Boolean, Boolean), record : List Int, instance : Int, grant : Int, payload : List Int, proposed : (Int, Int, Int, Int, Boolean, Boolean, Boolean))
+) -> BindingReads
+  target = proposed
+    false then BadBindingRead
+    true then ReadingBindings (rows append (key, record, instance, grant, payload), targets append target)
+
+read-binding is fn (
+  (rows : List ((Int, Int, Int, Int, Int, Int, Int, Int), List Int, Int, Int, List Int), targets : List (Int, Int, Int, Int, Boolean, Boolean, Boolean)),
+  (width : Int, bytes : List Int, record : List Int, instance : Int, grant : Int, payload : List Int, proposed : (Int, Int, Int, Int, Boolean, Boolean, Boolean))
+) -> BindingReads
+  policy elf-loads observe-binding (width, bytes)
+    None then BadBindingRead
+    Some fields then join-binding (fields, (rows, targets, record, instance, grant, payload, proposed))
+
+next-binding is fn (
+  state : BindingReads, input : (Int, List Int, List Int, Int, Int, List Int, (Int, Int, Int, Int, Boolean, Boolean, Boolean))
+) -> BindingReads
+  state
+    BadBindingRead then BadBindingRead
+    ReadingBindings fields then read-binding (fields, input)
+
+binding-lists is fn (
+  (rows : List ((Int, Int, Int, Int, Int, Int, Int, Int), List Int, Int, Int, List Int), targets : List (Int, Int, Int, Int, Boolean, Boolean, Boolean))
+) -> Record (rows : List ((Int, Int, Int, Int, Int, Int, Int, Int), List Int, Int, Int, List Int), targets : List (Int, Int, Int, Int, Boolean, Boolean, Boolean))
+  (rows is rows, targets is targets)
+
+pub binding-inventory is fn (
+  width : Int, inputs : List (List Int, List Int, Int, Int, List Int, (Int, Int, Int, Int, Boolean, Boolean, Boolean))
+) -> Record (rows : List ((Int, Int, Int, Int, Int, Int, Int, Int), List Int, Int, Int, List Int), targets : List (Int, Int, Int, Int, Boolean, Boolean, Boolean))
+  none : List ((Int, Int, Int, Int, Int, Int, Int, Int), List Int, Int, Int, List Int) is Empty
+  empty : List (Int, Int, Int, Int, Boolean, Boolean, Boolean) is Empty
+  initial is ReadingBindings (none, empty)
+  result is inputs fold initial { state, (bytes, record, instance, grant, payload, proposed) } next-binding (state, (width, bytes, record, instance, grant, payload, proposed))
+  result
+    BadBindingRead then (rows is none, targets is empty)
+    ReadingBindings fields then binding-lists fields
+
 # TK-DEC-654. Only the complete checked inventory can supply the keys.
 # The provider reports target rights independently of staging rights.
 Targets is Union

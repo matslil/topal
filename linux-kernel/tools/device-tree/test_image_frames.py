@@ -69,6 +69,42 @@ class ImageFrames(PublishedComparison):
         body = "\n".join(setup) + "\n(\n  " + ",\n  ".join(calls) + "\n)\n"
         self.compare_text(body, POLICY, [LOADS], display(tuple(expected)), check_file=True)
 
+    def test_binding_inventory(self):
+        # TK-DEC-664. A bad second row must withhold the first too.
+        setup = []
+        left = self.bind_bytes("a", struct.pack("<12Q", *FIRST, 7, 1, 7, 1, 0, 1), setup)
+        right = self.bind_bytes("b", struct.pack("<12Q", *SECOND, 7, 2, 7, 1, 1, 0), setup)
+        first = self.bind_bytes("c", struct.pack("<8Q", *FIRST, 11, 16) + DATA, setup)
+        second = self.bind_bytes("d", struct.pack("<8Q", *SECOND, 14, 16) + DATA, setup)
+        data = self.bind_bytes("e", DATA, setup)
+        body = "\n".join(setup) + f"""
+rows : List (List Int, List Int, Int, Int, List Int, (Int, Int, Int, Int, Boolean, Boolean, Boolean)) is Empty
+file is ({left}, {first}, 7, 1, {data}, (7, 1, 128, 136, true, false, true))
+stack is (7, 2, 144, 152, true, true, false)
+prefix is rows append file
+review is fn (input : List (List Int, List Int, Int, Int, List Int, (Int, Int, Int, Int, Boolean, Boolean, Boolean))) -> (Nat, Nat, Nat, Nat)
+  report is memory image-frames binding-inventory (8, input)
+  result is memory image-frames checked-handoff ((31, 8, 11, 7, 8, 2), (report rows, report targets))
+  pages is policy elf-loads private-slot-pages (8, result records)
+  (entry-count (report rows), entry-count (report targets), entry-count (result records), entry-count pages)
+(
+  review (prefix append ({right}, {second}, 7, 2, {data}, stack)),
+  review (prefix append ({right}, {second}, 7, 1, {data}, stack)),
+  review (prefix append ({left}, {second}, 7, 2, {data}, stack)),
+  review (prefix append ({right} select-index (0 .. 95), {second}, 7, 2, {data}, stack)),
+  review (prefix append ({right}, {second}, 7, 2, {data}, (8, 2, 144, 152, true, true, false))),
+  review (prefix append ({right}, {second}, 7, 2, {data}, (7, 1, 144, 152, true, true, false))),
+  review (prefix append ({right}, {second}, 7, 2, {data}, (7, 2, 128, 152, true, true, false))),
+  review (prefix append ({right}, {second}, 7, 2, {data}, (7, 2, 144, 160, true, true, false))),
+  review (prefix append ({right}, {second}, 7, 2, {data}, (7, 2, 144, 152, false, true, false))),
+  review (prefix append ({right}, {second}, 7, 2, {data}, (7, 2, 144, 152, true, false, false))),
+  review (prefix append ({right}, {second}, 7, 2, {data}, (7, 2, 144, 152, true, true, true)))
+)
+"""
+        expected = ((2, 2, 2, 2), (2, 2, 0, 0)) + ((0, 0, 0, 0),) * 9
+        self.compare_text(body, "use library memory (version is v0.1)\n" + POLICY,
+                          [FRAMES, LOADS], display(expected), check_file=True)
+
     def compare_rows(self, cases):
         bindings = [
             "check is memory image-frames checked-records",

@@ -65,19 +65,35 @@ fn paired_library() -> Scratch {
     root
 }
 
+// The complete binding travels unchanged to the portable decoder.
+// Keep the independent model report beside it for the comparison.
+struct PageRead {
+    metadata: [u8; 96],
+    page: frames::Observation,
+}
+
+impl PageRead {
+    // Change only a copied observation after the caller has retired.
+    fn replace_word(&mut self, index: usize, before: u64, after: u64) {
+        let field = &mut self.metadata[index * 8..(index + 1) * 8];
+        assert_eq!(field, before.to_le_bytes());
+        field.copy_from_slice(&after.to_le_bytes());
+    }
+}
+
 // Keep long alignment gaps inexpensive to read through the ordinary
 // String input. Count every observed zero, including trailing padding.
 fn application_input(
     records: &[Record],
-    pages: &[frames::Observation],
+    pages: &[PageRead],
     space: Option<&frames::Report>,
 ) -> String {
     let mut text = String::new();
     for record in records {
         append_bytes(&mut text, record);
     }
-    for page in pages {
-        for field in page.retained {
+    for PageRead { metadata, page } in pages {
+        for field in metadata {
             write!(&mut text, "{field} ").unwrap();
         }
         write!(&mut text, "{} {} ", page.instance, page.grant).unwrap();
@@ -126,7 +142,7 @@ fn append_bytes(text: &mut String, data: &[u8]) {
 fn exchange(
     root: &Scratch,
     records: &[Record],
-    pages: &[frames::Observation],
+    pages: &[PageRead],
     space: Option<&frames::Report>,
 ) -> Reply<(Vec<u8>, [bool; 3])> {
     assert!(matches!(
@@ -156,7 +172,7 @@ fn exchange(
 fn evaluate(
     root: &Scratch,
     records: &[Record],
-    pages: &[frames::Observation],
+    pages: &[PageRead],
     space: Option<&frames::Report>,
 ) -> Value {
     let text = application_input(records, pages, space);
@@ -195,7 +211,7 @@ fn check_delivery(decision: &Value) {
 fn construction(
     root: &Scratch,
     records: &[Record],
-    pages: &[frames::Observation],
+    pages: &[PageRead],
 ) -> Option<frames::Construction> {
     assert_eq!((records.len(), pages.len()), (13, 6));
     let result = evaluate(root, records, pages, None);
@@ -406,11 +422,7 @@ fn expected(piece: usize) -> Record {
     record
 }
 
-fn observed(
-    output: &mut impl Read,
-    piece: usize,
-    page: frames::Observation,
-) -> (Record, frames::Observation) {
+fn observed(output: &mut impl Read, piece: usize, page: frames::Observation) -> (Record, PageRead) {
     let mut record = [0; HEADER + WIDTH];
     output.read_exact(&mut record).unwrap();
     let wanted = expected(piece);
@@ -449,11 +461,12 @@ fn observed(
     assert_eq!(target, page.target, "stored proposal for piece {piece}");
     (
         record,
-        frames::Observation {
-            retained,
-            target,
-            data: actual,
-            ..page
+        PageRead {
+            metadata,
+            page: frames::Observation {
+                data: actual,
+                ..page
+            },
         },
     )
 }
@@ -724,7 +737,8 @@ fn paired_file_and_stack() {
     }
     let request = construction(&root, &records, &pages).expect("missing construction request");
     let inactive = owner.prepare(request);
-    let report = inactive.readback(&pages);
+    let inventory: Vec<_> = pages.iter().map(|read| &read.page).collect();
+    let report = inactive.readback(&inventory);
     // Independent address order and permissions for the seven present
     // pages and four gaps. No slot arithmetic chooses application rights.
     assert_eq!(report.header, [31, 8, 11, 73, 91, 1]);
@@ -777,19 +791,28 @@ fn paired_file_and_stack() {
     ));
     eprintln!("rejected an occupied guard and a stale construction");
 
-    // Both provider observations agree, but dropping execute from
+    // The provider, staged record and page still agree. Only the
+    // saved inclusive final byte index is inconsistent.
+    pages[2].replace_word(8, 4095, 4094);
+    assert!(construction(&root, &records, &pages).is_none());
+    pages[2].replace_word(8, 4094, 4095);
+    eprintln!("rejected an inconsistent stored page extent");
+
+    // The read, proposal and walk agree, but dropping execute from
     // the interpreter page disagrees with the verified load segment.
     let mut changed = report.clone();
-    assert_eq!(changed.spans[5], pages[2].target);
-    assert_eq!(pages[2].target, [73, 211, 28672, 32768, 1, 0, 1]);
-    pages[2].target[6] = 0;
+    assert_eq!(changed.spans[5], pages[2].page.target);
+    assert_eq!(pages[2].page.target, [73, 211, 28672, 32768, 1, 0, 1]);
+    pages[2].replace_word(11, 1, 0);
+    pages[2].page.target[6] = 0;
     changed.spans[5][6] = 0;
     assert!(construction(&root, &records, &pages).is_none());
     assert!(matches!(
         exchange(&root, &records, &pages, Some(&changed)),
         Reply::Refused
     ));
-    pages[2].target[6] = 1;
+    pages[2].replace_word(11, 0, 1);
+    pages[2].page.target[6] = 1;
 
     // A stale ticket still fails when the page bytes in both reports match exactly.
     let mut stale = records.clone();
@@ -800,46 +823,48 @@ fn paired_file_and_stack() {
     ));
     // The second interpreter piece advances the staging ticket only.
     // Its bytes match, but its ticket cannot replace the first assignment.
-    assert_eq!(pages[2].retained[4], 13);
-    pages[2].retained[4] = 14;
+    pages[2].replace_word(4, 13, 14);
     assert!(matches!(
         exchange(&root, &records, &pages, Some(&report)),
         Reply::Refused
     ));
-    pages[2].retained[4] = 13;
+    pages[2].replace_word(4, 14, 13);
     eprintln!("rejected the latest transfer ticket as a first assignment");
     // A blank segment and the alignment page cannot share a grant.
-    assert_eq!(pages[1].data, pages[4].data);
-    let original = pages[4].grant;
-    pages[4].grant = pages[1].grant;
-    pages[4].retained[7] = pages[1].grant;
+    assert_eq!(pages[1].page.data, pages[4].page.data);
+    let original = pages[4].page.grant;
+    let repeated = pages[1].page.grant;
+    pages[4].page.grant = repeated;
+    pages[4].page.target[1] = repeated;
+    pages[4].replace_word(7, original, repeated);
     assert!(matches!(
         exchange(&root, &records, &pages, Some(&report)),
         Reply::Refused
     ));
     // A distinct grant preserves uniqueness but disagrees with the
     // target provider's proposed binding for this same virtual page.
-    pages[4].grant = 107;
-    pages[4].retained[7] = 107;
+    pages[4].page.grant = 107;
+    pages[4].page.target[1] = original;
+    pages[4].replace_word(7, repeated, 107);
     assert!(matches!(
         exchange(&root, &records, &pages, Some(&report)),
         Reply::Refused
     ));
-    pages[4].grant = original;
-    pages[4].retained[7] = original;
+    pages[4].page.grant = original;
+    pages[4].replace_word(7, 107, original);
     // A changed file inventory and page read can agree with each
     // other while contradicting the original file confirmation.
     let mut changed_file = records.clone();
     changed_file[4][HEADER] ^= 1;
-    pages[0].data[0] ^= 1;
+    pages[0].page.data[0] ^= 1;
     assert!(matches!(
         exchange(&root, &changed_file, &pages, Some(&report)),
         Reply::Refused
     ));
-    pages[0].data[0] ^= 1;
+    pages[0].page.data[0] ^= 1;
     // The stack plan still has to agree even if both reads change.
     records[11][HEADER + WIDTH - 1] = 1;
-    pages[4].data[WIDTH - 1] = 1;
+    pages[4].page.data[WIDTH - 1] = 1;
     assert!(construction(&root, &records, &pages).is_none());
     eprintln!("withheld construction on changed permissions and a changed stack read");
     assert!(matches!(
