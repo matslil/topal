@@ -1452,6 +1452,22 @@ offset. Neither restores consumed tickets. Keep the backing pinned and
 the grant exclusive across calls. Immutable values alone cannot ensure
 single use, exclude overlapping grants or establish a live descriptor.
 
+TK-DEC-674 keeps the complete verified [extent map](#tk-ext4-indexed-file-001)
+with the final collection. It applies equally to inode leaves and
+external trees. Take the map and backing together from the cursor
+that supplied the last accepted piece. The next request can start
+anywhere in that file. Never carry the previous range, offer, bytes
+or allocation receipt into the new read. Keep the media pinned
+and unchanged for the lifetime of the map.
+
+Recover the original lookup and inode ticket exclusions from the
+retained member. Tickets spent on metadata and data in earlier
+windows of this grant are strictly below its next ticket. Keeping
+that lower bound avoids accumulating a list of every read made by
+the description. Never reset it, including on a failed application
+copy. Reading the same initialized block again needs two fresh
+tickets. Reading an already mapped hole needs none.
+
 ## TK-EXT4-DESCENT-001
 
 TK-DEC-492 checks the two [leading entries](../knowledge/common/kernel-design.md#lk-core-ext4-011--child-directories)

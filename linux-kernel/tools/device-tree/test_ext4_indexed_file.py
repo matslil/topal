@@ -364,6 +364,35 @@ report is (key, checked-piece, no-window)
             ("phase (after (take (offered, report)))", "FileLoadComplete"),
         ], setup)
 
+    def test_remaining(self):
+        view = version(3072)
+        old = (*view[:5], view[5] + 1, *view[6:])
+        setup = opened_source(3072) + f"""
+initial is Some (1, verified, 0, 2)
+scheduled is schedule-open ((picked, initial), (18, 20, 1024))
+mapped is advance-index (scheduled, mask)
+offered is handoff (advance-index (mapped, node))
+report is (Some (1, 0, 2), piece offered, no-window)
+accepted is take (offered, report)
+next-load is filesystems ext4 file-collection-next
+stored is Some (1, verified, 1024, 3)
+more is Some (1, verified, 2048, 3)
+another is next-load (accepted, more)
+changed is Some (1, {display(old)}, 2048, 3)
+"""
+        self.compare_member([
+            ("phase (after accepted)", "FileLoadComplete"),
+            ("phase (next-load (accepted, stored))", "FileLoadUnavailable"),
+            ("phase (next-load (accepted, changed))", "FileLoadUnavailable"),
+            ("phase (next-load (accepted, Some (2, verified, 2048, 3)))", "FileLoadUnavailable"),
+            ("phase (next-load (accepted, Some (1, verified, 3071, 2)))", "FileLoadUnavailable"),
+            ("piece another", display(Some((view, 2048, bytes(3))))),
+            ("answer (take (another, report))", "(None, None, None)"),
+            ("phase (after (take (another, (Some (1, 2048, 3), piece another, no-window))))",
+             "FileLoadComplete"),
+        ], setup, mapping=index((1, 32)), child=external([(1, 1, 30), (2, 0x8001, 31)]),
+                            blocks=(30, 31, 32), length=3072)
+
     def test_leaf(self):
         setup = opened_source(1027) + """
 hole is schedule-open ((picked, Some (1, verified, 1022, 2)), (18, 18, 0))
@@ -398,6 +427,61 @@ outcome is vfs immutable-file range-outcome
 
 class MemberProvider(IndexedComparison):
     with_vfs = True
+
+    def test_series(self):
+        # TK-DEC-674. The alias sees the first read's published position.
+        # The second window has just enough tickets for bitmap and data.
+        view = version(5)
+        setup = opened_source(5) + PROVIDER + f"""
+shared is vfs immutable-file range-duplicate (installed, (1, 1))
+both is vfs immutable-file range-state shared
+alias is vfs immutable-file range-acquired shared
+sequential : Optional Int is None
+call is (reference is Some (1, 1), offset is sequential, count is 2)
+initial is invoke (both, (call, Some 2))
+scheduled is schedule-open ((picked, provider initial), (18, 24, 1024))
+mapped is advance-index (scheduled, mask)
+ready is handoff (advance-index (mapped, node))
+data-map is (waiting is false, delivered is Some (facts, 20, 3072, 1024, bitmap))
+content is (waiting is false, delivered is Some (facts, 21, 30720, 1024, payload))
+offered is resume (resume (ready, data-map), content)
+head-piece is propose (initial, piece offered)
+accepted is take (offered, feedback head-piece)
+prepared is advance (head-piece, answer accepted)
+copied : List Int is {display(b"ab")}
+receipt is finish-copy (prepared, Some copied)
+checked is (reference is Some (1, 1), offset is sequential, count is 2, bytes is Some copied, invalid is false, refused is false, untouched is false, value is Some 2)
+publish is vfs immutable-file range-publish
+published-state is vfs immutable-file range-published-state
+returned is vfs immutable-file range-published-value
+committed is publish (receipt, checked)
+crossed is publish (receipt, checked with (reference is alias))
+later is (reference is alias, offset is sequential, count is 10)
+alias-call is invoke (published-state committed, (later, Some 3))
+next-load is filesystems ext4 file-collection-next
+reading is next-load (accepted, provider alias-call)
+fresh is resume (reading, (waiting is false, delivered is Some (facts, 22, 3072, 1024, bitmap)))
+last is resume (fresh, (waiting is false, delivered is Some (facts, 23, 30720, 1024, payload)))
+tail-piece is propose (alias-call, piece last)
+collected is take (last, feedback tail-piece)
+completed is advance (tail-piece, answer collected)
+"""
+        self.compare_member([
+            ("alias", "Some (1, 2)"),
+            ("provider initial", display(Some((1, view, 0, 2)))),
+            ("transfer prepared", display(Some(b"ab"))),
+            ("returned crossed", "None"),
+            ("provider (invoke (published-state crossed, (call, Some 2)))", display(Some((1, view, 0, 2)))),
+            ("returned committed", "Some 2"),
+            ("provider alias-call", display(Some((1, view, 2, 3)))),
+            ("ask-block reading", plan(22, 3)),
+            ("phase (resume (reading, data-map))", "FileLoadUnavailable"),
+            ("ask-block fresh", plan(23, 30)),
+            ("phase (resume (fresh, content))", "FileLoadUnavailable"),
+            ("phase (after collected)", "FileLoadComplete"),
+            ("transfer completed", display(Some(b"cde"))),
+            ("phase (next-load (collected, provider initial))", "FileLoadUnavailable"),
+        ], setup)
 
     def test_partial(self):
         view = version(1027)

@@ -3276,7 +3276,7 @@ pub cancel-file-load is fn (load : FileLoad) -> FileLoad
 # acknowledge the private VFS assembly. A terminal load never replies.
 pub FileCollection is Union
   CollectionStep : (FileLoad, (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)))
-  FinalCollection : (MemberTarget, Int, Int, Int, (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int))
+  FinalCollection : (MemberTarget, FileMap, Int, Int, Int, (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int))
 
 unconfirmed-file is fn (load : FileLoad) -> FileCollection
   key : Optional (Int, Int, Int) is None
@@ -3284,14 +3284,20 @@ unconfirmed-file is fn (load : FileLoad) -> FileCollection
   remaining : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
   CollectionStep (load, (key, receipt, remaining))
 
-# TK-DEC-550. Only the final confirmation needs the target beyond
-# this call. The exhausted cursor and terminal load hold no grant.
-cursor-target is fn ((target : MemberTarget, tickets : List Int, offset : Int, amount : Int, retained : FileMap)) -> MemberTarget
-  target
+# TK-DEC-674. Keep the member and its complete map together. The
+# exhausted byte interval, action and per-window tickets end here.
+final-cursor is fn (
+  (target : MemberTarget, tickets : List Int, offset : Int, amount : Int, retained : FileMap),
+  (ticket : Int, stop : Int, space : Int, key : (Int, Int, Int), receipt : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int))
+) -> FileCollection
+  FinalCollection (target, retained, ticket, stop, space, key, receipt)
 
-file-target is fn (cursor : FileCursor) -> MemberTarget
+finish-collection is fn (
+  cursor : FileCursor,
+  grant : (Int, Int, Int, (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int))
+) -> FileCollection
   cursor
-    ReadingMember fields then cursor-target fields
+    ReadingMember fields then final-cursor (fields, grant)
 
 matches-file-origin? is fn (key : (Int, Int, Int), origin : Optional (Int, Int, Int)) -> Boolean
   origin
@@ -3304,7 +3310,7 @@ collected-file-step is fn (
 ) -> FileCollection
   next
     ActiveFileLoad fields then CollectionStep (next, (Some key, receipt, remaining))
-    FinishedFileLoad then FinalCollection (file-target cursor, ticket, stop, space, key, receipt)
+    FinishedFileLoad then finish-collection (cursor, (ticket, stop, space, key, receipt))
     otherwise unconfirmed-file next
 
 collect-identified-file is fn (
@@ -3347,7 +3353,7 @@ step-file-report is fn (
   report
 
 final-file-report is fn (
-  (target : MemberTarget, ticket : Int, stop : Int, space : Int, key : (Int, Int, Int), receipt : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int))
+  (target : MemberTarget, retained : FileMap, ticket : Int, stop : Int, space : Int, key : (Int, Int, Int), receipt : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int))
 ) -> (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
   remaining : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
   (Some key, receipt, remaining)
@@ -4160,14 +4166,40 @@ pub open-member-load is fn (
 collected-owner is fn ((id : Int, offset : Int, amount : Int)) -> Int
   id
 
+# TK-DEC-674. The grant's lower bound excludes all earlier windows.
+# Recover the independent lookup exclusions for the new cursor.
+resume-member-map is fn (
+  (layout : RootLayout, containing : (List Int, List (Int, Int)), tickets : List Int),
+  (target : MemberTarget, retained : FileMap, offset : Int, amount : Int, grant : (Int, Int, Int, Optional (Int, Int, Int)))
+) -> FileLoad
+  schedule-file (begin-file (target, tickets, offset, amount, retained), grant)
+
+restart-member-map is fn (
+  (target : MemberTarget, retained : FileMap),
+  (view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), offset : Int, amount : Int, grant : (Int, Int, Int, Optional (Int, Int, Int)))
+) -> FileLoad
+  (matching-view? (member-view target, view)) and (within-file? (view, (offset, amount)))
+    false then NoFileLoad
+    true then restart-member-source (file-source target, (target, retained, offset, amount, grant))
+
+restart-member-source is fn (
+  source : FileSource,
+  (target : MemberTarget, retained : FileMap, offset : Int, amount : Int, grant : (Int, Int, Int, Optional (Int, Int, Int)))
+) -> FileLoad
+  source
+    NoFileSource then NoFileLoad
+    FileOrigin fields then resume-member-map (fields, (target, retained, offset, amount, grant))
+
 next-open-window is fn (
-  (target : MemberTarget, ticket : Int, stop : Int, space : Int, key : (Int, Int, Int), receipt : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)),
+  (target : MemberTarget, retained : FileMap, ticket : Int, stop : Int, space : Int, key : (Int, Int, Int), receipt : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)),
   (owner : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), offset : Int, amount : Int)
 ) -> FileLoad
   id is collected-owner key
-  (id > 0) and (id = owner)
+  same is (id > 0) and (id = owner)
+  valid is (ticket > 0) and ((ticket <= stop) and (space >= 0))
+  same and valid
     false then NoFileLoad
-    true then start-open-window ((target, id, view, offset, amount), (ticket, stop, space))
+    true then restart-member-map ((target, retained), (view, offset, amount, (ticket, stop, space, Some (id, offset, amount))))
 
 requested-file-series is fn (
   collection : FileCollection,
@@ -5751,7 +5783,7 @@ program-delivered? is fn (
     Some piece then program-suffix? ((id, offset, amount, data), piece)
 
 resume-program is fn (
-  (target : MemberTarget, next : Int, stop : Int, space : Int, key : (Int, Int, Int), receipt : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)),
+  (target : MemberTarget, retained : FileMap, next : Int, stop : Int, space : Int, key : (Int, Int, Int), receipt : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)),
   (object : Int, data : List Int, grants : List (Int, Int), peer : ProgramBacking)
 ) -> IdleProgram
   program-delivered? (key, (data, receipt))

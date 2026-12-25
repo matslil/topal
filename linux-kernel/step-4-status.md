@@ -241,8 +241,9 @@ walk tickets into the direct file cursor. A [scheduled VFS read](step-4-root-blo
 shares that step and consumes one grant for metadata and data.
 The [open member scheduler](step-4-root-block.md#keeping-the-open-description-through-the-index-walk)
 retains the VFS description and original window until both pieces
-are confirmed. Further windows and ELF sizing still need to account
-for the map.
+are confirmed. A [second read through an alias](step-4-root-block.md#reading-again-from-the-same-verified-map)
+uses the verified map and fresh allocation and data tickets.
+Indexed ELF sizing and delivery remain open.
 The [root block reader](step-4-root-block.md#mapping-root-data)
 checks inode-resident extents and group zero allocation before
 accepting one full synthetic directory block. The [directory reader](step-4-root-block.md#checking-the-first-directory-block)

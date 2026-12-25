@@ -1111,6 +1111,37 @@ interpreter modes and hosted x86-64 at `-O0` and `-O2` under
 comparison passed separately. Program storage budgets and live
 application delivery remain open.
 
+### Reading again from the same verified map
+
+[TK-DEC-674](design/root-block.md#tk-ext4-file-series-001) keeps
+the member and its complete map together when the [file owner](kernel/filesystems/ext4.t)
+accepts the last piece. A subsequent window uses the first unused
+ticket and the original lookup exclusions. It gets a fresh cursor
+and checks allocation again. Only the serialized owner can assure
+that the backing is still pinned and unchanged.
+
+The [alias comparison](tools/device-tree/README.md#repeat-a-read-through-an-alias)
+used one 5-byte file. Tickets 18 and 19 covered the tree, then
+20 and 21 covered the bitmap and data for `ab`. A crossed copy
+confirmation left the position at zero. With the exact confirmation
+the [VFS](kernel/vfs/immutable-file.t) returned two and the alias
+started at two. A request for ten clipped to three. Tickets 22 and
+23 covered the same bitmap and data block again. Reusing the first
+replies failed. The fresh pair delivered `cde` and exhausted the grant.
+
+A separate grant ended immediately after the index walk. The
+[sparse case](tools/device-tree/test_ext4_indexed_file.py) read
+two zeros at zero. It could not select initialized storage at
+1,024 but supplied three zeros from the unwritten extent at 2,048.
+An earlier receipt, stale generation, different description or
+request beyond EOF could not advance the read.
+
+Both cases, the split provider read, the two original collection
+and series cases and the [private program windows](tools/device-tree/test_ext4_storage.py)
+passed both interpreter modes, hosted x86-64 at `-O0` and `-O2`
+and manifest checks under 512 MiB. The program control exercises
+an inode leaf. Indexed ELF demand and delivery remain open.
+
 ## Mapping root data
 
 [TK-EXT4-BLOCK-001](design/root-block.md#tk-ext4-block-001) starts from

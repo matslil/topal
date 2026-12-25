@@ -686,6 +686,20 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   MemberSchedule.test_binding MemberSchedule.test_leaf MemberProvider.test_partial
 ```
 
+## Repeat a read through an alias
+
+The [series case](test_ext4_indexed_file.py) uses the same VFS
+modules as the provider exchange. Check the first result and the
+shared position before following the remaining grant through a
+second read. The [sparse case](../../step-4-root-block.md#reading-again-from-the-same-verified-map)
+uses just the storage modules. Compare initialized storage and an
+unwritten extent when only the metadata tickets were available.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_indexed_file.py -f -v \
+  MemberProvider.test_series MemberSchedule.test_remaining
+```
+
 ## Check the data ranges of an open file
 
 Review the [inode leaf cases](test_ext4_extents.py) and the [open
