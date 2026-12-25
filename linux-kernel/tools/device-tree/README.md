@@ -638,6 +638,23 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4Tree.test_walk Ext4Tree.test_receipts Ext4Tree.test_siblings Ext4Tree.test_descendants
 ```
 
+## Check an indexed file read
+
+The [indexed member tests](test_ext4_indexed_file.py) add the
+[tree reader](../../kernel/filesystems/ext4-tree.t) to the four
+ordinary filesystem comparison modules. Check the synthetic lookup,
+inode, bitmap, external node and final data receipts in order.
+The [two-leaf case](../../step-4-root-block.md#reading-an-indexed-regular-file)
+must reject a repeated leaf before reporting even the leading hole.
+Each invalid metadata address should have a valid target observation
+and no subsequent allocation request.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_indexed_file.py -f -v \
+  IndexedFile.test_delivery IndexedFile.test_free IndexedFile.test_origin \
+  IndexedFile.test_receipts IndexedFile.test_sparse
+```
+
 ## Check the data ranges of an open file
 
 Review the [inode leaf cases](test_ext4_extents.py) and the [open

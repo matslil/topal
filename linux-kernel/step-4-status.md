@@ -235,6 +235,10 @@ readers still refuse external maps.
 The [complete external walk](step-4-root-block.md#walking-the-complete-external-tree)
 checks each child against the inode seed before returning the
 initialized runs and occupied ranges.
+The [indexed regular-file path](step-4-root-block.md#reading-an-indexed-regular-file)
+checks each node's bitmap allocation and carries the lookup and
+walk tickets into the direct file cursor. Scheduled reads and ELF
+sizing for these files still need to account for the tree walk.
 The [root block reader](step-4-root-block.md#mapping-root-data)
 checks inode-resident extents and group zero allocation before
 accepting one full synthetic directory block. The [directory reader](step-4-root-block.md#checking-the-first-directory-block)

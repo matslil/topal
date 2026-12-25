@@ -683,6 +683,33 @@ to a fresh ticket and preserve one immutable file and device view.
 The tree reader alone cannot establish those facts or authorize
 file access.
 
+## TK-EXT4-INDEXED-FILE-001
+
+TK-DEC-671 connects an [external tree](#tk-ext4-external-tree-001)
+to a [verified regular file](#tk-ext4-file-001). Keep the direct
+inode-only path separate. Accept only the ordinary local group and
+plain file encodings supported by the existing reader. Derive the
+block width, group boundaries, checksum seed and extent root from
+that member. Reserve both bitmaps, the inode table, all containing
+directory runs and all earlier directory ranges. Reject a bad file
+interval before issuing any new storage request.
+
+For each pending node start with the regular [allocation check](#tk-ext4-block-001).
+Require the matching full bitmap and a set bit before requesting
+the node. Check both replies against the selected device, generation,
+ticket, byte range and supplied space. Retain every consumed ticket
+from lookup through the final data read. Separate the private walk
+from its storage requests. The storage owner saves the complete
+pending state and resumes it only from a matching block receipt.
+No caller-supplied run table can stand in for the completed walk.
+
+Once every child is checked, use the [ordinary file cursor](#tk-ext4-file-001)
+with the same member, position, count, geometry and ticket history.
+An incomplete walk cannot supply a file piece, including zeros at
+a hole or EOF. Keep this explicit reader separate from path lookup,
+sparse seek and ELF ticket planning until those owners account for
+the additional I/O.
+
 ## TK-EXT4-DIRECTORY-001
 
 TK-DEC-473 uses [linear directory blocks](../knowledge/common/kernel-design.md#lk-core-ext4-007--linear-directory-blocks)

@@ -182,6 +182,23 @@ pub tree-advance is fn (
     None then InvalidTree
     Some fields then reply (tree, fields)
 
+# TK-DEC-671. Only the file owner retains this continuation. It
+# supplies the observed block and width from the matched transfer.
+# No part of this pure transition authorizes filesystem access.
+observed-child is fn (
+  (block : Int, width : Int, depth : Int, low : Int, high : Int),
+  (physical : Int, bytes : List Int)
+) -> ((Int, Int, Int, Int, Int), List Int)
+  ((physical, entry-count bytes, depth, low, high), bytes)
+
+pub tree-resume is fn (
+  fields : ((Int, Int, Int, Int), List (Int, Int, Int, Int), List (Int, Int), List (Int, Int, Int)),
+  observation : (Int, List Int)
+) -> Tree
+  next-node fields
+    None then InvalidTree
+    Some expected then match-reply ((Walking fields, expected), observed-child (expected, observation))
+
 finished-runs is fn (
   (context : (Int, Int, Int, Int), pending : List (Int, Int, Int, Int), used : List (Int, Int), runs : List (Int, Int, Int))
 ) -> Optional List (Int, Int, Int)

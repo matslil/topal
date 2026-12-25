@@ -1,0 +1,171 @@
+"""TK-EXT4-INDEXED-FILE-001. A checked synthetic member and full block receipts."""
+
+import struct
+import unittest
+
+from test_crc32c import crc32c
+from test_device_tree import Some, display
+from test_ext4_file import READ, plan, result
+from test_ext4_inode import GENERATION, inode, inode_seed
+from test_ext4_lookup import LookupComparison
+from test_ext4_tree import TREE, index, prefix
+
+
+START = """
+open-index is filesystems ext4 indexed-file
+query is filesystems ext4 index-request
+give is filesystems ext4 index-return
+finish is filesystems ext4 indexed-read
+no-ranges : List (Int, Int) is Empty
+invalid is filesystems ext4-tree tree-begin ((3, 58, 1024, 0), (zero, no-ranges))
+"""
+MAP = """
+checked is give ((opened, 18, 1024), Some (facts, 18, 3072, 1024, bitmap))
+"""
+NODE = """
+loaded is give ((checked, 19, 1024), Some (facts, 19, 32768, 1024, child))
+reading is finish loaded
+"""
+DATA = """
+allocated is reply ((reading, 20, 1024), Some (facts, 20, 3072, 1024, bitmap))
+received is reply ((allocated, 21, 1024), Some (facts, 21, 30720, 1024, payload))
+"""
+
+
+def external(rows, *, depth=0, owner=13):
+    data = prefix(depth, rows, 84)
+    seed = inode_seed(owner, GENERATION)
+    return data + struct.pack("<I", crc32c(data, seed))
+
+
+class IndexedFile(LookupComparison):
+    def compare_text(self, body, libraries, modules, answer, *, check_file=False):
+        super().compare_text(body, libraries, [*modules, TREE], answer, check_file=check_file)
+
+    def compare_member(self, cases, extra="", *, mapping=None, blocks=(30, 32),
+                       position=1, count=10, length=5, child=None, mode=0o100644):
+        if mapping is None:
+            mapping = index((0, 32))
+        if child is None:
+            child = external([(0, 1, 30)])
+        item = inode(13, mode=mode, size=length, sectors=4, mapping=mapping)
+        source = self.bind("object", item) + READ + START
+        source += self.bind("child", child)
+        source += self.bind("payload", b"abcdeAFTER" + bytes(1014))
+        source += f"opened is open-index (member, ({position}, {count}))\n"
+        control = ("filesystems ext4-tree tree-request invalid", "None")
+        self.selected([control, *cases], source + extra, blocks=blocks)
+
+    def test_delivery(self):
+        self.compare_member([
+            ("unavailable? (read-file (member, (1, 10)))", "true"),
+            ("query (opened, (17, 1024))", "None"),
+            ("query (opened, (18, 1023))", "None"),
+            ("query (opened, (18, 1024))", plan(18, 3)),
+            ("unavailable? (finish opened)", "true"),
+            ("query (checked, (18, 1024))", "None"),
+            ("query (checked, (19, 1024))", plan(19, 32)),
+            ("unavailable? (finish checked)", "true"),
+            ("query (loaded, (20, 1024))", "None"),
+            ("request (reading, (18, 1024))", "None"),
+            ("request (reading, (19, 1024))", "None"),
+            ("request (reading, (20, 1024))", plan(20, 3)),
+            ("request (allocated, (21, 1024))", plan(21, 30)),
+            ("result received", result(1, b"bcde")),
+        ], MAP + NODE + DATA)
+
+    def test_free(self):
+        # The checked bitmap contains file data at 30, but no node at 32.
+        self.compare_member([
+            ("query (opened, (18, 1024))", plan(18, 3)),
+            ("query (checked, (19, 1024))", "None"),
+            ("unavailable? (finish checked)", "true"),
+            ("unavailable? (finish loaded)", "true"),
+            ("result reading", "None"),
+        ], MAP + NODE, blocks=(30,))
+
+    def test_origin(self):
+        extra, cases = "", []
+        metadata = (8, 0o100644, 2, 5, 0x80000, GENERATION)
+        for i, block in enumerate([2, 3, 4, 10, 25, 58]):
+            # Superblock/descriptor area, bitmaps, inode table, directory
+            # data and the first block beyond this group are unavailable.
+            item = inode(13, mode=0o100644, size=5, mapping=index((0, block)))
+            extra += self.bind(f"record{i}", item)
+            extra += (f"target{i} is inspect-target ((selected, 17, 256), "
+                      f"Some (facts, 17, 11264, 256, record{i}))\n")
+            extra += f"attempt{i} is open-index (target{i}, (1, 10))\n"
+            cases.extend([(f"filesystems ext4 target-info target{i}",
+                           display(Some((b"shell", 13, 8, metadata)))),
+                          (f"query (attempt{i}, (18, 1024))", "None"),
+                          (f"unavailable? (finish attempt{i})", "true")])
+        for at, amount in [(-1, 1), (2**63, 1), (1, -1)]:
+            cases.append((f"query (open-index (member, ({at}, {amount})), (18, 1024))", "None"))
+        cases.append(("query (opened, (18, 1024))", plan(18, 3)))
+        self.compare_member(cases, extra)
+
+    def test_receipts(self):
+        self.compare_member([
+            ("query (checked, (19, 1024))", plan(19, 32)),
+            ("query (wrong, (19, 1024))", "None"),
+            ("query (reused, (19, 1024))", "None"),
+            ("query (bad, (19, 1024))", "None"),
+            ("unavailable? (finish crossed)", "true"),
+            ("unavailable? (finish offset)", "true"),
+            ("unavailable? (finish short)", "true"),
+            ("unavailable? (finish earlier)", "true"),
+            ("unavailable? (finish damaged)", "true"),
+            ("unavailable? (finish reserved)", "true"),
+            ("unavailable? (finish parent)", "true"),
+            ("unavailable? (finish extra)", "true"),
+            ("request (reading, (20, 1024))", plan(20, 3)),
+        ], MAP + NODE + self.bind("old", external([(0, 1, 30)], owner=12))
+           + self.bind("table", external([(0, 1, 10)]))
+           + self.bind("directory", external([(0, 1, 25)])) + """
+wrong is give ((opened, 18, 1024), Some (facts, 18, 4096, 1024, bitmap))
+reused is give ((opened, 17, 1024), Some (facts, 17, 3072, 1024, bitmap))
+bad is give ((opened, 18, 1024), Some (facts, 18, 3072, 1024, pad9))
+crossed is give ((checked, 19, 1024), Some ((7, 4, 1048576, 2097152, 512, 512), 19, 32768, 1024, child))
+offset is give ((checked, 19, 1024), Some (facts, 19, 33792, 1024, child))
+short is give ((checked, 19, 1024), Some (facts, 19, 32768, 1024, child select-index (0 .. 1023)))
+earlier is give ((checked, 18, 1024), Some (facts, 18, 32768, 1024, child))
+damaged is give ((checked, 19, 1024), Some (facts, 19, 32768, 1024, old))
+reserved is give ((checked, 19, 1024), Some (facts, 19, 32768, 1024, table))
+parent is give ((checked, 19, 1024), Some (facts, 19, 32768, 1024, directory))
+extra is give ((loaded, 20, 1024), Some (facts, 20, 32768, 1024, child))
+""")
+
+    def test_sparse(self):
+        # A leading hole cannot become visible after just the first leaf.
+        # The second branch still needs its own fresh allocation receipt.
+        self.compare_member([
+            ("query (loaded, (18, 1024))", "None"),
+            ("query (loaded, (20, 1024))", plan(20, 3)),
+            ("unavailable? reading", "true"),
+            ("result reading", "None"),
+            ("query (next-map, (21, 1024))", plan(21, 33)),
+            ("result (finish next-map)", "None"),
+            ("result (finish broken)", "None"),
+            ("unavailable? (finish broken)", "true"),
+            ("result hole", result(1022, bytes(2))),
+            ("request (later, (18, 1024))", "None"),
+            ("request (later, (21, 1024))", "None"),
+            ("request (later, (22, 1024))", plan(22, 3)),
+            ("request (allocated, (23, 1024))", plan(23, 30)),
+            ("result received", result(1024, b"abcd")),
+            ("result (advance received)", result(1028, b"")),
+        ], MAP + NODE + self.bind("sibling-leaf", external([(3, 1, 29)])) + """
+advance is filesystems ext4 file-next
+next-map is give ((loaded, 20, 1024), Some (facts, 20, 3072, 1024, bitmap))
+broken is give ((next-map, 21, 1024), Some (facts, 21, 33792, 1024, child))
+complete-map is give ((next-map, 21, 1024), Some (facts, 21, 33792, 1024, sibling-leaf))
+hole is finish complete-map
+later is advance hole
+allocated is reply ((later, 22, 1024), Some (facts, 22, 3072, 1024, bitmap))
+received is reply ((allocated, 23, 1024), Some (facts, 23, 30720, 1024, payload))
+""", mapping=index((1, 32), (3, 33)), child=external([(1, 1, 30)]),
+                            blocks=(29, 30, 32, 33), position=1022, count=6, length=4096)
+
+
+if __name__ == "__main__":
+    unittest.main()

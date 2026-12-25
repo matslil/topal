@@ -585,14 +585,19 @@ pub external-leaf is fn (
     false then InvalidLeaf
     true then check-leaf ((floor, blocks, entries, limit), (bytes, used))
 
+pub file-request-valid? is fn (
+  bounds : (Int, Int, Int, Int), (position : Int, count : Int)
+) -> Boolean
+  request is ((position >= 0) and (position < 9223372036854775808)) and (count >= 0)
+  request and (file-bounds? bounds)
+
 # The file owner supplies only a table retained from a complete map.
 pub file-window is fn (
   (size : Int, kind : Int, length : Int, flags : Int),
   (position : Int, count : Int, table : Optional List (Int, Int, Int))
 ) -> Optional (Int, Int, Int, Boolean, Int, Int, Int)
   absent : Optional (Int, Int, Int, Boolean, Int, Int, Int) is None
-  request is ((position >= 0) and (position < 9223372036854775808)) and (count >= 0)
-  ready is request and (file-bounds? (size, kind, length, flags))
+  ready is file-request-valid? ((size, kind, length, flags), (position, count))
   table
     None then absent
     Some runs then checked-window ((ready, position, size, minimum (count, length - position)), runs)

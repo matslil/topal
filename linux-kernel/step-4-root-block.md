@@ -1003,6 +1003,51 @@ answers at `-O0` and `-O2` under 512 MiB. The supplied blocks were
 synthetic. This walk alone cannot establish bitmap allocation or
 a stable filesystem view.
 
+### Reading an indexed regular file
+
+The [indexed reader](kernel/filesystems/ext4.t) applies
+[TK-DEC-671](design/root-block.md#tk-ext4-indexed-file-001) to an
+ordinary verified member. It gets the seed, root and local group
+geometry from the same inode and descriptor used by the direct
+reader. The owner retains the pending children and file request.
+It checks each [allocation](#mapping-root-data) before asking for
+the corresponding node. Only a complete tree supplies the ordinary
+file cursor. The cursor keeps every earlier ticket.
+
+The [member comparison](tools/device-tree/test_ext4_indexed_file.py)
+read inode 13 at ticket 17. Tickets 18 and 19 selected the bitmap
+and node 32. Neither ticket could be reused for data. Tickets 20
+and 21 selected the bitmap and data block 30. A request at offset
+one for ten bytes returned `bcde` from the five-byte file.
+
+A second file used two leaves. Its first read began at 1,022.
+Until the second leaf arrived even the leading hole produced no
+bytes. Substituting the first leaf for the second invalidated the
+walk. With both correct leaves the first piece supplied two zeros.
+Only fresh tickets 22 and 23 obtained the following `abcd`.
+The end of the six-byte request produced an empty piece at 1,028.
+
+Six checksummed inodes pointed at the descriptor area, either
+bitmap, the inode table, directory data or the first block beyond
+the group. All six supplied the expected target metadata. None
+issued a bitmap request. A free node, stale ticket, wrong device
+generation, short block, changed offset, wrong inode seed and
+overlapping data also withheld delivery.
+
+The interpreter needed explicit destructuring for the member state.
+The compiler declined an intermediate optional tuple. The file
+owner now passes a matched receipt directly to the shared comparison.
+The sparse example also needed a distinct binding for its second
+leaf. All [five indexed methods](tools/device-tree/README.md#check-an-indexed-file-read)
+passed both interpreter modes, hosted x86-64 builds, manifests and
+exact answers at `-O0` and `-O2` under 512 MiB. The seven tree
+methods, 17 inode map methods and original partial file read also
+passed. Topal lint passed on all three filesystem modules.
+
+These are synthetic local-group observations. Live device ownership,
+external directory maps, multi-group allocation, scheduled VFS reads,
+sparse seeks and ELF sizing for indexed files remain open.
+
 ## Mapping root data
 
 [TK-EXT4-BLOCK-001](design/root-block.md#tk-ext4-block-001) starts from

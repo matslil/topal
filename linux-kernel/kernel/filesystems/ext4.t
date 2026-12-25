@@ -2543,6 +2543,179 @@ start-file-step is fn (target : MemberTarget, (position : Int, count : Int)) -> 
 pub file-read is fn (target : MemberTarget, request : (Int, Int)) -> FileRead
   observed-step (start-file-step (target, request))
 
+# TK-DEC-671. Retain the member, the requested interval and the
+# original layout across every bitmap and external block receipt.
+IndexedSource is Union
+  IndexOrigin : (MemberTarget, Int, Int, ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), (Int, Int, Int, Int))
+
+pub IndexedFile is Union
+  InvalidIndexedFile
+  LoadingIndex : (IndexedSource, List Int, ((Int, Int, Int, Int), List (Int, Int, Int, Int), List (Int, Int), List (Int, Int, Int)), WalkRead)
+  IndexComplete : FileRead
+
+start-indexed-data is fn (
+  (target : MemberTarget, position : Int, count : Int, context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), bounds : (Int, Int, Int, Int)),
+  (tickets : List Int, runs : List (Int, Int, Int))
+) -> IndexedFile
+  retained is RetainedMap (context, bounds, runs)
+  step is begin-file (target, tickets, position, count, retained)
+  step
+    NoFileStep then InvalidIndexedFile
+    FileStepAt fields then IndexComplete (observed-action fields)
+
+index-plan is fn (
+  (region : (Int, Int, Int, Int, Int, Int), early : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), checks : (Int, Int, Int, Int), length : Int, flags : Int),
+  (block : Int, depth : Int, low : Int, high : Int)
+) -> BlockPlan
+  local-run ((region, early, layout, metadata, checks, length, flags, low), (block, block, block + 1))
+
+select-index-node is fn (
+  (target : MemberTarget, position : Int, count : Int, context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), bounds : (Int, Int, Int, Int)),
+  (tickets : List Int, tree : ((Int, Int, Int, Int), List (Int, Int, Int, Int), List (Int, Int), List (Int, Int, Int)), child : (Int, Int, Int, Int))
+) -> IndexedFile
+  source is IndexOrigin (target, position, count, context, bounds)
+  plan is index-plan (context, child)
+  plan
+    NoRootBlock then InvalidIndexedFile
+    MappedRootBlock fields then LoadingIndex (source, tickets, tree, NeedMap plan)
+
+index-step is fn (
+  (source : IndexedSource, tickets : List Int),
+  (geometry : (Int, Int, Int, Int), pending : List (Int, Int, Int, Int), used : List (Int, Int), runs : List (Int, Int, Int))
+) -> IndexedFile
+  tree is (geometry, pending, used, runs)
+  source
+    IndexOrigin fields then route-index (fields, (tickets, tree, pending, runs))
+
+route-index is fn (
+  (target : MemberTarget, position : Int, count : Int, context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), bounds : (Int, Int, Int, Int)),
+  (tickets : List Int, tree : ((Int, Int, Int, Int), List (Int, Int, Int, Int), List (Int, Int), List (Int, Int, Int)), pending : List (Int, Int, Int, Int), runs : List (Int, Int, Int))
+) -> IndexedFile
+  fields is (target, position, count, context, bounds)
+  pending
+    Empty then start-indexed-data (fields, (tickets, runs))
+    Entry (child, more) then select-index-node (fields, (tickets, tree, child))
+
+index-geometry is fn (
+  (region : (Int, Int, Int, Int, Int, Int), early : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), checks : (Int, Int, Int, Int), length : Int, flags : Int)
+) -> (Int, Int, Int, Int)
+  (file-floor layout, group-limit layout, block-size-of layout, inode-initial checks)
+
+index-metadata is fn (
+  (bitmap : Int, allocation : Int, table : Int, end : Int), ranges : List (Int, Int)
+) -> List (Int, Int)
+  ranges append (bitmap, bitmap + 1) append (allocation, allocation + 1) append (table, end)
+
+index-exclusions is fn (
+  (region : (Int, Int, Int, Int, Int, Int), early : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), checks : (Int, Int, Int, Int), length : Int, flags : Int),
+  ranges : List (Int, Int)
+) -> List (Int, Int)
+  index-metadata (metadata, ranges)
+
+start-index is fn (
+  (source : IndexedSource, tickets : List Int), (context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), bytes : List Int, ranges : List (Int, Int))
+) -> IndexedFile
+  geometry is index-geometry context
+  blocked is index-exclusions (context, ranges)
+  filesystems ext4-tree tree-begin (geometry, (bytes, blocked))
+    InvalidTree then InvalidIndexedFile
+    Walking fields then index-step ((source, tickets), fields)
+
+index-directory is fn (
+  (source : IndexedSource, tickets : List Int, context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), bytes : List Int),
+  (limits : (Int, Int), containing : (List Int, List (Int, Int)))
+) -> IndexedFile
+  filesystems ext4-extents directory-ranges (limits, containing)
+    None then InvalidIndexedFile
+    Some ranges then start-index ((source, tickets), (context, bytes, ranges))
+
+index-file is fn (
+  (context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), limits : (Int, Int), bounds : (Int, Int, Int, Int), bytes : List Int, containing : (List Int, List (Int, Int)), tickets : List Int),
+  (target : MemberTarget, position : Int, count : Int)
+) -> IndexedFile
+  source is IndexOrigin (target, position, count, context, bounds)
+  filesystems ext4-extents file-request-valid? (bounds, (position, count))
+    false then InvalidIndexedFile
+    true then index-directory ((source, tickets, context, bytes), (limits, containing))
+
+pub indexed-file is fn (target : MemberTarget, (position : Int, count : Int)) -> IndexedFile
+  prepare-file (file-source target)
+    NoWindow then InvalidIndexedFile
+    PreparedWindow fields then index-file (fields, (target, position, count))
+
+index-selection is fn (
+  (source : IndexedSource, tickets : List Int, tree : ((Int, Int, Int, Int), List (Int, Int, Int, Int), List (Int, Int), List (Int, Int, Int)), action : WalkRead),
+  (ticket : Int, space : Int)
+) -> Selection
+  tickets contains-entry ticket
+    true then NoSelection
+    false then current-read (action, (ticket, space))
+
+pub index-request is fn (state : IndexedFile, input : (Int, Int)) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  state
+    LoadingIndex fields then selected-request (index-selection (fields, input))
+    otherwise selected-request NoSelection
+
+index-allocated is fn (
+  (source : IndexedSource, tickets : List Int, tree : ((Int, Int, Int, Int), List (Int, Int, Int, Int), List (Int, Int), List (Int, Int, Int))), allocation : BlockAllocation
+) -> IndexedFile
+  allocation
+    AllocatedRootBlock fields then LoadingIndex (source, tickets, tree, NeedData allocation)
+    otherwise InvalidIndexedFile
+
+resume-index is fn (
+  (source : IndexedSource, tickets : List Int, tree : ((Int, Int, Int, Int), List (Int, Int, Int, Int), List (Int, Int), List (Int, Int, Int)), bytes : List Int),
+  (region : (Int, Int, Int, Int, Int, Int), early : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), checks : (Int, Int, Int, Int), mapping : (Int, Int, Int, Int))
+) -> IndexedFile
+  filesystems ext4-tree tree-resume (tree, (physical-block mapping, bytes))
+    InvalidTree then InvalidIndexedFile
+    Walking fields then index-step ((source, tickets), fields)
+
+index-node is fn (
+  (source : IndexedSource, tickets : List Int, tree : ((Int, Int, Int, Int), List (Int, Int, Int, Int), List (Int, Int), List (Int, Int, Int)), bytes : List Int), (plan : BlockPlan, serial : Int)
+) -> IndexedFile
+  plan
+    NoRootBlock then InvalidIndexedFile
+    MappedRootBlock fields then resume-index ((source, tickets, tree, bytes), fields)
+
+index-data is fn (
+  (source : IndexedSource, tickets : List Int, tree : ((Int, Int, Int, Int), List (Int, Int, Int, Int), List (Int, Int), List (Int, Int, Int)), bytes : List Int), allocation : BlockAllocation
+) -> IndexedFile
+  allocation
+    AllocatedRootBlock fields then index-node ((source, tickets, tree, bytes), fields)
+    otherwise InvalidIndexedFile
+
+index-receipt is fn (
+  (source : IndexedSource, tickets : List Int, tree : ((Int, Int, Int, Int), List (Int, Int, Int, Int), List (Int, Int), List (Int, Int, Int)), action : WalkRead),
+  (seed : Int, ticket : Int, bytes : List Int)
+) -> IndexedFile
+  history is tickets append ticket
+  action
+    NeedMap plan then index-allocated ((source, history, tree), block-receipt (plan, (seed, ticket, bytes)))
+    NeedData allocation then index-data ((source, history, tree, bytes), allocation)
+    otherwise InvalidIndexedFile
+
+index-answer is fn (
+  (source : IndexedSource, tickets : List Int, tree : ((Int, Int, Int, Int), List (Int, Int, Int, Int), List (Int, Int), List (Int, Int, Int)), action : WalkRead),
+  (input : (Int, Int), delivery : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
+) -> IndexedFile
+  state is (source, tickets, tree, action)
+  matched-block (index-selection (state, input), delivery)
+    None then InvalidIndexedFile
+    Some receipt then index-receipt (state, receipt)
+
+pub index-return is fn (
+  (state : IndexedFile, ticket : Int, space : Int), delivery : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
+) -> IndexedFile
+  state
+    LoadingIndex fields then index-answer (fields, ((ticket, space), delivery))
+    otherwise InvalidIndexedFile
+
+pub indexed-read is fn (state : IndexedFile) -> FileRead
+  state
+    IndexComplete reading then reading
+    otherwise UnavailableFileRead
+
 pending-file is fn (
   (target : MemberTarget, tickets : List Int, position : Int, count : Int, retained : FileMap),
   (action : WalkRead, ticket : Int, space : Int)
