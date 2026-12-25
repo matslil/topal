@@ -1274,9 +1274,9 @@ x86-64 profiles with artifact checks under 512 MiB. Five previous
 [block cases](tools/device-tree/test_ext4_blocks.py) and the
 [indexed member](tools/device-tree/test_ext4_indexed_file.py)
 delivery and free-node controls passed again. These inputs exercise
-one grouped directory block. A continuing walk and a regular file
-read on the same scan, a live device view and a distribution boot
-remain open.
+one grouped directory block. The [continuing walk](#crossing-groups-during-a-directory-walk)
+uses the same scan across blocks. Regular file reads on that scan,
+a live device view and a distribution boot remain open.
 
 ## Crossing groups during a directory walk
 
@@ -1293,8 +1293,9 @@ It then returned the five [expected rows](tools/device-tree/test_ext4_iteration.
 with cookies 12, 36, 1,036, 1,052 and 2,048. A changed last block
 invalidated the entire result. An incomplete scan and a single
 block with the directory index feature could not start a walk.
-`lookup-root` declined the grouped listing. It still needs an
-allocation check for the target inode in its own group.
+At this stage `lookup-root` declined the grouped listing. The
+[later lookup](#looking-up-an-inode-in-another-group) checks the
+target inode's own allocation bitmap.
 
 All three comparisons passed both interpreter modes, x86-64 builds,
 manifest checks and results at `-O0` and `-O2` under 512 MiB.
@@ -1356,6 +1357,34 @@ Damaging the second block withheld the result. A search for `Shell`
 missed the lowercase entry only at EOF. The [four search cases](tools/device-tree/test_ext4_groups.py)
 passed both interpreter modes and hosted x86-64 at `-O0` and `-O2`.
 The inputs are synthetic. Indexed inodes and live I/O remain open.
+
+## Loading a component across groups
+
+[TK-DEC-688](design/root-block.md#tk-ext4-component-load-001) takes
+one independent search for `shell` through the reader reports. The
+[component tests](tools/device-tree/test_ext4_groups.py) give it
+1,024 bytes of reusable capacity and tickets 17 through 20.
+
+| Ticket | Read | Byte offset | Byte count |
+| --- | --- | --- | --- |
+| 17 | Block bitmap for group 1 | 25,600 | 1,024 |
+| 18 | Root directory block | 102,400 | 1,024 |
+| 19 | Inode bitmap for group 2 | 45,056 | 8 |
+| 20 | Inode 141 | 49,152 | 256 |
+
+A case-sensitive miss needed only the first two tickets. A hit with
+two or three tickets yielded neither a miss nor a target. Waiting
+preserved the bitmap request. Cancellation, a wrong offset, a damaged
+map, a valid clear bit and a repeated bitmap in place of the inode
+all withheld the target. An independent result carried no stat request
+and an independent miss could not supply an open request.
+
+The first interpreter check rejected a tuple parameter containing a
+walk entry. Binding its fields separately preserved the transition.
+All five cases then passed both interpreter modes and both hosted
+x86-64 profiles with artifact checks under 512 MiB. These checks cover
+synthetic metadata replies. They leave file contents, delegated grouped
+operations and live device handling open.
 
 ## Mapping root data
 

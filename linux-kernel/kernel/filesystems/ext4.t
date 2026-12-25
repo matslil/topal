@@ -2744,7 +2744,7 @@ pub member-target is fn (
 # TK-DEC-541. One retained walk supplies the pending directory, the
 # exact result at EOF and the original request on a delegated miss.
 # Never copy the directory into each alternative of the next action.
-ComponentPart is Enum (SearchBlocks, FetchMember)
+ComponentPart is Enum (SearchBlocks, FetchMemberMap, FetchMember)
 
 ComponentAction is Union
   PendingComponent : (ComponentPart, Int, (Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
@@ -2757,13 +2757,14 @@ pub ComponentLoad is Union
   CancelledComponent
   TrackedComponent : (RootWalk, ComponentAction)
 
-pub ComponentPhase is Enum (ComponentUnavailable, ComponentReadFailed, ComponentCancelled, SearchingDirectory, ReadingComponentInode, ComponentMissing, ComponentReady)
+pub ComponentPhase is Enum (ComponentUnavailable, ComponentReadFailed, ComponentCancelled, SearchingDirectory, ReadingComponentMap, ReadingComponentInode, ComponentMissing, ComponentReady)
 
 pending-phase is fn (
   (part : ComponentPart, stop : Int, region : (Int, Int, Int, Int, Int, Int), request : (Int, Int, Int, Int))
 ) -> ComponentPhase
   part
     SearchBlocks then SearchingDirectory
+    FetchMemberMap then ReadingComponentMap
     FetchMember then ReadingComponentInode
 
 tracked-phase is fn ((walk : RootWalk, action : ComponentAction)) -> ComponentPhase
@@ -2837,6 +2838,15 @@ schedule-member is fn (
     false then UnusableComponent
     true then schedule-component ((walk, FetchMember, stop), member-read (lookup, (ticket, space)))
 
+# TK-DEC-688. A grouped hit needs its own allocation read before
+# the slot. Keep the search and use its exact result for both reads.
+schedule-member-map is fn (
+  (walk : RootWalk, lookup : RootLookup), (ticket : Int, stop : Int, space : Int)
+) -> ComponentLoad
+  ticket < stop
+    false then UnusableComponent
+    true then schedule-component ((walk, FetchMemberMap, stop), member-map-read (lookup, (ticket, space)))
+
 # A miss needs no inode ticket. An unavailable lookup can proceed
 # only if the walk still selects another bitmap or directory block.
 after-search-block is fn (walk : RootWalk, grant : (Int, Int, Int)) -> ComponentLoad
@@ -2845,12 +2855,34 @@ after-search-block is fn (walk : RootWalk, grant : (Int, Int, Int)) -> Component
     MissingMember then TrackedComponent (walk, AbsentComponent)
     SelectedMember fields then schedule-member ((walk, lookup), grant)
     UnavailableLookup then schedule-block (walk, grant)
-    AwaitingMemberMap fields then UnusableComponent
+    AwaitingMemberMap fields then schedule-member-map ((walk, lookup), grant)
 
 finish-component is fn ((walk : RootWalk, remaining : (Int, Int, Int)), inode : Inode) -> ComponentLoad
   inode-summary inode
     None then UnusableComponent
     Some facts then TrackedComponent (walk, LoadedComponent (inode, facts, remaining))
+
+# Carry the original EOF position and name result into the slot
+# phase. Only the verified map and ticket history have changed.
+allocated-search is fn (
+  (prior : WalkEntry, logical : Int, length : Int, history : List Int, rows : List (Int, Int, Int, List Int), action : WalkRead),
+  (entry : WalkEntry, tickets : List Int)
+) -> RootWalk
+  DirectoryWalk (entry, logical, length, tickets, rows, action)
+
+mapped-search is fn (
+  walk : RootWalk, (entry : WalkEntry, tickets : List Int, name : List Int, number : Int, hint : Int)
+) -> RootWalk
+  walk
+    UnavailableWalk then UnavailableWalk
+    DirectoryWalk prior then allocated-search (prior, (entry, tickets))
+
+allocated-component is fn (
+  (walk : RootWalk, grant : (Int, Int, Int)), lookup : RootLookup
+) -> ComponentLoad
+  lookup
+    SelectedMember selected then schedule-member ((mapped-search (walk, selected), lookup), grant)
+    otherwise UnusableComponent
 
 decode-component is fn (
   (walk : RootWalk, part : ComponentPart, ticket : Int, stop : Int, space : Int),
@@ -2858,6 +2890,7 @@ decode-component is fn (
 ) -> ComponentLoad
   part
     SearchBlocks then after-search-block (root-walk-return ((walk, ticket, space), delivery), (ticket + 1, stop, space))
+    FetchMemberMap then allocated-component ((walk, (ticket + 1, stop, space)), member-map-return ((search-result walk, ticket, space), delivery))
     FetchMember then finish-component ((walk, (ticket + 1, stop, space)), read-member ((search-result walk, ticket, space), delivery))
 
 check-component-reply is fn (

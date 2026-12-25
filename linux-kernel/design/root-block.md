@@ -1738,7 +1738,8 @@ and supplies reusable result capacity. Check the bound, history and
 capacity before each request. Require a ticket only when a read is
 needed. Each complete block consumes one ticket, however many device
 transfers it takes. Check all directory blocks before selecting an
-inode. A hit requires one further ticket for its exact slot.
+inode. With allocation already checked, a hit requires one further
+ticket for its exact slot.
 
 Retain the checked predecessor and selection together. The owner
 submits that selection and returns a report without supplying a new
@@ -1756,6 +1757,18 @@ request. Only the checked inode supplies a member target. Neither
 outcome grants access, spends a descriptor or authorizes another
 component. This protocol operates on byte selections on either board.
 Queue operation and stable media remain provider obligations.
+
+TK-DEC-688 extends the same loader to a [grouped exact search](#tk-ext4-search-001).
+A miss consumes no more tickets. A hit needs a separate allocation
+read before the slot. Apply the same report, cancellation, capacity
+and ticket rules to this intermediate request. If the grant ends
+after the last directory block or after the allocation reply, fail
+the hit without issuing another read. Never report a miss for a
+clear bit, a damaged bitmap or an exhausted grant.
+
+Retain the checked map, full ticket history and exact match together
+at EOF. Derive the slot and the final target from this selection
+alone. An independent grouped search carries no open or stat grant.
 
 ## TK-EXT4-STAT-PATH-001
 

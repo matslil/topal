@@ -918,6 +918,14 @@ suffix and a case-sensitive miss.
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_groups.py -f -v Ext4Groups.test_search Ext4Groups.test_search_crossing Ext4Groups.test_search_damaged Ext4Groups.test_search_missing
 ```
 
+Follow [the grouped component load](../../step-4-root-block.md#loading-a-component-across-groups)
+from the first directory bitmap to the target slot. Compare the ticket
+budget for a hit and a miss, then check malformed and cancelled replies.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_groups.py -f -v Ext4Groups.test_component Ext4Groups.test_component_missing Ext4Groups.test_component_budget Ext4Groups.test_component_reports Ext4Groups.test_component_free
+```
+
 The [allocation and read cases](test_ext4_blocks.py) reuse the
 [synthetic root](#check-a-root-allocation). Check the staged source
 files and the expected replies first. In the 1 KiB example, bits 57

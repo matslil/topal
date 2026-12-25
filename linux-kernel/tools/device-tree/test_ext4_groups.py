@@ -535,6 +535,106 @@ found? is filesystems ext4 member-found?
 result is filesystems ext4 search-result
 """)
 
+    def component(self, cases, extra="", *, stop=21, **options):
+        data = inode(141, mode=0o100755, size=5, sectors=2, mapping=leaf((0, 1, 150)))
+        self.search(cases, self.bind("object", data) + f"""
+load is filesystems ext4 component-load
+query is filesystems ext4 component-request
+accept is filesystems ext4 component-return
+phase is filesystems ext4 component-phase
+cancel is filesystems ext4 cancel-component
+target is filesystems ext4 component-target
+miss is filesystems ext4 component-miss
+info is filesystems ext4 target-info
+missing : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int) is None
+waiting is (waiting is true, delivered is missing)
+failure is (waiting is false, delivered is missing)
+mask is (waiting is false, delivered is Some (facts, 17, 25600, 1024, bitmap))
+block is (waiting is false, delivered is Some (facts, 18, 102400, 1024, page))
+allocation is (waiting is false, delivered is Some (facts, 19, 45056, 8, target-map))
+receipt is (waiting is false, delivered is Some (facts, 20, 49152, 256, object))
+initial is load (walk, (17, {stop}, 1024))
+mapped is accept (initial, mask)
+searched is accept (mapped, block)
+selected is accept (searched, allocation)
+complete is accept (selected, receipt)
+""" + extra, **options)
+
+    def test_component(self):
+        meta = (8, 0o100755, 2, 5, 0x80000, GENERATION)
+        bitmap = display(Some((REGION, (19, 45056, 8, 1024))))
+        self.component([
+            ("query initial", plan(17, 25)),
+            ("query mapped", plan(18, 100)),
+            ("phase searched", "ReadingComponentMap"),
+            ("query searched", bitmap),
+            ("query (accept (searched, waiting))", bitmap),
+            ("info (target searched)", "None"),
+            ("phase selected", "ReadingComponentInode"),
+            ("query selected", display(Some((REGION, (20, 49152, 256, 1024))))),
+            ("info (target selected)", "None"),
+            ("phase complete", "ComponentReady"),
+            ("query complete", "None"),
+            ("info (target complete)", display(Some((b"shell", 141, 8, meta)))),
+            ("filesystems ext4 component-stat-request complete", "None"),
+            ("failed? (miss complete)", "true"),
+            ("phase (accept (complete, failure))", "ComponentReady"),
+        ])
+
+    def test_component_missing(self):
+        # The two directory reads consume the entire half-open grant.
+        self.component([
+            ("phase searched", "ComponentMissing"),
+            ("query searched", "None"),
+            ("filesystems ext4 missed-open (miss searched)", "None"),
+            ("filesystems ext4 member-found? (filesystems ext4 search-result (miss searched))",
+             "Some false"),
+            ("phase complete", "ComponentMissing"),
+            ("info (target complete)", "None"),
+        ], name=b"Shell", stop=19)
+
+    def test_component_budget(self):
+        # The same two tickets cannot finish a hit. With one extra
+        # ticket the map is readable but the slot is still out of reach.
+        self.component([
+            ("phase short", "ComponentUnavailable"),
+            ("failed? (miss short)", "true"),
+            ("phase searched", "ReadingComponentMap"),
+            ("phase selected", "ComponentUnavailable"),
+            ("query selected", "None"),
+            ("failed? (miss selected)", "true"),
+            ("info (target complete)", "None"),
+        ], """
+short-start is load (walk, (17, 19, 1024))
+short is accept (accept (short-start, mask), block)
+""", stop=20)
+
+    def test_component_reports(self):
+        self.component([
+            ("phase (accept (searched, failure))", "ComponentReadFailed"),
+            ("phase (accept (searched, crossed))", "ComponentUnavailable"),
+            ("phase (accept (searched, early))", "ComponentReadFailed"),
+            ("phase (accept (searched, damaged))", "ComponentUnavailable"),
+            ("phase (accept (cancel searched, allocation))", "ComponentCancelled"),
+            ("query (cancel searched)", "None"),
+            ("phase (accept (selected, allocation))", "ComponentUnavailable"),
+            ("phase complete", "ComponentReady"),
+        ], """
+crossed is (waiting is false, delivered is Some (facts, 19, 26624, 8, target-map))
+early is (waiting is true, delivered is allocation delivered)
+changed is (target-map select-index (0 .. 7)) append 0
+damaged is (waiting is false, delivered is Some (facts, 19, 45056, 8, changed))
+""")
+
+    def test_component_free(self):
+        self.component([
+            ("phase searched", "ReadingComponentMap"),
+            ("phase selected", "ComponentUnavailable"),
+            ("query selected", "None"),
+            ("failed? (miss selected)", "true"),
+            ("info (target complete)", "None"),
+        ], occupied=False)
+
 
 if __name__ == "__main__":
     unittest.main()
