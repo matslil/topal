@@ -602,6 +602,22 @@ load leaves the owner responsible for retiring outstanding I/O. A
 loaded entry is input to block mapping. Mount eligibility and stable
 media require separate evidence.
 
+## TK-EXT4-GROUPS-001
+
+TK-DEC-681 derives a half-open group interval and the first block
+beyond its [fixed metadata](../knowledge/common/kernel-design.md#lk-core-ext4-018--group-metadata-placement)
+from the checked primary. Clip the last group to the actual block
+count. In a group carrying a superblock include one block, the
+whole rounded descriptor table and all reserved descriptor blocks.
+Decline a truncated prefix, META_BG, sparse_super2 or an unchecked
+source. A group without a copy has an empty prefix.
+
+With more than one group, FLEX_BG makes the first descriptor
+insufficient to exclude metadata from data reads. Keep the
+[local reader](#tk-ext4-block-001) closed in that case, including
+its file and index consumers. Reading an inode table alone remains
+a distinct observation.
+
 ## TK-EXT4-BLOCK-001
 
 TK-DEC-469 reads the [extent map](../knowledge/common/kernel-design.md#lk-core-ext4-006--extents-and-block-allocation)

@@ -1102,6 +1102,50 @@ pub loaded-root is fn (load : RootLoad, volume : Optional (Int, Int, Int, Int, I
     None then UnavailableRootEntry
     Some source then entry-on (load, source)
 
+# TK-DEC-681. Fixed reservations precede any movable metadata.
+copy-power? is fn (group : Int) -> Boolean
+  threes is collect (3 iterate ({ i } i * 3) take-while ({ i } i <= group))
+  fives is collect (5 iterate ({ i } i * 5) take-while ({ i } i <= group))
+  sevens is collect (7 iterate ({ i } i * 7) take-while ({ i } i <= group))
+  powers is threes concat fives concat sevens
+  powers fold false { found, n } found or (group = n)
+
+has-copy? is fn (group : Int, readonly : Int) -> Boolean
+  (group <= 1) or ((readonly % 2) = 0)
+    true then true
+    false then copy-power? group
+
+fixed-blocks is fn ((group : Int, readonly : Int), (groups : Int, size : Int, width : Int, reserved : Int)) -> Int
+  has-copy? (group, readonly)
+    false then 0
+    true then (1 + (divide (((groups * width) + size) - 1, size))) + reserved
+
+group-bounds is fn (
+  (region : (Int, Int, Int, Int, Int, Int), prior : Int, size : Int, blocks : Int, first : Int, groups : Int, span : Int, per-group : Int, inode : Int, width : Int, compatible : Int, incompatible : Int, readonly : Int),
+  (group : Int, reserved : Int)
+) -> Optional (Int, Int, Int)
+  absent : Optional (Int, Int, Int) is None
+  start is first + (group * span)
+  stop is group-end (start + span, blocks)
+  floor is start + (fixed-blocks ((group, readonly), (groups, size, width, reserved)))
+  ordinary is ((incompatible % 32) < 16) and ((compatible % 1024) < 512)
+  valid is (group >= 0) and ((group < groups) and (floor <= stop))
+  ordinary and (valid and (reserved <= (divide (size, 4))))
+    false then absent
+    true then Some (start, stop, floor)
+
+checked-bounds is fn (
+  (facts : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), seed : Int, creator : Int, reserved : Int, bounds : (Int, Int, Int, Int, Int, Int)),
+  group : Int
+) -> Optional (Int, Int, Int)
+  group-bounds (facts, (group, reserved))
+
+pub group-interval is fn (primary : Primary, group : Int) -> Optional (Int, Int, Int)
+  absent : Optional (Int, Int, Int) is None
+  primary
+    ChecksummedGeometry verified then checked-bounds (verified, group)
+    otherwise absent
+
 # TK-DEC-470. This mapping is a candidate for an allocation check.
 # Keep the four read tickets, group dimensions, local metadata ranges,
 # both checksum seeds and the logical and physical addresses together.
@@ -1148,7 +1192,8 @@ select-run is fn (
   valid is (span % 8) = 0
   extents is (incompatible % 128) >= 64
   local is separate? (ranges, (first, limit, floor))
-  valid and (extents and local)
+  isolated is (groups = 1) or ((incompatible % 1024) < 512)
+  (valid and isolated) and (extents and local)
     false then NoLayout
     true then ReadyLayout ((region, (prior, serial, allocation), (size, first, limit, span, floor, incompatible, groups * per-group), ranges, (seed, little (row, 24, 2), block-high row), blocks), directory)
 

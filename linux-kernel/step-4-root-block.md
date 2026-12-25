@@ -1194,6 +1194,27 @@ decision over fixed values. Native syscall
 delivery, live cache observations, media ownership and multi-group
 allocation remain open.
 
+## Reserving group headers
+
+[TK-DEC-681](design/root-block.md#tk-ext4-groups-001) separates the
+fixed prefix of each group from movable metadata. The
+[28-group fixture](tools/device-tree/test_ext4_groups.py) has 64
+blocks per group. With 1 KiB blocks, 28 wide descriptors and three
+growth blocks, a group with a copy spends six blocks before its
+bitmaps. Groups 0, 1, 3, 5, 7, 9, 25 and 27 have copies. Group 2
+starts at block 129 and can use it immediately. With dense copies
+and growth disabled its first available block is 132.
+
+A truncated copy in the last group, an invalid index, an unchecked
+header, a distributed table and explicit backup positions yielded
+no bounds. On a two-group flexible volume, inode 2 was allocated
+but the local reader declined a data request. It cannot tell
+whether block 25 holds the other group's metadata.
+
+Both interpreter modes, hosted x86-64 at `-O0` and `-O2`, manifest
+checks and results passed under 512 MiB. The native compiler required
+fixed multipliers in the three power sequences.
+
 ## Mapping root data
 
 [TK-EXT4-BLOCK-001](design/root-block.md#tk-ext4-block-001) starts from

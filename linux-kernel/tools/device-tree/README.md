@@ -855,6 +855,15 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4Extents.test_exclusions Ext4Extents.test_format Ext4Extents.test_intervals
 ```
 
+Check the [group headers](test_ext4_groups.py) before selecting
+movable metadata. Verify the [eight copies](../../step-4-root-block.md#reserving-group-headers)
+and a missing last block in a copy. The local reader must withhold
+data on a flexible two-group volume even with a valid inode bitmap.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_groups.py -f -v Ext4Groups.test_prefix Ext4Groups.test_layouts Ext4Groups.test_local
+```
+
 The [allocation and read cases](test_ext4_blocks.py) reuse the
 [synthetic root](#check-a-root-allocation). Check the staged source
 files and the expected replies first. In the 1 KiB example, bits 57

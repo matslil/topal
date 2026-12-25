@@ -261,6 +261,10 @@ prefix exhausted its grant. The table obtained two more block
 tickets on the same description. Both interpreter modes and the
 hosted unoptimized result passed. Optimized compilation exceeded
 the 60-second deadline.
+The [group interval check](step-4-root-block.md#reserving-group-headers)
+accounts for sparse and dense backup reservations. Multiple flexible
+groups require more than the first descriptor before a data read.
+
 The [root block reader](step-4-root-block.md#mapping-root-data)
 checks inode-resident extents and group zero allocation before
 accepting one full synthetic directory block. The [directory reader](step-4-root-block.md#checking-the-first-directory-block)

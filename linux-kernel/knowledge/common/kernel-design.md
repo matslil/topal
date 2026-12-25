@@ -272,6 +272,23 @@ depend on flexible group placement. Recheck all units, flags, checksum
 coverage and the [mapping decision](../../design/root-block.md#tk-ext4-block-001)
 when changing the baseline.
 
+## LK-CORE-EXT4-018 — Group metadata placement
+
+For the ordinary table format of the Linux 7.2.9 baseline, use the
+[superblock feature words](https://docs.kernel.org/filesystems/ext4/super.html)
+and the [group layout](https://docs.kernel.org/filesystems/ext4/blockgroup.html)
+together. With read-only compatible bit 0 clear, each group starts
+with a superblock and descriptors. With that bit set, use group zero,
+group one and positive powers of 3, 5 or 7. Compatible bit 0x200
+selects a different rule using explicit backup numbers.
+
+Account for the [growth reservation](#lk-core-ext4-004--inode-tables-and-root-selection)
+after the rounded descriptor table. With **incompatible** bit 0x200
+the bitmaps or table of another group can occupy space here. A
+descriptor still describes the allocation bitmap for its own group.
+Recheck the three feature words, backup placement and group-relative
+bit numbering when revisiting [Topal group coverage](../../design/root-block.md#tk-ext4-groups-001).
+
 ## LK-CORE-EXT4-007 — Linear directory blocks
 
 Reviewed for Linux 7.2.9, with metadata checksums and the file type
