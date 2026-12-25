@@ -700,6 +700,23 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   MemberProvider.test_series MemberSchedule.test_remaining
 ```
 
+## Check a map before the first read
+
+The [storage cases](test_ext4_indexed_file.py) use the five modules
+of the indexed reader. Check a completed tree and its remaining
+grant, missing and crossed replies, the cache condition and an
+empty leaf. Keep an unavailable map distinct from an empty one.
+The [seek case](../../step-4-root-block.md#seeking-on-an-indexed-file-before-reading)
+adds the [x86-64 descriptor adapter](../../kernel/arch/x86_64/vfs/descriptor-arguments.t)
+and [VFS file](../../kernel/vfs/immutable-file.t). It supplies
+fixed owner observations and checks publication, the offset
+after a miss and the next allocation request.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_indexed_file.py -f -v \
+  OpenMap.test_map OpenMap.test_refusals OpenMap.test_empty IndexedSeek.test_seek
+```
+
 ## Check the data ranges of an open file
 
 Review the [inode leaf cases](test_ext4_extents.py) and the [open

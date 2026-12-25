@@ -1045,8 +1045,9 @@ methods, 17 inode map methods and original partial file read also
 passed. Topal lint passed on all three filesystem modules.
 
 These are synthetic local-group observations. Live device ownership,
-external directory maps, multi-group allocation, sparse seeks and
-ELF sizing for indexed files remain open.
+external directory maps, multi-group allocation and ELF sizing for
+indexed files remain open. The [seek comparison](#seeking-on-an-indexed-file-before-reading)
+uses a separate map request.
 
 ### Scheduling an indexed VFS window
 
@@ -1141,6 +1142,57 @@ and series cases and the [private program windows](tools/device-tree/test_ext4_s
 passed both interpreter modes, hosted x86-64 at `-O0` and `-O2`
 and manifest checks under 512 MiB. The program control exercises
 an inode leaf. Indexed ELF demand and delivery remain open.
+
+### Seeking on an indexed file before reading
+
+[TK-DEC-675](design/root-block.md#tk-ext4-data-ranges-001) separates
+preparing an open map from supplying a byte interval. The
+[storage owner](kernel/filesystems/ext4.t) accepts the open
+description and grant. It decodes a leaf immediately or checks
+the allocation and contents of every external node. The
+[interval projection](kernel/filesystems/ext4-extents.t) requires
+the completed map. The owner checks the cache condition separately.
+It can also recover the map from the last accepted collection.
+
+The [storage comparison](tools/device-tree/README.md#check-a-map-before-the-first-read)
+prepared a 4,099-byte file. Tickets 18 and 19 covered the bitmap
+and node. The answer preserved touching ranges `[0, 1024)` and
+`[1024, 2048)` in logical order although the second was earlier
+on disk. An unwritten extent and a gap contributed no intervals.
+The last run clipped to `[4096, 4099)`. Only the later byte
+request spent tickets 20 and 21 on the bitmap and block 34.
+The final receipt restored the same map with no tickets left.
+
+An unconfirmed cache condition, incomplete walk, crossed ticket,
+missing grant, cancellation or wrong inode checksum seed gave no
+map. A zero-length file with a valid leaf gave a present empty
+map without tickets.
+
+The [x86-64 descriptor adapter](kernel/arch/x86_64/vfs/descriptor-arguments.t)
+received synthetic owner observations for description 5. The
+[VFS](kernel/vfs/immutable-file.t) checked the reference and the
+adapter checked the result before publication.
+
+| Request | Published value |
+| --- | --- |
+| `SEEK_HOLE` from 100 | 2,048 |
+| `SEEK_DATA` from 2,048 | 4,096 |
+| `SEEK_DATA` from 4,099 | −6 |
+| `SEEK_HOLE` from 4,096 | 4,099 |
+
+The failed data search preserved 4,096. A sequential request for
+ten bytes there selected three and began with bitmap ticket 20.
+A crossed decision did not publish. A partial map gave no report.
+
+The [four comparisons](tools/device-tree/test_ext4_indexed_file.py)
+passed both interpreter modes, hosted x86-64 at `-O0` and `-O2`,
+manifests and exact results under 512 MiB. The direct sparse,
+grant, unwritten and alias controls passed again. The original
+[inode-only series](tools/device-tree/test_ext4_file_load.py)
+also passed with four modules. These checks cover the adapter's
+decision over fixed values. Native syscall
+delivery, live cache observations, media ownership and multi-group
+allocation remain open.
 
 ## Mapping root data
 

@@ -706,9 +706,10 @@ No caller-supplied run table can stand in for the completed walk.
 Once every child is checked, use the [ordinary file cursor](#tk-ext4-file-001)
 with the same member, position, count, geometry and ticket history.
 An incomplete walk cannot supply a file piece, including zeros at
-a hole or EOF. Keep this explicit reader separate from path lookup,
-sparse seek and ELF ticket planning until those owners account for
-the additional I/O.
+a hole or EOF. Keep this explicit reader separate from path lookup
+and ELF ticket planning until those owners account for the additional
+I/O. An [open map](#tk-ext4-data-ranges-001) may use the same tree
+walker with no byte request.
 
 TK-DEC-672 schedules the index checks for a [direct VFS window](#tk-ext4-file-load-001).
 Require the matching member view and an exact nonempty range before
@@ -876,11 +877,36 @@ decrease. Gaps and unwritten runs contribute no data in this profile.
 A valid empty list describes no data. A missing map means the search
 cannot proceed. Never report a malformed leaf as a sparse file.
 
-The map gives no physical addresses, read grants or allocation
-receipts. Seeking consumes no storage tickets. A subsequent read still
-checks the selected block's allocation before using any stored bytes.
+The logical intervals give no physical addresses, read grants or
+allocation receipts. Searching the completed map consumes no storage
+tickets. A subsequent read still checks the selected block's
+allocation before using any stored bytes.
 The owner must keep the file and cache observation stable for the call.
-Live cache tracking and external extent nodes remain open.
+Live cache tracking remains open.
+
+TK-DEC-675 allows a [regular open](#tk-ext4-open-load-001) to
+prepare the map before the first read. Require the original
+positive description, both views, the retained target and the
+bounded ticket grant. Choose the decoder from the inode. Keep
+the map request distinct from a request for bytes. An inode leaf
+needs no tickets. An external tree spends a bitmap and a node
+ticket per child, with the same checks, waiting and cancellation
+as an indexed read. Never request file data or publish a prefix
+while preparing the map. Only complete validation supplies a
+map, even for an empty file.
+
+The [final collection](#tk-ext4-file-series-001) of a read can
+also supply its complete map. Both paths retain the description,
+target, map and remaining grant together. Require fresh confirmation
+of the cache condition before each projection to logical intervals.
+The [VFS](immutable-file-description.md#tk-vfs-range-extent-001)
+checks the description, view and live reference before using the
+result. A missing map cannot stand for a file with no data.
+
+The owner may start a read from that same pinned map. Use the same
+identity, interval, allocation and remaining ticket checks as a
+later window. The owner must retire superseded grants and keep
+the media stable. The map confers no new access.
 
 ## TK-EXT4-FILE-DEMAND-001
 

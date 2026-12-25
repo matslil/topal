@@ -243,7 +243,10 @@ The [open member scheduler](step-4-root-block.md#keeping-the-open-description-th
 retains the VFS description and original window until both pieces
 are confirmed. A [second read through an alias](step-4-root-block.md#reading-again-from-the-same-verified-map)
 uses the verified map and fresh allocation and data tickets.
-Indexed ELF sizing and delivery remain open.
+The [indexed seek comparison](step-4-root-block.md#seeking-on-an-indexed-file-before-reading)
+checks the complete map before any data read. The VFS and x86-64
+adapter agree on both sparse seek modes and a miss at EOF. Live
+cache state, indexed ELF sizing and delivery remain open.
 The [root block reader](step-4-root-block.md#mapping-root-data)
 checks inode-resident extents and group zero allocation before
 accepting one full synthetic directory block. The [directory reader](step-4-root-block.md#checking-the-first-directory-block)

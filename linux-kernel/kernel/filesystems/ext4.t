@@ -2545,19 +2545,32 @@ pub file-read is fn (target : MemberTarget, request : (Int, Int)) -> FileRead
 
 # TK-DEC-671. Retain the member, the requested interval and the
 # original layout across every bitmap and external block receipt.
+IndexPurpose is Union
+  ReadInterval : (Int, Int)
+  MapDescription : Int
+
 IndexedSource is Union
-  IndexOrigin : (MemberTarget, Int, Int, ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), (Int, Int, Int, Int))
+  IndexOrigin : (MemberTarget, IndexPurpose, ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), (Int, Int, Int, Int))
 
 pub IndexedFile is Union
   InvalidIndexedFile
   LoadingIndex : (IndexedSource, List Int, ((Int, Int, Int, Int), List (Int, Int, Int, Int), List (Int, Int), List (Int, Int, Int)), WalkRead)
   IndexComplete : FileStep
+  IndexMapped : (MemberTarget, FileMap, Int)
 
-start-indexed-data is fn (
-  (target : MemberTarget, position : Int, count : Int, context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), bounds : (Int, Int, Int, Int)),
+finish-indexed-map is fn (
+  (target : MemberTarget, purpose : IndexPurpose, context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), bounds : (Int, Int, Int, Int)),
   (tickets : List Int, runs : List (Int, Int, Int))
 ) -> IndexedFile
   retained is RetainedMap (context, bounds, runs)
+  purpose
+    MapDescription id then IndexMapped (target, retained, id)
+    ReadInterval interval then read-indexed-map ((target, tickets, retained), interval)
+
+read-indexed-map is fn (
+  (target : MemberTarget, tickets : List Int, retained : FileMap),
+  (position : Int, count : Int)
+) -> IndexedFile
   step is begin-file (target, tickets, position, count, retained)
   step
     NoFileStep then InvalidIndexedFile
@@ -2570,10 +2583,10 @@ index-plan is fn (
   local-run ((region, early, layout, metadata, checks, length, flags, low), (block, block, block + 1))
 
 select-index-node is fn (
-  (target : MemberTarget, position : Int, count : Int, context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), bounds : (Int, Int, Int, Int)),
+  (target : MemberTarget, purpose : IndexPurpose, context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), bounds : (Int, Int, Int, Int)),
   (tickets : List Int, tree : ((Int, Int, Int, Int), List (Int, Int, Int, Int), List (Int, Int), List (Int, Int, Int)), child : (Int, Int, Int, Int))
 ) -> IndexedFile
-  source is IndexOrigin (target, position, count, context, bounds)
+  source is IndexOrigin (target, purpose, context, bounds)
   plan is index-plan (context, child)
   plan
     NoRootBlock then InvalidIndexedFile
@@ -2588,12 +2601,12 @@ index-step is fn (
     IndexOrigin fields then route-index (fields, (tickets, tree, pending, runs))
 
 route-index is fn (
-  (target : MemberTarget, position : Int, count : Int, context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), bounds : (Int, Int, Int, Int)),
+  (target : MemberTarget, purpose : IndexPurpose, context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), bounds : (Int, Int, Int, Int)),
   (tickets : List Int, tree : ((Int, Int, Int, Int), List (Int, Int, Int, Int), List (Int, Int), List (Int, Int, Int)), pending : List (Int, Int, Int, Int), runs : List (Int, Int, Int))
 ) -> IndexedFile
-  fields is (target, position, count, context, bounds)
+  fields is (target, purpose, context, bounds)
   pending
-    Empty then start-indexed-data (fields, (tickets, runs))
+    Empty then finish-indexed-map (fields, (tickets, runs))
     Entry (child, more) then select-index-node (fields, (tickets, tree, child))
 
 index-geometry is fn (
@@ -2633,7 +2646,7 @@ index-file is fn (
   (context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), limits : (Int, Int), bounds : (Int, Int, Int, Int), bytes : List Int, containing : (List Int, List (Int, Int)), tickets : List Int),
   (target : MemberTarget, position : Int, count : Int)
 ) -> IndexedFile
-  source is IndexOrigin (target, position, count, context, bounds)
+  source is IndexOrigin (target, ReadInterval (position, count), context, bounds)
   filesystems ext4-extents file-request-valid? (bounds, (position, count))
     false then InvalidIndexedFile
     true then index-directory ((source, tickets, context, bytes), (limits, containing))
@@ -3022,6 +3035,12 @@ pub file-load is fn (
 pub IndexLoad is Union
   PendingIndex : (IndexedFile, Int, Int, Int, Optional (Int, Int, Int))
   EndIndex : FileLoad
+  MappedOpen : (MemberTarget, FileMap, Int, Int, Int, Int)
+
+complete-open-map is fn (
+  (target : MemberTarget, retained : FileMap, id : Int), (ticket : Int, stop : Int, space : Int)
+) -> IndexLoad
+  MappedOpen (target, retained, id, ticket, stop, space)
 
 schedule-index is fn (
   state : IndexedFile, (ticket : Int, stop : Int, space : Int, origin : Optional (Int, Int, Int))
@@ -3029,6 +3048,7 @@ schedule-index is fn (
   state
     InvalidIndexedFile then EndIndex NoFileLoad
     LoadingIndex fields then wait-index (state, (ticket, stop, space, origin))
+    IndexMapped fields then complete-open-map (fields, (ticket, stop, space))
     IndexComplete step then EndIndex (schedule-file (step, (ticket, stop, space, origin)))
 
 wait-index is fn (state : IndexedFile, (ticket : Int, stop : Int, space : Int, origin : Optional (Int, Int, Int))) -> IndexLoad
@@ -3069,7 +3089,7 @@ pub index-load-request is fn (load : IndexLoad) -> Optional ((Int, Int, Int, Int
   absent : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
   load
     PendingIndex fields then scheduled-index-request fields
-    EndIndex result then absent
+    otherwise absent
 
 accept-index-report is fn (
   (state : IndexedFile, ticket : Int, stop : Int, space : Int, origin : Optional (Int, Int, Int)),
@@ -3083,8 +3103,8 @@ pub index-load-return is fn (
   load : IndexLoad, report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
 ) -> IndexLoad
   load
-    EndIndex result then load
     PendingIndex fields then check-index-report (fields, report)
+    otherwise load
 
 check-index-report is fn (
   (state : IndexedFile, ticket : Int, stop : Int, space : Int, origin : Optional (Int, Int, Int)),
@@ -3105,12 +3125,12 @@ wait-for-index is fn (
 pub cancel-index-load is fn (load : IndexLoad) -> IndexLoad
   load
     PendingIndex fields then EndIndex CancelledFileLoad
-    EndIndex result then load
+    otherwise load
 
 pub index-load-file is fn (load : IndexLoad) -> FileLoad
   load
-    PendingIndex fields then NoFileLoad
     EndIndex result then result
+    otherwise NoFileLoad
 
 selected-file-block is fn (
   (cursor : FileCursor, ticket : Int, space : Int), (skip : Int, amount : Int, action : WalkRead)
@@ -4190,32 +4210,129 @@ restart-member-source is fn (
     NoFileSource then NoFileLoad
     FileOrigin fields then resume-member-map (fields, (target, retained, offset, amount, grant))
 
+# TK-DEC-675. Resolve the map without requesting any file bytes.
+# The same tree traversal checks all metadata before a seek or read.
+decode-open-map is fn (
+  (context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), limits : (Int, Int), bounds : (Int, Int, Int, Int), bytes : List Int, containing : (List Int, List (Int, Int)), tickets : List Int),
+  (target : MemberTarget, id : Int)
+) -> IndexedFile
+  source is IndexOrigin (target, MapDescription id, context, bounds)
+  (little (bytes, 6, 2)) = 0
+    true then finish-leaf-map ((target, id, context, bounds), member-extents ((limits, bytes), containing))
+    false then index-directory ((source, tickets, context, bytes), (limits, containing))
+
+finish-leaf-map is fn (
+  (target : MemberTarget, id : Int, context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), bounds : (Int, Int, Int, Int)),
+  supplied : Optional List (Int, Int, Int)
+) -> IndexedFile
+  supplied
+    None then InvalidIndexedFile
+    Some runs then IndexMapped (target, RetainedMap (context, bounds, runs), id)
+
+check-map-geometry is fn (
+  (context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), limits : (Int, Int), bounds : (Int, Int, Int, Int), bytes : List Int, containing : (List Int, List (Int, Int)), tickets : List Int),
+  (target : MemberTarget, id : Int)
+) -> IndexedFile
+  filesystems ext4-extents file-bounds? bounds
+    false then InvalidIndexedFile
+    true then decode-open-map ((context, limits, bounds, bytes, containing, tickets), (target, id))
+
+member-map-source is fn (
+  window : FileWindow, (target : MemberTarget, id : Int)
+) -> IndexedFile
+  window
+    NoWindow then InvalidIndexedFile
+    PreparedWindow fields then check-map-geometry (fields, (target, id))
+
+granted-open-map is fn (
+  (target : MemberTarget, id : Int, observed : (Int, Int, Int, Int, Int, Int, Int, Int, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  (ticket : Int, stop : Int, space : Int)
+) -> IndexLoad
+  origin : Optional (Int, Int, Int) is None
+  valid is (ticket > 0) and ((ticket <= stop) and (space >= 0))
+  valid and (granted-file? (target, (id, observed, allowed)))
+    false then EndIndex NoFileLoad
+    true then schedule-index (member-map-source (prepare-file (file-source target), (target, id)), (ticket, stop, space, origin))
+
+pub open-member-map is fn (result : MemberOpen, grant : (Int, Int, Int)) -> IndexLoad
+  result
+    MemberFile fields then granted-open-map (fields, grant)
+    otherwise EndIndex NoFileLoad
+
+collected-map is fn (
+  (target : MemberTarget, retained : FileMap, ticket : Int, stop : Int, space : Int, key : (Int, Int, Int), receipt : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int))
+) -> IndexLoad
+  MappedOpen (target, retained, collected-owner key, ticket, stop, space)
+
+pub file-collection-map is fn (collection : FileCollection) -> IndexLoad
+  collection
+    FinalCollection fields then collected-map fields
+    otherwise EndIndex NoFileLoad
+
+mapped-ranges is fn (
+  (context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), bounds : (Int, Int, Int, Int), runs : List (Int, Int, Int))
+) -> Optional List (Int, Int)
+  filesystems ext4-extents retained-data (bounds, runs)
+
+project-data is fn (
+  (id : Int, retained : FileMap), view : (Int, Int, Int, Int, Int, Int, Int, Int, Int)
+) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int))
+  retained
+    RetainedMap fields then bind-data ((id, view), mapped-ranges fields)
+
+mapped-data is fn (
+  (target : MemberTarget, retained : FileMap, id : Int, ticket : Int, stop : Int, space : Int)
+) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int))
+  absent : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int)) is None
+  member-view target
+    None then absent
+    Some view then project-data ((id, retained), view)
+
+pub mapped-data-ranges is fn (
+  load : IndexLoad, cache-clear : Boolean
+) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int))
+  absent : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int)) is None
+  cache-clear
+    false then absent
+    true then available-map-data load
+
+available-map-data is fn (load : IndexLoad) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int))
+  absent : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int)) is None
+  load
+    MappedOpen fields then mapped-data fields
+    otherwise absent
+
 next-open-window is fn (
-  (target : MemberTarget, retained : FileMap, ticket : Int, stop : Int, space : Int, key : (Int, Int, Int), receipt : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)),
+  (target : MemberTarget, retained : FileMap, id : Int, ticket : Int, stop : Int, space : Int),
   (owner : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), offset : Int, amount : Int)
 ) -> FileLoad
-  id is collected-owner key
   same is (id > 0) and (id = owner)
   valid is (ticket > 0) and ((ticket <= stop) and (space >= 0))
   same and valid
     false then NoFileLoad
     true then restart-member-map ((target, retained), (view, offset, amount, (ticket, stop, space, Some (id, offset, amount))))
 
-requested-file-series is fn (
-  collection : FileCollection,
+requested-mapped-load is fn (
+  load : IndexLoad,
   window : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
 ) -> FileLoad
-  collection
-    FinalCollection fields then next-open-window (fields, window)
+  load
+    MappedOpen fields then next-open-window (fields, window)
     otherwise NoFileLoad
+
+pub mapped-file-load is fn (
+  load : IndexLoad,
+  request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+) -> FileLoad
+  request
+    None then NoFileLoad
+    Some window then requested-mapped-load (load, window)
 
 pub file-collection-next is fn (
   collection : FileCollection,
   request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
 ) -> FileLoad
-  request
-    None then NoFileLoad
-    Some window then requested-file-series (collection, window)
+  mapped-file-load (file-collection-map collection, request)
 
 # TK-DEC-502. One expansion consumes one allowance. The caller must
 # obtain a fresh decision for the member selected by the new search.

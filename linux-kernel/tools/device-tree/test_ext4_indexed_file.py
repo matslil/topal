@@ -5,6 +5,7 @@ import unittest
 
 from published_directory import VFS_LIBRARY
 from test_crc32c import crc32c
+from test_descriptor_arguments import ADAPTER
 from test_device_tree import Some, display
 from test_ext4_extents import leaf
 from test_ext4_file import READ, plan, result
@@ -44,9 +45,12 @@ def external(rows, *, depth=0, owner=13):
 
 class IndexedComparison(LookupComparison):
     with_vfs = False
+    with_adapter = False
 
     def compare_text(self, body, libraries, modules, answer, *, check_file=False):
         sources = [*modules, TREE]
+        if self.with_adapter:
+            sources.append(ADAPTER)
         if self.with_vfs:
             sources.append(FILE)
             libraries += VFS_LIBRARY
@@ -302,10 +306,10 @@ no-block is advance-index (advance-index (no-data, mask), node)
 
 
 # TK-DEC-673. Both opens refer to the same member and interval.
-def opened_source(size):
+def opened_source(size, description=1):
     return SCHEDULE + f"""
 verified is {display(version(size))}
-intent is (7, Some shell, 1, false, false, true, 0)
+intent is (7, Some shell, {description}, false, false, true, 0)
 other-intent is (7, Some shell, 2, false, false, true, 0)
 choose is filesystems ext4 member-open
 picked is choose (member, (Some intent, Some (intent, verified)))
@@ -524,6 +528,144 @@ published is outcome (finish-copy (completed, Some copied))
             ("published offset", "Some 1022"),
             ("published reference", "Some (1, 1)"),
         ], setup, mapping=index((1, 32)), child=external([(1, 1, 30)]), length=1027)
+
+
+# TK-DEC-675. Resolve the map on an open without asking for file
+# data. The storage grant and the application's seek are separate.
+MAP_CALLS = """
+map-open is filesystems ext4 open-member-map
+intervals is filesystems ext4 mapped-data-ranges
+read-map is filesystems ext4 mapped-file-load
+after-read is filesystems ext4 file-collection-map
+"""
+MAP_WALK = """
+preparing is map-open (picked, (18, 22, 1024))
+allocated is advance-index (preparing, mask)
+mapped is advance-index (allocated, node)
+"""
+
+
+class OpenMap(IndexedComparison):
+    def test_map(self):
+        size = 4099
+        view = version(size)
+        ranges = [(0, 1024), (1024, 2048), (4096, 4099)]
+        setup = opened_source(size) + MAP_CALLS + MAP_WALK + """
+call is Some (1, verified, 4096, 3)
+reading is read-map (mapped, call)
+checked is resume (reading, (waiting is false, delivered is Some (facts, 20, 3072, 1024, bitmap)))
+offered is resume (checked, (waiting is false, delivered is Some (facts, 21, 34816, 1024, payload)))
+accepted is take (offered, (Some (1, 4096, 3), piece offered, no-window))
+rejected is take (offered, (Some (2, 4096, 3), piece offered, no-window))
+"""
+        rows = [(0, 1, 30), (1, 1, 27), (2, 0x8001, 31), (4, 2, 34)]
+        self.compare_member([
+            ("pending preparing", plan(18, 3)),
+            ("pending allocated", plan(19, 32)),
+            ("pending mapped", "None"),
+            ("piece (handoff mapped)", "None"),
+            ("intervals (preparing, true)", "None"),
+            ("intervals (allocated, true)", "None"),
+            ("intervals (mapped, false)", "None"),
+            ("intervals (mapped, true)", display(Some((1, view, ranges)))),
+            ("phase (read-map (allocated, call))", "FileLoadUnavailable"),
+            ("ask-block reading", plan(20, 3)),
+            ("ask-block checked", plan(21, 34)),
+            ("piece offered", display(Some((view, 4096, b"abc")))),
+            ("intervals (after-read accepted, true)", display(Some((1, view, ranges)))),
+            ("intervals (after-read rejected, true)", "None"),
+            ("phase (read-map (after-read accepted, call))", "FileLoadUnavailable"),
+        ], setup, child=external(rows), blocks=(27, 30, 31, 32, 34, 35), length=size)
+
+    def test_refusals(self):
+        setup = opened_source(5) + MAP_CALLS + MAP_WALK + """
+refused is choose (member, (Some other-intent, Some (intent, verified)))
+short is map-open (picked, (18, 19, 1024))
+stopped is cancel-index allocated
+"""
+        self.compare_member([
+            ("pending (map-open (refused, (18, 22, 1024)))", "None"),
+            ("pending (map-open (picked, (18, 22, 1023)))", "None"),
+            ("pending (map-open (picked, (17, 22, 1024)))", "None"),
+            ("pending (advance-index (allocated, waiting))", plan(19, 32)),
+            ("intervals (advance-index (short, mask), true)", "None"),
+            ("intervals (advance-index (preparing, node), true)", "None"),
+            ("phase (handoff (advance-index (allocated, failure)))", "FileLoadReadFailed"),
+            ("intervals (advance-index (stopped, node), true)", "None"),
+            ("phase (handoff stopped)", "FileLoadCancelled"),
+            ("intervals (mapped, true)", "None"),
+            ("phase (read-map (mapped, Some (1, verified, 0, 5)))", "FileLoadUnavailable"),
+        ], setup, child=external([(0, 1, 30)], owner=12))
+
+    def test_empty(self):
+        setup = opened_source(0) + MAP_CALLS + """
+ready is map-open (picked, (18, 18, 0))
+"""
+        self.compare_member([
+            ("pending ready", "None"),
+            ("intervals (ready, true)", display(Some((1, version(0), [])))),
+            ("intervals (ready, false)", "None"),
+            ("intervals (map-open (picked, (18, 17, 0)), true)", "None"),
+            ("phase (read-map (ready, Some (1, verified, 0, 1)))", "FileLoadUnavailable"),
+        ], setup, mapping=leaf(), blocks=(), length=0)
+
+
+class IndexedSeek(IndexedComparison):
+    with_vfs = True
+    with_adapter = True
+
+    def test_seek(self):
+        # The adapter receives fixed file owner observations. Check
+        # its return against the VFS before beginning a sequential read.
+        setup = opened_source(4099, 5) + MAP_CALLS + MAP_WALK + f"""
+attach-member is vfs immutable-file range-open-member
+backing is filesystems ext4 open-backing
+acquired is attach-member ((Some 5, {MAX}, 256), backing picked)
+installed is vfs immutable-file range-installed (acquired, Some (5, 1))
+origins : List (Int, Int) is Empty
+profile is origins append (1, 0) append (2, 1) append (3, 1) append (4, 32768)
+seek-source is (missing is false, owner is Some (5, 32768), reference is Some (5, 1))
+prepare-seek is vfs descriptor-arguments descriptor-seek
+seek-arguments is vfs descriptor-arguments descriptor-seek-request
+search is vfs immutable-file range-extent-slot
+feedback is vfs immutable-file range-extent-report
+decide is vfs descriptor-arguments descriptor-extent-return
+publish is vfs immutable-file range-extent-publish
+returned is vfs immutable-file range-published-value
+new-state is vfs immutable-file range-published-state
+ranges is intervals (mapped, true)
+find-hole is prepare-seek ((profile, seek-source), (100, 4))
+find-data is prepare-seek ((profile, seek-source), (2048, 3))
+at-end is prepare-seek ((profile, seek-source), (4099, 3))
+end-hole is prepare-seek ((profile, seek-source), (4096, 4))
+first-hole is search (installed, (seek-arguments find-hole, ranges))
+after-hole is publish (first-hole, decide (find-hole, feedback first-hole))
+next-data is search (new-state after-hole, (seek-arguments find-data, ranges))
+after-data is publish (next-data, decide (find-data, feedback next-data))
+missing-data is search (new-state after-data, (seek-arguments at-end, ranges))
+after-miss is publish (missing-data, decide (at-end, feedback missing-data))
+last-hole is search (new-state after-miss, (seek-arguments end-hole, ranges))
+at-eof is publish (last-hole, decide (end-hole, feedback last-hole))
+wrong is publish (next-data, decide (find-hole, feedback next-data))
+unknown is search (installed, (seek-arguments find-hole, intervals (allocated, true)))
+unavailable is feedback unknown
+sequential : Optional Int is None
+command is (reference is Some (5, 1), offset is sequential, count is 10)
+read-call is vfs immutable-file range-call (new-state after-miss, (command, Some 3))
+window is vfs immutable-file range-provider-request read-call
+reading is read-map (mapped, window)
+"""
+        self.compare_member([
+            ("returned after-hole", "Some 2048"),
+            ("returned after-data", "Some 4096"),
+            ("returned after-miss", "Some -6"),
+            ("returned at-eof", "Some 4099"),
+            ("returned wrong", "None"),
+            ("unavailable reference", "None"),
+            ("window", display(Some((5, version(4099), 4096, 3)))),
+            ("ask-block reading", plan(20, 3)),
+        ], setup, child=external([(0, 1, 30), (1, 1, 27), (2, 0x8001, 31), (4, 2, 34)]),
+                            blocks=(27, 30, 31, 32, 34, 35), length=4099)
 
 
 if __name__ == "__main__":

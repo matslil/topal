@@ -257,7 +257,7 @@ clip is fn (
     true then unmapped (0, 0, 0)
     false then split-position ((position, size, left), runs)
 
-file-bounds? is fn ((size : Int, kind : Int, length : Int, flags : Int)) -> Boolean
+pub file-bounds? is fn ((size : Int, kind : Int, length : Int, flags : Int)) -> Boolean
   fits is (length >= 0) and (length <= (size * 4294967295))
   ((file-block-size? size) and fits) and (plain-file? (kind, flags))
 
@@ -281,6 +281,16 @@ data-ranges is fn (
   runs
     None then absent
     Some rows then Some (rows fold empty { result, row } add-data ((result, size, length), row))
+
+# TK-DEC-675. The file owner supplies only complete, verified runs.
+# Project the geometry to logical byte intervals without exposing blocks.
+pub retained-data is fn (
+  bounds : (Int, Int, Int, Int), runs : List (Int, Int, Int)
+) -> Optional List (Int, Int)
+  absent : Optional List (Int, Int) is None
+  file-bounds? bounds
+    false then absent
+    true then data-ranges (bounds, Some runs)
 
 pub member-data is fn (
   (limits : (Int, Int), bounds : (Int, Int, Int, Int)),
