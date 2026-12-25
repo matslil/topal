@@ -614,6 +614,20 @@ and both halves of each ID. The directory controls exercise the shared
 sector decoder with the huge-file feature off and on. A size or
 grant mismatch must supply no attributes.
 
+## Check external extent nodes
+
+The [structural tests](test_ext4_tree.py) use only the extents
+module and invented little-endian records. Check every child and
+its inherited limits, the full list of occupied ranges and the
+initialized file runs. An invalid final entry must discard the
+whole answer. The separate [inode tests](test_ext4_extents.py)
+must still report an external tree without returning its addresses.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_tree.py -f -v \
+  Ext4Tree.test_root Ext4Tree.test_index Ext4Tree.test_leaf
+```
+
 ## Check the data ranges of an open file
 
 Review the [inode leaf cases](test_ext4_extents.py) and the [open

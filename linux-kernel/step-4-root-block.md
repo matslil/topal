@@ -949,6 +949,32 @@ of data blocks, directory contents, recovery, ownership and mounting
 remain open. The [private diagnostic](step-4-status.md#diagnostic-handoff)
 stays paused. No disk image or VM was used.
 
+## Checking external extent branches
+
+The [structural decoder](kernel/filesystems/ext4-extents.t) checks
+the [whole index](design/root-block.md#tk-ext4-external-tree-001)
+before it exposes a child. In one synthetic inode, keys 3 and 9
+selected child blocks 32 and 20 in that order. Both blocks were
+reserved before either could be requested. A repeated second address
+invalidated both requests. A separate depth-five example kept the
+high 16 bits of the last possible 48-bit block number.
+
+The [leaf comparison](tools/device-tree/test_ext4_tree.py) supplied
+two initialized runs and an unwritten run. All three occupied
+physical space. Only two entered the file map. Crossing the parent's
+logical end by one block, overlapping a prior allocation or changing
+the first key withheld the entire result.
+
+The interpreter resolved the first Boolean name `root` as a scope.
+With `at-root` the header tuple contained the expected Boolean. The
+compiler declined an optional pair of lists for the leaf. The named
+leaf alternatives now distinguish invalid input from an empty map.
+All [three structural comparisons](tools/device-tree/README.md#check-external-extent-nodes)
+and the 17 existing inode and file comparisons passed both interpreter
+modes and the hosted x86-64 builds, manifests and exact results at
+`-O0` and `-O2` under 512 MiB. These checks cover the contents of
+nodes, without any disk, allocation or checksum evidence.
+
 ## Mapping root data
 
 [TK-EXT4-BLOCK-001](design/root-block.md#tk-ext4-block-001) starts from

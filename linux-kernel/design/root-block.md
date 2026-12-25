@@ -633,6 +633,34 @@ also needs the complete metadata exclusion map, journal handling,
 supported feature checks and a stable view during the read. No block
 observation can publish a directory entry on its own.
 
+## TK-EXT4-EXTERNAL-TREE-001
+
+TK-DEC-669 extends the [block decoder](#tk-ext4-block-001) with
+separate index and external leaf operations. Use [the pinned extent
+layout](../knowledge/common/kernel-design.md#lk-core-ext4-006--extents-and-block-allocation).
+Keep the inode-only reader's refusal of an external tree. Never
+interpret an index as a sequence of data runs.
+
+An inode index can start above logical block zero. Each child inherits
+its starting key and an exclusive limit from the next key or the
+parent's limit. The limit at the root is 4294967295. Check every
+entry before returning any child. Require the exact expected depth,
+at most five at the root. Reject an empty index, a repeated child,
+a key outside the inherited range or a child outside the allowed
+filesystem blocks. Carry the child block, remaining depth and both
+logical boundaries together. Exclude every child block from later
+allocations as soon as its index is accepted.
+
+An external node's prefix contains the header and all capacity
+slots. Require the first entry of a nonempty node to match its
+parent's key. Check the last logical end against the inherited limit.
+Keep every allocated physical interval disjoint from all earlier
+data, nodes and supplied exclusions, including unwritten storage.
+Only initialized runs enter the file table. An empty leaf contributes
+no runs. These structural checks alone establish neither a checksum
+nor allocation. The caller must retain the inode identity, geometry
+and known directory and metadata exclusions.
+
 ## TK-EXT4-DIRECTORY-001
 
 TK-DEC-473 uses [linear directory blocks](../knowledge/common/kernel-design.md#lk-core-ext4-007--linear-directory-blocks)

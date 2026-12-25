@@ -246,6 +246,19 @@ for zero length, wraparound, order, overlap and physical bounds.
 root from separately checksummed nodes. A hole and an unwritten extent
 supply no initialized storage for a directory read.
 
+For an [index entry](https://docs.kernel.org/filesystems/ext4/ifork.html#extent-tree),
+read the first logical block at byte 0 and the child block's low
+32 bits at byte 4 and high 16 bits at byte 8. The last two bytes
+are unused. Child keys increase strictly. In a nonempty external
+node the [first key](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/extents.c#L388-L453)
+agrees with its parent. A positive-depth node must have children.
+For filesystems using metadata checksums the [four-byte tail](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ext4_extents.h#L81-L97)
+starts immediately after the declared capacity of the node, including
+unused entry slots. [Extend the inode checksum seed](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/extents.c#L48-L71)
+with that prefix. Recheck the offsets, checksum features and parent
+key constraints on a baseline change. Topal's [external reader](../../design/root-block.md#tk-ext4-external-tree-001)
+additionally tracks physical exclusions across sibling subtrees.
+
 Without bigalloc each [block bitmap bit](https://docs.kernel.org/filesystems/ext4/bitmaps.html)
 represents one filesystem block relative to the group start. The
 [descriptor](https://docs.kernel.org/filesystems/ext4/group_descr.html)

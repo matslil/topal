@@ -229,6 +229,9 @@ checks the same inode bytes under different tickets. In the
 [complete schedule](step-4-root-block.md#selecting-every-read-on-one-queue)
 the loader selects all four reads on one synthetic queue. Moving
 the bitmap and table changes the final two sectors as expected.
+The [external extent decoder](step-4-root-block.md#checking-external-extent-branches)
+checks child ranges and retains their physical exclusions. Inode-only
+readers still refuse external maps.
 The [root block reader](step-4-root-block.md#mapping-root-data)
 checks inode-resident extents and group zero allocation before
 accepting one full synthetic directory block. The [directory reader](step-4-root-block.md#checking-the-first-directory-block)
