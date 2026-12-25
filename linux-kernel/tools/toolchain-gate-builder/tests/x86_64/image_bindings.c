@@ -1,4 +1,4 @@
-/* TK-DEC-659. The only loans are private, unaligned metadata arrays. */
+/* TK-DEC-659, TK-DEC-663. Private, unaligned metadata arrays only. */
 #include "image_bindings.h"
 #include <assert.h>
 #include <stdint.h>
@@ -39,12 +39,14 @@ void *topal_kernel_region_frame_image_binding_allocate_v1(uint64_t bytes) {
 }
 
 enum { ASSIGN, COMPARE, RETIRE };
-enum { COUNT = 6, WORDS = 9, LENGTH = 8 * WORDS, CAPACITY = LENGTH + 3 };
+enum { COUNT = 6, WORDS = 12, INPUTS = WORDS + 3, LENGTH = 8 * WORDS, CAPACITY = LENGTH + 3 };
 struct Assignment {
     uint64_t fields[WORDS];
 };
 static unsigned char storage[COUNT][CAPACITY], expected[COUNT][CAPACITY];
 static uint64_t generations[COUNT];
+/* Preserve the request for comparison independently of the borrowed storage. */
+static uint64_t requested[COUNT][3];
 
 void initialize_image_bindings(void) {
     for (unsigned i = 0; i < COUNT; ++i) {
@@ -57,17 +59,17 @@ void initialize_image_bindings(void) {
 static void check(unsigned slot, unsigned length, unsigned op, struct Assignment key,
                   uint64_t instance, uint64_t grant, uint64_t want) {
     assert(slot < COUNT && length <= CAPACITY - 2);
-    uint64_t words[12] = {op};
+    uint64_t words[INPUTS] = {op};
     memcpy(words + 1, key.fields, sizeof key.fields);
-    words[10] = instance;
-    words[11] = grant;
+    words[WORDS + 1] = instance;
+    words[WORDS + 2] = grant;
     const uint64_t owner = 101 + slot;
     struct Control c = {.code = topal_kernel_region_frame_image_binding_apply_v1, .owner = owner,
                         .generation = generations[slot], .base = storage[slot] + 1,
                         .count = length, .writable = 1};
     const uint64_t epoch = ++generations[slot];
     cursor = 32;
-    uint64_t result = c.code(&c, owner, epoch, words, 12);
+    uint64_t result = c.code(&c, owner, epoch, words, INPUTS);
     memset(words, 0, sizeof words);
     memset(arena, 0, sizeof arena);
     cursor = 0;
@@ -91,12 +93,19 @@ static void exact(unsigned slot, unsigned op, struct Assignment key, uint64_t wa
     check(slot, LENGTH, op, key, key.fields[6], key.fields[7], want);
 }
 
-void accept_image_binding(unsigned slot, const uint64_t offer[8], const uint64_t binding[4]) {
+void accept_image_binding(unsigned slot, const uint64_t offer[8], const uint64_t binding[4],
+                          const uint64_t rights[3]) {
     assert(slot < COUNT && offer[3] == slot);
+    /* This fixture can represent only R, RW and RX. */
+    assert(rights[0] == 1 && rights[1] <= 1 && rights[2] <= 1 && rights[1] + rights[2] <= 1);
     struct Assignment key = {{offer[0], offer[1], offer[2], offer[3], offer[4], offer[5],
-                              binding[0], binding[1], offer[6]}};
+                              binding[0], binding[1], offer[6], rights[0], rights[1], rights[2]}};
     unsigned op = offer[4] == offer[7] ? ASSIGN : COMPARE;
     check(slot, LENGTH, op, key, binding[2], binding[3], 1);
+    if (op == ASSIGN)
+        memcpy(requested[slot], rights, sizeof requested[slot]);
+    else
+        assert(!memcmp(requested[slot], rights, sizeof requested[slot]));
 }
 
 /* Read the six immutable words of the unaligned staging header.
@@ -110,6 +119,7 @@ static struct Assignment from_header(unsigned slot, const unsigned char header[4
     key.fields[6] = provider;
     key.fields[7] = grant;
     key.fields[8] = last;
+    memcpy(key.fields + 9, requested[slot], sizeof requested[slot]);
     return key;
 }
 
@@ -117,6 +127,13 @@ void observe_image_binding(unsigned slot, const unsigned char header[48],
                            uint64_t provider, uint64_t grant, uint64_t last) {
     struct Assignment key = from_header(slot, header, provider, grant, last);
     check(slot, LENGTH, COMPARE, key, provider, grant + 1, 0);
+    struct Assignment changed = key;
+    /* Another representable request on the same live grant. */
+    if (changed.fields[10])
+        changed.fields[10] = 0;
+    else
+        changed.fields[11] ^= 1;
+    exact(slot, COMPARE, changed, 0);
     exact(slot, COMPARE, key, 1);
     assert(fwrite(storage[slot] + 1, LENGTH, 1, stdout) == 1);
 }
@@ -124,22 +141,26 @@ void observe_image_binding(unsigned slot, const unsigned char header[48],
 void retire_image_binding(unsigned slot, const unsigned char header[48],
                           uint64_t provider, uint64_t grant, uint64_t last) {
     exact(slot, RETIRE, from_header(slot, header, provider, grant, last), 1);
+    memset(requested[slot], 0, sizeof requested[slot]);
 }
 
 void check_image_bindings(unsigned held, unsigned pieces, unsigned reads) {
     /* Each piece assigns or confirms. Only occupied slots retire. */
-    assert(accepted == pieces + reads + held && refused == reads);
-    for (unsigned slot = 0; slot < COUNT; ++slot)
+    assert(accepted == pieces + reads + held && refused == 2 * reads);
+    for (unsigned slot = 0; slot < COUNT; ++slot) {
+        assert(!requested[slot][0] && !requested[slot][1] && !requested[slot][2]);
         for (unsigned i = 1; i <= LENGTH; ++i)
             assert(storage[slot][i] == 0);
+    }
 }
 
 int test_image_binding(void) {
     initialize_image_bindings();
-    const struct Assignment key = {{31, 8, 11, 1, 12, 12288, 73, 17, 4095}};
+    const struct Assignment key = {{31, 8, 11, 1, 12, 12288, 73, 17, 4095, 1, 0, 0}};
     exact(1, COMPARE, key, 0);
     exact(1, RETIRE, key, 0);
     check(1, LENGTH - 1, ASSIGN, key, 73, 17, 0);
+    check(1, 72, ASSIGN, key, 73, 17, 0);
     check(1, LENGTH + 1, ASSIGN, key, 73, 17, 0);
     exact(1, 3, key, 0);
     /* No nonzero byte may be ignored on first assignment. */
@@ -152,6 +173,7 @@ int test_image_binding(void) {
         {0, 0}, {1, 0}, {2, 0}, {3, 0}, {3, UINT64_MAX}, {4, 11},
         {5, 12289}, {5, UINT64_MAX - 4095}, {6, 0}, {7, 0},
         {8, 3}, {8, 23}, {8, UINT64_MAX},
+        {9, 2}, {10, 2}, {11, 2},
     };
     for (unsigned i = 0; i < sizeof invalid / sizeof invalid[0]; ++i) {
         struct Assignment wrong = key;
@@ -160,6 +182,25 @@ int test_image_binding(void) {
     }
     check(1, LENGTH, ASSIGN, key, 74, 17, 0);
     check(1, LENGTH, ASSIGN, key, 73, 18, 0);
+    /* Metadata can preserve all independent flags. Architecture
+       admission is a separate responsibility of the owner. */
+    for (unsigned bits = 0; bits < 8; ++bits) {
+        struct Assignment candidate = key;
+        candidate.fields[9] = bits >> 2;
+        candidate.fields[10] = (bits >> 1) & 1;
+        candidate.fields[11] = bits & 1;
+        if ((bits & 3) == 3) {
+            exact(1, ASSIGN, candidate, 0);
+        } else {
+            exact(1, ASSIGN, candidate, 1);
+            exact(1, COMPARE, candidate, 1);
+            exact(1, RETIRE, candidate, 1);
+        }
+    }
+    struct Assignment overflow = key;
+    overflow.fields[10] = UINT64_MAX;
+    overflow.fields[11] = 1;
+    exact(1, ASSIGN, overflow, 0);
     exact(1, ASSIGN, key, 1);
     exact(1, ASSIGN, key, 0);
     for (unsigned op = COMPARE; op <= RETIRE; ++op) {
@@ -174,11 +215,11 @@ int test_image_binding(void) {
     exact(1, 3, key, 0);
     exact(1, COMPARE, key, 1);
 
-    /* The page width is metadata. Both loans remain exactly 72 bytes. */
+    /* The page width is metadata. Both loans remain exactly 96 bytes. */
     const uint64_t high = UINT64_C(1) << 62;
     const struct Assignment small = {{UINT64_MAX, 8, UINT64_MAX, 0, UINT64_MAX,
-                                      UINT64_MAX - 15, 73, UINT64_MAX, 7}};
-    const struct Assignment large = {{31, 8, 11, 2, 19, high, 73, 211, high - 1}};
+                                      UINT64_MAX - 15, 73, UINT64_MAX, 7, 1, 1, 0}};
+    const struct Assignment large = {{31, 8, 11, 2, 19, high, 73, 211, high - 1, 1, 0, 1}};
     exact(0, ASSIGN, small, 1);
     exact(2, ASSIGN, large, 1);
     for (unsigned op = COMPARE; op <= RETIRE; ++op) {

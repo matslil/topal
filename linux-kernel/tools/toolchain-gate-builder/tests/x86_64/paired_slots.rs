@@ -420,32 +420,45 @@ fn observed(
             wanted[i], record[i]
         );
     }
-    // Keep the Rust mapping and first assignment as independent
-    // expectations. Return both compiled reads to the Topal comparison.
+    // Keep the Rust mapping, first assignment and proposal as independent
+    // expectations. Return the compiled reads to the Topal comparison.
     let mut actual = vec![0; WIDTH];
     output.read_exact(&mut actual).unwrap();
     assert_eq!(actual, page.data, "model read for piece {piece}");
     assert_eq!(actual, record[HEADER..], "staged payload for piece {piece}");
-    let mut metadata = [0; 72];
+    let mut metadata = [0; 96];
     output.read_exact(&mut metadata).unwrap();
-    let retained =
+    let fields: [u64; 12] =
         std::array::from_fn(|i| u64::from_le_bytes(metadata[8 * i..8 * i + 8].try_into().unwrap()));
+    let retained: [u64; 8] = fields[..8].try_into().unwrap();
     assert_eq!(
         retained, page.retained,
         "first assignment for piece {piece}"
     );
-    assert_eq!(&metadata[64..], &((WIDTH - 1) as u64).to_le_bytes());
+    // The target comes entirely from the unaligned binding read. The
+    // independent live provider and grant still come from the model.
+    assert_eq!(fields[8], (WIDTH - 1) as u64);
+    let stop = fields[5]
+        .checked_add(fields[8])
+        .unwrap()
+        .checked_add(1)
+        .unwrap();
+    let target = [
+        fields[6], fields[7], fields[5], stop, fields[9], fields[10], fields[11],
+    ];
+    assert_eq!(target, page.target, "stored proposal for piece {piece}");
     (
         record,
         frames::Observation {
             retained,
+            target,
             data: actual,
             ..page
         },
     )
 }
 
-fn send_piece(input: &mut impl Write, frame: &[u8], page: &frames::Observation) {
+fn send_piece(input: &mut impl Write, frame: &[u8], page: &frames::Observation, rights: [bool; 3]) {
     let binding = [
         page.retained[6],
         page.retained[7],
@@ -455,6 +468,9 @@ fn send_piece(input: &mut impl Write, frame: &[u8], page: &frames::Observation) 
     input.write_all(frame).unwrap();
     input
         .write_all(&binding.map(u64::to_le_bytes).concat())
+        .unwrap();
+    input
+        .write_all(&rights.map(u64::from).map(u64::to_le_bytes).concat())
         .unwrap();
 }
 
@@ -567,7 +583,7 @@ fn incomplete_transfer_retires_held_slots() {
                 let frame = synthetic_offer(piece);
                 let slot = owner.apply(&frame, rights).unwrap();
                 let page = owner.observe(slot);
-                send_piece(&mut input, &frame, &page);
+                send_piece(&mut input, &frame, &page, rights);
                 observed(&mut output, piece, page);
                 if piece >= 3 {
                     for (slot, last) in [0, 1, 3].into_iter().enumerate() {
@@ -624,7 +640,7 @@ fn paired_file_and_stack() {
         assert_eq!(rights, expected, "requested permissions on piece {piece}");
         let slot = owner.apply(frame, *rights).unwrap();
         let page = owner.observe(slot);
-        send_piece(&mut input, frame, &page);
+        send_piece(&mut input, frame, &page, *rights);
         let (record, _) = observed(&mut output, piece, page);
         records.push(record);
         pages.clear();

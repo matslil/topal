@@ -745,6 +745,8 @@ The [file and stack transfers](step-4-runtime-environments.md#carrying-requested
 carry the requested application permissions with the original storage facts.
 The [model provider](step-4-runtime-environments.md#proposing-pages-from-the-transfer-permissions)
 uses those permissions for each proposal and refuses a change on a later piece.
+The [compiled binding](step-4-runtime-environments.md#reading-the-original-permissions-from-topal)
+retains those rights with the first grant and supplies the proposal on readback.
 The [final request](step-4-runtime-environments.md#using-only-the-confirmed-stack-pages)
 takes counts and ranges from the completed stack even when the
 reservation includes an unused page.

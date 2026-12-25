@@ -1548,9 +1548,10 @@ It establishes no live mapping, process entry or byte delivery.
 
 ### Retaining the first assignment in Topal
 
-The [binding action](kernel/memory/image-binding.t) keeps the
+The original [binding action](kernel/memory/image-binding.t) kept the
 [first assignment](design/elf-placement.md#tk-linux-elf-frame-binding-001)
-in a separate 72-byte region. A second piece of the same page can
+in a separate 72-byte region. The [extended record](#reading-the-original-permissions-from-topal)
+also preserves permissions. A second piece of the same page can
 change its staging ticket without changing the saved assignment.
 The action checks the complete record and the current provider
 and grant before comparison or retirement.
@@ -1774,8 +1775,35 @@ the inactive model. Removing execute access from both interpreter
 observations still failed against the original segment at construction
 and launch. The two construction refusals, nine launch refusals,
 descriptor changes, startup values and retirement all matched.
-The model holds the proposals in Rust. This comparison exercises
+In this comparison Rust held the proposals. The test exercises
 synthetic pages and compiled Topal array operations only.
+
+### Reading the original permissions from Topal
+
+The [binding action](kernel/memory/image-binding.t) keeps all three
+permissions with the original grant and page in a [96-byte record](design/elf-placement.md#tk-linux-elf-frame-binding-001).
+It takes fifteen inputs. The [caller](tools/toolchain-gate-builder/tests/x86_64/image_bindings.c)
+checks each read against both a changed grant and a changed permission
+before comparing the original request. The [reader](tools/toolchain-gate-builder/tests/x86_64/paired_slots.rs)
+derives the complete proposal from the compiled record, checking the
+upper bound and all seven fields against the independent Rust model.
+The model still supplies the live grant observation.
+
+The [builder](tools/toolchain-gate-builder/tests/image_slots.rs)
+reproduced the object and checked its linked read-only data. Its
+SHA-256 was `f2a69701cc0c199bfb81057e2b13e66b2434e83dd2230b0dddf2a89e13391ede`.
+The arena bound was 30,560 bytes and the stack bound was 1,808 bytes.
+Both remained within the existing per-action limits.
+
+The exact `private_binding_bytes` selection passed 27 successful
+calls and 159 refusals under the [bounded Cargo profile](#passing-the-file-offers-to-two-storage-slots).
+It covered every permission combination, a sum beyond 64 bits,
+the old extent and a nonzero byte at every position. Each refused
+call left the complete storage and surrounding bytes unchanged.
+The 21 [short inputs](#retiring-slots-when-an-offer-ends-early)
+passed with the wider record. The portable action preserves exact
+rights even for a request without read access. The paired provider
+separately requires read access on this target.
 
 ### Distinguishing reader loss from a failed load
 

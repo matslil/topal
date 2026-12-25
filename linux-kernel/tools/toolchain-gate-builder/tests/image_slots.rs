@@ -113,7 +113,7 @@ fn build_caller(work: &Scratch) -> PathBuf {
         &tools,
         &binding_work,
         "image-binding",
-        12,
+        15,
         include_str!("../../../kernel/memory/image-binding.t"),
     );
     let page_bound = page.record.allocation.numeric.maximum_bytes;
@@ -157,7 +157,7 @@ fn private_binding_bytes() {
         output.status,
         String::from_utf8_lossy(&output.stderr)
     );
-    assert_eq!(output.stdout, b"binding accepted=9 refused=122\n");
+    assert_eq!(output.stdout, b"binding accepted=27 refused=159\n");
 }
 
 #[test]

@@ -370,9 +370,10 @@ static int paired_pages(void) {
         reset(4096);
     }
     for (unsigned piece = 0; piece < 7; ++piece) {
-        uint64_t p[8 + 3 * WORDS], binding[4];
+        uint64_t p[8 + 3 * WORDS], binding[4], rights[3];
         if (fread(p, sizeof p, 1, stdin) != 1 ||
-            fread(binding, sizeof binding, 1, stdin) != 1) {
+            fread(binding, sizeof binding, 1, stdin) != 1 ||
+            fread(rights, sizeof rights, 1, stdin) != 1) {
             clear_image(held, piece);
             fprintf(stderr, "retired %u slots after %u transfers\n", held, piece);
             return 1;
@@ -385,7 +386,7 @@ static int paired_pages(void) {
         select_slot(slot);
         current[slot] = k;
         held = slot + 1;
-        accept_image_binding(slot, p, binding);
+        accept_image_binding(slot, p, binding, rights);
         check(k, BEGIN, 0, 0, 0, 1);
         for (unsigned i = 0; i < WORDS; ++i) {
             const uint64_t *word = p + 8 + 3 * i;

@@ -727,18 +727,27 @@ aliases, install translations or authorize execution.
 ## TK-LINUX-ELF-FRAME-BINDING-001
 
 TK-DEC-659 keeps the [first assignment](#tk-linux-elf-image-frames-001)
-in a private 72-byte metadata region for each occupied slot. This
+in a private metadata region for each occupied slot. This
 storage is separate from the application page and the mutable staging
 record. The owner initializes it to zero and lends the exact extent
 as exclusive writable plain memory to the [instance action](instance-scoped-region-actions.md).
 
-Store nine unsigned 64-bit words in little-endian order. The first
+TK-DEC-663 extends the original nine words with the three
+[requested permissions](#tk-linux-elf-transfer-access-001).
+Use exactly 96 bytes. A 72-byte record cannot identify the original
+permissions and must fail closed. There is no conversion or reuse
+of a live record between these private formats.
+
+Store twelve unsigned 64-bit words in little-endian order. The first
 eight are lifetime, successor generation, first reservation ticket,
-slot, first page ticket, virtual base, provider and grant. The last
-word is the inclusive final byte index of the page. A new piece can
+slot, first page ticket, virtual base, provider and grant. Word nine
+is the inclusive final byte index of the page. The remaining words
+are read, write and execute, each zero or one. Reject simultaneous
+write and execute. Every target must separately check that it can
+provide exactly the requested access. A new piece can
 advance the staging ticket while retaining this entire binding.
 
-The twelve inputs are operation, the nine words in record order,
+The fifteen inputs are operation, the twelve words in record order,
 current provider and current grant. Require the same nonzero provider
 and grant as the independent current observation. Require positive
 lifetime, generation and first reservation ticket. Apply the
@@ -747,9 +756,9 @@ including the exclusive upper address bound. Check sums exactly.
 
 | Operation | Required contents | Result |
 | --- | --- | --- |
-| 0 Assign | Every byte zero | Store all nine words once. |
+| 0 Assign | Every byte zero | Store all twelve words once. |
 | 1 Compare | Every word matches | Leave the record unchanged. |
-| 2 Retire | Every word matches | Zero all nine words. |
+| 2 Retire | Every word matches | Zero all twelve words. |
 
 Reject any other operation. Validate all inputs and the complete
 prior record before the first store. A refused operation changes
@@ -758,6 +767,13 @@ exclude concurrent observers and withhold reuse after interruption
 or loss of authority. Require a comparison before using the binding
 for a later piece and on every inventory read. Erase the record only
 after verifying cleanup of both byte stores, while the grant is live.
+
+Derive the [target proposal](#tk-linux-elf-frame-targets-001) from
+the compared record. Take the provider, grant, virtual base and
+three rights from that read. Compute the exclusive limit by adding
+the inclusive final index and one to the base with checked arithmetic.
+Keep the current provider observation and the original segment and
+stack requirements independent of the stored data.
 
 This instance retains a local observation. The provider must still
 establish grant freshness and uniqueness, enforce the complete
