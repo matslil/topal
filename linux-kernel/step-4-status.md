@@ -232,6 +232,9 @@ the bitmap and table changes the final two sectors as expected.
 The [external extent decoder](step-4-root-block.md#checking-external-extent-branches)
 checks child ranges and retains their physical exclusions. Inode-only
 readers still refuse external maps.
+The [complete external walk](step-4-root-block.md#walking-the-complete-external-tree)
+checks each child against the inode seed before returning the
+initialized runs and occupied ranges.
 The [root block reader](step-4-root-block.md#mapping-root-data)
 checks inode-resident extents and group zero allocation before
 accepting one full synthetic directory block. The [directory reader](step-4-root-block.md#checking-the-first-directory-block)

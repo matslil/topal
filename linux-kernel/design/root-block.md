@@ -661,6 +661,28 @@ no runs. These structural checks alone establish neither a checksum
 nor allocation. The caller must retain the inode identity, geometry
 and known directory and metadata exclusions.
 
+TK-DEC-670 walks the external tree in logical order, one supplied
+block at a time. Retain the checked inode's checksum seed, filesystem
+block width, allowed block range, pending children, exclusions and
+initialized runs. Prepend newly checked children to the unvisited
+siblings. Each step consumes one child and can introduce only children
+of smaller depth. Every discovered block stays excluded for the
+remainder of this walk. No storage address grants permission to read.
+
+Require the exact pending request and one complete block of octets.
+Bound the declared capacity by the block before locating the checksum.
+Use CRC32C over the header and every capacity slot with the retained
+seed. The checksum and any bytes after it are outside that prefix.
+Only a matching receipt can add children or file runs. A missing,
+extra, reordered or invalid reply invalidates the walk. While any
+requests remain, expose neither initialized runs nor a final allocation
+map. A complete walk with no initialized runs is valid.
+
+The storage owner must still check allocation, bind each transfer
+to a fresh ticket and preserve one immutable file and device view.
+The tree reader alone cannot establish those facts or authorize
+file access.
+
 ## TK-EXT4-DIRECTORY-001
 
 TK-DEC-473 uses [linear directory blocks](../knowledge/common/kernel-design.md#lk-core-ext4-007--linear-directory-blocks)

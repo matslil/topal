@@ -975,6 +975,34 @@ modes and the hosted x86-64 builds, manifests and exact results at
 `-O0` and `-O2` under 512 MiB. These checks cover the contents of
 nodes, without any disk, allocation or checksum evidence.
 
+### Walking the complete external tree
+
+[TK-DEC-670](design/root-block.md#tk-ext4-external-tree-001) keeps
+the [walk](kernel/filesystems/ext4-tree.t) separate from the owner
+of each transfer. Two branches requested blocks 32, 45, 39, 20
+and 41 in that order. The first four replies exposed neither runs
+nor allocation ranges. The fifth exposed all six initialized runs
+in logical order. The unwritten run at blocks 80 and 81 stayed
+reserved. A sixth reply invalidated the result.
+
+The [comparisons](tools/device-tree/test_ext4_tree.py) used 1,024-byte
+blocks with full and reduced capacities. Changing the last unused
+slot or the checksum failed. A change after the checksum passed.
+An out-of-range byte even in that padding failed. The 42 receipt,
+sibling and descendant cases also checked every request field, a
+wrong seed, a cycle, a reused sibling address, a stale final leaf
+and a failed attempt to resume after rejection.
+
+The first caller did not select both dependencies in every mode.
+It now compares a seeded CRC and the inode-only decision directly.
+The compiler declined concatenating the larger rows and capturing
+functions in the status helper. Ordered appends and direct calls
+preserved the expected results. All four methods passed directory
+and file interpretation, hosted x86-64 builds, manifests and exact
+answers at `-O0` and `-O2` under 512 MiB. The supplied blocks were
+synthetic. This walk alone cannot establish bitmap allocation or
+a stable filesystem view.
+
 ## Mapping root data
 
 [TK-EXT4-BLOCK-001](design/root-block.md#tk-ext4-block-001) starts from

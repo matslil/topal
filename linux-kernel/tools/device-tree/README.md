@@ -628,6 +628,16 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4Tree.test_root Ext4Tree.test_index Ext4Tree.test_leaf
 ```
 
+For the [complete walk](../../step-4-root-block.md#walking-the-complete-external-tree)
+also review the checksum and tree modules. The caller checks both
+dependencies directly. Expect five requests and six initialized
+runs. A failed last receipt must withhold every earlier run.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_tree.py -f -v \
+  Ext4Tree.test_walk Ext4Tree.test_receipts Ext4Tree.test_siblings Ext4Tree.test_descendants
+```
+
 ## Check the data ranges of an open file
 
 Review the [inode leaf cases](test_ext4_extents.py) and the [open
