@@ -264,6 +264,13 @@ static void boundaries(void) {
     retire(k, 0);
 }
 
+static void retire_loader(const struct Key last[2]) {
+    for (unsigned slot = 0; slot < 2; ++slot) {
+        select_slot(slot);
+        retire(last[slot], 0);
+    }
+}
+
 /* The integration case supplies only typed scalar data from slot-offers.t.
    The test fixes the number of transfers, extents and operation order. */
 static int loader_pages(void) {
@@ -300,6 +307,20 @@ static int loader_pages(void) {
         assert(fwrite(storage + 1, extent, 1, stdout) == 1);
         assert(fflush(stdout) == 0);
     }
+    /* A request must match both held slots before either is returned. */
+    uint64_t request[5];
+    if (fread(request, sizeof request, 1, stdin) != 1) {
+        retire_loader(last);
+        return 1;
+    }
+    for (unsigned slot = 0; slot < 2; ++slot) {
+        const struct Key k = last[slot];
+        if (request[0] != k.life || request[1] != k.generation || request[2] != k.first ||
+            request[3] != 2 || request[4] != k.width || k.slot != slot) {
+            retire_loader(last);
+            return 2;
+        }
+    }
     /* Recheck the first page after the second is fully stored. */
     for (unsigned slot = 0; slot < 2; ++slot) {
         select_slot(slot);
@@ -311,10 +332,7 @@ static int loader_pages(void) {
     /* Hold both slots through the independent inventory comparison. */
     assert(fflush(stdout) == 0);
     assert(getchar() == EOF && !ferror(stdin));
-    for (unsigned slot = 0; slot < 2; ++slot) {
-        select_slot(slot);
-        retire(last[slot], 0);
-    }
+    retire_loader(last);
     assert(accepted == 260 && refused == 4);
     return 0;
 }

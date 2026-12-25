@@ -2000,6 +2000,34 @@ hosted x86-64 builds, manifests and exact results at `-O0` and
 `-O2` under 512 MiB. The observations were synthetic. These checks
 cannot establish physical backing or freshness.
 
+### Waiting for the file inventory request
+
+The [two-slot caller](tools/toolchain-gate-builder/tests/x86_64/slot-offers.t)
+now uses the [loader request](design/elf-placement.md#tk-linux-elf-image-inventory-001)
+to decide when records become inventory. A wrong fourth receipt
+produced no request. Four valid receipts produced lifetime 31,
+generation 8, first ticket 21, two slots and a width of 128 bytes.
+The [storage test](tools/toolchain-gate-builder/tests/x86_64/image_slots.c)
+checked those values against both held slots before it returned
+either final record. The loader accepted the two fresh observations.
+
+The [comparison](tools/toolchain-gate-builder/tests/image_slots.rs)
+repeated the same four writes in seven fresh processes. It omitted
+the request, dropped the last byte or changed one of the five words
+at a time. Every process returned only the four write acknowledgements
+and checked erasure of both arrays. The test still fixes the size
+of each record and the maximum number of input records.
+
+The interpreter treated the first multiline fold body as a task
+declaration and could not resolve the image type through the test
+library. Small functions now route the records using only the public
+request and receipt operations. The exact `loader_to_private_slots`
+test passed with the interpreted loader and compiled storage.
+The eight offline storage cases passed under the 1,455 MiB ceiling.
+The separate full six-slot exchange was outside that selection.
+This comparison covers ordinary arrays. It leaves physical ownership,
+access authorization and application execution open.
+
 ### Distinguishing reader loss from a failed load
 
 The [two readers](tools/device-tree/README.md#check-entry-from-private-reads)

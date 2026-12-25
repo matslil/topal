@@ -9,8 +9,8 @@ backing is policy elf-loads private-image-backing
 stage is policy elf-loads image-write-begin
 confirm is policy elf-loads image-write-finish
 transfer is policy elf-loads image-write-transfer
-inventory is policy elf-loads private-slot-pages
-deliver is policy elf-loads private-image-delivery
+inventory is policy elf-loads private-image-inventory
+deliver is policy elf-loads private-image-receive
 
 no-rows : List (Int, Int, Int, Int, Int, Int, Int) is Empty
 no-files : List (Int, Int, Int) is Empty
@@ -50,7 +50,8 @@ no-facts : Optional ((Int, Int, Int, Int, Int, Int, Int, Int), (Boolean, Boolean
 no-words : List (Int, Int, Int) is Empty
 no-storage : Optional (Int, Int, Int, Int) is None
 no-transfer is (no-facts, no-words)
-refused is (no-transfer, no-storage)
+no-request : Optional ((Int, Int, Int, Int), Int) is None
+refused is ((no-transfer, no-storage), no-request)
 no-pages : List List Int is Empty
 layout : List (Int, Int, Int, Int, Int, Int, Int, Int, Int) is Empty
 segments is layout append (8, 41, 0, 4, 122, 129, 260, 128, 5)
@@ -92,23 +93,28 @@ storage is fn (
 response : Function is { request, (key, data) } ((ticket is request ticket, bytes is file-answer request), key, data)
 next-write : Function is { image, prior } stage ((image, live), response (ask (image, live), storage (backing (image, live), prior)))
 
-preceding is fn (data : List Int, stop : Int) -> List Int
-  stop < 192
-    true then empty
-    false then data select-index ((stop - 192) .. stop)
+# TK-LINUX-ELF-IMAGE-INVENTORY-001. Let the loader decide when to
+# switch from confirming writes to collecting fresh observations.
+route is fn (
+  request : Optional ((Int, Int, Int, Int), Int), record : List Int
+) -> Record (writes : List List Int, pages : List List Int)
+  request
+    None then (writes is no-pages append record, pages is no-pages)
+    Some fields then (writes is no-pages, pages is no-pages append record)
 
-# Recompute the pure loader state from the available prefix. The
-# final two records are independent inventory reads, never writes.
-advance is fn ((data : List Int, size : Int)) -> ((Optional ((Int, Int, Int, Int, Int, Int, Int, Int), (Boolean, Boolean, Boolean)), List (Int, Int, Int)), Optional (Int, Int, Int, Int))
-  starts is collect (0 iterate ({ i } i + 192) take-while ({ i } (i < size) and (i < 768)))
-  loaded is starts fold initial { image, i } confirm (next-write (image, preceding (data, i)), (live, data select-index (i .. (i + 192))))
-  pending is next-write (loaded, preceding (data, size))
-  records is no-pages append (data select-index (768 .. 960)) append (data select-index (960 .. 1152))
-  report is (receipt is Some (tail-key, 24, 512, 640), rows is segments, pages is inventory (128, records))
-  result is deliver ((loaded, live), report)
-  size = 1152
-    true then (no-transfer, result storage)
-    false then (transfer (pending, live), no-storage)
+acknowledge : Function is { (image, prior), item } (confirm (next-write (image, prior), (live, item)), item)
+observe : Function is { (held, records), piece } ((piece writes) fold held acknowledge, records concat (piece pages))
+unpack : Function is { ((image, prior), records) } (image is image, prior is prior, records is records)
+advance is fn ((data : List Int, size : Int)) -> (((Optional ((Int, Int, Int, Int, Int, Int, Int, Int), (Boolean, Boolean, Boolean)), List (Int, Int, Int)), Optional (Int, Int, Int, Int)), Optional ((Int, Int, Int, Int), Int))
+  starts is collect (0 iterate ({ i } i + 192) take-while ({ i } i < size))
+  collected is starts fold ((initial, empty), no-pages) { seen, i } observe (seen, route (inventory ((unpack seen) image, live), data select-index (i .. (i + 192))))
+  state is unpack collected
+  pending is next-write (state image, state prior)
+  report is (receipt is Some (tail-key, 24, 512, 640), rows is segments, records is state records)
+  result is deliver ((state image, live), report)
+  empty? (state records)
+    true then ((transfer (pending, live), no-storage), inventory (state image, live))
+    false then ((no-transfer, result storage), no-request)
 
 # The interpreter's application input is text. Each byte occupies
 # three decimal digits. Reject incomplete groups and values above 255.
@@ -127,10 +133,10 @@ digit-step is fn ((bytes : List Int, size : Int, n : Int, count : Int), c : Char
     None then (bytes, -1, 0, 0)
     Some value then add-digit (bytes, size, n * 10 + value, count)
 
-reply is fn ((bytes : List Int, size : Int, n : Int, count : Int)) -> ((Optional ((Int, Int, Int, Int, Int, Int, Int, Int), (Boolean, Boolean, Boolean)), List (Int, Int, Int)), Optional (Int, Int, Int, Int))
+reply is fn ((bytes : List Int, size : Int, n : Int, count : Int)) -> (((Optional ((Int, Int, Int, Int, Int, Int, Int, Int), (Boolean, Boolean, Boolean)), List (Int, Int, Int)), Optional (Int, Int, Int, Int)), Optional ((Int, Int, Int, Int), Int))
   (count = 0) and ((size >= 0) and ((size % 192) = 0))
     true then advance (bytes, size)
     false then refused
 
-solve is fn (text : String) -> ((Optional ((Int, Int, Int, Int, Int, Int, Int, Int), (Boolean, Boolean, Boolean)), List (Int, Int, Int)), Optional (Int, Int, Int, Int))
+solve is fn (text : String) -> (((Optional ((Int, Int, Int, Int, Int, Int, Int, Int), (Boolean, Boolean, Boolean)), List (Int, Int, Int)), Optional (Int, Int, Int, Int)), Optional ((Int, Int, Int, Int), Int))
   reply ((collect (characters text)) fold (empty, 0, 0, 0) { state, c } digit-step (state, c))

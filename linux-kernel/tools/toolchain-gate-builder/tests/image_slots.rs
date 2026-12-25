@@ -226,6 +226,7 @@ fn policy_library() -> Scratch {
 
 enum Reply<T = Vec<u8>> {
     Transfer(T),
+    Inventory(Vec<u8>),
     Delivered,
     Refused,
 }
@@ -253,8 +254,9 @@ fn loader_bytes(root: &Scratch, observations: &[u8]) -> Reply {
     let result = Interpreter::new()
         .evaluate(request, &mut std::io::sink())
         .unwrap_or_else(|error| panic!("{error}"));
-    transfer_or_decision(
-        &result,
+    let response = tuple(&result, 2);
+    let reply = transfer_or_decision(
+        &response[0],
         16,
         |header, words| {
             let (frame, rights) = page_transfer(header, words);
@@ -266,7 +268,23 @@ fn loader_bytes(root: &Scratch, observations: &[u8]) -> Reply {
             append_words(&mut bytes, tuple(storage, 4));
             assert_eq!(bytes, [31_u64, 8, 21, 2].map(u64::to_le_bytes).concat());
         },
-    )
+    );
+    let Value::Optional { payload, .. } = &response[1] else {
+        panic!("expected an inventory request or None");
+    };
+    let Some(request) = payload else {
+        return reply;
+    };
+    assert!(matches!(reply, Reply::Refused));
+    let request = tuple(request, 2);
+    let mut bytes = Vec::new();
+    append_words(&mut bytes, tuple(&request[0], 4));
+    append_words(&mut bytes, &request[1..]);
+    assert_eq!(
+        bytes,
+        [31_u64, 8, 21, 2, 128].map(u64::to_le_bytes).concat()
+    );
+    Reply::Inventory(bytes)
 }
 
 fn page_transfer(header: &Value, words: &[Value]) -> (Vec<u8>, [bool; 3]) {
@@ -349,6 +367,18 @@ fn expected_records() -> [[u8; 192]; 4] {
     records
 }
 
+fn start_loader(work: &Scratch, program: &std::path::Path) -> Caller {
+    Caller(
+        Command::new(program)
+            .arg("loader")
+            .current_dir(&work.0)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    )
+}
+
 #[test]
 fn loader_to_private_slots() {
     let root = policy_library();
@@ -356,15 +386,9 @@ fn loader_to_private_slots() {
     let mut reply = loader_values(&root, &[]);
     assert!(matches!(reply, Reply::Transfer(_)));
     let work = Scratch::new();
-    let mut caller = Caller(
-        Command::new(build_caller(&work))
-            .arg("loader")
-            .current_dir(&work.0)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap(),
-    );
+    let program = build_caller(&work);
+    let mut caller = start_loader(&work, &program);
+    let mut sent = Vec::new();
     let expected = expected_records();
     let mut input = caller.0.stdin.take().unwrap();
     let mut output = caller.0.stdout.take().unwrap();
@@ -373,13 +397,16 @@ fn loader_to_private_slots() {
             panic!("missing file transfer {piece}");
         };
         input.write_all(frame).unwrap();
+        sent.extend_from_slice(frame);
         output.read_exact(&mut records[piece]).unwrap();
         assert_eq!(records[piece], expected[piece]);
-        if piece < 3 {
-            reply = loader_values(&root, &records[..=piece]);
-        }
+        reply = loader_values(&root, &records[..=piece]);
     }
     // The final inventory comes from new observations of both arrays.
+    let Reply::Inventory(request) = reply else {
+        panic!("missing inventory request after the last write");
+    };
+    input.write_all(&request).unwrap();
     for slot in 0..2 {
         output.read_exact(&mut records[4 + slot]).unwrap();
         assert_eq!(records[4 + slot], expected[2 + slot]);
@@ -388,6 +415,33 @@ fn loader_to_private_slots() {
     drop(input);
     assert_eq!(output.read(&mut [0]).unwrap(), 0);
     assert!(caller.0.wait().unwrap().success());
+
+    // TK-LINUX-ELF-IMAGE-INVENTORY-001. A missing, short or mismatched
+    // request leaves only the four write acknowledgements on the pipe.
+    let reject = |bytes: &[u8], code| {
+        let mut caller = start_loader(&work, &program);
+        let mut input = caller.0.stdin.take().unwrap();
+        input.write_all(&sent).unwrap();
+        input.write_all(bytes).unwrap();
+        drop(input);
+        let mut replies = Vec::new();
+        caller
+            .0
+            .stdout
+            .take()
+            .unwrap()
+            .read_to_end(&mut replies)
+            .unwrap();
+        assert_eq!(caller.0.wait().unwrap().code(), Some(code));
+        assert_eq!(replies, expected.as_flattened());
+    };
+    reject(&[], 1);
+    reject(&request[..request.len() - 1], 1);
+    for field in 0..5 {
+        let mut changed = request.clone();
+        changed[8 * field] ^= 1;
+        reject(&changed, 2);
+    }
 
     // Alter only copies in the comparison. A stale zero-fill ticket
     // must block the next transfer even when both pages look identical.
@@ -403,6 +457,10 @@ fn loader_to_private_slots() {
     assert!(matches!(loader_values(&root, &stale), Reply::Refused));
     let mut wrong_last = records;
     wrong_last[3][24] = 0;
+    assert!(matches!(
+        loader_values(&root, &wrong_last[..4]),
+        Reply::Refused
+    ));
     assert!(matches!(loader_values(&root, &wrong_last), Reply::Refused));
     assert!(matches!(
         loader_values(&root, &records[..5]),

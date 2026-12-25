@@ -777,6 +777,9 @@ without issuing a second initial request or exposing partial bytes.
 The [file inventory request](step-4-runtime-environments.md#requesting-the-occupied-file-slots)
 uses the original reservation, occupied slot count and retained page
 width. The owner checks fresh records with the same live image.
+The [two-slot comparison](step-4-runtime-environments.md#waiting-for-the-file-inventory-request)
+withholds both final observations on a missing, short or mismatched
+request and checks that both arrays are cleared.
 The [final request](step-4-runtime-environments.md#using-only-the-confirmed-stack-pages)
 takes counts and ranges from the completed stack even when the
 reservation includes an unused page.
