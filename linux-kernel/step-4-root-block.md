@@ -1327,6 +1327,21 @@ Both comparisons and the earlier scan, two-block walk and uninitialized
 block bitmap cases passed both interpreter modes, x86-64 builds,
 manifest checks and results at `-O0` and `-O2` under 512 MiB.
 
+## Looking up an inode in another group
+
+[TK-DEC-686](design/root-block.md#tk-ext4-lookup-001) takes a name
+from a completed grouped listing. The [four member cases](tools/device-tree/test_ext4_groups.py)
+passed in both interpreter modes and both hosted x86-64 profiles.
+The same listing selected byte 26624 for inode 65 and byte 45056
+for inode 141. Only a verified set bit exposed the latter's slot
+at byte 49152. Its inode reported a regular file despite the directory
+hint. The tests also cover stale tickets and views, incorrect offsets,
+damaged bytes, a different inode and an intact bitmap with the bit clear.
+
+A missing name gave a definite negative. A bad component, unfinished
+walk or failed allocation check gave no answer. These synthetic replies
+exercise metadata selection only. No file data or device was read.
+
 ## Mapping root data
 
 [TK-EXT4-BLOCK-001](design/root-block.md#tk-ext4-block-001) starts from

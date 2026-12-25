@@ -275,7 +275,9 @@ bitmap was in group zero. The [continuing walk](step-4-root-block.md#crossing-gr
 also switches allocation maps within one contiguous extent and
 publishes the listing only after both blocks pass. The
 [inode bitmap request](step-4-root-block.md#finding-the-inode-bitmap-across-groups)
-now uses the retained descriptor for the inode's group. Name lookup
+now uses the retained descriptor for the inode's group. A
+[lookup in a completed listing](step-4-root-block.md#looking-up-an-inode-in-another-group)
+also checks that bitmap before exposing the target slot. Exact searches
 and regular file reads still require local storage.
 
 The [root block reader](step-4-root-block.md#mapping-root-data)
@@ -484,7 +486,7 @@ The [descriptor path](step-4-source-descriptors.md#reading-a-regular-root-member
 requires both an exact byte receipt and the matching target result
 before advancing an alias. Live permission
 checks, user copies, stable media, indexed directories,
-external directory extent nodes, multi-group lookups and regular files,
+external directory extent nodes, multi-group exact searches and file data,
 live partition discovery, queue
 operation, full filesystem validation and a live root mount remain open.
 

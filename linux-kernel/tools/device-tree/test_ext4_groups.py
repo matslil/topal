@@ -8,9 +8,9 @@ from test_ext4 import REGION, HeaderComparison
 from test_ext4_allocation import BITS, BITMAP_CRC
 from test_ext4_blocks import ONES, SMALL, marked
 from test_ext4_descriptor import SEED
-from test_ext4_directory import DirectoryComparison, change, entries, expected, sealed_leaf
+from test_ext4_directory import DirectoryComparison, change, entries, expected, record, sealed_leaf
 from test_ext4_extents import leaf
-from test_ext4_inode import descriptor, inode
+from test_ext4_inode import GENERATION, descriptor, inode
 from test_ext4_integrity import sealed
 from test_ext4_iteration import HEAD, LINUX, TAIL, plan
 
@@ -268,14 +268,14 @@ fetch is filesystems ext4 directory-block-read
 done is finish (start, Some (facts, 15, 2080, 32, one))
 """, changes={0: 128, 4: 122}, physical=64, count=2)
 
-    def walk(self, cases, *, tail=TAIL, count=2):
+    def walk(self, cases, *, tail=TAIL, count=2, extra="", inode_crc=0):
         # One contiguous extent ends its first block just before group 2.
         left = marked({65, 66, 128}, first=65)
         right = marked({129, *range(186, 193)}, first=129)
         one = descriptor(1, bitmap=25, allocation=26, start=27, width=32,
                          block_crc=crc32c(left, SEED))
         two = descriptor(2, bitmap=43, allocation=44, start=45, width=32,
-                         block_crc=crc32c(right, SEED))
+                         block_crc=crc32c(right, SEED), bitmap_crc=inode_crc)
         source = (self.bind("one", one) + self.bind("two", two)
                   + self.bind("left", left) + self.bind("right", right)
                   + DirectoryComparison.bind_block(self, "first", HEAD)
@@ -296,7 +296,7 @@ first-map is receive ((initial, 17, 1024), Some (facts, 17, 25600, 1024, left co
 first-block is receive ((first-map, 18, 1024), Some (facts, 18, 131072, 1024, first))
 last-map is receive ((first-block, 19, 1024), Some (facts, 19, 44032, 1024, right concat padding))
 last-block is receive ((last-map, 20, 1024), Some (facts, 20, 132096, 1024, second))
-""", physical=128, count=count)
+""" + extra, physical=128, count=count)
 
     def test_walk(self):
         self.walk([
@@ -313,7 +313,10 @@ last-block is receive ((last-map, 20, 1024), Some (facts, 20, 132096, 1024, seco
             ("visible last-map", "None"),
             ("visible last-block", display(Some(LINUX))),
             ("query (last-block, (21, 1024))", "None"),
-            ("lookup (last-block, name)", "UnavailableLookup"),
+            ("filesystems ext4 member-found? (lookup (last-block, name))", "None"),
+            ("filesystems ext4 member-read (lookup (last-block, name), (21, 256))", "None"),
+            ("filesystems ext4 member-map-read (lookup (last-block, name), (21, 8))",
+             display(Some((REGION, (21, 4096, 8, 8))))),
         ])
 
     def test_late(self):
@@ -358,6 +361,86 @@ probe is filesystems ext4 scanned-inode-map-read
             ("ready? done", "true"),
             ("probe (done, (66, 17, 8))", display(Some((REGION, (17, 26624, 8, 8))))),
         ], flags=5, changes={224: 65})
+
+    def member(self, cases, extra="", *, occupied=True, number=141, slot=None):
+        # The hint says directory. Only the inode can establish the actual mode.
+        tail = sealed_leaf(record(0, b"", 0, 12) + record(number, b"shell", 2)
+                           + record(65, b"alt", 0) + record(0, b"", 0, 972))
+        bits = marked({13, 64} if occupied else {12, 14, 64})
+        if slot is None:
+            slot = inode(number, mode=0o100755, size=5, mapping=leaf((0, 1, 150)))
+        source = (self.bind("target-map", bits) + self.bind("object", slot)
+                  + self.bind("other", b"alt") + self.bind("absent", b"lost")
+                  + self.bind("invalid", b"/"))
+        self.walk(cases, tail=tail, inode_crc=crc32c(bits, SEED), extra=source + """
+check-name is filesystems ext4 member-found?
+map-query is filesystems ext4 member-map-read
+allocate is filesystems ext4 member-map-return
+request is filesystems ext4 member-read
+accept is filesystems ext4 member-target
+info is filesystems ext4 target-info
+hit is lookup (last-block, name)
+key is (hit, 21, 8)
+receipt is Some (facts, 21, 45056, 8, target-map)
+selected is allocate (key, receipt)
+slot-key is (selected, 22, 256)
+target is accept (slot-key, Some (facts, 22, 49152, 256, object))
+""" + extra)
+
+    def test_member(self):
+        meta = (8, 0o100755, 2, 5, 0x80000, GENERATION)
+        self.member([
+            ("check-name (lookup (first-block, name))", "None"),
+            ("check-name (lookup (last-block, absent))", "Some false"),
+            ("check-name (lookup (last-block, invalid))", "None"),
+            ("map-query (lookup (last-block, other), (21, 8))",
+             display(Some((REGION, (21, 26624, 8, 8))))),
+            ("check-name hit", "None"),
+            ("request (hit, (22, 256))", "None"),
+            ("map-query (hit, (21, 8))", display(Some((REGION, (21, 45056, 8, 8))))),
+            ("check-name selected", "Some true"),
+            ("map-query (selected, (22, 8))", "None"),
+            ("request (selected, (22, 256))", display(Some((REGION, (22, 49152, 256, 256))))),
+            ("info target", display(Some((b"shell", 141, 4, meta)))),
+        ])
+
+    def test_member_tickets(self):
+        self.member([
+            (f"map-query (hit, ({ticket}, 8))", "None")
+            for ticket in range(11, 21)
+        ] + [
+            (f"request (selected, ({ticket}, 256))", "None")
+            for ticket in range(11, 22)
+        ] + [
+            ("map-query (hit, (21, 7))", "None"),
+            ("check-name (allocate ((hit, 17, 8), Some (facts, 17, 45056, 8, target-map)))", "None"),
+            ("request (selected, (22, 255))", "None"),
+            ("request (selected, (22, 256))", display(Some((REGION, (22, 49152, 256, 256))))),
+        ])
+
+    def test_member_replies(self):
+        self.member([
+            ("check-name (allocate (key, Some (facts, 21, 26624, 8, target-map)))", "None"),
+            ("check-name (allocate (key, Some (facts, 21, 45056, 8, changed)))", "None"),
+            ("check-name (allocate (key, Some (old, 21, 45056, 8, target-map)))", "None"),
+            ("check-name (allocate (key, Some (facts, 20, 45056, 8, target-map)))", "None"),
+            ("info (accept (slot-key, Some (facts, 22, 49152, 256, wrong)))", "None"),
+            ("info (accept (slot-key, Some (facts, 22, 49151, 256, object)))", "None"),
+            ("info (accept (slot-key, Some (old, 22, 49152, 256, object)))", "None"),
+            ("info (accept ((selected, 19, 256), Some (facts, 19, 49152, 256, object)))", "None"),
+            ("check-name selected", "Some true"),
+        ], self.bind("wrong", inode(140, mode=0o100755, size=5)) + """
+changed is (target-map select-index (0 .. 7)) append 0
+old is (7, 2, 1048576, 2097152, 512, 512)
+""")
+
+    def test_member_free(self):
+        self.member([
+            ("map-query (hit, (21, 8))", display(Some((REGION, (21, 45056, 8, 8))))),
+            ("check-name selected", "None"),
+            ("request (selected, (22, 256))", "None"),
+            ("info target", "None"),
+        ], occupied=False)
 
 
 if __name__ == "__main__":

@@ -902,6 +902,14 @@ holds 64 inodes. The first inode of group one is number 65.
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_groups.py -f -v Ext4Groups.test_inode_groups Ext4Groups.test_inode_refusals
 ```
 
+Check [which inode a grouped listing selects](../../step-4-root-block.md#looking-up-an-inode-in-another-group).
+Observe the bitmap request, the separate slot request and the distinction
+between a missing name and an unverified inode.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_groups.py -f -v Ext4Groups.test_member Ext4Groups.test_member_tickets Ext4Groups.test_member_replies Ext4Groups.test_member_free
+```
+
 The [allocation and read cases](test_ext4_blocks.py) reuse the
 [synthetic root](#check-a-root-allocation). Check the staged source
 files and the expected replies first. In the 1 KiB example, bits 57

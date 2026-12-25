@@ -872,6 +872,7 @@ pub GroupScan is Union
 # prefix, empty at the root and ending in a slash below it.
 WalkEntry is Union
   GroupedListing : GroupScan
+  GroupedMember : (GroupScan, InodeMap)
   DirectoryAt : (InodeMap, Root, (Int, Int, List Int, List (Int, Int), List Int), WalkQuery)
 
 directory-path is fn (
@@ -904,12 +905,12 @@ directory-query is fn (
 entry-query is fn (entry : WalkEntry) -> WalkQuery
   entry
     DirectoryAt fields then directory-query fields
-    GroupedListing scan then ListingNames
+    otherwise ListingNames
 
 entry-path is fn (entry : WalkEntry) -> (Int, Int, List Int, List (Int, Int), List Int)
   entry
     DirectoryAt fields then directory-path fields
-    GroupedListing scan then root-path 2
+    otherwise root-path 2
 
 anchor-pair is fn (
   (current : Int, parent : Int, visited : List Int, ranges : List (Int, Int), prefix : List Int)
@@ -2339,6 +2340,7 @@ resume-block is fn (
   entry
     DirectoryAt fields then walk-plan ((entry, logical, length, tickets, starts), walk-block (fields, logical))
     GroupedListing scan then walk-plan ((entry, logical, length, tickets, starts), grouped-root-block (scan, logical))
+    GroupedMember fields then UnavailableWalk
 
 resume-position is fn (
   (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, rows : List (Int, Int, Int, List Int), action : WalkRead)
@@ -2386,6 +2388,7 @@ pub root-walk-failed? is fn (walk : RootWalk) -> Boolean
 pub RootLookup is Union
   UnavailableLookup
   MissingMember
+  AwaitingMemberMap : (GroupScan, List Int, List Int, Int, Int)
   SelectedMember : (WalkEntry, List Int, List Int, Int, Int)
 
 ordinary-group? is fn ((primary : Primary, group : Int, serial : Int, row : List Int), number : Int) -> Boolean
@@ -2424,6 +2427,10 @@ selected-map is fn (entry : WalkEntry, number : Int) -> InodeMap
   entry
     DirectoryAt fields then unvisited-map (fields, number)
     GroupedListing scan then UnavailableMap
+    GroupedMember fields then grouped-member-map (fields, number)
+
+grouped-member-map is fn ((scan : GroupScan, observation : InodeMap), number : Int) -> InodeMap
+  member-map (observation, number)
 
 selected-member is fn (
   (entry : WalkEntry, tickets : List Int, name : List Int, number : Int, hint : Int),
@@ -2440,12 +2447,97 @@ choose-member is fn (
     false then MissingMember
     true then selected-member ((entry, tickets, name, number, hint), selected-map (entry, number))
 
+# TK-DEC-686. The walk already excludes the scan tickets while
+# reading. Carry them forward explicitly once a target is selected.
+descriptor-tickets is fn (
+  (prior : Int, descriptor : Int, allocation : Int, slot : Int), rows : List (Int, List Int)
+) -> List Int
+  initial is initial-tickets (prior, descriptor, allocation, slot)
+  rows fold initial { seen, (serial, row) } append-descriptor (seen, (descriptor, serial))
+
+append-descriptor is fn (seen : List Int, (first : Int, serial : Int)) -> List Int
+  first = serial
+    true then seen
+    false then seen append serial
+
+group-hit is fn (
+  (primary : Primary, tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int)),
+  (scan : GroupScan, history : List Int, name : List Int, number : Int, hint : Int)
+) -> RootLookup
+  descriptor is scan-ordinary ((primary, rows), number)
+  prior is descriptor-tickets (tickets, rows)
+  inode-table descriptor
+    ReadyTable fields then AwaitingMemberMap (scan, prior concat history, name, number, hint)
+    otherwise UnavailableLookup
+
+choose-grouped is fn (
+  (scan : GroupScan, tickets : List Int, name : List Int), (found : Boolean, number : Int, hint : Int)
+) -> RootLookup
+  found
+    false then MissingMember
+    true then checked-group-hit (scan, (tickets, name, number, hint))
+
+checked-group-hit is fn (
+  scan : GroupScan, (tickets : List Int, name : List Int, number : Int, hint : Int)
+) -> RootLookup
+  scan
+    InvalidGroups then UnavailableLookup
+    GroupRows fields then group-hit (fields, (scan, tickets, name, number, hint))
+
+lookup-grouped is fn (
+  (scan : GroupScan, tickets : List Int, name : List Int), result : Optional (Boolean, Int, Int)
+) -> RootLookup
+  result
+    None then UnavailableLookup
+    Some found then choose-grouped ((scan, tickets, name), found)
+
+member-map-descriptor is fn (
+  (scan : GroupScan, tickets : List Int, number : Int), ticket : Int
+) -> Descriptor
+  tickets contains-entry ticket
+    true then UnavailableDescriptor
+    false then scanned-inode (scan, (number, ticket))
+
+member-map-request is fn (
+  (scan : GroupScan, tickets : List Int, name : List Int, number : Int, hint : Int),
+  (ticket : Int, space : Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  descriptor is member-map-descriptor ((scan, tickets, number), ticket)
+  inode-bitmap-read (descriptor, (ticket, space))
+
+pub member-map-read is fn (
+  lookup : RootLookup, input : (Int, Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+  lookup
+    AwaitingMemberMap fields then member-map-request (fields, input)
+    otherwise absent
+
+receive-member-map is fn (
+  (scan : GroupScan, tickets : List Int, name : List Int, number : Int, hint : Int),
+  (ticket : Int, space : Int, reply : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
+) -> RootLookup
+  descriptor is member-map-descriptor ((scan, tickets, number), ticket)
+  observed is inode-bitmap ((descriptor, ticket, space), reply)
+  checked is member-map (observed, number)
+  entry is GroupedMember (scan, checked)
+  selected-member ((entry, tickets append ticket, name, number, hint), checked)
+
+pub member-map-return is fn (
+  (lookup : RootLookup, ticket : Int, space : Int), reply : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
+) -> RootLookup
+  lookup
+    AwaitingMemberMap fields then receive-member-map (fields, (ticket, space, reply))
+    otherwise UnavailableLookup
+
 lookup-complete is fn (
   (entry : WalkEntry, tickets : List Int, rows : List (Int, Int, Int, List Int)), name : List Int
 ) -> RootLookup
+  result is filesystems ext4-directory component (rows, name)
   entry
-    GroupedListing scan then UnavailableLookup
-    DirectoryAt fields then lookup-local ((entry, tickets, name), filesystems ext4-directory component (rows, name))
+    GroupedListing scan then lookup-grouped ((scan, tickets, name), result)
+    GroupedMember fields then UnavailableLookup
+    DirectoryAt fields then lookup-local ((entry, tickets, name), result)
 
 lookup-local is fn (
   (entry : WalkEntry, tickets : List Int, name : List Int), result : Optional (Boolean, Int, Int)
@@ -2488,6 +2580,7 @@ pub member-found? is fn (lookup : RootLookup) -> Optional Boolean
   absent : Optional Boolean is None
   lookup
     UnavailableLookup then absent
+    AwaitingMemberMap fields then absent
     MissingMember then Some false
     SelectedMember fields then Some true
 
@@ -2731,6 +2824,7 @@ after-search-block is fn (walk : RootWalk, grant : (Int, Int, Int)) -> Component
     MissingMember then TrackedComponent (walk, AbsentComponent)
     SelectedMember fields then schedule-member ((walk, lookup), grant)
     UnavailableLookup then schedule-block (walk, grant)
+    AwaitingMemberMap fields then UnusableComponent
 
 finish-component is fn ((walk : RootWalk, remaining : (Int, Int, Int)), inode : Inode) -> ComponentLoad
   inode-summary inode
@@ -2896,7 +2990,7 @@ containing-map is fn (entry : WalkEntry) -> List Int
   empty : List Int is Empty
   entry
     DirectoryAt fields then parent-map fields
-    GroupedListing scan then empty
+    otherwise empty
 
 file-record is fn (
   (table : InodeTable, number : Int, ticket : Int, seed : Int, bytes : List Int),
@@ -2912,6 +3006,13 @@ file-record is fn (
 file-member is fn (
   (entry : WalkEntry, tickets : List Int, name : List Int, number : Int, hint : Int),
   (inode : Inode, length : Int, flags : Int)
+) -> FileSource
+  entry
+    DirectoryAt fields then local-file-member (inode, (entry, tickets, number, length, flags))
+    otherwise NoFileSource
+
+local-file-member is fn (
+  inode : Inode, (entry : WalkEntry, tickets : List Int, number : Int, length : Int, flags : Int)
 ) -> FileSource
   inode
     ChecksummedInode fields then file-record (fields, (entry, tickets, number, length, flags))
@@ -3974,6 +4075,13 @@ child-table is fn (
 child-member is fn (
   (parent : WalkEntry, tickets : List Int, name : List Int, number : Int, hint : Int), inode : Inode
 ) -> Descent
+  parent
+    DirectoryAt fields then local-child (inode, (parent, tickets, number, name))
+    otherwise NoDescent
+
+local-child is fn (
+  inode : Inode, (parent : WalkEntry, tickets : List Int, number : Int, name : List Int)
+) -> Descent
   inode
     ChecksummedInode fields then child-record (fields, (parent, tickets, number, name))
     otherwise NoDescent
@@ -4997,7 +5105,7 @@ restart-relative is fn (
 ) -> MemberOpen
   entry
     DirectoryAt fields then restart-directory (fields, next)
-    GroupedListing scan then NoMemberOpen
+    otherwise NoMemberOpen
 
 restart-directory is fn (
   (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), previous : WalkQuery),
@@ -6824,7 +6932,7 @@ stat-restart-at is fn (
 ) -> StatFollow
   entry
     DirectoryAt fields then stat-restart-directory (fields, (load, tickets, name, prior, text, tail))
-    GroupedListing scan then NoStatFollow
+    otherwise NoStatFollow
 
 stat-link-kind is fn (
   (entry : WalkEntry, tickets : List Int),
@@ -7546,7 +7654,7 @@ listing-directory is fn (
 listing-inode is fn (entry : WalkEntry) -> Root
   entry
     DirectoryAt fields then listing-directory fields
-    GroupedListing scan then UnavailableRoot
+    otherwise UnavailableRoot
 
 listing-selection is fn (
   (id : Optional Int, proposed : Optional Int, owner : Int, directory : Root),

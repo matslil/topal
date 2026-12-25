@@ -887,6 +887,21 @@ metadata evidence. The owner must still check access and stability.
 Other groups, symlink contents, file data, mounts, device operations
 and publication in the VFS require separate checks.
 
+TK-DEC-686 resolves a component from the [completed grouped listing](#tk-ext4-iteration-001).
+Use the same exact-name and miss rules as TK-DEC-480. A hit
+requires the [inode bitmap](#tk-ext4-groups-001) for the group
+selected by that directory entry. Keep the name, hint, number,
+scan and every ticket together. Before verified allocation expose
+neither a positive result nor an inode slot. A malformed component,
+ineligible inode, uninitialized table, wrong delivery, bad checksum
+or clear bit cannot establish absence.
+
+Only a matching, allocated bitmap can supply the ordinary member
+reader. Exclude all earlier tickets, including the bitmap ticket,
+when requesting and verifying the slot. Apply TK-DEC-481 unchanged.
+Retain the original scan with the selected member. Leave grouped
+file contents and child traversal unavailable to the local reader.
+
 ## TK-EXT4-FILE-001
 
 TK-DEC-482 selects the next [file interval](../knowledge/common/kernel-design.md#lk-core-ext4-010--regular-file-contents)
