@@ -737,6 +737,9 @@ reservation includes an unused page.
 The [descriptor owner](step-4-runtime-environments.md#keeping-the-construction-through-startup)
 retains the construction across commit and startup so a late receipt
 from an earlier attempt cannot publish the executable.
+The [paired check](step-4-runtime-environments.md#applying-the-checked-handoff-to-the-descriptor-table)
+now follows the verified image through descriptor release, startup
+confirmation and comparison of the saved auxiliary vector.
 The freestanding provider still needs to bind and verify
 actual frames, install the pages and start a live process.
 The [requested access ranges](step-4-elf-interpreter.md#computing-the-requested-access-at-entry)

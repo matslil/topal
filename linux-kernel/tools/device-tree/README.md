@@ -3739,9 +3739,11 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
 
 Expect the placement exclusions and the first two records separately.
 Require all three original records and one run per page on success.
-Check both lists are empty for a different file and stack split,
-even when the total count is correct, and for a proposal and walk
-that agree on the wrong grant or permissions.
+Two matching requests for constructions 91 and 92 must each return
+their own five-field identity. Require two empty lists and no identity
+for a different file and stack split, even when the total count is
+correct, and for a proposal and walk that agree on the wrong grant
+or permissions.
 
 ## Check every private image page
 

@@ -5,7 +5,7 @@ import unittest
 
 from published_directory import PublishedComparison
 from test_compiled_policy import KERNEL
-from test_device_tree import display
+from test_device_tree import Some, display
 
 
 MEMORY = KERNEL / "kernel/memory"
@@ -70,17 +70,19 @@ segments : List (Int, Int, Int, Int, Int, Int, Int, Int, Int) is Empty
 requested is policy elf-loads image-access (segments append (8, 41, 0, 0, 8, 16, 128, 8, 5), (8, 104, 112))
 absent : List (Int, Int, Boolean, Boolean, Boolean) is Empty
 check is memory image-handoff checked-image
-result is fn (value : Record (records : List List Int, runs : List (Int, Int, Int, Int, Int, Int, Boolean, Boolean, Boolean))) -> (List List Int, List (Int, Int, Int, Int, Int, Int, Boolean, Boolean, Boolean))
-  (value records, value runs)
+result is fn (value : Record (records : List List Int, runs : List (Int, Int, Int, Int, Int, Int, Boolean, Boolean, Boolean), owner : Optional (Int, Int, Int, Int, Int))) -> (List List Int, List (Int, Int, Int, Int, Int, Int, Boolean, Boolean, Boolean), Optional (Int, Int, Int, Int, Int))
+  (value records, value runs, value owner)
 """)
         bindings.append("pinned is " + pages([PIN]))
         bindings.append("excluded is memory image-space exclusions (guards, pinned)")
         bindings.append("prefix is memory image-frames checked-records ((31, 8, 11, 73, 8, 2), both-files)")
         generation = (31, 9, 11, 73, 91)
+        retry = (*OWNER[:4], 92)
         other = (73, 104, *TAIL[2:])
         read_only = (*TAIL[:6], False)
         calls = [
             case(),
+            case(owner=retry, observed=retry),
             case(inactive=False),
             case(observed=(*OWNER[:4], 90)),
             case(owner=generation, observed=generation),
@@ -98,7 +100,8 @@ result is fn (value : Record (records : List List Int, runs : List (Int, Int, In
                 (31, 8, 11, 1, 136, 144, True, False, True),
                 (31, 8, 11, 2, 104, 112, True, True, False)]
         controls = ([(96, 104), (112, 120)], records[:2])
-        expected = (*controls, (records, runs)) + (([], []),) * (len(calls) - 1)
+        accepted = ((records, runs, Some(OWNER)), (records, runs, Some(retry)))
+        expected = (*controls, *accepted) + (([], [], None),) * (len(calls) - len(accepted))
         body = "\n".join(bindings) + "\n(excluded, prefix,\n" + ",\n".join(calls) + ")\n"
         self.compare_text(body, LIBRARIES, [*MODULES, LOADS], display(expected), check_file=True)
 

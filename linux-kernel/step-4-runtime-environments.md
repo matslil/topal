@@ -1442,6 +1442,41 @@ startup controls passed under the same 512 MiB limit with swap disabled.
 These cases supply the observations as data. They cannot establish
 freshness, atomic adoption or startup by a live process owner.
 
+### Applying the checked handoff to the descriptor table
+
+The [handoff](kernel/memory/image-handoff.t) returns the construction
+identity only with the verified records and runs. The updated
+[three-page comparison](tools/device-tree/README.md#check-one-reservation-across-the-final-handoff)
+returned identities 91 and 92 on separate attempts with identical
+page data. All 12 refusals withheld the identity and both lists.
+These 14 cases and the two controls passed in directory and file
+interpretation and in hosted builds, manifests and results at
+`-O0` and `-O2` under 512 MiB with swap disabled.
+
+The [paired request](tools/toolchain-gate-builder/tests/x86_64/paired-slots.t)
+prepares the descriptor change from the entry proposal before
+confirming the stack pages. It supplies the observed identity and
+the stack approval to the same decision. The [Rust comparison](tools/toolchain-gate-builder/tests/x86_64/paired_slots.rs)
+checks each descriptor, both release reports and the visible image
+before and after each startup receipt.
+
+| Observation | Accepted image | Each refused image |
+| --- | --- | --- |
+| Released references | Descriptor 0 shares its description with 1. Descriptor 2 drops the final reference to its description. | None |
+| Surviving descriptors | 1 with its original serial and flag | 0, 1 and 2 unchanged |
+| After commit, a generation-only receipt and a receipt for construction 90 | Hidden at all three points | Original executable at all three points |
+| After confirmation for construction 91 | Object 8 at generation 8 | Object 5 at generation 7 |
+| Successor auxiliary data | All 384 bytes match the independent stack layout after seven words | Absent |
+
+The exact `paired_slots::paired_file_and_stack` selection passed in
+390 seconds under the [bounded Cargo profile](#passing-the-file-offers-to-two-storage-slots).
+It checked seven transfers and the intact handoff. The seven refusals
+covered an occupied guard, an old construction, changed execute rights,
+an old file ticket, a repeated grant, a substituted grant and a changed
+alignment page. The descriptors, startup receipts and page assignments
+are synthetic. This test leaves live ownership, application execution
+and delivery through the process filesystem open.
+
 ### Distinguishing reader loss from a failed load
 
 The [two readers](tools/device-tree/README.md#check-entry-from-private-reads)

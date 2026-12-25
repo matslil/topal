@@ -809,8 +809,10 @@ file and occupied stack counts separately and the [requested ranges](#tk-linux-e
 from the loader. Take the proposed targets and the ordered walk from
 the provider. A correct sum of counts cannot excuse a misplaced file
 boundary. Even a proposal and walk that agree with each other must
-match the retained grants and the loader's permissions. Withhold both
-records and runs on any failure. A successful handoff still requires
+match the retained grants and the loader's permissions. On success
+return the checked construction identity alongside the records and
+runs for [descriptor commit](exec-input.md#tk-vfs-image-installation-001).
+Withhold all three on any failure. A successful handoff still requires
 the file, stack and descriptor owners to confirm their own plans.
 
 These observations convey no access or execution authority. A

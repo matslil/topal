@@ -2,7 +2,7 @@
 //! pieces, three stack pages and a fresh observation of all six slots.
 
 use super::{
-    Caller, Command, EvaluationRequest, Interpreter, Read, Reply, Scratch, Stdio, Write,
+    Caller, Command, EvaluationRequest, Interpreter, Read, Reply, Scratch, Stdio, Value, Write,
     append_words, build_caller, fs, policy_library, transfer_or_decision, tuple,
 };
 use std::fmt::Write as _;
@@ -44,6 +44,10 @@ fn paired_library() -> Scratch {
         (
             "startup/exec.t",
             include_str!("../../../../kernel/arch/x86_64/startup/exec.t"),
+        ),
+        (
+            "vfs/descriptors.t",
+            include_str!("../../../../kernel/vfs/descriptors.t"),
         ),
         (
             "vfs/immutable-file.t",
@@ -140,14 +144,98 @@ fn exchange(
     let result = Interpreter::new()
         .evaluate(request, &mut std::io::sink())
         .unwrap_or_else(|error| panic!("{error}"));
-    transfer_or_decision(&result, WIDTH / 8, |decision| {
+    let response = tuple(&result, 2);
+    let reply = transfer_or_decision(&response[0], WIDTH / 8, |decision| {
         let fields = tuple(decision, 5);
         let mut bytes = Vec::new();
         append_words(&mut bytes, tuple(&fields[0], 6));
         append_words(&mut bytes, &fields[1..]);
         let expected = [31_u64, 7, 42, 42, 5, 2024544, 8, 41, 32768, 8];
         assert_eq!(bytes, expected.map(u64::to_le_bytes).concat());
-    })
+    });
+    let observation = optional(&response[1]);
+    if space.is_some() {
+        check_installation(
+            observation.expect("missing descriptor decision"),
+            matches!(reply, Reply::Delivered),
+        );
+    } else {
+        assert!(observation.is_none(), "premature descriptor decision");
+    }
+    reply
+}
+
+fn optional(value: &Value) -> Option<&Value> {
+    let Value::Optional { payload, .. } = value else {
+        panic!("expected an optional observation");
+    };
+    payload.as_deref()
+}
+
+fn list(value: &Value) -> &[Value] {
+    let Value::List { entries, .. } = value else {
+        panic!("expected a list of observations");
+    };
+    entries
+}
+
+fn number(value: &Value) -> u64 {
+    let Value::Int(n) = value else {
+        panic!("expected a numeric observation");
+    };
+    u64::try_from(n).expect("unsigned observation")
+}
+
+fn descriptor(value: &Value) -> (u64, u64, u64, bool) {
+    let fields = tuple(value, 4);
+    let Value::Boolean(flag) = &fields[3] else {
+        panic!("expected a descriptor or release flag");
+    };
+    (
+        number(&fields[0]),
+        number(&fields[1]),
+        number(&fields[2]),
+        *flag,
+    )
+}
+
+// TK-DEC-656. Compare the release order, surviving alias, executable
+// visibility and auxiliary data independently of the Topal proposal.
+fn check_installation(value: &Value, accepted: bool) {
+    let fields = tuple(value, 4);
+    let drops: Vec<_> = list(&fields[0]).iter().map(descriptor).collect();
+    let slots: Vec<_> = list(&fields[1])
+        .iter()
+        .map(|v| optional(v).map(descriptor))
+        .collect();
+    let images: Vec<_> = list(&fields[2])
+        .iter()
+        .map(|v| optional(v).map(|id| tuple(id, 6).iter().map(number).collect::<Vec<_>>()))
+        .collect();
+    let vector = optional(&fields[3]);
+    let alias = Some((1, 1, 2, false));
+    if !accepted {
+        assert!(drops.is_empty());
+        assert_eq!(slots, [Some((0, 1, 1, true)), alias, Some((2, 2, 1, true))]);
+        assert_eq!(images, vec![Some(vec![31, 7, 42, 42, 5, 2024544]); 4]);
+        assert!(vector.is_none());
+        return;
+    }
+    assert_eq!(drops, [(0, 1, 1, false), (2, 2, 1, true)]);
+    assert_eq!(slots, [None, alias, None]);
+    assert_eq!(
+        images,
+        [None, None, None, Some(vec![31, 8, 42, 42, 8, 32768])]
+    );
+    let auxv = tuple(vector.expect("missing confirmed vector"), 3);
+    assert_eq!([number(&auxv[0]), number(&auxv[1])], [31, 8]);
+    let bytes: Vec<_> = list(&auxv[2])
+        .iter()
+        .map(|v| u8::try_from(number(v)).expect("auxiliary byte"))
+        .collect();
+    // The seven argc, argv and envp words precede the 24 auxiliary pairs.
+    let start = 56848 - 53248 + 7 * 8;
+    assert_eq!(bytes, &stack_pages()[start..start + 24 * 16]);
 }
 
 // Independent layout for an 8,191-byte adjustment. Only the lower
@@ -330,7 +418,7 @@ fn paired_file_and_stack() {
     assert_eq!(output.read(&mut [0]).unwrap(), 0);
     assert!(caller.0.wait().unwrap().success());
     inactive.retire();
-    eprintln!("checked inactive space, descriptor decision and retirement");
+    eprintln!("checked descriptor releases, confirmed executable, auxiliary vector and retirement");
 
     // Alter only copies after retirement. Keep the walk contiguous
     // while filling the guard. All six expected grants are unchanged.
