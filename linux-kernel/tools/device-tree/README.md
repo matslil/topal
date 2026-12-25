@@ -757,6 +757,22 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4Extents.test_data_ranges Ext4Extents.test_windows Ext4Extents.test_intervals
 ```
 
+## Inspect an indexed ELF file
+
+The [mounted comparison](test_ext4_indexed_inspection.py) follows
+one admission and lookup, checks the idle reader before and after
+the external node and compares both metadata receipts against
+[fixed bytes](../../step-4-root-block.md#decoding-the-main-elf-table-through-an-indexed-file).
+Check the load row and reference release after table retirement.
+
+The shared read loop passed both interpreter checks and the hosted
+`-O0` comparison. The `-O2` compiler exceeded the 60-second limit
+before the artifact and answer checks.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_indexed_inspection.py -f -v IndexedInspection.test_direct
+```
+
 ## Check a metadata reservation
 
 The [reservation case](test_ext4_indexed_program.py) compares

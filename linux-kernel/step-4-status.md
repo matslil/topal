@@ -255,6 +255,12 @@ One [read-only ELF row](step-4-root-block.md#reading-a-split-elf-span-from-an-in
 now drives allocation and two VFS deliveries from that map.
 The row and execution decision are supplied. Both interpreter modes
 passed. Both compiled results remain open after signal 15.
+The [indexed ELF inspection](step-4-root-block.md#decoding-the-main-elf-table-through-an-indexed-file)
+now derives a read-only row from a mounted synthetic file. The
+prefix exhausted its grant. The table obtained two more block
+tickets on the same description. Both interpreter modes and the
+hosted unoptimized result passed. Optimized compilation exceeded
+the 60-second deadline.
 The [root block reader](step-4-root-block.md#mapping-root-data)
 checks inode-resident extents and group zero allocation before
 accepting one full synthetic directory block. The [directory reader](step-4-root-block.md#checking-the-first-directory-block)

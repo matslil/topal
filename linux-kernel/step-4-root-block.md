@@ -4883,6 +4883,47 @@ and storage changes. Neither command built or executed a caller.
 | Retry | `2bbe8ce0164a90ee8533cacbe0144fedd36e19aba99fac59f55563fadd3c22df` |
 | Seven windows | `c780901beea3e0a607b0eb8bee24f0f61782de8472ac280ef9a72a2b22c1c57c` |
 
+#### Decoding the main ELF table through an indexed file
+
+The [mounted lookup comparison](tools/device-tree/README.md#inspect-an-indexed-elf-file)
+starts with the name `/tmp/shell` in a frozen synthetic namespace.
+The [same search](design/root-block.md#tk-ext4-program-acquire-001)
+supplies the VFS reference and storage grant for inode 13.
+The process owner supplies a successful access decision and
+description 41. The format owner receives a fixed initial selection,
+format decision and hook result. File contents supply the load row.
+
+The [initial version check](design/elf-files.md#tk-x64-elf-inspection-versions-001)
+matches the current opening to the idle reader. The map walk
+uses tickets 18 and 19 for the allocation bitmap and block 27.
+A different thread in the observation at completion withholds
+the idle storage. With the original caller, both metadata
+requests use [individual reservations](#reserving-one-metadata-window).
+
+| Read | Requested | VFS window | New reservation | Bitmap and data tickets |
+|---|---|---|---|---|
+| Prefix | 256 bytes | `[0, 120)` | `[22, 22)` | 20 and 21 |
+| Table | 56 bytes | `[64, 120)` | `[22, 24)` | 22 and 23 |
+
+The prefix ended before the trailing four marker bytes. After
+retiring that answer, the reader requested the table from block
+30 using the same map. It rechecked the private reader and
+storage after retiring the table. The [accepted load input](design/elf-loads.md#tk-x64-elf-backed-inputs-001)
+had a single read-only row at 4096 with 120 stored bytes and
+180 bytes in memory. The VFS released the reference.
+
+Both interpreter modes, the hosted x86-64 `-O0` build, manifest
+and executable comparison passed under 512 MiB. The `-O2` build
+exceeded the 60-second deadline per invocation. The original
+caller used separate steps for the two reads. The current caller
+uses one fold and compares both complete receipts. Both callers
+reached the same stage. The optimized artifact and result remain
+unverified. This timeout does not explain the separate signal 15
+in the [reservation comparison](#reserving-one-metadata-window).
+
+The fixture does not install pages or execute the file. Live
+storage, permission evaluation and native loading remain open.
+
 #### Reserving one metadata window
 
 [TK-DEC-680](design/root-block.md#tk-ext4-program-metadata-001)
