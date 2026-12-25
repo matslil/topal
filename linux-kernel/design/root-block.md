@@ -1468,6 +1468,39 @@ same live request, serialize reservation against other users and retire
 unused reservations on cancellation. Equal numbers alone cannot prove
 ownership, freshness, authorization or exclusive access to a queue.
 
+## TK-EXT4-PROGRAM-METADATA-001
+
+TK-DEC-680 reserves block tickets for one
+[pending inspection read](elf-files.md#tk-x64-elf-inspection-read-001).
+Use the full idle views and ordered versions from the same
+observation. The main file alone supplies the first three kinds
+of request. With an interpreter attached, the second description
+supplies its own header and table. Select the last file in that
+verified order, regardless of internal storage order. Match both
+the object and the description. Keep the format's tag opaque.
+
+Require a nonnegative offset and a positive count. Clip the count
+at the observed file size only for [block demand](#tk-ext4-file-demand-001).
+EOF and empty replies remain with the VFS. Preserve the full ticket
+for confirmation. A hole can require no blocks. The allocation
+cannot establish VFS capacity, read permission or successful I/O.
+
+Keep the existing grant if sufficient. Otherwise use the exact
+replacement prefix from a positive half-open ticket interval.
+The [history rules](#tk-ext4-program-history-001) apply to both
+files, including spent lookup, map and data tickets. Leave the
+other grant intact. Require the original request and recheck both
+views and ordered versions when requesting and confirming the
+[reservation](#tk-ext4-program-allocation-001). Require the exact
+device, media generation and three ticket bounds, even for an
+empty assignment. A mismatch returns no idle files.
+
+The owner serializes the operation, confirms that the format
+request is still current, excludes other queue users from the
+reservation and retires abandoned work. It must still give the
+unmodified ticket to the [VFS](interpreter-file.md#tk-vfs-program-ranges-001)
+and complete the ordinary transfer and receipt checks.
+
 ## TK-EXT4-FILE-COLLECTION-001
 
 TK-DEC-549 binds [each piece](#tk-ext4-file-load-001) to the

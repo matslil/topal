@@ -4883,6 +4883,33 @@ and storage changes. Neither command built or executed a caller.
 | Retry | `2bbe8ce0164a90ee8533cacbe0144fedd36e19aba99fac59f55563fadd3c22df` |
 | Seven windows | `c780901beea3e0a607b0eb8bee24f0f61782de8472ac280ef9a72a2b22c1c57c` |
 
+#### Reserving one metadata window
+
+[TK-DEC-680](design/root-block.md#tk-ext4-program-metadata-001)
+lets the [storage owner](kernel/filesystems/ext4.t) reserve a
+window using the format's [current ticket](step-4-elf-interpreter.md#checking-the-five-metadata-requests-against-the-readers)
+before the tables are known. Check the original ticket on every
+observation of the reservation. Use only its in-file portion to
+count the block visits.
+
+The [synthetic comparison](tools/device-tree/README.md#check-a-metadata-reservation)
+kept the two remaining tickets for the 256-byte prefix of a
+120-byte file. Changing the requested count to 120 preserved the
+block count but invalidated the reservation. The interpreter had
+spent both its tickets on its extent map. It received `[27, 29)`
+from `[27, 32)` while the first grant stayed unchanged. A missing
+or changed request, wrong reader, short or overlapping grant,
+stale media generation and changed queue receipt were refused.
+An empty window, a negative position or EOF supplied no offer.
+
+Both interpreter modes passed under 512 MiB. The initial compiler
+check rejected equality on an optional ticket. The reader now
+matches presence explicitly and compares the five fields. On
+the corrected source both interpreter modes passed again. The
+bounded runner then reported signal 15 for its direct child
+before the first hosted build was confirmed. Both compiled
+results and the cause of the interruption remain unknown.
+
 #### Reading a split ELF span from an indexed file
 
 The [indexed segment comparison](tools/device-tree/README.md#read-a-split-elf-span-from-an-indexed-file)

@@ -111,6 +111,64 @@ short-file is as-idle (store (provider, (101, 18, 19, 1024)))
 short is prepare-map ((short-file, single), primary-id)
 """)
 
+    def test_metadata_reservations(self):
+        # TK-DEC-680. The prefix fits after clipping. The second
+        # description spent its entire original grant on its tree.
+        def declined(idle, views, ticket, first, stop):
+            offer = f"meta-allocate (({idle}, {views}), ({ticket}, {first}, {stop}))"
+            return f"meta-reservation ({offer}, ({views}, {ticket}))", "None"
+
+        main = display(Some((101, 41, 20, 22, 2)))
+        self.compare_indexed([
+            ("meta-reservation (meta-existing, (one-view, meta-prefix-read))", display(Some((7, 3, 22, 22, 22)))),
+            ("need ((meta-kept, single), job)", main),
+            ("meta-reservation (meta-existing, (one-view, meta-clipped))", "None"),
+            ("meta-reservation (meta-offered, (both-views, meta-header-read))", display(Some((7, 3, 27, 29, 32)))),
+            ("need ((meta-funded, both), job)", main),
+            ("need ((meta-funded, both), peer-job)", display(Some((101, 42, 27, 29, 2)))),
+            ("meta-reservation (meta-offered, (one-view, meta-header-read))", "None"),
+            ("meta-reservation (meta-offered, (both-views, meta-other-tag))", "None"),
+            ("meta-reservation (meta-offered, (both-views, meta-other-start))", "None"),
+            ("meta-reservation (meta-offered, (both-views, meta-no-ticket))", "None"),
+            ("meta-reservation (meta-overlap, (both-views, meta-header-read))", "None"),
+            ("meta-reservation (meta-too-few, (both-views, meta-header-read))", "None"),
+            declined("held", "one-view", "meta-prefix-read", 27, 32),
+            declined("pair-ready", "both-views", "meta-primary", 27, 32),
+            declined("ready", "one-view", "meta-at-end", 22, 24),
+            declined("ready", "one-view", "meta-empty-read", 22, 24),
+            declined("ready", "one-view", "meta-before", 22, 24),
+            declined("ready", "one-view", "meta-prefix-read", 0, 0),
+            *refusals(
+                "restore-files (meta-approve (meta-existing, (one-view, meta-clipped, meta-unchanged)))",
+                "restore-files (meta-approve (meta-offered, (both-views, meta-other-tag, meta-receipt)))",
+                "restore-files (meta-approve (meta-offered, (both-views, meta-header-read, Some (7, 4, 27, 29, 32))))",
+                "restore-files (meta-approve (meta-offered, (both-views, meta-header-read, Some (7, 3, 27, 30, 32))))",
+            ),
+        ], PAIRED + """
+meta-allocate is filesystems ext4 program-idle-allocate-read
+meta-reservation is filesystems ext4 program-read-reservation
+meta-approve is filesystems ext4 program-read-accept
+meta-prefix-read is (ticket is Some (6, 101, 41, 0, 256), versions is one-file)
+meta-clipped is meta-prefix-read with (ticket is Some (6, 101, 41, 0, 120))
+meta-primary is meta-prefix-read with (versions is both-files)
+meta-at-end is meta-prefix-read with (ticket is Some (2, 101, 41, 120, 56))
+meta-empty-read is meta-prefix-read with (ticket is Some (2, 101, 41, 64, 0))
+meta-before is meta-prefix-read with (ticket is Some (2, 101, 41, -1, 56))
+meta-existing is meta-allocate ((ready, one-view), (meta-prefix-read, 22, 22))
+meta-unchanged is Some (7, 3, 22, 22, 22)
+meta-kept is meta-approve (meta-existing, (one-view, meta-prefix-read, meta-unchanged))
+meta-header-read is (ticket is Some (4, 101, 42, 0, 64), versions is both-files)
+meta-absent-ticket : Optional (Int, Int, Int, Int, Int) is None
+meta-no-ticket is meta-header-read with (ticket is meta-absent-ticket)
+meta-other-tag is meta-header-read with (ticket is Some (5, 101, 42, 0, 64))
+meta-other-start is meta-header-read with (ticket is Some (4, 101, 42, 1, 64))
+meta-offered is meta-allocate ((pair-ready, both-views), (meta-header-read, 27, 32))
+meta-overlap is meta-allocate ((pair-ready, both-views), (meta-header-read, 18, 32))
+meta-too-few is meta-allocate ((pair-ready, both-views), (meta-header-read, 27, 28))
+meta-receipt is Some (7, 3, 27, 29, 32)
+meta-funded is meta-approve (meta-offered, (both-views, meta-header-read, meta-receipt))
+""")
+
     def test_owner(self):
         # The block has a valid checksum for a different inode.
         self.compare_indexed([

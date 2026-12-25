@@ -757,6 +757,17 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4Extents.test_data_ranges Ext4Extents.test_windows Ext4Extents.test_intervals
 ```
 
+## Check a metadata reservation
+
+The [reservation case](test_ext4_indexed_program.py) compares
+the full request, its clipped block demand and both queue bounds.
+Check the peer's original grant after the second file receives
+[two more tickets](../../step-4-root-block.md#reserving-one-metadata-window).
+The last confirmed stage of `IndexedProgram.test_metadata_reservations`
+on the corrected source was the file interpreter result. The bounded
+runner reported signal 15 for its direct child. Both compiled
+results remain unverified.
+
 ## Read a split ELF span from an indexed file
 
 The [indexed segment case](test_ext4_indexed_segments.py) supplies

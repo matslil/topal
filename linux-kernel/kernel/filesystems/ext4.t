@@ -5770,13 +5770,104 @@ pub program-idle-cover-spans is fn (
 ) -> IdleProgram
   covered-files (program-idle-allocate-spans ((idle, current), (sources, first, stop)))
 
+# TK-DEC-680. Reserve only the blocks needed for this metadata
+# read. Keep the full format ticket even when the file is short.
+pub MetadataAllocation is Union
+  NoMetadataAllocation
+  PendingMetadata : ((Int, Int, Int, Int, Int), ProgramAllocation)
+
+private-count is fn (size : Int, (offset : Int, count : Int)) -> Int
+  count < (size - offset)
+    true then count
+    false then size - offset
+
+metadata-demand is fn (
+  (idle : IdleProgram, selected : Int, description : Int, size : Int),
+  (tag : Int, object : Int, id : Int, offset : Int, count : Int)
+) -> Optional (Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  amount is private-count (size, (offset, count))
+  matches is (selected = object) and (description = id)
+  matches and ((offset >= 0) and (amount > 0))
+    false then absent
+    true then observed-demand (idle, ((object, id), (offset, amount)))
+
+metadata-window is fn (
+  (idle : IdleProgram, issued : (Int, Int, Int, Int, Int)),
+  (object : Int, id : Int, size : Int)
+) -> Optional (Int, Int, Int, Int, Int)
+  metadata-demand ((idle, object, id, size), issued)
+
+metadata-offer is fn (
+  (idle : IdleProgram, first : Int, stop : Int, issued : (Int, Int, Int, Int, Int)),
+  versions : List (Int, Int, Int)
+) -> MetadataAllocation
+  versions
+    Empty then NoMetadataAllocation
+    Entry (main, rest) then selected-metadata ((idle, first, stop, versions), (issued, rest fold main { prior, row } row))
+
+selected-metadata is fn (
+  (idle : IdleProgram, first : Int, stop : Int, versions : List (Int, Int, Int)),
+  (issued : (Int, Int, Int, Int, Int), selected : (Int, Int, Int))
+) -> MetadataAllocation
+  demand is metadata-window ((idle, issued), selected)
+  allocation is cover-direct ((idle, first, stop, versions), demand)
+  allocation
+    NoProgramAllocation then NoMetadataAllocation
+    ProposedAllocation fields then PendingMetadata (issued, allocation)
+
+pub program-idle-allocate-read is fn (
+  (idle : IdleProgram, views : List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))),
+  (read : Record (ticket : Optional (Int, Int, Int, Int, Int), versions : List (Int, Int, Int)), first : Int, stop : Int)
+) -> MetadataAllocation
+  (first > 0) and (first <= stop)
+    false then NoMetadataAllocation
+    true then allocate-metadata ((idle, first, stop, program-idle-versions (idle, (views, read versions))), read ticket)
+
+allocate-metadata is fn (
+  (idle : IdleProgram, first : Int, stop : Int, versions : List (Int, Int, Int)),
+  ticket : Optional (Int, Int, Int, Int, Int)
+) -> MetadataAllocation
+  ticket
+    None then NoMetadataAllocation
+    Some issued then metadata-offer ((idle, first, stop, issued), versions)
+
+matching-metadata is fn (
+  (issued : (Int, Int, Int, Int, Int), allocation : ProgramAllocation),
+  ticket : Optional (Int, Int, Int, Int, Int)
+) -> ProgramAllocation
+  ticket
+    None then NoProgramAllocation
+    Some observed then checked-metadata (allocation, issued = observed)
+
+checked-metadata is fn (allocation : ProgramAllocation, matches : Boolean) -> ProgramAllocation
+  matches
+    true then allocation
+    false then NoProgramAllocation
+
+metadata-allocation is fn (
+  offer : MetadataAllocation, ticket : Optional (Int, Int, Int, Int, Int)
+) -> ProgramAllocation
+  offer
+    NoMetadataAllocation then NoProgramAllocation
+    PendingMetadata fields then matching-metadata (fields, ticket)
+
+pub program-read-reservation is fn (
+  offer : MetadataAllocation, (views : List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), read : Record (ticket : Optional (Int, Int, Int, Int, Int), versions : List (Int, Int, Int)))
+) -> Optional (Int, Int, Int, Int, Int)
+  program-allocation-request (metadata-allocation (offer, read ticket), (views, read versions))
+
+pub program-read-accept is fn (
+  offer : MetadataAllocation,
+  (views : List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), read : Record (ticket : Optional (Int, Int, Int, Int, Int), versions : List (Int, Int, Int)), receipt : Optional (Int, Int, Int, Int, Int))
+) -> IdleProgram
+  program-allocation-accept (metadata-allocation (offer, read ticket), ((views, read versions), receipt))
+
 program-count is fn (
   (device : Int, generation : Int, base : Int, span : Int, number : Int, version : Int, size : Int, mode : Int, links : Int),
   (offset : Int, count : Int)
 ) -> Int
-  count < (size - offset)
-    true then count
-    false then size - offset
+  private-count (size, (offset, count))
 
 program-window? is fn (
   (tag : Int, object : Int, description : Int, offset : Int, count : Int),
