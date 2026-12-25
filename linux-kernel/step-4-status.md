@@ -239,7 +239,10 @@ The [indexed regular-file path](step-4-root-block.md#reading-an-indexed-regular-
 checks each node's bitmap allocation and carries the lookup and
 walk tickets into the direct file cursor. A [scheduled VFS read](step-4-root-block.md#scheduling-an-indexed-vfs-window)
 shares that step and consumes one grant for metadata and data.
-Open descriptions and ELF sizing still need to account for the walk.
+The [open member scheduler](step-4-root-block.md#keeping-the-open-description-through-the-index-walk)
+retains the VFS description and original window until both pieces
+are confirmed. Further windows and ELF sizing still need to account
+for the map.
 The [root block reader](step-4-root-block.md#mapping-root-data)
 checks inode-resident extents and group zero allocation before
 accepting one full synthetic directory block. The [directory reader](step-4-root-block.md#checking-the-first-directory-block)

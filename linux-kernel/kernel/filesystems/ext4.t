@@ -3020,37 +3020,37 @@ pub file-load is fn (
 # TK-DEC-672. Spend tickets on the external map first. After the
 # last node hand the same step and remaining grant to the file owner.
 pub IndexLoad is Union
-  PendingIndex : (IndexedFile, Int, Int, Int)
+  PendingIndex : (IndexedFile, Int, Int, Int, Optional (Int, Int, Int))
   EndIndex : FileLoad
 
 schedule-index is fn (
-  state : IndexedFile, (ticket : Int, stop : Int, space : Int)
+  state : IndexedFile, (ticket : Int, stop : Int, space : Int, origin : Optional (Int, Int, Int))
 ) -> IndexLoad
-  origin : Optional (Int, Int, Int) is None
   state
     InvalidIndexedFile then EndIndex NoFileLoad
-    LoadingIndex fields then wait-index (state, (ticket, stop, space))
+    LoadingIndex fields then wait-index (state, (ticket, stop, space, origin))
     IndexComplete step then EndIndex (schedule-file (step, (ticket, stop, space, origin)))
 
-wait-index is fn (state : IndexedFile, (ticket : Int, stop : Int, space : Int)) -> IndexLoad
+wait-index is fn (state : IndexedFile, (ticket : Int, stop : Int, space : Int, origin : Optional (Int, Int, Int))) -> IndexLoad
   ticket < stop
     false then EndIndex NoFileLoad
-    true then admit-index (state, (ticket, stop, space))
+    true then admit-index (state, (ticket, stop, space, origin))
 
-admit-index is fn (state : IndexedFile, (ticket : Int, stop : Int, space : Int)) -> IndexLoad
+admit-index is fn (state : IndexedFile, (ticket : Int, stop : Int, space : Int, origin : Optional (Int, Int, Int))) -> IndexLoad
   index-request (state, (ticket, space))
     None then EndIndex NoFileLoad
-    Some request then PendingIndex (state, ticket, stop, space)
+    Some request then PendingIndex (state, ticket, stop, space, origin)
 
 begin-index-load is fn (
   (target : MemberTarget, ticket : Int, stop : Int, space : Int),
   (view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), offset : Int, amount : Int)
 ) -> IndexLoad
+  origin : Optional (Int, Int, Int) is None
   grant is (ticket > 0) and ((ticket < stop) and (space >= 0))
   correct is matching-view? (member-view target, view)
   (grant and correct) and (within-file? (view, (offset, amount)))
     false then EndIndex NoFileLoad
-    true then schedule-index (indexed-file (target, (offset, amount)), (ticket, stop, space))
+    true then schedule-index (indexed-file (target, (offset, amount)), (ticket, stop, space, origin))
 
 pub index-load is fn (
   (target : MemberTarget, request : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)),
@@ -3061,7 +3061,7 @@ pub index-load is fn (
     Some window then begin-index-load ((target, ticket, stop, space), window)
 
 scheduled-index-request is fn (
-  (state : IndexedFile, ticket : Int, stop : Int, space : Int)
+  (state : IndexedFile, ticket : Int, stop : Int, space : Int, origin : Optional (Int, Int, Int))
 ) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
   index-request (state, (ticket, space))
 
@@ -3072,12 +3072,12 @@ pub index-load-request is fn (load : IndexLoad) -> Optional ((Int, Int, Int, Int
     EndIndex result then absent
 
 accept-index-report is fn (
-  (state : IndexedFile, ticket : Int, stop : Int, space : Int),
+  (state : IndexedFile, ticket : Int, stop : Int, space : Int, origin : Optional (Int, Int, Int)),
   report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
 ) -> IndexLoad
   report waiting
     true then EndIndex FailedFileLoad
-    false then schedule-index (index-return ((state, ticket, space), report delivered), (ticket + 1, stop, space))
+    false then schedule-index (index-return ((state, ticket, space), report delivered), (ticket + 1, stop, space, origin))
 
 pub index-load-return is fn (
   load : IndexLoad, report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
@@ -3087,19 +3087,19 @@ pub index-load-return is fn (
     PendingIndex fields then check-index-report (fields, report)
 
 check-index-report is fn (
-  (state : IndexedFile, ticket : Int, stop : Int, space : Int),
+  (state : IndexedFile, ticket : Int, stop : Int, space : Int, origin : Optional (Int, Int, Int)),
   report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
 ) -> IndexLoad
-  prior is (state, ticket, stop, space)
+  prior is (state, ticket, stop, space, origin)
   report delivered
     None then wait-for-index (prior, report waiting)
     Some delivery then accept-index-report (prior, report)
 
 wait-for-index is fn (
-  (state : IndexedFile, ticket : Int, stop : Int, space : Int), waiting : Boolean
+  (state : IndexedFile, ticket : Int, stop : Int, space : Int, origin : Optional (Int, Int, Int)), waiting : Boolean
 ) -> IndexLoad
   waiting
-    true then PendingIndex (state, ticket, stop, space)
+    true then PendingIndex (state, ticket, stop, space, origin)
     false then EndIndex FailedFileLoad
 
 pub cancel-index-load is fn (load : IndexLoad) -> IndexLoad
@@ -3847,12 +3847,18 @@ start-open-window is fn (
   origin is Some (id, offset, amount)
   start-file-load ((target, ticket, stop, space, origin), (view, offset, amount))
 
+matches-open-window? is fn (
+  (id : Int, observed : (Int, Int, Int, Int, Int, Int, Int, Int, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  (owner : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> Boolean
+  same is (id > 0) and (id = owner)
+  same and ((view = observed) and (view = allowed))
+
 load-open-window is fn (
   (target : MemberTarget, id : Int, observed : (Int, Int, Int, Int, Int, Int, Int, Int, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
   (owner : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), offset : Int, amount : Int, grant : (Int, Int, Int))
 ) -> FileLoad
-  same is (id > 0) and (id = owner)
-  same and ((view = observed) and (view = allowed))
+  matches-open-window? ((id, observed, allowed), (owner, view))
     false then NoFileLoad
     true then start-open-window ((target, id, view, offset, amount), grant)
 
@@ -4100,6 +4106,54 @@ pub open-file-load is fn (
   request
     None then NoFileLoad
     Some window then requested-open-load ((result, grant), window)
+
+# TK-DEC-673. Choose the decoder from the retained inode. A bad
+# index cannot become a hole. Keep the provider key across the walk.
+schedule-member-map is fn (
+  (context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), limits : (Int, Int), bounds : (Int, Int, Int, Int), bytes : List Int, containing : (List Int, List (Int, Int)), tickets : List Int),
+  (target : MemberTarget, offset : Int, amount : Int, grant : (Int, Int, Int, Optional (Int, Int, Int)))
+) -> IndexLoad
+  fields is (context, limits, bounds, bytes, containing, tickets)
+  selection is (target, offset, amount)
+  (little (bytes, 6, 2)) = 0
+    true then EndIndex (schedule-file (read-piece (start-piece (fields, selection)), grant))
+    false then schedule-index (index-file (fields, selection), grant)
+
+prepare-member-load is fn (
+  (target : MemberTarget, id : Int, offset : Int, amount : Int),
+  (ticket : Int, stop : Int, space : Int)
+) -> IndexLoad
+  grant is (ticket, stop, space, Some (id, offset, amount))
+  prepare-file (file-source target)
+    NoWindow then EndIndex NoFileLoad
+    PreparedWindow fields then schedule-member-map (fields, (target, offset, amount, grant))
+
+admit-member-load is fn (
+  (target : MemberTarget, id : Int, observed : (Int, Int, Int, Int, Int, Int, Int, Int, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  (owner : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), offset : Int, amount : Int, ticket : Int, stop : Int, space : Int)
+) -> IndexLoad
+  matched is matches-open-window? ((id, observed, allowed), (owner, view))
+  correct is (matching-view? (member-view target, view)) and (within-file? (view, (offset, amount)))
+  grant is (ticket > 0) and ((ticket <= stop) and (space >= 0))
+  matched and (correct and grant)
+    false then EndIndex NoFileLoad
+    true then prepare-member-load ((target, id, offset, amount), (ticket, stop, space))
+
+requested-member-load is fn (
+  (result : MemberOpen, ticket : Int, stop : Int, space : Int),
+  (owner : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), offset : Int, amount : Int)
+) -> IndexLoad
+  result
+    MemberFile fields then admit-member-load (fields, (owner, view, offset, amount, ticket, stop, space))
+    otherwise EndIndex NoFileLoad
+
+pub open-member-load is fn (
+  (result : MemberOpen, request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)),
+  (ticket : Int, stop : Int, space : Int)
+) -> IndexLoad
+  request
+    None then EndIndex NoFileLoad
+    Some window then requested-member-load ((result, ticket, stop, space), window)
 
 # TK-DEC-550. Only the VFS selects the start and length of a new
 # request. The final collection retains the backing and ticket bounds.

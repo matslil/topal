@@ -1045,6 +1045,23 @@ records a checked decision. Matching numbers alone cannot authorize
 a read, pin the media or establish a live reference. This contract
 uses no target-specific register layout or queue format.
 
+TK-DEC-673 gives the open owner one entry for both inode leaves and
+[external trees](#tk-ext4-indexed-file-001). Check the description,
+granted and observed views, retained member, interval and grant
+before selecting a block. Use the inode depth only to choose the
+decoder. Require that decoder to validate the entire map. Never
+retry a rejected map in the other format. A leaf goes straight
+to the file loader. Its holes need no ticket. An external map
+first spends tickets on the bitmap and node for each child.
+
+Retain the original description, start and amount through waiting,
+all metadata requests and all data pieces. The caller takes the
+file load when there is no further index request. Only an
+[identified receipt](#tk-ext4-file-collection-001) may advance
+that load. A direct window still has no description and accepts
+only the direct receipt. These rules also apply to equal views
+and byte ranges belonging to different opens.
+
 ## TK-EXT4-PROGRAM-LOAD-001
 
 TK-DEC-573 binds the first [private program window](exec-input.md#tk-vfs-range-main-window-001)

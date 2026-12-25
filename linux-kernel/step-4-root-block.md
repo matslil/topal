@@ -1079,8 +1079,37 @@ Both scheduled methods passed directory and file interpretation,
 hosted x86-64 builds, manifests and exact results at `-O0` and
 `-O2` under 512 MiB. The five direct cases also passed with the
 shared step. This covers one member and a synthetic copy receipt.
-Open-description scheduling, program storage budgets and live
-application delivery remain separate obligations.
+
+### Keeping the open description through the index walk
+
+[TK-DEC-673](design/root-block.md#tk-ext4-open-load-001) starts
+from the retained open and [VFS provider request](kernel/vfs/immutable-file.t).
+The [owner](kernel/filesystems/ext4.t) chooses a decoder for
+the member. A depth-zero leaf goes straight to the file load.
+For an index, the original description and byte interval stay
+with every bitmap and node request through the handoff.
+
+In the [binding comparison](tools/device-tree/test_ext4_indexed_file.py)
+two opens requested identical bytes from inode 13. Only the matching
+open could start each walk. Waiting for the bitmap and node preserved
+the identity. After the data arrived, a direct receipt failed. Changing
+the description, starting offset or length in the provider receipt
+withheld confirmation. The matching receipt completed the load.
+The leaf control used an empty grant for two zeros, then checked
+that a separate initialized request started at the allocation bitmap.
+
+The [VFS exchange](tools/device-tree/README.md#schedule-a-read-from-an-open-member)
+clipped ten bytes at 1,022 to five. Both pieces kept the key
+`(1, 1022, 5)`. The partial call offered neither another initial
+request nor a transfer. After the second piece the VFS accepted
+the five synthetic bytes. Its copy outcome still named reference
+`(1, 1)`, offset 1,022 and the original count of ten.
+
+The three new cases and the two scheduled controls passed both
+interpreter modes and hosted x86-64 at `-O0` and `-O2` under
+512 MiB with checked manifests. The existing inode-only open
+comparison passed separately. Program storage budgets and live
+application delivery remain open.
 
 ## Mapping root data
 

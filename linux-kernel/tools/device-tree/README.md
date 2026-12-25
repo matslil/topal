@@ -671,6 +671,21 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   IndexGrants.test_schedule IndexedLoad.test_vfs
 ```
 
+## Schedule a read from an open member
+
+The [member comparisons](test_ext4_indexed_file.py) use the same
+five modules as the direct read. Check two opens of one inode,
+the identity on both sides of the metadata walk, direct and crossed
+receipts, and a leaf with no metadata reads. The
+[provider exchange](../../step-4-root-block.md#keeping-the-open-description-through-the-index-walk)
+adds the immutable VFS file. It checks the original window on
+both pieces and the original count on the final copy outcome.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_indexed_file.py -f -v \
+  MemberSchedule.test_binding MemberSchedule.test_leaf MemberProvider.test_partial
+```
+
 ## Check the data ranges of an open file
 
 Review the [inode leaf cases](test_ext4_extents.py) and the [open

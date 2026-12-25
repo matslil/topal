@@ -6,6 +6,7 @@ import unittest
 from published_directory import VFS_LIBRARY
 from test_crc32c import crc32c
 from test_device_tree import Some, display
+from test_ext4_extents import leaf
 from test_ext4_file import READ, plan, result
 from test_ext4_file_load import version
 from test_ext4_inode import GENERATION, inode, inode_seed
@@ -298,6 +299,147 @@ no-block is advance-index (advance-index (no-data, mask), node)
             ("ask-block ready", plan(20, 3)),
             ("ask-block (handoff (advance-index (completed, failure)))", plan(20, 3)),
         ], setup)
+
+
+# TK-DEC-673. Both opens refer to the same member and interval.
+def opened_source(size):
+    return SCHEDULE + f"""
+verified is {display(version(size))}
+intent is (7, Some shell, 1, false, false, true, 0)
+other-intent is (7, Some shell, 2, false, false, true, 0)
+choose is filesystems ext4 member-open
+picked is choose (member, (Some intent, Some (intent, verified)))
+reopened is choose (member, (Some other-intent, Some (other-intent, verified)))
+schedule-open is filesystems ext4 open-member-load
+take is filesystems ext4 file-load-collect
+after is filesystems ext4 file-collected-load
+answer is filesystems ext4 file-collection-reply
+no-window : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+"""
+
+
+class MemberSchedule(IndexedComparison):
+    def test_binding(self):
+        old = (*version(5)[:5], GENERATION + 1, *version(5)[6:])
+        setup = opened_source(5) + f"""
+missing-call : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+first-call is Some (1, verified, 0, 5)
+second-call is Some (2, verified, 0, 5)
+stale is Some (1, {display(old)}, 0, 5)
+refused is choose (member, (Some other-intent, Some (intent, verified)))
+grant is (18, 22, 1024)
+scheduled is schedule-open ((picked, first-call), grant)
+mapped is advance-index (advance-index (scheduled, waiting), mask)
+completed is advance-index (advance-index (mapped, waiting), node)
+ready is handoff completed
+data-map is (waiting is false, delivered is Some (facts, 20, 3072, 1024, bitmap))
+content is (waiting is false, delivered is Some (facts, 21, 30720, 1024, payload))
+offered is resume (resume (ready, data-map), content)
+checked-piece is piece offered
+key is Some (1, 0, 5)
+report is (key, checked-piece, no-window)
+"""
+        invalid = [
+            "(picked, missing-call), grant", "(picked, stale), grant",
+            "(picked, second-call), grant", "(reopened, first-call), grant", "(refused, first-call), grant",
+            "(picked, Some (1, verified, 1, 5)), grant",
+            "(picked, Some (1, verified, 0, 0)), grant",
+            "(picked, first-call), (17, 22, 1024)", "(picked, first-call), (18, 18, 1024)",
+            "(picked, first-call), (18, 22, 1023)",
+        ]
+        self.compare_member([
+            *((f"pending (schedule-open ({args}))", "None") for args in invalid),
+            ("pending scheduled", plan(18, 3)),
+            ("pending (schedule-open ((reopened, second-call), grant))", plan(18, 3)),
+            ("pending mapped", plan(19, 32)),
+            ("ask-block ready", plan(20, 3)),
+            ("checked-piece", display(Some((version(5), 0, b"abcde")))),
+            ("phase (confirm (offered, (checked-piece, no-window)))", "FileLoadUnavailable"),
+            ("answer (take (offered, (Some (2, 0, 5), checked-piece, no-window)))",
+             "(None, None, None)"),
+            ("answer (take (offered, (Some (1, 1, 5), checked-piece, no-window)))",
+             "(None, None, None)"),
+            ("answer (take (offered, (Some (1, 0, 4), checked-piece, no-window)))",
+             "(None, None, None)"),
+            ("phase (after (take (offered, report)))", "FileLoadComplete"),
+        ], setup)
+
+    def test_leaf(self):
+        setup = opened_source(1027) + """
+hole is schedule-open ((picked, Some (1, verified, 1022, 2)), (18, 18, 0))
+data-load is schedule-open ((picked, Some (1, verified, 1024, 3)), (18, 20, 1024))
+offered is handoff hole
+report is (Some (1, 1022, 2), piece offered, no-window)
+"""
+        self.compare_member([
+            ("pending hole", "None"),
+            ("piece offered", display(Some((version(1027), 1022, bytes(2))))),
+            ("phase (after (take (offered, report)))", "FileLoadComplete"),
+            ("pending data-load", "None"),
+            ("ask-block (handoff data-load)", plan(18, 3)),
+        ], setup, mapping=leaf((1, 1, 30)), length=1027, blocks=(30,))
+
+
+PROVIDER = f"""
+attach-member is vfs immutable-file range-open-member
+backing is filesystems ext4 open-backing
+acquired is attach-member ((Some 1, {MAX}, 256), backing picked)
+installed is vfs immutable-file range-installed (acquired, Some (1, 1))
+invoke is vfs immutable-file range-call
+provider is vfs immutable-file range-provider-request
+propose is vfs immutable-file range-provider-collect
+feedback is vfs immutable-file range-provider-report
+advance is vfs immutable-file range-provider-advance
+transfer is vfs immutable-file range-call-transfer
+finish-copy is vfs immutable-file range-confirm
+outcome is vfs immutable-file range-outcome
+"""
+
+
+class MemberProvider(IndexedComparison):
+    with_vfs = True
+
+    def test_partial(self):
+        view = version(1027)
+        wanted = bytes(2) + b"abc"
+        setup = opened_source(1027) + PROVIDER + f"""
+call is (reference is Some (1, 1), offset is Some 1022, count is 10)
+initial is invoke (installed, (call, Some 5))
+scheduled is schedule-open ((picked, provider initial), (18, 22, 1024))
+mapped is advance-index (scheduled, mask)
+offered is handoff (advance-index (mapped, node))
+head-piece is propose (initial, piece offered)
+accepted is take (offered, feedback head-piece)
+partial is advance (head-piece, answer accepted)
+more is after accepted
+data-map is (waiting is false, delivered is Some (facts, 20, 3072, 1024, bitmap))
+content is (waiting is false, delivered is Some (facts, 21, 30720, 1024, payload))
+checked is resume (more, data-map)
+last is resume (checked, content)
+tail-piece is propose (partial, piece last)
+collected is take (last, feedback tail-piece)
+completed is advance (tail-piece, answer collected)
+copied : List Int is {display(wanted)}
+published is outcome (finish-copy (completed, Some copied))
+"""
+        key = Some((1, 1022, 5))
+        self.compare_member([
+            ("provider initial", display(Some((1, view, 1022, 5)))),
+            ("pending scheduled", plan(18, 3)),
+            ("pending mapped", plan(19, 32)),
+            ("answer accepted", display((key, Some((view, 1022, bytes(2))), Some((view, 1024, 3))))),
+            ("provider partial", "None"),
+            ("transfer partial", "None"),
+            ("ask-block more", plan(20, 3)),
+            ("ask-block checked", plan(21, 30)),
+            ("answer collected", display((key, Some((view, 1024, b"abc")), None))),
+            ("phase (after collected)", "FileLoadComplete"),
+            ("transfer completed", display(Some(wanted))),
+            ("published bytes", display(Some(wanted))),
+            ("published count", "10"),
+            ("published offset", "Some 1022"),
+            ("published reference", "Some (1, 1)"),
+        ], setup, mapping=index((1, 32)), child=external([(1, 1, 30)]), length=1027)
 
 
 if __name__ == "__main__":
