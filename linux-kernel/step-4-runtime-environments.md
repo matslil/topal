@@ -1053,7 +1053,9 @@ The [test](tools/toolchain-gate-builder/tests/x86_64/paired_slots.rs)
 initially gave the interpreter seven fixed modules in an otherwise
 empty library root. The [frame comparison](#holding-six-pages-in-the-allocator-model)
 adds an eighth module and the [inactive space check](#reading-the-inactive-space-before-descriptor-approval)
-adds a ninth. The [array owner](tools/toolchain-gate-builder/tests/x86_64/image_slots.c)
+adds a ninth. The [provider proposals](#receiving-page-proposals-from-the-provider)
+use a tenth module for the final handoff.
+The [array owner](tools/toolchain-gate-builder/tests/x86_64/image_slots.c)
 uses the same [compiled action](kernel/memory/image-slots.t) as the
 small file case. Every transfer has eight facts and 512 word triples.
 Every observation has a 64-byte header and a 4,096-byte page.
@@ -1139,8 +1141,9 @@ The synthetic description alternates usable and reserved pages.
 The owner reserves all six pages before the first transfer. Each
 extent goes into its own read-write, non-executable mapping.
 The owner initializes and checks all 4,096 bytes. Only the test
-assertions see the mathematical frame indices. The loader receives
-provider 73 and grants 101 through 106.
+assertions see the mathematical frame indices. The first comparison
+used provider 73 and grants 101 through 106. The [current comparison](#receiving-page-proposals-from-the-provider)
+uses nonconsecutive grants.
 
 The [exchange](tools/toolchain-gate-builder/tests/x86_64/paired_slots.rs)
 uses each word offer twice. The model checks all offsets and
@@ -1154,7 +1157,8 @@ the interpreter page shared by tickets 13 and 14.
 The [Topal caller](tools/toolchain-gate-builder/tests/x86_64/paired-slots.t)
 reads a separate row for each mapped page in the inventory. Each
 row carries the eight fields of the first assignment, the current
-provider and grant, then the page read. The [binding comparison](kernel/memory/image-frames.t)
+provider and grant, the proposed target and then the page read.
+The [binding comparison](kernel/memory/image-frames.t)
 checks all three file pages before each stack transfer and all six
 pages together before approval. Only then can the two owners check
 their respective inventories. The caller constructs word triples
@@ -1252,7 +1256,7 @@ complete readback and matches each proposed target against the
 retained provider, grant and virtual interval. It produces separate
 one-page runs for the [existing backing check](kernel/policy/elf-loads.t).
 The [paired request](tools/toolchain-gate-builder/tests/x86_64/paired-slots.t)
-now derives its runs from these checks. Its target rows are fixed
+derives its runs from these checks. This first version used fixed
 synthetic proposals independent of the model grants returned with
 the actual reads. All three contiguous stack pages must match
 separately before the runs can cover the original stack range.
@@ -1357,6 +1361,32 @@ exclusions and the file prefix directly too. Those controls and
 all 13 handoff cases passed both interpreter modes and the hosted
 builds, manifests and results at `-O0` and `-O2` under 512 MiB with
 swap disabled. These comparisons use synthetic observations only.
+
+### Receiving page proposals from the provider
+
+The [paired request](tools/toolchain-gate-builder/tests/x86_64/paired-slots.t)
+now reads each proposed page from the [model owner](tools/toolchain-gate-builder/tests/x86_64/image_frames.rs).
+The owner retains a proposal on first assignment. The next piece
+on the interpreter page keeps the original proposal. Provider 73
+supplies grants 401, 17, 211, 32, 803 and 71 in slot order.
+The [compiled array test](tools/toolchain-gate-builder/tests/x86_64/image_pages.c)
+checks each binding against its own fixture. The Topal caller
+has no list of grant numbers.
+
+The model assigns proposed rights by virtual address. The inactive
+walk obtains rights independently by slot role. The loader computes
+its requested ranges from the original segments and occupied stack.
+The [kernel handoff](kernel/memory/image-handoff.t) compares all three
+before the file and stack decisions. The descriptor check still uses
+the separate expected ranges and the completed startup plan.
+
+The [paired test](tools/toolchain-gate-builder/tests/x86_64/paired_slots.rs)
+passed in 336 seconds under the [bounded Cargo profile](#passing-the-file-offers-to-two-storage-slots).
+It rejected all seven altered reports. In the new case the proposal
+and walk both removed execute permission from the interpreter page
+while every byte and grant stayed correct. This first fixture used
+a window whose rounded bounds exactly matched the occupied pages.
+It did not establish the bounds for larger windows.
 
 ### Distinguishing reader loss from a failed load
 

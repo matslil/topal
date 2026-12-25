@@ -39,6 +39,7 @@ pub(super) struct Owner {
     allocator: FrameAllocatorContext,
     pages: Vec<Page>,
     retained: Vec<[u64; 8]>,
+    proposals: Vec<[u64; 7]>,
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -46,6 +47,7 @@ pub(super) struct Observation {
     pub retained: [u64; 8],
     pub instance: u64,
     pub grant: u64,
+    pub target: [u64; 7],
     pub data: Vec<u8>,
 }
 
@@ -112,8 +114,11 @@ impl Owner {
             allocator: allocator(available),
             pages: Vec::new(),
             retained: Vec::new(),
+            proposals: Vec::new(),
         };
-        for i in 0..6 {
+        // The provider chooses opaque grants independently of the
+        // allocator's frame numbers and the loader's consecutive slots.
+        for (index, grant) in [401, 17, 211, 32, 803, 71].into_iter().enumerate() {
             let extent = match owner.allocator.allocate(REQUEST) {
                 Ok(extent) => extent,
                 Err(error) => {
@@ -121,7 +126,7 @@ impl Owner {
                     return Err(error);
                 }
             };
-            assert_eq!(extent.model_start_frame(), 1 + 2 * i);
+            assert_eq!(extent.model_start_frame(), 1 + 2 * index as u64);
             let request = KernelMappingRequest::initial_read_write();
             let mapping = owner
                 .allocator
@@ -129,10 +134,7 @@ impl Owner {
                 .unwrap();
             assert_eq!(mapping.request(), request);
             assert_eq!(mapping.byte_count(), WIDTH as u64);
-            let mut page = Page {
-                grant: 101 + i,
-                mapping,
-            };
+            let mut page = Page { grant, mapping };
             page.clear();
             owner.pages.push(page);
         }
@@ -157,6 +159,24 @@ impl Owner {
         if fields[7] == fields[4] {
             assert_eq!(slot, self.retained.len());
             self.retained.push(key);
+            // Propose the binding once, even for a page with two pieces.
+            // The synthetic provider knows the segment roles by address.
+            let base = fields[5];
+            let (write, execute) = match base {
+                12288 => (0, 0),
+                20480 | 28672 => (0, 1),
+                53248 | 57344 | 61440 => (1, 0),
+                _ => panic!("unexpected application page"),
+            };
+            self.proposals.push([
+                PROVIDER,
+                page.grant,
+                base,
+                base + WIDTH as u64,
+                1,
+                write,
+                execute,
+            ]);
         } else {
             assert_eq!(self.retained[slot], key);
         }
@@ -179,12 +199,14 @@ impl Owner {
             retained: self.retained[slot],
             instance: page.mapping.provider_identity().parse().unwrap(),
             grant: page.grant,
+            target: self.proposals[slot],
             data: page.read(),
         }
     }
 
     pub fn prepare(self) -> Inactive {
         assert_eq!(self.retained.len(), 6);
+        assert_eq!(self.proposals.len(), 6);
         let mut pages = BTreeMap::from([(32768, Leaf::Pinned)]);
         for (slot, key) in self.retained.iter().enumerate() {
             let base = key[5];

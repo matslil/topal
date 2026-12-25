@@ -22,6 +22,10 @@ fn paired_library() -> Scratch {
             include_str!("../../../../kernel/memory/image-frames.t"),
         ),
         (
+            "memory/image-handoff.t",
+            include_str!("../../../../kernel/memory/image-handoff.t"),
+        ),
+        (
             "memory/image-space.t",
             include_str!("../../../../kernel/memory/image-space.t"),
         ),
@@ -73,6 +77,9 @@ fn application_input(
             write!(&mut text, "{field} ").unwrap();
         }
         write!(&mut text, "{} {} ", page.instance, page.grant).unwrap();
+        for field in page.target {
+            write!(&mut text, "{field} ").unwrap();
+        }
         append_bytes(&mut text, &page.data);
     }
     if let Some(report) = space {
@@ -342,6 +349,19 @@ fn paired_file_and_stack() {
         Reply::Refused
     ));
     eprintln!("rejected an occupied guard and a stale construction");
+
+    // Both provider observations agree, but dropping execute from
+    // the interpreter page disagrees with the verified load segment.
+    let mut changed = report.clone();
+    assert_eq!(changed.spans[5], pages[2].target);
+    assert_eq!(pages[2].target, [73, 211, 28672, 32768, 1, 0, 1]);
+    pages[2].target[6] = 0;
+    changed.spans[5][6] = 0;
+    assert!(matches!(
+        exchange(&root, &records, &pages, Some(&changed)),
+        Reply::Refused
+    ));
+    pages[2].target[6] = 1;
 
     // A stale ticket still fails when the page bytes in both reports match exactly.
     let mut stale = records.clone();

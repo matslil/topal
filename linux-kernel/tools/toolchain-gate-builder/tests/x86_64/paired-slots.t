@@ -144,10 +144,10 @@ key2 is (31, 8, 17, 61440)
 no-access : List (Int, Int, Boolean, Boolean, Boolean) is Empty
 file-access is no-access append (12288, 16384, true, false, false) append (20480, 24576, true, false, true) append (28672, 32768, true, false, true)
 access is file-access append (53248, 65536, true, true, false)
-# TK-DEC-654. The synthetic target names each grant separately, even
-# for the contiguous stack. Only checked bindings supply slot runs.
-file-targets is no-targets append (73, 101, 12288, 16384, true, false, false) append (73, 102, 20480, 24576, true, false, true) append (73, 103, 28672, 32768, true, false, true)
-targets is file-targets append (73, 104, 53248, 57344, true, true, false) append (73, 105, 57344, 61440, true, true, false) append (73, 106, 61440, 65536, true, true, false)
+# Derive requested access from the load rows and occupied stack.
+# The final descriptor check also uses the independent ranges above.
+stack-start is (space low) - ((space low) % (space page))
+requested is policy elf-loads image-access (segments, (space page, stack-start, space high))
 granted is Some (source, 8, 41, 32768, 8)
 write-stack is startup exec stack-stage
 accept-stack is startup exec stack-stored
@@ -158,7 +158,7 @@ no-transfer is (no-facts, no-words)
 no-approval : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int) is None
 
 # Each mapping row starts with eight retained fields and the observed
-# provider and grant. The remaining fields encode only the page read.
+# provider and grant. Seven target fields precede the page read.
 field is fn (row : List Int, index : Int) -> Int
   first (row select-index (index .. (index + 1)))
     Some value then value
@@ -166,7 +166,7 @@ field is fn (row : List Int, index : Int) -> Int
 
 binding is fn (row : List Int, record : List Int) -> ((Int, Int, Int, Int, Int, Int, Int, Int), List Int, Int, Int, List Int)
   key is (field (row, 0), field (row, 1), field (row, 2), field (row, 3), field (row, 4), field (row, 5), field (row, 6), field (row, 7))
-  data is row select-index (10 .. (entry-count row))
+  data is row select-index (17 .. (entry-count row))
   bytes is complete ((data fold (true, empty) { state, value } expand (state, value)), 4096)
   (key, record, field (row, 8), field (row, 9), bytes)
 
@@ -184,19 +184,18 @@ span is fn (row : List Int) -> (Int, Int, Int, Int, Boolean, Boolean, Boolean)
     false then (0, 0, 0, 0, false, false, false)
     true then (field (row, 0), field (row, 1), field (row, 2), field (row, 3), readable = 1, writable = 1, executable = 1)
 
-walk is fn (frames : List List Int) -> List (Int, Int, Int, Int, Boolean, Boolean, Boolean)
+handoff is fn (
+  (frames : List List Int, targets : List (Int, Int, Int, Int, Boolean, Boolean, Boolean)),
+  pages : List ((Int, Int, Int, Int, Int, Int, Int, Int), List Int, Int, Int, List Int)
+) -> Record (records : List List Int, runs : List (Int, Int, Int, Int, Int, Int, Boolean, Boolean, Boolean))
   context is at (frames, 6)
   identity is (field (context, 0), field (context, 1), field (context, 2), field (context, 3), field (context, 4))
   held is ((entry-count context) = 6) and ((field (context, 5)) = 1)
   rows is frames select-index (7 .. (entry-count frames))
   spans is rows fold no-targets { result, row } result append (span row)
-  expected is (owner is (31, 8, 11, 73, 91), width is space page, minimum is space minimum, ceiling is space ceiling, guards is guards, pinned is pinned, targets is targets)
-  memory image-space verified-targets (expected, (owner is identity, inactive is held, spans is spans))
-
-proposal is fn (occupied : Int, frames : List List Int) -> List (Int, Int, Int, Int, Boolean, Boolean, Boolean)
-  occupied = 6
-    true then walk frames
-    false then targets select-index (0 .. occupied)
+  expected is (owner is (31, 8, 11, 73, 91), width is space page, minimum is space minimum, ceiling is space ceiling, guards is guards, pinned is pinned, files is 3, stack is 3, access is requested)
+  observed is (owner is identity, inactive is held, spans is spans, targets is targets, rows is pages)
+  memory image-handoff checked-image (expected, observed)
 
 inventory is fn (records : List List Int, frames : List List Int) -> Record (records : List List Int, runs : List (Int, Int, Int, Int, Int, Int, Boolean, Boolean, Boolean))
   current is (records select-index (4 .. 7)) concat (records select-index (10 .. 13))
@@ -204,8 +203,10 @@ inventory is fn (records : List List Int, frames : List List Int) -> Record (rec
   occupied : Int is entry-count current
   reads is frames select-index (0 .. occupied)
   rows is reads fold none { result, row } result append (binding (row, at (current, entry-count result)))
-  proposed is proposal (occupied, frames)
-  memory image-frames checked-handoff ((31, 8, 11, 73, 4096, occupied), (rows, proposed))
+  proposed is reads fold no-targets { result, row } result append (span (row select-index (10 .. 17)))
+  occupied = 6
+    true then handoff ((frames, proposed), rows)
+    false then memory image-frames checked-handoff ((31, 8, 11, 73, space page, occupied), (rows, proposed))
 
 # Four file confirmations, a current three-slot file inventory,
 # up to three stack confirmations, then the separate stack inventory.

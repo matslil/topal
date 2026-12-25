@@ -102,10 +102,11 @@ static void clear_page(unsigned slot) {
 }
 
 void apply_image_page(unsigned slot, const uint64_t binding[4], const uint64_t *triples) {
+    static const uint64_t grants[COUNT] = {401, 17, 211, 32, 803, 71};
     assert(slot < COUNT);
     struct Binding held = {binding[0], binding[1]};
     struct Binding live = {binding[2], binding[3]};
-    assert(live.provider == 73 && live.grant == 101 + slot);
+    assert(live.provider == 73 && live.grant == grants[slot]);
     assert(held.provider == live.provider && held.grant == live.grant);
     if (!pages[slot].extent) {
         initialize(slot, WIDTH, held);
