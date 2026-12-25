@@ -774,6 +774,9 @@ even when the preceding page has identical bytes.
 The [VFS image window](step-4-elf-interpreter.md#keeping-a-single-image-ticket-through-partial-reads)
 keeps the original ticket while a provider delivers several pieces,
 without issuing a second initial request or exposing partial bytes.
+The [file inventory request](step-4-runtime-environments.md#requesting-the-occupied-file-slots)
+uses the original reservation, occupied slot count and retained page
+width. The owner checks fresh records with the same live image.
 The [final request](step-4-runtime-environments.md#using-only-the-confirmed-stack-pages)
 takes counts and ranges from the completed stack even when the
 reservation includes an unused page.

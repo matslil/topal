@@ -479,6 +479,29 @@ write, lost ownership, wrong ticket or any other failed check.
 Require a new inventory at delivery. The caller still serializes
 the exchange and prevents reuse of an old pending write.
 
+## TK-LINUX-ELF-IMAGE-INVENTORY-001
+
+TK-DEC-668 asks for fresh [slot records](#tk-linux-elf-slot-receipt-001)
+when the [image step](#tk-linux-elf-image-step-001) requires its final
+storage observation. Require current ownership, completed pieces and
+the original page and ticket counts before exposing the request.
+Return the lifetime, successor generation, first file ticket, number
+of occupied file slots and target page width together. Take the key
+from the first confirmed page and the width from the retained final
+page. For a single page use its initial key even when later pieces
+changed its ticket. Exclude unused capacity and stack slots.
+Withhold the request for widths outside the slot transport.
+
+On receipt derive the request again with the current owners. Require
+the exact count before decoding any pages. Use only the requested
+width. Require the complete matching reservation in slot order.
+Check the full [private image](#tk-linux-elf-private-image-001)
+including the independent last receipt, segment rows, every page
+key, last ticket and byte. Withhold all delivery fields on failure.
+An inventory request does not complete delivery or authorize a read.
+The owner must keep the original backing pinned and take fresh
+observations without intervening writers.
+
 ## TK-LINUX-ELF-IMAGE-LAYOUT-001
 
 TK-DEC-642 carries the checked layout across the

@@ -1977,6 +1977,29 @@ All three construction refusals and nine launch refusals passed.
 This tests the interpreted loader with compiled storage on ordinary
 arrays. Physical mapping and application entry remain open.
 
+### Requesting the occupied file slots
+
+The [image owner](kernel/policy/elf-loads.t) now derives its
+[inventory request](design/elf-placement.md#tk-linux-elf-image-inventory-001)
+from the finished load. With seven slots available, three pieces
+occupied one 128-byte page and four occupied two. Both requests
+started at ticket 21. The owner withheld the request before the
+last confirmation, after failure and on a change of live owners.
+
+The [receipt cases](tools/device-tree/test_elf_image.py) checked
+two fresh records against this request. A missing, extra, reordered,
+repeated, stale, short or overlong record withheld delivery.
+Changing only a byte on the first page also withheld storage,
+supply, rows, versions, proposal and name. The correct records
+still needed the independent final receipt and original layout.
+The successful supply began at ticket 25 with five unused slots.
+
+After correcting a duplicate name in the first caller, the 12
+request and 23 receipt comparisons passed both interpreter modes,
+hosted x86-64 builds, manifests and exact results at `-O0` and
+`-O2` under 512 MiB. The observations were synthetic. These checks
+cannot establish physical backing or freshness.
+
 ### Distinguishing reader loss from a failed load
 
 The [two readers](tools/device-tree/README.md#check-entry-from-private-reads)

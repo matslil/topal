@@ -2576,3 +2576,89 @@ pub private-image-delivery is fn (
   loaded proposal
     None then (loaded is loaded, supply is absent, files is no-files, rows is no-rows, storage is no-storage)
     Some proposal then (loaded is loaded, supply is image-supply (image, proposal), files is live files, rows is report rows, storage is file-storage (report pages))
+
+# TK-DEC-668. Only a completed image can ask for its slot inventory.
+# The oldest page key identifies the reservation even when the last
+# piece changed that same page.
+no-inventory is fn () -> Optional ((Int, Int, Int, Int), Int)
+  None
+
+inventory-owner is fn (
+  (life : Int, generation : Int, first : Int, base : Int), (count : Int, width : Int)
+) -> Optional ((Int, Int, Int, Int), Int)
+  (width >= 8) and (width <= 4611686018427387904)
+    false then no-inventory ()
+    true then Some ((life, generation, first, count), width)
+
+oldest-key is fn ((key : (Int, Int, Int, Int), last : Int, data : List Int)) -> (Int, Int, Int, Int)
+  key
+
+inventory-pages is fn (
+  (key : (Int, Int, Int, Int), data : List Int), prior : List ((Int, Int, Int, Int), Int, List Int)
+) -> Optional ((Int, Int, Int, Int), Int)
+  width is entry-count data
+  prior
+    Empty then inventory-owner (key, (1, width))
+    Entry (front, rest) then inventory-owner (oldest-key front, ((entry-count prior) + 1, width))
+
+inventory-tail is fn (
+  (session : LoadSession, previous : Optional ((Int, Int, Int, Int), List Int), last : Int), prior : List ((Int, Int, Int, Int), Int, List Int)
+) -> Optional ((Int, Int, Int, Int), Int)
+  previous
+    None then no-inventory ()
+    Some page then inventory-pages (page, prior)
+
+retained-inventory is fn (
+  (pages : PageLoad, budget : (Int, Int, Int, Int), prior : List ((Int, Int, Int, Int), Int, List Int))
+) -> Optional ((Int, Int, Int, Int), Int)
+  pages
+    NoPageLoad then no-inventory ()
+    LoadingPages fields then inventory-tail (fields, prior)
+
+request-inventory is fn (image : PrivateImage) -> Optional ((Int, Int, Int, Int), Int)
+  image
+    BuildingImage fields then retained-inventory fields
+    otherwise no-inventory ()
+
+pub private-image-inventory is fn (
+  image : PrivateImage, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int), Int)
+  private-image-step (image, live)
+    ObserveImageStorage then request-inventory image
+    otherwise no-inventory ()
+
+expected-inventory is fn (
+  (life : Int, generation : Int, first : Int, count : Int),
+  (width : Int, records : List List Int)
+) -> List ((Int, Int, Int, Int), Int, List Int)
+  empty : List ((Int, Int, Int, Int), Int, List Int) is Empty
+  (entry-count records) = count
+    false then empty
+    true then matching-inventory ((life, generation, first, count), private-slot-pages (width, records))
+
+matching-inventory is fn (expected : (Int, Int, Int, Int), pages : List ((Int, Int, Int, Int), Int, List Int)) -> List ((Int, Int, Int, Int), Int, List Int)
+  empty : List ((Int, Int, Int, Int), Int, List Int) is Empty
+  same-slot? (file-storage pages, expected)
+    false then empty
+    true then pages
+
+decode-inventory is fn (
+  (owner : (Int, Int, Int, Int), width : Int), records : List List Int
+) -> List ((Int, Int, Int, Int), Int, List Int)
+  expected-inventory (owner, (width, records))
+
+requested-pages is fn (
+  request : Optional ((Int, Int, Int, Int), Int), records : List List Int
+) -> List ((Int, Int, Int, Int), Int, List Int)
+  empty : List ((Int, Int, Int, Int), Int, List Int) is Empty
+  request
+    None then empty
+    Some fields then decode-inventory (fields, records)
+
+pub private-image-receive is fn (
+  (image : PrivateImage, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))),
+  report : Record (receipt : Optional ((Int, Int, Int, Int), Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int), records : List List Int)
+) -> Record (loaded : Record (proposal : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int)), low : Int, high : Int, arguments : List Int, environment : List Int, filename : List Int), supply : Optional (Int, Int, Int, Int, Int, Int), files : List (Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int), storage : Optional (Int, Int, Int, Int))
+  request is private-image-inventory (image, live)
+  pages is requested-pages (request, report records)
+  private-image-delivery ((image, live), (receipt is report receipt, rows is report rows, pages is pages))

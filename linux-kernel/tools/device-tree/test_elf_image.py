@@ -441,6 +441,78 @@ changed is deliver ((after3, current), report with (pages is altered))
 denied is changed loaded
 """, stop=31, slots=7)
 
+    def test_inventory_request(self):
+        # TK-DEC-668. Three pieces fit one page. Four occupy two.
+        # Both plans have spare slots and the same first ticket.
+        single = source_rows((*TARGET, 3, 12, 64, 1), [(0, 5, 4, 4, 122, 124, 128)])
+        self.compare_rows([
+            ("ask (after3, current)", display(Some(((31, 8, 21, 2), 128)))),
+            ("ask (single-page, current)", display(Some(((31, 8, 21, 1), 128)))),
+            ("ask (single-page, stale)", "None"),
+            ("ask (after3, stale)", "None"),
+            ("ask (after3, live)", "None"),
+            *((f"ask ({state}, current)", "None") for state in
+              ("initial", "after0", "after1", "after2", "change3", "refused", "last-change")),
+        ], f"""
+ask is policy elf-loads private-image-inventory
+stale is current with (successor is Some (31, 9))
+refused is stage-image ((initial, current), (answer1, backing0))
+plan is joint (solo with (main is {single}), domain)
+start is begin-image ((plan, copied), (current, 21, 31, 64, 7))
+front-change is stage-image ((start, current), (answer0, backing0))
+first-page is confirm-image ((front-change, current), ((31, 8, 21, 0), observed0))
+middle-change is stage-image ((first-page, current), (answer1, backing1))
+middle-page is confirm-image ((middle-change, current), ((31, 8, 21, 0), observed1))
+last-change is stage-image ((middle-page, current), (answer2, backing2))
+single-page is confirm-image ((last-change, current), ((31, 8, 21, 0), observed2))
+""", stop=31, slots=7)
+
+    def test_receive_inventory(self):
+        setup = self.backing_records() + [
+            "receive is policy elf-loads private-image-receive",
+            "empty-records : List List Int is Empty",
+            "first-only is empty-records append record2",
+            "observations is first-only append record3",
+            "held is (receipt is report receipt, rows is rows, records is observations)",
+            "finished is receive ((after3, current), held)",
+            "result is finished loaded",
+            "dirty is (samplepage select-index (1 .. 128)) prepend 1",
+            "altered is empty-records append (sampleprior2 concat dirty) append record3",
+            "changed is receive ((after3, current), held with (records is altered))",
+            "missing is changed loaded",
+        ]
+        variants = [
+            "first-only", "observations append record3", "empty-records append record3 append record2",
+            "first-only append record2", "empty-records append record1 append record3",
+            "first-only append sampleblank", "first-only append (record3 append 0)",
+        ]
+        for i, records in enumerate(variants):
+            setup.append(f"bad{i} is receive ((after3, current), held with (records is {records}))")
+        self.compare_rows([
+            ("finished storage", display(Some((31, 8, 21, 2)))),
+            ("finished supply", display(Some((31, 8, 128, 25, 31, 5)))),
+            ("finished rows", display([ROW])),
+            ("finished files", display([TARGET])),
+            ("result proposal", display(PROPOSAL)),
+            ("result filename", display(b"/bin/demo\0")),
+            ("changed storage", "None"),
+            ("changed supply", "None"),
+            ("changed rows", "Empty"),
+            ("changed files", "Empty"),
+            ("missing proposal", "None"),
+            ("missing filename", "Empty"),
+            *((f"bad{i} storage", "None") for i in range(len(variants))),
+            ("pending storage", "None"),
+            ("stopped storage", "None"),
+            ("wrong storage", "None"),
+            ("no-layout storage", "None"),
+        ], "\n" + "\n".join(setup) + """
+pending is receive ((after2, current), held)
+stopped is receive ((after3, stale), held)
+wrong is receive ((after3, current), held with (receipt is Some (last-key, 23, 512, 640)))
+no-layout is receive ((after3, current), held with (rows is empty-set))
+""", stop=31, slots=7)
+
     def test_inventory(self):
         self.compare_rows([
             ("spent supply", display(Some((31, 8, 128, 25, 25, 0)))),

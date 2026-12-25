@@ -3863,6 +3863,12 @@ ticket and different bytes under the right ticket. Check permissions
 and every word at the first fill, then require a fresh inventory.
 See the [comparison limits](../../step-4-runtime-environments.md#keeping-the-file-request-through-confirmation).
 
+For `test_inventory_request` and `test_receive_inventory`, compare
+[one and two occupied slots](../../step-4-runtime-environments.md#requesting-the-occupied-file-slots)
+with the same seven-slot grant. Require the page width and first
+ticket from the finished image. Supply the actual [slot records](../../design/elf-placement.md#tk-linux-elf-image-inventory-001)
+and verify that a missing, extra or changed observation blocks delivery.
+
 Compare the [complete inventory](../../step-4-elf-interpreter.md#checking-every-private-page-at-handoff)
 against two independent observations. A short page budget must
 prevent admission. Check the first page again after confirming the
