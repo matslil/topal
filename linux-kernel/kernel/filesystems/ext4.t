@@ -871,7 +871,7 @@ pub GroupScan is Union
 # TK-DEC-499. The last path field is the selected relative directory
 # prefix, empty at the root and ending in a slash below it.
 WalkEntry is Union
-  GroupedListing : GroupScan
+  GroupedDirectory : (GroupScan, WalkQuery)
   GroupedMember : (GroupScan, InodeMap)
   DirectoryAt : (InodeMap, Root, (Int, Int, List Int, List (Int, Int), List Int), WalkQuery)
 
@@ -902,10 +902,17 @@ directory-query is fn (
 ) -> WalkQuery
   query
 
+group-query is fn ((scan : GroupScan, query : WalkQuery)) -> WalkQuery
+  query
+
+group-scan-of is fn ((scan : GroupScan, query : WalkQuery)) -> GroupScan
+  scan
+
 entry-query is fn (entry : WalkEntry) -> WalkQuery
   entry
     DirectoryAt fields then directory-query fields
-    otherwise ListingNames
+    GroupedDirectory fields then group-query fields
+    GroupedMember fields then ListingNames
 
 entry-path is fn (entry : WalkEntry) -> (Int, Int, List Int, List (Int, Int), List Int)
   entry
@@ -2140,13 +2147,18 @@ supported-walk? is fn (
     None then filesystems ext4-directory linear? ((size, compatible, incompatible), (length, flags))
     Some name then filesystems ext4-directory searchable? ((incompatible, flags), name)
 
+supported-size? is fn (
+  (size : Int, compatible : Int, incompatible : Int), (length : Int, flags : Int, query : Optional List Int)
+) -> Boolean
+  valid is supported-walk? ((size, compatible, incompatible), (length, flags, query))
+  valid and (units-fit? (length, size))
+
 walk-size is fn (
   (inode : Inode, mode : Int, links : Int, length : Int, sectors : Int, flags : Int, generation : Int),
   (size : Int, compatible : Int, incompatible : Int, query : Optional List Int)
 ) -> Optional Int
   absent : Optional Int is None
-  valid is supported-walk? ((size, compatible, incompatible), (length, flags, query))
-  valid and (units-fit? (length, size))
+  supported-size? ((size, compatible, incompatible), (length, flags, query))
     true then Some length
     false then absent
 
@@ -2185,27 +2197,34 @@ query-root is fn (entry : RootEntry, query : WalkQuery) -> RootWalk
 # TK-DEC-684. The plan checks root and descriptor tickets on every
 # read. The walk separately retains all bitmap and data tickets.
 begin-grouped is fn (
-  (scan : GroupScan, features : (Int, Int, Int)),
+  (scan : GroupScan, query : WalkQuery, features : (Int, Int, Int)),
   (length : Int, flags : Int, initial : Int, bytes : List Int)
 ) -> RootWalk
   tickets : List Int is Empty
   rows : List (Int, Int, Int, List Int) is Empty
-  filesystems ext4-directory linear? (features, (length, flags))
+  supported-size? (features, (length, flags, query-name query))
     false then UnavailableWalk
-    true then walk-plan ((GroupedListing scan, 0, length, tickets, rows), grouped-root-block (scan, 0))
+    true then walk-plan ((GroupedDirectory (scan, query), 0, length, tickets, rows), grouped-root-block (scan, 0))
 
 grouped-walk is fn (
   (primary : Primary, tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int)),
-  scan : GroupScan
+  (scan : GroupScan, query : WalkQuery)
 ) -> RootWalk
   walk-group-format primary
     None then UnavailableWalk
-    Some features then begin-grouped ((scan, features), directory)
+    Some features then begin-grouped ((scan, query, features), directory)
 
-pub grouped-root-walk is fn (scan : GroupScan) -> RootWalk
+grouped-query is fn (scan : GroupScan, query : WalkQuery) -> RootWalk
   scan
     InvalidGroups then UnavailableWalk
-    GroupRows fields then grouped-walk (fields, scan)
+    GroupRows fields then grouped-walk (fields, (scan, query))
+
+pub grouped-root-walk is fn (scan : GroupScan) -> RootWalk
+  grouped-query (scan, ListingNames)
+
+# TK-DEC-687. Exact searches keep the name until every block passes.
+pub grouped-root-search is fn (scan : GroupScan, name : List Int) -> RootWalk
+  grouped-query (scan, ExactName name)
 
 pub root-walk is fn (entry : RootEntry) -> RootWalk
   query-root (entry, ListingNames)
@@ -2339,7 +2358,7 @@ resume-block is fn (
 ) -> RootWalk
   entry
     DirectoryAt fields then walk-plan ((entry, logical, length, tickets, starts), walk-block (fields, logical))
-    GroupedListing scan then walk-plan ((entry, logical, length, tickets, starts), grouped-root-block (scan, logical))
+    GroupedDirectory fields then walk-plan ((entry, logical, length, tickets, starts), grouped-root-block (group-scan-of fields, logical))
     GroupedMember fields then UnavailableWalk
 
 resume-position is fn (
@@ -2426,7 +2445,7 @@ visited? is fn (
 selected-map is fn (entry : WalkEntry, number : Int) -> InodeMap
   entry
     DirectoryAt fields then unvisited-map (fields, number)
-    GroupedListing scan then UnavailableMap
+    GroupedDirectory fields then UnavailableMap
     GroupedMember fields then grouped-member-map (fields, number)
 
 grouped-member-map is fn ((scan : GroupScan, observation : InodeMap), number : Int) -> InodeMap
@@ -2535,7 +2554,7 @@ lookup-complete is fn (
 ) -> RootLookup
   result is filesystems ext4-directory component (rows, name)
   entry
-    GroupedListing scan then lookup-grouped ((scan, tickets, name), result)
+    GroupedDirectory fields then lookup-grouped ((group-scan-of fields, tickets, name), result)
     GroupedMember fields then UnavailableLookup
     DirectoryAt fields then lookup-local ((entry, tickets, name), result)
 
@@ -2562,7 +2581,9 @@ pub lookup-root is fn (walk : RootWalk, name : List Int) -> RootLookup
 select-search is fn (
   (entry : WalkEntry, tickets : List Int), (name : List Int, result : (Boolean, Int, Int))
 ) -> RootLookup
-  choose-member ((entry, tickets, name), result)
+  entry
+    GroupedDirectory fields then choose-grouped ((group-scan-of fields, tickets, name), result)
+    otherwise choose-member ((entry, tickets, name), result)
 
 completed-search is fn (
   (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, rows : List (Int, Int, Int, List Int), action : WalkRead)

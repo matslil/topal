@@ -1342,6 +1342,21 @@ A missing name gave a definite negative. A bad component, unfinished
 walk or failed allocation check gave no answer. These synthetic replies
 exercise metadata selection only. No file data or device was read.
 
+## Searching the grouped root by name
+
+[TK-DEC-687](design/root-block.md#tk-ext4-search-001) binds an
+exact component to the walk. A single plain block with the directory
+index feature refused a linear listing but located `shell` at inode
+141. Neither a second lookup nor a list of positions was available
+from that search. An incomplete scan and a slash failed before a read.
+
+On the two-block directory, `bin` on the first block could request its
+bitmap only after the second block passed in a different group.
+Damaging the second block withheld the result. A search for `Shell`
+missed the lowercase entry only at EOF. The [four search cases](tools/device-tree/test_ext4_groups.py)
+passed both interpreter modes and hosted x86-64 at `-O0` and `-O2`.
+The inputs are synthetic. Indexed inodes and live I/O remain open.
+
 ## Mapping root data
 
 [TK-EXT4-BLOCK-001](design/root-block.md#tk-ext4-block-001) starts from

@@ -910,6 +910,14 @@ between a missing name and an unverified inode.
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_groups.py -f -v Ext4Groups.test_member Ext4Groups.test_member_tickets Ext4Groups.test_member_replies Ext4Groups.test_member_free
 ```
 
+Check [an exact name across groups](../../step-4-root-block.md#searching-the-grouped-root-by-name)
+against a single plain leaf, a match before the last block, a corrupt
+suffix and a case-sensitive miss.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_groups.py -f -v Ext4Groups.test_search Ext4Groups.test_search_crossing Ext4Groups.test_search_damaged Ext4Groups.test_search_missing
+```
+
 The [allocation and read cases](test_ext4_blocks.py) reuse the
 [synthetic root](#check-a-root-allocation). Check the staged source
 files and the expected replies first. In the 1 KiB example, bits 57

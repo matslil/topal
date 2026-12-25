@@ -277,8 +277,11 @@ publishes the listing only after both blocks pass. The
 [inode bitmap request](step-4-root-block.md#finding-the-inode-bitmap-across-groups)
 now uses the retained descriptor for the inode's group. A
 [lookup in a completed listing](step-4-root-block.md#looking-up-an-inode-in-another-group)
-also checks that bitmap before exposing the target slot. Exact searches
-and regular file reads still require local storage.
+also checks that bitmap before exposing the target slot. The
+[exact search](step-4-root-block.md#searching-the-grouped-root-by-name)
+supports a single plain leaf even where listing would require hash
+cookies. The component loader and regular file reads still use local
+allocation.
 
 The [root block reader](step-4-root-block.md#mapping-root-data)
 checks inode-resident extents and group zero allocation before
@@ -486,7 +489,7 @@ The [descriptor path](step-4-source-descriptors.md#reading-a-regular-root-member
 requires both an exact byte receipt and the matching target result
 before advancing an alias. Live permission
 checks, user copies, stable media, indexed directories,
-external directory extent nodes, multi-group exact searches and file data,
+external directory extent nodes, multi-group component loads and file data,
 live partition discovery, queue
 operation, full filesystem validation and a live root mount remain open.
 

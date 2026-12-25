@@ -268,7 +268,7 @@ fetch is filesystems ext4 directory-block-read
 done is finish (start, Some (facts, 15, 2080, 32, one))
 """, changes={0: 128, 4: 122}, physical=64, count=2)
 
-    def walk(self, cases, *, tail=TAIL, count=2, extra="", inode_crc=0):
+    def walk(self, cases, *, tail=TAIL, count=2, extra="", inode_crc=0, search=None):
         # One contiguous extent ends its first block just before group 2.
         left = marked({65, 66, 128}, first=65)
         right = marked({129, *range(186, 193)}, first=129)
@@ -281,7 +281,10 @@ done is finish (start, Some (facts, 15, 2080, 32, one))
                   + DirectoryComparison.bind_block(self, "first", HEAD)
                   + DirectoryComparison.bind_block(self, "second", tail)
                   + self.bind("name", b"shell"))
-        self.volume(cases, source + ONES + """
+        if search is not None:
+            source += self.bind("component", search)
+        initial = "walk done" if search is None else "filesystems ext4 grouped-root-search (done, component)"
+        self.volume(cases, source + ONES + f"""
 next is finish (start, Some (facts, 15, 2080, 32, one))
 done is finish (next, Some (facts, 16, 2112, 32, two))
 walk is filesystems ext4 grouped-root-walk
@@ -290,7 +293,7 @@ receive is filesystems ext4 root-walk-return
 visible is filesystems ext4 root-walk-rows
 failed? is filesystems ext4 root-walk-failed?
 lookup is filesystems ext4 lookup-root
-initial is walk done
+initial is {initial}
 padding is ones9 select-index (8 .. 1024)
 first-map is receive ((initial, 17, 1024), Some (facts, 17, 25600, 1024, left concat padding))
 first-block is receive ((first-map, 18, 1024), Some (facts, 18, 131072, 1024, first))
@@ -441,6 +444,96 @@ old is (7, 2, 1048576, 2097152, 512, 512)
             ("request (selected, (22, 256))", "None"),
             ("info target", "None"),
         ], occupied=False)
+
+    def search(self, cases, extra, *, name=b"shell", occupied=True):
+        # The plain one-block directory can answer an exact search even
+        # though the directory-index feature rules out linear cookies.
+        prefix = marked({65, 66, 100}, first=65)
+        bits = marked({13, 64} if occupied else {12, 14, 64})
+        one = descriptor(1, bitmap=25, allocation=26, start=27, width=32,
+                         block_crc=crc32c(prefix, SEED))
+        two = descriptor(2, bitmap=43, allocation=44, start=45, width=32,
+                         bitmap_crc=crc32c(bits, SEED))
+        data = sealed_leaf(record(2, b".", 2) + record(2, b"..", 2)
+                           + record(11, b"bin", 2) + record(141, b"shell", 1, 976))
+        source = (self.bind("one", one) + self.bind("two", two)
+                  + self.bind("prefix", prefix) + self.bind("target-map", bits)
+                  + DirectoryComparison.bind_block(self, "page", data)
+                  + self.bind("name", name) + self.bind("invalid", b"/"))
+        self.volume(cases, source + ONES + """
+next is finish (start, Some (facts, 15, 2080, 32, one))
+done is finish (next, Some (facts, 16, 2112, 32, two))
+search is filesystems ext4 grouped-root-search
+failed? is filesystems ext4 root-walk-failed?
+walk is search (done, name)
+bitmap is prefix concat (ones9 select-index (8 .. 1024))
+""" + extra, physical=100)
+
+    def test_search(self):
+        self.search([
+            ("failed? (search (next, name))", "true"),
+            ("failed? (search (done, invalid))", "true"),
+            ("failed? (filesystems ext4 grouped-root-walk done)", "true"),
+            ("query (walk, (17, 1024))", plan(17, 25)),
+            ("query (mapped, (18, 1024))", plan(18, 100)),
+            ("map-query (result mapped, (19, 8))", "None"),
+            ("visible complete", "None"),
+            ("map-query (lookup (complete, name), (19, 8))", "None"),
+            ("map-query (hit, (18, 8))", "None"),
+            ("map-query (hit, (19, 8))", display(Some((REGION, (19, 45056, 8, 8))))),
+            ("found? hit", "None"),
+            ("found? selected", "Some true"),
+            ("slot (selected, (20, 256))", display(Some((REGION, (20, 49152, 256, 256))))),
+        ], """
+query is filesystems ext4 root-walk-read
+receive is filesystems ext4 root-walk-return
+visible is filesystems ext4 root-walk-rows
+lookup is filesystems ext4 lookup-root
+result is filesystems ext4 search-result
+found? is filesystems ext4 member-found?
+map-query is filesystems ext4 member-map-read
+allocate is filesystems ext4 member-map-return
+slot is filesystems ext4 member-read
+mapped is receive ((walk, 17, 1024), Some (facts, 17, 25600, 1024, bitmap))
+complete is receive ((mapped, 18, 1024), Some (facts, 18, 102400, 1024, page))
+hit is result complete
+selected is allocate ((hit, 19, 8), Some (facts, 19, 45056, 8, target-map))
+""")
+
+    def test_search_crossing(self):
+        # The first block already has "bin". Its inode bitmap must
+        # stay unavailable until the second group has been checked.
+        self.walk([
+            ("query (first-block, (19, 1024))", plan(19, 43)),
+            ("probe (result first-block, (21, 8))", "None"),
+            ("query (last-map, (20, 1024))", plan(20, 129)),
+            ("visible last-block", "None"),
+            ("probe (result last-block, (21, 8))", display(Some((REGION, (21, 4096, 8, 8))))),
+        ], search=b"bin", extra="""
+probe is filesystems ext4 member-map-read
+result is filesystems ext4 search-result
+""")
+
+    def test_search_damaged(self):
+        self.walk([
+            ("query (last-map, (20, 1024))", plan(20, 129)),
+            ("failed? last-block", "true"),
+            ("filesystems ext4 member-found? result", "None"),
+            ("filesystems ext4 member-map-read (result, (21, 8))", "None"),
+        ], search=b"bin", tail=change(TAIL, -13), extra="""
+result is filesystems ext4 search-result last-block
+""")
+
+    def test_search_missing(self):
+        self.walk([
+            ("found? (result first-block)", "None"),
+            ("found? (result last-block)", "Some false"),
+            ("visible last-block", "None"),
+            ("filesystems ext4 member-map-read (result last-block, (21, 8))", "None"),
+        ], search=b"Shell", extra="""
+found? is filesystems ext4 member-found?
+result is filesystems ext4 search-result
+""")
 
 
 if __name__ == "__main__":

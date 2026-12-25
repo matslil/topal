@@ -1717,6 +1717,15 @@ search selects the same inode request as a listing lookup, with the
 same tickets and target checks. Neither result grants access. Indexed
 nodes, hash cookies and namespace changes remain separate obligations.
 
+TK-DEC-687 binds the [grouped root walk](#tk-ext4-iteration-001)
+to one exact component before the first block request. Apply the
+same eligibility checks as TK-DEC-495. In particular a single plain
+block can answer that search even when the filesystem's directory
+index feature prevents a linear listing. Preserve the query across
+physical group boundaries. Only after the last block passes may a
+miss become definite or a hit request its [inode bitmap](#tk-ext4-lookup-001).
+The result supplies neither listing positions nor a second search.
+
 ## TK-EXT4-COMPONENT-LOAD-001
 
 TK-DEC-541 connects one pending [exact search](#tk-ext4-search-001)
