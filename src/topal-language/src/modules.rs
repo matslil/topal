@@ -10,6 +10,9 @@ use crate::trace::TraceSink;
 use topal_source::SourceText;
 use topal_syntax::{Statement, lex, parse};
 
+mod resolver;
+pub use resolver::{ResolvedFile, resolve_source_file};
+
 /// One source module with its stable logical identity and diagnostic filename.
 ///
 /// Discovery owns filesystem layout. Semantic consumers receive this value and
@@ -74,6 +77,7 @@ pub fn select_source_modules(
             &directory,
             &directory,
             &mut modules,
+            false,
         )?;
     }
     modules.sort_by(|left, right| left.identity.cmp(&right.identity));
@@ -86,6 +90,7 @@ fn collect_selected_source_modules(
     root: &Path,
     directory: &Path,
     modules: &mut Vec<SourceModule>,
+    ordinary_files_only: bool,
 ) -> Result<(), ModuleSelectionError> {
     let entries = match fs::read_dir(directory) {
         Ok(entries) => entries,
@@ -106,11 +111,30 @@ fn collect_selected_source_modules(
         })?;
     paths.sort();
     for path in paths {
-        if path.is_dir() {
-            collect_selected_source_modules(application, library, root, &path, modules)?;
+        let kind = if ordinary_files_only {
+            Some(
+                fs::symlink_metadata(&path)
+                    .map_err(|source| ModuleSelectionError {
+                        path: path.clone(),
+                        source,
+                    })?
+                    .file_type(),
+            )
+        } else {
+            None
+        };
+        if kind.map_or_else(|| path.is_dir(), |kind| kind.is_dir()) {
+            collect_selected_source_modules(
+                application,
+                library,
+                root,
+                &path,
+                modules,
+                ordinary_files_only,
+            )?;
             continue;
         }
-        if !is_selectable_module_source(&path) {
+        if kind.is_some_and(|kind| !kind.is_file()) || !is_selectable_module_source(&path) {
             continue;
         }
         let relative = path
@@ -132,6 +156,9 @@ fn collect_selected_source_modules(
                     .into_owned(),
             );
         }
+        if ordinary_files_only && !references_module(application, &identity) {
+            continue;
+        }
         let source = fs::read_to_string(&path).map_err(|source| ModuleSelectionError {
             path: path.clone(),
             source,
@@ -145,7 +172,8 @@ fn collect_selected_source_modules(
                     references_module(application, &qualified)
                 })
         } else {
-            references_module(application, &identity)
+            // In interpreter mode the path was checked before opening it.
+            ordinary_files_only || references_module(application, &identity)
         };
         if selected {
             modules.push(SourceModule {
@@ -294,6 +322,20 @@ pub fn load_module_tree(
     directory: &Path,
     trace: &mut impl TraceSink,
 ) -> Result<(), String> {
+    load_application_modules(session, directory, None, trace)
+}
+
+/// Like `load_module_tree` with a configured resolver for dependencies
+/// declared inside individual application modules.
+///
+/// # Errors
+/// Reports filesystem, module and source diagnostics.
+pub fn load_application_modules(
+    session: &mut Session,
+    directory: &Path,
+    library_root: Option<&Path>,
+    trace: &mut impl TraceSink,
+) -> Result<(), String> {
     let mut paths = fs::read_dir(directory)
         .map_err(|error| format!("cannot read {}: {error}", directory.display()))?
         .map(|entry| entry.map(|entry| entry.path()))
@@ -302,7 +344,17 @@ pub fn load_module_tree(
     paths.sort();
     for path in &paths {
         if path.is_dir() {
-            load_child_module(session, path, trace)?;
+            let name = path
+                .file_name()
+                .ok_or_else(|| format!("module {} has no name", path.display()))?
+                .to_string_lossy();
+            session
+                .check_module_name(&name)
+                .map_err(|error| error.render(&path.display().to_string()))?;
+            let child = child_scope(path, library_root, trace)?;
+            session
+                .attach_module(&name, child, trace)
+                .map_err(|error| error.render(&path.display().to_string()))?;
         } else if is_ordinary_source(path) {
             let name = path
                 .file_stem()
@@ -310,9 +362,15 @@ pub fn load_module_tree(
                 .to_string_lossy();
             let source = read_source(path)?;
             let source_name = path.display().to_string();
+            session
+                .check_module_name(&name)
+                .map_err(|error| error.render(&source_name))?;
+            let file = resolve_source_file(&source, library_root, trace)?;
+            let mut module = Session::new();
             trace.push_source(&source_name, &source);
-            let result = session
-                .load_module(&name, &source, trace)
+            let result = file
+                .evaluate(&mut module, trace)
+                .and_then(|_| session.attach_module(&name, module, trace))
                 .map_err(|error| error.render(&source_name));
             trace.pop_source();
             result?;
@@ -321,32 +379,26 @@ pub fn load_module_tree(
     Ok(())
 }
 
-fn load_child_module(
-    parent: &mut Session,
+fn child_scope(
     path: &Path,
+    library_root: Option<&Path>,
     trace: &mut impl TraceSink,
-) -> Result<(), String> {
+) -> Result<Session, String> {
     let mut child = Session::new();
     let descriptor = path.join("module.t");
     if descriptor.is_file() {
         let source = read_source(&descriptor)?;
         let source_name = descriptor.display().to_string();
+        let file = resolve_source_file(&source, library_root, trace)?;
         trace.push_source(&source_name, &source);
-        let result = child
-            .evaluate_source_file(&source, trace)
+        let result = file
+            .evaluate(&mut child, trace)
             .map_err(|error| error.render(&source_name));
         trace.pop_source();
         result?;
     }
-    load_module_tree(&mut child, path, trace)?;
-    let name = path
-        .file_name()
-        .ok_or_else(|| format!("module {} has no name", path.display()))?
-        .to_string_lossy();
-    parent
-        .attach_module(&name, child, trace)
-        .map(|_| ())
-        .map_err(|error| error.render(&path.display().to_string()))
+    load_application_modules(&mut child, path, library_root, trace)?;
+    Ok(child)
 }
 
 fn read_source(path: &Path) -> Result<String, String> {

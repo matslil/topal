@@ -1,0 +1,85 @@
+# Resolving the interpreter in the process namespace
+
+[Interpreter metadata](elf-interpreter.md) supplies a byte spelling and
+an identity for the retained main file. The next operation must resolve
+that spelling in the caller's namespace. The interpreter is a separate
+file. It need not be next to the executable. It may have a different
+backing owner. The [Linux contract](../knowledge/x86_64/abi-and-entry.md#lk-x64-elf-002--opening-the-selected-interpreter)
+includes links in intermediate and final positions.
+
+## TK-VFS-LOCAL-SEARCH-001
+
+TK-DEC-405 adds a search over a frozen [working directory and tree](source-namespace.md#tk-vfs-cwd-001).
+It leaves the existing link-free lookup and the single delegated
+[directory link](source-namespace.md#tk-vfs-directory-link-001) intact.
+The new view adds local symbolic link entries. Each gives the parent
+directory, component bytes and nonempty target bytes. Validate the
+entire set before lookup. The parent must be a local directory, the
+component must meet the ordinary name rules and its key must be
+unique across links and ordinary children. Targets are paths, with
+no embedded NUL. They can refer to absent names and to other links.
+An absent link inventory cannot stand in for an observed empty set.
+
+The owner also supplies the directories whose search checks succeeded
+or failed for this caller and snapshot. Check a directory before
+examining the next component, including `.` and `..`. No answer or
+conflicting answers for a required check leave the result unavailable.
+A refusal stops before revealing the child or reporting a component
+length error. Repeated separators require no extra check.
+
+Use the existing component walker and preserve lookup order. On a
+link, retain its parent and all unconsumed separators and components.
+Restart with the link text followed by the retained suffix. A leading
+slash in the text selects the process root. Otherwise start at the
+link's parent. Never simplify `..` across a missing child, regular file
+or unresolved link. A slash after the last name requires a directory.
+Every follow consumes one unit of the caller's budget, including the
+final link. Running out fails only when another follow is required.
+
+Return metadata for a selected ordinary file. Distinguish a directory,
+absence, a non-directory prefix, an overlong component, a search
+refusal and link exhaustion. Keep a delegated suffix with its owner
+and remaining budget. A delegated path needs another resolver. No
+lookup result changes cwd or grants access to the file. The owner
+must pin the tree, link entries, credentials and policy decisions for
+the entire walk. Link creation, separate link metadata, changing
+mounts and live revalidation are outside this immutable view.
+
+## TK-X64-ELF-SEARCH-001
+
+TK-DEC-406 binds this search to the [ELF file version and spelling](elf-interpreter.md#tk-x64-elf-window-001).
+The Linux binding supplies 40 follows and checks the original pathname
+limit. It selects the starting directory for a present empty interpreter
+name. Ordinary empty user pathnames retain their existing handling.
+
+Map failure to the pinned x86-64 error numbers. A directory cannot be
+the interpreter. Require an independent execution decision for the
+selected regular file. Bind that observation to the main identity and
+name and to the exact selected file metadata. An absent, inconsistent
+or unrelated observation must never permit opening a file. Preserve a
+reported failure. An accepted decision supplies the resolved file
+identity and size for the next owner. The selected file still requires
+a separate live reference, pinned contents and ELF validation.
+
+Keep search policy and link traversal portable. Other process ABI
+adapters can supply their own pathname limits, error values and
+file admission decisions without changing the walker. No part of
+this operation changes the executable name in the auxiliary vector.
+
+The [ABI adapter](../kernel/arch/x86_64/linux/elf64-programs.t)
+supplies the spelling, budget and error numbers in `interpreter-search`.
+Pass this request unchanged to [`namespace-search-report`](../kernel/vfs/namespace.t).
+Keep the original program step for `interpreter-resolve`. The empty
+name case translates ordinary absence only when this walk returned
+that answer. A missing view still leaves the result unknown.
+
+When `interpreter-check` returns a request, its six fields are the
+main object, main description, original path, selected object, length
+and mode. The execution owner returns that request with either zero
+for success or the observed negative Linux error. It must keep the
+namespace and caller context fixed throughout. The request identifies
+a choice within that snapshot. It cannot authenticate a different
+snapshot or replace a retained file reference. `interpreter-authorize`
+accepts an answer only while that same check is pending.
+The [next operation](interpreter-file.md) binds that choice to a
+separate description before any header read.

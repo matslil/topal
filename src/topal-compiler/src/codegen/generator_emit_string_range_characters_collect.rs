@@ -1,16 +1,17 @@
 impl Generator<'_> {
-    fn emit_string_range_characters_collect(
+    fn emit_known_character_list(
         &mut self,
         text: &CompilerExpression,
         characters: &[String],
-        range: &CompilerExpression,
+        range: Option<&CompilerExpression>,
         body: &mut FunctionBody,
         environment: &BTreeMap<String, LlValue>,
         span: Span,
     ) -> LlValue {
         let _ = self.emit_expression(text, body, environment);
-        let range = self.emit_expression(range, body, environment);
-        let range = range.range().0.to_owned();
+        let range = range.map(|value| {
+            self.emit_expression(value, body, environment).range().0.to_owned()
+        });
         self.scalar_list_runtime_fragments
             .insert(ScalarListRuntimeFragment::String);
         let mut selected = "null".to_owned();
@@ -36,6 +37,10 @@ impl Generator<'_> {
                 span,
                 &mut self.debug,
             );
+            let Some(range) = &range else {
+                selected = node;
+                continue;
+            };
             let index_value = body.instruction(
                 &format!("call ptr @topal.runtime.int.from.u64(i64 {index})"),
                 span,
@@ -727,6 +732,9 @@ impl Generator<'_> {
         let negative = usize::from(sign == Sign::Minus);
         let name = format!(".topal.int.{}", self.next_global);
         self.next_global += 1;
+        if self.kernel_tail_component {
+            self.tail_readonly_integers.insert(name.clone(), 16 + 4 * limbs.len() as u64);
+        }
         let values = limbs
             .iter()
             .map(|limb| format!("i32 {limb}"))

@@ -973,6 +973,406 @@ fn models_contextual_int_list_map_select_and_fold() {
 }
 
 #[test]
+fn boolean_folds_keep_the_list_entry_classifier() {
+    // TOPAL-COLLECTION-FOLD-001, TOPAL-COMPILER-STANDARD-LIBRARY-PARITY-001,
+    // TOPAL-COMPILER-LIST-INT-CONTAINMENT-001
+    for (name, literal, expected) in [
+        ("Int", "-1", CompilerType::Int),
+        ("Nat", "1", CompilerType::Nat),
+    ] {
+        let source = format!(
+            "use language (version is v0.1)\n\
+             values : List {name} is Entry ({literal}, Empty)\n\
+             values fold false {{ found, item }} found or (values contains-entry item)\n"
+        );
+        let program = analyze_for_compiler(&source).unwrap();
+        let CompilerExpressionKind::ListFold { parameters, .. } = &program.main.result.kind else {
+            panic!("expected Boolean fold")
+        };
+        assert_eq!(parameters[0].value_type, CompilerType::Boolean);
+        assert_eq!(parameters[1].value_type, expected);
+        assert_eq!(program.main.result.value_type, CompilerType::Boolean);
+    }
+}
+
+#[test]
+fn inline_list_products_preserve_fields_and_filter_types() {
+    // TOPAL-COLLECTION-SELECT-001, TOPAL-LIST-FIRST-001, TOPAL-LIST-APPEND-001
+    let source = r#"use language (version is v0.1)
+pick is fn (rows : List (Int, Int, Int, Int, Optional Int, Boolean)) -> Optional (Int, Int, Int, Int, Optional Int, Boolean)
+  matches is rows select { (a, b, c, d, e, f) } f
+  first matches
+
+none : Optional Int is None
+empty : List (Int, Int, Int, Int, Optional Int, Boolean) is Empty
+one-row is empty append (0, 1, 2, 3, none, false)
+rows is one-row append (4, 5, 6, 7, Some 0, true)
+(pick empty, pick rows, entry-count rows, rows)
+"#;
+    let program = analyze_for_compiler(source).unwrap();
+    let CompilerType::Tuple(fields) = &program.main.result.value_type else {
+        panic!("expected a product of observations")
+    };
+    let CompilerType::List(row) = &fields[3] else {
+        panic!("expected a list of products")
+    };
+    assert!(row.is_inline_list_product());
+    assert_eq!(fields[0], CompilerType::Optional(row.clone()));
+    assert_eq!(fields[1], fields[0]);
+    assert_eq!(fields[2], CompilerType::Nat);
+    for wrong in [source.replace("} f", "} e"), source.replace("Some 0, true", "Some 0, 1")] {
+        assert_eq!(analyze_for_compiler(&wrong).unwrap_err().code, "E-TYPE-MISMATCH");
+    }
+}
+
+#[test]
+fn inline_list_products_check_whole_entries() {
+    // TOPAL-LIST-CONTAINS-ENTRY-001, TOPAL-LIST-PREPEND-001, TOPAL-COLLECTION-FOLD-001
+    let source = r#"use language (version is v0.1)
+held : List (Int, Int, Int, Int) is Entry ((4, 5, 6, 7), Empty)
+both is held prepend (1, 2, 3, 4)
+kept is both select { row } not (row = (1, 2, 3, 4))
+found is kept fold false { used, (s, g, t, c) } used or (c = 7)
+(both contains-entry (4, 5, 6, 7), kept, found, both)
+"#;
+    let program = analyze_for_compiler(source).unwrap();
+    let CompilerType::Tuple(fields) = &program.main.result.value_type else {
+        panic!("expected a product of observations")
+    };
+    assert_eq!(fields[0], CompilerType::Boolean);
+    assert_eq!(fields[2], CompilerType::Boolean);
+    assert_eq!(fields[1], fields[3]);
+    let wrong = source.replace("contains-entry (4, 5, 6, 7)", "contains-entry (4, 5, 6, false)");
+    assert_eq!(analyze_for_compiler(&wrong).unwrap_err().code, "E-TYPE-MISMATCH");
+    let unsupported = source.replace("contains-entry", "contains-sequence");
+    assert_eq!(analyze_for_compiler(&unsupported).unwrap_err().code, "E-COMPILER-UNSUPPORTED");
+}
+
+#[test]
+fn inline_product_folds_keep_an_independent_optional_list_state() {
+    // TOPAL-COLLECTION-FOLD-001, TOPAL-COMPILER-SUBSET-001
+    let source = r#"use language (version is v0.1)
+last is fn (rows : List (Int, List Int, List Int)) -> Optional List Int
+  absent : Optional List Int is None
+  rows fold absent { previous, (id, name, data) } Some data
+
+empty : List (Int, List Int, List Int) is Empty
+last empty
+"#;
+    let program = analyze_for_compiler(source).unwrap();
+    assert_eq!(
+        program.main.result.value_type,
+        CompilerType::Optional(Box::new(CompilerType::List(Box::new(CompilerType::Int))))
+    );
+    for wrong in ["Some id", "data"] {
+        let invalid = source.replace("Some data", wrong);
+        assert_eq!(analyze_for_compiler(&invalid).unwrap_err().code, "E-TYPE-MISMATCH");
+    }
+}
+
+#[test]
+fn list_valued_triples_fold_into_an_optional_integer_list() {
+    // TOPAL-COLLECTION-FOLD-001, TOPAL-TYPE-OPTIONAL-BOUNDARY-001
+    let source = include_str!("../../../../../examples/language/optional-list-row-fold.t");
+    let program = analyze_for_compiler(source).unwrap();
+    let output = CompilerType::Optional(Box::new(CompilerType::List(Box::new(CompilerType::Int))));
+    let result = CompilerType::Tuple(vec![output; 3]);
+    assert_eq!(program.main.result.value_type, result);
+    let naturals = source
+        .replace("Int, Int, List Int", "Int, Int, List Nat")
+        .replace("data : List Int", "data : List Nat")
+        .replace("none : List Int", "none : List Nat")
+        .replace("one : List Int", "one : List Nat");
+    assert_eq!(analyze_for_compiler(&naturals).unwrap().main.result.value_type, result);
+    for wrong in ["Some target", "data"] {
+        let invalid = source.replace("step (previous, target, data)", wrong);
+        assert_eq!(analyze_for_compiler(&invalid).unwrap_err().code, "E-TYPE-MISMATCH");
+    }
+}
+
+#[test]
+fn nested_int_entry_containment_checks_the_inner_list_classifier() {
+    // TOPAL-LIST-CONTAINS-ENTRY-001, TOPAL-COMPILER-SUBSET-001
+    let source = r#"use language (version is v0.1)
+blank : List Int is Empty
+rows : List List Int is Entry (blank, Empty)
+rows contains-entry blank
+"#;
+    let program = analyze_for_compiler(source).unwrap();
+    assert_eq!(program.main.result.value_type, CompilerType::Boolean);
+    let wrong = source.replace("contains-entry blank", "contains-entry 1");
+    assert_eq!(analyze_for_compiler(&wrong).unwrap_err().code, "E-TYPE-MISMATCH");
+    let sequence = source.replace("contains-entry blank", "contains-sequence rows");
+    assert_eq!(analyze_for_compiler(&sequence).unwrap_err().code, "E-COMPILER-UNSUPPORTED");
+}
+
+#[test]
+fn nested_report_rows_retain_their_optional_integer_pair_index() {
+    // TOPAL-TYPE-PRODUCT-001, TOPAL-TYPE-OPTIONAL-BOUNDARY-001,
+    // TOPAL-COLLECTION-FOLD-001, TOPAL-COMPILER-SUBSET-001
+    let source = include_str!("../../../../../examples/language/nested-row-reports.t");
+    let program = analyze_for_compiler(source).unwrap();
+    let CompilerType::Tuple(fields) = &program.main.result.value_type else {
+        panic!("expected reports and a first entry")
+    };
+    assert_eq!(fields[0], fields[1]);
+    let CompilerType::Optional(report) = &fields[0] else {
+        panic!("expected a boxed report")
+    };
+    assert!(report.is_boxed_optional_product());
+    let CompilerType::Tuple(parts) = report.as_ref() else { unreachable!() };
+    let CompilerType::List(row) = &parts[1] else { unreachable!() };
+    assert!(row.is_inline_list_product());
+    assert_eq!(fields[2], CompilerType::Optional(row.clone()));
+    assert!(compiler_equality_supported(row));
+    assert_eq!(fields[3], CompilerType::Tuple(vec![CompilerType::Boolean; 5]));
+    let bad = source.replace("index-row (previous, id, entry-count rows)", "Some rows");
+    assert_eq!(analyze_for_compiler(&bad).unwrap_err().code, "E-TYPE-MISMATCH");
+    let unsupported = source.replace("first items", "items contains-sequence items");
+    assert_eq!(analyze_for_compiler(&unsupported).unwrap_err().code, "E-COMPILER-UNSUPPORTED");
+    let callable = CompilerType::Tuple(vec![CompilerType::Int, CompilerType::Function]);
+    let nested = CompilerType::Tuple(vec![CompilerType::Int, callable]);
+    assert!(!nested.is_inline_list_product());
+    assert!(!nested.is_boxed_optional_product());
+}
+
+#[test]
+fn optional_table_folds_preserve_distinct_element_and_state_types() {
+    // TOPAL-COLLECTION-FOLD-001, TOPAL-TYPE-OPTIONAL-BOUNDARY-001
+    let source = include_str!("../../../../../examples/language/optional-row-tables.t");
+    let program = analyze_for_compiler(source).unwrap();
+    let CompilerType::Tuple(fields) = &program.main.result.value_type else {
+        panic!("expected grouped readings, first row and final observations")
+    };
+    let CompilerType::List(row) = &fields[0] else {
+        panic!("expected grouped readings")
+    };
+    assert!(row.is_inline_list_product());
+    assert_eq!(fields[1], CompilerType::Optional(row.clone()));
+    assert_eq!(fields[2], CompilerType::Optional(Box::new(CompilerType::Int)));
+    assert_eq!(fields[3], fields[2]);
+    for (from, to) in [
+        ("record (previous, id)", "Some id"),
+        ("} Some c", "} Some true"),
+    ] {
+        let invalid = source.replace(from, to);
+        assert_eq!(analyze_for_compiler(&invalid).unwrap_err().code, "E-TYPE-MISMATCH");
+    }
+}
+
+#[test]
+fn optional_fields_keep_row_storage_distinct_from_entry_equality() {
+    // TOPAL-LIST-CONTAINS-ENTRY-001, TOPAL-COMPILER-SUBSET-001,
+    // TOPAL-TYPE-OPTIONAL-BOUNDARY-001
+    let source = include_str!("../../../../../examples/language/optional-row-fields.t");
+    let program = analyze_for_compiler(source).unwrap();
+    let CompilerType::Tuple(fields) = &program.main.result.value_type else {
+        panic!("expected membership, selected rows and original rows")
+    };
+    assert_eq!(fields[0], CompilerType::Boolean);
+    assert_eq!(fields[1], fields[2]);
+    let CompilerType::List(row) = &fields[2] else {
+        panic!("expected a List of observations")
+    };
+    assert!(row.is_inline_list_product());
+    assert!(!compiler_equality_supported(row));
+    for unsupported in ["rows contains-entry reading", "rows contains-sequence kept", "rows = kept"] {
+        let invalid = source.replace("(flags append flag) contains-entry flag", unsupported);
+        assert_eq!(analyze_for_compiler(&invalid).unwrap_err().code, "E-COMPILER-UNSUPPORTED");
+    }
+    let bad = source.replace("Some (0, scale, annotation)", "Some (0, annotation, scale)");
+    assert_eq!(analyze_for_compiler(&bad).unwrap_err().code, "E-TYPE-MISMATCH");
+    let callable = CompilerType::Optional(Box::new(CompilerType::Function));
+    assert!(!CompilerType::Tuple(vec![CompilerType::Int, callable]).is_inline_list_product());
+}
+
+#[test]
+fn optional_table_products_preserve_private_payload_classifiers() {
+    // TOPAL-TYPE-OPTIONAL-BOUNDARY-001, TOPAL-DECISION-OPTIONAL-001
+    let source = include_str!("../../../../../examples/language/optional-tables.t");
+    let program = analyze_for_compiler(source).unwrap();
+    let CompilerType::Tuple(fields) = &program.main.result.value_type else {
+        panic!("expected the report observations")
+    };
+    assert_eq!(fields[0], fields[1]);
+    assert_eq!(fields[1], fields[2]);
+    let CompilerType::Optional(payload) = &fields[0] else {
+        panic!("expected an Optional report")
+    };
+    assert!(payload.is_boxed_optional_product());
+    assert!(!payload.is_inline_list_product());
+    let swapped = source.replace("Some (id, edges, rows, labels)", "Some (id, edges, labels, rows)");
+    assert!(analyze_for_compiler(&swapped).is_err());
+    let callable = CompilerType::Tuple(vec![
+        CompilerType::Int,
+        CompilerType::List(Box::new(CompilerType::Function)),
+    ]);
+    assert!(!callable.is_boxed_optional_product());
+}
+
+#[test]
+fn integer_folds_retain_the_nominal_state_and_signed_entries() {
+    // TOPAL-COLLECTION-FOLD-001, TOPAL-COMPILER-SUM-001
+    let source = r#"use language (version is v0.1)
+Progress is Union
+  Idle
+  Pending : Int
+
+values : List Int is Entry (-1, Empty)
+values fold Idle { state, item } Pending item
+"#;
+    let program = analyze_for_compiler(source).unwrap();
+    let CompilerExpressionKind::ListFold { parameters, initial, .. } = &program.main.result.kind else {
+        panic!("expected a fold")
+    };
+    assert_eq!(parameters[0].value_type, initial.value_type);
+    assert_eq!(parameters[1].value_type, CompilerType::Int);
+    check_invalid_sum_states(source, "Int");
+}
+
+#[test]
+fn inline_product_folds_keep_the_row_and_nominal_sum_distinct() {
+    // TOPAL-COLLECTION-FOLD-001, TOPAL-TYPE-PRODUCT-001, TOPAL-COMPILER-SUM-001
+    let source = r#"use language (version is v0.1)
+Progress is Union
+  Idle
+  Pending : (Int, List Int, Optional Int)
+
+values : List (Int, List Int, Optional Int) is Empty
+values fold Idle { state, item } Pending item
+"#;
+    let program = analyze_for_compiler(source).unwrap();
+    let CompilerExpressionKind::ListFold { parameters, body, initial, .. } =
+        &program.main.result.kind
+    else {
+        panic!("expected an ordered fold")
+    };
+    assert_eq!(parameters[0].value_type.name(), "Progress");
+    assert_eq!(parameters[1].value_type.name(), "(Int, List Int, Optional Int)");
+    assert!(parameters[1].value_type.is_inline_list_product());
+    assert_eq!(body.result.value_type, initial.value_type);
+    assert_eq!(program.main.result.value_type, initial.value_type);
+
+    check_invalid_sum_states(source, "(Int, List Int, Optional Int)");
+}
+
+fn check_invalid_sum_states(source: &str, payload: &str) {
+    let wrong = source.replace("Pending item", "item");
+    assert_eq!(analyze_for_compiler(&wrong).unwrap_err().code, "E-TYPE-MISMATCH");
+    let foreign = source
+        .replace("values :", &format!("Other is Union\n  Different : {payload}\n\nvalues :"))
+        .replace("Pending item", "Different item");
+    assert_eq!(analyze_for_compiler(&foreign).unwrap_err().code, "E-TYPE-MISMATCH");
+    let callable = source.replace("  Idle", "  Idle\n  Apply : Function");
+    let error = analyze_for_compiler(&callable).unwrap_err();
+    assert_eq!(error.code, "E-COMPILER-UNSUPPORTED");
+    assert!(error.message.contains("fold subject and state"));
+}
+
+#[test]
+fn nested_integer_lists_fold_with_nominal_sum_state() {
+    // TOPAL-COLLECTION-FOLD-001, TOPAL-COMPILER-LIST-NESTED-INT-001, TOPAL-COMPILER-SUM-001
+    let source = r#"use language (version is v0.1)
+Progress is Union
+  Idle
+  Pending : List Int
+
+values : List List Int is Empty
+values fold Idle { state, item } Pending item
+"#;
+    for (name, inner) in [("Int", CompilerType::Int), ("Nat", CompilerType::Nat)] {
+        let program = analyze_for_compiler(&source.replace("Int", name)).unwrap();
+        let CompilerExpressionKind::ListFold { parameters, body, initial, .. } =
+            &program.main.result.kind
+        else {
+            panic!("expected an ordered fold")
+        };
+        assert_eq!(parameters[0].value_type.name(), "Progress");
+        assert_eq!(parameters[1].value_type, CompilerType::List(Box::new(inner)));
+        assert_eq!(body.result.value_type, initial.value_type);
+        assert_eq!(program.main.result.value_type, initial.value_type);
+    }
+
+    check_invalid_sum_states(source, "List Int");
+}
+
+#[test]
+fn string_folds_preserve_the_exact_sum_and_reject_callable_state() {
+    // TOPAL-COLLECTION-FOLD-001, TOPAL-COMPILER-SUM-001
+    let source = r#"use language (version is v0.1)
+Progress is Union
+  Idle
+  Pending : String
+
+values : List String is Entry ("one", Empty)
+values fold Idle { state, item } Pending item
+"#;
+    let program = analyze_for_compiler(source).unwrap();
+    let CompilerExpressionKind::ListFold { parameters, body, initial, .. } =
+        &program.main.result.kind
+    else {
+        panic!("expected an ordered fold")
+    };
+    assert_eq!(parameters[0].value_type.name(), "Progress");
+    assert_eq!(parameters[1].value_type, CompilerType::String);
+    assert_eq!(body.result.value_type, initial.value_type);
+    assert_eq!(program.main.result.value_type, initial.value_type);
+
+    let wrong = source.replace("Pending item", "item");
+    assert_eq!(
+        analyze_for_compiler(&wrong).unwrap_err().code,
+        "E-TYPE-MISMATCH"
+    );
+    let callable = source.replace("Pending : String", "Pending : String\n  Apply : Function");
+    let error = analyze_for_compiler(&callable).unwrap_err();
+    assert_eq!(error.code, "E-COMPILER-UNSUPPORTED");
+    assert!(error.message.contains("fold subject and state"));
+}
+
+#[test]
+fn triple_prepend_preserves_the_list_and_checks_every_field() {
+    // TOPAL-LIST-PREPEND-001, TOPAL-TYPE-PRODUCT-001
+    let source = r#"use language (version is v0.1)
+rows : List (Int, Int, Int) is Empty
+rows prepend (1, 2, 3)
+"#;
+    let program = analyze_for_compiler(source).unwrap();
+    let CompilerExpressionKind::ListPrepend { list, value } = &program.main.result.kind else {
+        panic!("expected front insertion")
+    };
+    assert_eq!(list.value_type, program.main.result.value_type);
+    assert_eq!(value.value_type, CompilerType::Tuple(vec![CompilerType::Int; 3]));
+    for bad in ["(false, 2, 3)", "(1, false, 3)", "(1, 2, false)"] {
+        let mismatch = source.replace("(1, 2, 3)", bad);
+        assert_eq!(
+            analyze_for_compiler(&mismatch).unwrap_err().code,
+            "E-TYPE-MISMATCH"
+        );
+    }
+}
+
+#[test]
+fn boolean_folds_keep_three_distinct_integer_fields() {
+    // TOPAL-COLLECTION-FOLD-001, TOPAL-TYPE-PRODUCT-001
+    let source = r#"use language (version is v0.1)
+rows : List (Int, Int, Int) is Entry ((4, 2, -7), Empty)
+rows fold false { found, (a, b, c) } found or (c = -7)
+"#;
+    let program = analyze_for_compiler(source).unwrap();
+    let CompilerExpressionKind::ListFold { parameters, .. } = &program.main.result.kind else {
+        panic!("expected a triple-entry fold")
+    };
+    assert_eq!(parameters.len(), 4);
+    assert_eq!(parameters[0].value_type, CompilerType::Boolean);
+    assert!(parameters[1..].iter().all(|p| p.value_type == CompilerType::Int));
+    let mismatch = source.replace("c = -7", "c = false");
+    assert_eq!(
+        analyze_for_compiler(&mismatch).unwrap_err().code,
+        "E-TYPE-MISMATCH"
+    );
+}
+
+#[test]
 fn models_int_pair_list_product_map_pattern() {
     // TOPAL-TYPE-LIST-CONSTRUCT-001, TOPAL-COLLECTION-MAP-001,
     // TOPAL-FUNCTION-ANONYMOUS-001,

@@ -138,6 +138,7 @@ pub enum Value {
     Enum {
         type_name: String,
         alternative: String,
+        declaration: Option<EnumDeclaration>,
     },
     Union(Box<UnionValue>),
     Constraint(Box<ConstraintValue>),
@@ -278,8 +279,8 @@ pub struct GeneratorScopeState {
     functions: BTreeMap<String, Vec<UserFunction>>,
     declared_names: BTreeSet<String>,
     local_function_names: BTreeSet<String>,
-    enum_types: BTreeMap<String, BTreeSet<String>>,
-    union_types: Box<BTreeMap<String, BTreeMap<String, Option<String>>>>,
+    enum_types: EnumTypes,
+    union_types: Box<UnionTypes>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -311,9 +312,25 @@ pub struct NamespaceValue {
     generators: BTreeMap<String, Vec<UserGenerator>>,
 }
 
+// One immutable table per declaration. Scope snapshots retain the table,
+// even when another module declares the same labels and payloads.
+#[derive(Clone, Debug, Eq)]
+pub struct EnumDeclaration(Rc<BTreeSet<String>>);
+
+impl PartialEq for EnumDeclaration {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+type EnumTypes = BTreeMap<String, EnumDeclaration>;
+type UnionDeclaration = Rc<BTreeMap<String, Option<String>>>;
+type UnionTypes = BTreeMap<String, UnionDeclaration>;
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct UnionValue {
     type_name: String,
+    declaration: UnionDeclaration,
     alternative: String,
     payload_classifier: Option<String>,
     payload: Option<Box<Value>>,
@@ -760,8 +777,8 @@ pub struct Session {
     declared_libraries: BTreeSet<String>,
     consumed_names: BTreeSet<String>,
     local_function_names: BTreeSet<String>,
-    enum_types: BTreeMap<String, BTreeSet<String>>,
-    union_types: Box<BTreeMap<String, BTreeMap<String, Option<String>>>>,
+    enum_types: EnumTypes,
+    union_types: Box<UnionTypes>,
     generic_types: BTreeMap<String, String>,
     call_stack: Vec<ActiveCall>,
     static_context: bool,
@@ -771,7 +788,6 @@ pub struct Session {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-#[allow(clippy::box_collection)] // Keep recursive evaluator state below the tested stack ceiling.
 struct UserFunction {
     source: SourceText,
     is_static: bool,
@@ -780,7 +796,9 @@ struct UserFunction {
     result: String,
     generic_names: BTreeSet<String>,
     metadata: Box<UserFunctionMetadata>,
-    body: Box<Vec<Statement>>,
+    // A selected overload keeps the same immutable declaration across
+    // aliases and scope snapshots, even when two modules print alike.
+    body: Rc<Vec<Statement>>,
     bindings: BTreeMap<String, Value>,
     context_bindings: BTreeMap<String, Value>,
     termination_rule: Option<&'static str>,
@@ -803,6 +821,17 @@ struct UserFunctionContracts {
 struct UserFunctionMetadata {
     effect_bound: Option<String>,
     contracts: Option<UserFunctionContracts>,
+    module: Option<Rc<ModuleDeclarations>>,
+}
+
+// Keep the declaration scope separate from the published namespace.
+// Ordinary values remain in the individual function's lexical captures.
+#[derive(Debug, Eq, PartialEq)]
+struct ModuleDeclarations {
+    functions: BTreeMap<String, Vec<UserFunction>>,
+    declared_libraries: BTreeSet<String>,
+    enum_types: EnumTypes,
+    union_types: UnionTypes,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -849,7 +878,7 @@ struct UserGenerator {
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct ActiveCall {
     name: String,
-    signature: String,
+    body: Rc<Vec<Statement>>,
     termination_rule: Option<&'static str>,
     recursion_target: Option<String>,
 }

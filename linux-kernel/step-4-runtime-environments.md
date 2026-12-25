@@ -1,0 +1,591 @@
+# Step 4 increment: caller-owned exec environments
+
+Exec now transports bounded caller-owned environments instead of comparing four
+fixed strings. Argument zero is independent caller data, and the execution name
+has its own auxiliary-vector payload. Startup bytes remain intact during ordinary
+stack growth. Pinned BusyBox can export a new variable before exec and observe
+its value through `env`, or change cwd and observe it through `pwd`.
+
+This advances Step 4; distribution replacement, Docker/Podman and VM hosting
+remain unfinished. Systems decision `TK-DEC-245` introduces no core-language
+change. The two formal rules are
+`TOPAL-SYSTEMS-STATIC-PROCESS-EXEC-ENVIRONMENT-001` and
+`TOPAL-SYSTEMS-STATIC-PROCESS-EXEC-PAYLOAD-001`. Artifact `/221`, root `/210`,
+provider `/211`, provider object `/203`, boot `/121` and gate `/221` identify
+this implementation.
+
+The native observations below belong to that revision. See the [hosted
+comparison](#checking-the-hosted-vector-copy) for the later source policy
+and the [split staging area](step-4-owned-user-extents.md#stage-3-source-built-exec-vector-transfers)
+for the shell input reservation.
+
+## Copy and commit
+
+The adapter admits one through eight arguments occupying at most 256 bytes,
+and zero through sixteen environment entries occupying at most 1024 bytes;
+both byte bounds include terminators. Null envp and an empty terminated vector
+produce no environment entries. Duplicate keys, empty entries and arbitrary
+bytes retain their input order without interpretation.
+
+Each vector qword and string byte passes the live readable-mapping check before
+access. The seventeenth nonnull pointer returns `E2BIG` without dereferencing
+its string. Byte exhaustion also returns `E2BIG`; inaccessible input returns
+`EFAULT`. Private staging retains only lengths, offsets and copied bytes.
+Rejected requests erase/read back staging and preserve the old image,
+descriptions, shared offsets, cwd, signals and prepared identity.
+
+The 2048-byte aggregate occupies snapshot offsets `[0x9800,0xa000)`, after
+pristine image bytes ending at `0x9728` and before the rollback-stack copy at
+`[0xa000,0xb000)`. It reuses existing private storage. Argument bytes occupy
+offsets 0 through 255; their offsets/count/size end at 336. Environment count
+and byte size occupy 336 and 344; sixteen offsets start at 352, and environment
+bytes occupy `[480,1504)`. Construction and all failure paths wipe the entire
+2048 bytes. Successful construction consumes it before user entry.
+
+## Native stack layout
+
+The existing two-page stack remains `[0x7fe000,0x800000)`. Entry RSP is aligned
+at `0x7ff800`. At maximum counts, argc/argv/envp and nineteen complete auxiliary
+pairs end at `0x7ffa08`, before the first payload:
+
+| Payload | Reserved interval |
+| --- | --- |
+| Argument strings | `[0x7ffa20,0x7ffb20)` |
+| Environment strings | `[0x7ffb20,0x7fff20)` |
+| Platform | `[0x7fff20,0x7fff28)` |
+| Random bytes | `[0x7fff30,0x7fff40)` |
+| Execution name | `[0x7fff40,0x7fff50)` |
+
+Both vector terminators and the full `AT_NULL` pair are zero. All pointers
+derive from actual owned offsets; the retained auxiliary identity follows the
+actual counts. `AT_EXECFN` names `/bin/busybox` independently of argv[0]. The
+whole stack prefix below entry is checked zero before entry. Kernel calls use
+the private kernel stack. Portable meaning is isolation from the vector and
+stack-growth regions; another architecture supplies its own layout and growth
+direction as described in the [design](design/runtime-environments.md).
+
+## Executed qualification
+
+Independent Rust and Python encoders produce the default maximum fixture.
+It executes eight arguments/256 bytes, a different argv-zero name, sixteen
+environment entries/1024 bytes, repeated keys and empty strings. Additional
+executed clean variants cover empty and null envp. Before successful exec,
+each fixture checks overflowing/cross-guard vectors, inaccessible strings after
+a copied prefix, count overflow with an invalid seventeenth pointer, missing
+terminators and aggregate overflow. Failed attempts preserve inherited file
+position and close-on-exec state. Post-exec checks compare every vector,
+terminator and payload, write 4 KiB below the live stack pointer, verify payloads
+again and complete nonzero-status reclamation.
+
+The fifteen external workloads retain the twelve previous cases and add
+`pwd-bin`, `export-token` and `export-token-changed`. They observe `/bin\n`,
+`TOPAL_TOKEN=alpha` and `TOPAL_TOKEN=omega` through ordinary application output;
+the full environment output is checked in the harness. No application name,
+environment key or expected output participates in kernel environment policy.
+Five RTC date/encoding cases remain regression evidence.
+
+All 23 physical cases use linked kernel SHA-256
+`cd1c318075b4599640b78fe78721c34b07240f58406e1c897205ad4645deb5fe`.
+They complete ordered rollback, serial quiescence and a still-running QEMU.
+The full bounded Cargo workspace passes, including 196 compiler tests, together
+with ten lab contract tests. Formatting, whitespace, document links and the
+233-rule inventory pass. Evidence resides in `labs/qemu/x86_64/results/` and
+binds the actual executed fixture or pinned external image to the artifacts.
+
+## Review and remaining scope
+
+Risk is high because variable untrusted inputs cross destructive image commit.
+Review checks byte/count error priority, checked reads, offset bounds, private
+staging separation and erasure, stack direction, vector/payload separation,
+generation-specific auxiliary identity and preserved state on failure. Existing
+formal contracts, independent fixture encoders and executed boundary cases
+support self-review; the PR still requires human review and merge.
+
+The executable selection remains the separately admitted immutable object;
+general exec-path selection, null/empty argv normalization and repeated exec
+remain open. Larger argument/environment limits, dynamic ELF, multiple
+processes, writable storage, networking, distribution boot, containers and VM
+hosting remain required work. These bounded tests do not establish complete
+Linux public-interface compatibility.
+
+## Checking the hosted vector copy
+
+[TK-DEC-370](design/runtime-environments.md#tk-linux-exec-vectors-001)
+implements [the copy decision](kernel/policy/exec-vectors.t) over fixed
+byte observations. A string and its terminator must fit together. A
+complete result retains each start and length, including the zero, and
+the two independent byte sequences. Missing evidence, a failed read,
+excess input and an empty argument vector each withhold both aggregates.
+The [x86-64 adapter](kernel/arch/x86_64/linux/exec-layout.t) accepts the
+V6 `Execute` selection and reports the native error or relative layout.
+The owner supplies executable selection separately.
+
+All eleven [hosted comparisons](tools/device-tree/README.md#check-argument-and-environment-vectors)
+passed in directory and file interpreter modes and compiled O0 and O2. They
+check empty arguments, duplicate keys, non-text bytes, slot and byte
+limits, failure after a prefix and retry with different bytes. With
+eight arguments and sixteen environment entries, the 27 vector words
+occupy 216 bytes. The nineteen auxiliary pairs then end at offset 520,
+leaving 24 bytes before the argument payload. The comparison checks all
+256 argument bytes and 1024 environment bytes together, including zeros.
+One more payload byte in either sequence is too many.
+
+At the count limit, an inaccessible closing slot gives `EFAULT`.
+Another non-null slot gives `E2BIG` even without a string observation.
+At the byte limit, failure to read a terminator matters only if there
+is room to store one. For example, 255 nonzero argument bytes and an
+inaccessible terminator give `EFAULT`. After 256 nonzero bytes the same
+report gives `E2BIG`. See the [Linux comparison](knowledge/x86_64/abi-and-entry.md#lk-x64-exec-001--argument-and-environment-vectors)
+for differences from Linux's count, normalization and copy sequence.
+
+The compiler supports index selection on byte lists. It rejected that
+operation on a list of string observations. The policy folds the supplied
+rows and preserves the first failure. Later rows cannot enter the
+string decision. These rows already exist as test data. This establishes
+no claim about memory reads by the provider.
+
+The [compiler layout](../src/topal-compiler/src/systems_exec_environment.rs)
+now derives offset tables from the same counts and byte ceilings used
+in its [argument copy](../src/topal-compiler/src/systems_process_runtime.rs).
+Two data tests passed, checking the reservations and the complete final
+`AT_NULL` pair. The 1504-byte aggregate fits the original 2048-byte reservation
+and the 1536 bytes available when [shell input](../src/topal-compiler/src/systems_shell_input.rs)
+owns the final 512 bytes. Comparing the sources with `dbd6d44bdfd9`
+after substituting the checked constants preserved the provider operations
+and all nineteen auxiliary pairs in order.
+
+The new Topal policy has no native caller yet. Pointer provenance,
+live access checks, staging erasure, protected image replacement,
+generation-specific auxiliary values and stack isolation still need
+native evidence for that path. The earlier VM results cannot qualify it.
+
+## Binding the executable name
+
+[TK-DEC-388](design/runtime-environments.md#tk-linux-exec-name-001)
+derives the exact spelling from the [boot components](kernel/linux/boot-namespace.t)
+and uses the [VFS](kernel/vfs/namespace.t) to copy and resolve the name.
+[TK-DEC-389](design/runtime-environments.md#tk-x64-exec-request-001)
+connects the [target adapter](kernel/arch/x86_64/linux/exec-layout.t)
+to the [running owner](kernel/vfs/descriptors.t). The
+[Linux comparison](knowledge/x86_64/abi-and-entry.md#lk-x64-exec-002--executable-pathname)
+keeps the fixed profile separate from the general interface. Rechecking
+the pinned sources also corrected the line references for syscall entry,
+counting, copy order, stack limits and ELF startup.
+
+| Fixed observation | Expected result |
+| --- | --- |
+| `/bin//busybox` | Ordinary lookup reaches object 5. The bounded exec request reports −2. |
+| 255 nonzero bytes followed by a zero | A complete unsupported spelling, −2 |
+| Same prefix ending before the next byte | An inaccessible input, −14 |
+| 256 nonzero bytes followed by a zero | The terminator is beyond the bound, −36 |
+| Byte outside 0 through 255 before termination | Missing evidence |
+| Boot member moved to object 14 with size 77 | The VFS reports those two values with the name |
+| Empty argument zero or `sh` | Unchanged name at offset 1856, followed by a terminator and three padding zeros |
+| Failed name copy, then a confirmed replacement | The failure retains the marked slot. The replacement drops it once. |
+
+The expected offset comes from the [existing reservations](#native-stack-layout).
+The hosted caller compares the full sixteen bytes and the separately
+calculated vectors. A completed file selection still needs a matching
+running owner, exact name and length. The proposal must name that same
+lifetime and generation when presented to the descriptor owner.
+
+### Earlier failures
+
+The first comparison passed both interpreters. Compilation at `-O0`
+rejected the optional file, size and byte list with
+`E-COMPILER-UNSUPPORTED`. The [classifier correction](design/topal-gap-analysis.md#hosted-compiler-results)
+uses the existing three-pointer storage. The new [shared sample](../examples/language/optional-row-samples.t)
+retains a negative integer and one above the unsigned 64-bit range.
+An empty list remains distinguishable from an absent report.
+
+The first combined request exhausted the directory interpreter stack
+before compilation. The original source entered the vector copy while
+still inside the selector, owner and pathname helpers. Selection now
+returns first. The same combined inputs passed under the original limits.
+This does not establish a general interpreter stack bound.
+
+### Verification and limits
+
+The [eight new cases](tools/device-tree/README.md#check-the-executable-name-before-vector-copy)
+passed in directory and file interpreter modes and both hosted compiler
+profiles. Eight controls passed for namespace components and metadata,
+selector errors, replacement vectors, maximum layout, copy retry,
+three generations and procfs reads across replacement. The two
+namespace controls used directory mode and both compilers. All hosted
+comparisons ran with a 512 MiB limit and swap disabled.
+
+Both tools rebuilt with 20 compiler warnings. Five focused Rust tests
+passed under the approved 1,455 MiB budget with swap disabled. They
+cover the new and adjacent classifiers and generated storage plus the
+manifest of 322 language examples. Only the new example ran in that
+suite, separately at `-O0` and `-O2`. Formatting passed for both changed
+crates and the repository Rust line limit passed.
+
+I self-reviewed copy limits, image and descriptor lifetime, error
+ordering and compiler representation as high risk. The cases assume
+a trusted binding and serialized evidence. They do not prove live
+access checks, the source of each byte, skipping later reads on a
+failure, private staging erasure, native startup or atomic commit.
+The [diagnostic pause](step-4-status.md#diagnostic-handoff) remains
+in force.
+
+## Building the replacement startup record
+
+TK-DEC-390 uses a single [x86-64 layout](kernel/arch/x86_64/policy/exec-auxiliary.t)
+for [vector placement and startup](kernel/arch/x86_64/linux/exec-layout.t).
+The [compiler comparison](../src/topal-compiler/src/systems_exec_environment.rs)
+evaluates the standalone Topal policy on fixed inputs. All seven layout
+values and all nineteen pairs agreed with the provider constants. The
+auxiliary vector occupies 304 bytes, including both words of `AT_NULL`.
+These values describe the retained [static profile](knowledge/x86_64/abi-and-entry.md#lk-x64-auxv-001--elf-startup-information).
+
+TK-DEC-391 uses the [waiting state](kernel/vfs/descriptors.t) to
+[match the copy and the successor](design/runtime-environments.md#tk-vfs-exec-startup-001).
+For an empty first argument and no environment, the four words occupy
+32 bytes. The auxiliary vector ends at offset 336. With eight arguments
+and sixteen environment entries the words occupy 216 bytes, so the
+pairs end at offset 520. The argument bytes begin at 544 in both cases.
+The [hosted checks](tools/device-tree/README.md#check-the-replacement-startup-records)
+compare every word and the locations and contents of all five payloads.
+They distinguish duplicate and empty strings, arbitrary nonzero bytes,
+and the execution name independent of the first argument.
+
+Changing any one field of the consumed identity prevented publication.
+A stale confirmation left the transition available. Success and terminal
+failure both removed it. A later replacement required the new copy and
+a matching sample for its successor. Missing, short, long, out-of-range
+and wrong-owner samples supplied no record. Sixteen zero bytes were a
+valid shape.
+
+### Checks and remaining obligations
+
+The first vector caller only mentioned the new module indirectly.
+The compiler stopped at `-O0`. The caller now [selects the module
+directly](../spec/compiler.md#topal-compiler-library-module-selection-001--selective-source-graph)
+and checks its size. The first combined comparison exposed an interpreter
+restriction on a tuple containing a union, then a collision with the
+built-in `absolute`. Naming the parameter fields and the reference
+calculation explicitly resolved both without a language change.
+
+Seven new comparisons passed along with three vector, three process image,
+three descriptor and two pathname cases. Each used the directory and
+file interpreters, `-O0` and `-O2` within 512 MiB. The compiler table test
+and two existing capacity checks passed. Both tools rebuilt with 20
+compiler warnings. The compiler checks used the approved 1,455 MiB
+budget. Both budgets disabled swap. Compiler formatting and the Rust
+source line limit passed.
+
+I self-reviewed identity checks, offsets, bounds and failure paths as
+high risk. The owner must serialize requests and retain exactly the
+accepted copy. These checks cannot distinguish two competing copies
+from the same image, attest random quality or global generation freshness,
+or establish live access, atomic publication, installation and erasure.
+No guest ran. The [paused diagnostic](step-4-status.md#diagnostic-handoff)
+remains separate from these results.
+
+## Replacing an ordinary program
+
+[TK-DEC-431 to 436](design/exec-input.md) connect the calling image,
+the proposed ELF layout and the descriptor table. The [three test
+groups](tools/device-tree/README.md#check-ordinary-elf-input-and-replacement)
+use invented byte strings, identities, address ranges and decisions.
+No file named in the fixture is opened on the host.
+
+- The [copy checks](tools/device-tree/test_exec_input.py) cover pointer
+  space, empty arguments, exact exhaustion, duplicate entries and
+  high octets. One copy has nine arguments and seventeen environment
+  entries. The scalar checks use x86-64 limits. A one-byte model page
+  makes it possible to distinguish an inaccessible terminator from
+  a string already too long using a short list.
+- The [entry checks](tools/device-tree/test_exec_image.py) distinguish
+  a definite error for the original caller from missing observations.
+  The original image remains current while the replacement is planned.
+  Both retained files must match the placement in order. The main entry
+  is 20481 and the interpreter starts at 28674 in the example.
+- The [commit checks](tools/device-tree/test_exec_commit.py) follow
+  `/bin/demo` from the copy to an entry at 65040. Moving the lower
+  bound to 65041 prevents preparation and leaves descriptor zero
+  untouched. A changed table, missing release report or mismatched
+  approval also preserves the original state. A successful decision
+  removes the marked descriptor and waits for confirmation. A matching
+  startup failure is terminal. A separate case changes the calling
+  thread ID to 47 and expects both successor IDs to be 42.
+- The combined procfs case expects all 384 auxiliary bytes from the
+  proposed stack for the confirmed generation and an authorized open.
+  It withholds the file for a denied open and for both the original and
+  waiting images. Changing any one of the six confirmed fields also
+  withholds the vector.
+
+During development the parser rejected a nested parameter pattern.
+The copy now unpacks each argument separately. A fixture also reused
+a library name as a binding and another omitted a required module.
+The tests now select the dependencies explicitly. The hosted compiler
+rejected a [nested target result](design/topal-gap-analysis.md#returning-the-old-image-and-the-new-file)
+and [equality on an optional identity](design/topal-gap-analysis.md#comparing-the-source-of-a-proposed-replacement).
+The revised functions preserve the same fields using existing Topal
+forms. No compiler or language change was required.
+
+All 42 hosted cases passed in both interpreter modes and at `-O0` and
+`-O2` with 512 MiB and swap disabled. The total includes 13 input,
+12 entry and 12 commit cases plus five [static checks](tools/device-tree/test_process_image.py)
+for selection, copy and retry, owner decision, startup and three
+generations.
+
+I treated replacement and conditional disclosure as high risk and
+reviewed the order of checks, state preserved on refusal and data
+visible after confirmation. The owner must serialize changes, retain
+one exact proposal, ensure fresh generations and independently check
+permission and backing. The cases assume stable inputs. They cannot
+verify live access, thread teardown, mapping, stack installation,
+erasure or actual startup. No guest ran. The [paused diagnostic](step-4-status.md#diagnostic-handoff)
+remains separate.
+
+## Looking up the main executable
+
+[TK-DEC-437 and 438](design/exec-input.md#tk-x64-exec-lookup-001) use
+a stable readable prefix and the existing VFS component walk. The
+[hosted checks](tools/device-tree/README.md#check-the-main-executable-name)
+pass byte lists to ordinary functions. All identities and directory
+entries are invented.
+
+The first directory comparison of four long inputs together timed
+out after 60 seconds. I used [separate comparisons](step-4-source-open.md#where-an-open-can-stop)
+for each result under the same time and memory limits. With 4095
+nonzero bytes, a final NUL fits. A failed next read gives `EFAULT`.
+With 4096 nonzero bytes
+both the unterminated case and the case with a later NUL give
+`ENAMETOOLONG`. The first comparison remains a timeout. These checks
+establish individual results only.
+
+The [fixture](tools/device-tree/test_path_search.py) has two different
+files named `ld`. The relative spelling selects object 6. The name
+`/lib64/alias` follows two links and selects object 5. The direct name
+`/usr/lib/ld` also selects object 5. Despite the equal file metadata,
+the direct request cannot consume the alias reply. Missing permission
+observations and a delegated suffix leave the target unknown.
+
+The admission test initially [selected a field directly on a call](design/topal-gap-analysis.md#selecting-the-origin-of-a-search-request).
+The first compiler profile rejected that form after both interpreter
+modes passed. The test now names the same request before reading its
+origin.
+
+All 23 cases passed in both interpreter modes and in the two hosted
+compiler profiles at `-O0` and `-O2` under 512 MiB with swap disabled.
+The [new cases](tools/device-tree/test_exec_lookup.py) cover seven
+copy checks at `9a06d4af2760` and six search checks after adding
+lookup. I also ran all seven [local search cases](tools/device-tree/test_path_search.py)
+and three [static checks](tools/device-tree/test_exec_path.py) for
+exact spelling, the shorter copy bound and namespace identity.
+
+I treated the boundary between search and execution as high risk.
+I reviewed copy failures, the six caller fields, stale positive and
+negative replies, and the independence of directory search and file
+admission. The process owner must serialize requests and retain
+the same namespace and credentials. The search report alone cannot
+distinguish two requests for the same name within one generation.
+The owner also supplies the result of the process limit check. This
+stage proposes a check. It cannot grant execution, pin a file, or
+show that the file reaches the input copy. No guest ran. The
+[diagnostic handoff](step-4-status.md#diagnostic-handoff) still applies.
+
+## Opening the main program
+
+[TK-DEC-439 and 440](design/exec-input.md#tk-x64-exec-open-001) separate
+the permission to open a file from the decision to inspect its format.
+The original [empty file case](tools/device-tree/test_exec_image.py)
+returned no selection and two unconfirmed requests. That lost a copy
+error when the file was empty. After the fix, failed argument access
+gives `EFAULT` and insufficient staging gives `E2BIG`. A successful
+copy can identify an empty target. Even with proposed placement data
+it cannot produce an entry stack.
+
+The [open cases](tools/device-tree/test_program_open.py) carry the
+spelling `/lib64/alias` through two links to object 5. The execution
+owner must confirm the same six caller fields, spelling, object, size
+and mode. The successful example adds private description 41. The
+refusal returns `-13` to the original caller without a description.
+Changing the caller or replacing the alias with the direct name
+invalidates both replies.
+
+[TK-DEC-441](design/exec-input.md#tk-vfs-main-file-001) holds the
+[main file](kernel/vfs/immutable-file.t) separately from an interpreter.
+The [lifetime cases](tools/device-tree/test_main_file.py) distinguish
+a missing read from a successful empty read. Releasing the main
+reference prevents further reads and new interpreter retention.
+A previously retained interpreter can still supply its bytes. Two
+references to the same object need different description numbers
+and consistent contents and metadata.
+
+[TK-DEC-442 and 443](design/exec-input.md#tk-x64-exec-inspect-001)
+connect the [opening](kernel/arch/x86_64/startup/lookup.t) to the
+[copy](kernel/arch/x86_64/startup/exec.t) and [prefix](kernel/arch/x86_64/linux/elf64-programs.t).
+The [integrated cases](tools/device-tree/test_program_input.py)
+preserve the alias with one terminator. A changed caller or dropped
+reference prevents inspection. A successful copy still requires
+a post-copy decision from the owner. A request at offset zero for
+256 bytes returns all 64 available bytes. A separate policy answer
+must match those bytes. The sample text and the empty file both
+reach a decline by the ELF handler when policy allows inspection.
+Other handlers may still accept a file.
+
+During development, a nested decision on the zero length passed
+the interpreters but gave `E-TYPE-MISMATCH` at `-O0`. The entry
+check now includes the positive length in its existing predicate.
+The interpreter also rejected a whole tuple parameter containing
+`ProgramTarget`. The function now binds its two fields separately.
+Two fixture expressions gave `E-UNBOUND-NAME`. I named the typed
+byte lists before constructing the records and renamed the empty
+read result from `first` to `front`. After the compiler rejected
+[equality on the optional caller](design/topal-gap-analysis.md#comparing-the-source-of-a-proposed-replacement),
+I matched each optional value and compared the full payloads.
+These changes preserve the original comparisons and expected errors.
+No language rule or compiler behavior changed.
+
+All 42 cases passed across directory and single-file interpretation
+and the two hosted compiler profiles (`-O0` and `-O2`). The bounded
+runner reported 512 MiB and zero swap. I ran the [twenty new cases](tools/device-tree/README.md#check-the-main-program-before-reading-it)
+as I implemented each stage. At `7449d65fa22d` I also ran the
+thirteen [image cases](tools/device-tree/test_exec_image.py), all
+five [retention cases](tools/device-tree/test_retained_file.py) and
+the first four [prefix cases](tools/device-tree/test_elf_files.py)
+covering the read limit, empty input, errors and ticket identity.
+
+I treated this as high risk and reviewed error order, identity,
+stale approvals and refusals, and independent file release. These
+are pure state transitions. The process owner still has to serialize
+requests, avoid reusing identities, enforce permissions and exclusion
+of writers, and supply current observations at each step. An earlier
+immutable value cannot revoke itself. The owner must use only the
+latest state and release every acquired reference on all exits.
+Live acquisition, credential checks and startup remain unverified.
+The [diagnostic pause](step-4-status.md#diagnostic-handoff) continues.
+
+## Checking the process limit before search
+
+[TK-DEC-444 to 446](design/exec-input.md#tk-x64-exec-admission-001)
+move the ordering of executable name copying, the process limit,
+local lookup and open completion into the [startup module](kernel/arch/x86_64/startup/lookup.t).
+Previously a test caller could supply the admitted process directly.
+The ordinary path now has three entry points.
+
+| Function | Inputs and decision |
+| --- | --- |
+| `program-admit` | Copy the name before checking the running task's pending flag. Check the caller on the accounting report. If a check is pending, require a fresh excess decision and return `EAGAIN` while still over the limit. |
+| `program-resolve` | For an admitted name, require the process owner's confirmation after applying `program-clear-limit`. Validate the [directory view](kernel/vfs/namespace.t), walk the copied name and retain its exact spelling. |
+| `program-complete` | Return an earlier error only to the same caller. Require the separate permission decision for a regular file. Only a successful opening offers a private description. |
+
+The [admission cases](tools/device-tree/test_program_attempt.py)
+include a failed name copy with an outstanding limit and an absent
+file after recovery. The first gives `EFAULT` and leaves the flag
+alone. In the second the owner gets the clear directive even though
+the lookup gives `ENOENT`. A stale permission approval cannot turn
+either failure into a file. The [boot namespace](kernel/linux/boot-namespace.t)
+supplies the metadata for `/bin/busybox`. The test never opens that file.
+
+The [directory cases](tools/device-tree/test_path_search.py) distinguish
+a missing directory from the root. The name `usr/lib/ld` resolves
+from the root. It must give no observation for a missing working
+directory, a file in that slot or an absent selection. In each of
+those cases the directory change can preserve the previous root.
+The snapshot builder checks the outcome before using that state.
+
+The [combined comparison](tools/device-tree/test_program_input.py)
+follows an admitted name through two links, a private reference,
+argument copying, the first read and release. The reader receives
+64 bytes of invented text. The ELF handler declines it. Reusing the
+approval with a failed process limit supplies no file or read ticket,
+even with a reported argument fault.
+
+The initial standalone caller declared the VFS library without naming
+a module directly. Directory interpretation passed. File interpretation
+reported `E-UNSUPPORTED-LIBRARY`. The caller now also [selects the VFS
+module directly](../spec/compiler.md#topal-compiler-library-module-selection-001--selective-source-graph)
+and independently checks the copied bytes. Indirect selection alone
+remains unverified by these examples. An early directory case used
+[`root`](../spec/modules.md#topal-namespace-root-001--executable-root-namespace)
+as a local name. The interpreter resolved the namespace and rejected
+it as a file search view. Renaming that binding fixed the test.
+
+The first combined lookup overflowed the directory interpreter's
+stack before the other comparisons ran. Finishing the caller check
+before entering the walk still overflowed. The VFS now extracts
+the spelling before walking and translates the answer afterwards.
+This removes two nested calls during the walk. The same case passed
+under the original limits. The link budget and all fields checked
+on return are unchanged. This establishes no general stack bound.
+
+All 24 hosted cases passed in stages under 512 MiB with swap disabled.
+Each case checked both interpreter entry points and hosted `-O0` and
+`-O2` builds. The [first three admission cases](tools/device-tree/README.md#check-the-process-limit-before-file-search)
+passed at the limit stage. All [nine directory cases](tools/device-tree/README.md#check-local-paths-and-interpreter-lookup)
+passed at the snapshot stage. The combined changes passed five more
+admission cases, the first-read comparison and six controls. For
+[executable names](tools/device-tree/test_exec_lookup.py) I checked
+link traversal, failure order and a cycle. For [interpreter names](tools/device-tree/test_interpreter_lookup.py)
+I checked terminal outcomes, errors and the difference between
+40 and 41 follows.
+
+I treated the operation as high risk and reviewed the caller fields,
+error order, pending state, working directory selection and delegation.
+The process owner still has to serialize requests, supply current
+accounting and permissions, commit the flag update and retain the same
+namespace through file acquisition. The tests supply these observations.
+A matching identifier alone cannot prove freshness. No guest ran.
+The [diagnostic pause](step-4-status.md#diagnostic-handoff) continues.
+
+## Carrying the process limit across attempts
+
+[TK-DEC-447 to 449](design/process-count.md) replace a supplied excess
+bit in the hosted scenario with a [Topal calculation](kernel/policy/process-count.t)
+on [ordered account rows](knowledge/x86_64/abi-and-entry.md#lk-x64-nproc-001--process-count-on-ordinary-exec).
+The owner supplies a consistent snapshot. The [startup module](kernel/arch/x86_64/startup/lookup.t)
+copies the name, requests a count if needed and returns the next task
+state. The owner installs the value from `step-account`. `program-result` checks
+the installed state and running image before returning the outcome
+for search.
+
+The [account samples](tools/device-tree/test_process_count.py) use
+counts of four, six and two. A soft limit of four and namespace
+ceilings of six and two admit this chain. Lowering the first bound
+or exceeding either parent bound reports excess. Each row has its
+own account. Changing the parent user, repeating a namespace or
+omitting the last row gives no answer. The 32-bit comparison exercises
+the arithmetic with another width. It qualifies no other target.
+
+The [attempt cases](tools/device-tree/test_exec_account.py) start
+with attempt nine on one image. The outcomes below follow separate
+branches from that state.
+
+| First observation | State for attempt ten | Other evidence |
+| --- | --- | --- |
+| Missing terminator in the readable name | Still pending | No count requested for the failed copy |
+| Four threads against three | Still pending | A fresh count against four admits the retry |
+| Four against four, then file absent | Cleared | A request for `/bin/busybox` selects the expected metadata without another count |
+| Four against four, then execution refused | Cleared | A new permission decision can admit the alias on a later attempt |
+| Incomplete count | Still pending | No error number or search authorization inferred |
+
+A receipt for another caller, attempt, namespace, user or width cannot
+clear the flag. Supplying the old state or changing the running image
+withholds the settled result. The test with boot metadata derives
+the current identity from the [process image](kernel/vfs/descriptors.t)
+and rejects a mismatched size. It opens no real file.
+
+The interpreter initially reported `E-FUNCTION-ARGUMENT-TYPE` at the
+settlement call. Naming the attempt and receipt separately in the
+parameter pattern preserved the two input pairs and let the existing
+interpreter and compiler accept the call. No language rule changed.
+
+All 23 hosted cases passed in stages with a 512 MiB limit and swap
+disabled. The [eight earlier admission cases](tools/device-tree/README.md#check-the-process-limit-before-file-search)
+passed before removal of a direct result reader. After removal, all
+[five count and nine account cases](tools/device-tree/README.md#check-a-process-count-across-attempts)
+and the [combined first read](tools/device-tree/test_program_input.py)
+passed. Each case checked the directory and file interpreter paths
+and the hosted x86-64 compiler at `-O0` and `-O2`.
+
+I treated this as high risk and reviewed the account order, signed
+bounds, stale answers, changes of caller and adoption before lookup.
+These tests establish behavior given the supplied records. Maintaining
+the counts, changing credentials, serializing the owner and enforcing
+the result on a live task remain open. No guest ran. The
+[paused diagnostic](step-4-status.md#diagnostic-handoff) remains separate.

@@ -100,6 +100,11 @@ impl Generator<'_> {
                 span,
                 &mut self.debug,
             )),
+            LlValue::KernelRegion(_) => LlValue::KernelRegion(body.instruction(
+                &format!("phi ptr {}", incoming(LlValue::kernel_region_pointer)),
+                span,
+                &mut self.debug,
+            )),
             LlValue::Modular { modular, .. } => LlValue::Modular {
                 value: body.instruction(
                     &format!("phi ptr {}", incoming(LlValue::modular_pointer)),
@@ -371,6 +376,7 @@ impl Generator<'_> {
             LlValue::ExternalLocation { location, .. } => {
                 self.emit_write_literal(&format!("<{}>", location.identity), body, span);
             }
+            LlValue::KernelRegion(_) => self.emit_write_literal("<KernelByteRegion>", body, span),
             LlValue::Int(value) => body.effect(
                 &format!("call void @topal.runtime.int.print(ptr {value})"),
                 span,
@@ -442,7 +448,7 @@ impl Generator<'_> {
                     location,
                 );
                 for (index, (label, alternative)) in
-                    labels.iter().zip(&sum.alternatives).enumerate()
+                    labels.iter().zip(sum.alternatives.iter()).enumerate()
                 {
                     body.start_block(label);
                     self.emit_write_literal(&alternative.name, body, span);
@@ -1329,13 +1335,39 @@ impl Generator<'_> {
                 },
                 8,
             ),
+            // These nodes start with the same two fields as their boxed payload.
+            element if compiler_int_list_pair(element) || compiler_integer_pair(element) => (
+                self.emit_optional_payload_value(current.clone(), element, body, span),
+                16,
+            ),
+            element if compiler_int_triple(element) => {
+                (self.emit_boxed_int_tuple(&current, 3, body, span), 24)
+            }
+            element if compiler_int_int_boolean_pair(element) => {
+                let LlValue::Tuple(mut fields) = self.emit_boxed_int_tuple(&current, 2, body, span)
+                else {
+                    unreachable!("integer pair is a tuple")
+                };
+                // Entry and append store the flags in consecutive bytes before the link.
+                for offset in [16, 17] {
+                    let address = body.instruction(
+                        &format!("getelementptr i8, ptr {current}, i64 {offset}"),
+                        span,
+                        &mut self.debug,
+                    );
+                    fields.push(LlValue::Boolean(body.instruction(
+                        &format!("load i1, ptr {address}, align 1"),
+                        span,
+                        &mut self.debug,
+                    )));
+                }
+                (LlValue::Tuple(fields), 24)
+            }
             CompilerType::Tuple(fields)
                 if matches!(
                     fields.as_slice(),
-                    [
-                        CompilerType::Int | CompilerType::String,
-                        CompilerType::Int | CompilerType::String
-                    ]
+                    [CompilerType::Int, CompilerType::String]
+                        | [CompilerType::String, CompilerType::Int | CompilerType::String]
                 ) =>
             {
                 let left = body.instruction(
@@ -1370,7 +1402,7 @@ impl Generator<'_> {
                 )
             }
             CompilerType::List(inner)
-                if inner.as_ref() == &CompilerType::Int || compiler_int_string_pair(inner) =>
+                if compiler_nested_int_list_element(element) || compiler_int_string_pair(inner) =>
             {
                 (
                     LlValue::List {
@@ -1418,6 +1450,10 @@ impl Generator<'_> {
                     24,
                 )
             }
+            row if row.is_inline_list_product() || compiler_int_int_list_triple(row) => (
+                self.emit_product_load(&current, row, body, span),
+                list_link_offset(row),
+            ),
             _ => unreachable!("checked List element has an admitted printer"),
         };
         self.emit_print(&payload, body, span);

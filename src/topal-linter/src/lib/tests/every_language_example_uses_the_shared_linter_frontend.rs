@@ -14,7 +14,7 @@ fn every_language_example_uses_the_shared_linter_frontend() {
         .filter(|path| path.extension().is_some_and(|extension| extension == "t"))
         .collect::<Vec<_>>();
     examples.sort();
-    assert_eq!(examples.len(), 309);
+    assert_eq!(examples.len(), 320);
     for example in examples {
         let source = std::fs::read_to_string(&example).unwrap();
         let report = lint_text(&source, &[]).unwrap();

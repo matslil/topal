@@ -127,15 +127,37 @@ fn resolve_modular_range_source(
     range
 }
 
+fn resolve_sum_payload(
+    source: &SourceText,
+    classifier: Span,
+    enums: &EnumTypes,
+    sums: &SumTypes,
+) -> Option<CompilerType> {
+    let classifier_text = compact_classifier(source.slice(classifier));
+    let resolve = |name: &str| {
+        enums
+            .get(name)
+            .filter(|(_, declaration)| declaration.end <= classifier.start)
+            .map(|(enumeration, _)| CompilerType::Enum(enumeration.clone()))
+            .or_else(|| {
+                sums.get(name)
+                    .filter(|(_, declaration)| declaration.end <= classifier.start)
+                    .map(|(sum, _)| CompilerType::Sum(sum.clone()))
+            })
+    };
+    resolve(&classifier_text).or_else(|| parse_compact_classifier_with(&classifier_text, &resolve))
+}
+
 fn collect_sums(
     source: &SourceText,
     statements: &[Statement],
     enums: &EnumTypes,
     enum_alternatives: &EnumAlternativeBindings,
+    module: Option<&str>,
 ) -> Result<(SumTypes, SumAlternativeBindings), Diagnostic> {
     let mut sums: SumTypes = BTreeMap::new();
     let mut alternatives: SumAlternativeBindings = BTreeMap::new();
-    for statement in statements {
+    'declarations: for statement in statements {
         let Some(declaration) = sum_declaration(source, statement) else {
             continue;
         };
@@ -179,40 +201,40 @@ fn collect_sums(
                     format!("sum alternative `{label}` is already declared in this scope"),
                 ));
             }
-            let payload = classifier
-                .map(|classifier| {
-                    let classifier_text = compact_classifier(source.slice(classifier));
-                    enums
-                        .get(&classifier_text)
-                        .filter(|(_, declaration)| declaration.end <= classifier.start)
-                        .map(|(enumeration, _)| CompilerType::Enum(enumeration.clone()))
-                        .or_else(|| {
-                            sums.get(&classifier_text)
-                                .filter(|(_, declaration)| declaration.end <= classifier.start)
-                                .map(|(sum, _)| CompilerType::Sum(sum.clone()))
-                        })
-                        .or_else(|| parse_compact_classifier(&classifier_text))
-                        .ok_or_else(|| unsupported(source, classifier, "sum payload classifier"))
-                })
-                .transpose()?;
-            if payload.as_ref().is_some_and(|payload| {
-                payload != &CompilerType::Function && !compiler_function_result_supported(payload)
-            }) {
-                return Err(unsupported(
-                    source,
-                    classifier.expect("unsupported payload has a classifier"),
-                    "sum payload without an admitted private representation",
-                ));
-            }
+            // Unreferenced module declarations may use a deferred payload.
+            // Do not install a partial type or any of its constructors.
+            let payload = if let Some(span) = *classifier {
+                let Some(payload) = resolve_sum_payload(source, span, enums, &sums) else {
+                    if module.is_some() {
+                        continue 'declarations;
+                    }
+                    return Err(unsupported(source, span, "sum payload classifier"));
+                };
+                if payload != CompilerType::Function
+                    && !compiler_function_result_supported(&payload)
+                {
+                    if module.is_some() {
+                        continue 'declarations;
+                    }
+                    return Err(unsupported(
+                        source,
+                        span,
+                        "sum payload without an admitted private representation",
+                    ));
+                }
+                Some(payload)
+            } else {
+                None
+            };
             lowered.push(CompilerSumAlternative {
                 name: label.clone(),
                 payload,
             });
         }
         let sum = CompilerSumType {
-            name: name.clone(),
+            name: NominalScope::identity(module, &name),
             positional: declaration.positional,
-            alternatives: lowered,
+            alternatives: lowered.into(),
         };
         if !sum.positional {
             for (index, alternative) in sum.alternatives.iter().enumerate() {

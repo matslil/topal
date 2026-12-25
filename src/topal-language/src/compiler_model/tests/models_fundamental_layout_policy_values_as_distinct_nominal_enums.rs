@@ -187,6 +187,89 @@ fn models_nominal_union_and_variant_payload_decisions() {
 }
 
 #[test]
+fn sum_payload_products_resolve_only_visible_nominal_types() {
+    // TOPAL-TYPE-PRODUCT-001, TOPAL-TYPE-UNION-001, TOPAL-COMPILER-SUM-001
+    let source = r#"use language (version is v0.1)
+Progress is Union
+  Idle
+  Pending : Int
+
+Problem is Enum (Missing, Expired)
+Change is Union
+  Advanced : Progress
+  Refused : (Progress, Problem)
+
+(Advanced Idle, Refused (Pending 42, Expired))
+"#;
+    let program = analyze_for_compiler(source).unwrap();
+    let CompilerType::Tuple(fields) = program.main.result.value_type else {
+        panic!("expected both Change values")
+    };
+    let CompilerType::Sum(change) = &fields[1] else {
+        panic!("expected nominal Change")
+    };
+    let Some(CompilerType::Tuple(pair)) = &change.alternatives[1].payload else {
+        panic!("expected the Refused pair")
+    };
+    assert_eq!(change.alternatives[0].payload.as_ref(), Some(&pair[0]));
+    assert_eq!(pair[0].name(), "Progress");
+    assert_eq!(pair[1].name(), "Problem");
+
+    // Both results share Change. The two payload paths also share the
+    // original Progress declaration. Type identity still uses its name.
+    let CompilerType::Sum(first) = &fields[0] else {
+        panic!("expected the other Change")
+    };
+    assert!(std::sync::Arc::ptr_eq(
+        &first.alternatives,
+        &change.alternatives
+    ));
+    let Some(CompilerType::Sum(direct)) = &change.alternatives[0].payload else {
+        panic!("expected direct Progress")
+    };
+    let CompilerType::Sum(nested) = &pair[0] else {
+        panic!("expected nested Progress")
+    };
+    assert!(std::sync::Arc::ptr_eq(
+        &direct.alternatives,
+        &nested.alternatives
+    ));
+
+    let foreign = source
+        .replace(
+            "Change is Union",
+            "Other is Enum (Gone, Lost)\nChange is Union",
+        )
+        .replace("Pending 42, Expired", "Pending 42, Lost");
+    assert_eq!(
+        analyze_for_compiler(&foreign).unwrap_err().code,
+        "E-UNION-PAYLOAD-CLASSIFIER"
+    );
+    for unavailable in ["Later", "Change"] {
+        let invalid = source
+            .replace("Progress, Problem", &format!("Progress, {unavailable}"))
+            .replace("(Advanced Idle", "Later is Enum (One, Two)\n(Advanced Idle");
+        let error = analyze_for_compiler(&invalid).unwrap_err();
+        assert_eq!(error.code, "E-COMPILER-UNSUPPORTED");
+        assert!(error.message.contains("sum payload classifier"));
+        assert_eq!(error.line, 9);
+    }
+}
+
+#[test]
+fn positional_sum_checks_each_contextual_tuple_field() {
+    // TOPAL-TYPE-PRODUCT-001, TOPAL-TYPE-VARIANT-001
+    let source = "use language (version is v0.1)\n\
+                  Choice is Variant ((Int, (Boolean, Int)), String)\n\
+                  Choice at 0 (3, (true, 4))\n";
+    analyze_for_compiler(source).unwrap();
+    let invalid = source.replace("true, 4", "true, false");
+    let error = analyze_for_compiler(&invalid).unwrap_err();
+    assert_eq!(error.code, "E-VARIANT-PAYLOAD-CLASSIFIER");
+    assert!(error.message.contains("(Int, (Boolean, Boolean))"));
+}
+
+#[test]
 fn models_derived_nominal_sum_equality() {
     // TOPAL-COMPILER-SUM-EQUALITY-001, TOPAL-TYPE-SUM-EQUALITY-001,
     // TOPAL-TYPE-EQUALITY-001
@@ -432,6 +515,127 @@ fn compiles_published_source_module_functions_and_private_helpers() {
             .code,
             "E-COMPILER-UNSUPPORTED"
         );
+}
+
+#[test]
+fn source_module_unions_resolve_only_in_their_defining_scope() {
+    // TOPAL-COMPILER-LIBRARY-SOURCE-001, TOPAL-COMPILER-SUM-001.
+    let make = |name: &str| CompilerSourceModule {
+        identity: vec!["tools".into(), name.into()],
+        source_name: format!("tools/{name}.t"),
+        source: "use language (version is v0.1)
+pub Choice is Union
+  Absent
+  Kept : Int
+
+pub store is fn (value : Int) -> Choice
+  value > 0
+    true then Kept value
+    false then Absent
+
+pub read is fn (value : Choice) -> Int
+  value
+    Absent then 0
+    Kept n then n
+"
+        .into(),
+    };
+    let modules = [make("one"), make("two")];
+    let prefix = "use language (version is v0.1)
+use library tools (version is v0.1)
+Choice is Union
+  Absent
+  Kept : Int
+
+store is tools one store
+read is tools one read
+other is tools two store
+";
+    let program = analyze_for_compiler_with_modules(
+        &format!("{prefix}(Kept 1, store 2, other 3, read (store 4))"),
+        &modules,
+    )
+    .unwrap();
+    let CompilerType::Tuple(fields) = program.main.result.value_type else {
+        panic!("expected three distinct Choices and a projected Int");
+    };
+    assert_eq!(fields[0].name(), "Choice");
+    assert_eq!(fields[1].name(), "tools.one.Choice");
+    assert_eq!(fields[2].name(), "tools.two.Choice");
+    assert_eq!(fields[3], CompilerType::Int);
+    for bad in ["read (Kept 1)", "read (other 1)", "(store 1) = (other 1)"] {
+        assert!(
+            analyze_for_compiler_with_modules(&format!("{prefix}{bad}"), &modules).is_err(),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn source_module_unions_retain_module_enum_and_variant_payloads() {
+    let module = CompilerSourceModule {
+        identity: vec!["tools".into(), "data".into()],
+        source_name: "tools/data.t".into(),
+        source: "use language (version is v0.1)
+pub State is Enum (Pending, Ready)
+Choice is Variant (State, Int)
+
+unpack is fn (value : Choice) -> State
+  value
+    Choice at 0 state then state
+    Choice at 1 number then Pending
+
+pub score is fn (value : Int) -> State
+  unpack (Choice at 0 Ready)
+"
+        .into(),
+    };
+    let caller = "use language (version is v0.1)\nuse library tools (version is v0.1)\nState is Enum (Pending, Ready)\nChoice is Variant (State, Int)\ntools data score 42\n";
+    let program = analyze_for_compiler_with_modules(caller, &[module]).unwrap();
+    assert_eq!(program.main.result.value_type.name(), "tools.data.State");
+}
+
+#[test]
+fn source_module_unions_keep_helpers_private_and_defer_unused_payloads() {
+    // TOPAL-COMPILER-LIBRARY-MODULE-SELECTION-001.
+    let module = CompilerSourceModule {
+        identity: vec!["tools".into(), "data".into()],
+        source_name: "tools/data.t".into(),
+        source: "use language (version is v0.1)
+pub Unused is Union
+  More : Unused
+
+Choice is Union
+  Absent
+  Kept : Int
+
+unpack is fn (value : Choice) -> Int
+  value
+    Absent then 0
+    Kept n then n
+
+pub score is fn (value : Int) -> Int
+  unpack (Kept value)
+
+pub deferred is fn (value : Int) -> Unused
+  More value
+"
+        .into(),
+    };
+    let prefix = "use language (version is v0.1)\nuse library tools (version is v0.1)\n";
+    let analyze = |expr: &str| {
+        analyze_for_compiler_with_modules(&format!("{prefix}{expr}"), std::slice::from_ref(&module))
+    };
+    let program = analyze("tools data score 42").unwrap();
+    assert_eq!(program.main.result.value_type, CompilerType::Int);
+    for bad in [
+        "tools data deferred 1",
+        "tools data unpack 1",
+        "Kept 1",
+        "Absent",
+    ] {
+        assert!(analyze(bad).is_err(), "{bad}");
+    }
 }
 
 #[test]

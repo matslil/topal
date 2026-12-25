@@ -230,13 +230,13 @@ fn compiler_equality_supported(value_type: &CompilerType) -> bool {
         CompilerType::Optional(payload) => {
             matches!(
                 payload.as_ref(),
-                CompilerType::Int | CompilerType::Rational | CompilerType::String
+                CompilerType::Boolean | CompilerType::Int | CompilerType::Rational | CompilerType::String
             ) || compiler_nested_int_list_element(payload.as_ref())
                 || matches!(payload.as_ref(), CompilerType::Tuple(fields)
             if fields.as_slice() == [CompilerType::Int, CompilerType::String])
         }
         CompilerType::List(element) => {
-            compiler_list_observation_element_supported(element.as_ref())
+            compiler_list_equality_element_supported(element.as_ref())
                 || compiler_nested_int_list_element(element.as_ref())
                 || compiler_nested_int_string_list_element(element.as_ref())
         }
@@ -276,7 +276,8 @@ fn compiler_equality_supported(value_type: &CompilerType) -> bool {
         | CompilerType::TraversalControl(_)
         | CompilerType::Generator(_)
         | CompilerType::Task(_)
-        | CompilerType::ExternalLocation(_) => false,
+        | CompilerType::ExternalLocation(_)
+        | CompilerType::KernelByteRegion => false,
     }
 }
 
@@ -300,7 +301,8 @@ fn require_optional_payload(
 ) -> Result<(), Diagnostic> {
     if matches!(
         value_type,
-        CompilerType::Int
+        CompilerType::Boolean
+            | CompilerType::Int
             | CompilerType::Nat
             | CompilerType::Rational
             | CompilerType::String
@@ -308,8 +310,10 @@ fn require_optional_payload(
             | CompilerType::SourceLocation
             | CompilerType::Function
             | CompilerType::List(_)
-    ) || compiler_integer_pair(value_type)
+    ) || value_type.is_boxed_optional_product()
+        || compiler_integer_pair(value_type)
         || compiler_int_triple(value_type)
+        || compiler_int_int_list_triple(value_type)
         || compiler_string_string_list_int_triple(value_type)
         || compiler_int_int_string_int_tuple(value_type)
         || compiler_int_list_pair(value_type)
@@ -597,6 +601,10 @@ fn compiler_expression_is_closed_with(
             compiler_expression_is_closed_with(location, bound)
                 && compiler_expression_is_closed_with(value, bound)
         }
+        CompilerExpressionKind::KernelRegion { region, arguments, .. } => {
+            compiler_expression_is_closed_with(region, bound)
+                && arguments.iter().all(|value| compiler_expression_is_closed_with(value, bound))
+        }
         CompilerExpressionKind::ListEntry { value, remaining } => {
             compiler_expression_is_closed_with(value, bound)
                 && compiler_expression_is_closed_with(remaining, bound)
@@ -711,6 +719,7 @@ fn compiler_expression_is_closed_with(
         | CompilerExpressionKind::StringCharacterCount(value)
         | CompilerExpressionKind::StringUnicodeScalarValue(value)
         | CompilerExpressionKind::StringDynamicScalarCharactersCollect(value)
+        | CompilerExpressionKind::KnownCharacterList { text: value, .. }
         | CompilerExpressionKind::CharacterAsciiDecimalDigit(value)
         | CompilerExpressionKind::CharacterUnicodeWhitespace(value)
         | CompilerExpressionKind::StringCharactersCollect { text: value, .. }

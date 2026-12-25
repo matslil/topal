@@ -98,7 +98,7 @@ impl Session {
                             "enum alternative matchers require an Enum subject",
                         ));
                     };
-                    if known_enum_alternatives(self, type_name).as_ref() != Some(&enum_matchers) {
+                    if !covers_enum(&subject, &enum_matchers) {
                         return Err(diagnostic(
                             source,
                             "E-INCOMPLETE-DECISION",
@@ -140,26 +140,7 @@ impl Session {
                             *value == *subject
                         }
                         DecisionMatcher::Identifier(matcher) => {
-                            let name = source.slice(*matcher);
-                            if let Value::Enum {
-                                type_name,
-                                alternative,
-                            } = &subject
-                                && type_name == "Comparison"
-                                && matches!(name, "Less" | "Equal" | "Greater")
-                            {
-                                alternative == name
-                            } else {
-                                let Some(candidate) = self.bindings.get(name).cloned() else {
-                                    return Err(diagnostic(
-                                        source,
-                                        "E-UNBOUND-NAME",
-                                        *matcher,
-                                        format!("enum matcher `{name}` is not declared"),
-                                    ));
-                                };
-                                values_equal(subject.clone(), candidate, trace).unwrap_or(false)
-                            }
+                            self.matches_decision_name(source, &subject, *matcher, trace)?
                         }
                         DecisionMatcher::Union { alternative, .. } => {
                             matches!(
@@ -563,7 +544,7 @@ impl Session {
                     return self.evaluate_use_application(source, items, *span, trace);
                 }
                 if self.is_bound_namespace_application(source, items) {
-                    return self.evaluate_bound_namespace_application(source, items, *span, trace);
+                    return self.evaluate_namespace_application(self, source, items, *span, trace);
                 }
                 if Self::is_root_qualified_application(source, items) {
                     return self.evaluate_root_qualified_application(source, items, *span, trace);
@@ -1886,6 +1867,7 @@ impl Session {
                             "code" => Value::Enum {
                                 type_name: "lang arithmetic ArithmeticErrorCode".into(),
                                 alternative: code.clone(),
+                                declaration: None,
                             },
                             "domain" => Value::ErrorDomain(domain.clone()),
                             "detail" => Value::Optional {

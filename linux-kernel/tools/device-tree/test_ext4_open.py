@@ -1,0 +1,165 @@
+"""TK-EXT4-OPEN-001. Open a file on an invented read-only mount."""
+
+import unittest
+
+from published_directory import VFS_LIBRARY
+from test_descriptor_handoff import MODULES
+from test_device_tree import Some, display
+from test_ext4_extents import leaf
+from test_ext4_file import ALLOCATION, CONTENT, READ
+from test_ext4_inode import inode
+from test_ext4_lookup import LookupComparison
+from test_ext4_vfs import version
+from test_namespace import TREE
+from test_open_flags import FLAGS
+
+
+VERSION = version(5)
+OPEN = """
+select-member is filesystems ext4 member-open
+backing is filesystems ext4 open-backing
+outcome is filesystems ext4 open-outcome
+"""
+REGULAR = READ + OPEN + f"""
+version is {display(VERSION)}
+intent is (7, Some shell, 1, false, false, true, 0)
+grant is Some (intent, version)
+picked is select-member (member, (Some intent, grant))
+"""
+
+
+class Ext4Open(LookupComparison):
+    def regular(self, cases, extra=""):
+        item = inode(13, mode=0o100644, size=5, mapping=leaf((0, 1, 30)))
+        self.selected(cases, self.bind("object", item) + REGULAR + extra, blocks=(30,))
+
+    def test_decision(self):
+        self.regular([
+            ("backing picked", display(Some((1, VERSION, VERSION)))),
+            ("backing plain", display(Some((1, VERSION, VERSION)))),
+            ("failure lookup-error", "Some -20"),
+            ("backing wrong-kind", "None"),
+            ("backing wrong-name", "None"),
+            ("backing stale", "None"),
+        ], f"""
+direct is (7, Some shell, 1, false, false, false, 0)
+plain is select-member (member, (Some direct, Some (direct, version)))
+folder is (7, Some shell, 1, false, true, true, 3)
+wrong-kind is select-member (member, (Some folder, Some (folder, version)))
+failure is outcome (wrong-kind, (-40, -20))
+alias is (7, Some alt, 1, false, false, true, 0)
+wrong-name is select-member (member, (Some alias, Some (alias, version)))
+old is {display((*VERSION[:5], VERSION[5] + 1, *VERSION[6:]))}
+stale is select-member (member, (Some intent, Some (intent, old)))
+""")
+
+    def test_binding(self):
+        self.regular([
+            ("refused", display([False] * 7 + [True])),
+            ("invalid", display([False] * 5 + [True])),
+            ("backing (select-member (member, (absent, grant)))", "None"),
+            ("backing (select-member (member, (Some intent, missing)))", "None"),
+        ], """
+absent : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int) is None
+missing : Optional ((Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)) is None
+no-name : Optional List Int is None
+inputs : List (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int) is Empty
+first-pair is inputs append (8, Some shell, 1, false, false, true, 0) append (7, Some alt, 1, false, false, true, 0)
+another is first-pair append (7, Some shell, 2, false, false, true, 0) append (7, Some shell, 1, true, false, true, 0)
+flags is another append (7, Some shell, 1, false, true, true, 0) append (7, Some shell, 1, false, false, false, 0)
+requests is flags append (7, Some shell, 1, false, false, true, 1) append intent
+bad is inputs append (0, Some shell, 1, false, false, true, 0) append (7, no-name, 1, false, false, true, 0)
+bad-id is bad append (7, Some shell, 0, false, false, true, 0) append (7, Some shell, 1, true, false, true, 0)
+bad-limit is bad-id append (7, Some shell, 1, false, false, true, -1) append intent
+offered? is fn (item : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int))) -> Boolean
+  item
+    None then false
+    Some fields then true
+initial : List Boolean is Empty
+refused is requests fold initial { seen, q } seen append (offered? (backing (select-member (member, (Some q, grant)))))
+invalid is bad-limit fold initial { seen, q } seen append (offered? (backing (select-member (member, (Some q, Some (q, version))))))
+""")
+
+
+MOUNT_REQUEST = """
+empty : List Int is Empty
+rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int) is Empty
+root-row is rows append (1, 1, empty, true, false, 0, 493)
+entries is root-row append (7, 1, mount, true, true, 0, 493)
+tree is vfs namespace namespace-tree (entries, 255)
+no-link : Optional (Int, List Int, List Int, Int, List Int) is None
+mounted is vfs namespace namespace-link-view (tree, no-link)
+home is vfs namespace cwd-root tree
+flags is vfs open-flags boot-open-flags word
+intent is vfs open-flags boot-linked-intent word
+status is vfs open-flags boot-open-status flags
+q is vfs namespace namespace-linked-request ((path append 0, 4096), intent)
+codes is vfs descriptor-arguments descriptor-results ()
+"""
+MOUNT_PROPOSAL = """
+proposal is vfs descriptors slots-open-path ((original, status), vfs namespace namespace-linked-slot q)
+opening is vfs descriptors slots-opening proposal
+base is vfs open-flags boot-open-base ()
+begun is vfs namespace namespace-begin-linked ((home, q), (opening, base))
+absent : Optional Int is None
+ignored is (descriptor is absent, object is absent)
+prepared is vfs namespace namespace-prepare-linked (begun, (ignored, mounted))
+resolved is vfs namespace namespace-finish-linked (prepared, budget)
+delegated is vfs namespace namespace-open-delegation resolved
+"""
+MOUNT = MOUNT_REQUEST + "original is vfs descriptors slots-empty (codes limit)" + MOUNT_PROPOSAL
+INSTALL = """
+errors is vfs descriptor-arguments link-read-errors ()
+lookup-result is outcome (picked, (errors exhausted, errors not-directory))
+limits is vfs descriptor-arguments descriptor-read-open opening
+acquire is vfs immutable-file range-open-member
+opened is acquire (limits, backing picked)
+acquired is vfs immutable-file range-acquired
+report is vfs descriptors slots-report (acquired opened)
+complete-open is vfs descriptors slots-open-return
+installed is complete-open ((original, proposal, report), (lookup-result, codes))
+number is vfs descriptors slots-return-value
+committed is vfs descriptors slots-return-state installed
+reference is vfs descriptors slots-reference (committed, 0)
+"""
+
+
+class Ext4Slot(LookupComparison):
+    def compare_text(self, body, libraries, modules, answer, *, check_file=False):
+        super().compare_text(body, libraries + VFS_LIBRARY, [*modules, *MODULES, TREE, FLAGS],
+                             answer, check_file=check_file)
+
+    def mount(self, path, word=0, budget=0):
+        return (self.bind("mount", b"disk") + self.bind("path", path)
+                + f"word is {word}\nbudget is {budget}\n" + MOUNT)
+
+    def test_delivery(self):
+        item = inode(13, mode=0o100644, size=5, mapping=leaf((0, 1, 30)))
+        source = self.bind("object", item) + READ + OPEN + self.mount(b"/disk/shell")
+        payload = self.bind_block("payload", b"abcdeTAIL" + bytes(1015))
+        self.selected([
+            ("delegated", display(Some((7, Some(b"shell"), 1, False, False, True, 0)))),
+            ("number installed", "Some 0"),
+            ("reference", "Some (1, 1)"),
+            ("acquired stale", "None"),
+            ("number unconfirmed", "None"),
+            ("vfs descriptors slots-reference (retained, 0)", "None"),
+            ("vfs immutable-file range-transfer ready", display(Some(b"abcde"))),
+        ], source + f"""
+grant is Some ((7, Some shell, 1, false, false, true, 0), {display(VERSION)})
+picked is select-member (member, (delegated, grant))
+""" + INSTALL + payload + """
+stale is acquire ((Some 2, 1000, 32), backing picked)
+missing is vfs descriptors slots-report (acquired stale)
+unconfirmed is complete-open ((original, proposal, missing), (lookup-result, codes))
+retained is vfs descriptors slots-return-state unconfirmed
+owner is vfs immutable-file range-state opened
+planned is vfs immutable-file range-prepare (owner, ((1, 1), absent, 5, Some 5))
+reading is filesystems ext4 range-read (member, vfs immutable-file range-request planned)
+""" + ALLOCATION + CONTENT + """
+ready is vfs immutable-file range-receive (planned, filesystems ext4 range-piece received)
+""", blocks=(30,))
+
+
+if __name__ == "__main__":
+    unittest.main()

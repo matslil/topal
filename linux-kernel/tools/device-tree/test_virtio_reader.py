@@ -1,0 +1,386 @@
+"""TK-VIRTIO-READER-001. One synthetic byte request across queue transfers."""
+
+import unittest
+
+from published_directory import PublishedComparison
+from test_block_read import BLOCK, DRIVERS, SECTORS, TRANSPORT, VIRTIO
+from test_device_tree import Some, display
+from test_virtio_message import expected
+
+
+OPEN = """
+open is transport virtio-block open-port
+phase is transport virtio-block port-phase
+begin is transport virtio-block selected-reader
+refused is transport virtio-block refused-port
+step is transport virtio-block reader-phase
+frame is transport virtio-block reader-frame
+plan is transport virtio-block reader-plan
+result is transport virtio-block reader-result
+release is transport virtio-block reader-consumed
+ask is drivers block-read block-request
+piece is drivers block-read block-piece
+session is (7, 3, 25165824, 512, 512)
+layout is Some (session, (42, 256, 4096, 254, 513))
+port is open (layout, (0, 0))
+region is (7, 3, 1048576, 2097152, 512, 512)
+owner is (7, 3, 11)
+selection is Some (region, (11, 510, 5, 5))
+reading is begin (port, selection)
+"""
+KEYS = SECTORS + """
+advance is transport virtio-block reader-event
+post is transport virtio-block reader-posted
+used is transport virtio-block reader-used
+copy is transport virtio-block reader-reclaimed
+deliver is transport virtio-block reader-delivery
+first is (7, 3, 42, 1)
+second is (7, 3, 42, 2)
+shape is (0, 4096, 512)
+"""
+EVENTS = KEYS + """
+sent is advance (reading, post (first, (0, 1, 0), shape))
+seen is advance (sent, used (first, 1, Some (0, 0, 513)))
+half is advance (seen, copy (first, left append 0))
+"""
+COMPLETE = EVENTS + """
+posted is advance (half, post (second, (1, 2, 0), shape))
+returned is advance (posted, used (second, 2, Some (1, 0, 513)))
+"""
+DONE = COMPLETE + """
+done is advance (returned, copy (second, right append 0))
+"""
+CLOSE = """
+cancel is transport virtio-block reader-cancel
+drain is transport virtio-block port-drain
+stop is transport virtio-block port-stopped
+"""
+DRAIN = "Some ((7, 3, 42, 2), (7, 3, 11, 2049, 1))"
+REPORT = """
+report is transport virtio-block reader-report
+ack is transport virtio-block reader-acknowledged
+missing : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+other is Some (region, (12, 510, 5, 5))
+"""
+TRANSFER = """
+transfer is transport virtio-block reader-transfer
+offer is (first, (0, 1, 0), shape)
+control is (first, 1, Some (0, 0, 513))
+buffer is (first, left append 0)
+receipts is (offer, control, buffer)
+"""
+
+
+class VirtioReader(PublishedComparison):
+    show_stages = True
+
+    def compare_reader(self, cases, setup=""):
+        calls, answers = zip(*cases, strict=True)
+        body = OPEN + setup + "(\n  " + ",\n  ".join(calls) + "\n)\n"
+        self.compare_text(body, DRIVERS + TRANSPORT, [BLOCK, VIRTIO],
+                          "(" + ", ".join(answers) + ")", check_file=True)
+
+    def test_start(self):
+        self.compare_reader([
+            ("step reading", "Prepared"),
+            ("frame reading", expected(2048)),
+            ("ask (piece (selection, 0))", "Some (7, 3, 11, 1048576, 512)"),
+            ("plan reading", "PublishChain ((7, 3, 42, 1), (0, 1, 0), (0, 4096, 512))"),
+            ("phase (refused reading)", "Unavailable"),
+            ("result (reading, owner)", "Receiving"),
+            ("result (reading, (7, 4, 11))", "UnrelatedRead"),
+            ("phase (release (reading, owner))", "Unavailable"),
+            ("phase (refused conflict)", "Prepared"),
+            ("transport virtio-block port-frame (refused conflict)", expected(2048)),
+            ("phase (refused absent)", "Idle"),
+        ], """
+busy is transport virtio-block reserve-read (port, ask (piece (selection, 0)))
+conflict is begin (busy, selection)
+missing : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+absent is begin (port, missing)
+""")
+
+    def test_admission(self):
+        region = (7, 3, 1048576, 2097152, 512, 512)
+        request = (11, 510, 5, 5)
+        cases = []
+        for i, bad in [(0, 8), (1, 4), (2, -512), (2, 1), (3, 513), (3, 0),
+                       (3, 12 * 1024**3), (4, 256), (5, 1024)]:
+            changed = list(region)
+            changed[i] = bad
+            cases.append((tuple(changed), request))
+        for bad in [(0, 1, 1, 1), (11, -1, 1, 1), (11, 510, -1, 1),
+                    (11, 510, 5, 4), (11, 2097151, 2, 2), (11, 2097153, 0, 0)]:
+            cases.append((region, bad))
+        setup = "rows0 : List ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is Empty\n"
+        for i, row in enumerate(cases + [(region, request)]):
+            setup += f"rows{i+1} is rows{i} append {display(row)}\n"
+        setup += f"""
+idle? is fn (
+  source : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int)),
+  item : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> Boolean
+  initial is open (source, (0, 0))
+  phase (refused (begin (initial, Some item)))
+    Idle then true
+    otherwise false
+empty : List Boolean is Empty
+checks is rows{len(cases)+1} fold empty {{ results, row }} results append (idle? (layout, row))
+"""
+        self.compare_reader([
+            ("checks", display([True] * len(cases) + [False])),
+            ("frame reading", expected(2048)),
+        ], setup)
+
+    def test_empty(self):
+        self.compare_reader([
+            ("frame empty", "None"),
+            ("plan empty", "NoPublication"),
+            ("result (empty, owner)", "Received Empty"),
+            ("result (empty, (7, 3, 12))", "UnrelatedRead"),
+            ("phase (refused empty)", "Unavailable"),
+            ("phase (release (empty, (7, 4, 11)))", "Unavailable"),
+            ("phase free", "Idle"),
+            ("plan following", "PublishChain ((7, 3, 42, 1), (0, 1, 0), (0, 4096, 512))"),
+        ], """
+empty is begin (port, Some (region, (11, 2097152, 0, 0)))
+free is release (empty, owner)
+following is begin (free, Some (region, (12, 0, 512, 512)))
+""")
+
+    def test_progress(self):
+        self.compare_reader([
+            ("step sent", "Posted"),
+            ("step seen", "Used"),
+            ("frame seen", "None"),
+            ("step half", "Prepared"),
+            ("frame half", expected(2049)),
+            ("result (half, owner)", "Receiving"),
+            ("deliver (half, owner)", "None"),
+        ], EVENTS)
+
+    def test_complete(self):
+        region = (7, 3, 1048576, 2097152, 512, 512)
+        answer = Some((region, 11, 510, 5, bytes(range(11, 16))))
+        self.compare_reader([
+            ("deliver (done, owner)", display(answer)),
+            ("deliver (done, (7, 4, 11))", "None"),
+            ("phase (release (done, owner))", "Idle"),
+            ("plan following", "PublishChain ((7, 3, 42, 3), (2, 3, 0), (0, 4096, 512))"),
+        ], DONE + "following is begin (release (done, owner), Some (region, (12, 7, 1, 1)))\n")
+
+    def test_transfer(self):
+        answer = Some(((7, 3, 1048576, 2097152, 512, 512), 11, 510, 5, bytes(range(11, 16))))
+        self.compare_reader([
+            ("frame middle", expected(2049)),
+            ("deliver (middle, owner)", "None"),
+            ("deliver (complete, owner)", display(answer)),
+            ("deliver (done, owner)", display(answer)),
+            ("phase (release (complete, owner))", "Idle"),
+        ], DONE + TRANSFER + """
+middle is transfer (reading, receipts)
+complete is transfer (middle, ((second, (1, 2, 0), shape), (second, 2, Some (1, 0, 513)), (second, right append 0)))
+""")
+
+    def test_transfer_keys(self):
+        self.compare_reader([
+            ("step stale-post", "Prepared"),
+            ("step stale-control", "Posted"),
+            ("step stale-buffer", "Used"),
+            ("deliver (stale-buffer, owner)", "None"),
+            ("frame resumed", expected(2049)),
+        ], KEYS + TRANSFER + """
+stale-post is transfer (reading, ((second, (0, 1, 0), shape), control, buffer))
+stale-control is transfer (reading, (offer, (second, 1, Some (0, 0, 513)), buffer))
+stale-buffer is transfer (reading, (offer, control, (second, left append 0)))
+resumed is advance (stale-buffer, copy buffer)
+""")
+
+    def test_partial_transfer(self):
+        self.compare_reader([
+            ("step (transfer (sent, receipts))", "Posted"),
+            ("step (transfer (seen, receipts))", "Used"),
+            ("frame (transfer (half, receipts))", expected(2049)),
+        ], EVENTS + TRANSFER)
+
+    def test_transfer_failure(self):
+        self.compare_reader([
+            ("result (broken, owner)", "InvalidTransfer"),
+            ("phase (release (broken, owner))", "Broken"),
+            ("deliver (broken, owner)", "None"),
+            ("result (failed, owner)", "FailedRead"),
+            ("phase (release (failed, owner))", "Idle"),
+            ("deliver (failed, owner)", "None"),
+        ], KEYS + TRANSFER + """
+broken is transfer (reading, (offer, (first, 1, Some (0, 0, 512)), buffer))
+failed is transfer (reading, (offer, control, (first, left append 1)))
+""")
+
+    def test_transfer_order(self):
+        self.compare_reader([
+            ("phase (release (bad-post, owner))", "Broken"),
+            ("phase (release (bad-buffer, owner))", "Broken"),
+            ("step delayed", "Posted"),
+            ("deliver (delayed, owner)", "None"),
+            ("result (late, owner)", "CancelledRead"),
+            ("phase (release (late, owner))", "Draining"),
+        ], KEYS + TRANSFER + CLOSE + """
+bad-post is transfer (reading, ((first, (0, 1, 1), shape), control, buffer))
+bad-buffer is transfer (reading, (offer, control, (first, left)))
+delayed is transfer (reading, (offer, (first, 0, Some (0, 0, 513)), buffer))
+late is transfer (cancel (delayed, owner), receipts)
+""")
+
+    def test_waiting_report(self):
+        self.compare_reader([
+            ("pending waiting", "true"),
+            ("pending delivered", "None"),
+            ("foreign waiting", "false"),
+            ("foreign delivered", "None"),
+            ("phase (ack (half, selection))", "Unavailable"),
+            ("declined waiting", "false"),
+            ("declined delivered", "None"),
+            ("phase (ack (invalid, selection))", "Unavailable"),
+            ("phase (refused invalid)", "Idle"),
+        ], EVENTS + REPORT + """
+pending is report (half, selection)
+foreign is report (half, other)
+invalid is begin (port, missing)
+declined is report (invalid, selection)
+""")
+
+    def test_matched_report(self):
+        region = (7, 3, 1048576, 2097152, 512, 512)
+        answer = Some((region, 11, 510, 5, bytes(range(11, 16))))
+        setup = DONE + REPORT + """
+visible is report (done, selection)
+budget is Some (region, (11, 510, 5, 6))
+shift is Some (region, (11, 511, 5, 5))
+length is Some (region, (11, 510, 4, 5))
+view is Some ((7, 3, 1048064, 2097664, 512, 512), (11, 1022, 5, 5))
+"""
+        cases = [
+            ("visible waiting", "false"),
+            ("visible delivered", display(answer)),
+            ("phase (ack (done, selection))", "Idle"),
+        ]
+        # "view" changes both origin and offset to select the same physical bytes.
+        for key in ("missing", "other", "budget", "shift", "length", "view"):
+            setup += f"wrong-{key} is report (done, {key})\n"
+            cases.extend([(f"wrong-{key} delivered", "None"),
+                          (f"phase (ack (done, {key}))", "Unavailable")])
+        self.compare_reader(cases, setup)
+
+    def test_failed_report(self):
+        self.compare_reader([
+            ("closed waiting", "false"),
+            ("closed delivered", "None"),
+            ("phase (ack (cancelled, selection))", "Draining"),
+            ("phase (ack (cancelled, other))", "Unavailable"),
+            ("bad waiting", "false"),
+            ("bad delivered", "None"),
+            ("phase (ack (broken, selection))", "Broken"),
+            ("failure waiting", "false"),
+            ("failure delivered", "None"),
+            ("phase (ack (failed, selection))", "Idle"),
+        ], COMPLETE + CLOSE + REPORT + """
+cancelled is cancel (returned, owner)
+closed is report (cancelled, selection)
+broken is advance (posted, used (second, 2, Some (1, 0, 512)))
+bad is report (broken, selection)
+failed is advance (returned, copy (second, right append 1))
+failure is report (failed, selection)
+""")
+
+    def test_large_block(self):
+        region = (7, 3, 1048576, 2097152, 4096, 4096)
+        answer = Some((region, 11, 8190, 2, bytes([11, 12])))
+        self.compare_reader([
+            ("phase (refused missing)", "Idle"),
+            ("frame whole", expected(2056, 8)),
+            ("plan whole", "PublishChain ((7, 3, 42, 1), (0, 1, 0), (3, 1024, 1024))"),
+            ("deliver (complete, owner)", display(answer)),
+            ("phase (release (complete, owner))", "Idle"),
+        ], SECTORS + f"""
+start is transport virtio-block region-reader
+large is (7, 3, 25165824, 4096, 4096)
+queue is open (Some (large, (42, 256, 1024, 4, 4097)), (0, 0))
+request is (11, 8190, 2, 2)
+absent : Optional (Int, Int, Int, Int, Int, Int) is None
+missing is start (queue, (absent, request))
+whole is start (queue, (Some {display(region)}, request))
+ticket is (7, 3, 42, 1)
+advance is transport virtio-block reader-event
+post is transport virtio-block reader-posted
+used is transport virtio-block reader-used
+copy is transport virtio-block reader-reclaimed
+deliver is transport virtio-block reader-delivery
+sent is advance (whole, post (ticket, (0, 1, 0), (3, 1024, 1024)))
+seen is advance (sent, used (ticket, 1, Some (0, 0, 4097)))
+pad is bytes8 concat bytes8
+zeros is pad concat pad concat pad concat bytes8
+complete is advance (seen, copy (ticket, (zeros concat left) append 0))
+""")
+
+    def test_cancel(self):
+        self.compare_reader([
+            ("step stale", "Used"),
+            ("result (closed, owner)", "CancelledRead"),
+            ("deliver (closed, owner)", "None"),
+            ("result (late, owner)", "CancelledRead"),
+            ("phase (release (closed, (7, 3, 10)))", "Unavailable"),
+            ("phase pending", "Draining"),
+            ("drain pending", DRAIN),
+            ("phase (stop (pending, (first, true, true, true)))", "Draining"),
+            ("phase (stop (pending, (second, true, true, true)))", "Stopped"),
+        ], COMPLETE + CLOSE + """
+stale is cancel (returned, (7, 3, 12))
+closed is cancel (stale, owner)
+late is advance (closed, copy (second, right append 0))
+pending is release (late, owner)
+""")
+
+    def test_broken(self):
+        self.compare_reader([
+            ("step waiting", "Posted"),
+            ("result (failure, owner)", "InvalidTransfer"),
+            ("deliver (failure, owner)", "None"),
+            ("result (closed, owner)", "InvalidTransfer"),
+            ("phase pending", "Broken"),
+            ("drain pending", DRAIN),
+            ("phase (stop (pending, (second, true, false, true)))", "Broken"),
+            ("phase (stop (pending, (second, true, true, true)))", "Stopped"),
+        ], EVENTS + CLOSE + """
+posted is advance (half, post (second, (1, 2, 0), shape))
+waiting is advance (posted, used (first, 2, Some (1, 0, 513)))
+failure is advance (waiting, used (second, 2, Some (1, 0, 512)))
+closed is cancel (failure, owner)
+pending is release (closed, owner)
+""")
+
+    def test_device_error(self):
+        self.compare_reader([
+            ("step unrelated", "Used"),
+            ("result (failed, owner)", "FailedRead"),
+            ("result (late, owner)", "FailedRead"),
+            ("deliver (failed, owner)", "None"),
+            ("phase (release (failed, owner))", "Idle"),
+        ], COMPLETE + """
+unrelated is advance (returned, copy (first, left append 0))
+failed is advance (unrelated, copy (second, right append 1))
+late is advance (failed, copy (second, right append 0))
+""")
+
+    def test_status(self):
+        for i, (status, outcome) in enumerate([(2, "UnsupportedTransfer"), (255, "InvalidTransfer")]):
+            if i:
+                self.new_workspace()
+            self.compare_reader([
+                ("result (failure, owner)", outcome),
+                ("deliver (failure, owner)", "None"),
+                ("phase (release (failure, owner))", "Idle"),
+            ], COMPLETE + f"failure is advance (returned, copy (second, right append {status}))\n")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -58,11 +58,16 @@ interface fact does not remove its provenance or license obligations.
 
 ## TK-BINARY-001 — Firmware and binary material
 
-Firmware, prebuilt objects, archives, VM images, and other third-party binaries
-shall not be committed without a separate redistribution review recording the
-same provenance fields and any delivery restrictions. A system-installed or
-downloaded qualification dependency may instead be pinned by identity and
-digest while remaining outside version control, as the QEMU lab already does.
+Keep all binary material outside Git. This includes first-party binaries,
+firmware, prebuilt objects, compressed logs, source archives and VM images.
+Keep the source and build instructions in Git. Pin external dependencies
+by identity and digest. Redistribution of third-party material outside
+Git still requires a separate review of provenance and delivery restrictions.
+
+For [qualification evidence](../README.md#qualification-artifacts), retain
+text manifests, checksums and concise observations. Preserve the digest
+of the original bytes and distinguish it from any archive digest. Missing
+artifacts leave the corresponding verification incomplete.
 
 ## Enforcement boundary
 

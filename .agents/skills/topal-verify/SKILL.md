@@ -176,6 +176,25 @@ Report the revision, scenario or ID, method, result, limits and remaining human
 decisions. Distinguish failed, inconclusive and unrun checks. Record risk and
 actual review independence.
 
+## Check for binary files
+
+After staging, run the [text check](../../../scripts/check_text_files.py)
+from the repository root. Before pushing, check every new commit against
+the current PR base. Substitute the actual base for `origin/main` on
+stacked branches.
+
+```sh
+rtk proxy python3 -B scripts/check_text_files.py
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B scripts/check_text_files.py --history origin/main..HEAD
+```
+
+The first check reads the index, including staged versions of files
+edited again afterwards. The second includes deleted files and merge
+results. Both read Git objects as data. They reject gzip paths,
+invalid UTF-8 and NUL bytes. Review the content too. Encoded artifacts
+can pass a text check. Keep binaries outside Git. If already published,
+identify affected branches before proposing a history rewrite.
+
 ## Check open pull requests
 
 Before opening a PR, include every open PR in the repository, even

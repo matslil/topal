@@ -1,0 +1,287 @@
+use language (version is v0.1)
+use library linux (version is v0.1)
+use library policy (version is v0.1)
+
+# TK-X64-EXEC-INPUT-001. The caller selected ordinary execve and
+# admitted the named file. Preserve the running source independently
+# of the proposed object, private description and byte size.
+pub OrdinaryRequest is Union
+  UnconfirmedRequest
+  RequestError : ((Int, Int, Int, Int, Int, Int), Int)
+  CopiedRequest : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int), List Int, List Int, List Int)
+
+source? is fn ((life : Int, generation : Int, pid : Int, tid : Int, object : Int, size : Int)) -> Boolean
+  current is (life > 0) and (generation > 0)
+  process is (pid > 0) and (tid > 0)
+  (current and process) and ((object > 0) and (size > 0))
+
+# Copying precedes the format decision, including for an empty file.
+target? is fn ((object : Int, description : Int, size : Int)) -> Boolean
+  ((object > 0) and (description > 0)) and (size >= 0)
+
+keep-copy is fn (
+  (source : (Int, Int, Int, Int, Int, Int), target : (Int, Int, Int)),
+  (args : List Int, env : List Int, filename : List Int)
+) -> OrdinaryRequest
+  CopiedRequest (source, target, args, env, filename)
+
+observed-copy is fn (
+  (source : (Int, Int, Int, Int, Int, Int), target : (Int, Int, Int), soft : Int, staging : Int, filename : List Int),
+  vectors : (Optional (List (List Int, Optional Boolean), Optional Boolean), Optional (List (List Int, Optional Boolean), Optional Boolean))
+) -> OrdinaryRequest
+  policy exec-input copy-input (((8, 4096, soft, staging), filename), vectors)
+    NoInputDecision then UnconfirmedRequest
+    InputReadFailed then RequestError (source, -14)
+    InputTooLarge then RequestError (source, -7)
+    OwnedInput data then keep-copy ((source, target), data)
+
+admitted-target is fn (
+  (source : (Int, Int, Int, Int, Int, Int), target : (Int, Int, Int), soft : Int, staging : Int, filename : List Int),
+  vectors : (Optional (List (List Int, Optional Boolean), Optional Boolean), Optional (List (List Int, Optional Boolean), Optional Boolean))
+) -> OrdinaryRequest
+  (source? source) and (target? target)
+    false then UnconfirmedRequest
+    true then observed-copy ((source, target, soft, staging, filename), vectors)
+
+admitted-source is fn (
+  (source : (Int, Int, Int, Int, Int, Int), target : Optional (Int, Int, Int), soft : Int, staging : Int, filename : List Int),
+  vectors : (Optional (List (List Int, Optional Boolean), Optional Boolean), Optional (List (List Int, Optional Boolean), Optional Boolean))
+) -> OrdinaryRequest
+  target
+    None then UnconfirmedRequest
+    Some file then admitted-target ((source, file, soft, staging, filename), vectors)
+
+pub request-input is fn (
+  admission : Record (source : Optional (Int, Int, Int, Int, Int, Int), target : Optional (Int, Int, Int), soft : Int, staging : Int, filename : List Int),
+  vectors : (Optional (List (List Int, Optional Boolean), Optional Boolean), Optional (List (List Int, Optional Boolean), Optional Boolean))
+) -> OrdinaryRequest
+  admission source
+    None then UnconfirmedRequest
+    Some identity then admitted-source ((identity, admission target, admission soft, admission staging, admission filename), vectors)
+
+failed-decision is fn ((source : (Int, Int, Int, Int, Int, Int), error : Int)) -> Optional ((Int, Int, Int, Int, Int, Int), Boolean)
+  Some (source, false)
+
+copy-decision is fn (
+  (source : (Int, Int, Int, Int, Int, Int), target : (Int, Int, Int), args : List Int, env : List Int, filename : List Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), Boolean)
+  Some (source, true)
+
+pub request-decision is fn (request : OrdinaryRequest) -> Optional ((Int, Int, Int, Int, Int, Int), Boolean)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Boolean) is None
+  request
+    UnconfirmedRequest then absent
+    RequestError failure then failed-decision failure
+    CopiedRequest data then copy-decision data
+
+file-selection is fn (
+  source : (Int, Int, Int, Int, Int, Int), (object : Int, description : Int, size : Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+  Some (source, object, description, size)
+
+copy-selection is fn (
+  (source : (Int, Int, Int, Int, Int, Int), target : (Int, Int, Int), args : List Int, env : List Int, filename : List Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+  file-selection (source, target)
+
+pub request-selection is fn (request : OrdinaryRequest) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
+  request
+    CopiedRequest data then copy-selection data
+    otherwise absent
+
+# A private proposal carries the initial entry separately from the
+# main entry stored in the auxiliary bytes. No image is published here.
+pub EntryProposal is Union
+  NoEntryProposal
+  PreparedEntry : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int), Int, ((Int, Int), Int, List Int, List Int, List (Int, List Int)))
+
+initial-entry is fn (
+  (life : Int, generation : Int, page : Int, main : Int, table : Int, count : Int, initial : Int, bias : Int)
+) -> Int
+  initial
+
+assemble is fn (
+  (source : (Int, Int, Int, Int, Int, Int), target : (Int, Int, Int), args : List Int, env : List Int, filename : List Int),
+  (facts : (Int, Int, Int, Int, Int, Int, Int, Int), report : Record (owner : (Int, Int), low : Int, high : Int, adjustment : Int, machine : Optional (Int, Int, Int, Optional Int, Boolean), task : Optional (Int, Int, Int, Int, Boolean, Boolean, Optional Int), entropy : List Int))
+) -> EntryProposal
+  window is (Some facts, report owner, report low, report high, report adjustment)
+  copy is (machine is report machine, task is report task, arguments is args, environment is env, filename is filename, entropy is report entropy)
+  linux elf64-auxiliary image-stack (window, copy)
+    NoImageStack then NoEntryProposal
+    StackImage data then PreparedEntry (source, target, initial-entry facts, data)
+
+same-lifetime? is fn (
+  (life : Int, old : Int, pid : Int, tid : Int, object : Int, size : Int),
+  (owner : Int, fresh : Int)
+) -> Boolean
+  (life = owner) and ((fresh > 0) and (not (fresh = old)))
+
+nonempty-file? is fn ((object : Int, description : Int, size : Int)) -> Boolean
+  size > 0
+
+matching-request is fn (
+  (source : (Int, Int, Int, Int, Int, Int), target : (Int, Int, Int), args : List Int, env : List Int, filename : List Int),
+  (selected : (Int, Int, Int, Int, Int, Int), file : (Int, Int, Int), facts : (Int, Int, Int, Int, Int, Int, Int, Int), report : Record (owner : (Int, Int), low : Int, high : Int, adjustment : Int, machine : Optional (Int, Int, Int, Optional Int, Boolean), task : Optional (Int, Int, Int, Int, Boolean, Boolean, Optional Int), entropy : List Int))
+) -> EntryProposal
+  same is (source = selected) and (target = file)
+  same and ((nonempty-file? file) and (same-lifetime? (source, report owner)))
+    false then NoEntryProposal
+    true then assemble ((source, target, args, env, filename), (facts, report))
+
+with-placement is fn (
+  (request : OrdinaryRequest, report : Record (owner : (Int, Int), low : Int, high : Int, adjustment : Int, machine : Optional (Int, Int, Int, Optional Int, Boolean), task : Optional (Int, Int, Int, Int, Boolean, Boolean, Optional Int), entropy : List Int)),
+  (source : (Int, Int, Int, Int, Int, Int), object : Int, description : Int, size : Int, facts : (Int, Int, Int, Int, Int, Int, Int, Int))
+) -> EntryProposal
+  request
+    CopiedRequest data then matching-request (data, (source, (object, description, size), facts, report))
+    otherwise NoEntryProposal
+
+pub plan-entry is fn (
+  (request : OrdinaryRequest, proposal : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int))),
+  report : Record (owner : (Int, Int), low : Int, high : Int, adjustment : Int, machine : Optional (Int, Int, Int, Optional Int, Boolean), task : Optional (Int, Int, Int, Int, Boolean, Boolean, Optional Int), entropy : List Int)
+) -> EntryProposal
+  proposal
+    None then NoEntryProposal
+    Some data then with-placement ((request, report), data)
+
+# TK-VFS-PROGRAM-IMAGE-001. A proposal identifies the change for the
+# descriptor owner. An independent owner still has to approve it.
+stack-owner is fn (
+  (identity : (Int, Int), position : Int, words : List Int, bytes : List Int, payloads : List (Int, List Int))
+) -> (Int, Int)
+  identity
+
+successor is fn ((life : Int, generation : Int)) -> Int
+  generation
+
+program-key is fn (
+  (source : (Int, Int, Int, Int, Int, Int), fresh : Int),
+  (object : Int, description : Int, size : Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)
+  Some (source, object, description, size, fresh)
+
+prepared-key is fn (
+  (source : (Int, Int, Int, Int, Int, Int), target : (Int, Int, Int), initial : Int, stack : ((Int, Int), Int, List Int, List Int, List (Int, List Int)))
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)
+  owner is stack-owner stack
+  program-key ((source, successor owner), target)
+
+pub entry-key is fn (proposal : EntryProposal) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int) is None
+  proposal
+    NoEntryProposal then absent
+    PreparedEntry data then prepared-key data
+
+# Project only the saved vector after matching every visible field.
+# The transient payloads must not become part of the procfs file.
+no-vector is fn () -> Optional (Int, Int, List Int)
+  absent : Optional (Int, Int, List Int) is None
+  absent
+
+saved-vector is fn (
+  (life : Int, generation : Int),
+  (identity : (Int, Int), position : Int, words : List Int, bytes : List Int, payloads : List (Int, List Int))
+) -> Optional (Int, Int, List Int)
+  identity = (life, generation)
+    false then no-vector ()
+    true then Some (life, generation, bytes)
+
+process-id is fn ((life : Int, generation : Int, pid : Int, tid : Int, object : Int, size : Int)) -> Int
+  pid
+
+same-file? is fn ((object : Int, description : Int, size : Int), (file : Int, length : Int)) -> Boolean
+  (object = file) and (size = length)
+
+confirmed-vector is fn (
+  (source : (Int, Int, Int, Int, Int, Int), target : (Int, Int, Int), initial : Int, stack : ((Int, Int), Int, List Int, List Int, List (Int, List Int))),
+  (life : Int, generation : Int, pid : Int, tid : Int, object : Int, size : Int)
+) -> Optional (Int, Int, List Int)
+  caller is (pid = (process-id source)) and (tid = pid)
+  file is same-file? (target, (object, size))
+  caller and (file and (same-lifetime? (source, (life, generation))))
+    false then no-vector ()
+    true then saved-vector ((life, generation), stack)
+
+for-running is fn (proposal : EntryProposal, current : (Int, Int, Int, Int, Int, Int)) -> Optional (Int, Int, List Int)
+  proposal
+    NoEntryProposal then no-vector ()
+    PreparedEntry data then confirmed-vector (data, current)
+
+pub confirmed-auxv is fn (
+  proposal : EntryProposal, running : Optional (Int, Int, Int, Int, Int, Int)
+) -> Optional (Int, Int, List Int)
+  running
+    None then no-vector ()
+    Some current then for-running (proposal, current)
+
+# TK-X64-EXEC-INSPECT-001. A post-copy decision belongs to the
+# original spelling and retained description. Report errors to the
+# caller. File format and policy on the prefix are separate decisions.
+pub ProgramInspection is Union
+  UnknownInspection
+  InspectionError : ((Int, Int, Int, Int, Int, Int), Int)
+  InspectFile : (Int, Int)
+
+inspection-status is fn (
+  (source : (Int, Int, Int, Int, Int, Int), object : Int, description : Int), code : Int
+) -> ProgramInspection
+  code = 0
+    true then InspectFile (object, description)
+    false then inspection-error (source, code)
+
+inspection-error is fn (source : (Int, Int, Int, Int, Int, Int), code : Int) -> ProgramInspection
+  (code < 0) and (code >= -4095)
+    true then InspectionError (source, code)
+    false then UnknownInspection
+
+matching-copy? is fn (
+  (source : (Int, Int, Int, Int, Int, Int), name : List Int, object : Int, size : Int, mode : Int, description : Int),
+  (selected : (Int, Int, Int, Int, Int, Int), target : (Int, Int, Int), args : List Int, env : List Int, filename : List Int)
+) -> Boolean
+  same is (source = selected) and (target = (object, description, size))
+  same and (filename = (name append 0))
+
+inspect-reply is fn (
+  (source : (Int, Int, Int, Int, Int, Int), name : List Int, object : Int, size : Int, mode : Int, description : Int),
+  status : Optional Int
+) -> ProgramInspection
+  status
+    None then UnknownInspection
+    Some code then inspection-status ((source, object, description), code)
+
+inspect-checked is fn (
+  (live : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), checked : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int)),
+  (copy : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int), List Int, List Int, List Int), status : Optional Int)
+) -> ProgramInspection
+  (live = checked) and (matching-copy? (live, copy))
+    false then UnknownInspection
+    true then inspect-reply (live, status)
+
+inspect-copy is fn (
+  (live : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), copy : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int), List Int, List Int, List Int)),
+  report : Record (checked : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), status : Optional Int)
+) -> ProgramInspection
+  report checked
+    None then UnknownInspection
+    Some checked then inspect-checked ((live, checked), (copy, report status))
+
+inspect-live is fn (
+  (live : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), request : OrdinaryRequest), report : Record (checked : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), status : Optional Int)
+) -> ProgramInspection
+  request
+    CopiedRequest data then inspect-copy ((live, data), report)
+    otherwise UnknownInspection
+
+pub request-inspect is fn (
+  (request : OrdinaryRequest, current : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int)), report : Record (checked : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), status : Optional Int)
+) -> ProgramInspection
+  current
+    None then UnknownInspection
+    Some live then inspect-live ((live, request), report)
+
+pub inspection-file is fn (decision : ProgramInspection) -> Optional (Int, Int)
+  absent : Optional (Int, Int) is None
+  decision
+    InspectFile file then Some file
+    otherwise absent

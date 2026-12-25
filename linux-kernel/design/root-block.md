@@ -1,0 +1,975 @@
+# Reading a partition on the reference board
+
+[TK-MAP-BLOCK-001 and TK-MAP-VIRTIO-001](linux-to-topal-mapping.md#devices-firmware-and-power)
+separate the [device session](topal-kernel-architecture.md#tk-kernel-driver-001--devices-and-drivers)
+from filesystem requests. A read of a few filesystem bytes can span
+several device transfers. Only the exact requested bytes belong to
+the filesystem. Preserve [Linux partition boundaries and virtio sector units](../knowledge/common/driver-frameworks.md#lk-driver-block-001--partition-reads-over-modern-virtio)
+throughout.
+
+## TK-BLOCK-READ-001
+
+TK-DEC-450 uses a partition observation of device, generation, base
+in bytes, length in bytes, logical alignment and effective transfer
+limit in bytes. Its owner has checked the extent against the disk.
+All labels, length, alignment and transfer limit are positive. The
+base is nonnegative. Both ends must align. Round the transfer limit
+down to a whole logical block. Require at least one block.
+
+Accept a fresh ticket, partition-relative offset and count, and the
+owner's available result space. Reject negative values, a count beyond
+the space or an end beyond the partition. Empty reads through the
+exclusive end complete immediately. Use exact arithmetic for all sums.
+Plan one transfer at a time. Round the current position down and the
+exclusive end up. Trim the aligned request to the effective limit.
+Keep device, generation, ticket, absolute byte position and transfer
+length together. The queue owner must separately reserve aligned staging
+space and serialize the cursor.
+
+TK-DEC-451 requires a completion for that exact transfer. An absent or
+different identity cannot advance the cursor. On a matching completion,
+distinguish success, I/O failure, unsupported operation and invalid
+evidence. Only a successful, complete sequence of octets permits
+slicing. Check the entire transfer, including bytes outside the slice.
+Retain only the intersection with the requested interval. A failure
+after partial success exposes no prefix. Deliver the result only to
+the matching device, generation and ticket. Terminal states ignore
+further replies.
+
+## TK-VIRTIO-BLOCK-001
+
+TK-DEC-452 accepts a bound storage session and a partition observation
+from the same device generation. Both use sectors for capacity and
+partition location. The session supplies the validated logical block
+size and a byte limit derived from the queue, segment and staging
+constraints. This adapter accepts a positive limit below 2³² bytes
+for one transfer. Apply the disk bound in sectors before converting the
+partition to bytes. Preserve the protocol's 512-byte unit even for a
+4096-byte logical block. Translate only whole, nonempty transfers.
+Bind the reply to its original range before returning a byte position
+to the portable reader. Preserve the three defined outcomes separately.
+Unexpected status or missing status for a returned operation is invalid.
+
+## TK-VIRTIO-CONFIG-001
+
+TK-DEC-522 selects the read protocol from a modern PCI block
+[feature offer](../knowledge/common/driver-frameworks.md#lk-driver-block-003--negotiating-a-storage-session).
+The provider has bound a positive device identity and lifetime,
+completed reset and observed acknowledgement and driver status
+(3). Require version 1. Require the platform access offer to match
+the provider's qualified mode. Preserve it when offered. Accept
+offered size, segment count, read-only and block size features.
+Leave multiqueue, packed rings and indirect descriptors unselected.
+The owner confirms the exact selection for the same lifetime and
+checks status 11 including feature acceptance. The read-only path
+never issues writes, even on a writable disk.
+
+TK-DEC-523 plans only the negotiated 32-bit observations. Require
+room through the last requested field and tolerate extra space.
+Keep the exact offset sequence with the delivered little-endian
+words. Reject a changed identity or status. A changed eight-bit PCI
+configuration generation discards the entire sample and reports
+the need for a new observation. Never retry inside the decoder.
+Combine both capacity halves before checking alignment. Require
+positive capacity and a power-of-two logical size of at least 512,
+defaulting to 512 if absent. Default to one data segment or use
+one for a reported zero count, as Linux does. An absent byte limit
+leaves the provider and protocol bounds in force. A negotiated
+zero byte limit cannot carry a read.
+
+TK-DEC-524 plans queue zero from an initially disabled split queue.
+Reserve two entries for the 16-byte header and status. Cap the
+number of data segments by both remaining entries and the device
+count. Bound one segment by the device, provider and 32-bit field
+limits. Require a single segment to accommodate a 20-byte identity.
+Limit data by the segment product, available writable bytes less
+one, and 2³² less 17 for the whole chain. Round down to a whole
+logical block and require at least one. Keep the unrounded bounds
+for checking each request. Represent a split as the number of full
+segments before a final nonempty segment, their size and the final
+size. A multiple ends with a full segment.
+
+TK-DEC-525 requires a separate queue enable readback at status 11,
+then confirmation of status 15 before exposing the session to
+[message selection](#tk-virtio-message-001). Recheck device,
+lifetime, queue index, size and configuration generation at both
+boundaries. Retain the same limits for the session's entire life.
+The owner must close admission on reset, removal or configuration
+change and drain outstanding requests before replacing the session.
+
+The values describe observations and decisions only. The
+[device provider](../../docs/systems-profile.md#devices-and-dma)
+still owns ordered transactions, visibility and buffer lifetimes.
+The PCI rules apply equally to x86-64 and arm64. Other transports
+must supply their own generation width and access contract.
+
+## TK-VIRTIO-MESSAGE-001
+
+TK-DEC-518 represents [modern split queue messages](../knowledge/common/driver-frameworks.md#lk-driver-block-002--read-and-identity-messages)
+as ordinary values. The queue owner supplies a negotiated session
+and available writable space. Before proposing a read, recheck the
+byte reader's device, generation, ticket, logical alignment, transfer
+limit and disk bounds. Keep its absolute byte key and corresponding
+sector key together. Require space for all data and the final status.
+Encode a 16-byte header with zero reserved word and the complete
+64-bit starting sector. Return the writable size separately. Neither
+the private sector key nor the data length occupies header bytes.
+
+TK-DEC-519 compares the queue owner's returned key with the command
+before interpreting any reply. A missing or unrelated key leaves
+the read pending. For a match require the used length and the copied
+byte count to equal the offered writable size. Missing, short or
+excess evidence terminates this read as invalid, even if a buffered
+byte looks like success. Only status zero supplies the preceding
+bytes to the [reader](#tk-block-read-001), which checks every octet
+before releasing a slice. Preserve I/O and unsupported errors and
+discard all data on any error.
+
+TK-DEC-520 requests identity on a separate positive ticket. Use type
+8, sector zero and 21 writable bytes. Reserve the private pair of
+zero sector and zero count for this command. Reads always have a
+positive count, even at sector zero. Supply the initial identity
+buffer with 20 zeros and a status sentinel of 255. Require exact
+completion and successful status before removing only trailing NULs.
+Reject non-ASCII bytes and nonzero data after padding. Keep the
+device, generation and ticket with the result. A failed or missing
+identity cannot select a disk.
+
+TK-DEC-521 binds that result to the original PCI observation and
+identity ticket before [Q35 selection](#tk-x64-q35-root-001).
+Use the same binding and session for the whole disk and the verified
+partition. No read is implied by identifying a disk.
+
+These decisions apply above the device provider on either x86-64
+or arm64. The owner must reserve independent header and writable
+storage, initialize status to 255 before each use, preserve the
+command until completion and retire it exactly once. It must reclaim
+ownership before supplying copied bytes and invalidate outstanding
+commands on reset. A pure value grants no authority. Live negotiation,
+publication, ordering, cancellation, reclamation and other queue
+formats remain outside these comparisons.
+
+## TK-VIRTIO-PORT-001
+
+TK-DEC-526 gives the initial root reader a serialized
+[split queue](../knowledge/common/driver-frameworks.md#lk-driver-block-004--associating-split-queue-completions).
+Use one current state per lifetime. Open only on a fresh ready queue
+with both indices zero. Retain the session, configuration generation,
+depth, segment bounds and writable space together. Recheck the
+power-of-two constraints on depth and logical block size at this
+boundary. Admit an identity or read command only when idle. Hold the
+complete command, including the original reader ticket, across every
+subsequent transition.
+
+For completed count N, use slot N modulo depth and head zero for
+the one chain. Distinguish the old index N modulo 65536 from the
+next index (N + 1) modulo 65536. The private owner identifies this
+submission by device, lifetime, configuration generation and full
+ordinal N + 1. This ordinal can distinguish successive transfers
+of one read even when they share a ticket. It never goes on the
+wire. The owner must use a fresh lifetime when restarting a queue.
+
+TK-DEC-527 proposes the header, writable size and segment split
+from the retained command. Move to outstanding only on confirmation
+of that proposal after publication. Ignore another submission's
+receipt. A receipt for the current submission with a different
+slot, index, head or segment split closes admission for recovery.
+The owner tags each observation of the used ring with the private
+submission identity. A different identity cannot advance the operation.
+An unchanged used index leaves the command outstanding, regardless
+of any old slot contents. Only one step is possible. Require the
+expected slot, chain head and complete writable length. A matching
+observation with impossible progress or malformed completion stops
+the queue. Do not select any payload in that state.
+
+TK-DEC-528 requires a separate return of buffer ownership before
+decoding any copied bytes. Accept exactly the confirmed count for
+the same submission. Route identity and read replies through their
+[original decoders](#tk-virtio-message-001) using the retained key.
+Keep the reply until its owner confirms consumption. Advance the
+full count exactly once and only then allow the next request.
+
+TK-DEC-529 closes admission on cancellation, configuration change,
+reset, removal or a broken completion. Discard any undelivered
+payload. While an operation exists retain the private submission
+identity and original command key for the owner to drain. For a read,
+match the original byte request, including start and length, to the
+pending transfer. Cancel only that transfer's reader and discard its
+entire partial output. Report a broken completion as an invalid reply
+even if a cancellation follows. An identity inquiry has no read to
+cancel. Require confirmation that the owner handled the affected
+request, the device is quiescent and all buffers for that submission
+have been reclaimed before forgetting it. Never reuse that queue.
+Stopping an idle port closes admission only. It gives no evidence that
+the provider has reclaimed the queue itself.
+
+Pure state transitions rely on a serialized owner. They cannot
+prove publication, prevent copying an old state, authenticate
+hardware observations or establish reclamation by themselves.
+The [provider](../../docs/systems-profile.md#devices-and-dma)
+must separately enforce visibility and linear ownership on x86-64
+and arm64. The [earlier control check](bounded-virtio-used-ring-validation.md)
+covers one entropy completion and provides no block I/O evidence.
+
+## TK-VIRTIO-READER-001
+
+The [byte reader](#tk-block-read-001) owns alignment and slicing.
+The [port](#tk-virtio-port-001) owns the outstanding command.
+One driver operation connects them for the entire requested range.
+As with the port, the caller serializes access, pins the selected
+region and assigns a fresh positive ticket within the lifetime.
+
+TK-DEC-530 selects the next piece from the original validated region,
+request and number of bytes already gathered. Start at zero. A later
+piece must start at a transfer boundary measured from the first
+aligned device byte, using the rounded transfer limit. Stop at the
+requested end. Ask the same byte reader to handle just that piece,
+preserving the ticket. Its device request must equal the corresponding
+request of the unsplit byte reader. An empty request needs no piece.
+
+TK-DEC-531 admits a selected read on an idle port. Require the device,
+lifetime, logical size and transfer limit of the current session.
+Check the entire region against disk capacity and the complete read
+against the region and result budget before reserving any command.
+A valid empty read finishes without consuming a submission ordinal.
+A refusal returns the original port unchanged. Once admitted, keep
+the original selection and private prefix with the port. Expose only
+the current publication proposal and frame to the provider.
+
+TK-DEC-532 passes publication, control and buffer observations through
+the existing port transitions. On a matching buffer return, complete
+the corresponding piece through the byte reader. Consume that reply
+once and immediately reserve the next piece if one remains. On the
+final piece deliver only the original region, ticket, relative offset,
+count and complete bytes to the matching owner. Never expose a prefix.
+Keep the port unavailable to other callers until the owner takes the
+result. Preserve I/O failure and unsupported status separately.
+
+TK-DEC-533 makes cancellation and broken observations terminal for
+the whole operation. Discard gathered bytes and preserve the port's
+drain obligation. A complete device error reply can be consumed
+normally. A broken port requires the existing drain protocol even
+after the reader has accepted the error. A late observation cannot
+revive a cancelled operation or change a completed result.
+
+TK-DEC-538 allows a serialized owner to hand over observations
+from one transfer together when it already holds all three records.
+Start only with a prepared command. Preserve the separate submission
+keys for publication, used entry and buffer return. Apply the same
+three port transitions in order. Never infer one receipt from another.
+A broken port ignores further observations and only buffer return
+can provide bytes. Let the reader inspect the resulting port once.
+A stale observation can leave the operation partly advanced. Continue
+from that phase through individual events. A broken observation still
+requires drain. No receipt in the group can apply to a second command,
+which can first become prepared on the last event. The provider must
+still establish actual publication, completion and return separately.
+
+These are decisions over immutable values on x86-64 or arm64.
+The [device provider](../../docs/systems-profile.md#devices-and-dma)
+still owns buffer transfer, memory ordering and actual quiescence.
+
+## TK-X64-Q35-ROOT-001
+
+TK-DEC-453 selects the [manifest](../labs/qemu/x86_64/manifest.json)
+root disk at PCI 00:03.0 with serial `topal-root`, 12 GiB and partition
+one. Require the device and generation of that board observation to
+match the session and the partition. Use the complete serial value
+as reported by the identity owner after removing field padding. The second
+block device at 00:06.0 supplies the cloud-init seed. It cannot stand
+in for the root disk. The board receives already identified modern
+virtio block sessions. Neither a device name nor a PCI address grants
+authority. The partition start and size come from the partition owner,
+never from a guessed offset in the image. Other boards supply their own
+selection and transports. The byte reader is independent of both.
+
+The live owners must still discover and bind devices, validate partition
+tables and queue limits, assign fresh tickets, transfer and reclaim
+buffers, handle reset and cancellation, and discard private bytes on
+failure. Removal must close admission and drain transfers before reuse.
+The read decision creates no queue, mapping or disk access. Writes,
+flush, discard, filesystem mounting and distribution boot remain open.
+
+## TK-GPT-READ-001
+
+TK-DEC-514 supplies the [GPT checksum](../knowledge/common/driver-frameworks.md#lk-driver-gpt-001--locating-the-root-partition).
+Use reflected CRC-32 with polynomial `0xedb88320`, initial register
+of all ones and complemented output. Take zero for a fresh checksum
+or the previous result to continue. Reject a result outside the
+unsigned 32-bit range or a non-octet. The [ext4 checksum](#tk-ext4-checksum-001)
+uses a different polynomial and seed convention.
+
+TK-DEC-515 begins with a bound, whole-disk [region](#tk-block-read-001),
+one-based slot and an owner-supplied entry limit. Keep the device,
+generation, capacity and transfer geometry throughout. Accept logical
+blocks of 512, 1024, 2048 or 4096 bytes. Request the first 512 bytes
+for the protective MBR, then logical block one. Require the MBR
+signature and one protective record starting at block one. Reject
+hybrid layouts. Take capacity from the session even if the MBR
+size predates a resize.
+
+Accept revision 1.0, a 92-byte header, 128-byte entries and a
+nonzero disk GUID. Check the signature, reserved field, location,
+checksum, declared slot count, requested slot, inclusive usable
+interval and space for both arrays and headers before requesting
+entries. Reserve at least 16 KiB for each array. A disk may have
+grown beyond its advertised alternate header. Keep the original
+usable bounds. This reader neither recovers nor repairs a table.
+
+TK-DEC-516 streams the exact entry bytes in logical block order.
+Every step requires a fresh positive ticket, enough result space
+and the exact [completed read](#tk-ext4-primary-001) on the same
+region. A missing, stale or malformed delivery invalidates this
+attempt. The owner pins a single disk view and serializes the
+requests. Preserve original slot numbers across unused entries
+with zero type GUID. For every occupied slot require a distinct,
+nonzero partition GUID and a nonempty interval inside usable space.
+Reject overlaps, including those unrelated to the requested slot.
+Keep selections private until the last byte passes the array CRC.
+An empty requested slot leaves the partition unavailable.
+
+TK-DEC-517 converts both start and inclusive length to
+[virtio sectors](#tk-virtio-block-001). Recheck the whole region
+and slot at publication. The [board owner](#tk-x64-q35-root-001)
+selects the bound disk before discovery and checks the resulting
+partition again. Only the board chooses the root slot. This split
+also admits boards with other enumeration and transport mechanisms.
+The result is a location for reading. Filesystem identity, actual
+queue ownership, writable mounts and boot require separate evidence.
+
+## TK-GPT-DISCOVERY-001
+
+TK-DEC-534 lets an owner start [one primary scan](#tk-gpt-read-001)
+on a pinned disk with a slot, entry limit, fresh ticket interval
+`[first, stop)` and reusable result capacity. The owner keeps these
+tickets exclusive for this attempt and supplies the current state once
+per transition. Require a positive first ticket and space for one
+logical block. Reject an empty interval. Fewer than three tickets
+cannot cover the protective record, header and at least one entry
+page. Report that shortage before offering work. Asking for the
+current request observes it without spending a ticket.
+
+TK-DEC-535 spends one ticket per completed logical read. While the
+reader is waiting, retain the current request. A contradictory report
+or a terminal report without bytes ends the attempt. Pass each
+delivery through the existing scan's identity, length and format
+checks. Once the header is valid, require enough remaining tickets
+for every declared entry byte before requesting the first page.
+Count the short final page as one read. Keep the requested partition
+private until the scan succeeds and recheck the disk and slot on use.
+Cancellation stops scheduling. No terminal state accepts late reports.
+The owner must still retire any outstanding read through its transport.
+
+TK-DEC-536 lets a consumer use the original selection to collect a
+[logical read](#tk-virtio-reader-001). Compare the whole region,
+ticket, relative offset, count and result capacity, even if a different
+selection would read the same physical bytes. Report waiting only
+for an active match. Only a completed success provides a delivery.
+Keep detailed failure reasons available through the reader result.
+The owner takes the report before acknowledging that same selection.
+Return the held port only on an exact finished match, preserving any
+drain obligation. A refused start keeps its original port available
+through the existing refusal path. A mismatched caller gets neither
+bytes nor a port and cannot dispose of the real owner's state.
+
+TK-DEC-537 connects the [board binding](#tk-x64-q35-root-001),
+discovery and reader. The owner pins the identified whole disk and
+selects the root slot once. For each offered request it starts a
+reader on the returned idle port and supplies queue observations.
+It collects the report and acknowledges the original request before
+using the port for the next one. Only the board can turn a completed
+partition into the region used for the [ext4 read](#tk-ext4-primary-001).
+Neither partition offsets nor reader tickets come from queue replies.
+
+## TK-EXT4-PRIMARY-001
+
+TK-DEC-454 carries the original partition, ticket, relative start and
+length through every transfer. Release a filesystem observation only
+for a completed read with a matching owner. Only the original request
+identifies the filesystem range. Its last aligned transfer can include
+extra bytes or start inside that range.
+
+TK-DEC-455 starts [TK-MAP-FS-001](linux-to-topal-mapping.md#files-io-and-ipc)
+with the [primary ext4 record](../knowledge/common/kernel-design.md#lk-core-ext4-001--primary-ext4-geometry)
+on the selected partition. Match the region, ticket, offset and count
+again before decoding. A stale or incomplete observation supplies no
+geometry. Check all 1024 octets and the signature. Derive block size
+from the logarithm and combine the high count only when advertised.
+Check that the filesystem covers its primary record, fits its partition
+and uses whole logical blocks.
+
+For the ordinary non-bigalloc layout check cluster agreement, first
+data block, block and inode bitmap capacities, first ordinary inode,
+inode size, descriptor size, group count including a partial final
+group, and total inodes.
+Keep all three feature words alongside the preliminary dimensions.
+Do not interpret a bigalloc layout as ordinary groups. The result
+cannot authorize a mount. Feature compatibility, addressability,
+metadata checksums, journal recovery, descriptor and inode validation
+and a stable filesystem view are still required.
+
+## TK-EXT4-CHECKSUM-001
+
+TK-DEC-456 supplies a portable CRC-32C fold over an unsigned 32-bit
+initial value and an ordered sequence of octets. Reject malformed input.
+An empty sequence preserves the initial value. Continue a second fold
+with the first residue to cover concatenated ranges. Follow the
+[Linux convention](../knowledge/common/kernel-design.md#lk-core-ext4-002--primary-metadata-checksum)
+for bit order and complements.
+
+TK-DEC-457 checks the algorithm and primary checksum after the
+[delivery and signature checks](#tk-ext4-primary-001), before relying
+on any geometry. Use only bytes from that delivery. A record without
+the metadata checksum feature can still describe preliminary geometry.
+Keep it distinct from a checksummed record. An unknown algorithm,
+checksum mismatch or unavailable calculation cannot supply a geometry
+or a seed for further checks.
+
+TK-DEC-458 pairs the original source and dimensions with the seed for
+subsequent metadata only on successful checksum and geometry checks.
+An explicit zero seed is meaningful. Changes to the seed field, UUID
+or other covered bytes require a new primary checksum even when that
+field is unused by later checks. A match cannot settle unsupported
+features, journal state, outstanding writes or ownership.
+
+## TK-EXT4-DESCRIPTOR-001
+
+TK-DEC-459 locates one [ordinary descriptor](../knowledge/common/kernel-design.md#lk-core-ext4-003--group-descriptor-table)
+from the retained checksummed primary. Decline META_BG, unchecked
+geometry and invalid group numbers. Require space for a complete
+descriptor and a positive ticket distinct from the primary ticket.
+Check the entire contiguous table fits the filesystem. Return the
+original region and a partition-relative request for the record at
+`(first + 1) * block_size + group * descriptor_size`. Ticket allocation
+and uniqueness across outstanding requests belong to the caller.
+
+TK-DEC-460 derives the range again from that primary and request.
+Check the entire region, ticket, offset, declared count, delivered
+length and octets before comparing the descriptor checksum. Retain the
+primary, group, ticket and original bytes together on success. Never
+take a caller-supplied seed or substitute zeros in the retained bytes.
+
+TK-DEC-461 checks this sequence across the [root reader](#tk-block-read-001).
+The transfer may include block padding. Only the exact delivered
+descriptor participates in the checksum. These observations confer no
+authority. The bitmap and inode table locations, journal state, mount
+features and stability of the underlying storage need separate checks.
+
+## TK-EXT4-INODE-001
+
+TK-DEC-462 keeps the creator and descriptor growth reservation with
+the [checksummed primary](#tk-ext4-checksum-001). Use only a verified
+ordinary descriptor for its group. Select the [Linux layout](../knowledge/common/kernel-design.md#lk-core-ext4-004--inode-tables-and-root-selection)
+and decline an unused inode table. Check the entire table and both
+bitmaps against the applicable group or filesystem range, excluding
+the primary, its descriptor blocks and reservation. Reject overlap
+among these three objects and decline a fractional table block.
+Retain the source region, previous tickets, group, table byte start,
+inode dimensions, block size, feature words and seed together.
+
+TK-DEC-463 accepts a positive one-based inode number in this group,
+a positive ticket distinct from the primary and descriptor tickets,
+and space for a whole inode. Select exactly one slot. Match the entire
+delivery to the recomputed read before interpreting any field. These
+checks do not allocate tickets or prove an inode is in use.
+
+TK-DEC-464 verifies the extension boundary and the checksum of the
+complete slot. Preserve the inode seed separately for later metadata,
+together with the table observation, number, ticket and original bytes.
+A missing high checksum field changes the width of the comparison
+and which bytes receive zero substitution.
+
+TK-DEC-465 checks root identity, links, directory type, positive size
+and allocated sectors. Retain the flags and generation for subsequent
+directory interpretation. Exercise the sequence from the selected
+root volume through three distinct tickets. This observation cannot
+publish a directory. Allocation bitmaps, all other groups and backups,
+feature compatibility, recovery, directory contents, stable storage
+and live device ownership remain separate obligations.
+
+## TK-EXT4-ALLOCATION-001
+
+TK-DEC-466 derives an [inode bitmap](../knowledge/common/kernel-design.md#lk-core-ext4-005--inode-allocation-bitmap)
+request from the descriptor that supplied a usable [table](#tk-ext4-inode-001).
+Require a whole number of bitmap bytes and enough destination space.
+Use a fresh ticket and the original region. Compute the request again
+on receipt. Match all fields and validate every octet before verifying
+the checksum at the width carried by that descriptor. Preserve the
+descriptor, table, bitmap ticket and bytes together. A failed
+verification cannot answer whether any inode is free.
+
+TK-DEC-467 uses the one-based inode number to select a bit only
+inside that group. A checked, set bit permits a slot request with
+a separate ticket. Refuse an unavailable map, a clear bit and reuse
+of the bitmap ticket. Repeat the check on delivery before accepting
+the inode. Keep this rule separate from the [raw slot comparison](#tk-ext4-inode-001)
+so the latter remains useful for checking the format in isolation.
+
+TK-DEC-468 follows primary, descriptor, bitmap and slot reads on
+the selected volume. Fix the number to 2 on both request and delivery.
+A valid-looking directory in a free slot cannot supply an allocated
+root. Retain the successful map with the directory for subsequent
+block mapping. These checks require a stable view to be meaningful
+on live storage. They do not prove data block allocation, exclusive
+ownership, journal state, mount eligibility or freshness.
+
+## TK-EXT4-ROOT-LOAD-001
+
+TK-DEC-539 schedules [the four metadata reads](#tk-ext4-allocation-001)
+for root inode 2 on one immutable partition view. The owner pins the
+region and grants four consecutive fresh tickets starting at a positive
+number, plus reusable result capacity. Require the complete interval
+within the grant's exclusive end before offering the primary read.
+Reject missing, unaligned or undersized storage and capacity below
+1024 bytes. Check the actual space for each later record once its size
+is known. The owner keeps the tickets distinct from other operations
+and serializes transitions.
+
+Use the [reader report](#tk-gpt-discovery-001) for the exact selection.
+A waiting reader has no delivery and consumes no ticket. Contradictory
+reports and completed reads without bytes end the attempt. Only the
+[verified primary](#tk-ext4-checksum-001) can select descriptor zero.
+Require a valid descriptor and inode table before requesting its bitmap.
+Only a verified allocation of inode 2 can select the root slot.
+Derive every request and validate every delivery through the existing
+per-record checks. Never take a metadata location or checksum seed
+from the caller.
+
+TK-DEC-540 retains the exact partition and read request alongside
+the checked predecessor. Compute the next selection when accepting
+the predecessor. Observing the request or waiting for the rest of
+the transfer leaves it unchanged. Before decoding a completion,
+match the partition, ticket, offset, declared count and actual length
+against that selection. Keep the granted capacity with the request.
+The decoder still checks the record against the predecessor and the
+filesystem format. This contract uses byte offsets and applies to
+either board architecture independently of its queue mechanism.
+
+Only the allocated directory can supply a root entry. Recheck the
+complete partition view on use, including transfer geometry. Neither
+failure nor cancellation can accept a late report. Cancellation of a
+load leaves the owner responsible for retiring outstanding I/O. A
+loaded entry is input to block mapping. Mount eligibility and stable
+media require separate evidence.
+
+## TK-EXT4-BLOCK-001
+
+TK-DEC-469 reads the [extent map](../knowledge/common/kernel-design.md#lk-core-ext4-006--extents-and-block-allocation)
+of a checked inode. Inspect the complete leaf before returning a
+mapping. Distinguish invalid data, a required external node, a hole,
+an unwritten run and initialized data. Keep the requested physical
+block with the bounds of its run. Require disjoint logical and physical
+ranges, correct order in the logical domain, and exact bounds including
+the high word. The inode contains at most four such entries.
+
+TK-DEC-470 starts from the [allocated root](#tk-ext4-allocation-001).
+Use the inode flags, actual directory length and retained primary
+geometry. Exclude the primary metadata span, both bitmaps and the
+known inode table from the selected run. The ordinary first-group
+reader stops on an unsupported layout or a block in another group.
+It cannot infer space from unused bytes at the end of the partition.
+
+TK-DEC-471 checks the block bitmap from that descriptor. Use a fresh
+ticket and request the whole filesystem block. Verify the range and
+all returned bytes. Check the descriptor checksum fields against the
+covered prefix, the padding beyond the group, the local metadata bits
+and the selected bit. A cleared bit, an uninitialized bitmap or a
+stale result cannot produce a data request.
+
+TK-DEC-472 selects one full directory block only after allocation.
+Carry the mapping and both ticket identities through receipt. Neither
+a checksum nor a set bit proves exclusive ownership. A live filesystem
+also needs the complete metadata exclusion map, journal handling,
+supported feature checks and a stable view during the read. No block
+observation can publish a directory entry on its own.
+
+## TK-EXT4-DIRECTORY-001
+
+TK-DEC-473 uses [linear directory blocks](../knowledge/common/kernel-design.md#lk-core-ext4-007--linear-directory-blocks)
+from the [root block reader](#tk-ext4-block-001). Keep the file type
+feature and inode count with the selected block. Require the exact
+tail and checksum under the inode seed. Reject missing file types
+and the extra directory data format. Leave indexed, inline,
+encrypted and casefolded directories to their own decoders. Do not
+publish a name or interpret an index as a plain list of entries.
+
+TK-DEC-474 first checks the record sequence as data. Start at offset
+zero, advance by the declared stride and stop exactly at the tail.
+Use the block length to bound work. Every record must occupy at least
+12 bytes. Require room for the name and check all records including
+unused slots. An active entry needs a nonempty name with no zero or
+slash byte, a supported file type and a valid inode number. Keep names
+as bytes. Retain the exclusive end of each slot as an offset in this
+block. A type hint cannot establish the target inode's type.
+
+TK-DEC-475 checks the first block of the root. Require the first two
+entries to be `.` and `..` for inode 2 with directory or unknown type. Reject any later occurrence.
+Reject duplicate active names within the block. Discard unused entries.
+A late error invalidates the entire result. Keep the checked block and
+its identity with any names. Multiple blocks, global uniqueness, path
+lookup, target allocation and Linux directory cookies remain separate
+obligations.
+
+## TK-EXT4-ITERATION-001
+
+TK-DEC-476 assembles the [linear root](../knowledge/common/kernel-design.md#lk-core-ext4-008--linear-directory-iteration)
+in logical block order. Preserve the start of each active slot relative
+to the whole file. Account for all unused slots, gaps at block ends
+and wholly unused blocks. Require the two [root anchors](#tk-ext4-directory-001)
+in block zero. Check duplicate names across the whole directory and
+allow distinct names for the same object. Translate the ext4 type hint
+to the Linux directory type. The cookie for a row is the next active
+start or the directory length, even when the caller can hold only one
+record. No partial sequence is a listing.
+
+TK-DEC-477 retains the allocated root and walks its complete
+[block mapping](#tk-ext4-block-001). Require a supported plain
+directory. Decline a one-block root with the compatible directory
+index feature since the iterator may use hash positions. Obtain each
+bitmap and data block with separate tickets, fresh across the entire
+walk. Use the same retained root for each logical block. Match a
+receipt to the current request and check every leaf under the root
+inode seed. A missing block, stale ticket or invalid final record
+invalidates the walk. Return rows only at exact EOF. The owner must
+still establish a stable, authorized filesystem view.
+
+TK-DEC-478 connects these rows to the
+[measured VFS listing](directory-description.md#tk-vfs-directory-listing-001)
+and [x86-64 record encoder](x86_64-directory-records.md#tk-x64-dirent-001).
+Use the same listing for all pages. Test a rejected transfer, a
+short page spanning the block boundary and EOF. Keep storage offsets
+out of the internal cursor and preserve target-independent name bytes.
+These checks do not authorize a mount or establish target allocation,
+permissions, live I/O or copy completion.
+
+## TK-EXT4-LOOKUP-001
+
+TK-DEC-479 retains the first ordinary inode number and five internal
+file numbers from the [checked primary](#tk-ext4-checksum-001).
+Use the revision-specific threshold and exclude each internal
+number before ordinary slot selection. Do not apply this policy to
+the dedicated root reader or the raw inode format checks.
+
+TK-DEC-480 looks up one exact component in a
+[complete linear root](#tk-ext4-iteration-001). Require 1 to 255
+nonzero octets excluding slash. Leave dot components to the path
+walker. Distinguish an absent name from a malformed request,
+unavailable listing, reserved target or missing allocation evidence.
+Resolve a hit against the same root's inode map. Use the existing
+[slot checks](#tk-ext4-allocation-001) and a fresh ticket distinct
+from the root and all directory reads. Never select by the directory
+cookie or a caller-provided inode number.
+
+TK-DEC-481 rechecks the request on delivery. Require the exact slot,
+its own identity-dependent checksum, a live link count and an ordinary
+[mode and size](../knowledge/common/kernel-design.md#lk-core-ext4-009--ordinary-directory-targets).
+Keep the selected name and hint, root origin, target inode, generation,
+mode, links, flags and length together. The mode supplies the actual
+type even when the directory hint is unknown or disagrees. This is
+metadata evidence. The owner must still check access and stability.
+Other groups, symlink contents, file data, mounts, device operations
+and publication in the VFS require separate checks.
+
+## TK-EXT4-FILE-001
+
+TK-DEC-482 selects the next [file interval](../knowledge/common/kernel-design.md#lk-core-ext4-010--regular-file-contents)
+from a byte position and count. Require a plain regular file with
+inode-resident extents. Limit each answer by the request, EOF and
+the next filesystem block boundary. A valid zero count or EOF gives
+an empty answer. A hole or unwritten extent supplies zeros only
+within that interval. Invalid or external mappings are unavailable.
+
+TK-DEC-483 starts from the [verified target](#tk-ext4-lookup-001).
+Retain its name, inode, root and earlier tickets. For initialized
+data, exclude overlaps with the containing directory's inode-resident
+runs as well as [known metadata](#tk-ext4-block-001). Require a
+fresh block bitmap receipt and a set allocation bit before asking
+for a data block. Match the complete block before exposing only
+the selected bytes. A failed transfer cannot supply zeros or EOF.
+
+TK-DEC-484 validates both leaf maps once. Keep at most four initialized
+runs. Reject the file if any such run overlaps a directory run, even
+when the first requested bytes are elsewhere. Omit unwritten storage
+from the retained data addresses. Keep the same target, remaining count
+and ticket history across pieces. The owner advances explicitly, at most
+one block per piece. For an owner assembling a range, provide a
+checked advance that matches the exact piece position and bytes
+before selecting another piece. A mismatch or subsequent failure
+supplies no more bytes. This check covers local assembly only.
+The provider never commits a shared descriptor position. The VFS
+owner must establish access, retain a stable view and account for
+actual user delivery. These values alone cannot establish global
+ownership of filesystem blocks, journal recovery or data integrity.
+There is no architecture-specific address or user pointer here.
+
+## TK-EXT4-RANGE-001
+
+TK-DEC-487 derives the [VFS view](immutable-file-description.md#tk-vfs-range-read-001)
+from the selected regular inode and its table. Two names for the same
+inode can agree. Another partition, generation or inode cannot satisfy
+the same request. Require a matching view from the VFS before starting
+one [file read](#tk-ext4-file-001). Keep that cursor through any block
+boundary. Derive the view on every piece from its retained target.
+Never label arbitrary bytes with the requested identity. A waiting or
+failed read has no piece to deliver. Provider acceptance and application
+delivery are separate observations. Neither confers authority to open
+a file or mount a volume.
+
+## TK-EXT4-DESCENT-001
+
+TK-DEC-492 checks the two [leading entries](../knowledge/common/kernel-design.md#lk-core-ext4-011--child-directories)
+against the current and parent inode numbers. At the root both are
+2. Below it, derive both numbers from the verified traversal. Keep
+the physical order and type checks, reject missing or duplicate
+names and retain the same pair on continuation blocks. Check every
+block using the current directory's own checksum seed.
+
+TK-DEC-493 keeps all physical ranges of ancestor directory leaves,
+including unwritten ranges. Require an initialized first block and
+disjoint ranges for each new directory. Refuse initialized file data
+overlapping any of these ranges, even if a different run supplies
+the first requested byte. Keep all existing allocation, group and
+metadata checks. This protects the traversed chain only.
+
+TK-DEC-494 starts the next [linear walk](#tk-ext4-iteration-001)
+from a [verified member](#tk-ext4-lookup-001). Require a directory
+mode, a supported layout and a matching observation from the owner
+that grants traversal. Bind the grant to the same partition, object,
+generation, size, mode bits and links as the [regular view](#tk-ext4-range-001).
+Keep directory and regular observations separate. Retain the checked
+allocation map, the ancestor inode numbers and all prior tickets,
+including the selected directory's inode ticket. Reject an ordinary
+component naming the current directory or any ancestor. Only a
+completed walk can start another lookup.
+
+The caller supplies one authorized descent at a time and retains
+the stable mount and credentials. This interface cannot interpret
+parent traversal, symlinks, mount crossings, indexed directories
+or changes to the namespace. No storage observation grants access.
+
+## TK-EXT4-SEARCH-001
+
+TK-DEC-495 separates [one exact name](../knowledge/common/kernel-design.md#lk-core-ext4-012--lookup-and-iteration)
+from an ordered listing. A plain block-backed inode without the index
+flag may be searched even when the filesystem supports directory
+indexing. Keep all existing feature, length and format checks. Refuse
+an indexed inode, including one on a filesystem without the feature.
+Accept only an [ordinary component](#tk-ext4-lookup-001). Translate
+the matched type hint exactly once. Never infer the inode type from it.
+
+TK-DEC-496 binds the root search to that name before requesting a
+bitmap. Check [every block](#tk-ext4-iteration-001) and both leading
+identities. At exact EOF keep the requested name and its match or
+definite miss. Release the intermediate rows. Supply no listing, byte
+cookies or second lookup on a search result. Refuse an incomplete
+or invalid search. Keep the existing linear iterator and its cookie
+restrictions, including the refusal to list one block in hash order.
+
+TK-DEC-497 applies the same search to a [granted child](#tk-ext4-descent-001).
+Each descent explicitly selects a new name or a listing. Never inherit
+the parent's query. Preserve the checked allocation, ancestor exclusions,
+freshness and grant conditions across the transition. A successful
+search selects the same inode request as a listing lookup, with the
+same tickets and target checks. Neither result grants access. Indexed
+nodes, hash cookies and namespace changes remain separate obligations.
+
+## TK-EXT4-LINK-001
+
+TK-DEC-498 reads [short link text](../knowledge/common/kernel-design.md#lk-core-ext4-013--short-symbolic-links)
+from a checksummed inode with a live link count and symbolic link mode.
+Require zero sectors, no external attribute block and a zero size high
+word. Check both halves of each block field. Permit only the no-dump
+and no-atime flags in any combination. The first zero in the 60 bytes
+starting at offset 40 must be at the declared length, from 1 through
+59. Discard that zero and all later bytes. A malformed record or
+unsupported representation supplies no text. Do not interpret the
+bytes as a block map, a pathname to open or a character encoding.
+
+TK-DEC-499 retains the exact component selected at every [directory
+descent](#tk-ext4-descent-001). The root has an empty relative prefix.
+Append the selected component and one separator when entering a child.
+Append only the final selected name when identifying a target. Derive
+the suffix from completed lookups, including a listing lookup, never
+from an unchecked path supplied alongside the inode. Keep this identity
+separate from the target text. This handles ordinary components only.
+Leave redundant separators, dots, mount crossings and intermediate
+symbolic links to the path owner.
+
+TK-DEC-500 answers a [delegated link read](proc-directory.md#tk-vfs-link-reply-001)
+on one stable mount. Bind the exact suffix, positive mount object
+and a separate owner grant for the link's partition, inode, generation,
+size, permission bits and link count. Require the same suffix and
+mount in the pending request, positive capacity and a nonnegative link
+allowance. Echo the request with zero intermediate links consumed and
+the full verified text. Supply no local file reference. An unavailable
+answer cannot replace a lookup error or become a successful zero count.
+The VFS checks the reply, clips the bytes and requires its own access
+decision and delivery receipt. A [final link at open](#tk-ext4-open-001)
+requires its own decision. Live mount stability, actual permission
+checks, longer links, general traversal and native delivery remain open.
+
+## TK-EXT4-OPEN-001
+
+TK-DEC-501 binds one [delegated open](source-boot-open.md#tk-vfs-open-delegation-001)
+to a [verified member](#tk-ext4-lookup-001). The serialized owner
+retains the directory grants, credentials and stable mount. It supplies
+the whole delegation and a separate decision identifying that request
+and the nine fields of the object view. Check the positive mount and
+proposal, exact suffix, flags, nonnegative allowance and version. The
+decision covers this step only. It must authorize reading a regular
+file or following and searching from a link when that step is needed.
+Only the existing read-only profile is supported here. A missing
+or mismatched decision, an unsupported object or a write request
+leaves the operation unresolved. Never infer permission from inode mode.
+
+For a supported regular file, either final follow choice and a zero
+allowance are valid. A directory requirement gives a non-directory
+error. Otherwise retain the proposal and both the observed and
+granted views for the [range owner](immutable-file-description.md#tk-vfs-range-descriptor-001).
+Require the original slot proposal there as well. The table still
+checks the description receipt before publication. Keep the error
+numbers and transfer limits with the target adapter.
+
+TK-DEC-502 follows one [relative final link](../knowledge/common/kernel-design.md#lk-core-vfs-002--a-relative-link-at-open)
+at a time. With final following disabled, require a non-directory
+error for a directory request and a link error otherwise. With
+following enabled, exhaustion gives a link error before testing the
+destination. For a supported [short link](#tk-ext4-link-001), use
+the entire text as one ordinary component. Reuse the containing
+directory and its verified ancestor exclusions. Replace the old
+query, restart at block zero and retain every earlier ticket,
+including the link inode read. Never treat a link as a subdirectory.
+
+Keep the mount, description proposal and flags. Replace only the
+last name in the delegated suffix and subtract one from the allowance.
+An unfinished search has no file backing or descriptor result. The
+next selected member requires its own matching decision. A repeated
+link spends the same allowance again. The owner must use the returned
+request and walk together. See [successive names](#tk-ext4-path-001)
+for intermediate links and separators and [restarts](#tk-ext4-open-restart-001)
+for absolute targets. Leave unsupported components and storage forms
+pending without a fabricated error.
+
+## TK-EXT4-PATH-001
+
+TK-DEC-503 extends the [single-name open](#tk-ext4-open-001) to
+[successive components](../knowledge/common/kernel-design.md#lk-core-vfs-003--continuing-a-delegated-pathname)
+of a copied, relative suffix. Require nonempty bytes 1 through 255
+and no leading slash. Match a member's verified path from the start
+on whole component boundaries. Accept repeated separators between
+matched components. Keep the unconsumed suffix byte for byte,
+including any leading separators. Only an exact final name has
+an empty remainder. Compare the original request and the decision
+before interpreting separators. Never accept a differently spelled
+grant, even if it would name the same file.
+
+TK-DEC-504 starts an exact search at the allocated root or continues
+in a verified child. Bind the independent directory search decision to
+the complete request and that directory's [nine fields](#tk-ext4-range-001).
+Take only the next ordinary name from the remainder. Require the
+same checks on layout, ancestry, allocation and ticket history as
+[explicit child search](#tk-ext4-search-001). Repeated separators
+use one search decision. No directory transition spends link budget.
+An unsupported next component or a directory with no more names
+produces no further search. The owner retains the original request
+through each ordinary descent.
+
+TK-DEC-505 applies the directory requirement to a selected regular
+file whenever any separator follows it. A short link with a remainder
+must be followed even if final following is disabled. Expand at its
+containing directory, append the exact remainder and search for the
+first component of the result. A relative target can itself contain
+multiple components. Keep the original flags for the new request,
+the same mount and proposal, all earlier tickets and one fewer
+expansion. Retain the final link error order from TK-DEC-502 when
+there is no remainder. Require a fresh decision after expansion.
+
+The mount owner still pins all state and authorizes each operation.
+Never simplify through a dot, parent or absolute target, or treat an
+unsupported search as a miss. Use the [directory protocol](#tk-ext4-open-dir-001)
+to return an open directory. Return an absolute target to the
+[namespace owner](#tk-ext4-open-restart-001) for a new walk.
+
+## TK-EXT4-MISS-001
+
+TK-DEC-506 distinguishes a missing component during an
+[open](#tk-ext4-path-001) from an independent search for the same
+bytes. Bind the complete authorized request and the selected name
+when starting the root or child search. On a relative link restart,
+bind the replacement request with its reduced allowance. Carry that
+identity through the existing allocation and block checks. Only a
+[completed search](#tk-ext4-search-001) with zero matches for that
+name can establish absence. A missing intermediate component ends
+the operation before later names are examined.
+
+TK-DEC-507 reports the [target's missing-name error](source-boot-open.md#tk-x64-open-result-001)
+only for that exact request and the same proposed description.
+Require a negative target code. Leave the outcome unresolved on
+a hit, an invalid or pending walk, an independent query, a listing,
+or a changed request or proposal. The [slot owner](source-boot-open.md#tk-vfs-open-result-001)
+still requires the current plan and an empty report. Preserve the
+table and discard the proposal. This covers a read-only open on
+stable media under one serialized owner. It does not establish
+permission, pin a mount, handle creation or turn failed reads into
+negative directory entries.
+
+## TK-EXT4-OPEN-DIR-001
+
+TK-DEC-508 distinguishes an open of the mount itself from one of
+its members. The [VFS delegation](source-boot-open.md#tk-vfs-open-delegation-001)
+for the mount has no suffix. An empty byte list is not that request.
+For a member, compare its [verified path](#tk-ext4-path-001) against
+the whole relative suffix. Only separators may follow the selected
+directory. A remaining name, dot or parent component needs another
+step. Require read intent, a positive mount and proposal, nonnegative
+link allowance and exact agreement with the decision, including flags
+and separator spelling. Neither the directory flag nor the final
+follow choice prevents reading an already selected directory.
+
+TK-DEC-509 requires a decision for reading this directory's contents
+independently of earlier search decisions. Match its nine fields to
+the [allocated root](#tk-ext4-allocation-001) or [verified child](#tk-ext4-descent-001).
+Keep the selected path and request with the [linear walk](#tk-ext4-iteration-001).
+Only a completed walk for this open can supply the rows. Never turn
+it into another lookup or take rows from an unrelated listing. A
+failed read, unsupported cookie format or incomplete listing leaves
+the operation unresolved. This snapshot implementation does not
+assign a Linux open error to a failure encountered during enumeration.
+
+TK-DEC-510 checks the retained selection against the outstanding
+request and original slot proposal before offering the rows and the
+selected description together. Supply only those rows to the
+[target measurement](x86_64-directory-records.md#tk-x64-dirent-001).
+Keep widths and representation out of the reader. A different target
+can measure the same rows according to its own ABI. Open one
+[shared directory description](directory-description.md#tk-vfs-directory-listing-001)
+at index zero. Require a matching acquisition in the
+[slot result](source-boot-open.md#tk-vfs-open-result-001) before
+publishing either state. Retain the checked listing through each
+page and advance only after delivery. The owner still serializes
+the operation and holds the mount, credentials, rights and storage
+stable. Live directory changes, deferred enumeration, hash cookies
+and native transfers require separate work.
+
+## TK-EXT4-OPEN-RESTART-001
+
+TK-DEC-512 hands one [link expansion](#tk-ext4-path-001) to the
+[namespace owner](source-boot-open.md#tk-vfs-open-restart-001).
+Retain the complete checked request, the verified link text and
+the remaining bytes separately. Check the link's inode ticket,
+version, permission, final follow choice and budget before issuing
+the reply. A relative step retains the containing directory's path,
+ranges and allocation. Keep the existing local search and return
+its replacement prefix to the namespace owner. Both owners must
+agree on the request after that single step.
+
+Absolute text leaves the containing directory. It supplies neither
+a local search nor a description. Keep the read tickets with that
+step, including the link inode ticket. TK-DEC-513 carries them
+through a fresh root search or listing if the VFS delegates again.
+Start from the destination's authorized root, keeping its own
+metadata tickets as well. A previous read cannot answer the new
+operation. The owner must use the destination selected by the
+retained namespace, maintain one ticket domain and serialize all
+decisions and reads. Live mount changes, scoped roots and parent
+traversal across mount boundaries remain separate obligations.

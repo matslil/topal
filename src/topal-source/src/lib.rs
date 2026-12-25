@@ -1,6 +1,7 @@
 //! Shared normalized source text, byte ranges, and position mapping.
 
 use std::fmt;
+use std::sync::Arc;
 
 use icu_properties::props::{Alphabetic, DefaultIgnorableCodePoint, GeneralCategory, JoinControl};
 use icu_properties::{CodePointMapData, CodePointSetData};
@@ -402,10 +403,12 @@ impl fmt::Display for Diagnostic {
 
 impl std::error::Error for Diagnostic {}
 
+/// A normalized source snapshot. Function declarations and evaluator scopes
+/// clone this value, so share both immutable buffers across those copies.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SourceText {
-    text: String,
-    line_starts: Vec<usize>,
+    text: Arc<str>,
+    line_starts: Arc<[usize]>,
 }
 
 impl SourceText {
@@ -432,10 +435,17 @@ impl SourceText {
                 });
             }
         }
-        let text = text.replace("\r\n", "\n");
+        let text: Arc<str> = if text.contains('\r') {
+            text.replace("\r\n", "\n").into()
+        } else {
+            text.into()
+        };
         let mut line_starts = vec![0];
         line_starts.extend(text.match_indices('\n').map(|(offset, _)| offset + 1));
-        Ok(Self { text, line_starts })
+        Ok(Self {
+            text,
+            line_starts: line_starts.into(),
+        })
     }
 
     #[must_use]
@@ -475,6 +485,20 @@ mod tests {
         let source = SourceText::new("\u{feff}å\r\nβ").unwrap();
         assert_eq!(source.as_str(), "å\nβ");
         assert_eq!(source.position(3), Position { line: 2, column: 1 });
+    }
+
+    #[test]
+    fn clones_share_normalized_text_and_positions() {
+        // TOPAL-REQ-SHARED-001, TOPAL-SYN-SOURCE-001
+        let original = SourceText::new("\u{feff}å\r\nβx\r\n").unwrap();
+        let snapshot = original.clone();
+        assert!(Arc::ptr_eq(&original.text, &snapshot.text));
+        assert!(Arc::ptr_eq(&original.line_starts, &snapshot.line_starts));
+        drop(original);
+        assert_eq!(snapshot, SourceText::new("å\nβx\n").unwrap());
+        assert_eq!(snapshot.slice(Span::new(3, 5)), "β");
+        assert_eq!(snapshot.position(5), Position { line: 2, column: 2 });
+        assert_eq!(snapshot.position(7), Position { line: 3, column: 1 });
     }
 
     #[test]

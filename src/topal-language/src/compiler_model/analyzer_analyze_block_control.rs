@@ -103,10 +103,7 @@ impl Analyzer {
                             && (name_text == "root"
                                 || self.functions.contains_key(&name_text)
                                 || self.generators.contains_key(&name_text)
-                                || self.enums.contains_key(&name_text)
-                                || self.enum_alternatives.contains_key(&name_text)
-                                || self.sums.contains_key(&name_text)
-                                || self.sum_alternatives.contains_key(&name_text)
+                                || self.nominals_at(*name).contains(&name_text)
                                 || self.modulars.contains_key(&name_text)
                                 || self.interfaces.contains_key(&name_text)
                                 || self.task_types.contains_key(&name_text)
@@ -504,10 +501,7 @@ impl Analyzer {
                         if declared.contains(&name_text)
                             || name_text == "root"
                             || self.functions.contains_key(&name_text)
-                            || self.enums.contains_key(&name_text)
-                            || self.enum_alternatives.contains_key(&name_text)
-                            || self.sums.contains_key(&name_text)
-                            || self.sum_alternatives.contains_key(&name_text)
+                            || self.nominals_at(*name).contains(&name_text)
                             || self.modulars.contains_key(&name_text)
                             || self.interfaces.contains_key(&name_text)
                         {

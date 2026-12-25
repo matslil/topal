@@ -1,0 +1,663 @@
+# Process descriptor comparisons in Topal
+
+[TK-DEC-346](design/source-descriptors.md) connects the
+[descriptor table](kernel/vfs/descriptors.t) to the
+[immutable file](kernel/vfs/immutable-file.t) and
+[directory](kernel/vfs/directory.t) owners. These ordinary Topal modules
+run in the [hosted comparisons](tools/device-tree/README.md#check-process-descriptors).
+The native provider still serves the guest.
+
+All twelve descriptor cases passed in the interpreter and both hosted
+x86-64 profiles under a 512 MiB limit. Five earlier file cases covering
+lifetime, position, confirmation, open and seek lifetime passed. The
+four directory comparisons for retained rows, listing validation,
+`/bin` and completion also passed.
+
+## From a slot to a read
+
+1. Ask the table for an open proposal. `slots-opening` exposes a fresh
+   description number only for a new open. The caller supplies the
+   authorized backing and limits to the appropriate owner.
+2. Use `slots-report` with the acquired reference, or no acquisition
+   for a close. For a replacement, retain the new alias and close the
+   former target privately. Use `slots-note` once per former reference
+   with the original slot, original pair and actual close outcome.
+3. Call `slots-finish` against the current table. Compare the original
+   snapshot, the acquisition and every release in order. On
+   `OwnerMismatch` keep the current table and all original owners.
+   Only publish successful changes together. `slots-state` alone is
+   a projection and can inspect a tentative proposal.
+4. For a read, resolve the slot with `slots-reference` and use the
+   matching owner. Only the owner retains the position.
+
+For a file containing `abcd` the [file comparison](tools/device-tree/test_descriptors.py)
+opens it twice and duplicates the first descriptor. The first descriptor
+is marked close-on-exec.
+
+| Operation | Description and serial | Result |
+| --- | --- | --- |
+| Read two bytes on 0 | 1, 1 | `ab` at offset 0 |
+| Read one byte on 1 | 2, 1 | `a` at offset 0 |
+| Read one byte on 2 | 1, 2 | `c` at offset 2 |
+| Apply successful exec | 1, 1 | Close slot 0 and keep description 1 |
+| Read through the old pair or slot 0 | Formerly 1, 1 | No reference |
+| Read one byte on 2 | 1, 2 | `d` at offset 3 |
+| Read two bytes on 1 | 2, 1 | `bc` at offset 1 |
+
+A separate comparison reads both dot entries through a directory
+description and replaces a file slot with an alias of that directory.
+It releases the final file reference, observes an invalid old file pair
+and reads the remaining 32-byte entry through the replacement. The
+original directory alias now sees end of listing. Retiring the table
+makes one nonfinal release followed by one final release.
+
+## Failure and reuse
+
+The sixteen-slot case fills the table, reuses a middle slot and then
+reuses slot zero. Reusing an alias number allocates a new serial.
+A failed exec preserves the original references. Successful exec can
+release several aliases of different descriptions in interleaved order.
+
+A regression first reproduced a stale proposal overwriting a changed
+flag. Confirmation now compares the complete original slot rows, limit,
+fresh description number, serial counters and status. Even an identical set of
+live pairs can conceal an intervening open or duplicate followed by close.
+The tests also reject incorrect acquisition, slot, reference, release
+order, cardinality and finality. A failed backing check consumes no slot
+or identity. The next valid attempt receives the expected number.
+
+## Status through aliases
+
+[TK-DEC-349](design/source-descriptors.md#tk-vfs-description-status-001)
+retains status once per description. The four [hosted comparisons](tools/device-tree/README.md#check-shared-description-status)
+passed with the interpreter and both x86-64 optimization levels.
+The [flag case](tools/device-tree/test_open_flags.py) now observes the
+word through the confirmed slot. The adapter supplies the native
+value. The portable table treats it as opaque.
+
+* With capacity available and no eligible status, `CheckOnly` allows
+  lookup. Confirmation rejects both an empty receipt and a positive
+  acquisition. Status zero on an eligible open remains observable.
+* Two tables contain identical slot rows and serials but differ in
+  status. A proposal from one fails against the other. The matching
+  table accepts it and both aliases read the same status.
+* Replacing a target changes the status observed through that number.
+  An alias of the old target keeps its own description's status.
+* A read of `ab` advances the shared position. Interchanging the
+  close bits preserves status 165888 on both slots. Failed exec retains
+  both references. Successful exec removes only the marked alias.
+  The survivor still reports 165888 and reads `cd`. The last close
+  removes the row. Reusing the slot starts a new description with
+  status 32768.
+
+The first lookup selected a list of three-integer rows. The interpreter
+accepted it and both compiler profiles rejected that `select` subject
+with `E-COMPILER-UNSUPPORTED`. A single ordered fold now carries the
+optional status and avoids allocating a filtered list.
+
+## Descriptor commands
+
+[TK-DEC-350](design/x86_64-descriptor-control.md) separates the
+[x86-64 argument decoder](kernel/arch/x86_64/vfs/fcntl.t) from the
+[live table](kernel/vfs/descriptors.t). Six [command cases](tools/device-tree/README.md#check-descriptor-commands)
+passed with the interpreter and both hosted x86-64 profiles.
+
+The low word `0xffffffff` selects descriptor 4294967295. As a
+duplication minimum the same word means −1. The checks include both
+sides of the signed 32-bit boundary, upper register bits, invalid
+model inputs and conflicting decoded actions. A dead descriptor
+precedes an unsupported action or invalid minimum. A live descriptor
+can distinguish a bad minimum from exhaustion above a valid minimum.
+
+The owner comparison requests a close-on-exec alias at slot two.
+Without an acquisition the slot remains absent. After confirmation,
+reading `a` there advances the shared position. Clearing the new
+slot's flag leaves the original flag set. The original slot reads
+`bc`. Both retain status zero in this synthetic example.
+
+`F_GETPIPE_SZ` selects a live pair for the pipe owner. The comparison
+checks the pair and leaves endpoint validation and capacity open.
+These command cases check semantic replies. See the [return values](#return-values)
+for the separate numeric comparison. Delivery to an application remains open.
+
+## Close and duplication
+
+[TK-DEC-351](design/x86_64-descriptor-arguments.md) checks the low
+32 bits of each descriptor and flag word. Five [cases](tools/device-tree/README.md#check-close-and-duplication)
+passed in the interpreter and both hosted x86-64 profiles.
+
+* With equal normalized descriptors, `dup2` keeps the live slot, its
+  flag and its serial. An absent slot yields `BadDescriptor`. For
+  `dup3`, equality yields `BadArgument` before either lookup.
+* Of the 32 individual low flag bits, only bit 19 is accepted.
+  High bits alone act like zero. The decoder also rejects synthetic
+  inputs outside the unsigned 64-bit domain.
+* After reading `a` on slot 0, a replacement missing the old target's
+  release fails. Slot 1 still reads `ab` from its own position zero.
+  With the release confirmed, slot 1 now names description 1, serial
+  2 with close-on-exec set and status zero. Closing slot 0 leaves
+  slot 1 able to read `bc` at offset one. Its final close removes
+  the last reference.
+
+The [isolated compiler test](../src/topal-compiler/src/systems_word_predicate.rs)
+verifies LLVM for `dup3-flags?` and `dup3-valid?`. Each low-word
+conversion accounts for 11,168 bytes of source evaluation and 24
+bytes for the argument bridge. Adding 32 bytes once gives allocation
+bounds of 11,224 and 33,608 bytes for one and three words respectively.
+These bounds cover only the two predicates.
+
+At TK-DEC-351 the combined regression run passed all 36 selected cases under a
+512 MiB limit. It included 12 table, seven pathname, two open flag,
+four status, six command and five close and duplication cases.
+
+## Return values
+
+[TK-DEC-352](design/x86_64-descriptor-results.md) uses the current
+sixteen-slot table, a plan and its receipt. `slots-return` checks the
+profile and calls `slots-finish` before selecting any number. The
+[x86-64 adapter](kernel/arch/x86_64/vfs/descriptor-arguments.t) supplies
+the status limit, flag and error numbers. Read `slots-return-state` and
+`slots-return-value` from the **same** completion.
+
+| Fixed input | Value | Table observation |
+| --- | --- | --- |
+| First assignment without a receipt | `None` | Slot 0 remains absent |
+| Same assignment with the expected pair | `Some 0` | Slot 0 is live with its close bit set |
+| Clear the bit, then query it | `Some 0` twice | Status remains 34816 |
+| Duplicate at minimum 15, then repeat | `Some 15`, `Some -24` | Slot 15 retains its first alias |
+| Minimum 16 on live and absent sources | `Some -22`, `Some -9` | The source check comes first |
+| Equal absent slots for `dup3` | `Some -22` | Equality precedes lookup |
+| Invalid source replacing slot 15 | `Some -9` | Slot 15 still holds description 1, serial 2 |
+| Replace slot 1 without the correct final release | `None` | Description 2 remains live there |
+| Confirm the same replacement | `Some 1` | Slot 1 now shares description 1 and status 34816 |
+
+The [owner case](tools/device-tree/README.md#check-descriptor-results)
+checks actual replies from the immutable Topal file model. A wrong
+serial and a stale plan both withhold the number. After the new alias
+reads `a`, a close missing its release retains that alias. A confirmed
+close returns zero, a second close returns −9 and the survivor reads
+`bc` starting at offset one.
+
+The width case observes 4294967295 as a positive status. A synthetic
+status one larger prevents assignment and cannot be returned by an
+observation. A delegated capacity query, a missing open request,
+invalid input words and a table with the wrong capacity also produce
+no number. Even a matching report for exec or retirement leaves the
+original table intact through this interface.
+
+The interpreter rejected a result record containing the table union and
+an optional integer with `E-UNSUPPORTED-RESULT-CLASSIFIER`. A dedicated
+`SlotCompletion` union now carries either the table and a number or the
+unchanged table alone. This preserves the distinction between no result
+and success on slot zero.
+
+All six result cases and 15 earlier comparisons passed in the
+interpreter and both hosted x86-64 profiles in one 512 MiB run.
+The earlier cases covered all five argument and six command checks,
+capacity, stale status, sixteen slots and refused ownership. The five
+isolated compiler checks passed again after adding the target encoding.
+No guest received these results.
+
+## Compiler coverage
+
+Finding the lowest available number exposed a compiler rejection of an
+integer accumulator over product rows. The [shared example](../examples/language/list-product-values.t)
+checks order and the empty case. Selected identifiers 1 and 3 yield 13.
+An empty scan returns its seed of −1. The [frontend test](../src/topal-language/src/compiler_model/tests/fold_product_rows_into_int.rs)
+checks the destructured fields and rejects a Boolean result and traversal
+control on these rows. The existing [fold rule](../spec/containers.md#topal-collection-fold-001--left-ordered-list-fold)
+and the [separate traversal rule](../spec/compiler.md#topal-compiler-traversal-control-001--private-traversal-control)
+are unchanged.
+
+The four compiler model checks for integer, optional and sum state and
+integer traversal control passed. The five isolated compiler tests
+covering file, directory and descriptor sources also passed. Their LLVM
+checks cover [individual predicates](step-4-device-tree.md#checking-two-decisions-before-kernel-integration).
+They give no freestanding evidence for the complete table.
+
+## Inheriting the initial descriptors
+
+[TK-DEC-358](design/source-descriptors.md#tk-vfs-descriptor-handoff-001)
+models the transfer after the final serial refill. The [x86-64 binding](kernel/arch/x86_64/vfs/descriptor-arguments.t)
+supplies the four initial statuses. The serialized owner keeps the
+originals until all four assignments agree. Each provisional open
+uses the ordinary table and owner checks. Read the resulting reference
+with `slots-handoff-reference`. Looking up the slot directly could find
+an earlier reference after a rejected second handoff.
+
+The seven [hosted comparisons](tools/device-tree/README.md#check-inherited-descriptors)
+passed in the interpreter and both x86-64 builds under 512 MiB.
+All twelve table comparisons, five descriptor argument comparisons
+and four related immutable file cases also passed. Fourteen selected
+compiler tests passed under the approved 1,455 MiB limit. They cover
+name acquisition, predicates and bounded windows, including predicates
+from the amended modules. They do not execute the handoff.
+
+* Standard input, output and error occupy slots zero through two.
+  The read-only member occupies slot three. All close flags are clear.
+  The next open receives slot four and description five.
+* Missing, extra, repeated or stale replies and a rejected final
+  status leave slot zero available. The next open still receives
+  description one. Closing the last slot of a previously used table
+  does not make it fresh again.
+* The member owner compares the retained facts with object five from
+  the [boot namespace](kernel/linux/boot-namespace.t). With `ab` already
+  read, slot three reads `cd`. The previous description number in the
+  example no longer resolves. A smaller profile also preserves its
+  two-byte transfer quantum and five-byte offset limit.
+* A wrong predecessor, previous alias, missing or different metadata,
+  or a wrong confirmation cannot transfer the file. Swapping the
+  middle stream replies leaves the previous owner in place. After a
+  successful retry a duplicate reads `c` and slot three reads `d`.
+
+The three stream replies are synthetic. The test owns four bytes
+of ordinary data. A successful comparison cannot establish authority
+over an actual stream, validate a reserved archive or demonstrate
+consumption of the predecessor. Those are obligations of the
+[native owner](design/reusable-static-file-descriptions.md#construction-and-executable-backing).
+
+## Console device identity
+
+[TK-DEC-359](design/initial-descriptor-fstat.md) corrects two fields.
+The [Linux 7.2.9 encoding](knowledge/x86_64/abi-and-entry.md#lk-x64-stat-device-001--native-special-device-identity)
+gives ttyS0 major 4 and minor 64. The old value encoded major 68
+and minor zero. Also, the reusable provider filled the containing
+device with the boot filesystem identity before choosing the console.
+
+| LP64 field | Previously | Required |
+| --- | --- | --- |
+| `st_dev` at offset 0 | 0 in the initial and shell paths, 1 in the reusable table | 0 in all three |
+| `st_rdev` at offset 40 | `0x4400` | `0x0440` (1088) |
+
+The [compiler fields](../src/topal-compiler/src/systems_console_stat.rs)
+start with a cleared record. The [initial provider](../src/topal-compiler/src/systems_provider_emit_user_syscalls.rs)
+and [shell](../src/topal-compiler/src/systems_process_entry_files.rs)
+use the complete field list. The [reusable provider](../src/topal-compiler/src/systems_file_descriptions.rs)
+adds the character fields only on the stream path. Boot objects,
+volatile files and pipes continue to set their own device numbers.
+No mapping, validation or transfer policy changed.
+
+The regression reproduced 17408 in the checked source before the fix.
+The production, [pre-frame](labs/qemu/x86_64/pre-frame-kernel-root.md)
+and tail roots now yield 1088. Both the frontend and semantic validator
+reject 17408. A separate comparison checks all 144 bytes of the
+compiler field list against fixed LP64 offsets. The source change in
+each root is confined to `console-special-device`.
+
+### Following a stream after handoff
+
+[TK-DEC-360](design/boot-stat.md#tk-vfs-inherited-observation-001)
+uses the original description identities and statuses together with
+the current slot's confirmed owner and serial. These facts identify
+streams only within one serialized process lifetime. The
+[x86-64 adapter](kernel/arch/x86_64/vfs/descriptor-arguments.t)
+selects the same character device for input, output and error. The
+[encoder](kernel/arch/x86_64/vfs/stat.t) shares record preparation
+and completion with files and directories.
+
+* The [console comparisons](tools/device-tree/README.md#check-console-metadata)
+  check all three streams and a close-on-exec alias after the original
+  closes. Following successful exec, the removed slot gives `EBADF`.
+  A stale owner reply supplies no result.
+* Duplicating output onto slot zero retains the console. After it
+  closes, a new description with the old input status in slot zero
+  cannot obtain the console record.
+* Direct `fstat`, null and empty names with `AT_EMPTY_PATH` agree.
+  A relative name based on a console returns `ENOTDIR` even with
+  no writable destination. A missing base gives `EBADF`. Absolute
+  names and early name errors stay with the namespace.
+* A 143-byte destination gives `EFAULT` with no candidate. Either
+  wrong device field in a full-length receipt prevents success.
+
+### Verification boundary
+
+Seventeen selected compiler tests passed under the approved 1,455 MiB
+limit. They cover the three console checks, four name decisions and ten
+predicate and window cases. The hosted compiler rebuilt with 20
+unused-code warnings. The interpreter rebuilt under 512 MiB using the
+same updated language dependencies. The seven console, six boot stat,
+seven pathname stat, seven delivery and seven handoff cases passed
+under 512 MiB in the interpreter and both hosted x86-64 profiles.
+
+The compiler's existing shell fixture also checked the former device
+value as two separate bytes. A follow-up corrected that expectation
+and the corresponding lab data. The five changes to fixture and
+observation source were checked against their previous values without
+executing the lab. After those fixes and an explicit widening of the
+32-bit device number, all 17 compiler checks and seven console cases
+passed again with the rebuilt tools. Formatting and source size checks
+passed. Clippy completed with warnings and no remaining warning on
+the new conversion.
+
+No existing application binary or saved evidence was changed.
+The [earlier measurements](step-4-initial-descriptor-fstat.md)
+predate this correction. Guest linking, the full native record, transfer
+and staging erasure remain unverified on this revision.
+
+## Seeking through a descriptor
+
+[TK-DEC-361](design/immutable-file-description.md#tk-vfs-immutable-extent-001)
+adds the two absolute searches in the [Linux 7.2.9 contract](knowledge/x86_64/abi-and-entry.md#lk-x64-lseek-001--dense-file-positions).
+The [table](kernel/vfs/descriptors.t) compares the observed pair with
+the current slot before forwarding its serial. The [x86-64 adapter](kernel/arch/x86_64/vfs/descriptor-arguments.t)
+checks the inherited profile and the register images. A closed slot
+gives `EBADF` even with selector five. That selector on a live stream
+gives `EINVAL`. Every valid mode on the stream gives `ESPIPE`.
+
+The [immutable owner](kernel/vfs/immutable-file.t) requires a single
+named choice and a current reference. After inheriting a four-byte
+member at position two the [alias case](tools/device-tree/test_descriptor_seek.py)
+shares the description with a new slot.
+
+| Request | Result | Observation |
+| --- | ---: | --- |
+| Search for data from byte one | 1 | The original slot reports position one |
+| Search for a hole from zero | 4 | Position is at EOF |
+| Seek from the end by minus one | 3 | The original slot reads `d` |
+
+Failed searches at the signed minimum, minus one, EOF or beyond return
+`ENXIO`. Two failing arithmetic seeks and an unsupported mode follow.
+A final position query still gives two. The [owner cases](tools/device-tree/test_immutable_file.py)
+also search an empty file and three zero bytes. Replacing descriptor
+zero with a file alias permits a seek through zero. The old input
+reference cannot authorize a second seek. Absent or contradictory
+owner results withhold the application result.
+
+### Provider and evidence
+
+The [reusable provider](../src/topal-compiler/src/systems_file_descriptions.rs)
+already accepted all five native selectors before dispatch. It then
+rejected both searches for the immutable kind. The [new decision](../src/topal-compiler/src/systems_dense_seek.rs)
+rejects directories first and compares the absolute word with the
+retained length. Data uses the existing checked start path. A hole
+publishes the retained size. Both share the arithmetic position store.
+The volatile owner keeps its own resident-page search.
+
+Twenty named compiler cases passed under the approved 1,455 MiB
+limit. Two check the provider's branch destinations on scalar inputs.
+One [predicate case](../src/topal-compiler/src/systems_word_predicate.rs)
+verifies LLVM for `file-extent-present?` with two unsigned words and
+an 80-byte allocation bound. Its negative-input case belongs to the
+hosted source comparisons. The provider does not yet invoke that Topal
+predicate. The other seventeen cases check adjacent console, name,
+numeric predicate and window behavior.
+
+The first hosted versions used a nested tuple parameter, a list of
+union actions, an optional record result and a field access directly
+on a call. At least one tool rejected each form. The current modules
+use a pair check, a union tracking the selected action, a record with
+an optional reference and named intermediate values. No core language
+change was needed.
+
+After rebuilding the hosted compiler, the 23 selected comparisons
+passed in the interpreter and both x86-64 optimization profiles with
+a 512 MiB limit. They include six [descriptor seeks](tools/device-tree/README.md#check-descriptor-seeks),
+eight file cases and three each for handoff, descriptor arguments
+and console identity. The selection matched the report exactly.
+After adding a compile-time signed length check, all 20 compiler cases
+and the six documented seek cases passed again with the rebuilt tools.
+Rust formatting and source size checks passed. Clippy completed with
+warnings elsewhere in the compiler. The dense seek module had none.
+
+These are source and compiler checks. They leave native control flow,
+code size, final linking, guest execution and physical ownership open.
+
+## Reading through a descriptor
+
+[TK-DEC-362](design/immutable-file-description.md#tk-x64-descriptor-read-001)
+connects the [x86-64 arguments](kernel/arch/x86_64/vfs/descriptor-arguments.t)
+to a [slot observation](kernel/vfs/descriptors.t) and the existing
+[immutable owner](kernel/vfs/immutable-file.t). It implements the
+[pinned read ordering](knowledge/x86_64/abi-and-entry.md#lk-x64-read-001--shared-and-positional-reads)
+on ordinary values. The [comparison](tools/device-tree/test_descriptor_read.py)
+includes the handoff of a four-byte `abcd` file after the first two
+bytes were read.
+
+| Request | Returned bytes | Shared position |
+| --- | --- | ---: |
+| Read one byte at offset zero through a duplicate | `a` | 2 |
+| Read one byte sequentially through the original | `c` | 3 |
+| Read nine sequentially through the duplicate with room for one | `d` | 4 |
+
+A separate case seeks to the largest signed position. One sequential
+byte would overflow, so the read returns `EINVAL` before checking EOF.
+A positional read of two bytes at one returns `bc`. A zero-byte
+sequential read still observes the maximum. No temporary seek is needed.
+
+### Reading a Device Tree property
+
+The [synthetic tree](tools/device-tree/test_descriptor_read.py) supplies
+the bytes for `/sys/firmware/devicetree/base/zero`. After the four
+inherited slots, normal lookup, access and open bind the one-byte
+property at object 104 to descriptor 4, description 5 and serial 1.
+The caller requests two bytes with capacity for one. A positional
+read at zero and the next sequential read each return one zero byte.
+Only the latter advances to position one. Another sequential read
+returns an empty result without a transfer. This checks a new owner
+outside the four inherited descriptions.
+
+### Ordering and completion
+
+1. `decode-read` withholds the descriptor on an invalid register image
+   or a negative supplied offset. Only the latter gives `EINVAL`.
+   Otherwise `read-descriptor` gives the low unsigned word.
+2. `slots-io-source` confirms the selected descriptor and live serial.
+   `descriptor-read` checks that the observation names this slot.
+   Confirmed absence gives `EBADF`. The inherited streams reject
+   positional reads with `ESPIPE` before testing access direction or
+   the count. Positive sequential input is left to the stream owner.
+3. Check numerical range before the signed file interval. The test
+   compares exact addition with an independent subtraction bound.
+   The file owner checks the entire count before clipping by remaining
+   bytes and quantum. The 258-byte case selects 256, then a positional
+   prefix of three and the two remaining sequential bytes.
+4. `file-prepare-read` retains the initial and tentative states within
+   the call. `file-read-transfer` offers a positive prefix only when
+   the capacity covers it. `file-finish-read` requires all the exact
+   bytes or no receipt when no transfer was offered. The caller uses
+   `file-completed-read` for the resulting transition and matches
+   `file-read-outcome` with the plan through `descriptor-read-result`.
+
+Two negative controls first exposed incorrect results. The adapter
+accepted interchanged one-byte reports and interpreted unknown capacity
+as a confirmed failure. The [corrected controls](tools/device-tree/README.md#check-descriptor-reads)
+retain the original description and serial, offset choice and requested
+count. Missing capacity withholds a positive read. Zero known capacity
+gives `EFAULT` for a positive transfer. An absent, truncated, altered or
+overlong receipt preserves the old position. A successful zero-byte
+result remains distinct from an absent result.
+
+### Read verification boundary
+
+All twelve named [read comparisons](tools/device-tree/README.md#check-descriptor-reads)
+and the additional Device Tree comparison passed under 512 MiB in the
+interpreter and both hosted x86-64 optimization profiles. Eighteen
+adjacent cases passed with the rebuilt compiler, including all six
+seek cases, six file cases and two each for handoff, descriptor
+arguments and console identity. The compiler build emitted 20 warnings.
+All 21 selected compiler tests passed under the approved 1,455 MiB
+limit. Rust formatting and source size checks passed.
+
+The [compiler test](../src/topal-compiler/src/systems_word_predicate.rs)
+verifies LLVM for `read-range-fits?` on two unsigned words. The addition
+needs 65 bits. The allocation bound of 400 bytes includes 48 bridge
+bytes, 320 for source evaluation and 32 for the result. This bound
+applies only to the predicate.
+
+The [native read](../src/topal-compiler/src/systems_file_descriptions.rs)
+and [native positional path](../src/topal-compiler/src/systems_positional_transfer.rs)
+still implement the corresponding provider decisions separately.
+These comparisons assume a single serialized owner, the declared
+limits and a confirmed immutable backing. They cannot authenticate
+identical reports from separate calls. They do not exercise live
+memory, stream input, pipes, directories, mutable files or erasure.
+
+## Four-level range correction
+
+[TK-DEC-363](design/immutable-file-description.md#tk-x64-descriptor-read-001)
+corrects the earlier boundary for a variable-size transfer. The
+[pinned x86-64 sources](knowledge/x86_64/file-transfer-research.json)
+reserve the last page of the four-level range. The largest admitted
+sum is 140737488351232. An empty interval there fits. One byte
+starting there exceeds the limit.
+
+The [arithmetic check](tools/device-tree/test_descriptor_read.py) uses
+subtraction on twelve pairs of nonnegative integers. Four results
+disagreed before the correction. The [Topal predicate](kernel/arch/x86_64/vfs/descriptor-arguments.t)
+and [shared compiler provider](../src/topal-compiler/src/systems_file_descriptions.rs)
+now use the same end limit. The [128-byte case](../src/topal-compiler/src/systems_process_entry_files.rs)
+already used that boundary and now derives it from the shared constant.
+The native wrap and permission checks remain in place. The hosted
+numbers are data throughout the comparison.
+
+## Reading a directory
+
+[TK-DEC-364](design/directory-description.md#tk-x64-directory-io-001)
+uses the [Linux 7.2.9 directory contracts](knowledge/x86_64/abi-and-entry.md#lk-x64-directory-io-001--byte-reads-and-directory-iteration).
+The [descriptor adapter](kernel/arch/x86_64/vfs/descriptor-arguments.t)
+and [directory owner](kernel/vfs/directory.t) distinguish three
+questions in a single serialized call.
+
+1. A byte read resolves the current slot. The owner must confirm a
+   measured directory and live serial. After range and positional
+   checks it gives `EISDIR`, including at count zero. A missing
+   confirmation cannot establish the type. The cursor stays put.
+2. `decode-listing` takes the low 32 bits of both `getdents64` words.
+   `descriptor-listing` checks the slot observation. Missing slots
+   give `EBADF`. The inherited descriptions and a confirmed regular
+   file give `ENOTDIR`. `confirm-listing` withholds the request on
+   conflicting, incomplete or stale reports.
+3. `directory-prepare-slot` retains the plan. The
+   [encoder](kernel/arch/x86_64/vfs/dirent64.t) checks the selected
+   entries and capacity. Pass the current `directory-staging` result
+   and reported bytes to `dirent64-delivery`. Only its confirmation
+   supplies the count to `directory-finish`. Check the transition
+   with `directory-completion` and `dirent64-result`.
+
+The [directory comparisons](tools/device-tree/README.md#check-directory-descriptors)
+install a synthetic `/bin` listing without a directory-only open flag.
+The owner has three entries.
+
+| Observation | Result | Next index |
+| --- | --- | --- |
+| First request allows only 23 bytes | `EINVAL` | 0 |
+| Private staging holds only 23 bytes | No result | 0 |
+| Writable capacity is 47 for a selected 48 | `EFAULT` | 0 |
+| Missing capacity or exchanged dot records | No result | 0 |
+| Exact `.` and `..` records | 48 | 2 |
+| Reuse the earlier plan | No result | 2 |
+| Read `busybox` through the duplicate | 32 | 3 |
+| Read through the original at EOF | 0 | 3 |
+
+These are separate branches from the indicated starting states.
+The comparison packs expected bytes independently using the pinned
+layout. Matching bytes alone cannot identify another call that
+produced the same records. The owner must remain serialized.
+
+### Directory verification boundary
+
+All ten [named comparisons](tools/device-tree/README.md#check-directory-descriptors)
+passed under 512 MiB in the interpreter and hosted x86-64 builds at
+`-O0` and `-O2`. A second open of the same listing got owner 6.
+Both first serials were one. Neither owner could stage the other's
+plan. The second open offered the dot entries while owner 5 still
+offered `busybox`.
+
+The Device Tree case starts with a synthetic flattened tree, opens
+`/sys/firmware/devicetree/base` through the namespace and access policy
+and installs owner 5 at descriptor 4. The listing contains `.`, `..`,
+`flag`, `zero` and `port@2`. All 128 bytes matched the independent
+records, including padding and next cookies. The index advanced to five.
+
+The [compiler comparison](../src/topal-compiler/src/systems_word_predicate.rs)
+checks generated LLVM for `directory-interval-fits?`. Its two unsigned
+inputs require a 65-bit sum. The predicate alone has the same 400-byte
+allocation bound as the range comparison. All 22 selected compiler
+checks passed. The compiler rebuilt with 20 warnings. Formatting and
+Rust source sizes passed. Clippy completed with 1,120 compiler library
+warnings. The thirteen read comparisons passed again.
+
+These results cover source decisions and synthetic receipts. They
+leave live permission checks, actual copying, concurrent access,
+partial transfers, terminal erasure and a fresh kernel boot open.
+No guest was built or run for these checks.
+
+## Reading a regular root member through a descriptor
+
+[TK-DEC-488](design/immutable-file-description.md#tk-vfs-range-descriptor-001)
+uses the [descriptor table](kernel/vfs/descriptors.t) to allocate a
+slot after the four inherited descriptions. The [range owner](kernel/vfs/immutable-file.t)
+returns the reference only after it accepts the grant. In the
+[slot comparisons](tools/device-tree/test_range_descriptor.py),
+slot 4 holds description 5 with serial 1. Duplicating it into slot 5
+gives serial 2. Both references observe inode 13, five bytes, mode
+`0644` and two links. Closing slot 4 leaves serial 2 live. A new
+open can reuse slot 4 with description 6. Neither owner accepts
+the other description's reference. An absent grant leaves slot 4
+unassigned in the initial table.
+
+TK-DEC-489 keeps the request from [the read adapter](#reading-through-a-descriptor)
+through all pieces and the copy receipt. With a seven-byte request
+for this file, the sequential result is five bytes. A positional
+request at 2 gets three. The adapter rejects swapped reports even
+when the requested count is the same. No capacity is needed for
+EOF. A known short capacity and missing evidence for a positive
+read have different results.
+
+[TK-DEC-490](design/immutable-file-description.md#tk-x64-range-read-001)
+returns the checked report with the signed number. A positional
+three-byte read at 2 leaves the next sequential request at zero.
+An accepted two-byte read moves the alias to 2. A three-byte read
+through that alias then reaches EOF. An absent decision, stale
+request, changed content of the same length or incorrect number
+cannot publish the new position. A missing provider piece or a
+short copy receipt cannot stand in for EOF or a confirmed error.
+
+TK-DEC-491 supplies the x86-64 read limits with the table's proposal.
+The [combined comparison](tools/device-tree/README.md#check-a-root-member-through-a-descriptor)
+uses the [regular root member](step-4-root-block.md#delivering-a-regular-file-read).
+It takes the view from the checked inode, the grant and receipt from
+the test and the assigned identity from the table. The first two bytes
+of a five-byte file gave `ab`, a result of 2 and the next
+request at offset 2.
+
+### Verification of descriptor reads from a root member
+
+The initial combined case confirmed both interpreter results and
+ended with code 241. No label confirmed the first compiler build.
+The [stage labels](../.agents/skills/topal-debug/references/toolchain.md#unexpected-hosted-exit)
+cannot establish the cause. The fixture generated separate literals
+for long runs of zeros in the two inodes and other records. The
+[revised fixture](tools/device-tree/test_ext4_vfs.py) selects runs of
+eight or more zeros from the existing 1024-byte padding. Each record
+keeps its original length, contents, checksums and offsets. The
+requests, returned bytes, limit and timeout are unchanged.
+
+All eleven descriptor cases, the combined read and the three earlier
+ext4 delivery, sparse and stale cases passed the directory and file
+interpreter comparisons and hosted x86-64 at `-O0` and `-O2`.
+The [dense owner tests](tools/device-tree/test_descriptors.py) for
+file owners and refusal passed, along with three [descriptor tests](tools/device-tree/test_descriptor_read.py)
+for aliases, binding and receipts and two [snapshot tests](tools/device-tree/test_snapshot_read.py)
+for pieces and publication. The dense cases use the directory
+interpreter. The snapshot cases use both entry points. All use both
+compiler profiles under the same 512 MiB limit with zero swap.
+
+High-risk self-review covered slot reuse, mismatched owner reports,
+the association of each read with a single target decision and
+preservation of the shared position. The fixture represents credentials
+and storage stability by a supplied grant and fixed input. Actual
+permission checks, writable destinations, live copies, erasure and
+publication in a running kernel remain open.
+
+## Limits
+
+The examples start from explicit values. The caller supplies an admitted
+table and descriptors for a single serialized process. A matching report
+alone cannot verify access rights or distinguish identical values from
+another process. The source checks use repeated scans of a bounded set
+of rows. They establish no freestanding storage or stack bound. Native
+argument decoding, live console handoff, user transfers, simultaneous
+publication, process replacement and physical erasure remain unverified
+for these modules. The [native profile](step-4-reusable-static-file-descriptions.md)
+has separate evidence.

@@ -1,0 +1,210 @@
+# Ordinary input for ELF startup
+
+[TK-MAP-ELF-001](linux-to-topal-mapping.md#processes-security-and-isolation)
+needs the [ordinary copy rules](../knowledge/x86_64/abi-and-entry.md#lk-x64-exec-003--ordinary-vector-copy-and-limits).
+The [bounded copy](runtime-environments.md#tk-linux-exec-vectors-001)
+still serves its static profile. Keep the two contracts separate.
+
+## TK-X64-EXEC-LOOKUP-001
+
+TK-DEC-437 separates [pathname copying](../knowledge/x86_64/abi-and-entry.md#lk-x64-exec-002--executable-pathname)
+from file search for ordinary `execve`. Use the existing VFS copy over
+a stable readable prefix. Only bytes up to the first NUL or the target
+bound count. An empty name, an inaccessible next byte and exhaustion
+of the bound give distinct errors. A missing observation or malformed
+octet gives no decision. Pair the outcome with the running image.
+Only a copied name can advance to the process limit check.
+
+TK-DEC-438 uses the [local search](interpreter-lookup.md#tk-vfs-local-search-001)
+after the owner has confirmed the process can proceed. Keep the saved
+caller, namespace and permissions fixed for the duration of one request.
+Recheck the running identity before search. Use its lifetime and
+generation to qualify the spelling in the VFS report. Compare those
+fields and the original bytes before consuming either success or failure.
+Reject mixed results and unsupported error numbers. A delegated path
+requires another resolver. Missing evidence cannot imply absence.
+
+Return the original caller, original spelling, selected regular object,
+size and mode for an independent execution decision. Even a zero-length
+regular file can reach this decision. No file may supply bytes or enter
+the [vector copy](#tk-x64-exec-input-001) on this evidence alone. The
+owner must complete admission, pin the same file, and use the original
+spelling with its terminator for `AT_EXECFN`. The 4096-byte bound,
+40-link budget and error numbers belong to the ABI adapter. Other
+targets can reuse the same VFS operations with their own settings.
+
+## TK-X64-EXEC-ADMISSION-001
+
+TK-DEC-444 orders [name copying and the process limit](../knowledge/x86_64/abi-and-entry.md#lk-x64-exec-002--executable-pathname)
+inside the startup module. On a name error keep the original caller,
+error and pending state. Only a copied name consults the accounting
+report. Require the complete caller identity and a known pending flag.
+With no pending check, proceed without consulting the count. Otherwise
+require the accounting owner's current excess decision. A continuing
+excess preserves the flag and gives `EAGAIN`. An absent or stale answer
+leaves admission unresolved.
+
+Admission carries the original caller and copied name. It also directs
+the process owner to clear that caller's pending flag before attempting
+the open. The change survives any later error, including absence of the
+named file. Keep this update distinct from replacing the image. Only
+the serialized process owner can supply the flag, evaluate the current
+resource limits and commit changes. Never infer the count from the
+process identifier or from the number of tasks visible to a reader.
+
+The [account owner](process-count.md#tk-x64-exec-account-001) binds a
+fresh observation to one attempt and retains the resulting flag across
+later failures.
+
+TK-DEC-445 builds a [local search view](interpreter-lookup.md#tk-vfs-local-search-001)
+from the caller's frozen directory records. Validate the tree and check
+the result of selecting the working directory. Failure can leave the
+previous directory intact. Using that previous directory as a fallback
+would resolve a relative name against the wrong object. A missing
+directory, a non-directory or an incomplete inventory yields no answer.
+Keep the existing link, permission and delegation rules.
+
+TK-DEC-446 resolves an admitted name in the matching caller's view
+and asks for an execution decision only on a regular file. Preserve
+any earlier name, limit or search error for the same running caller.
+A later permission answer cannot replace an earlier failure. Recheck
+the running image for both outcomes. Reuse the [open decision](#tk-x64-exec-open-001)
+with the exact submitted name and selected file. Another target may
+change error numbers and path bounds without changing the VFS walk.
+Keep the existing bounded boot profile independent.
+
+## TK-X64-EXEC-OPEN-001
+
+TK-DEC-439 preserves [the order of file and input checks](../knowledge/x86_64/abi-and-entry.md#lk-x64-elf-006--main-prefix-and-image-types).
+An admitted regular file of length zero still takes part in argument
+copying. Report a copy error before inspecting the format. A successful
+copy can lead to a short or empty prefix. It cannot turn an empty file
+into an ELF entry proposal. Keep the positive size requirement on the
+running source and the successor.
+
+TK-DEC-440 requires the execution owner to return the same six caller
+fields, spelling, selected object, length and mode as the pending
+[lookup](#tk-x64-exec-lookup-001). Check the running identity again
+before accepting either outcome. A zero status requires one fresh,
+positive private description. A negative Linux error requires none.
+Keep that error with the original caller. Conflicting or missing
+answers withhold the decision. The owner must have checked the actual
+credentials, file and mount permissions, and exclusion of writers.
+Only the owner can attest these conditions. Mode bits alone cannot.
+
+## TK-VFS-MAIN-FILE-001
+
+TK-DEC-441 keeps the main program in a private [regular file](immutable-file-description.md#tk-vfs-immutable-read-001).
+Match the approved selection against the backing owner's description
+identity and full metadata. Require the exact length and valid octets
+from the same immutable view. The owner must prevent identity reuse,
+retain that view and serialize operations. No application descriptor,
+alias, position update or read permission follows from this acquisition.
+
+Keep the complete selection until release. Use the same private
+reference for [positional windows](immutable-file-description.md#tk-vfs-immutable-window-001)
+and as the origin of [interpreter retention](interpreter-file.md#tk-vfs-retained-file-001).
+Retain an interpreter separately even when both names select the
+same object. Release each reference exactly once when its last
+consumer finishes, including on failure. Only the current state may
+be used. A released main file supplies no identity, bytes or new
+retention. A previously acquired second reference remains independent.
+
+## TK-X64-EXEC-INSPECT-001
+
+TK-DEC-442 derives the [input request](#tk-x64-exec-input-001) from
+the approved opening, current private file and still running caller.
+Require an exact match and successful process preparation. Use the
+original spelling with one NUL. Never obtain a second filename,
+object or size from a vector provider.
+
+TK-DEC-443 allows the [first prefix read](elf-files.md#tk-x64-elf-prefix-001)
+only after a complete copy and a matching post-copy owner decision.
+Recheck the running image, retained selection and copied spelling.
+A refusal reports the observed negative error for the original caller.
+Keep the later policy decision on the actual prefix separate. Other
+targets can use the same private reference with their own file format,
+permission reports and error conventions.
+
+## TK-LINUX-EXEC-INPUT-001
+
+TK-DEC-431 separates the count and space calculation from byte
+collection. The target supplies a pointer width and page size. The
+process owner supplies the current soft stack limit and initial
+staging position. Use exact arithmetic. Withhold an answer for
+invalid observations. Preserve the difference between an exhausted
+allowance after a complete string and a refusal of the pointer charge.
+
+TK-DEC-432 accepts the same vector observations as the bounded path.
+A null vector has no entries. Otherwise the entries represent the
+non-null slots in application order. The final slot report indicates
+a terminator, failed access or missing evidence. Within each entry,
+the nonzero prefix and end report have the same three outcomes.
+The provider must bound each observation and report stable contents.
+An argument count of zero requires one empty argument in the copy.
+
+Count both vectors before consulting any string. An inaccessible
+argument slot takes precedence over an environment slot. A missing
+report withholds a decision when reached. Deduct pointer space and
+then charge the already accepted, terminated filename. Use reverse
+order within the environment first and then within the arguments.
+For each prefix, check only the observed bytes within the per-string
+bound. Reaching that bound without a terminator establishes excess.
+Otherwise check termination before charging the shared allowance.
+Never infer an inaccessible byte from a missing observation.
+
+Keep exactly the first failure. On success retain three byte lists in
+application order, including all terminators. Preserve empty entries,
+duplicate names, variables without an equals sign and arbitrary nonzero
+octets. Stable copies are the only inputs to [ordinary stack layout](elf-auxiliary.md#tk-x64-elf-stack-001).
+Active access, changes between counting and copying, interruptions,
+resource acquisition and erasure remain duties of the live owner.
+
+## TK-X64-EXEC-INPUT-001
+
+TK-DEC-433 binds the ordinary policy to eight-byte native pointers,
+4096-byte pages and a separately admitted pathname. A copy belongs
+to the six fields of the running image that supplied it. Preserve
+that identity on a definite `E2BIG` or `EFAULT`. Only a complete
+copy permits preparation of a replacement. A missing or inconsistent
+report cannot stand for a guest error. The input path cannot authorize
+an executable or settle the caller's right to read a string.
+
+TK-DEC-434 connects the retained copy to a proposed successor. Require
+the same old identity, a distinct generation within that lifetime, a
+matching placement and fresh reports for the proposed generation.
+Do not require the successor to be running before building its stack.
+A proposed record cannot make an image visible or complete a procfs
+request. The [process owner](repeated-static-exec.md#tk-vfs-process-image-001)
+controls the transition and confirms startup separately. Other targets
+can supply their own word and page dimensions, error representation
+and [entry layout](../knowledge/x86_64/abi-and-entry.md#lk-x64-stack-001--ordinary-process-entry).
+
+## TK-VFS-PROGRAM-IMAGE-001
+
+TK-DEC-435 extends [image replacement](repeated-static-exec.md#tk-vfs-process-image-001)
+to a separately selected immutable program. Prepare a private descriptor
+filter only for a complete entry proposal matching the running source.
+Retain that source, the main object, private description, byte size and
+proposed generation together. Require a separate owner decision matching
+all those fields before commit. The owner must have validated both files,
+the stack, their backing and every other admission prerequisite together.
+The proposal alone supplies no authority.
+
+Recheck the current source, exact original table and release report.
+Any disagreement preserves the current image and table with no releases.
+Adopt a successful filter together with a waiting image. The old
+executable is consumed. Expose neither file as running during startup.
+Keep the bounded static transition separate. A mismatched startup
+confirmation leaves the image waiting. A matching failure is terminal.
+On success publish the new main object and size, with the original
+process ID as both process and thread ID. The [thread transition](../knowledge/common/procfs.md#lk-proc-image-001--executable-lifetime)
+is an owner obligation. This projection does not stop sibling threads.
+
+TK-DEC-436 retains the auxiliary bytes from the same entry for a
+confirmed successor. Compare the process lifetime, generation, both
+IDs, object and size before projecting them. Require the existing
+[procfs access decision](proc-directory.md#tk-linux-proc-auxv-001)
+on each open. Discard transient data after installation or failure.
+The serialized owner must keep only the current generation, exclude
+races, guarantee label freshness and erase abandoned copies.

@@ -1,0 +1,658 @@
+use language (version is v0.1)
+
+# TK-LINUX-ELF-INTERVALS-001. All numbers describe unplaced half-open
+# intervals. A checked row contains the original index, flags, file
+# bounds, virtual start, zero tail start, memory end, page bounds and
+# original alignment. The result grants no memory or file access.
+pub LoadCheck is Enum (ValidLoad, BadLoadFields, BadLoadIndex, BadFileSpan, BadMemorySpan, BadLoadAlignment, EmptyLoad, WritableCode, BackwardLoad, SharedPage)
+
+pub LoadIntervals is Union
+  MissingLoadInput
+  NoLoadSegments
+  RejectedLoad : (Int, LoadCheck)
+  CheckedLoads : ((Int, Int, Int, Int, Int, Int, Int), Int, List (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int))
+
+LoadScan is Union
+  Scanning : (Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int))
+  FailedRow : (Int, LoadCheck)
+
+word? is fn (value : Int) -> Boolean
+  (value >= 0) and (value < 18446744073709551616)
+
+# Called only on positive, bounded words.
+power? is fn (value : Int) -> Boolean
+  powers is collect (1 iterate ({ i } i * 2) take-while ({ i } i <= value))
+  powers fold false { found, n } found or (n = value)
+
+# Keep the nonzero proof local to each use of dynamic modulo.
+congruent? is fn ((left : Int, right : Int), width : Int) -> Boolean
+  width = 0
+    true then false
+    false then (left % width) = (right % width)
+
+envelope? is fn ((page : Int, ceiling : Int)) -> Boolean
+  valid is ((word? page) and (page > 0)) and ((word? ceiling) and (ceiling >= page))
+  valid
+    false then false
+    true then (power? page) and (congruent? ((ceiling, 0), page))
+
+page-start is fn (value : Int, page : Int) -> Int
+  page = 0
+    true then -1
+    false then value - (value % page)
+
+page-end is fn (value : Int, page : Int) -> Int
+  page-start ((value + page) - 1, page)
+
+alignment? is fn ((offset : Int, start : Int), alignment : Int) -> Boolean
+  alignment <= 1
+    true then true
+    false then (power? alignment) and (congruent? ((offset, start), alignment))
+
+fields? is fn ((index : Int, flags : Int, offset : Int, start : Int, stored : Int, memory : Int, alignment : Int)) -> Boolean
+  bits is (flags >= 0) and (flags < 4294967296)
+  positions is (word? offset) and (word? start)
+  lengths is (word? stored) and (word? memory)
+  (bits and positions) and (lengths and (word? alignment))
+
+# A zero-only load has a real memory interval and an empty file interval.
+# Round ends only after checking the exact bounds.
+keep-row is fn (
+  (prior : List (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), page : Int),
+  (index : Int, flags : Int, offset : Int, start : Int, stored : Int, memory : Int, alignment : Int)
+) -> LoadScan
+  end is start + memory
+  low is page-start (start, page)
+  high is page-end (end, page)
+  interval is (index, flags, offset, offset + stored, start, start + stored, end, low, high, alignment)
+  Scanning (index, start, high, prior append interval)
+
+# All conditions below use bounded fields and a nonzero page size.
+# Keep the first failure even when several conditions hold.
+check-next is fn (prior : LoadCheck, (bad : Boolean, reason : LoadCheck)) -> LoadCheck
+  bad and (prior = ValidLoad)
+    true then reason
+    false then prior
+
+# Earlier page ends can never exceed the previous one. A hole between
+# two loads stays a hole.
+inspect-row is fn (
+  (last : Int, previous : Int, upper : Int, prior : List (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), count : Int, size : Int, page : Int, ceiling : Int),
+  (index : Int, flags : Int, offset : Int, start : Int, stored : Int, memory : Int, alignment : Int)
+) -> LoadScan
+  row is (index, flags, offset, start, stored, memory, alignment)
+  ordinal is check-next (ValidLoad, ((index <= last) or (index >= count), BadLoadIndex))
+  file is check-next (ordinal, ((stored > memory) or ((offset + stored) > size), BadFileSpan))
+  address is check-next (file, ((start + memory) > ceiling, BadMemorySpan))
+  length is check-next (address, (memory = 0, EmptyLoad))
+  same is congruent? ((offset, start), page)
+  aligned is check-next (length, (not (same and (alignment? ((offset, start), alignment))), BadLoadAlignment))
+  permissions is check-next (aligned, ((flags % 4) = 3, WritableCode))
+  order is check-next (permissions, (start < previous, BackwardLoad))
+  result is check-next (order, ((page-start (start, page)) < upper, SharedPage))
+  result
+    ValidLoad then keep-row ((prior, page), row)
+    otherwise FailedRow (index, result)
+
+index-of is fn ((index : Int, flags : Int, offset : Int, start : Int, stored : Int, memory : Int, alignment : Int)) -> Int
+  index
+
+visit is fn (
+  (last : Int, previous : Int, upper : Int, prior : List (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  (row : (Int, Int, Int, Int, Int, Int, Int), count : Int, size : Int, page : Int, ceiling : Int)
+) -> LoadScan
+  fields? row
+    false then FailedRow (index-of row, BadLoadFields)
+    true then inspect-row ((last, previous, upper, prior, count, size, page, ceiling), row)
+
+advance is fn (
+  prior : LoadScan, step : ((Int, Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)
+) -> LoadScan
+  prior
+    FailedRow problem then prior
+    Scanning state then visit (state, step)
+
+finish is fn (
+  (info : (Int, Int, Int, Int, Int, Int, Int), page : Int),
+  (last : Int, start : Int, upper : Int, checked : List (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> LoadIntervals
+  empty? checked
+    true then NoLoadSegments
+    false then CheckedLoads (info, page, checked)
+
+scan is fn (
+  (object : Int, version : Int, size : Int, kind : Int, entry : Int, offset : Int, count : Int),
+  (rows : List (Int, Int, Int, Int, Int, Int, Int), page : Int, ceiling : Int)
+) -> LoadIntervals
+  empty : List (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int) is Empty
+  initial is Scanning (-1, 0, 0, empty)
+  result is rows fold initial { state, row } advance (state, (row, count, size, page, ceiling))
+  result
+    FailedRow problem then RejectedLoad problem
+    Scanning data then finish (((object, version, size, kind, entry, offset, count), page), data)
+
+inspect is fn (
+  (object : Int, version : Int, size : Int, kind : Int, entry : Int, offset : Int, count : Int, rows : List (Int, Int, Int, Int, Int, Int, Int)),
+  (page : Int, ceiling : Int)
+) -> LoadIntervals
+  current is ((object > 0) and (version > 0)) and ((word? size) and (size >= 64))
+  format is ((kind = 2) or (kind = 3)) and (word? entry)
+  table is ((count > 0) and (count <= 1170)) and ((offset >= 0) and ((offset + (56 * count)) <= size))
+  valid is (current and format) and (table and (envelope? (page, ceiling)))
+  valid
+    false then MissingLoadInput
+    true then scan ((object, version, size, kind, entry, offset, count), (rows, page, ceiling))
+
+pub load-intervals is fn (
+  input : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)), limits : (Int, Int)
+) -> LoadIntervals
+  input
+    None then MissingLoadInput
+    Some data then inspect (data, limits)
+
+# TK-LINUX-ELF-SPAN-001. A span summarizes the rows from load-intervals.
+# Gaps between them carry no coverage. A matching first table byte and
+# a complete file-backed table are distinct observations.
+pub LoadSpan is Union
+  MissingSpan
+  SpanData : ((Int, Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Boolean, Optional (Int, Boolean))
+
+at-least is fn (minimum : Int, value : Int) -> Int
+  value > minimum
+    true then value
+    false then minimum
+
+first-page is fn (first : Int, low : Int) -> Int
+  first < 0
+    true then low
+    false then first
+
+# When two file intervals cover the first byte the later one supplies
+# both the translation and the whole-table answer, even when shorter.
+table-location is fn (
+  (prior : Optional (Int, Boolean), position : Int, limit : Int),
+  (offset : Int, stop : Int, start : Int)
+) -> Optional (Int, Boolean)
+  (offset <= position) and (position < stop)
+    true then Some (start + (position - offset), limit <= stop)
+    false then prior
+
+extend-span is fn (
+  (first : Int, last : Int, end : Int, largest : Int, found : Boolean, table : Optional (Int, Boolean), entry : Int, position : Int, limit : Int),
+  (index : Int, flags : Int, offset : Int, stop : Int, start : Int, zero : Int, top : Int, low : Int, high : Int, alignment : Int)
+) -> (Int, Int, Int, Int, Boolean, Optional (Int, Boolean), Int, Int, Int)
+  inside is (start <= entry) and (entry < top)
+  covered is found or (inside and ((flags % 2) = 1))
+  location is table-location ((table, position, limit), (offset, stop, start))
+  # Accepted intervals are ordered and share no pages. The last row
+  # supplies both the highest page end and the exact memory end.
+  (first-page (first, low), high, top, at-least (largest, alignment), covered, location, entry, position, limit)
+
+span-result is fn (
+  (info : (Int, Int, Int, Int, Int, Int, Int), page : Int),
+  (first : Int, last : Int, end : Int, largest : Int, found : Boolean, table : Optional (Int, Boolean), entry : Int, position : Int, limit : Int)
+) -> LoadSpan
+  first < 0
+    true then MissingSpan
+    false then SpanData (info, page, first, last, end, largest, found, table)
+
+summarize is fn (
+  (object : Int, version : Int, size : Int, kind : Int, entry : Int, position : Int, count : Int),
+  (page : Int, rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> LoadSpan
+  absent : Optional (Int, Boolean) is None
+  limit is position + (56 * count)
+  initial is (-1, 0, 0, page, false, absent, entry, position, limit)
+  result is rows fold initial { state, row } extend-span (state, row)
+  span-result (((object, version, size, kind, entry, position, count), page), result)
+
+checked-span is fn (
+  (info : (Int, Int, Int, Int, Int, Int, Int), page : Int, rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> LoadSpan
+  summarize (info, (page, rows))
+
+pub load-span is fn (layout : LoadIntervals) -> LoadSpan
+  layout
+    CheckedLoads data then checked-span data
+    otherwise MissingSpan
+
+# TK-LINUX-ELF-PLACEMENT-001. A proposal names one file version and
+# the first page in the final layout. It does not choose an address.
+pub PlacementIssue is Enum (PositionReady, UnavailableLoads, DifferentFile, InvalidDomain, FixedPosition, PositionAlignment, PositionBounds, InvalidReservation, OccupiedPage)
+
+pub FilePlacement is Union
+  MissingPlacement
+  RefusedPosition : PlacementIssue
+  FilePages : ((Int, Int, Int, Int, Int, Int, Int), Int, Int, Optional Int, Optional (Int, Boolean), List (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int))
+
+shift-interval is fn (
+  shift : Int, (index : Int, flags : Int, offset : Int, stop : Int, start : Int, zero : Int, end : Int, low : Int, high : Int, alignment : Int)
+) -> (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int)
+  (index, flags, offset, stop, start + shift, zero + shift, end + shift, low + shift, high + shift, alignment)
+
+shift-table is fn (shift : Int, (address : Int, complete : Boolean)) -> (Int, Boolean)
+  (address + shift, complete)
+
+shift-location is fn (shift : Int, table : Optional (Int, Boolean)) -> Optional (Int, Boolean)
+  table
+    None then table
+    Some data then Some (shift-table (shift, data))
+
+shift-entry is fn ((address : Int, shift : Int), covered : Boolean) -> Optional Int
+  absent : Optional Int is None
+  covered
+    false then absent
+    true then Some (address + shift)
+
+shift-pages is fn (
+  (info : (Int, Int, Int, Int, Int, Int, Int), page : Int, shift : Int, entry : Int, covered : Boolean, table : Optional (Int, Boolean)),
+  rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int)
+) -> FilePlacement
+  initial : List (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int) is Empty
+  placed is rows fold initial { pages, row } pages append (shift-interval (shift, row))
+  observed is shift-entry ((entry, shift), covered)
+  FilePages (info, page, shift, observed, shift-location (shift, table), placed)
+
+placement-check is fn (prior : PlacementIssue, (bad : Boolean, reason : PlacementIssue)) -> PlacementIssue
+  bad and (prior = PositionReady)
+    true then reason
+    false then prior
+
+# page and alignment come from the checked sequence. The first page
+# and the highest exclusive end bound all the translated intervals.
+propose-position is fn (
+  (object : Int, version : Int, size : Int, kind : Int, entry : Int, position : Int, count : Int),
+  (page : Int, low : Int, high : Int, alignment : Int, covered : Boolean, table : Optional (Int, Boolean), rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), owner : Int, description : Int, first : Int, minimum : Int, ceiling : Int)
+) -> FilePlacement
+  info is (object, version, size, kind, entry, position, count)
+  shift is first - low
+  matches is (owner = object) and (description = version)
+  domain is ((minimum >= 0) and (minimum < ceiling)) and (congruent? ((minimum, 0), page))
+  fixed is (kind = 2) and (not (shift = 0))
+  aligned is congruent? ((first, low), alignment)
+  fits is (minimum <= first) and ((high + shift) <= ceiling)
+  identity is placement-check (PositionReady, (not matches, DifferentFile))
+  limits is placement-check (identity, (not domain, InvalidDomain))
+  movement is placement-check (limits, (fixed, FixedPosition))
+  boundary is placement-check (movement, (not aligned, PositionAlignment))
+  decision is placement-check (boundary, (not fits, PositionBounds))
+  decision
+    PositionReady then shift-pages ((info, page, shift, entry, covered, table), rows)
+    otherwise RefusedPosition decision
+
+position-span is fn (
+  (info : (Int, Int, Int, Int, Int, Int, Int), page : Int, low : Int, high : Int, end : Int, alignment : Int, covered : Boolean, table : Optional (Int, Boolean)),
+  (rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), owner : Int, description : Int, first : Int, minimum : Int, ceiling : Int)
+) -> FilePlacement
+  propose-position (info, (page, low, high, alignment, covered, table, rows, owner, description, first, minimum, ceiling))
+
+position-rows is fn (
+  (info : (Int, Int, Int, Int, Int, Int, Int), page : Int, rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  (owner : Int, description : Int, first : Int, minimum : Int, ceiling : Int)
+) -> FilePlacement
+  summary is summarize (info, (page, rows))
+  summary
+    MissingSpan then RefusedPosition UnavailableLoads
+    SpanData data then position-span (data, (rows, owner, description, first, minimum, ceiling))
+
+position-file is fn (
+  (owner : Int, description : Int, first : Int), (input : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)), page : Int, minimum : Int, ceiling : Int)
+) -> FilePlacement
+  checked is load-intervals (input, (page, ceiling))
+  checked
+    MissingLoadInput then MissingPlacement
+    CheckedLoads data then position-rows (data, (owner, description, first, minimum, ceiling))
+    otherwise RefusedPosition UnavailableLoads
+
+pub propose-pages is fn (
+  input : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)), (offer : Optional (Int, Int, Int), page : Int, minimum : Int, ceiling : Int)
+) -> FilePlacement
+  offer
+    None then MissingPlacement
+    Some data then position-file (data, (input, page, minimum, ceiling))
+
+# Only final pages matter for this check. Occupied intervals can be
+# unsorted, repeated or overlapping. Invalid ranges fail the whole view.
+reservation? is fn (
+  (page : Int, minimum : Int, ceiling : Int), (low : Int, high : Int)
+) -> Boolean
+  inside is (minimum <= low) and ((low < high) and (high <= ceiling))
+  inside and ((congruent? ((low, 0), page)) and (congruent? ((high, 0), page)))
+
+available? is fn (
+  occupied : List (Int, Int),
+  (index : Int, flags : Int, offset : Int, stop : Int, start : Int, zero : Int, end : Int, low : Int, high : Int, alignment : Int)
+) -> Boolean
+  occupied fold true { free, (left, right) } free and ((right <= low) or (high <= left))
+
+check-reservations is fn (
+  (rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), page : Int, minimum : Int, ceiling : Int),
+  occupied : List (Int, Int)
+) -> PlacementIssue
+  valid is occupied fold true { ok, pair } ok and (reservation? ((page, minimum, ceiling), pair))
+  free is rows fold true { ok, row } ok and (available? (occupied, row))
+  ranges is placement-check (PositionReady, (not valid, InvalidReservation))
+  placement-check (ranges, (not free, OccupiedPage))
+
+placement-issue is fn (
+  (info : (Int, Int, Int, Int, Int, Int, Int), page : Int, shift : Int, entry : Optional Int, table : Optional (Int, Boolean), rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  (minimum : Int, ceiling : Int, occupied : List (Int, Int))
+) -> PlacementIssue
+  check-reservations ((rows, page, minimum, ceiling), occupied)
+
+checked-position is fn (placement : FilePlacement, issue : PlacementIssue) -> FilePlacement
+  issue
+    PositionReady then placement
+    otherwise RefusedPosition issue
+
+pub place-file is fn (
+  input : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)),
+  (offer : Optional (Int, Int, Int), page : Int, minimum : Int, ceiling : Int, occupied : List (Int, Int))
+) -> FilePlacement
+  proposed is propose-pages (input, (offer, page, minimum, ceiling))
+  proposed
+    FilePages data then checked-position (proposed, placement-issue (data, (minimum, ceiling, occupied)))
+    otherwise proposed
+
+# TK-LINUX-ELF-PROGRAM-001. A direct selection expects one file and
+# no second offer. Missing evidence for a pair never selects that case.
+pub ProgramPlacement is Union
+  InvalidFileOrder
+  MainNotPlaced : FilePlacement
+  InterpreterNotPlaced : FilePlacement
+  DirectPages : FilePlacement
+  PairedPages : (FilePlacement, FilePlacement)
+
+description-id is fn ((object : Int, description : Int)) -> Int
+  description
+
+offered-file is fn ((object : Int, description : Int, first : Int)) -> (Int, Int)
+  (object, description)
+
+same-offer? is fn (expected : (Int, Int), offer : Optional (Int, Int, Int)) -> Boolean
+  offer
+    None then false
+    Some data then expected = (offered-file data)
+
+second-offer? is fn (
+  (first : (Int, Int), second : (Int, Int), tail : List (Int, Int)),
+  (peer : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)), offer : Optional (Int, Int, Int))
+) -> Boolean
+  distinct is not ((description-id first) = (description-id second))
+  matches is (empty? tail) and (same-offer? (second, offer))
+  peer
+    None then false
+    Some data then distinct and matches
+
+only-main? is fn (peer : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)), offer : Optional (Int, Int, Int)) -> Boolean
+  absent is no-proposal? offer
+  peer
+    None then absent
+    Some data then false
+
+no-proposal? is fn (offer : Optional (Int, Int, Int)) -> Boolean
+  offer
+    None then true
+    Some data then false
+
+after-first? is fn (
+  (first : (Int, Int), rest : List (Int, Int), main : Optional (Int, Int, Int)),
+  (peer : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)), offer : Optional (Int, Int, Int))
+) -> Boolean
+  selected is same-offer? (first, main)
+  rest
+    Empty then selected and (only-main? (peer, offer))
+    Entry (second, tail) then selected and (second-offer? ((first, second, tail), (peer, offer)))
+
+order-matches? is fn (
+  order : List (Int, Int), (main : Optional (Int, Int, Int), peer : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)), offer : Optional (Int, Int, Int))
+) -> Boolean
+  order
+    Empty then false
+    Entry (first, rest) then after-first? ((first, rest, main), (peer, offer))
+
+# Retain the gaps in the main image. Occupancy includes every complete
+# load page and all ranges already held by other owners.
+include-pages is fn (
+  occupied : List (Int, Int),
+  (info : (Int, Int, Int, Int, Int, Int, Int), page : Int, shift : Int, entry : Optional Int, table : Optional (Int, Boolean), rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> List (Int, Int)
+  rows fold occupied { ranges, (index, flags, offset, stop, start, zero, end, low, high, alignment) } ranges append (low, high)
+
+joined-pages is fn (first : FilePlacement, second : FilePlacement) -> ProgramPlacement
+  second
+    FilePages data then PairedPages (first, second)
+    otherwise InterpreterNotPlaced second
+
+place-interpreter is fn (
+  first : FilePlacement, (peer : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)), offer : Optional (Int, Int, Int), page : Int, minimum : Int, ceiling : Int, occupied : List (Int, Int))
+) -> ProgramPlacement
+  peer
+    None then DirectPages first
+    Some data then joined-pages (first, place-file (peer, (offer, page, minimum, ceiling, occupied)))
+
+after-main is fn (
+  first : FilePlacement, (peer : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)), offer : Optional (Int, Int, Int), page : Int, minimum : Int, ceiling : Int, occupied : List (Int, Int))
+) -> ProgramPlacement
+  first
+    FilePages data then place-interpreter (first, (peer, offer, page, minimum, ceiling, include-pages (occupied, data)))
+    otherwise MainNotPlaced first
+
+pub place-program is fn (
+  (order : List (Int, Int), main : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)), peer : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int))),
+  (first : Optional (Int, Int, Int), second : Optional (Int, Int, Int), page : Int, minimum : Int, ceiling : Int, occupied : List (Int, Int))
+) -> ProgramPlacement
+  order-matches? (order, (first, peer, second))
+    false then InvalidFileOrder
+    true then after-main (place-file (main, (first, page, minimum, ceiling, occupied)), (peer, second, page, minimum, ceiling, occupied))
+
+# TK-LINUX-ELF-PROGRAM-001. Observe page size, main entry, main table
+# address and count, initial entry and interpreter displacement. The
+# last value is signed here. No native word has been encoded.
+no-startup is fn () -> Optional (Int, Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int, Int) is None
+  absent
+
+table-count is fn ((object : Int, version : Int, size : Int, kind : Int, entry : Int, position : Int, count : Int)) -> Int
+  count
+
+startup-table is fn (
+  (page : Int, main : Int, count : Int, initial : Int, base : Int), (address : Int, complete : Boolean)
+) -> Optional (Int, Int, Int, Int, Int, Int)
+  complete
+    false then no-startup ()
+    true then Some (page, main, address, count, initial, base)
+
+main-table is fn (
+  (page : Int, main : Int, count : Int, table : Optional (Int, Boolean)), (initial : Int, base : Int)
+) -> Optional (Int, Int, Int, Int, Int, Int)
+  table
+    None then no-startup ()
+    Some data then startup-table ((page, main, count, initial, base), data)
+
+initial-entry is fn (
+  (page : Int, main : Int, count : Int, table : Optional (Int, Boolean)), loader : Optional (Int, Int)
+) -> Optional (Int, Int, Int, Int, Int, Int)
+  loader
+    None then main-table ((page, main, count, table), (main, 0))
+    Some pair then main-table ((page, main, count, table), pair)
+
+main-startup is fn (
+  (info : (Int, Int, Int, Int, Int, Int, Int), page : Int, shift : Int, entry : Optional Int, table : Optional (Int, Boolean), rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  loader : Optional (Int, Int)
+) -> Optional (Int, Int, Int, Int, Int, Int)
+  entry
+    None then no-startup ()
+    Some address then initial-entry ((page, address, table-count info, table), loader)
+
+file-startup is fn (main : FilePlacement, loader : Optional (Int, Int)) -> Optional (Int, Int, Int, Int, Int, Int)
+  main
+    FilePages data then main-startup (data, loader)
+    otherwise no-startup ()
+
+interpreter-startup is fn (
+  main : FilePlacement,
+  (info : (Int, Int, Int, Int, Int, Int, Int), page : Int, shift : Int, entry : Optional Int, table : Optional (Int, Boolean), rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> Optional (Int, Int, Int, Int, Int, Int)
+  entry
+    None then no-startup ()
+    Some address then file-startup (main, Some (address, shift))
+
+pair-startup is fn ((main : FilePlacement, peer : FilePlacement)) -> Optional (Int, Int, Int, Int, Int, Int)
+  peer
+    FilePages data then interpreter-startup (main, data)
+    otherwise no-startup ()
+
+pub program-startup is fn (layout : ProgramPlacement) -> Optional (Int, Int, Int, Int, Int, Int)
+  direct : Optional (Int, Int) is None
+  layout
+    DirectPages main then file-startup (main, direct)
+    PairedPages data then pair-startup data
+    otherwise no-startup ()
+
+# TK-LINUX-ELF-AUXV-IMAGE-001. Match the accepted transaction to this
+# exact placement before retaining the six observations for an image.
+file-key is fn (
+  (object : Int, description : Int, size : Int, kind : Int, entry : Int, position : Int, count : Int)
+) -> (Int, Int, Int)
+  (object, description, size)
+
+add-key is fn (
+  prior : List (Int, Int, Int),
+  (info : (Int, Int, Int, Int, Int, Int, Int), page : Int, shift : Int, entry : Optional Int, table : Optional (Int, Boolean), rows : List (Int, Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> List (Int, Int, Int)
+  prior append (file-key info)
+
+placed-key is fn (prior : List (Int, Int, Int), file : FilePlacement) -> List (Int, Int, Int)
+  file
+    FilePages data then add-key (prior, data)
+    otherwise prior
+
+paired-keys is fn ((first : FilePlacement, second : FilePlacement)) -> List (Int, Int, Int)
+  initial : List (Int, Int, Int) is Empty
+  placed-key (placed-key (initial, first), second)
+
+placement-keys is fn (layout : ProgramPlacement) -> List (Int, Int, Int)
+  initial : List (Int, Int, Int) is Empty
+  layout
+    DirectPages file then placed-key (initial, file)
+    PairedPages pair then paired-keys pair
+    otherwise initial
+
+no-image-startup is fn () -> Optional (Int, Int, Int, Int, Int, Int, Int, Int)
+  missing : Optional (Int, Int, Int, Int, Int, Int, Int, Int) is None
+  missing
+
+running-file? is fn ((object : Int, size : Int), (file : Int, description : Int, length : Int)) -> Boolean
+  (object = file) and (size = length)
+
+running-main? is fn ((object : Int, size : Int), files : List (Int, Int, Int)) -> Boolean
+  files
+    Empty then false
+    Entry (main, rest) then running-file? ((object, size), main)
+
+associate-startup is fn (
+  (life : Int, generation : Int),
+  (page : Int, entry : Int, table : Int, count : Int, initial : Int, base : Int)
+) -> Optional (Int, Int, Int, Int, Int, Int, Int, Int)
+  Some (life, generation, page, entry, table, count, initial, base)
+
+associate-if-known is fn ((life : Int, generation : Int), startup : Optional (Int, Int, Int, Int, Int, Int)) -> Optional (Int, Int, Int, Int, Int, Int, Int, Int)
+  startup
+    None then no-image-startup ()
+    Some data then associate-startup ((life, generation), data)
+
+accepted-startup is fn (
+  (life : Int, generation : Int, pid : Int, tid : Int, object : Int, size : Int),
+  (owner : Int, version : Int, files : List (Int, Int, Int), startup : Optional (Int, Int, Int, Int, Int, Int))
+) -> Optional (Int, Int, Int, Int, Int, Int, Int, Int)
+  current is ((life > 0) and (generation > 0)) and ((pid > 0) and (tid > 0))
+  same is (life = owner) and (generation = version)
+  (current and same) and (running-main? ((object, size), files))
+    false then no-image-startup ()
+    true then associate-if-known ((life, generation), startup)
+
+check-image is fn (
+  (owner : Int, version : Int),
+  (files : List (Int, Int, Int), observed : List (Int, Int, Int), active : (Int, Int, Int, Int, Int, Int), startup : Optional (Int, Int, Int, Int, Int, Int))
+) -> Optional (Int, Int, Int, Int, Int, Int, Int, Int)
+  observed = files
+    false then no-image-startup ()
+    true then accepted-startup (active, (owner, version, files, startup))
+
+match-image is fn (
+  layout : ProgramPlacement, (active : (Int, Int, Int, Int, Int, Int), accepted : Optional (Int, Int), files : List (Int, Int, Int))
+) -> Optional (Int, Int, Int, Int, Int, Int, Int, Int)
+  accepted
+    None then no-image-startup ()
+    Some data then check-image (data, (files, placement-keys layout, active, program-startup layout))
+
+pub image-startup is fn (
+  layout : ProgramPlacement,
+  receipt : Record (running : Optional (Int, Int, Int, Int, Int, Int), accepted : Optional (Int, Int), files : List (Int, Int, Int))
+) -> Optional (Int, Int, Int, Int, Int, Int, Int, Int)
+  receipt running
+    None then no-image-startup ()
+    Some active then match-image (layout, (active, receipt accepted, receipt files))
+
+# TK-X64-EXEC-INPUT-001. A proposed image is not a running image.
+# Bind the complete old observation, the selected main file and
+# the ordered set of accepted descriptions to one fresh generation.
+no-proposal is fn () -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int)) is None
+  absent
+
+with-proposed-startup is fn (
+  (source : (Int, Int, Int, Int, Int, Int), object : Int, description : Int, size : Int),
+  startup : Optional (Int, Int, Int, Int, Int, Int, Int, Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int))
+  startup
+    None then no-proposal ()
+    Some data then Some (source, object, description, size, data)
+
+proposed-generation? is fn (
+  (life : Int, generation : Int, pid : Int, thread : Int, object : Int, size : Int),
+  (owner : Int, fresh : Int)
+) -> Boolean
+  current is ((life > 0) and (generation > 0)) and ((pid > 0) and (thread > 0))
+  active is current and ((object > 0) and (size > 0))
+  active and ((owner = life) and ((fresh > 0) and (not (fresh = generation))))
+
+selected-main? is fn (target : (Int, Int, Int), files : List (Int, Int, Int)) -> Boolean
+  files
+    Empty then false
+    Entry (main, rest) then main = target
+
+bind-proposal is fn (
+  (source : (Int, Int, Int, Int, Int, Int), object : Int, description : Int, size : Int),
+  (layout : ProgramPlacement, current : (Int, Int, Int, Int, Int, Int), successor : (Int, Int), files : List (Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int))
+  same is (source = current) and (proposed-generation? (current, successor))
+  main is selected-main? ((object, description, size), files)
+  same and (main and (files = (placement-keys layout)))
+    false then no-proposal ()
+    true then with-proposed-startup ((source, object, description, size), associate-if-known (successor, program-startup layout))
+
+with-source is fn (
+  (layout : ProgramPlacement, choice : ((Int, Int, Int, Int, Int, Int), Int, Int, Int), files : List (Int, Int, Int), successor : (Int, Int)),
+  running : Optional (Int, Int, Int, Int, Int, Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int))
+  running
+    None then no-proposal ()
+    Some current then bind-proposal (choice, (layout, current, successor, files))
+
+with-successor is fn (
+  (layout : ProgramPlacement, choice : ((Int, Int, Int, Int, Int, Int), Int, Int, Int), files : List (Int, Int, Int), running : Optional (Int, Int, Int, Int, Int, Int)),
+  successor : Optional (Int, Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int))
+  successor
+    None then no-proposal ()
+    Some identity then with-source ((layout, choice, files, identity), running)
+
+pub proposed-startup is fn (
+  layout : ProgramPlacement,
+  receipt : Record (selection : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int), running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int))
+  receipt selection
+    None then no-proposal ()
+    Some choice then with-successor ((layout, choice, receipt files, receipt running), receipt successor)
