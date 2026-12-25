@@ -934,6 +934,14 @@ then inspect the delivered slice and the rejection of a later overlap.
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_groups.py -f -v Ext4Groups.test_file Ext4Groups.test_file_replies Ext4Groups.test_file_free Ext4Groups.test_file_exclusions Ext4Groups.test_file_uninitialized Ext4Groups.test_file_crossing Ext4Groups.test_file_sparse
 ```
 
+Check [sparse ranges for a grouped file](../../step-4-root-block.md#finding-sparse-ranges-across-groups).
+Compare two description identities, a metadata conflict and a valid
+empty range list.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_groups.py -f -v Ext4Groups.test_file_ranges Ext4Groups.test_file_range_overlap Ext4Groups.test_file_range_empty
+```
+
 The [allocation and read cases](test_ext4_blocks.py) reuse the
 [synthetic root](#check-a-root-allocation). Check the staged source
 files and the expected replies first. In the 1 KiB example, bits 57

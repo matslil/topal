@@ -637,12 +637,12 @@ damaged is (waiting is false, delivered is Some (facts, 19, 45056, 8, changed))
         ], occupied=False)
 
     def file(self, cases, extra="", *, mapping=None, size=5, position=1, count=10,
-             blocks=(150,), flags=0x80000, **options):
+             blocks=(150,), flags=0x80000, sectors=8, **options):
         # The target is inode 141 (group 2, local index 12). The file
         # and root use different block bitmaps, both stored in group 0.
         if mapping is None:
             mapping = leaf((0, 1, 150))
-        data = inode(141, mode=0o100755, size=size, flags=flags, mapping=mapping)
+        data = inode(141, mode=0o100755, size=size, flags=flags, mapping=mapping, sectors=sectors)
         last = marked({*blocks, *range(186, 193)}, first=129)
         source = self.bind("object", data) + self.bind("last-prefix", last)
         self.search(cases, source + f"""
@@ -770,6 +770,55 @@ tail-piece is reply ((right, 24, 1024), Some (facts, 24, 132096, 1024, right-dat
         ], """
 second is filesystems ext4 file-next reading
 """, mapping=leaf((1, 0x8001, 150)), size=1027, position=1022)
+
+    def opened(self, cases, extra="", *, size=5, **options):
+        view = (*REGION[:4], 141, GENERATION, size, 0o755, 2)
+        self.file(cases, f"""
+verified is {display(view)}
+intent is (7, Some name, 1, false, false, true, 0)
+choose is filesystems ext4 member-open
+picked is choose (member, (Some intent, Some (intent, verified)))
+backing is filesystems ext4 open-backing
+intervals is filesystems ext4 open-data-ranges
+""" + extra, size=size, **options)
+
+    def test_file_ranges(self):
+        # The second physical block precedes the first. The next two
+        # logical blocks are unwritten and absent. The final run is short.
+        view = (*REGION[:4], 141, GENERATION, 4099, 0o755, 2)
+        ranges = [(0, 1024), (1024, 2048), (4096, 4099)]
+        stale = (*view[:5], GENERATION + 1, *view[6:])
+        self.opened([
+            ("backing picked", display(Some((1, view, view)))),
+            ("intervals (picked, true)", display(Some((1, view, ranges)))),
+            ("intervals (picked, false)", "None"),
+            ("intervals (second-open, true)", display(Some((2, view, ranges)))),
+            ("intervals (crossed, true)", "None"),
+            ("intervals (old, true)", "None"),
+            ("request (reading, (21, 1024))", plan(21, 43)),
+        ], f"""
+another is (7, Some name, 2, false, false, true, 0)
+second-open is choose (member, (Some another, Some (another, verified)))
+crossed is choose (member, (Some another, Some (intent, verified)))
+old is choose (member, (Some intent, Some (intent, {display(stale)})))
+""", size=4099, mapping=leaf((0, 1, 150), (1, 1, 127), (2, 0x8001, 145), (4, 2, 151)),
+                    middle=(127,), blocks=(145, 150, 151, 152), sectors=10)
+
+    def test_file_range_overlap(self):
+        view = (*REGION[:4], 141, GENERATION, 2048, 0o755, 2)
+        self.opened([
+            ("backing picked", display(Some((1, view, view)))),
+            ("intervals (picked, true)", "None"),
+            ("unavailable? reading", "true"),
+        ], size=2048, sectors=4, mapping=leaf((0, 1, 150), (1, 1, 44)))
+
+    def test_file_range_empty(self):
+        view = (*REGION[:4], 141, GENERATION, 2048, 0o755, 2)
+        self.opened([
+            ("intervals (picked, true)", display(Some((1, view, [])))),
+            ("result reading", display(Some((1, bytes(10))))),
+            ("request (reading, (21, 1024))", "None"),
+        ], size=2048, sectors=2, mapping=leaf((1, 0x8001, 150)))
 
 
 if __name__ == "__main__":

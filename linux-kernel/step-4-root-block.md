@@ -1428,6 +1428,26 @@ Separating unused external-read setup preserved the requests and
 assertions but also exceeded that build deadline. The original fixture
 is retained. The optimized result and cause remain unknown.
 
+## Finding sparse ranges across groups
+
+[TK-DEC-690](design/root-block.md#tk-ext4-data-ranges-001) uses the
+same verified extent leaf for file reads and logical data ranges.
+The [three grouped cases](tools/device-tree/test_ext4_groups.py)
+passed both interpreter modes and both hosted x86-64 profiles.
+Two separate grants for inode 141 retained their own description
+identities. The results preserved the order of the first two logical
+intervals even though their physical blocks were 150 and 127.
+The unwritten and missing blocks contributed no data. The last
+interval ended at file size, giving `[0, 1024)`, `[1024, 2048)`
+and `[4096, 4099)`.
+
+A crossed grant, stale generation or missing cache confirmation
+withheld the projection. An extent overlapping the inode bitmap
+invalidated both the range list and the read. A valid sparse file
+returned an empty range list and ten zero bytes with no request.
+Initialized data still needed a fresh bitmap. These synthetic open
+decisions exercise the provider. Live cache tracking remains open.
+
 ## Mapping root data
 
 [TK-EXT4-BLOCK-001](design/root-block.md#tk-ext4-block-001) starts from

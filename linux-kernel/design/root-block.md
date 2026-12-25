@@ -1014,6 +1014,15 @@ identity, interval, allocation and remaining ticket checks as a
 later window. The owner must retire superseded grants and keep
 the media stable. The map confers no new access.
 
+TK-DEC-690 uses the [same verified leaf](#tk-ext4-file-001) for
+both an open file's data ranges and its byte reads, including a
+file selected from a grouped root. Keep the existing description,
+view and cache checks. A later extent conflicting with any group's
+metadata invalidates the whole range list. A valid file containing
+only holes and unwritten extents supplies an empty list. A subsequent
+read of initialized storage must still select its own allocation
+bitmap. No physical group information crosses the VFS boundary.
+
 ## TK-EXT4-FILE-DEMAND-001
 
 TK-DEC-623 counts the storage tickets for one [file load](#tk-ext4-file-load-001)

@@ -284,6 +284,8 @@ cookies. The [component loader](step-4-root-block.md#loading-a-component-across-
 requests the target group's inode bitmap and slot separately. A
 [regular file read](step-4-root-block.md#reading-data-with-a-complete-group-scan)
 can then use the physical data group's bitmap on the same scan.
+The [sparse range projection](step-4-root-block.md#finding-sparse-ranges-across-groups)
+uses the same leaf after checking the open and cache observation.
 Grouped searches are independent. Delegated root searches and
 external extent nodes still use local allocation.
 

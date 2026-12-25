@@ -4706,24 +4706,18 @@ requested-open-load is fn (
     MemberFile fields then load-open-window (fields, (owner, view, offset, amount, grant))
     otherwise NoFileLoad
 
-# TK-EXT4-DATA-RANGES-001. Reuse the read path's verified layout and
-# containing directory. The VFS sees only logical byte intervals.
+# TK-DEC-690. Project only the initialized logical intervals from
+# the same checked leaf used to read the opened member.
 data-leaf is fn (
-  (limits : (Int, Int), bounds : (Int, Int, Int, Int), bytes : List Int),
-  (directory-map : List Int, ancestors : List (Int, Int))
+  (storage : FileBlocks, bounds : (Int, Int, Int, Int), runs : List (Int, Int, Int), tickets : List Int)
 ) -> Optional List (Int, Int)
-  filesystems ext4-extents member-data ((limits, bounds), (bytes, directory-map, ancestors))
+  filesystems ext4-extents retained-data (bounds, runs)
 
-data-window is fn (
-  (context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), limits : (Int, Int), bounds : (Int, Int, Int, Int), bytes : List Int, containing : (List Int, List (Int, Int)), tickets : List Int)
-) -> Optional List (Int, Int)
-  data-leaf ((limits, bounds, bytes), containing)
-
-data-map is fn (window : FileWindow) -> Optional List (Int, Int)
+data-map is fn (leaf : FileLeaf) -> Optional List (Int, Int)
   absent : Optional List (Int, Int) is None
-  window
-    NoWindow then absent
-    PreparedWindow fields then data-window fields
+  leaf
+    NoFileLeaf then absent
+    VerifiedLeaf fields then data-leaf fields
 
 bind-data is fn (
   (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int)), ranges : Optional List (Int, Int)
@@ -4745,7 +4739,7 @@ file-data is fn (
   absent : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int)) is None
   cache-clear and (granted-file? (target, (id, observed, allowed)))
     false then absent
-    true then bind-data ((id, observed), data-map (prepare-file (file-source target)))
+    true then bind-data ((id, observed), data-map (file-leaf (file-source target)))
 
 pub open-data-ranges is fn (
   result : MemberOpen, cache-clear : Boolean
