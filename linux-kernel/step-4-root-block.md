@@ -1448,6 +1448,35 @@ returned an empty range list and ten zero bytes with no request.
 Initialized data still needed a fresh bitmap. These synthetic open
 decisions exercise the provider. Live cache tracking remains open.
 
+## Reading a grouped file again
+
+[TK-DEC-691](design/root-block.md#tk-ext4-file-series-001) keeps
+the verified map and the remaining ticket grant after the last piece
+of a read is confirmed. The [grouped file series](tools/device-tree/test_ext4_groups.py)
+read `ab` from the start of inode 141 on tickets 21 and 22. The next
+request asked for `cde` from the same block. It had to check block
+43 again on ticket 23 and read block 150 on ticket 24. A third
+request had no grant left.
+
+A mismatched receipt could not start a later read. A changed
+description, stale generation, request past EOF or reused bitmap
+also failed. In a separate case a hole consumed no tickets. The
+next stored read refused ticket 20 because it identified the target
+inode slot. With ticket 21 the same read requested the bitmap.
+
+The first two-read caller passed both interpreters and hosted `-O0`
+but exceeded 60 seconds during the `-O2` build. A final collection
+now passes its map, target, original description and remaining grant
+directly to the same window checks. It no longer constructs an
+intermediate index loader. With this transition the unchanged
+two-read caller passed both interpreter modes and both x86-64 profiles.
+The comparison cannot establish why the earlier build timed out.
+
+The identity and hole cases and the [existing single-group series](tools/device-tree/test_ext4_file_load.py)
+also passed all four modes. These synthetic provider checks cover
+internal read confirmation. They
+leave user copies, descriptor publication and media pinning open.
+
 ## Mapping root data
 
 [TK-EXT4-BLOCK-001](design/root-block.md#tk-ext4-block-001) starts from

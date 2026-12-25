@@ -1686,6 +1686,14 @@ the description. Never reset it, including on a failed application
 copy. Reading the same initialized block again needs two fresh
 tickets. Reading an already mapped hole needs none.
 
+TK-DEC-691 applies this rule to a [grouped file](#tk-ext4-file-001).
+Retain its verified placement and complete map in the final collection.
+For each next request from this description recover the original lookup
+tickets, including the directory reads, member bitmap and inode slot.
+Preserve the remaining grant and redo allocation even when reading the
+same block again. Reject a different description, stale view, wrong
+piece or already spent grant. A sparse interval still needs no ticket.
+
 ## TK-EXT4-DESCENT-001
 
 TK-DEC-492 checks the two [leading entries](../knowledge/common/kernel-design.md#lk-core-ext4-011--child-directories)

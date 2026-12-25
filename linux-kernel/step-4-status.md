@@ -286,6 +286,8 @@ requests the target group's inode bitmap and slot separately. A
 can then use the physical data group's bitmap on the same scan.
 The [sparse range projection](step-4-root-block.md#finding-sparse-ranges-across-groups)
 uses the same leaf after checking the open and cache observation.
+A [second grouped read](step-4-root-block.md#reading-a-grouped-file-again)
+retains the map and remaining grant and rechecks allocation.
 Grouped searches are independent. Delegated root searches and
 external extent nodes still use local allocation.
 

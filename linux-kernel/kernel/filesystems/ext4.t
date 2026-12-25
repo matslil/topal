@@ -4992,8 +4992,20 @@ collected-owner is fn ((id : Int, offset : Int, amount : Int)) -> Int
 
 # TK-DEC-674. The grant's lower bound excludes all earlier windows.
 # Recover the independent lookup exclusions for the new cursor.
+local-file-tickets is fn (
+  (layout : RootLayout, containing : (List Int, List (Int, Int)), tickets : List Int)
+) -> List Int
+  tickets
+
+# TK-DEC-691. The original slot and bitmap tickets still belong
+# to the retained member after a grouped read completes.
+grouped-file-tickets is fn (
+  (checked : ScannedVolume, tickets : List Int, length : Int, flags : Int, initial : Int, bytes : List Int)
+) -> List Int
+  tickets
+
 resume-member-map is fn (
-  (layout : RootLayout, containing : (List Int, List (Int, Int)), tickets : List Int),
+  tickets : List Int,
   (target : MemberTarget, retained : FileMap, offset : Int, amount : Int, grant : (Int, Int, Int, Optional (Int, Int, Int)))
 ) -> FileLoad
   schedule-file (begin-file (target, tickets, offset, amount, retained), grant)
@@ -5010,9 +5022,11 @@ restart-member-source is fn (
   source : FileSource,
   (target : MemberTarget, retained : FileMap, offset : Int, amount : Int, grant : (Int, Int, Int, Optional (Int, Int, Int)))
 ) -> FileLoad
+  pending is (target, retained, offset, amount, grant)
   source
-    FileOrigin fields then resume-member-map (fields, (target, retained, offset, amount, grant))
-    otherwise NoFileLoad
+    FileOrigin fields then resume-member-map (local-file-tickets fields, pending)
+    GroupedFile fields then resume-member-map (grouped-file-tickets fields, pending)
+    NoFileSource then NoFileLoad
 
 # TK-DEC-675. Resolve the map without requesting any file bytes.
 # The same tree traversal checks all metadata before a seek or read.
@@ -5132,11 +5146,23 @@ pub mapped-file-load is fn (
     None then NoFileLoad
     Some window then requested-mapped-load (load, window)
 
+# A confirmed read already carries the complete map. Reuse the
+# mapped-window checks without constructing an index request.
+collected-window is fn (
+  (target : MemberTarget, retained : FileMap, ticket : Int, stop : Int, space : Int, key : (Int, Int, Int), receipt : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)),
+  request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+) -> FileLoad
+  request
+    None then NoFileLoad
+    Some window then next-open-window ((target, retained, collected-owner key, ticket, stop, space), window)
+
 pub file-collection-next is fn (
   collection : FileCollection,
   request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
 ) -> FileLoad
-  mapped-file-load (file-collection-map collection, request)
+  collection
+    FinalCollection fields then collected-window (fields, request)
+    otherwise NoFileLoad
 
 # TK-DEC-502. One expansion consumes one allowance. The caller must
 # obtain a fresh decision for the member selected by the new search.

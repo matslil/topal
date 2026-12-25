@@ -820,6 +820,88 @@ old is choose (member, (Some intent, Some (intent, {display(stale)})))
             ("request (reading, (21, 1024))", "None"),
         ], size=2048, sectors=2, mapping=leaf((1, 0x8001, 150)))
 
+    def scheduled_file(self, cases, extra="", *, stop=25, **options):
+        self.opened(cases, self.bind("data-head", b"abcdeTAIL") + f"""
+start-read is filesystems ext4 open-file-load
+query is filesystems ext4 file-load-request
+resume is filesystems ext4 file-load-return
+piece is filesystems ext4 file-load-piece
+phase is filesystems ext4 file-load-phase
+take is filesystems ext4 file-load-collect
+after is filesystems ext4 file-collected-load
+next-load is filesystems ext4 file-collection-next
+no-window : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+grant is (21, {stop}, 1024)
+first-call is Some (1, verified, 0, 2)
+another-call is Some (1, verified, 2, 3)
+initial is start-read ((picked, first-call), grant)
+payload is data-head concat (pad9 select-index (9 .. 1024))
+allocated is resume (initial, (waiting is false, delivered is Some (facts, 21, 44032, 1024, last-bitmap)))
+offered is resume (allocated, (waiting is false, delivered is Some (facts, 22, 153600, 1024, payload)))
+accepted is take (offered, (Some (1, 0, 2), piece offered, no-window))
+later is next-load (accepted, another-call)
+""" + extra, **options)
+
+    def test_file_again(self):
+        view = (*REGION[:4], 141, GENERATION, 5, 0o755, 2)
+        self.scheduled_file([
+            ("query initial", plan(21, 43)),
+            ("query allocated", plan(22, 150)),
+            ("piece offered", display(Some((view, 0, b"ab")))),
+            ("phase (after accepted)", "FileLoadComplete"),
+            ("query later", plan(23, 43)),
+            ("query checked", plan(24, 150)),
+            ("piece tail-piece", display(Some((view, 2, b"cde")))),
+            ("phase (after collected)", "FileLoadComplete"),
+            ("phase (next-load (collected, first-call))", "FileLoadUnavailable"),
+        ], """
+checked is resume (later, (waiting is false, delivered is Some (facts, 23, 44032, 1024, last-bitmap)))
+tail-piece is resume (checked, (waiting is false, delivered is Some (facts, 24, 153600, 1024, payload)))
+collected is take (tail-piece, (Some (1, 2, 3), piece tail-piece, no-window))
+""")
+
+    def test_file_again_identity(self):
+        old = (*REGION[:4], 141, GENERATION + 1, 5, 0o755, 2)
+        self.scheduled_file([
+            ("phase (after wrong)", "FileLoadUnavailable"),
+            ("phase (next-load (wrong, another-call))", "FileLoadUnavailable"),
+            ("phase (next-load (accepted, Some (2, verified, 2, 3)))", "FileLoadUnavailable"),
+            ("phase (next-load (accepted, Some (1, old, 2, 3)))", "FileLoadUnavailable"),
+            ("phase (next-load (accepted, Some (1, verified, 2, 4)))", "FileLoadUnavailable"),
+            ("query later", plan(23, 43)),
+            ("phase (resume (later, reused))", "FileLoadUnavailable"),
+        ], f"""
+old is {display(old)}
+wrong is take (offered, (Some (2, 0, 2), piece offered, no-window))
+reused is (waiting is false, delivered is Some (facts, 21, 44032, 1024, last-bitmap))
+""")
+
+    def test_file_again_history(self):
+        # The hole consumes no ticket. The initial storage grant can
+        # therefore collide with the member slot on the next read.
+        view = (*REGION[:4], 141, GENERATION, 1027, 0o755, 2)
+        self.opened([
+            ("piece prior", display(Some((view, 0, bytes(2))))),
+            ("phase (after prior-step)", "FileLoadComplete"),
+            ("phase (again (prior-step, stored))", "FileLoadUnavailable"),
+            ("query (again (fresh-step, stored))", plan(21, 43)),
+        ], """
+open-read is filesystems ext4 open-file-load
+take is filesystems ext4 file-load-collect
+after is filesystems ext4 file-collected-load
+again is filesystems ext4 file-collection-next
+phase is filesystems ext4 file-load-phase
+query is filesystems ext4 file-load-request
+piece is filesystems ext4 file-load-piece
+no-window : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+hole is Some (1, verified, 0, 2)
+stored is Some (1, verified, 1024, 3)
+prior is open-read ((picked, hole), (20, 23, 1024))
+fresh is open-read ((picked, hole), (21, 23, 1024))
+prior-step is take (prior, (Some (1, 0, 2), piece prior, no-window))
+fresh-step is take (fresh, (Some (1, 0, 2), piece fresh, no-window))
+""", mapping=leaf((1, 1, 150)), size=1027, sectors=2)
+
 
 if __name__ == "__main__":
     unittest.main()

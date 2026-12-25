@@ -942,6 +942,14 @@ empty range list.
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_groups.py -f -v Ext4Groups.test_file_ranges Ext4Groups.test_file_range_overlap Ext4Groups.test_file_range_empty
 ```
 
+Follow [two reads of the same grouped file](../../step-4-root-block.md#reading-a-grouped-file-again).
+The second read must use fresh allocation evidence. Check the original
+ticket exclusions even if the first piece was a hole.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_groups.py -f -v Ext4Groups.test_file_again Ext4Groups.test_file_again_identity Ext4Groups.test_file_again_history
+```
+
 The [allocation and read cases](test_ext4_blocks.py) reuse the
 [synthetic root](#check-a-root-allocation). Check the staged source
 files and the expected replies first. In the 1 KiB example, bits 57
