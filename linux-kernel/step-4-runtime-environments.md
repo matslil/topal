@@ -1588,7 +1588,7 @@ current ticket advances to 14 while the first ticket stays 13.
 On each read the caller decodes the six immutable words of the
 staging header and uses the [page owner's](tools/toolchain-gate-builder/tests/x86_64/image_pages.c)
 current provider and grant. After a stale grant fails and the
-actual grant matches, it returns the 72 stored bytes following the
+actual grant matches, the original caller returned 72 stored bytes following the
 staging record and page. The [paired test](tools/toolchain-gate-builder/tests/x86_64/paired_slots.rs)
 checks each field against the allocator model, then sends the
 observed assignment and page to the [Topal inventory check](kernel/memory/image-frames.t).
@@ -1804,6 +1804,33 @@ The 21 [short inputs](#retiring-slots-when-an-offer-ends-early)
 passed with the wider record. The portable action preserves exact
 rights even for a request without read access. The paired provider
 separately requires read access on this target.
+
+### Retiring the original assignment on a refused transfer
+
+The [array caller](tools/toolchain-gate-builder/tests/x86_64/image_slots.c)
+now reads the complete transfer and checks the [binding](tools/toolchain-gate-builder/tests/x86_64/image_bindings.c)
+before advancing the staging ticket or held count. An unsupported
+request stops before assignment. For a supported request, the
+caller compares the compiled decision against an independent
+expectation. A refusal leaves the preceding ticket available to
+erase the staging record, page and binding in that order.
+
+The [withdrawal cases](tools/toolchain-gate-builder/tests/x86_64/paired_slots.rs)
+checked each complete prefix of zero to six transfers under the
+[bounded Cargo profile](#passing-the-file-offers-to-two-storage-slots).
+Each case required the earlier observations, then no further record,
+the exact retirement receipt and the expected nonzero exit.
+
+| Selection | Inputs | Expected stop |
+| --- | --- | --- |
+| `paired_slots::incomplete_transfer_retires_held_slots` | 49 | Exit 1 for the original three cuts, absent rights and a cut one byte short of each right. |
+| `paired_slots::refused_transfer_retires_held_slots` | 21 | Exit 2 for missing read access, simultaneous write and execute, or a malformed flag. |
+| Same refusal test | 9 | Exit 3 for seven wrong submitted grants and two otherwise supported changes to the interpreter's second piece. |
+
+Both selections and the other six storage controls passed. The
+live grants stayed available during cleanup. These results cover
+refusal between calls. Loss of ownership and interruption within
+a store remain open.
 
 ### Distinguishing reader loss from a failed load
 

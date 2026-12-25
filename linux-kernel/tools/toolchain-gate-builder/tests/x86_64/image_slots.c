@@ -336,7 +336,7 @@ static void inventory(unsigned start) {
     }
 }
 
-static void clear_image(unsigned count, unsigned pieces) {
+static void clear_image(unsigned count, unsigned pieces, unsigned rejections) {
     /* Each completed piece returns a read. Once both files are in
        place, each decision reads all three file slots again. */
     static const unsigned reads[] = {0, 1, 2, 3, 7, 11, 15, 22};
@@ -356,7 +356,13 @@ static void clear_image(unsigned count, unsigned pieces) {
     assert(accepted == pieces * (1 + 3 * WORDS) + (repeated + count) * WORDS);
     assert(refused == repeated + count);
     check_image_pages(count, pieces, reads[pieces]);
-    check_image_bindings(count, pieces, reads[pieces]);
+    check_image_bindings(count, pieces, reads[pieces], rejections);
+}
+
+static int withdraw_image(unsigned held, unsigned piece, int reason) {
+    clear_image(held, piece, reason == REFUSED_BINDING);
+    fprintf(stderr, "retired %u slots after %u transfers\n", held, piece);
+    return reason;
 }
 
 static int paired_pages(void) {
@@ -373,20 +379,20 @@ static int paired_pages(void) {
         uint64_t p[8 + 3 * WORDS], binding[4], rights[3];
         if (fread(p, sizeof p, 1, stdin) != 1 ||
             fread(binding, sizeof binding, 1, stdin) != 1 ||
-            fread(rights, sizeof rights, 1, stdin) != 1) {
-            clear_image(held, piece);
-            fprintf(stderr, "retired %u slots after %u transfers\n", held, piece);
-            return 1;
-        }
+            fread(rights, sizeof rights, 1, stdin) != 1)
+            return withdraw_image(held, piece, 1);
         unsigned slot = slots[piece];
         assert(p[0] == 31 && p[1] == 8 && p[2] == 11 && p[3] == slot);
         assert(p[4] == first[slot] && p[5] == bases[slot]);
         assert(p[6] == 4095 && p[7] == 11 + piece);
+        /* Until the binding is accepted even cleanup must use the previous ticket. */
+        enum BindingResult result = accept_image_binding(slot, p, binding, rights);
+        if (result != BINDING_OK)
+            return withdraw_image(held, piece, result);
         struct Key k = {p[0], p[1], p[2], p[3], p[4], p[5], p[6] + 1, p[7]};
         select_slot(slot);
         current[slot] = k;
         held = slot + 1;
-        accept_image_binding(slot, p, binding, rights);
         check(k, BEGIN, 0, 0, 0, 1);
         for (unsigned i = 0; i < WORDS; ++i) {
             const uint64_t *word = p + 8 + 3 * i;
@@ -407,7 +413,7 @@ static int paired_pages(void) {
         assert(fflush(stdout) == 0);
     }
     assert(getchar() == EOF && !ferror(stdin));
-    clear_image(held, 7);
+    clear_image(held, 7, 0);
     assert(accepted == 21511 && refused == 21);
     return 0;
 }

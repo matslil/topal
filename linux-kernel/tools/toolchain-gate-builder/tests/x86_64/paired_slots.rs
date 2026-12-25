@@ -555,61 +555,116 @@ fn mismatched_rights_leave_the_page_unchanged() {
     owner.retire();
 }
 
+// The last packet is cut short or refused. Its grant is the same
+// synthetic assignment that the model would have used at this step.
+fn final_packet(piece: usize, rights: [u64; 3], crossed: bool) -> Vec<u8> {
+    let grant = [401_u64, 17, 211, 211, 32, 803, 71][piece];
+    let mut packet = synthetic_offer(piece);
+    let supplied = if crossed { grant + 1 } else { grant };
+    packet.extend([73, supplied, 73, grant].map(u64::to_le_bytes).concat());
+    packet.extend(rights.map(u64::to_le_bytes).concat());
+    packet
+}
+
+fn verify_withdrawal(
+    work: &Scratch,
+    program: &std::path::Path,
+    completed: usize,
+    tail: &[u8],
+    status: i32,
+) {
+    let mut owner = frames::Owner::reserve(6).unwrap();
+    let mut caller = Caller(
+        Command::new(program)
+            .arg("paired")
+            .current_dir(&work.0)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let mut input = caller.0.stdin.take().unwrap();
+    let mut output = caller.0.stdout.take().unwrap();
+    for (piece, &rights) in EXPECTED_RIGHTS[..completed].iter().enumerate() {
+        let frame = synthetic_offer(piece);
+        let slot = owner.apply(&frame, rights).unwrap();
+        let page = owner.observe(slot);
+        send_piece(&mut input, &frame, &page, rights);
+        observed(&mut output, piece, page);
+        if piece >= 3 {
+            for (slot, last) in [0, 1, 3].into_iter().enumerate() {
+                observed(&mut output, last, owner.observe(slot));
+            }
+        }
+    }
+    input.write_all(tail).unwrap();
+    drop(input);
+    assert_eq!(
+        output.read(&mut [0]).unwrap(),
+        0,
+        "unexpected record after {completed} transfers"
+    );
+    let mut receipt = String::new();
+    caller
+        .0
+        .stderr
+        .take()
+        .unwrap()
+        .read_to_string(&mut receipt)
+        .unwrap();
+    assert_eq!(caller.0.wait().unwrap().code(), Some(status), "{receipt}");
+    let held = [0, 1, 2, 3, 3, 4, 5][completed];
+    assert_eq!(
+        receipt,
+        format!("retired {held} slots after {completed} transfers\n")
+    );
+    owner.retire();
+}
+
 #[test]
 fn incomplete_transfer_retires_held_slots() {
     let work = Scratch::new();
     let program = build_caller(&work);
-    for completed in 0..7 {
-        let mut next = synthetic_offer(completed);
-        let offer_length = next.len();
-        next.extend(73_u64.to_le_bytes());
-        // Stop before the offer, one byte early, or after only the
-        // first word of the provider observation has arrived.
-        for stop in [0, offer_length - 1, next.len()] {
-            let mut owner = frames::Owner::reserve(6).unwrap();
-            let mut caller = Caller(
-                Command::new(&program)
-                    .arg("paired")
-                    .current_dir(&work.0)
-                    .stdin(Stdio::piped())
-                    .stdout(Stdio::piped())
-                    .stderr(Stdio::piped())
-                    .spawn()
-                    .unwrap(),
-            );
-            let mut input = caller.0.stdin.take().unwrap();
-            let mut output = caller.0.stdout.take().unwrap();
-            for (piece, &rights) in EXPECTED_RIGHTS[..completed].iter().enumerate() {
-                let frame = synthetic_offer(piece);
-                let slot = owner.apply(&frame, rights).unwrap();
-                let page = owner.observe(slot);
-                send_piece(&mut input, &frame, &page, rights);
-                observed(&mut output, piece, page);
-                if piece >= 3 {
-                    for (slot, last) in [0, 1, 3].into_iter().enumerate() {
-                        observed(&mut output, last, owner.observe(slot));
-                    }
-                }
-            }
-            input.write_all(&next[..stop]).unwrap();
-            drop(input);
-            assert_eq!(output.read(&mut [0]).unwrap(), 0);
-            let mut receipt = String::new();
-            caller
-                .0
-                .stderr
-                .take()
-                .unwrap()
-                .read_to_string(&mut receipt)
-                .unwrap();
-            assert_eq!(caller.0.wait().unwrap().code(), Some(1), "{receipt}");
-            let held = [0, 1, 2, 3, 3, 4, 5][completed];
-            assert_eq!(
-                receipt,
-                format!("retired {held} slots after {completed} transfers\n")
-            );
-            owner.retire();
+    for (completed, rights) in EXPECTED_RIGHTS.iter().enumerate() {
+        let next = final_packet(completed, rights.map(u64::from), false);
+        let permissions = next.len() - 3 * 8;
+        let offer = permissions - 4 * 8;
+        // The three original cuts, then no permissions and a missing
+        // final byte of each of the three permission fields.
+        for stop in [
+            0,
+            offer - 1,
+            offer + 8,
+            permissions,
+            permissions + 7,
+            permissions + 15,
+            permissions + 23,
+        ] {
+            verify_withdrawal(&work, &program, completed, &next[..stop], 1);
         }
+    }
+}
+
+#[test]
+fn refused_transfer_retires_held_slots() {
+    let work = Scratch::new();
+    let program = build_caller(&work);
+    for (completed, rights) in EXPECTED_RIGHTS.iter().enumerate() {
+        // The provider must refuse unsupported requests before the binding call.
+        for unsupported in [[0, 0, 1], [1, 1, 1], [1, 2, 0]] {
+            let next = final_packet(completed, unsupported, false);
+            verify_withdrawal(&work, &program, completed, &next, 2);
+        }
+        // Keep the live grant intact. Cross only the submitted assignment.
+        let crossed = final_packet(completed, rights.map(u64::from), true);
+        verify_withdrawal(&work, &program, completed, &crossed, 3);
+    }
+    // A representable change on the interpreter continuation must
+    // reach the compiled comparison and preserve the original RX ticket.
+    for replacement in [[1, 0, 0], [1, 1, 0]] {
+        let next = final_packet(3, replacement, false);
+        verify_withdrawal(&work, &program, 3, &next, 3);
     }
 }
 

@@ -56,8 +56,8 @@ void initialize_image_bindings(void) {
     memcpy(expected, storage, sizeof storage);
 }
 
-static void check(unsigned slot, unsigned length, unsigned op, struct Assignment key,
-                  uint64_t instance, uint64_t grant, uint64_t want) {
+static uint64_t check(unsigned slot, unsigned length, unsigned op, struct Assignment key,
+                      uint64_t instance, uint64_t grant, uint64_t want) {
     assert(slot < COUNT && length <= CAPACITY - 2);
     uint64_t words[INPUTS] = {op};
     memcpy(words + 1, key.fields, sizeof key.fields);
@@ -87,25 +87,31 @@ static void check(unsigned slot, unsigned length, unsigned op, struct Assignment
         ++accepted;
     else
         ++refused;
+    return result;
 }
 
 static void exact(unsigned slot, unsigned op, struct Assignment key, uint64_t want) {
     check(slot, LENGTH, op, key, key.fields[6], key.fields[7], want);
 }
 
-void accept_image_binding(unsigned slot, const uint64_t offer[8], const uint64_t binding[4],
-                          const uint64_t rights[3]) {
+enum BindingResult accept_image_binding(unsigned slot, const uint64_t offer[8],
+                                        const uint64_t binding[4], const uint64_t rights[3]) {
     assert(slot < COUNT && offer[3] == slot);
     /* This fixture can represent only R, RW and RX. */
-    assert(rights[0] == 1 && rights[1] <= 1 && rights[2] <= 1 && rights[1] + rights[2] <= 1);
+    if (rights[0] != 1 || rights[1] > 1 || rights[2] > 1 || rights[1] + rights[2] > 1)
+        return UNSUPPORTED_RIGHTS;
     struct Assignment key = {{offer[0], offer[1], offer[2], offer[3], offer[4], offer[5],
                               binding[0], binding[1], offer[6], rights[0], rights[1], rights[2]}};
     unsigned op = offer[4] == offer[7] ? ASSIGN : COMPARE;
-    check(slot, LENGTH, op, key, binding[2], binding[3], 1);
+    /* Check the result independently. Only the returned Topal decision
+       can advance the active reservation. The live grant stays pinned. */
+    int same = op == ASSIGN || !memcmp(requested[slot], rights, sizeof requested[slot]);
+    int live = binding[0] == binding[2] && binding[1] == binding[3];
+    if (!check(slot, LENGTH, op, key, binding[2], binding[3], same && live))
+        return REFUSED_BINDING;
     if (op == ASSIGN)
         memcpy(requested[slot], rights, sizeof requested[slot]);
-    else
-        assert(!memcmp(requested[slot], rights, sizeof requested[slot]));
+    return BINDING_OK;
 }
 
 /* Read the six immutable words of the unaligned staging header.
@@ -144,9 +150,9 @@ void retire_image_binding(unsigned slot, const unsigned char header[48],
     memset(requested[slot], 0, sizeof requested[slot]);
 }
 
-void check_image_bindings(unsigned held, unsigned pieces, unsigned reads) {
+void check_image_bindings(unsigned held, unsigned pieces, unsigned reads, unsigned rejections) {
     /* Each piece assigns or confirms. Only occupied slots retire. */
-    assert(accepted == pieces + reads + held && refused == 2 * reads);
+    assert(accepted == pieces + reads + held && refused == 2 * reads + rejections);
     for (unsigned slot = 0; slot < COUNT; ++slot) {
         assert(!requested[slot][0] && !requested[slot][1] && !requested[slot][2]);
         for (unsigned i = 1; i <= LENGTH; ++i)
