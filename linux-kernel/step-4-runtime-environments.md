@@ -1333,6 +1333,31 @@ incorrect alignment byte also failed. All four storage controls
 passed. The walk is synthetic. Actual translations, alias exclusion
 and entry into an application remain unverified.
 
+### Checking one reservation across the final handoff
+
+The [kernel handoff](kernel/memory/image-handoff.t) derives the walk
+identity, expected frame inventory and backing comparison from the
+same reservation. It checks the provider's proposed targets against
+the complete inactive space, matches the retained page assignments
+and verifies the requested ranges before returning either list.
+
+The [three-page comparison](tools/device-tree/README.md#check-one-reservation-across-the-final-handoff)
+uses identical bytes on every page. The stack comes first in virtual
+order and last in construction order. Two file pages consume a single
+requested range. One case changes both generation fields while the
+actual pages still belong to the previous generation. Another moves
+the file boundary by one page without changing the total. Both
+failed, as did a substituted grant and a loss of execute permission
+reported consistently by the proposal and the walk.
+
+Both interpreter modes initially passed. The first hosted build
+could not resolve the space check. The compiler selects modules
+referenced by the application. The caller now checks the placement
+exclusions and the file prefix directly too. Those controls and
+all 13 handoff cases passed both interpreter modes and the hosted
+builds, manifests and results at `-O0` and `-O2` under 512 MiB with
+swap disabled. These comparisons use synthetic observations only.
+
 ### Distinguishing reader loss from a failed load
 
 The [two readers](tools/device-tree/README.md#check-entry-from-private-reads)

@@ -726,6 +726,9 @@ grants. The [inactive space check](step-4-runtime-environments.md#accounting-for
 accounts for reported gaps, pinned pages and guards throughout the
 application interval. The [six-page handoff](step-4-runtime-environments.md#reading-the-inactive-space-before-descriptor-approval)
 requires this check on the model's final walk before descriptor approval.
+The [kernel handoff](step-4-runtime-environments.md#checking-one-reservation-across-the-final-handoff)
+now checks the walk, frame inventory and requested ranges against
+one reservation and its original file and stack counts.
 The freestanding provider still needs to bind and verify
 actual frames, install the pages and start a live process.
 The [requested access ranges](step-4-elf-interpreter.md#computing-the-requested-access-at-entry)

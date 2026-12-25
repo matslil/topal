@@ -3699,6 +3699,24 @@ in the successful result. Require the exact pinned system page and
 an absent guard even when the report and the targets both include an
 extra page. The large case must cover a 2^62-byte domain with two rows.
 
+## Check one reservation across the final handoff
+
+Review the [three pages](test_image_handoff.py), [handoff](../../kernel/memory/image-handoff.t),
+[frame check](../../kernel/memory/image-frames.t), [space check](../../kernel/memory/image-space.t)
+and [load policy](../../kernel/policy/elf-loads.t). Only those four
+modules and the fixed caller enter the hosted comparison. Use the
+[same tools and bounds](#check-storage-words-from-current-offers).
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_image_handoff.py -f -v
+```
+
+Expect the placement exclusions and the first two records separately.
+Require all three original records and one run per page on success.
+Check both lists are empty for a different file and stack split,
+even when the total count is correct, and for a proposal and walk
+that agree on the wrong grant or permissions.
+
 ## Check every private image page
 
 Review the [image cases](test_elf_image.py), [shared page data](test_elf_pages.py)

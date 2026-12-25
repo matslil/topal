@@ -803,6 +803,16 @@ their original slot order. Any failure withholds the entire list.
 The [backing check](#tk-linux-elf-image-backing-001) still compares
 these pages with the independent requested rights.
 
+For the final [handoff](../kernel/memory/image-handoff.t), use one
+reservation for the walk, frame and backing checks. Supply the original
+file and occupied stack counts separately and the [requested ranges](#tk-linux-elf-image-access-001)
+from the loader. Take the proposed targets and the ordered walk from
+the provider. A correct sum of counts cannot excuse a misplaced file
+boundary. Even a proposal and walk that agree with each other must
+match the retained grants and the loader's permissions. Withhold both
+records and runs on any failure. A successful handoff still requires
+the file, stack and descriptor owners to confirm their own plans.
+
 These observations convey no access or execution authority. A
 provider must account for every translation in the domain, enforce
 physical identity and alias exclusion across domains, and complete
