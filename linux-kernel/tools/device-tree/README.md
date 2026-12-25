@@ -4136,14 +4136,16 @@ include the distinction between declared spans and actual placement.
 ## Check reader identity before decoding
 
 The [pending inspection cases](test_elf_paired_inspection.py)
-check the approval and idle keys at the first metadata request.
+check the approval and idle keys at the first metadata request
+and again before [each read](../../step-4-elf-interpreter.md#checking-the-five-metadata-requests-against-the-readers).
 Compare two descriptions of the same object and a changed caller.
 The [completed reader controls](test_elf_loads.py) must still
 require the [accepted tables](../../step-4-elf-interpreter.md#checking-reader-identities-before-the-first-metadata-read).
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_elf_paired_inspection.py -f -v \
-  PairedInspection.test_map_versions PairedInspection.test_pair PairedInspection.test_alias
+  PairedInspection.test_metadata_reads PairedInspection.test_map_versions \
+  PairedInspection.test_pair PairedInspection.test_alias
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_elf_loads.py -f -v \
   ElfLoads.test_direct_reader ElfLoads.test_paired_readers
 ```

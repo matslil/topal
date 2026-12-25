@@ -51,6 +51,18 @@ files is pair (completed, (key, Some (8, 42, 1)))
 """
 
 
+KEYS = """
+origin is (31, 7, 42, 47, 8, 32768)
+filename is spelling select-index (0 .. 3)
+allowed is Some (origin, filename, 8, 124, 365, 41)
+moved is Some ((31, 7, 42, 48, 8, 32768), filename, 8, 124, 365, 41)
+gone : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int) is None
+single is (main is allowed, retained is released)
+live is single with (retained is key)
+alias-key is Some (8, 41, spelling, 9, 120, 365, 42)
+"""
+
+
 class PairedInspection(InspectionComparison):
     def compare_pair(self, cases, extra="", *, head=None, rows=bytes(56), **data):
         prefix = header() + RECORD + SPELLING
@@ -86,14 +98,33 @@ class PairedInspection(InspectionComparison):
 primary is linux elf64-programs inspection-main-versions
 peer is linux elf64-programs inspection-peer-versions
 versions is linux elf64-programs program-reader-versions
-origin is (31, 7, 42, 47, 8, 32768)
-filename is spelling select-index (0 .. 3)
-allowed is Some (origin, filename, 8, 124, 365, 41)
-moved is Some ((31, 7, 42, 48, 8, 32768), filename, 8, 124, 365, 41)
-gone : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int) is None
-single is (main is allowed, retained is released)
-live is single with (retained is key)
-alias-key is Some (8, 41, spelling, 9, 120, 365, 42)
+""" + KEYS)
+
+    def test_metadata_reads(self):
+        main = [(8, 41, 124)]
+        both = [*main, (9, 42, 120)]
+        absent = display((None, []))
+        self.compare_pair([
+            ("show (read-main (initial, (allowed, single)))", display((Some((6, 8, 41, 0, 256)), main))),
+            ("show (read-main (pending, (allowed, single)))", absent),
+            ("show (read-main (ready, (allowed, single)))", display((Some((2, 8, 41, 64, 56)), main))),
+            ("show (read-main (observed, (allowed, single)))", display((Some((3, 8, 41, 120, 4)), main))),
+            ("show (read-main (named, (allowed, single)))", absent),
+            ("show (read-main (ready, (moved, single)))", absent),
+            ("show (read-main (ready, (other, single with (main is other))))", absent),
+            ("show (read-main (observed, (allowed, live)))", absent),
+            ("show (read-peer (pending-header, (allowed, live)))", display((Some((4, 9, 42, 0, 64)), both))),
+            ("show (read-peer (pending-table, (allowed, live)))", display((Some((5, 9, 42, 64, 56)), both))),
+            ("show (read-peer (pending-table, (allowed, single)))", absent),
+            ("show (read-peer (pending-table, (moved, live)))", absent),
+            ("show (read-peer (pending-table, (allowed, live with (retained is alias-key))))", absent),
+            ("show (read-peer (pending-table, (allowed, live with (retained is reopened))))", absent),
+            ("show (read-peer (completed, (allowed, live)))", absent),
+        ], KEYS + """
+read-main is linux elf64-programs inspection-main-read
+read-peer is linux elf64-programs inspection-peer-read
+show : Function is { report } (report ticket, report versions)
+other is Some (origin, filename, 8, 124, 365, 43)
 """)
 
     def test_pair(self):

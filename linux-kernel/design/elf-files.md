@@ -116,6 +116,29 @@ These observations allow preparation before decoding. They supply
 no table, load row or placement. The completed records still need
 their own approval and storage checks.
 
+## TK-X64-ELF-INSPECTION-READ-001
+
+TK-DEC-679 checks the reader set before **each** metadata window.
+The [first map check](#tk-x64-elf-inspection-versions-001) remains
+specific to the prefix and interpreter header. Further reads can
+need new block grants before the tables are complete.
+
+Observe the current approval and idle keys again. Return the exact
+pending ticket and ordered versions together. The main prefix,
+table and interpreter name must select the approved main object
+and description with no interpreter attached. The interpreter
+header and table must match both the main opening and the entire
+retained interpreter selection, including its original spelling.
+The pending inspection supplies the ticket. A caller cannot supply
+a substitute offset, byte count or description.
+
+A missing ticket or failed identity check withholds both fields.
+This includes the pause for a format decision, an outstanding VFS
+answer and a completed inspection. Use the views from the same
+observation for storage. Keep the requested count even across EOF.
+The VFS determines the provider window. A storage reservation
+cannot retire that window or authorize the next request.
+
 ## TK-X64-ELF-PAIRED-INSPECTION-001
 
 TK-DEC-600 continues a [completed main inspection](#tk-x64-elf-inspection-001)

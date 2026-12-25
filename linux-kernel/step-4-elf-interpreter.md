@@ -625,6 +625,29 @@ control, memory layout, deployment of either file and guest startup
 remain open. The [private diagnostic](step-4-status.md#diagnostic-handoff)
 stays paused.
 
+## Checking the five metadata requests against the readers
+
+[TK-DEC-679](design/elf-files.md#tk-x64-elf-inspection-read-001)
+keeps each [pending request](kernel/arch/x86_64/linux/elf64-programs.t)
+with the current ordered file identities. A subsequent table or
+name can require more storage before the format decision is complete.
+
+| Pending read | Object and description | Offset | Requested bytes |
+|---|---|---|---|
+| Main prefix | 8 and 41 | 0 | 256 |
+| Main table | 8 and 41 | 64 | 56 |
+| Interpreter name | 8 and 41 | 120 | 4 |
+| Interpreter header | 9 and 42 | 0 | 64 |
+| Interpreter table | 9 and 42 | 64 | 56 |
+
+The [fixed comparison](tools/device-tree/README.md#check-reader-identity-before-decoding)
+kept the full prefix request for a 124-byte file. It returned
+neither a ticket nor identities at a policy pause, on completion
+or after a caller, description, file set or spelling change.
+The metadata requests, initial map checks and same-object control
+passed both interpreter modes, hosted x86-64 builds, manifest
+checks and exact results at `-O0` and `-O2` under 512 MiB.
+
 ## Checking reader identities before the first metadata read
 
 The [ELF reader](kernel/arch/x86_64/linux/elf64-programs.t) needs

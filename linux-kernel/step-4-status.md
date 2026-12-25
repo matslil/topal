@@ -477,6 +477,8 @@ and reads the complete requested table on the same reference.
 The [initial reader identities](step-4-elf-interpreter.md#checking-reader-identities-before-the-first-metadata-read)
 can now come from the pending prefix or interpreter header and the
 current approval and idle keys before the tables are available.
+Each [metadata ticket](step-4-elf-interpreter.md#checking-the-five-metadata-requests-against-the-readers)
+can carry fresh versions for storage between reads.
 The [combined records](step-4-elf-interpreter.md#retaining-both-program-tables)
 now derive the main result and stack declaration from the accepted
 table. The native x86-64 kernel reads no GNU property payload. An

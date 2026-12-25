@@ -1845,10 +1845,10 @@ pub inspection-main-versions is fn (
 ) -> List (Int, Int, Int)
   empty : List (Int, Int, Int) is Empty
   state
-    InspectPrefix image then prefix-versions (image, (current-reader (checked, keys main), keys retained))
+    InspectPrefix image then selected-main-versions (image, (current-reader (checked, keys main), keys retained))
     otherwise empty
 
-prefix-versions is fn (
+selected-main-versions is fn (
   image : (Int, Int),
   (current : Optional (Int, Int, Int), retained : Optional (Int, Int, List Int, Int, Int, Int, Int))
 ) -> List (Int, Int, Int)
@@ -1883,6 +1883,74 @@ pub inspection-peer-versions is fn (
   current-reader (checked, keys main)
     None then empty
     Some owner then pending-peer-versions (state, (owner, keys retained))
+
+# TK-DEC-679. Bind each pending metadata request to the versions
+# checked at this idle boundary, before any storage reservation.
+inspection-read is fn (
+  request : Optional (Int, Int, Int, Int, Int), versions : List (Int, Int, Int)
+) -> Record (ticket : Optional (Int, Int, Int, Int, Int), versions : List (Int, Int, Int))
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  empty : List (Int, Int, Int) is Empty
+  empty? versions
+    true then (ticket is absent, versions is empty)
+    false then ticket-versions (request, versions)
+
+ticket-versions is fn (
+  request : Optional (Int, Int, Int, Int, Int), versions : List (Int, Int, Int)
+) -> Record (ticket : Optional (Int, Int, Int, Int, Int), versions : List (Int, Int, Int))
+  empty : List (Int, Int, Int) is Empty
+  request
+    None then (ticket is request, versions is empty)
+    Some issued then (ticket is request, versions is versions)
+
+main-request-versions is fn (
+  (tag : Int, object : Int, id : Int, offset : Int, count : Int),
+  readers : (Optional (Int, Int, Int), Optional (Int, Int, List Int, Int, Int, Int, Int))
+) -> List (Int, Int, Int)
+  selected-main-versions ((object, id), readers)
+
+pub inspection-main-read is fn (
+  state : MainInspection,
+  (checked : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), keys : Record (main : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), retained : Optional (Int, Int, List Int, Int, Int, Int, Int)))
+) -> Record (ticket : Optional (Int, Int, Int, Int, Int), versions : List (Int, Int, Int))
+  request is inspection-request state
+  empty : List (Int, Int, Int) is Empty
+  request
+    None then inspection-read (request, empty)
+    Some issued then inspection-read (request, main-request-versions (issued, (current-reader (checked, keys main), keys retained)))
+
+interpreter-read-versions is fn (
+  (key : (Int, Int, List Int, Int, Int, Int, Int), bytes : List Int, offset : Int, count : Int),
+  readers : ((Int, Int, Int), Optional (Int, Int, List Int, Int, Int, Int, Int))
+) -> List (Int, Int, Int)
+  two-reader-versions (key, readers)
+
+table-versions is fn (
+  (format : MainFormat, records : MainProgram, table : InterpreterTable, observed : List (Int, List Int)),
+  readers : ((Int, Int, Int), Optional (Int, Int, List Int, Int, Int, Int, Int))
+) -> List (Int, Int, Int)
+  empty : List (Int, Int, Int) is Empty
+  table
+    ReadInterpreterTable fields then interpreter-read-versions (fields, readers)
+    otherwise empty
+
+peer-read-versions is fn (
+  state : InterpreterInspection,
+  readers : ((Int, Int, Int), Optional (Int, Int, List Int, Int, Int, Int, Int))
+) -> List (Int, Int, Int)
+  state
+    InspectInterpreterTable fields then table-versions (fields, readers)
+    otherwise pending-peer-versions (state, readers)
+
+pub inspection-peer-read is fn (
+  state : InterpreterInspection,
+  (checked : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), keys : Record (main : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), retained : Optional (Int, Int, List Int, Int, Int, Int, Int)))
+) -> Record (ticket : Optional (Int, Int, Int, Int, Int), versions : List (Int, Int, Int))
+  request is inspection-peer-request state
+  empty : List (Int, Int, Int) is Empty
+  current-reader (checked, keys main)
+    None then inspection-read (request, empty)
+    Some owner then inspection-read (request, peer-read-versions (state, (owner, keys retained)))
 
 pub program-reader-versions is fn (
   files : ProgramFiles,
