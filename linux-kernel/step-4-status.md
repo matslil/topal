@@ -599,6 +599,10 @@ confirmation withheld the proposal and filename even with the correct
 second page and receipt. A separate [paired-window
 refusal](step-4-root-block.md#confirming-the-assigned-ticket-range)
 still lacks both compiled results after signal 15.
+The [updated split-read caller](step-4-root-block.md#keeping-both-requests-from-the-file-read-to-the-page-receipt)
+keeps the VFS and ELF requests through their independent confirmations.
+Both interpreter modes passed. Both compiled results for this revision
+of `Ext4PrivatePages.test_split` remain open after signal 15.
 Live admission, page installation and execution remain open.
 The [storage owner](step-4-root-block.md#keeping-storage-between-private-reads)
 checks the original VFS ticket across a read clipped at EOF and

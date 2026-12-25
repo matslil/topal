@@ -3163,6 +3163,30 @@ results passed at `-O0` and `-O2` in 67 seconds under 512 MiB without
 swap and 60 seconds per invocation. The observations are synthetic.
 This leaves live block reads, frame installation and execution open.
 
+### Keeping both requests from the file read to the page receipt
+
+The [split-read caller](tools/device-tree/test_ext4_private_pages.py)
+now uses the [VFS image window](design/interpreter-file.md#tk-vfs-image-window-001)
+for each ext4 read. It stops that window and checks the idle storage
+against the returned views before it stages the answer. The
+[pending write](design/elf-placement.md#tk-linux-elf-image-write-001)
+retains the original piece and destination through confirmation.
+Each step takes a complete independent 192-byte record. A
+continuation also needs the preceding verified record.
+
+The two zero transfers requested read and execute access in slots
+zero and one. Tickets 8 and 9 had identical payloads. Supplying
+ticket 9 for prior backing withheld the transfer. Supplying ticket 8
+as confirmation of ticket 9 discarded the image. The separate final
+inventory still detected an altered byte on the earlier page.
+
+Both interpreter modes passed the [seven-module case](tools/device-tree/README.md#check-a-split-read-into-private-pages).
+The 512 MiB runner then reported signal 15 for its direct child
+before confirming the first compiled build. The cause and both
+compiled answers remain unknown. The earlier compiled comparison
+above used a different caller. These synthetic checks do not
+establish live storage, mapping or application entry.
+
 ### Checking the device before the first private read
 
 The [split-read case](tools/device-tree/README.md#check-a-split-read-into-private-pages)

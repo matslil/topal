@@ -1057,6 +1057,12 @@ the exhausted file grant. A failed delivery must withhold both lists.
 For [slot confirmation](../../design/elf-placement.md#tk-linux-elf-image-slot-001),
 check that the eight-byte zero fill after the two reads retains
 slot zero. The final four-byte zero fill must use slot one.
+Check the whole [VFS and ELF exchange](../../step-4-root-block.md#keeping-both-requests-from-the-file-read-to-the-page-receipt)
+against independent little-endian records. The two read answers
+must pass the idle version check before staging. Compare both zero
+transfers' headers and permissions. Exchange tickets 8 and 9 without
+changing the page bytes and require both substitutions to fail.
+Both compiled answers for this updated case remain unverified.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_private_pages.py -f -v Ext4PrivatePages.test_split

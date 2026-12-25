@@ -1,5 +1,6 @@
 """Use numbered bytes from synthetic ext4 to check two private page lists."""
 
+import struct
 import unittest
 from textwrap import indent
 
@@ -9,17 +10,15 @@ from test_block_tickets import TICKETS
 from test_device_tree import Some, display
 from test_elf_interpreter import FILE, POLICY
 from test_elf_loads import LOADS
-from test_elf_pages import IMAGE, IMAGE_READER
 from test_elf_placement import source_rows
 from test_exec_lookup import CALLER
 from test_ext4 import REGION
 from test_ext4_interpreter import DATA, VIEW
 from test_ext4_program_files import volume_window
-from test_ext4_program_ranges import NO_REPORTS
+from test_ext4_program_ranges import IMAGE_CALLS, NO_REPORTS
 from test_ext4_queue_reservation import QUEUE
 from test_ext4_storage import IDLE_CALLS, TRANSFER_CALLS
 from test_ext4_storage_pair import RootFileComparison
-from test_program_ranges import READERS
 
 
 VERSION = (101, 41, 120)
@@ -30,7 +29,15 @@ PROPOSAL = Some((CALLER, *VERSION, (31, 8, 128, 268, 320, 1, 268, 0)))
 def admission():
     # Supply the format and approval decisions. The lookup and storage
     # use one real Topal component search on the synthetic root.
-    return READERS + IDLE_CALLS + TRANSFER_CALLS + NO_REPORTS + IMAGE + IMAGE_READER + QUEUE + f"""
+    return IMAGE_CALLS + IDLE_CALLS + TRANSFER_CALLS + NO_REPORTS + QUEUE + f"""
+begin-image is policy elf-loads private-image-begin
+next-image is policy elf-loads private-image-next
+image-spans is policy elf-loads private-image-file-spans
+read-image is policy elf-loads private-image-read
+begin-write is policy elf-loads image-write-begin
+finish-write is policy elf-loads image-write-finish
+transfer is policy elf-loads image-write-transfer
+inventory is policy elf-loads private-slot-pages
 pin is vfs immutable-file range-pin-member
 acquire is vfs immutable-file range-open-main
 views is vfs immutable-file range-program-views
@@ -75,6 +82,17 @@ wrong-media is next-image (builder, live with (files is idle-versions (crossed, 
 """
 
 
+def slot_headers(case):
+    # Independent little-endian records. The zero tail on the first
+    # page changes ticket 8 to 9 without changing any payload byte.
+    result = []
+    for ticket in (7, 8, 9, 10):
+        slot, page, base = (0, 7, 256) if ticket < 10 else (1, 10, 384)
+        header = struct.pack("<8Q", 31, 8, 7, slot, page, base, ticket, 256)
+        result.append(case.bind(f"header{ticket}", header))
+    return "".join(result)
+
+
 def stored_pieces():
     # TK-DEC-629. Both reads revisit block 30. Only the page builder
     # selects the VFS tickets and only the retained map selects blocks.
@@ -85,20 +103,21 @@ key is (31, 8, 7, 256)
 blank is pad6
 half-page is (expected select-index (0 .. 64)) concat pad5
 filled is expected concat pad2
-no-reads : List (Int, Int, Int, Int, List Int, List Int) is Empty
-front is no-reads append (21, 7, 0, 64, blank, half-page)
-steps is front append (23, 8, 64, 56, half-page, filled)
+record7 is header7 concat half-page
+record8 is header8 concat filled
+no-reads : List (Int, List Int, List Int) is Empty
+front is no-reads append (21, blank, record7)
+steps is front append (23, record7, record8)
 no-results : List (Optional (Int, Int, Int, Int, Int), Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int), Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)), Optional List Int) is Empty
-collected is steps fold (readers, grants, builder, no-results) {{ (held, storage, state, results), (number, tag, start, count, before, after) }} {{
+collected is steps fold (readers, grants, builder, no-results) {{ (held, storage, state, results), (number, before, record) }} {{
   available is idle-versions (storage, (views held, versions))
   wanted is read-image (state, live with (files is available))
 {indent(delivery.strip(), "  ")}
   retired is stop-read body-next
   now is idle-versions (body-idle, (views retired, versions))
   owners is live with (files is now)
-  change is stage-image ((state, owners), (body-answer, (key, before)))
-  observation is Some (key, (tag, 101, 41, 0, start, count, false), (256, 128, start, 5), after)
-  advanced is confirm-image ((change, owners), ((31, 8, 7, 0), observation))
+  change is begin-write ((state, owners), (body-answer, key, before))
+  advanced is finish-write (change, (owners, record))
   delivered-piece is (wanted ticket, body-request, body-report initial, body-report prior, body-answer bytes)
   (retired, body-idle, advanced, results append delivered-piece)
 }}
@@ -112,27 +131,33 @@ final-files is idle-versions (loaded grants, (views (loaded files), versions))
 remaining is filesystems ext4 program-idle-demand ((loaded grants, evidence), ((101, 41), (0, 64)))
 owners-now is live with (files is final-files)
 zero-front is next-image (loaded progress, owners-now)
-first-change is zero-image ((loaded progress, owners-now), (key, filled))
-first-observed is Some (key, (9, 101, 41, 0, 120, 8, true), (256, 128, 120, 5), filled)
-after-front is confirm-image ((first-change, owners-now), ((31, 8, 7, 0), first-observed))
+no-ticket : Optional (Int, Int, Int, Int, Int) is None
+no-content : Optional List Int is None
+no-source is (ticket is no-ticket, bytes is no-content)
+first-change is begin-write ((loaded progress, owners-now), (no-source, key, record8))
+record9 is header9 concat filled
+after-front is finish-write (first-change, (owners-now, record9))
 changed is (filled select-index (1 .. 128)) prepend 1
-wrong is Some (key, (9, 101, 41, 0, 120, 8, true), (256, 128, 120, 5), changed)
-refused is confirm-image ((first-change, owners-now), ((31, 8, 7, 0), wrong))
+refused is finish-write (first-change, (owners-now, header9 concat changed))
+old-ticket is finish-write (first-change, (owners-now, record8))
+too-early is begin-write ((loaded progress, owners-now), (no-source, key, record9))
 zero-end is next-image (after-front, owners-now)
 last-key is (31, 8, 10, 384)
-second-change is zero-image ((after-front, owners-now), (last-key, blank))
-second-observed is Some (last-key, (10, 101, 41, 0, 128, 4, true), (384, 128, 0, 5), blank)
-done-pages is confirm-image ((second-change, owners-now), ((31, 8, 7, 1), second-observed))
+second-change is begin-write ((after-front, owners-now), (no-source, last-key, blank))
+record10 is header10 concat blank
+done-pages is finish-write (second-change, (owners-now, record10))
+facts-of : Function is { (fields, words) } fields
 empty-set : List (Int, Int, Int, Int, Int, Int, Int, Int, Int) is Empty
 rows is empty-set append (101, 41, 0, 0, 120, 132, 256, 128, 5)
-slots is empty-slots append (key, 9, filled) append (last-key, 10, blank)
+empty-records : List List Int is Empty
+slots is inventory (128, empty-records append (header9 concat filled) append (header10 concat blank))
 held-pages is (receipt is Some (last-key, 10, 512, 640), rows is rows, pages is slots)
 deliver-image is policy elf-loads private-image-delivery
 early is deliver-image ((after-front, owners-now), held-pages)
 pending is early loaded
 finished is deliver-image ((done-pages, owners-now), held-pages)
 approved-pages is finished loaded
-altered is empty-slots append (key, 9, changed) append (last-key, 10, blank)
+altered is inventory (128, empty-records append (header9 concat changed) append (header10 concat blank))
 inconsistent is deliver-image ((done-pages, owners-now), held-pages with (pages is altered))
 damaged is inconsistent loaded
 released is close-files (loaded files)
@@ -157,7 +182,7 @@ class Ext4PrivatePages(RootFileComparison):
                 Some((REGION, (block + 1, 30720, 1024, 1024))), Some(data),
             ))
         source = (self.bind("submitted", b"/disk/shell") + self.bind("expected", DATA)
-                  + self.numbered_block() + admission() + stored_pieces() + TAIL)
+                  + self.numbered_block() + admission() + slot_headers(self) + stored_pieces() + TAIL)
         self.compare_root_file([
             ("verified", display([VERSION])),
             ("spans main", display(Some((*VERSION, 128, 64, [(0, 120)])))),
@@ -178,8 +203,12 @@ class Ext4PrivatePages(RootFileComparison):
             ("remaining", display(Some((101, 41, 25, 25, 2)))),
             ("zero-front read", "None"),
             ("zero-end read", "None"),
-            ("slot-image (first-change, owners-now)", display(Some((31, 8, 7, 0)))),
-            ("slot-image (second-change, owners-now)", display(Some((31, 8, 7, 1)))),
+            ("facts-of (transfer (first-change, owners-now))",
+             display(Some(((31, 8, 7, 0, 7, 256, 127, 9), (True, False, True))))),
+            ("facts-of (transfer (second-change, owners-now))",
+             display(Some(((31, 8, 7, 1, 10, 384, 127, 10), (True, False, True))))),
+            ("transfer (too-early, owners-now)", "(None, Empty)"),
+            ("old-ticket", "NoPrivateImage"),
             ("zero-front part", display(Some((9, 101, 41, 0, 120, 8, True)))),
             ("zero-end part", display(Some((10, 101, 41, 0, 128, 4, True)))),
             ("refused", "NoPrivateImage"),
