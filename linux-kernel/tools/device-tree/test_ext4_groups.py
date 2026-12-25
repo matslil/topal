@@ -445,15 +445,16 @@ old is (7, 2, 1048576, 2097152, 512, 512)
             ("info target", "None"),
         ], occupied=False)
 
-    def search(self, cases, extra, *, name=b"shell", occupied=True):
+    def search(self, cases, extra, *, name=b"shell", occupied=True,
+               middle=(), last_crc=0, last_flags=4):
         # The plain one-block directory can answer an exact search even
         # though the directory-index feature rules out linear cookies.
-        prefix = marked({65, 66, 100}, first=65)
+        prefix = marked({65, 66, 100, *middle}, first=65)
         bits = marked({13, 64} if occupied else {12, 14, 64})
         one = descriptor(1, bitmap=25, allocation=26, start=27, width=32,
                          block_crc=crc32c(prefix, SEED))
         two = descriptor(2, bitmap=43, allocation=44, start=45, width=32,
-                         bitmap_crc=crc32c(bits, SEED))
+                         bitmap_crc=crc32c(bits, SEED), block_crc=last_crc, flags=last_flags)
         data = sealed_leaf(record(2, b".", 2) + record(2, b"..", 2)
                            + record(11, b"bin", 2) + record(141, b"shell", 1, 976))
         source = (self.bind("one", one) + self.bind("two", two)
@@ -634,6 +635,141 @@ damaged is (waiting is false, delivered is Some (facts, 19, 45056, 8, changed))
             ("failed? (miss selected)", "true"),
             ("info (target complete)", "None"),
         ], occupied=False)
+
+    def file(self, cases, extra="", *, mapping=None, size=5, position=1, count=10,
+             blocks=(150,), flags=0x80000, **options):
+        # The target is inode 141 (group 2, local index 12). The file
+        # and root use different block bitmaps, both stored in group 0.
+        if mapping is None:
+            mapping = leaf((0, 1, 150))
+        data = inode(141, mode=0o100755, size=size, flags=flags, mapping=mapping)
+        last = marked({*blocks, *range(186, 193)}, first=129)
+        source = self.bind("object", data) + self.bind("last-prefix", last)
+        self.search(cases, source + f"""
+advance is filesystems ext4 root-walk-return
+first is advance ((walk, 17, 1024), Some (facts, 17, 25600, 1024, bitmap))
+complete is advance ((first, 18, 1024), Some (facts, 18, 102400, 1024, page))
+hit is filesystems ext4 search-result complete
+allocate is filesystems ext4 member-map-return
+selected is allocate ((hit, 19, 8), Some (facts, 19, 45056, 8, target-map))
+inspect-target is filesystems ext4 member-target
+member is inspect-target ((selected, 20, 256), Some (facts, 20, 49152, 256, object))
+read-file is filesystems ext4 file-read
+request is filesystems ext4 file-request
+reply is filesystems ext4 file-return
+result is filesystems ext4 file-bytes
+unavailable? is filesystems ext4 file-failed?
+last-bitmap is last-prefix concat (ones9 select-index (8 .. 1024))
+reading is read-file (member, ({position}, {count}))
+""" + extra, last_crc=crc32c(last, SEED), **options)
+
+    def test_file(self):
+        self.file([
+            ("request (reading, (21, 1024))", plan(21, 43)),
+            ("result reading", "None"),
+            ("request (allocated, (22, 1024))", plan(22, 150)),
+            ("result allocated", "None"),
+            ("result received", display(Some((1, b"bcde")))),
+            ("result (filesystems ext4 file-next received)", display(Some((5, b"")))),
+            ("result (read-file (member, (3, 0)))", display(Some((3, b"")))),
+        ], self.bind("head-bytes", b"abcdeAFTER") + """
+payload is head-bytes concat (pad9 select-index (10 .. 1024))
+allocated is reply ((reading, 21, 1024), Some (facts, 21, 44032, 1024, last-bitmap))
+received is reply ((allocated, 22, 1024), Some (facts, 22, 153600, 1024, payload))
+""")
+
+    def test_file_replies(self):
+        self.file([
+            *[(f"request (reading, ({ticket}, 1024))", "None") for ticket in range(11, 21)],
+            ("request (reading, (21, 1023))", "None"),
+            ("request (reading, (21, 1024))", plan(21, 43)),
+            ("unavailable? (reply (key, Some (facts, 21, 44032, 1024, bitmap)))", "true"),
+            ("unavailable? (reply (key, Some (facts, 21, 25600, 1024, last-bitmap)))", "true"),
+            ("request (allocated, (21, 1024))", "None"),
+            ("request (allocated, (22, 1024))", plan(22, 150)),
+            ("unavailable? (reply (slot, Some (old, 22, 153600, 1024, pad9)))", "true"),
+            ("unavailable? (reply (slot, Some (facts, 22, 152576, 1024, pad9)))", "true"),
+            ("unavailable? (reply (slot, Some (facts, 22, 153600, 1024, prefix)))", "true"),
+        ], """
+old is (7, 2, 1048576, 2097152, 512, 512)
+key is (reading, 21, 1024)
+allocated is reply (key, Some (facts, 21, 44032, 1024, last-bitmap))
+slot is (allocated, 22, 1024)
+""")
+
+    def test_file_free(self):
+        self.file([
+            ("request (reading, (21, 1024))", plan(21, 43)),
+            ("unavailable? allocated", "true"),
+            ("request (allocated, (22, 1024))", "None"),
+            ("result allocated", "None"),
+        ], """
+allocated is reply ((reading, 21, 1024), Some (facts, 21, 44032, 1024, last-bitmap))
+""", blocks=(149, 151))
+
+    def test_file_exclusions(self):
+        # The requested first run is good. A second initialized run
+        # aliases group 1's backup, group 2's inode table or the root.
+        source = ""
+        cases = [("request (reading, (21, 1024))", plan(21, 43))]
+        for label, block in (("backup", 65), ("table", 45), ("parent", 100)):
+            item = inode(141, mode=0o100755, size=2048, mapping=leaf((0, 1, 150), (1, 1, block)))
+            source += self.bind(label, item)
+            source += (f"{label}-target is inspect-target ((selected, 20, 256), "
+                       f"Some (facts, 20, 49152, 256, {label}))\n")
+            meta = (8, 0o100755, 2, 2048, 0x80000, GENERATION)
+            cases.extend([
+                (f"filesystems ext4 target-info {label}-target", display(Some((b"shell", 141, 8, meta)))),
+                (f"unavailable? (read-file ({label}-target, (1, 1)))", "true"),
+            ])
+        self.file(cases, source, size=2048, count=1, mapping=leaf((0, 1, 150), (1, 1, 151)))
+
+    def test_file_uninitialized(self):
+        # The inode bitmap is valid, but the data group has BLOCK_UNINIT.
+        meta = (8, 0o100755, 2, 5, 0x80000, GENERATION)
+        self.file([
+            ("filesystems ext4 target-info member", display(Some((b"shell", 141, 8, meta)))),
+            ("unavailable? reading", "true"),
+            ("request (reading, (21, 1024))", "None"),
+            ("result reading", "None"),
+        ], last_flags=6)
+
+    def test_file_crossing(self):
+        # Even a single extent can span physical allocation groups.
+        # The file starts in the last block of group 1 and ends in 2.
+        self.file([
+            ("request (reading, (21, 1024))", plan(21, 25)),
+            ("request (left, (22, 1024))", plan(22, 128)),
+            ("result head-piece", display(Some((1021, b"XYZ")))),
+            ("request (later, (21, 1024))", "None"),
+            ("request (later, (22, 1024))", "None"),
+            ("request (later, (23, 1024))", plan(23, 43)),
+            ("request (right, (24, 1024))", plan(24, 129)),
+            ("result tail-piece", display(Some((1024, b"abc")))),
+            ("result (filesystems ext4 file-next tail-piece)", display(Some((1027, b"")))),
+        ], self.bind("left-tail", b"XYZ") + self.bind("right-head", b"abcEXTRA") + """
+left-data is (pad9 select-index (0 .. 1021)) concat left-tail
+right-data is right-head concat (pad9 select-index (8 .. 1024))
+left is reply ((reading, 21, 1024), Some (facts, 21, 25600, 1024, bitmap))
+head-piece is reply ((left, 22, 1024), Some (facts, 22, 131072, 1024, left-data))
+later is filesystems ext4 file-next head-piece
+right is reply ((later, 23, 1024), Some (facts, 23, 44032, 1024, last-bitmap))
+tail-piece is reply ((right, 24, 1024), Some (facts, 24, 132096, 1024, right-data))
+""", mapping=leaf((0, 2, 128)), size=1027, position=1021, count=10,
+                  middle=(128,), blocks=(129,))
+
+    def test_file_sparse(self):
+        # A hole and an unwritten run share neither file data nor a
+        # storage ticket. Stop the second piece at the actual EOF.
+        self.file([
+            ("request (reading, (21, 1024))", "None"),
+            ("result reading", display(Some((1022, bytes(2))))),
+            ("request (second, (21, 1024))", "None"),
+            ("result second", display(Some((1024, bytes(3))))),
+            ("result (filesystems ext4 file-next second)", display(Some((1027, b"")))),
+        ], """
+second is filesystems ext4 file-next reading
+""", mapping=leaf((1, 0x8001, 150)), size=1027, position=1022)
 
 
 if __name__ == "__main__":

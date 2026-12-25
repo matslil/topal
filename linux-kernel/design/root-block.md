@@ -934,6 +934,24 @@ actual user delivery. These values alone cannot establish global
 ownership of filesystem blocks, journal recovery or data integrity.
 There is no architecture-specific address or user pointer here.
 
+TK-DEC-689 extends the same cursor to a regular member of a
+[grouped root](#tk-ext4-groups-001). Keep the completed scan and
+the verified member together. The directory supplies the containing
+extent map. The target supplies the file size, representation and
+file map. Validate both leaves against the volume bounds and reject
+any initialized file run touching a reserved interval or the
+containing directory, including runs beyond the requested window.
+Keep unwritten storage out of the initialized runs.
+
+For each stored piece use TK-DEC-683 with the file's logical and
+physical block. Select the physical group's descriptor even when
+the inode, directory and bitmap occupy other groups. Exclude the
+complete search history, member bitmap, slot and every consumed
+file ticket. Require a fresh checked block allocation and exact
+data reply before releasing the clipped bytes. A hole, unwritten
+interval or EOF requires no storage request. This path supplies no
+permission to open the file. External maps need their own reader.
+
 ## TK-EXT4-RANGE-001
 
 TK-DEC-487 derives the [VFS view](immutable-file-description.md#tk-vfs-range-read-001)

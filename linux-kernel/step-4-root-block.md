@@ -1275,8 +1275,8 @@ x86-64 profiles with artifact checks under 512 MiB. Five previous
 [indexed member](tools/device-tree/test_ext4_indexed_file.py)
 delivery and free-node controls passed again. These inputs exercise
 one grouped directory block. The [continuing walk](#crossing-groups-during-a-directory-walk)
-uses the same scan across blocks. Regular file reads on that scan,
-a live device view and a distribution boot remain open.
+uses the same scan across blocks. The [file reader](#reading-data-with-a-complete-group-scan)
+also uses that scan. A live device view and a distribution boot remain open.
 
 ## Crossing groups during a directory walk
 
@@ -1385,6 +1385,48 @@ All five cases then passed both interpreter modes and both hosted
 x86-64 profiles with artifact checks under 512 MiB. These checks cover
 synthetic metadata replies. They leave file contents, delegated grouped
 operations and live device handling open.
+
+## Reading data with a complete group scan
+
+[TK-DEC-689](design/root-block.md#tk-ext4-file-001) continues from
+the checked member with the same descriptor rows and reserved ranges.
+In the [grouped file cases](tools/device-tree/test_ext4_groups.py)
+the directory occupies block 100 in group 1. Inode 141 names data
+block 150 in group 2. Ticket 21 requests block 43 in group 0, the
+bitmap for group 2. Only a verified bit at index 21 permits ticket
+22 to request block 150. A ten-byte read at offset one of the
+five-byte file returned `bcde`. The bytes `AFTER` beyond EOF remained
+private. Zero length and EOF yielded empty pieces.
+
+The reader refused every ticket from 11 through 20, a short buffer,
+a wrong bitmap, crossed offsets, stale media and a short data reply.
+It also refused a clear bit under a valid checksum and an uninitialized
+block bitmap. With the requested first extent intact, a later run
+covering the group 1 backup, group 2 inode table or root directory
+invalidated the entire read. Each target inode itself still verified.
+
+A continuous extent covering blocks 128 and 129 required two
+different bitmaps. Tickets 21 through 24 selected blocks 25, 128,
+43 and 129. Reading ten bytes from 1,021 returned `XYZ`, then
+`abc` and EOF at 1,027. When the same logical boundary separated
+a hole and an unwritten run, a read at 1,022 returned two zeros,
+three zeros and EOF. Neither piece requested storage.
+
+All seven comparisons passed both interpreter modes, the hosted
+x86-64 builds, artifact checks and results at `-O0` and `-O2` under
+512 MiB across this stage. These tests use synthetic blocks and
+inode-resident extents. The owner still has to pin the volume and
+enforce access.
+
+The [local reader](tools/device-tree/test_ext4_file.py) partial,
+sparse and metadata cases and the [external tree delivery](tools/device-tree/test_ext4_indexed_file.py)
+passed both interpreter modes and both compiled profiles. The separate
+`MemberSchedule.test_leaf` comparison passed both interpreters and
+`-O0`. Its `-O2` build exceeded 60 seconds before and after removing
+the redundant directory record from the retained file layout.
+Separating unused external-read setup preserved the requests and
+assertions but also exceeded that build deadline. The original fixture
+is retained. The optimized result and cause remain unknown.
 
 ## Mapping root data
 

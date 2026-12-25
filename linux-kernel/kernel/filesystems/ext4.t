@@ -1662,34 +1662,50 @@ group-extent is fn (
     None then NoRootBlock
     Some run then group-run ((region, tickets, volume, grant, ranges, rows, seed, initial, length, flags, logical), run)
 
+# TK-DEC-689. Both root and file reads must use every reservation
+# and a complete descriptor set from the same volume.
+ScannedVolume is Union
+  NoVolume
+  CompleteVolume : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int), List (Int, Int), List (Int, List Int), Int, Int, (Int, Int, Int, List Int))
+
 group-volume is fn (
   (region : (Int, Int, Int, Int, Int, Int), prior : Int, size : Int, blocks : Int, first : Int, groups : Int, span : Int, per-group : Int, inode : Int, width : Int, compatible : Int, incompatible : Int, readonly : Int),
-  (tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int), seed : Int, reserved : Int, logical : Int)
-) -> BlockPlan
+  (tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int), seed : Int, reserved : Int)
+) -> ScannedVolume
   floor is first + (fixed-blocks ((0, readonly), (groups, size, width, reserved)))
   volume is (size, first, blocks, span, floor, incompatible, groups * per-group)
   (entry-count rows) = groups
-    false then NoRootBlock
-    true then group-extent ((region, tickets, volume, grant, ranges, rows, seed, logical, blocks), directory)
+    false then NoVolume
+    true then CompleteVolume (region, tickets, volume, grant, ranges, rows, seed, blocks, directory)
 
 group-geometry is fn (
   (facts : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), seed : Int, creator : Int, reserved : Int, bounds : (Int, Int, Int, Int, Int, Int)),
-  (tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int), logical : Int)
-) -> BlockPlan
-  group-volume (facts, (tickets, directory, grant, ranges, rows, seed, reserved, logical))
+  (tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int))
+) -> ScannedVolume
+  group-volume (facts, (tickets, directory, grant, ranges, rows, seed, reserved))
+
+volume-from-rows is fn (
+  (primary : Primary, tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int))
+) -> ScannedVolume
+  primary
+    ChecksummedGeometry info then group-geometry (info, (tickets, directory, grant, ranges, rows))
+    otherwise NoVolume
+
+scan-volume is fn (scan : GroupScan) -> ScannedVolume
+  scan
+    InvalidGroups then NoVolume
+    GroupRows fields then volume-from-rows fields
 
 scanned-block is fn (
-  (primary : Primary, tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int)),
+  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), volume : (Int, Int, Int, Int, Int, Int, Int), grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int), seed : Int, blocks : Int, directory : (Int, Int, Int, List Int)),
   logical : Int
 ) -> BlockPlan
-  primary
-    ChecksummedGeometry info then group-geometry (info, (tickets, directory, grant, ranges, rows, logical))
-    otherwise NoRootBlock
+  group-extent ((region, tickets, volume, grant, ranges, rows, seed, logical, blocks), directory)
 
 pub grouped-root-block is fn (scan : GroupScan, logical : Int) -> BlockPlan
-  scan
-    InvalidGroups then NoRootBlock
-    GroupRows fields then scanned-block (fields, logical)
+  scan-volume scan
+    NoVolume then NoRootBlock
+    CompleteVolume fields then scanned-block (fields, logical)
 
 # TK-DEC-471. A full bitmap block has three distinct boundaries.
 # The group span determines checksum coverage, the actual group end
@@ -3018,6 +3034,7 @@ pub target-path is fn (target : MemberTarget) -> Optional List Int
 FileSource is Union
   NoFileSource
   FileOrigin : (RootLayout, (List Int, List (Int, Int)), List Int)
+  GroupedFile : (ScannedVolume, List Int, Int, Int, Int, List Int)
 
 parent-bytes is fn (
   (table : InodeTable, number : Int, ticket : Int, seed : Int, bytes : List Int)
@@ -3046,27 +3063,39 @@ containing-map is fn (entry : WalkEntry) -> List Int
     DirectoryAt fields then parent-map fields
     otherwise empty
 
+file-groups is fn (
+  (scan : GroupScan, observation : InodeMap), (tickets : List Int, length : Int, flags : Int, seed : Int, bytes : List Int)
+) -> FileSource
+  GroupedFile (scan-volume scan, tickets, length, flags, seed, bytes select-index (40 .. 100))
+
+local-file-source is fn (
+  (table : InodeTable, number : Int, ticket : Int, seed : Int, bytes : List Int),
+  (entry : WalkEntry, tickets : List Int, length : Int, flags : Int)
+) -> FileSource
+  observation is selected-map (entry, number)
+  layout is record-run ((table, number, ticket, seed, bytes), (observation, 0, length, flags))
+  FileOrigin (layout, (containing-map entry, ancestor-ranges (entry-path entry)), tickets)
+
+member-source is fn (
+  (table : InodeTable, number : Int, ticket : Int, seed : Int, bytes : List Int),
+  (entry : WalkEntry, tickets : List Int, length : Int, flags : Int)
+) -> FileSource
+  entry
+    DirectoryAt fields then local-file-source ((table, number, ticket, seed, bytes), (entry, tickets, length, flags))
+    GroupedMember fields then file-groups (fields, (tickets, length, flags, seed, bytes))
+    GroupedDirectory fields then NoFileSource
+
 file-record is fn (
   (table : InodeTable, number : Int, ticket : Int, seed : Int, bytes : List Int),
   (entry : WalkEntry, tickets : List Int, expected : Int, length : Int, flags : Int)
 ) -> FileSource
-  inode is (table, number, ticket, seed, bytes)
-  observation is selected-map (entry, expected)
-  layout is record-run (inode, (observation, 0, length, flags))
   (number = expected) and (not (tickets contains-entry ticket))
     false then NoFileSource
-    true then FileOrigin (layout, (containing-map entry, ancestor-ranges (entry-path entry)), tickets append ticket)
+    true then member-source ((table, number, ticket, seed, bytes), (entry, tickets append ticket, length, flags))
 
 file-member is fn (
   (entry : WalkEntry, tickets : List Int, name : List Int, number : Int, hint : Int),
   (inode : Inode, length : Int, flags : Int)
-) -> FileSource
-  entry
-    DirectoryAt fields then local-file-member (inode, (entry, tickets, number, length, flags))
-    otherwise NoFileSource
-
-local-file-member is fn (
-  inode : Inode, (entry : WalkEntry, tickets : List Int, number : Int, length : Int, flags : Int)
 ) -> FileSource
   inode
     ChecksummedInode fields then file-record (fields, (entry, tickets, number, length, flags))
@@ -3097,8 +3126,12 @@ file-source is fn (target : MemberTarget) -> FileSource
 
 # Each piece retains the original target, all consumed tickets, the
 # absolute position and the remaining request including this piece.
+FileBlocks is Union
+  LocalFileBlocks : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int)
+  ScannedFileBlocks : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int), List (Int, Int), List (Int, List Int), Int, Int, Int, Int)
+
 FileMap is Union
-  RetainedMap : (((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), (Int, Int, Int, Int), List (Int, Int, Int))
+  RetainedMap : (FileBlocks, (Int, Int, Int, Int), List (Int, Int, Int))
 
 FileCursor is Union
   ReadingMember : (MemberTarget, List Int, Int, Int, FileMap)
@@ -3137,16 +3170,16 @@ piece-plan is fn (
 ) -> FileStep
   plan
     MappedRootBlock fields then FileStepAt (cursor, LoadBlock (skip, amount, NeedMap plan))
+    GroupedRootBlock fields then FileStepAt (cursor, LoadBlock (skip, amount, NeedMap plan))
     otherwise NoFileStep
 
 file-piece is fn (
-  (cursor : FileCursor, region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), checks : (Int, Int, Int, Int), length : Int, flags : Int),
+  (storage : FileBlocks, cursor : FileCursor),
   (logical : Int, skip : Int, amount : Int, stored : Boolean, physical : Int, start : Int, stop : Int)
 ) -> FileStep
-  basis is (region, tickets, layout, metadata, checks, length, flags, logical)
   stored
     false then FileStepAt (cursor, OfferBytes (zeros amount))
-    true then piece-plan ((cursor, skip, amount), local-run (basis, (physical, start, stop)))
+    true then piece-plan ((cursor, skip, amount), file-block (storage, (logical, physical, start, stop)))
 
 zeros is fn (amount : Int) -> List Int
   empty : List Int is Empty
@@ -3200,40 +3233,99 @@ open-piece is fn ((layout : RootLayout, containing : (List Int, List (Int, Int))
 
 prepare-file is fn (source : FileSource) -> FileWindow
   source
-    NoFileSource then NoWindow
     FileOrigin fields then open-piece fields
+    otherwise NoWindow
 
 member-extents is fn (
   (limits : (Int, Int), bytes : List Int), (directory-map : List Int, ranges : List (Int, Int))
 ) -> Optional List (Int, Int, Int)
   filesystems ext4-extents member-runs (limits, (bytes, directory-map, ranges))
 
+# Keep the selected volume private to the checked run table. Both
+# formats validate the entire file leaf against its containing directory.
+FileLeaf is Union
+  NoFileLeaf
+  VerifiedLeaf : (FileBlocks, (Int, Int, Int, Int), List (Int, Int, Int), List Int)
+
+verify-leaf is fn (
+  (storage : FileBlocks, bounds : (Int, Int, Int, Int), tickets : List Int),
+  extents : Optional List (Int, Int, Int)
+) -> FileLeaf
+  extents
+    None then NoFileLeaf
+    Some runs then VerifiedLeaf (storage, bounds, runs, tickets)
+
+local-file-leaf is fn (
+  (context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), limits : (Int, Int), bounds : (Int, Int, Int, Int), bytes : List Int, containing : (List Int, List (Int, Int)), tickets : List Int)
+) -> FileLeaf
+  storage is LocalFileBlocks context
+  verify-leaf ((storage, bounds, tickets), member-extents ((limits, bytes), containing))
+
+directory-extents is fn ((length : Int, flags : Int, seed : Int, bytes : List Int)) -> List Int
+  bytes select-index (40 .. 100)
+
+volume-leaf is fn (
+  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), volume : (Int, Int, Int, Int, Int, Int, Int), grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int), seed : Int, blocks : Int, directory : (Int, Int, Int, List Int)),
+  (initial : Int, history : List Int, length : Int, flags : Int, bytes : List Int)
+) -> FileLeaf
+  storage is ScannedFileBlocks (region, tickets, volume, grant, ranges, rows, seed, initial, length, flags)
+  bounds is (block-size-of volume, 8, length, flags)
+  limits is (file-floor volume, blocks)
+  containing is (directory-extents directory, ranges)
+  verify-leaf ((storage, bounds, history), member-extents ((limits, bytes), containing))
+
+grouped-file-leaf is fn (
+  (checked : ScannedVolume, tickets : List Int, length : Int, flags : Int, initial : Int, bytes : List Int)
+) -> FileLeaf
+  checked
+    NoVolume then NoFileLeaf
+    CompleteVolume fields then volume-leaf (fields, (initial, tickets, length, flags, bytes))
+
+local-leaf is fn (window : FileWindow) -> FileLeaf
+  window
+    NoWindow then NoFileLeaf
+    PreparedWindow fields then local-file-leaf fields
+
+file-leaf is fn (source : FileSource) -> FileLeaf
+  source
+    GroupedFile fields then grouped-file-leaf fields
+    otherwise local-leaf (prepare-file source)
+
 start-piece is fn (
-  (context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), limits : (Int, Int), bounds : (Int, Int, Int, Int), bytes : List Int, containing : (List Int, List (Int, Int)), tickets : List Int),
+  (storage : FileBlocks, bounds : (Int, Int, Int, Int), runs : List (Int, Int, Int), tickets : List Int),
   (target : MemberTarget, position : Int, count : Int)
 ) -> StartPiece
-  member-extents ((limits, bytes), containing)
-    None then NoPiece
-    Some runs then StartReading (target, tickets, position, count, RetainedMap (context, bounds, runs))
+  StartReading (target, tickets, position, count, RetainedMap (storage, bounds, runs))
 
-first-piece is fn (window : FileWindow, (target : MemberTarget, position : Int, count : Int)) -> StartPiece
-  window
-    NoWindow then NoPiece
-    PreparedWindow fields then start-piece (fields, (target, position, count))
+first-piece is fn (leaf : FileLeaf, (target : MemberTarget, position : Int, count : Int)) -> StartPiece
+  leaf
+    NoFileLeaf then NoPiece
+    VerifiedLeaf fields then start-piece (fields, (target, position, count))
 
-apply-piece is fn (
+local-file-run is fn (
   (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), checks : (Int, Int, Int, Int), length : Int, flags : Int),
-  (cursor : FileCursor, result : (Int, Int, Int, Boolean, Int, Int, Int))
-) -> FileStep
-  file-piece ((cursor, region, tickets, layout, metadata, checks, length, flags), result)
+  (logical : Int, physical : Int, start : Int, stop : Int)
+) -> BlockPlan
+  local-run ((region, tickets, layout, metadata, checks, length, flags, logical), (physical, start, stop))
+
+grouped-file-run is fn (
+  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), volume : (Int, Int, Int, Int, Int, Int, Int), grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int), seed : Int, initial : Int, length : Int, flags : Int),
+  (logical : Int, physical : Int, start : Int, stop : Int)
+) -> BlockPlan
+  group-run ((region, tickets, volume, grant, ranges, rows, seed, initial, length, flags, logical), (physical, start, stop))
+
+file-block is fn (storage : FileBlocks, extent : (Int, Int, Int, Int)) -> BlockPlan
+  storage
+    LocalFileBlocks fields then local-file-run (fields, extent)
+    ScannedFileBlocks fields then grouped-file-run (fields, extent)
 
 read-window is fn (
-  (context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), bounds : (Int, Int, Int, Int), runs : List (Int, Int, Int)),
+  (storage : FileBlocks, bounds : (Int, Int, Int, Int), runs : List (Int, Int, Int)),
   (cursor : FileCursor, position : Int, count : Int)
 ) -> FileStep
   filesystems ext4-extents file-window (bounds, (position, count, Some runs))
     None then NoFileStep
-    Some result then apply-piece (context, (cursor, result))
+    Some result then file-piece ((storage, cursor), result)
 
 begin-file is fn (
   (target : MemberTarget, tickets : List Int, position : Int, count : Int, retained : FileMap)
@@ -3248,9 +3340,8 @@ read-piece is fn (next : StartPiece) -> FileStep
     StartReading fields then begin-file fields
 
 start-file-step is fn (target : MemberTarget, (position : Int, count : Int)) -> FileStep
-  source is file-source target
-  window is prepare-file source
-  read-piece (first-piece (window, (target, position, count)))
+  leaf is file-leaf (file-source target)
+  read-piece (first-piece (leaf, (target, position, count)))
 
 pub file-read is fn (target : MemberTarget, request : (Int, Int)) -> FileRead
   observed-step (start-file-step (target, request))
@@ -3274,7 +3365,7 @@ finish-indexed-map is fn (
   (target : MemberTarget, purpose : IndexPurpose, context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), bounds : (Int, Int, Int, Int)),
   (tickets : List Int, runs : List (Int, Int, Int))
 ) -> IndexedFile
-  retained is RetainedMap (context, bounds, runs)
+  retained is RetainedMap (LocalFileBlocks context, bounds, runs)
   purpose
     MapDescription id then IndexMapped (target, retained, id)
     ReadInterval interval then read-indexed-map ((target, tickets, retained), interval)
@@ -4854,14 +4945,14 @@ pub open-file-load is fn (
 
 # TK-DEC-673. Choose the decoder from the retained inode. A bad
 # index cannot become a hole. Keep the provider key across the walk.
-schedule-member-map is fn (
+schedule-local-member is fn (
   (context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), limits : (Int, Int), bounds : (Int, Int, Int, Int), bytes : List Int, containing : (List Int, List (Int, Int)), tickets : List Int),
   (target : MemberTarget, offset : Int, amount : Int, grant : (Int, Int, Int, Optional (Int, Int, Int)))
 ) -> IndexLoad
   fields is (context, limits, bounds, bytes, containing, tickets)
   selection is (target, offset, amount)
   (little (bytes, 6, 2)) = 0
-    true then EndIndex (schedule-file (read-piece (start-piece (fields, selection)), grant))
+    true then EndIndex (schedule-file (read-piece (first-piece (local-file-leaf fields, selection)), grant))
     false then schedule-index (index-file (fields, selection), grant)
 
 prepare-member-load is fn (
@@ -4871,7 +4962,7 @@ prepare-member-load is fn (
   grant is (ticket, stop, space, Some (id, offset, amount))
   prepare-file (file-source target)
     NoWindow then EndIndex NoFileLoad
-    PreparedWindow fields then schedule-member-map (fields, (target, offset, amount, grant))
+    PreparedWindow fields then schedule-local-member (fields, (target, offset, amount, grant))
 
 admit-member-load is fn (
   (target : MemberTarget, id : Int, observed : (Int, Int, Int, Int, Int, Int, Int, Int, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
@@ -4926,8 +5017,8 @@ restart-member-source is fn (
   (target : MemberTarget, retained : FileMap, offset : Int, amount : Int, grant : (Int, Int, Int, Optional (Int, Int, Int)))
 ) -> FileLoad
   source
-    NoFileSource then NoFileLoad
     FileOrigin fields then resume-member-map (fields, (target, retained, offset, amount, grant))
+    otherwise NoFileLoad
 
 # TK-DEC-675. Resolve the map without requesting any file bytes.
 # The same tree traversal checks all metadata before a seek or read.
@@ -4946,7 +5037,7 @@ finish-leaf-map is fn (
 ) -> IndexedFile
   supplied
     None then InvalidIndexedFile
-    Some runs then IndexMapped (target, RetainedMap (context, bounds, runs), id)
+    Some runs then IndexMapped (target, RetainedMap (LocalFileBlocks context, bounds, runs), id)
 
 check-map-geometry is fn (
   (context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), limits : (Int, Int), bounds : (Int, Int, Int, Int), bytes : List Int, containing : (List Int, List (Int, Int)), tickets : List Int),
@@ -4989,7 +5080,7 @@ pub file-collection-map is fn (collection : FileCollection) -> IndexLoad
     otherwise EndIndex NoFileLoad
 
 mapped-ranges is fn (
-  (context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), bounds : (Int, Int, Int, Int), runs : List (Int, Int, Int))
+  (storage : FileBlocks, bounds : (Int, Int, Int, Int), runs : List (Int, Int, Int))
 ) -> Optional List (Int, Int)
   filesystems ext4-extents retained-data (bounds, runs)
 
@@ -5680,8 +5771,8 @@ outside-search? is fn (
 
 fresh-program-grant? is fn (target : MemberTarget, interval : (Int, Int)) -> Boolean
   file-source target
-    NoFileSource then false
     FileOrigin fields then outside-search? (fields, interval)
+    otherwise false
 
 store-program is fn (
   (target : MemberTarget, id : Int, observed : (Int, Int, Int, Int, Int, Int, Int, Int, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
@@ -6053,7 +6144,7 @@ target-demand is fn (target : MemberTarget, window : FileDemand) -> Optional Int
 # TK-DEC-676. Use the complete map of this pinned file after the
 # first collection. Demand excludes the metadata already checked.
 mapped-demand is fn (
-  (context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), bounds : (Int, Int, Int, Int), runs : List (Int, Int, Int)),
+  (storage : FileBlocks, bounds : (Int, Int, Int, Int), runs : List (Int, Int, Int)),
   window : FileDemand
 ) -> Optional Int
   window

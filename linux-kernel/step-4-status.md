@@ -281,9 +281,11 @@ also checks that bitmap before exposing the target slot. The
 [exact search](step-4-root-block.md#searching-the-grouped-root-by-name)
 supports a single plain leaf even where listing would require hash
 cookies. The [component loader](step-4-root-block.md#loading-a-component-across-groups)
-requests the target group's inode bitmap and slot separately. Grouped
-searches are independent. Delegation and regular file reads still use
-local allocation.
+requests the target group's inode bitmap and slot separately. A
+[regular file read](step-4-root-block.md#reading-data-with-a-complete-group-scan)
+can then use the physical data group's bitmap on the same scan.
+Grouped searches are independent. Delegated root searches and
+external extent nodes still use local allocation.
 
 The [root block reader](step-4-root-block.md#mapping-root-data)
 checks inode-resident extents and group zero allocation before
@@ -491,7 +493,7 @@ The [descriptor path](step-4-source-descriptors.md#reading-a-regular-root-member
 requires both an exact byte receipt and the matching target result
 before advancing an alias. Live permission
 checks, user copies, stable media, indexed directories,
-external directory extent nodes, multi-group traversal and file data,
+external directory extent nodes, multi-group traversal and external file maps,
 live partition discovery, queue
 operation, full filesystem validation and a live root mount remain open.
 
