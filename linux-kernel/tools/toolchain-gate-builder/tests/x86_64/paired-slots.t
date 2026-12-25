@@ -107,10 +107,14 @@ owners is startup exec request-owners
 live is owners (admitted, (keys readers, Some source, Some (31, 8)))
 session is policy elf-loads private-image-begin ((reserved, copied), (live, 11, 18, 256, 6))
 read is policy elf-loads private-image-read
-stage is policy elf-loads private-image-stage
-fill is policy elf-loads private-image-zero
-confirm is policy elf-loads private-image-stored
-offer is policy elf-loads private-image-transfer
+# TK-DEC-666. The two readers supply file answers. Neither the
+# storage owner nor the caller reconstructs a piece at confirmation.
+stage is policy elf-loads image-write-begin
+confirm is policy elf-loads image-write-finish
+offer is policy elf-loads image-write-transfer
+no-read : Optional (Int, Int, Int, Int, Int) is None
+no-data : Optional List Int is None
+zero-answer is (ticket is no-read, bytes is no-data)
 front is read-file ((readers, 256), read (session, live))
 eight is empty append 97 append 98 append 99 append 100 append 101 append 102 append 103 append 104
 sixteen is eight concat eight
@@ -123,7 +127,7 @@ more is Some (primary, 128, 104)
 partial is advance ((front, left), (start, left, more))
 whole is advance ((partial, right), (start, right, done))
 first-live is owners (admitted, (keys whole, Some source, Some (31, 8)))
-a is stage ((session, first-live), (answer whole, ((31, 8, 11, 12288), blank)))
+a is stage ((session, first-live), (answer whole, (31, 8, 11, 12288), blank))
 main-tail is stop whole
 second-live is owners (admitted, (keys main-tail, Some source, Some (31, 8)))
 peer-data is Some (secondary, 0, empty append 111 append 107)
@@ -299,18 +303,17 @@ final-result is fn (
 # up to three stack confirmations, then the separate stack inventory.
 exchange is fn (records : List List Int, frames : List List Int) -> (((Optional ((Int, Int, Int, Int, Int, Int, Int, Int), (Boolean, Boolean, Boolean)), List (Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)), Optional (List (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Int, Int, Int), Optional (Int, Int, List Int), Optional ((Int, Int, Int, Int, Int), Int, Int)), Optional ((Int, Int, Int, Int, Int), (Int, Int, Int), List (Int, Int), List (Int, Int, Int, Int, Boolean, Boolean, Boolean), List (Int, Int, Int, Int, Boolean, Boolean, Boolean)))
   count is entry-count records
-  after-a is confirm ((a, first-live), ((11, 8, 41, 0, 0, 232, false), (12288, 4096, 0, 4), at (records, 0)))
-  b is fill ((after-a, second-live), ((31, 8, 12, 20480), blank))
-  after-b is confirm ((b, second-live), ((12, 8, 41, 2, 0, 2, true), (20480, 4096, 1, 5), at (records, 1)))
+  after-a is confirm (a, (first-live, at (records, 0)))
+  b is stage ((after-a, second-live), (zero-answer, (31, 8, 12, 20480), blank))
+  after-b is confirm (b, (second-live, at (records, 1)))
   window is read-file ((main-tail, 256), read (after-b, second-live))
   short is advance ((window, peer-data), (Some (42, 0, 2), peer-data, done))
   third-live is owners (admitted, (keys short, Some source, Some (31, 8)))
-  c is stage ((after-b, third-live), (answer short, (tail-key, blank)))
-  after-c is confirm ((c, third-live), ((13, 5, 42, 0, 0, 2, false), (28672, 4096, 0, 5), at (records, 2)))
-  prior is policy elf-loads observe-slot (4096, at (records, 2))
+  c is stage ((after-b, third-live), (answer short, tail-key, blank))
+  after-c is confirm (c, (third-live, at (records, 2)))
   final-live is owners (admitted, (keys (stop short), Some source, Some (31, 8)))
-  d is fill ((after-c, final-live), (tail-key, prior bytes))
-  after-d is confirm ((d, final-live), ((14, 5, 42, 0, 2, 2, true), (28672, 4096, 2, 5), at (records, 3)))
+  d is stage ((after-c, final-live), (zero-answer, tail-key, at (records, 2)))
+  after-d is confirm (d, (final-live, at (records, 3)))
   prefix is inventory (records select-index (4 .. 7), frames)
   checked is memory image-frames checked-handoff ((31, 8, 11, 73, space page, 3), (prefix rows, prefix targets))
   stored is policy elf-loads private-slot-pages (space page, checked records)

@@ -761,6 +761,9 @@ answers for each of `ElfImage.test_backing_records` and
 `ElfImage.test_write_sequence` remain open.
 The [two-slot test](step-4-runtime-environments.md#driving-the-two-slots-from-the-load-plan)
 now uses the requested file ranges and backing throughout the exchange.
+The [two-reader test](step-4-runtime-environments.md#keeping-both-readers-requests-through-storage)
+also keeps the original requests and rejects an early zero-fill receipt
+even when the preceding page has identical bytes.
 The [final request](step-4-runtime-environments.md#using-only-the-confirmed-stack-pages)
 takes counts and ranges from the completed stack even when the
 reservation includes an unused page.

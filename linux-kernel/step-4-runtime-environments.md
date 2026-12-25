@@ -1950,6 +1950,33 @@ ceiling. The interpreter drives the loader. The compiled objects
 handle storage on ordinary arrays. These checks leave the two
 interrupted compiled loader comparisons open.
 
+### Keeping both readers' requests through storage
+
+The [six-slot caller](tools/toolchain-gate-builder/tests/x86_64/paired-slots.t)
+uses [pending writes](design/elf-placement.md#tk-linux-elf-image-write-001)
+for all four file pieces. The main file still supplies 232 bytes
+through two reads. The interpreter supplies two bytes. Each zero
+fill supplies no file answer. The second fill reuses the interpreter
+page and requires the complete 4,160-byte receipt for ticket 13.
+All four confirmations use only the retained write, current owners
+and a separate observation. The test still supplies the expected
+backing keys and checks its fixed segment layout independently.
+
+The [comparison](tools/toolchain-gate-builder/tests/x86_64/paired_slots.rs)
+checked that tickets 13 and 14 have identical page contents. After
+retirement it substituted the later receipt for the earlier one
+in a copy of the first three observations. Topal refused to offer
+the fourth transfer. This checks ordering independently of the
+stale final inventory case.
+
+The exact `paired_slots::paired_file_and_stack` selection passed in
+591 seconds under the [bounded offline profile](#passing-the-file-offers-to-two-storage-slots).
+It checked the seven transfers, 22 reads, eleven intervals, launch
+positions, descriptor releases, 384 auxiliary bytes and retirement.
+All three construction refusals and nine launch refusals passed.
+This tests the interpreted loader with compiled storage on ordinary
+arrays. Physical mapping and application entry remain open.
+
 ### Distinguishing reader loss from a failed load
 
 The [two readers](tools/device-tree/README.md#check-entry-from-private-reads)

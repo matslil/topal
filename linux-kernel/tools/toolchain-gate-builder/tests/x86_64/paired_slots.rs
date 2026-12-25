@@ -760,6 +760,14 @@ fn paired_file_and_stack() {
         "checked launch positions, releases, confirmed executable, saved vector and retirement"
     );
 
+    // TK-DEC-666. The continuation left the interpreter page unchanged.
+    // The later receipt must never authorize the earlier transfer.
+    assert_eq!(&records[2][HEADER..], &records[3][HEADER..]);
+    let mut early = records[..3].to_vec();
+    early[2] = records[3];
+    assert!(matches!(exchange(&root, &early, &[], None), Reply::Refused));
+    eprintln!("withheld the continuation on a premature zero-fill receipt");
+
     // Alter only copies after retirement. Keep the walk contiguous
     // while filling the guard. All six expected grants are unchanged.
     let mut extra = report.clone();
