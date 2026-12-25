@@ -16,6 +16,34 @@ FUNCTIONS = (b"define internal fastcc void @sample() {\n  ret void\n}\n"
              b"define internal void @topal.main() {\n  call fastcc void @sample()\n  ret void\n}\n")
 
 
+class GroupMapInputChecks(unittest.TestCase):
+    def test_group_map_selection(self):
+        from test_ext4_groups import Ext4Groups, TREE
+
+        case = measure.group_map_case()
+        with patch.object(case, "measure") as build, patch.object(case, "output") as output:
+            case.test_open_map()
+        output.assert_not_called()
+        build.assert_called_once()
+        with patch.object(PublishedComparison, "compare_text") as comparison:
+            Ext4Groups().test_open_map()
+        comparison.assert_called_once()
+        body, libraries, modules, _ = comparison.call_args.args
+        self.assertTrue(comparison.call_args.kwargs["check_file"])
+        self.assertEqual(modules, [measure.CRC, measure.EXT4, measure.DIRECTORY, measure.EXTENTS, TREE])
+        build.assert_called_once_with(measure.PREAMBLE + libraries + body, modules)
+
+    def test_missing_tree_rejected_before_build(self):
+        from test_ext4 import CHECKSUMS, FILESYSTEMS
+
+        case = measure.group_map_case()
+        self.assertFalse(case.with_tree)
+        modules = [measure.CRC, measure.EXT4, measure.DIRECTORY, measure.EXTENTS]
+        with patch.object(case, "measure") as build, self.assertRaises(AssertionError):
+            case.compare_text("", CHECKSUMS + FILESYSTEMS, modules, "", check_file=True)
+        build.assert_not_called()
+
+
 class SegmentInputChecks(unittest.TestCase):
     def test_expected_stdout(self):
         # The original seven-window oracle includes the final newline.

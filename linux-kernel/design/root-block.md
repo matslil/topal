@@ -665,6 +665,15 @@ tickets and the consumed descriptor range before selecting the
 A pathname lookup also requires a completed directory search and
 the full history of tickets used since the scan.
 
+TK-DEC-693 separates an in-progress scan from the snapshot held by
+a directory walk. Retain the checked geometry, original tickets,
+root inode data, grant, reserved intervals and descriptor rows as
+one immutable observation. An incomplete scan cannot start a walk.
+Thread the same snapshot through every directory block, member
+bitmap and inode selection. Recover the exact checked geometry for
+each existing allocation check. The snapshot grants no access and
+does not establish that the backing medium is stable.
+
 ## TK-EXT4-BLOCK-001
 
 TK-DEC-469 reads the [extent map](../knowledge/common/kernel-design.md#lk-core-ext4-006--extents-and-block-allocation)

@@ -508,6 +508,39 @@ hit is result complete
 selected is allocate ((hit, 19, 8), Some (facts, 19, 45056, 8, target-map))
 """)
 
+    def test_scan_snapshot(self):
+        # The same prefix has two possible final rows. Keep independent
+        # walks alive and check each request after completing the other.
+        bits = marked({13, 64})
+        other = descriptor(2, bitmap=43, allocation=62, start=45, width=32,
+                           bitmap_crc=crc32c(bits, SEED))
+        self.search([
+            ("failed? (search (next, name))", "true"),
+            ("query (second-hit, (19, 8))", display(Some((REGION, (19, 63488, 8, 8))))),
+            ("query (first-hit, (19, 8))", display(Some((REGION, (19, 45056, 8, 8))))),
+            ("slot (accept ((first-hit, 19, 8), second-reply), (20, 256))", "None"),
+            ("slot (accept ((second-hit, 19, 8), first-reply), (20, 256))", "None"),
+            ("slot (accept ((first-hit, 19, 8), first-reply), (20, 256))",
+             display(Some((REGION, (20, 49152, 256, 256))))),
+            ("slot (accept ((second-hit, 19, 8), second-reply), (20, 256))",
+             display(Some((REGION, (20, 49152, 256, 256))))),
+        ], self.bind("alternate", other) + """
+other is finish (next, Some (facts, 16, 2112, 32, alternate))
+receive is filesystems ext4 root-walk-return
+result is filesystems ext4 search-result
+query is filesystems ext4 member-map-read
+accept is filesystems ext4 member-map-return
+slot is filesystems ext4 member-read
+mask is Some (facts, 17, 25600, 1024, bitmap)
+block is Some (facts, 18, 102400, 1024, page)
+first-map is receive ((walk, 17, 1024), mask)
+second-map is receive ((search (other, name), 17, 1024), mask)
+first-hit is result (receive ((first-map, 18, 1024), block))
+second-hit is result (receive ((second-map, 18, 1024), block))
+first-reply is Some (facts, 19, 45056, 8, target-map)
+second-reply is Some (facts, 19, 63488, 8, target-map)
+""")
+
     def test_search_crossing(self):
         # The first block already has "bin". Its inode bitmap must
         # stay unavailable until the second group has been checked.

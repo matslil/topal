@@ -864,6 +864,36 @@ pub GroupScan is Union
   InvalidGroups
   GroupRows : (Primary, (Int, Int, Int, Int), (Int, Int, Int, List Int), (Int, Int, Int), List (Int, Int), List (Int, List Int))
 
+# TK-DEC-693. A walk holds one immutable snapshot of the completed
+# scan. There is no next descriptor input or unchecked primary here.
+WalkGroups is Union
+  SavedRows : (Optional ((((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, List Int)), (Int, Int, Int), List (Int, Int), List (Int, List Int))
+
+save-rows is fn (
+  (primary : Primary, tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int))
+) -> WalkGroups
+  absent : Optional ((((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, List Int)) is None
+  primary
+    ChecksummedGeometry info then SavedRows (Some (info, tickets, directory), grant, ranges, rows)
+    otherwise SavedRows (absent, grant, ranges, rows)
+
+restore-rows is fn (
+  (info : (((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int)), tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int)),
+  (grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int))
+) -> GroupScan
+  GroupRows (ChecksummedGeometry info, tickets, directory, grant, ranges, rows)
+
+stored-rows is fn (
+  (snapshot : Optional ((((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, List Int)), grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int))
+) -> GroupScan
+  snapshot
+    None then InvalidGroups
+    Some fields then restore-rows (fields, (grant, ranges, rows))
+
+walk-scan is fn (saved : WalkGroups) -> GroupScan
+  saved
+    SavedRows fields then stored-rows fields
+
 # TK-DEC-494. Each child retains the same allocation observation as
 # its parent. The path names the current and parent inodes, all visited
 # numbers including this directory, and ranges of ancestors only.
@@ -871,8 +901,8 @@ pub GroupScan is Union
 # TK-DEC-499. The last path field is the selected relative directory
 # prefix, empty at the root and ending in a slash below it.
 WalkEntry is Union
-  GroupedDirectory : (GroupScan, WalkQuery)
-  GroupedMember : (GroupScan, InodeMap)
+  GroupedDirectory : (WalkGroups, WalkQuery)
+  GroupedMember : (WalkGroups, InodeMap)
   DirectoryAt : (InodeMap, Root, (Int, Int, List Int, List (Int, Int), List Int), WalkQuery)
 
 directory-path is fn (
@@ -902,10 +932,10 @@ directory-query is fn (
 ) -> WalkQuery
   query
 
-group-query is fn ((scan : GroupScan, query : WalkQuery)) -> WalkQuery
+group-query is fn ((scan : WalkGroups, query : WalkQuery)) -> WalkQuery
   query
 
-group-scan-of is fn ((scan : GroupScan, query : WalkQuery)) -> GroupScan
+group-scan-of is fn ((scan : WalkGroups, query : WalkQuery)) -> WalkGroups
   scan
 
 entry-query is fn (entry : WalkEntry) -> WalkQuery
@@ -2213,19 +2243,20 @@ query-root is fn (entry : RootEntry, query : WalkQuery) -> RootWalk
 # TK-DEC-684. The plan checks root and descriptor tickets on every
 # read. The walk separately retains all bitmap and data tickets.
 begin-grouped is fn (
-  (scan : GroupScan, query : WalkQuery, features : (Int, Int, Int)),
+  (scan : WalkGroups, query : WalkQuery, features : (Int, Int, Int)),
   (length : Int, flags : Int, initial : Int, bytes : List Int)
 ) -> RootWalk
   tickets : List Int is Empty
   rows : List (Int, Int, Int, List Int) is Empty
   supported-size? (features, (length, flags, query-name query))
     false then UnavailableWalk
-    true then walk-plan ((GroupedDirectory (scan, query), 0, length, tickets, rows), grouped-root-block (scan, 0))
+    true then walk-plan ((GroupedDirectory (scan, query), 0, length, tickets, rows), grouped-root-block (walk-scan scan, 0))
 
 grouped-walk is fn (
   (primary : Primary, tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int)),
-  (scan : GroupScan, query : WalkQuery)
+  query : WalkQuery
 ) -> RootWalk
+  scan is save-rows (primary, tickets, directory, grant, ranges, rows)
   walk-group-format primary
     None then UnavailableWalk
     Some features then begin-grouped ((scan, query, features), directory)
@@ -2233,7 +2264,16 @@ grouped-walk is fn (
 grouped-query is fn (scan : GroupScan, query : WalkQuery) -> RootWalk
   scan
     InvalidGroups then UnavailableWalk
-    GroupRows fields then grouped-walk (fields, (scan, query))
+    GroupRows fields then checked-grouped-walk (fields, query)
+
+checked-grouped-walk is fn (
+  (primary : Primary, tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int)),
+  query : WalkQuery
+) -> RootWalk
+  fields is (primary, tickets, directory, grant, ranges, rows)
+  scan-complete? fields
+    false then UnavailableWalk
+    true then grouped-walk (fields, query)
 
 pub grouped-root-walk is fn (scan : GroupScan) -> RootWalk
   grouped-query (scan, ListingNames)
@@ -2374,7 +2414,7 @@ resume-block is fn (
 ) -> RootWalk
   entry
     DirectoryAt fields then walk-plan ((entry, logical, length, tickets, starts), walk-block (fields, logical))
-    GroupedDirectory fields then walk-plan ((entry, logical, length, tickets, starts), grouped-root-block (group-scan-of fields, logical))
+    GroupedDirectory fields then walk-plan ((entry, logical, length, tickets, starts), grouped-root-block (walk-scan (group-scan-of fields), logical))
     GroupedMember fields then UnavailableWalk
 
 resume-position is fn (
@@ -2423,7 +2463,7 @@ pub root-walk-failed? is fn (walk : RootWalk) -> Boolean
 pub RootLookup is Union
   UnavailableLookup
   MissingMember
-  AwaitingMemberMap : (GroupScan, List Int, List Int, Int, Int)
+  AwaitingMemberMap : (WalkGroups, List Int, List Int, Int, Int)
   SelectedMember : (WalkEntry, List Int, List Int, Int, Int)
 
 ordinary-group? is fn ((primary : Primary, group : Int, serial : Int, row : List Int), number : Int) -> Boolean
@@ -2464,7 +2504,7 @@ selected-map is fn (entry : WalkEntry, number : Int) -> InodeMap
     GroupedDirectory fields then UnavailableMap
     GroupedMember fields then grouped-member-map (fields, number)
 
-grouped-member-map is fn ((scan : GroupScan, observation : InodeMap), number : Int) -> InodeMap
+grouped-member-map is fn ((scan : WalkGroups, observation : InodeMap), number : Int) -> InodeMap
   member-map (observation, number)
 
 selected-member is fn (
@@ -2497,7 +2537,7 @@ append-descriptor is fn (seen : List Int, (first : Int, serial : Int)) -> List I
 
 group-hit is fn (
   (primary : Primary, tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int)),
-  (scan : GroupScan, history : List Int, name : List Int, number : Int, hint : Int)
+  (scan : WalkGroups, history : List Int, name : List Int, number : Int, hint : Int)
 ) -> RootLookup
   descriptor is scan-ordinary ((primary, rows), number)
   prior is descriptor-tickets (tickets, rows)
@@ -2506,35 +2546,35 @@ group-hit is fn (
     otherwise UnavailableLookup
 
 choose-grouped is fn (
-  (scan : GroupScan, tickets : List Int, name : List Int), (found : Boolean, number : Int, hint : Int)
+  (scan : WalkGroups, tickets : List Int, name : List Int), (found : Boolean, number : Int, hint : Int)
 ) -> RootLookup
   found
     false then MissingMember
     true then checked-group-hit (scan, (tickets, name, number, hint))
 
 checked-group-hit is fn (
-  scan : GroupScan, (tickets : List Int, name : List Int, number : Int, hint : Int)
+  scan : WalkGroups, (tickets : List Int, name : List Int, number : Int, hint : Int)
 ) -> RootLookup
-  scan
+  walk-scan scan
     InvalidGroups then UnavailableLookup
     GroupRows fields then group-hit (fields, (scan, tickets, name, number, hint))
 
 lookup-grouped is fn (
-  (scan : GroupScan, tickets : List Int, name : List Int), result : Optional (Boolean, Int, Int)
+  (scan : WalkGroups, tickets : List Int, name : List Int), result : Optional (Boolean, Int, Int)
 ) -> RootLookup
   result
     None then UnavailableLookup
     Some found then choose-grouped ((scan, tickets, name), found)
 
 member-map-descriptor is fn (
-  (scan : GroupScan, tickets : List Int, number : Int), ticket : Int
+  (scan : WalkGroups, tickets : List Int, number : Int), ticket : Int
 ) -> Descriptor
   tickets contains-entry ticket
     true then UnavailableDescriptor
-    false then scanned-inode (scan, (number, ticket))
+    false then scanned-inode (walk-scan scan, (number, ticket))
 
 member-map-request is fn (
-  (scan : GroupScan, tickets : List Int, name : List Int, number : Int, hint : Int),
+  (scan : WalkGroups, tickets : List Int, name : List Int, number : Int, hint : Int),
   (ticket : Int, space : Int)
 ) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
   descriptor is member-map-descriptor ((scan, tickets, number), ticket)
@@ -2549,7 +2589,7 @@ pub member-map-read is fn (
     otherwise absent
 
 receive-member-map is fn (
-  (scan : GroupScan, tickets : List Int, name : List Int, number : Int, hint : Int),
+  (scan : WalkGroups, tickets : List Int, name : List Int, number : Int, hint : Int),
   (ticket : Int, space : Int, reply : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
 ) -> RootLookup
   descriptor is member-map-descriptor ((scan, tickets, number), ticket)
@@ -3064,9 +3104,9 @@ containing-map is fn (entry : WalkEntry) -> List Int
     otherwise empty
 
 file-groups is fn (
-  (scan : GroupScan, observation : InodeMap), (tickets : List Int, length : Int, flags : Int, seed : Int, bytes : List Int)
+  (scan : WalkGroups, observation : InodeMap), (tickets : List Int, length : Int, flags : Int, seed : Int, bytes : List Int)
 ) -> FileSource
-  GroupedFile (scan-volume scan, tickets, length, flags, seed, bytes select-index (40 .. 100))
+  GroupedFile (scan-volume (walk-scan scan), tickets, length, flags, seed, bytes select-index (40 .. 100))
 
 local-file-source is fn (
   (table : InodeTable, number : Int, ticket : Int, seed : Int, bytes : List Int),

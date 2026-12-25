@@ -960,6 +960,14 @@ failed stage. The optimized builds remain unverified.
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_groups.py -v Ext4Groups.test_open_map Ext4Groups.test_open_map_identity Ext4Groups.test_open_map_hole Ext4Groups.test_open_map_overlap Ext4Groups.test_open_map_index
 ```
 
+Check [two walks from a shared prefix](../../step-4-root-block.md#sharing-a-completed-group-scan).
+Check the two bitmap offsets and cross the replies before accepting
+the matching slot requests.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_groups.py -f -v Ext4Groups.test_scan_snapshot Ext4Groups.test_walk Ext4Groups.test_search_crossing Ext4Groups.test_component
+```
+
 The [allocation and read cases](test_ext4_blocks.py) reuse the
 [synthetic root](#check-a-root-allocation). Check the staged source
 files and the expected replies first. In the 1 KiB example, bits 57
@@ -2335,6 +2343,27 @@ measurements used a different version of the file owner. A missing
 line or mismatch leaves that identity unconfirmed.
 Stop here for a source question. Agreement covers neither the expected
 answers nor any compiler output or application result.
+
+### Measure the grouped map LLVM text
+
+Use the [grouped file map](../../step-4-root-block.md#sharing-a-completed-group-scan)
+caller from `Ext4Groups.test_open_map`. Review its fixed input and
+the five modules for CRC32C, ext4, directories, extents and external
+trees. The [mock checks](test_ext4_measurement.py) compare the
+caller and ordered modules with the ordinary test before measurement.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_measurement.py -f -v GroupMapInputChecks MeasurementChecks
+```
+
+After the checks pass, the [reader](measure_ext4_queue.py) requests
+only hosted `-O0` LLVM text. It runs assembly and verification with
+`llvm-as` and `opt`, checks the manifest and prints counts. No
+application runs. For behavior use the original grouped file cases.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/measure_ext4_queue.py --group-map
+```
 
 ### Measure the child read LLVM text
 

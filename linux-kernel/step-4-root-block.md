@@ -1518,6 +1518,47 @@ regressions in that batch did not run. The shared index state
 and original caller setup are restored. External nodes for
 grouped files and live storage remain open.
 
+## Sharing a completed group scan
+
+[TK-DEC-693](design/root-block.md#tk-ext4-groups-001) keeps one
+snapshot of a completed scan in the walk, the pending inode bitmap
+request and the checked member. A private optional tuple holds the
+checksummed geometry, root tickets and directory. The descriptor rows,
+reservations and grant travel alongside it. Only a complete scan enters
+the walk. Restoring those fields uses the same block, bitmap and slot
+checks as the original scan.
+
+The [snapshot test](tools/device-tree/test_ext4_groups.py) completes
+one prefix with two different final descriptors. Both walks find
+`shell` at inode 141. On ticket 19 the first requests the bitmap
+at byte 45,056 and the other at 63,488. Both reject the other's reply
+even though the bitmap bytes agree. Each matching reply selects the
+same inode slot at byte 49,152. The incomplete prefix yields no walk.
+
+The [hosted measurement](tools/device-tree/measure_ext4_queue.py)
+uses the original [map caller](#preparing-a-grouped-file-map-before-reading)
+and five modules. It checks the source, dependencies, target, profile
+and LLVM digest. Only the ext4 module changed between these builds.
+
+| Walk representation | Input SHA-256 | LLVM bytes at `-O0` | Internal fastcc definitions |
+| --- | --- | ---: | ---: |
+| Full scan at `61c3ea100d64` | `2d1a4f8871b0147a82211e003921ca5ae4bd9e82919cd9327c0a90ebb7a60667` | 15,323,540 | 621 |
+| Saved rows | `e480b3be06170a8e484f3c92754b7b49b5ac203743015fe32ac9c2d8a8f61ebd` | 12,690,117 | 627 |
+
+A first layout put the descriptor rows inside the optional tuple.
+Both interpreters accepted it but the compiler rejected the classifier.
+With the rows alongside the tuple the unchanged first map comparison
+passed both interpreters and both hosted x86-64 builds, artifact and
+result checks. The identity case still exceeded 60 seconds during its
+`-O2` build after passing both interpreters and `-O0`. The text sizes
+do not establish a cause or measure executable size.
+
+The new snapshot, two-block listing, exact search across groups
+and component loader passed all four modes. The seven [measurement
+checks](tools/device-tree/test_ext4_measurement.py) passed, including
+a comparison with the executable caller and a missing tree control.
+These tests use synthetic blocks and leave live media unverified.
+
 ## Mapping root data
 
 [TK-EXT4-BLOCK-001](design/root-block.md#tk-ext4-block-001) starts from

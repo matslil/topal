@@ -145,6 +145,23 @@ def segment_case(*, optimized=False):
     return SegmentText("test_from_name")
 
 
+def group_map_case():
+    from test_ext4 import CHECKSUMS, FILESYSTEMS
+    from test_ext4_groups import Ext4Groups, TREE
+
+    class GroupMapText(Measurement, Ext4Groups):
+        def compare_text(self, body, libraries, modules, answer, *, check_file=False):
+            self.assertFalse(self.measured)
+            self.assertTrue(check_file and self.with_tree)
+            self.assertEqual(libraries, CHECKSUMS + FILESYSTEMS)
+            self.assertEqual(modules, [CRC, EXT4, DIRECTORY, EXTENTS])
+            # Ext4Groups adds the index reader for this caller. Check the
+            # same five inputs before entering the hosted text builder.
+            self.measure(PREAMBLE + libraries + body, [*modules, TREE])
+
+    return GroupMapText("test_open_map")
+
+
 def child_case(arguments):
     cases = {
         (): "test_child_read",
@@ -153,7 +170,7 @@ def child_case(arguments):
     }
     method = cases.get(arguments)
     if method is None:
-        sys.exit("Expected no arguments, --publication, --retry or --segments [--optimized].")
+        sys.exit("Expected no arguments, --publication, --retry, --group-map or --segments [--optimized].")
 
     class ReadText(Measurement, queue.Ext4QueuePath):
         pass
@@ -165,6 +182,8 @@ if __name__ == "__main__":
     arguments = tuple(sys.argv[1:])
     if arguments in (("--segments",), ("--segments", "--optimized")):
         case = segment_case(optimized="--optimized" in arguments)
+    elif arguments == ("--group-map",):
+        case = group_map_case()
     else:
         case = child_case(arguments)
     run = case.run(unittest.TestResult())
