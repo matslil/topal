@@ -655,6 +655,22 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   IndexedFile.test_receipts IndexedFile.test_sparse
 ```
 
+## Schedule an indexed VFS read
+
+The [grant comparison](test_ext4_indexed_file.py) uses the same
+five modules as the direct read. The VFS comparison adds only the
+[immutable file owner](../../kernel/vfs/immutable-file.t).
+Check the exact initial view, EOF clipping, the two index requests,
+the first private piece, the remaining window, both data requests
+and the final transfer with unchanged shared position. The
+[scheduled result](../../step-4-root-block.md#scheduling-an-indexed-vfs-window)
+also distinguishes unavailable, failed and cancelled loads.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_indexed_file.py -f -v \
+  IndexGrants.test_schedule IndexedLoad.test_vfs
+```
+
 ## Check the data ranges of an open file
 
 Review the [inode leaf cases](test_ext4_extents.py) and the [open

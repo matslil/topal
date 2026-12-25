@@ -237,8 +237,9 @@ checks each child against the inode seed before returning the
 initialized runs and occupied ranges.
 The [indexed regular-file path](step-4-root-block.md#reading-an-indexed-regular-file)
 checks each node's bitmap allocation and carries the lookup and
-walk tickets into the direct file cursor. Scheduled reads and ELF
-sizing for these files still need to account for the tree walk.
+walk tickets into the direct file cursor. A [scheduled VFS read](step-4-root-block.md#scheduling-an-indexed-vfs-window)
+shares that step and consumes one grant for metadata and data.
+Open descriptions and ELF sizing still need to account for the walk.
 The [root block reader](step-4-root-block.md#mapping-root-data)
 checks inode-resident extents and group zero allocation before
 accepting one full synthetic directory block. The [directory reader](step-4-root-block.md#checking-the-first-directory-block)

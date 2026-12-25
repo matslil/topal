@@ -710,6 +710,22 @@ a hole or EOF. Keep this explicit reader separate from path lookup,
 sparse seek and ELF ticket planning until those owners account for
 the additional I/O.
 
+TK-DEC-672 schedules the index checks for a [direct VFS window](#tk-ext4-file-load-001).
+Require the matching member view and an exact nonempty range before
+starting. Retain the next ticket, exclusive end and block space.
+Each bitmap or node needs one usable ticket and a full block of
+space. Waiting preserves the request. Missing or contradictory
+delivery gives a read failure. A mismatched receipt or exhausted
+grant gives an unavailable load. Cancellation discards the pending
+index. Terminal results ignore later index reports.
+
+When no index request remains, take the resulting ordinary file
+load. Start it with the original file step and the unspent grant,
+including the consumed ticket history. The data owner follows
+the existing piece confirmation and cancellation rules. The VFS
+still verifies the final application transfer. This handoff applies
+to a single member. It does not size a program's full set of reads.
+
 ## TK-EXT4-DIRECTORY-001
 
 TK-DEC-473 uses [linear directory blocks](../knowledge/common/kernel-design.md#lk-core-ext4-007--linear-directory-blocks)

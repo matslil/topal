@@ -1045,8 +1045,42 @@ methods, 17 inode map methods and original partial file read also
 passed. Topal lint passed on all three filesystem modules.
 
 These are synthetic local-group observations. Live device ownership,
-external directory maps, multi-group allocation, scheduled VFS reads,
-sparse seeks and ELF sizing for indexed files remain open.
+external directory maps, multi-group allocation, sparse seeks and
+ELF sizing for indexed files remain open.
+
+### Scheduling an indexed VFS window
+
+[TK-DEC-672](design/root-block.md#tk-ext4-indexed-file-001) shares
+the finished file step with the [ordinary loader](kernel/filesystems/ext4.t).
+The index scheduler takes a verified VFS window and the ticket grant.
+It consumes one ticket per accepted bitmap or node. Once the last
+node passes, the file loader receives the same cursor and unused
+capacity. The caller takes that load when there is no further index
+request. Later index reports cannot consume a file data ticket.
+
+The [six-module comparison](tools/device-tree/README.md#schedule-an-indexed-vfs-read)
+opened a synthetic 1,027-byte member and asked for ten bytes at
+1,022. The [VFS](kernel/vfs/immutable-file.t) requested five bytes.
+Tickets 18 and 19 covered the bitmap and node 32. The first piece
+held two zeros. The VFS withheld delivery and requested the last
+three bytes at 1,024. The original grant had two remaining tickets.
+Those covered the bitmap and block 30. After both pieces matched,
+the file load completed. A separate exact copy receipt published
+the two zeros and `abc`. The positional read left the shared offset
+at zero.
+
+The [grant cases](tools/device-tree/test_ext4_indexed_file.py)
+checked 22 answers. Waiting preserved both selections. An exhausted
+grant, stale generation or crossed reply left no usable load.
+Contradictory or missing delivery reported a read failure. A later
+receipt could not reverse cancellation.
+
+Both scheduled methods passed directory and file interpretation,
+hosted x86-64 builds, manifests and exact results at `-O0` and
+`-O2` under 512 MiB. The five direct cases also passed with the
+shared step. This covers one member and a synthetic copy receipt.
+Open-description scheduling, program storage budgets and live
+application delivery remain separate obligations.
 
 ## Mapping root data
 

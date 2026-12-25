@@ -3,12 +3,15 @@
 import struct
 import unittest
 
+from published_directory import VFS_LIBRARY
 from test_crc32c import crc32c
 from test_device_tree import Some, display
 from test_ext4_file import READ, plan, result
+from test_ext4_file_load import version
 from test_ext4_inode import GENERATION, inode, inode_seed
 from test_ext4_lookup import LookupComparison
 from test_ext4_tree import TREE, index, prefix
+from test_immutable_file import FILE, MAX, data
 
 
 START = """
@@ -38,9 +41,15 @@ def external(rows, *, depth=0, owner=13):
     return data + struct.pack("<I", crc32c(data, seed))
 
 
-class IndexedFile(LookupComparison):
+class IndexedComparison(LookupComparison):
+    with_vfs = False
+
     def compare_text(self, body, libraries, modules, answer, *, check_file=False):
-        super().compare_text(body, libraries, [*modules, TREE], answer, check_file=check_file)
+        sources = [*modules, TREE]
+        if self.with_vfs:
+            sources.append(FILE)
+            libraries += VFS_LIBRARY
+        super().compare_text(body, libraries, sources, answer, check_file=check_file)
 
     def compare_member(self, cases, extra="", *, mapping=None, blocks=(30, 32),
                        position=1, count=10, length=5, child=None, mode=0o100644):
@@ -56,6 +65,8 @@ class IndexedFile(LookupComparison):
         control = ("filesystems ext4-tree tree-request invalid", "None")
         self.selected([control, *cases], source + extra, blocks=blocks)
 
+
+class IndexedFile(IndexedComparison):
     def test_delivery(self):
         self.compare_member([
             ("unavailable? (read-file (member, (1, 10)))", "true"),
@@ -165,6 +176,128 @@ allocated is reply ((later, 22, 1024), Some (facts, 22, 3072, 1024, bitmap))
 received is reply ((allocated, 23, 1024), Some (facts, 23, 30720, 1024, payload))
 """, mapping=index((1, 32), (3, 33)), child=external([(1, 1, 30)]),
                             blocks=(29, 30, 32, 33), position=1022, count=6, length=4096)
+
+
+# TK-DEC-672. The metadata owner spends the first two tickets, then
+# the existing file loader checks the VFS receipts and storage reports.
+SCHEDULE = """
+schedule is filesystems ext4 index-load
+pending is filesystems ext4 index-load-request
+advance-index is filesystems ext4 index-load-return
+cancel-index is filesystems ext4 cancel-index-load
+handoff is filesystems ext4 index-load-file
+phase is filesystems ext4 file-load-phase
+ask-block is filesystems ext4 file-load-request
+resume is filesystems ext4 file-load-return
+piece is filesystems ext4 file-load-piece
+confirm is filesystems ext4 file-load-accept
+missing : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int) is None
+waiting is (waiting is true, delivered is missing)
+failure is (waiting is false, delivered is missing)
+mask is (waiting is false, delivered is Some (facts, 18, 3072, 1024, bitmap))
+node is (waiting is false, delivered is Some (facts, 19, 32768, 1024, child))
+"""
+STEPS = """
+scheduled is schedule ((member, interval), (18, 22, 1024))
+mapped is advance-index (scheduled, mask)
+completed is advance-index (mapped, node)
+ready is handoff completed
+"""
+
+
+class IndexedLoad(IndexedComparison):
+    with_vfs = True
+
+    def test_vfs(self):
+        view = version(1027)
+        wanted = bytes(2) + b"abc"
+        source = SCHEDULE + f"""
+member-view is filesystems ext4 member-view
+attach is vfs immutable-file range-open
+prepare is vfs immutable-file range-prepare
+state is vfs immutable-file range-state
+window is vfs immutable-file range-request
+collect-piece is vfs immutable-file range-receive
+offer is vfs immutable-file range-transfer
+publish is vfs immutable-file range-finish
+answer is vfs immutable-file range-reply
+attached is attach ((42, {MAX}, 256), (member-view member, Some {display(view)}))
+planned is prepare (state attached, ((42, 1), Some 1022, 10, Some 5))
+interval is window planned
+""" + STEPS + f"""
+partial is collect-piece (planned, piece ready)
+later is confirm (ready, (piece ready, window partial))
+mask-data is (waiting is false, delivered is Some (facts, 20, 3072, 1024, bitmap))
+next-block is resume (later, mask-data)
+content is (waiting is false, delivered is Some (facts, 21, 30720, 1024, payload))
+offered is resume (next-block, content)
+all-pieces is collect-piece (partial, piece offered)
+done is confirm (offered, (piece offered, window all-pieces))
+copied : List Int is {display(wanted)}
+published is publish (all-pieces, Some copied)
+"""
+        self.compare_member([
+            ("interval", display(Some((view, 1022, 5)))),
+            ("pending scheduled", plan(18, 3)),
+            ("pending mapped", plan(19, 32)),
+            ("pending completed", "None"),
+            ("phase ready", "FileLoadOffering"),
+            ("piece ready", display(Some((view, 1022, bytes(2))))),
+            ("offer partial", "None"),
+            ("window partial", display(Some((view, 1024, 3)))),
+            ("ask-block later", plan(20, 3)),
+            ("ask-block next-block", plan(21, 30)),
+            ("piece offered", display(Some((view, 1024, b"abc")))),
+            ("phase done", "FileLoadComplete"),
+            ("offer all-pieces", display(Some(wanted))),
+            ("answer published", data(1022, wanted, 0)),
+        ], source, mapping=index((1, 32)), child=external([(1, 1, 30)]), length=1027)
+
+
+class IndexGrants(IndexedComparison):
+    def test_schedule(self):
+        view = version(5)
+        old = (*view[:5], view[5] + 1, *view[6:])
+        setup = SCHEDULE + f"""
+verified is {display(view)}
+interval is Some (verified, 0, 5)
+stale is Some ({display(old)}, 0, 5)
+grant is (18, 22, 1024)
+absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+""" + STEPS + """
+contradiction is (waiting is true, delivered is Some (facts, 18, 3072, 1024, bitmap))
+stopped is cancel-index mapped
+exhausted is schedule ((member, interval), (18, 19, 1024))
+no-data is schedule ((member, interval), (18, 20, 1024))
+no-next is advance-index (exhausted, mask)
+no-block is advance-index (advance-index (no-data, mask), node)
+"""
+        unavailable = [
+            "schedule ((member, absent), grant)",
+            "schedule ((member, stale), grant)",
+            "schedule ((member, Some (verified, 1, 5)), grant)",
+            "schedule ((member, Some (verified, 0, 0)), grant)",
+            "schedule ((member, interval), (17, 22, 1024))",
+            "schedule ((member, interval), (18, 18, 1024))",
+            "schedule ((member, interval), (18, 22, 1023))",
+            "advance-index (scheduled, node)",
+            "no-next", "no-block",
+        ]
+        self.compare_member([
+            *((f"phase (handoff ({expr}))", "FileLoadUnavailable") for expr in unavailable),
+            ("pending scheduled", plan(18, 3)),
+            ("pending (advance-index (scheduled, waiting))", plan(18, 3)),
+            ("pending (advance-index (mapped, waiting))", plan(19, 32)),
+            ("pending no-next", "None"),
+            ("pending no-block", "None"),
+            ("phase (handoff (advance-index (scheduled, contradiction)))", "FileLoadReadFailed"),
+            ("phase (handoff (advance-index (mapped, failure)))", "FileLoadReadFailed"),
+            ("phase (handoff stopped)", "FileLoadCancelled"),
+            ("phase (handoff (advance-index (stopped, node)))", "FileLoadCancelled"),
+            ("phase ready", "FileLoadWaiting"),
+            ("ask-block ready", plan(20, 3)),
+            ("ask-block (handoff (advance-index (completed, failure)))", plan(20, 3)),
+        ], setup)
 
 
 if __name__ == "__main__":
