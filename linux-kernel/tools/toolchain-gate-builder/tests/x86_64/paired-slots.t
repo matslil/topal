@@ -169,10 +169,10 @@ released is note (acquired unassigned, (0, Some (1, 1), Some false))
 closed is note (released, (2, Some (2, 1), Some true))
 entry is vfs descriptors slots-entry
 visible is vfs descriptors slots-executable
-startup-result is vfs descriptors slots-confirm-installation
+startup-result is vfs descriptors slots-confirm-launch
 no-entries : List Optional (Int, Int, Int, Boolean) is Empty
 no-images : List Optional (Int, Int, Int, Int, Int, Int) is Empty
-unobserved : Optional (List (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Int, Int, Int), Optional (Int, Int, List Int)) is None
+unobserved : Optional (List (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Int, Int, Int), Optional (Int, Int, List Int), Optional ((Int, Int, Int, Int, Int), Int, Int)) is None
 
 write-stack is startup exec stack-stage
 accept-stack is startup exec stack-stored
@@ -181,6 +181,17 @@ no-facts : Optional (Int, Int, Int, Int, Int, Int, Int, Int) is None
 no-words : List (Int, Int, Int) is Empty
 no-transfer is (no-facts, no-words)
 no-approval : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int) is None
+
+# Preserve the independently checked program decision in the reply.
+program-of is fn (
+  (key : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int), space : (Int, Int, Int, Int, Int), initial : Int, position : Int, bytes : List Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)
+  Some key
+
+launch-key is fn (launch : Optional (((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int), (Int, Int, Int, Int, Int), Int, Int, List Int)) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)
+  launch
+    None then no-approval
+    Some fields then program-of fields
 
 # Each mapping row starts with eight retained fields and the observed
 # provider and grant. Seven target fields precede the page read.
@@ -249,7 +260,7 @@ confirmed is fn (
 
 # Four file confirmations, a current three-slot file inventory,
 # up to three stack confirmations, then the separate stack inventory.
-exchange is fn (records : List List Int, frames : List List Int) -> (((Optional (Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)), Optional (List (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Int, Int, Int), Optional (Int, Int, List Int)))
+exchange is fn (records : List List Int, frames : List List Int) -> (((Optional (Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)), Optional (List (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Int, Int, Int), Optional (Int, Int, List Int), Optional ((Int, Int, Int, Int, Int), Int, Int)))
   count is entry-count records
   after-a is confirm ((a, first-live), ((11, 8, 41, 0, 0, 232, false), (12288, 4096, 0, 4), at (records, 0)))
   b is fill ((after-a, second-live), ((31, 8, 12, 20480), blank))
@@ -280,21 +291,26 @@ exchange is fn (records : List List Int, frames : List List Int) -> (((Optional 
   after-top is accept-stack ((top, plan), at (records, 9))
   required is startup exec stack-requirements (after-top, plan)
   verified is confirmed (required, (records, frames))
-  pages is startup exec stack-slot-pages (plan, (verified records) select-index (3 .. 6))
-  report is (last is Some key2, pages is pages, access is access, runs is verified runs)
-  approved is startup exec stack-approval ((after-top, plan), (report, granted))
-  outcome is vfs descriptors slots-finish-installation (before, (prepared, closed, approved, verified owner))
+  # TK-DEC-657, TK-DEC-658. Supply the delivery prefix and the entire
+  # final observation. Only the kernel splits the file and stack slots.
+  report is (last is Some key2, access is access, files is checked records, approval is granted)
+  launch is startup exec stack-launch ((after-top, plan), (report, verified))
+  approved is launch-key launch
+  outcome is vfs descriptors slots-finish-launch (before, (prepared, closed, launch))
   decision is vfs descriptors slots-result-plan outcome
   current is table decision
   slots is no-entries append (entry (current, 0)) append (entry (current, 1)) append (entry (current, 2))
   waiting is vfs descriptors slots-result-image outcome
+  positions is vfs descriptors slots-launch-request waiting
   short-receipt is vfs descriptors slots-confirm-startup (waiting, (31, 8, true))
-  crossed is startup-result (short-receipt, ((31, 8, 11, 73, 90), true))
-  running is startup-result (crossed, (construction, true))
+  crossed is startup-result (short-receipt, (((31, 8, 11, 73, 90), 28674, 56848), true))
+  main-entry is startup-result (crossed, ((construction, 20481, 56848), true))
+  moved is startup-result (main-entry, ((construction, 28674, 56832), false))
+  running is startup-result (moved, ((construction, 28674, 56848), true))
   prior-images is no-images append (visible waiting) append (visible short-receipt) append (visible crossed)
-  images is prior-images append (visible running)
-  vector is startup exec confirmed-auxv (proposal, visible running)
-  observed is Some (vfs descriptors slots-releases decision, slots, images, vector)
+  images is prior-images append (visible main-entry) append (visible moved) append (visible running)
+  vector is vfs descriptors slots-launch-auxv running
+  observed is Some (vfs descriptors slots-releases decision, slots, images, vector, positions)
   # Construct only the requested 512-word offer.
   count
     <= 0 then ((offer (a, first-live), no-approval), unobserved)
@@ -309,13 +325,13 @@ exchange is fn (records : List List Int, frames : List List Int) -> (((Optional 
     <= 13 then ((no-transfer, approved), observed)
     otherwise ((no-transfer, no-approval), unobserved)
 
-request-rows is fn (rows : List List Int, count : Int) -> (((Optional (Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)), Optional (List (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Int, Int, Int), Optional (Int, Int, List Int)))
+request-rows is fn (rows : List List Int, count : Int) -> (((Optional (Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)), Optional (List (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Int, Int, Int), Optional (Int, Int, List Int), Optional ((Int, Int, Int, Int, Int), Int, Int)))
   none : List List Int is Empty
   raw is rows select-index (0 .. count)
   records is raw fold none { result, row } result append (decode row)
   exchange (records, rows select-index (count .. (entry-count rows)))
 
-solve is fn (text : String) -> (((Optional (Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)), Optional (List (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Int, Int, Int), Optional (Int, Int, List Int)))
+solve is fn (text : String) -> (((Optional (Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)), Optional (List (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Boolean), List Optional (Int, Int, Int, Int, Int, Int), Optional (Int, Int, List Int), Optional ((Int, Int, Int, Int, Int), Int, Int)))
   rows is std parse integer-rows text
   size is entry-count rows
   size

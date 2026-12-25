@@ -1517,6 +1517,35 @@ cases passed both interpreter modes and the builds, manifests and
 results at `-O0` and `-O2` under 512 MiB with swap disabled.
 Live adoption, real access decisions and startup remain open.
 
+### Checking the launch request from the paired loader
+
+The [paired caller](tools/toolchain-gate-builder/tests/x86_64/paired-slots.t)
+supplies the file inventory used for delivery and the complete final
+handoff to [the startup module](kernel/arch/x86_64/startup/exec.t).
+The module selects the stack suffix after three file pages here
+and after four in the [separate comparison](#retaining-the-entry-from-the-approved-stack).
+The caller now reads the auxiliary bytes from the running image.
+It supplies no entry proposal when retrieving them.
+
+The [Rust comparison](tools/toolchain-gate-builder/tests/x86_64/paired_slots.rs)
+requires the five construction fields and both positions before
+confirmation. It checks visibility at six points, from commit through
+the matching receipt. A receipt naming only the generation, a stale
+construction, the main entry and a failure at a different stack
+position must all leave the executable hidden. On refusal, every
+observation must show the original executable with no new request
+or auxiliary bytes.
+
+The exact `paired_slots::paired_file_and_stack` selection passed in
+421 seconds under the [bounded Cargo profile](#passing-the-file-offers-to-two-storage-slots).
+It confirmed seven transfers, startup at 28674 with stack position
+56848 and the full 384 bytes. All seven [previous refusals](#applying-the-checked-handoff-to-the-descriptor-table)
+passed. The eighth changed the first file byte in both inventory
+and page read while leaving the original confirmation intact.
+Despite agreeing with each other, the two observations failed to
+authorize replacement. The test used copies after retirement.
+It establishes no live mapping, process entry or byte delivery.
+
 ### Distinguishing reader loss from a failed load
 
 The [two readers](tools/device-tree/README.md#check-entry-from-private-reads)

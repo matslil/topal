@@ -199,10 +199,10 @@ fn descriptor(value: &Value) -> (u64, u64, u64, bool) {
     )
 }
 
-// TK-DEC-656. Compare the release order, surviving alias, executable
-// visibility and auxiliary data independently of the Topal proposal.
+// TK-DEC-656 through TK-DEC-658. Compare the release order, surviving
+// alias, waiting request, visible identities and published vector.
 fn check_installation(value: &Value, accepted: bool) {
-    let fields = tuple(value, 4);
+    let fields = tuple(value, 5);
     let drops: Vec<_> = list(&fields[0]).iter().map(descriptor).collect();
     let slots: Vec<_> = list(&fields[1])
         .iter()
@@ -213,20 +213,35 @@ fn check_installation(value: &Value, accepted: bool) {
         .map(|v| optional(v).map(|id| tuple(id, 6).iter().map(number).collect::<Vec<_>>()))
         .collect();
     let vector = optional(&fields[3]);
+    let request = optional(&fields[4]);
     let alias = Some((1, 1, 2, false));
     if !accepted {
         assert!(drops.is_empty());
         assert_eq!(slots, [Some((0, 1, 1, true)), alias, Some((2, 2, 1, true))]);
-        assert_eq!(images, vec![Some(vec![31, 7, 42, 42, 5, 2024544]); 4]);
+        assert_eq!(images, vec![Some(vec![31, 7, 42, 42, 5, 2024544]); 6]);
         assert!(vector.is_none());
+        assert!(request.is_none());
         return;
     }
     assert_eq!(drops, [(0, 1, 1, false), (2, 2, 1, true)]);
     assert_eq!(slots, [None, alias, None]);
     assert_eq!(
         images,
-        [None, None, None, Some(vec![31, 8, 42, 42, 8, 32768])]
+        [
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some(vec![31, 8, 42, 42, 8, 32768])
+        ]
     );
+    let launch = tuple(request.expect("missing startup positions"), 3);
+    let owner: Vec<_> = tuple(&launch[0], 5).iter().map(number).collect();
+    assert_eq!(owner, [31, 8, 11, 73, 91]);
+    // The interpreter begins two bytes into its page. The program's
+    // main entry 20481 remains in the auxiliary vector below.
+    assert_eq!([number(&launch[1]), number(&launch[2])], [28674, 56848]);
     let auxv = tuple(vector.expect("missing confirmed vector"), 3);
     assert_eq!([number(&auxv[0]), number(&auxv[1])], [31, 8]);
     let bytes: Vec<_> = list(&auxv[2])
@@ -418,7 +433,9 @@ fn paired_file_and_stack() {
     assert_eq!(output.read(&mut [0]).unwrap(), 0);
     assert!(caller.0.wait().unwrap().success());
     inactive.retire();
-    eprintln!("checked descriptor releases, confirmed executable, auxiliary vector and retirement");
+    eprintln!(
+        "checked launch positions, releases, confirmed executable, saved vector and retirement"
+    );
 
     // Alter only copies after retirement. Keep the walk contiguous
     // while filling the guard. All six expected grants are unchanged.
@@ -478,6 +495,16 @@ fn paired_file_and_stack() {
     ));
     pages[4].grant = original;
     pages[4].retained[7] = original;
+    // A changed file inventory and page read can agree with each
+    // other while contradicting the original file confirmation.
+    let mut changed_file = records.clone();
+    changed_file[4][HEADER] ^= 1;
+    pages[0].data[0] ^= 1;
+    assert!(matches!(
+        exchange(&root, &changed_file, &pages, Some(&report)),
+        Reply::Refused
+    ));
+    pages[0].data[0] ^= 1;
     // The stack plan still has to agree even if both reads change.
     records[11][HEADER + WIDTH - 1] = 1;
     pages[4].data[WIDTH - 1] = 1;
