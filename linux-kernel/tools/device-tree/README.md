@@ -864,6 +864,14 @@ data on a flexible two-group volume even with a valid inode bitmap.
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_groups.py -f -v Ext4Groups.test_prefix Ext4Groups.test_layouts Ext4Groups.test_local
 ```
 
+For the [descriptor scan](../../step-4-root-block.md#accounting-for-movable-group-metadata),
+check each request and the first point where the full layout is
+available. An earlier table can overlap a later backup header.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_groups.py -f -v Ext4Groups.test_scan Ext4Groups.test_overlap Ext4Groups.test_future_prefix Ext4Groups.test_ordinary
+```
+
 The [allocation and read cases](test_ext4_blocks.py) reuse the
 [synthetic root](#check-a-root-allocation). Check the staged source
 files and the expected replies first. In the 1 KiB example, bits 57

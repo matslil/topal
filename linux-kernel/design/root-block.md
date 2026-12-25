@@ -618,6 +618,24 @@ insufficient to exclude metadata from data reads. Keep the
 its file and index consumers. Reading an inode table alone remains
 a distinct observation.
 
+TK-DEC-682 starts the scan with an [allocated root](#tk-ext4-allocation-001).
+Reuse its first descriptor. Bind a caller grant of consecutive tickets
+and a descriptor byte budget to the remaining groups. Reject a short
+grant or a collision with any of the four original tickets. Publish
+one exact [descriptor request](#tk-ext4-descriptor-001) at a time,
+in group order. An absent, stale or invalid reply invalidates the
+scan. Completion requires every descriptor, including groups with
+uninitialized bitmaps.
+
+Check each pair of bitmaps and whole inode table against the volume
+and, without FLEX_BG, its own group. Retain every nonempty fixed
+prefix and all three movable ranges as disjoint half-open intervals.
+Check a later prefix against earlier movable metadata too. Retain
+each group's bitmap location, checksum halves and initialization
+flags separately in group order. Reservation of an uninitialized
+object permits no use of its contents. This scan reads no backup
+bytes and cannot establish their integrity or a stable device view.
+
 ## TK-EXT4-BLOCK-001
 
 TK-DEC-469 reads the [extent map](../knowledge/common/kernel-design.md#lk-core-ext4-006--extents-and-block-allocation)

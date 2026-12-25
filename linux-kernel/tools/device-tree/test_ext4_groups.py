@@ -73,6 +73,87 @@ locate is filesystems ext4 root-block
             ("locate (entry, 0)", "NoRootBlock"),
         ], self.root(row), fields={"header": sealed(SMALL | {0: 128, 4: 122, 96: 0x242})})
 
+    def volume(self, cases, extra="", *, changes=None, physical=25, block_crc=0):
+        row = descriptor(bitmap=3, allocation=4, bitmap_crc=BITMAP_CRC,
+                         block_crc=block_crc, width=32)
+        fields = SMALL | {0: 192, 4: 186, 96: 0x242} | (changes or {})
+        setup = self.root(row, physical) + """
+begin is filesystems ext4 group-scan
+ask is filesystems ext4 group-scan-read
+finish is filesystems ext4 group-scan-return
+ready? is filesystems ext4 groups-ready?
+start is begin (entry, (15, 17, 32))
+"""
+        self.compare_headers(cases, setup + extra, fields={"header": sealed(fields)})
+
+    def test_scan(self):
+        one = descriptor(1, bitmap=25, allocation=26, start=27, width=32)
+        two = descriptor(2, bitmap=43, allocation=44, start=45, width=32, flags=7)
+        self.volume([
+            ("ask start", "Some ((7, 3, 1048576, 2097152, 512, 512), (15, 2080, 32, 32))"),
+            ("ready? start", "false"),
+            ("ask next", "Some ((7, 3, 1048576, 2097152, 512, 512), (16, 2112, 32, 32))"),
+            ("ready? next", "false"),
+            ("ready? done", "true"),
+            ("ask done", "None"),
+            ("finish (done, second)", "InvalidGroups"),
+            ("finish (next, first)", "InvalidGroups"),
+            ("finish (start, missing)", "InvalidGroups"),
+            ("begin (entry, (15, 16, 32))", "InvalidGroups"),
+            ("begin (entry, (14, 17, 32))", "InvalidGroups"),
+            ("begin (entry, (15, 17, 31))", "InvalidGroups"),
+        ], self.bind("one", one) + self.bind("two", two) + """
+missing : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int) is None
+first is Some (facts, 15, 2080, 32, one)
+second is Some (facts, 16, 2112, 32, two)
+next is finish (start, first)
+done is finish (next, second)
+""")
+
+    def test_overlap(self):
+        # Each of these descriptors has a fresh checksum for its actual fields.
+        rows = [
+            descriptor(1, bitmap=24, allocation=25, start=24, width=32),
+            descriptor(1, bitmap=8, allocation=26, start=27, width=32),
+            descriptor(1, bitmap=25, allocation=26, start=65, width=32),
+            descriptor(1, bitmap=25, allocation=26, start=171, width=32),
+            descriptor(2, bitmap=25, allocation=26, start=27, width=32),
+            descriptor(1, bitmap=25, allocation=26, start=27, width=32),
+        ]
+        extra = "".join(self.bind(f"row{i}", row) for i, row in enumerate(rows))
+        self.volume([
+            (f"finish (start, Some (facts, 15, 2080, 32, row{i}))", "InvalidGroups")
+            for i in range(5)
+        ] + [
+            ("finish (start, Some (facts, 15, 2112, 32, row5))", "InvalidGroups"),
+            ("finish (start, Some (facts, 15, 2080, 32, short))", "InvalidGroups"),
+            ("finish (start, Some (old, 15, 2080, 32, row5))", "InvalidGroups"),
+        ], extra + """
+short is row5 select-index (0 .. 31)
+old is (7, 2, 1048576, 2097152, 512, 512)
+""")
+
+    def test_future_prefix(self):
+        one = descriptor(1, bitmap=25, allocation=26, start=128, width=32)
+        two = descriptor(2, bitmap=43, allocation=44, start=45, width=32)
+        self.volume([
+            ("ask next", "Some ((7, 3, 1048576, 2097152, 512, 512), (16, 2112, 32, 32))"),
+            ("finish (next, second)", "InvalidGroups"),
+        ], self.bind("one", one) + self.bind("two", two) + """
+next is finish (start, Some (facts, 15, 2080, 32, one))
+second is Some (facts, 16, 2112, 32, two)
+""", changes={92: 0x2C, 100: 0x46A})
+
+    def test_ordinary(self):
+        local = descriptor(1, bitmap=67, allocation=68, start=69, width=32)
+        foreign = descriptor(1, bitmap=25, allocation=26, start=27, width=32)
+        self.volume([
+            ("ready? done", "true"),
+            ("finish (start, Some (facts, 15, 2080, 32, other))", "InvalidGroups"),
+        ], self.bind("own", local) + self.bind("other", foreign) + """
+done is finish (start, Some (facts, 15, 2080, 32, own))
+""", changes={0: 128, 4: 122, 96: 0x42})
+
 
 if __name__ == "__main__":
     unittest.main()

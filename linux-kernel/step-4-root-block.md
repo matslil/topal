@@ -1215,6 +1215,32 @@ Both interpreter modes, hosted x86-64 at `-O0` and `-O2`, manifest
 checks and results passed under 512 MiB. The native compiler required
 fixed multipliers in the three power sequences.
 
+## Accounting for movable group metadata
+
+[TK-DEC-682](design/root-block.md#tk-ext4-groups-001) retains the
+allocated root and spends one ticket for each additional descriptor.
+The [three-group case](tools/device-tree/test_ext4_groups.py)
+requested 32 bytes at offsets 2,080 and 2,112 with tickets 15
+and 16. The scan became ready only after the second reply. It
+reserved blocks 25 through 60 in group zero for the other groups,
+including the uninitialized last group's metadata. Ordinary groups
+required their own local storage.
+
+The checks rejected duplicate and short grants, a short buffer,
+missing, repeated, incomplete and crossed replies, a wrong group
+checksum, overlapping objects and a table extending beyond the
+volume. In the dense layout one table began at block 128. Group
+two's backup begins at 129. The second reply invalidated that
+scan despite the table fitting within the volume.
+
+All four comparisons passed both interpreter modes, x86-64 builds,
+manifest checks and results at `-O0` and `-O2` under 512 MiB. The
+reader carries a named origin through the helpers and uses
+`directory` for the stored fields. The interpreter resolved
+`root` to a scope. Storage grows linearly with group count.
+Pairwise interval checking takes quadratic work. These are bounded
+synthetic comparisons, without measured distribution performance.
+
 ## Mapping root data
 
 [TK-EXT4-BLOCK-001](design/root-block.md#tk-ext4-block-001) starts from
