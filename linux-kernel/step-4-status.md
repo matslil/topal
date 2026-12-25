@@ -718,7 +718,9 @@ The [allocator model](step-4-runtime-environments.md#holding-six-pages-in-the-al
 holds six distinct frames through approval and releases partial
 reservations on exhaustion. The [compiled page action](step-4-runtime-environments.md#writing-a-page-without-a-staging-header)
 can write and check a separate header-free payload in a borrowed
-array. The [paired exchange](step-4-runtime-environments.md#reading-the-separate-page-at-every-transfer)
+array. The [binding action](step-4-runtime-environments.md#retaining-the-first-assignment-in-topal)
+keeps the first page ticket, placement and grant in private metadata.
+The [paired exchange](step-4-runtime-environments.md#reading-the-separate-page-at-every-transfer)
 compares all 22 separate reads with the model and staging records.
 The [target check](step-4-runtime-environments.md#checking-each-proposed-target-against-the-frame-owner)
 now derives one run per proposed virtual page from the checked

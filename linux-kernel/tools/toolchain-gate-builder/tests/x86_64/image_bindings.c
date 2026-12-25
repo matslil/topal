@@ -1,0 +1,152 @@
+/* TK-DEC-659. The only loans are private, unaligned metadata arrays. */
+#include "image_bindings.h"
+#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#ifdef NDEBUG
+#error binding comparisons require assertions
+#endif
+
+struct Control;
+typedef uint64_t (*Entry)(struct Control *, uint64_t, uint64_t, const uint64_t *, uint64_t);
+extern uint64_t topal_kernel_region_frame_image_binding_apply_v1(
+    struct Control *, uint64_t, uint64_t, const uint64_t *, uint64_t);
+struct Control {
+    Entry code;
+    uint64_t owner, generation, active;
+    unsigned char *base;
+    uint64_t count, writable, issued;
+};
+_Static_assert(sizeof(struct Control) == 64, "binding action control");
+
+static _Alignas(16) unsigned char arena[65536];
+static uint64_t cursor;
+static unsigned accepted, refused;
+
+_Noreturn void topal_kernel_region_frame_image_binding_abort_v1(void) {
+    abort();
+}
+
+void *topal_kernel_region_frame_image_binding_allocate_v1(uint64_t bytes) {
+    assert(cursor >= 32 && bytes && bytes <= sizeof arena);
+    uint64_t start = cursor;
+    cursor += (bytes + 7) & ~UINT64_C(7);
+    assert(cursor <= BINDING_BOUND && cursor <= sizeof arena);
+    return arena + start;
+}
+
+enum { ASSIGN, COMPARE, RETIRE };
+enum { COUNT = 6, WORDS = 9, LENGTH = 8 * WORDS, CAPACITY = LENGTH + 3 };
+struct Assignment {
+    uint64_t fields[WORDS];
+};
+static unsigned char storage[COUNT][CAPACITY], expected[COUNT][CAPACITY];
+static uint64_t generations[COUNT];
+
+static void initialize(void) {
+    for (unsigned i = 0; i < COUNT; ++i) {
+        memset(storage[i], 0xa5, CAPACITY);
+        memset(storage[i] + 1, 0, LENGTH);
+    }
+    memcpy(expected, storage, sizeof storage);
+}
+
+static void check(unsigned slot, unsigned length, unsigned op, struct Assignment key,
+                  uint64_t instance, uint64_t grant, uint64_t want) {
+    assert(slot < COUNT && length <= CAPACITY - 2);
+    uint64_t words[12] = {op};
+    memcpy(words + 1, key.fields, sizeof key.fields);
+    words[10] = instance;
+    words[11] = grant;
+    const uint64_t owner = 101 + slot;
+    struct Control c = {.code = topal_kernel_region_frame_image_binding_apply_v1, .owner = owner,
+                        .generation = generations[slot], .base = storage[slot] + 1,
+                        .count = length, .writable = 1};
+    const uint64_t epoch = ++generations[slot];
+    cursor = 32;
+    uint64_t result = c.code(&c, owner, epoch, words, 12);
+    memset(words, 0, sizeof words);
+    memset(arena, 0, sizeof arena);
+    cursor = 0;
+    assert(!c.code && !c.owner && c.generation == epoch && !c.active && !c.base);
+    assert(!c.count && !c.writable && !c.issued);
+    assert(result == want);
+    if (want && op == ASSIGN) {
+        for (unsigned i = 0; i < LENGTH; ++i)
+            expected[slot][1 + i] = (unsigned char)(key.fields[i / 8] >> (8 * (i % 8)));
+    }
+    if (want && op == RETIRE)
+        memset(expected[slot] + 1, 0, LENGTH);
+    assert(!memcmp(storage, expected, sizeof storage));
+    if (want)
+        ++accepted;
+    else
+        ++refused;
+}
+
+static void exact(unsigned slot, unsigned op, struct Assignment key, uint64_t want) {
+    check(slot, LENGTH, op, key, key.fields[6], key.fields[7], want);
+}
+
+int test_image_binding(void) {
+    initialize();
+    const struct Assignment key = {{31, 8, 11, 1, 12, 12288, 73, 17, 4095}};
+    exact(1, COMPARE, key, 0);
+    exact(1, RETIRE, key, 0);
+    check(1, LENGTH - 1, ASSIGN, key, 73, 17, 0);
+    check(1, LENGTH + 1, ASSIGN, key, 73, 17, 0);
+    exact(1, 3, key, 0);
+    /* No nonzero byte may be ignored on first assignment. */
+    for (unsigned i = 1; i <= LENGTH; ++i) {
+        storage[1][i] = expected[1][i] = 1;
+        exact(1, ASSIGN, key, 0);
+        storage[1][i] = expected[1][i] = 0;
+    }
+    const struct { unsigned field; uint64_t value; } invalid[] = {
+        {0, 0}, {1, 0}, {2, 0}, {3, 0}, {3, UINT64_MAX}, {4, 11},
+        {5, 12289}, {5, UINT64_MAX - 4095}, {6, 0}, {7, 0},
+        {8, 3}, {8, 23}, {8, UINT64_MAX},
+    };
+    for (unsigned i = 0; i < sizeof invalid / sizeof invalid[0]; ++i) {
+        struct Assignment wrong = key;
+        wrong.fields[invalid[i].field] = invalid[i].value;
+        exact(1, ASSIGN, wrong, 0);
+    }
+    check(1, LENGTH, ASSIGN, key, 74, 17, 0);
+    check(1, LENGTH, ASSIGN, key, 73, 18, 0);
+    exact(1, ASSIGN, key, 1);
+    exact(1, ASSIGN, key, 0);
+    for (unsigned op = COMPARE; op <= RETIRE; ++op) {
+        for (unsigned i = 0; i < WORDS; ++i) {
+            struct Assignment wrong = key;
+            wrong.fields[i] ^= 1;
+            exact(1, op, wrong, 0);
+        }
+        check(1, LENGTH, op, key, 74, 17, 0);
+        check(1, LENGTH, op, key, 73, 18, 0);
+    }
+    exact(1, 3, key, 0);
+    exact(1, COMPARE, key, 1);
+
+    /* The page width is metadata. Both loans remain exactly 72 bytes. */
+    const uint64_t high = UINT64_C(1) << 62;
+    const struct Assignment small = {{UINT64_MAX, 8, UINT64_MAX, 0, UINT64_MAX,
+                                      UINT64_MAX - 15, 73, UINT64_MAX, 7}};
+    const struct Assignment large = {{31, 8, 11, 2, 19, high, 73, 211, high - 1}};
+    exact(0, ASSIGN, small, 1);
+    exact(2, ASSIGN, large, 1);
+    for (unsigned op = COMPARE; op <= RETIRE; ++op) {
+        exact(0, op, large, 0);
+        exact(2, op, small, 0);
+        exact(0, op, small, 1);
+        exact(2, op, large, 1);
+    }
+    exact(1, RETIRE, key, 1);
+    exact(1, COMPARE, key, 0);
+    exact(1, RETIRE, key, 0);
+    printf("binding accepted=%u refused=%u\n", accepted, refused);
+    return 0;
+}

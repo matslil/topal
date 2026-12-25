@@ -698,6 +698,48 @@ association between grants and live frames throughout the decision.
 Numbers and byte comparisons alone cannot prove this, exclude
 aliases, install translations or authorize execution.
 
+## TK-LINUX-ELF-FRAME-BINDING-001
+
+TK-DEC-659 keeps the [first assignment](#tk-linux-elf-image-frames-001)
+in a private 72-byte metadata region for each occupied slot. This
+storage is separate from the application page and the mutable staging
+record. The owner initializes it to zero and lends the exact extent
+as exclusive writable plain memory to the [instance action](instance-scoped-region-actions.md).
+
+Store nine unsigned 64-bit words in little-endian order. The first
+eight are lifetime, successor generation, first reservation ticket,
+slot, first page ticket, virtual base, provider and grant. The last
+word is the inclusive final byte index of the page. A new piece can
+advance the staging ticket while retaining this entire binding.
+
+The twelve inputs are operation, the nine words in record order,
+current provider and current grant. Require the same nonzero provider
+and grant as the independent current observation. Require positive
+lifetime, generation and first reservation ticket. Apply the
+[slot geometry](#tk-linux-elf-slot-bytes-001) and first-ticket rules,
+including the exclusive upper address bound. Check sums exactly.
+
+| Operation | Required contents | Result |
+| --- | --- | --- |
+| 0 Assign | Every byte zero | Store all nine words once. |
+| 1 Compare | Every word matches | Leave the record unchanged. |
+| 2 Retire | Every word matches | Zero all nine words. |
+
+Reject any other operation. Validate all inputs and the complete
+prior record before the first store. A refused operation changes
+nothing. Do not rely on atomic multiword writes. The owner must
+exclude concurrent observers and withhold reuse after interruption
+or loss of authority. Require a comparison before using the binding
+for a later piece and on every inventory read. Erase the record only
+after verifying cleanup of both byte stores, while the grant is live.
+
+This instance retains a local observation. The provider must still
+establish grant freshness and uniqueness, enforce the complete
+ordered inventory, prevent aliases and own the actual mapping.
+An erased record cannot prove retirement or authorize grant reuse.
+Other targets can use this metadata format with their own supported
+page widths and independent binding protocols.
+
 ## TK-LINUX-ELF-FRAME-BYTES-001
 
 TK-DEC-653 separates the [staging record](#tk-linux-elf-slot-bytes-001)

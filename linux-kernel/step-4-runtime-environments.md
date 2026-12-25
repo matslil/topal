@@ -1546,6 +1546,35 @@ Despite agreeing with each other, the two observations failed to
 authorize replacement. The test used copies after retirement.
 It establishes no live mapping, process entry or byte delivery.
 
+### Retaining the first assignment in Topal
+
+The [binding action](kernel/memory/image-binding.t) keeps the
+[first assignment](design/elf-placement.md#tk-linux-elf-frame-binding-001)
+in a separate 72-byte region. A second piece of the same page can
+change its staging ticket without changing the saved assignment.
+The action checks the complete record and the current provider
+and grant before comparison or retirement.
+
+The [builder](tools/toolchain-gate-builder/tests/image_slots.rs)
+reproduced the x86-64 object in a fresh directory, linked all three
+actions with separate hooks and checked their read-only data.
+The binding object had SHA-256
+`9698e4335e78fbdbb1f1bcdd03684cc9377efb6231ad272f9ef747d713421f19`,
+an arena bound of 30,048 bytes and a stack bound of 1,504 bytes.
+The page and staging object identities and bounds were unchanged.
+
+The exact `private_binding_bytes` selection passed under the
+[bounded Cargo profile](#passing-the-file-offers-to-two-storage-slots).
+The [caller](tools/toolchain-gate-builder/tests/x86_64/image_bindings.c)
+checked nine successes and 122 refusals. It placed a nonzero byte
+at each possible position before assignment and varied every saved
+word before comparison and retirement. It also checked stale grants,
+invalid extents, page geometry and arithmetic near the unsigned limit.
+Every call preserved the expected bytes in all six arrays and their
+surroundings. Both separate byte tests, the file loader and partial
+reservation cleanup also passed. These checks use ordinary arrays.
+They cannot establish ownership of physical frames.
+
 ### Distinguishing reader loss from a failed load
 
 The [two readers](tools/device-tree/README.md#check-entry-from-private-reads)

@@ -1,6 +1,6 @@
 //! TK-LINUX-ELF-SLOT-BYTES-001, TOPAL-SYSTEMS-REGION-FRAME-SOURCE-001,
 //! TOPAL-SYSTEMS-REGION-UNSIGNED-001, TOPAL-SYSTEMS-REGION-INSTANCE-SOURCE-001.
-//! Two closed sources and independent plain arrays.
+//! Three closed sources and independent plain arrays.
 
 use std::fs;
 use std::io::{Read, Write};
@@ -8,9 +8,10 @@ use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 use topal_compiler::{
-    LlvmTools, SystemsSourceLibraryInput, build_systems_region_framed_action_library,
-    build_systems_region_instance_library, inspect_systems_region_read_only_data,
-    verify_systems_region_framed_action_library, verify_systems_region_instance_library,
+    CompiledSystemsRegionLibrary, LlvmTools, SystemsSourceLibraryInput,
+    build_systems_region_framed_action_library, build_systems_region_instance_library,
+    inspect_systems_region_read_only_data, verify_systems_region_framed_action_library,
+    verify_systems_region_instance_library,
 };
 use topal_interpreter::{EvaluationRequest, Interpreter};
 use topal_language::interpreter::Value;
@@ -38,6 +39,40 @@ impl Drop for Scratch {
     }
 }
 
+fn build_instance(
+    tools: &LlvmTools,
+    work: &Scratch,
+    label: &str,
+    words: u8,
+    text: &str,
+) -> CompiledSystemsRegionLibrary {
+    let input = SystemsSourceLibraryInput {
+        source: format!("memory/{label}.t"),
+        source_name: format!("linux-kernel/kernel/memory/{label}.t"),
+        text: text.into(),
+        modules: Vec::new(),
+    };
+    let replay = Scratch::new();
+    let built =
+        build_systems_region_instance_library(&input, label, words, label, tools, &work.0).unwrap();
+    verify_systems_region_instance_library(&input, label, words, label, tools, &replay.0, &built)
+        .unwrap();
+    assert_eq!(
+        fs::read(work.0.join("kernel-region.o")).unwrap(),
+        built.object
+    );
+    let record = &built.record;
+    assert_eq!(record.instance.as_deref(), Some(label));
+    assert_eq!(record.scalar_count, Some(words));
+    let budget = record.allocation.numeric.maximum_bytes;
+    assert!(budget <= 65536 && record.maximum_stack_bytes <= 4096);
+    eprintln!(
+        "{label} object {} arena={budget} stack={}",
+        record.object_sha256, record.maximum_stack_bytes
+    );
+    built
+}
+
 fn build_caller(work: &Scratch) -> PathBuf {
     const WORDS: u8 = 12;
     const EXPORT: &str = "image-slot";
@@ -62,59 +97,40 @@ fn build_caller(work: &Scratch) -> PathBuf {
         record.object_sha256, record.maximum_stack_bytes
     );
 
-    // Link the header-free page action in its own namespace. Each
-    // compilation and replay has its own initially empty directory.
+    // Keep staging, application bytes and retained metadata separate.
     let object = work.0.join("kernel-region.o");
     assert_eq!(fs::read(&object).unwrap(), built.object);
-    const PAGE: &str = "image-page";
-    const PAGE_WORDS: u8 = 9;
     let page_work = Scratch::new();
-    let page_replay = Scratch::new();
-    let source = SystemsSourceLibraryInput {
-        source: "memory/image-page.t".into(),
-        source_name: "linux-kernel/kernel/memory/image-page.t".into(),
-        text: include_str!("../../../kernel/memory/image-page.t").into(),
-        modules: Vec::new(),
-    };
-    let page = build_systems_region_instance_library(
-        &source,
-        PAGE,
-        PAGE_WORDS,
-        PAGE,
+    let page = build_instance(
         &tools,
-        &page_work.0,
-    )
-    .unwrap();
-    verify_systems_region_instance_library(
-        &source,
-        PAGE,
-        PAGE_WORDS,
-        PAGE,
-        &tools,
-        &page_replay.0,
-        &page,
-    )
-    .unwrap();
-    let page_object = page_work.0.join("kernel-region.o");
-    assert_eq!(fs::read(&page_object).unwrap(), page.object);
-    assert_eq!(page.record.instance.as_deref(), Some(PAGE));
-    assert_eq!(page.record.scalar_count, Some(PAGE_WORDS));
-    let page_bound = page.record.allocation.numeric.maximum_bytes;
-    assert!(page_bound <= 65536 && page.record.maximum_stack_bytes <= 4096);
-    eprintln!(
-        "page object {} arena={page_bound} stack={}",
-        page.record.object_sha256, page.record.maximum_stack_bytes
+        &page_work,
+        "image-page",
+        9,
+        include_str!("../../../kernel/memory/image-page.t"),
     );
+    let binding_work = Scratch::new();
+    let binding = build_instance(
+        &tools,
+        &binding_work,
+        "image-binding",
+        12,
+        include_str!("../../../kernel/memory/image-binding.t"),
+    );
+    let page_bound = page.record.allocation.numeric.maximum_bytes;
+    let binding_bound = binding.record.allocation.numeric.maximum_bytes;
     let tests = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/x86_64");
     let program = work.0.join("slot-test");
     let linked = Command::new("cc")
         .args(["-std=c11", "-Wall", "-Wextra", "-Werror", "-O2", "-no-pie"])
         .arg(format!("-DSOURCE_BOUND={budget}"))
         .arg(format!("-DPAGE_BOUND={page_bound}"))
+        .arg(format!("-DBINDING_BOUND={binding_bound}"))
         .arg(tests.join("image_slots.c"))
         .arg(tests.join("image_pages.c"))
+        .arg(tests.join("image_bindings.c"))
         .arg(object)
-        .arg(page_object)
+        .arg(page_work.0.join("kernel-region.o"))
+        .arg(binding_work.0.join("kernel-region.o"))
         .arg("-o")
         .arg(&program)
         .status()
@@ -123,7 +139,25 @@ fn build_caller(work: &Scratch) -> PathBuf {
     let binary = fs::read(&program).unwrap();
     inspect_systems_region_read_only_data(&binary, record).unwrap();
     inspect_systems_region_read_only_data(&binary, &page.record).unwrap();
+    inspect_systems_region_read_only_data(&binary, &binding.record).unwrap();
     program
+}
+
+#[test]
+fn private_binding_bytes() {
+    let work = Scratch::new();
+    let output = Command::new(build_caller(&work))
+        .arg("binding")
+        .current_dir(&work.0)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "binding caller {} {}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.stdout, b"binding accepted=9 refused=122\n");
 }
 
 #[test]
