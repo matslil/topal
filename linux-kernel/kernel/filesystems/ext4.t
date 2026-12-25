@@ -857,6 +857,13 @@ WalkQuery is Union
   OpeningName : (List Int, (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int))
   OpeningDirectory : (Optional List Int, (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int))
 
+# TK-DEC-682. The directory supplies ticket history, size, flags, inode
+# seed and bytes. The scan owns (first ticket, group count, space),
+# disjoint physical reservations and one bitmap summary per group.
+pub GroupScan is Union
+  InvalidGroups
+  GroupRows : (Primary, (Int, Int, Int, Int), (Int, Int, Int, List Int), (Int, Int, Int), List (Int, Int), List (Int, Int, Int, Int))
+
 # TK-DEC-494. Each child retains the same allocation observation as
 # its parent. The path names the current and parent inodes, all visited
 # numbers including this directory, and ranges of ancestors only.
@@ -864,6 +871,7 @@ WalkQuery is Union
 # TK-DEC-499. The last path field is the selected relative directory
 # prefix, empty at the root and ending in a slash below it.
 WalkEntry is Union
+  GroupedListing : GroupScan
   DirectoryAt : (InodeMap, Root, (Int, Int, List Int, List (Int, Int), List Int), WalkQuery)
 
 directory-path is fn (
@@ -896,10 +904,12 @@ directory-query is fn (
 entry-query is fn (entry : WalkEntry) -> WalkQuery
   entry
     DirectoryAt fields then directory-query fields
+    GroupedListing scan then ListingNames
 
 entry-path is fn (entry : WalkEntry) -> (Int, Int, List Int, List (Int, Int), List Int)
   entry
     DirectoryAt fields then directory-path fields
+    GroupedListing scan then root-path 2
 
 anchor-pair is fn (
   (current : Int, parent : Int, visited : List Int, ranges : List (Int, Int), prefix : List Int)
@@ -1145,13 +1155,6 @@ pub group-interval is fn (primary : Primary, group : Int) -> Optional (Int, Int,
   primary
     ChecksummedGeometry verified then checked-bounds (verified, group)
     otherwise absent
-
-# TK-DEC-682. The directory supplies ticket history, size, flags, inode
-# seed and bytes. The scan owns (first ticket, group count, space),
-# disjoint physical reservations and one bitmap summary per group.
-pub GroupScan is Union
-  InvalidGroups
-  GroupRows : (Primary, (Int, Int, Int, Int), (Int, Int, Int, List Int), (Int, Int, Int), List (Int, Int), List (Int, Int, Int, Int))
 
 clear-interval? is fn (ranges : List (Int, Int), (start : Int, stop : Int)) -> Boolean
   ranges fold true { ok, (a, b) } ok and ((b <= start) or (a >= stop))
@@ -2030,6 +2033,7 @@ walk-plan is fn (
 ) -> RootWalk
   plan
     MappedRootBlock fields then DirectoryWalk (entry, logical, length, walk-history (fields, tickets), starts, NeedMap plan)
+    GroupedRootBlock fields then DirectoryWalk (entry, logical, length, tickets, starts, NeedMap plan)
     otherwise UnavailableWalk
 
 walk-features is fn (
@@ -2043,6 +2047,9 @@ walk-primary is fn (
   walk-features facts
 
 walk-descriptor is fn ((primary : Primary, group : Int, serial : Int, row : List Int)) -> Optional (Int, Int, Int)
+  walk-group-format primary
+
+walk-group-format is fn (primary : Primary) -> Optional (Int, Int, Int)
   absent : Optional (Int, Int, Int) is None
   primary
     ChecksummedGeometry info then walk-primary info
@@ -2091,12 +2098,15 @@ walk-origin is fn ((observation : InodeMap, directory : Root), query : Optional 
     None then absent
     Some facts then walk-length ((directory, query), facts)
 
+root-path is fn (number : Int) -> (Int, Int, List Int, List (Int, Int), List Int)
+  empty : List Int is Empty
+  ranges : List (Int, Int) is Empty
+  (number, number, empty append number, ranges, empty)
+
 begin-walk is fn ((observation : InodeMap, directory : Root), query : WalkQuery) -> RootWalk
   tickets : List Int is Empty
   rows : List (Int, Int, Int, List Int) is Empty
-  ranges : List (Int, Int) is Empty
-  prefix : List Int is Empty
-  entry is DirectoryAt (observation, directory, (2, 2, tickets append 2, ranges, prefix), query)
+  entry is DirectoryAt (observation, directory, root-path 2, query)
   walk-origin ((observation, directory), query-name query)
     None then UnavailableWalk
     Some size then walk-plan ((entry, 0, size, tickets, rows), entry-block ((observation, directory), 0))
@@ -2105,6 +2115,31 @@ query-root is fn (entry : RootEntry, query : WalkQuery) -> RootWalk
   entry
     AllocatedDirectory fields then begin-walk (fields, query)
     otherwise UnavailableWalk
+
+# TK-DEC-684. The plan checks root and descriptor tickets on every
+# read. The walk separately retains all bitmap and data tickets.
+begin-grouped is fn (
+  (scan : GroupScan, features : (Int, Int, Int)),
+  (length : Int, flags : Int, initial : Int, bytes : List Int)
+) -> RootWalk
+  tickets : List Int is Empty
+  rows : List (Int, Int, Int, List Int) is Empty
+  filesystems ext4-directory linear? (features, (length, flags))
+    false then UnavailableWalk
+    true then walk-plan ((GroupedListing scan, 0, length, tickets, rows), grouped-root-block (scan, 0))
+
+grouped-walk is fn (
+  (primary : Primary, tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), ranges : List (Int, Int), maps : List (Int, Int, Int, Int)),
+  scan : GroupScan
+) -> RootWalk
+  walk-group-format primary
+    None then UnavailableWalk
+    Some features then begin-grouped ((scan, features), directory)
+
+pub grouped-root-walk is fn (scan : GroupScan) -> RootWalk
+  scan
+    InvalidGroups then UnavailableWalk
+    GroupRows fields then grouped-walk (fields, scan)
 
 pub root-walk is fn (entry : RootEntry) -> RootWalk
   query-root (entry, ListingNames)
@@ -2238,6 +2273,7 @@ resume-block is fn (
 ) -> RootWalk
   entry
     DirectoryAt fields then walk-plan ((entry, logical, length, tickets, starts), walk-block (fields, logical))
+    GroupedListing scan then walk-plan ((entry, logical, length, tickets, starts), grouped-root-block (scan, logical))
 
 resume-position is fn (
   (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, rows : List (Int, Int, Int, List Int), action : WalkRead)
@@ -2322,6 +2358,7 @@ visited? is fn (
 selected-map is fn (entry : WalkEntry, number : Int) -> InodeMap
   entry
     DirectoryAt fields then unvisited-map (fields, number)
+    GroupedListing scan then UnavailableMap
 
 selected-member is fn (
   (entry : WalkEntry, tickets : List Int, name : List Int, number : Int, hint : Int),
@@ -2341,9 +2378,16 @@ choose-member is fn (
 lookup-complete is fn (
   (entry : WalkEntry, tickets : List Int, rows : List (Int, Int, Int, List Int)), name : List Int
 ) -> RootLookup
-  filesystems ext4-directory component (rows, name)
+  entry
+    GroupedListing scan then UnavailableLookup
+    DirectoryAt fields then lookup-local ((entry, tickets, name), filesystems ext4-directory component (rows, name))
+
+lookup-local is fn (
+  (entry : WalkEntry, tickets : List Int, name : List Int), result : Optional (Boolean, Int, Int)
+) -> RootLookup
+  result
     None then UnavailableLookup
-    Some result then choose-member ((entry, tickets, name), result)
+    Some found then choose-member ((entry, tickets, name), found)
 
 lookup-walk is fn (
   (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, rows : List (Int, Int, Int, List Int), action : WalkRead),
@@ -2784,8 +2828,10 @@ parent-map is fn (
     otherwise empty
 
 containing-map is fn (entry : WalkEntry) -> List Int
+  empty : List Int is Empty
   entry
     DirectoryAt fields then parent-map fields
+    GroupedListing scan then empty
 
 file-record is fn (
   (table : InodeTable, number : Int, ticket : Int, seed : Int, bytes : List Int),
@@ -4886,6 +4932,7 @@ restart-relative is fn (
 ) -> MemberOpen
   entry
     DirectoryAt fields then restart-directory (fields, next)
+    GroupedListing scan then NoMemberOpen
 
 restart-directory is fn (
   (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), previous : WalkQuery),
@@ -6712,6 +6759,7 @@ stat-restart-at is fn (
 ) -> StatFollow
   entry
     DirectoryAt fields then stat-restart-directory (fields, (load, tickets, name, prior, text, tail))
+    GroupedListing scan then NoStatFollow
 
 stat-link-kind is fn (
   (entry : WalkEntry, tickets : List Int),
@@ -7433,6 +7481,7 @@ listing-directory is fn (
 listing-inode is fn (entry : WalkEntry) -> Root
   entry
     DirectoryAt fields then listing-directory fields
+    GroupedListing scan then UnavailableRoot
 
 listing-selection is fn (
   (id : Optional Int, proposed : Optional Int, owner : Int, directory : Root),

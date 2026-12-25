@@ -271,8 +271,10 @@ declaring the synthetic volume layout complete.
 
 A [single root block](step-4-root-block.md#reading-a-root-block-in-another-group)
 now yields checked names from the short final group. Its allocation
-bitmap was in group zero. The continuing walk and regular file path
-still require local storage.
+bitmap was in group zero. The [continuing walk](step-4-root-block.md#crossing-groups-during-a-directory-walk)
+also switches allocation maps within one contiguous extent and
+publishes the listing only after both blocks pass. Inode selection
+and regular file reads still require local storage.
 
 The [root block reader](step-4-root-block.md#mapping-root-data)
 checks inode-resident extents and group zero allocation before
@@ -480,7 +482,7 @@ The [descriptor path](step-4-source-descriptors.md#reading-a-regular-root-member
 requires both an exact byte receipt and the matching target result
 before advancing an alias. Live permission
 checks, user copies, stable media, indexed directories,
-external directory extent nodes, multi-group walks and regular files,
+external directory extent nodes, multi-group lookups and regular files,
 live partition discovery, queue
 operation, full filesystem validation and a live root mount remain open.
 

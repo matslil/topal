@@ -837,6 +837,16 @@ out of the internal cursor and preserve target-independent name bytes.
 These checks do not authorize a mount or establish target allocation,
 permissions, live I/O or copy completion.
 
+TK-DEC-684 makes [one complete group scan](#tk-ext4-groups-001)
+the source of every logical block in a linear root listing. Keep
+the original inode, descriptor reservations and consumed descriptor
+tickets across block boundaries. Select the physical group afresh
+for every block, even within a contiguous extent. Retain every
+subsequent allocation and data ticket until the walk ends. Apply
+TK-DEC-477 including the single-block hash restriction, root anchors,
+duplicate checks, cookie calculation and publication only at EOF.
+A grouped listing supplies no member or inode allocation decision.
+
 ## TK-EXT4-LOOKUP-001
 
 TK-DEC-479 retains the first ordinary inode number and five internal

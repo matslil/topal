@@ -1278,6 +1278,32 @@ one grouped directory block. A continuing walk and a regular file
 read on the same scan, a live device view and a distribution boot
 remain open.
 
+## Crossing groups during a directory walk
+
+[TK-DEC-684](design/root-block.md#tk-ext4-iteration-001) keeps one
+complete scan for a linear root walk. The [contiguous extent](tools/device-tree/test_ext4_groups.py)
+starts at block 128. Block 129 belongs to the next group. Tickets
+17 through 20 read blocks 25, 128, 43 and 129, in that order. The
+first bitmap describes block 128 at bit 63. The second describes
+block 129 at bit zero. Tickets from the original scan, first
+bitmap and first data delivery were refused on later requests.
+
+The iterator withheld the first three names until the last receipt.
+It then returned the five [expected rows](tools/device-tree/test_ext4_iteration.py)
+with cookies 12, 36, 1,036, 1,052 and 2,048. A changed last block
+invalidated the entire result. An incomplete scan and a single
+block with the directory index feature could not start a walk.
+`lookup-root` declined the grouped listing. It still needs an
+allocation check for the target inode in its own group.
+
+All three comparisons passed both interpreter modes, x86-64 builds,
+manifest checks and results at `-O0` and `-O2` under 512 MiB.
+The [ordinary iterator](tools/device-tree/test_ext4_iteration.py)
+walk and hash checks and the [local lookup](tools/device-tree/test_ext4_lookup.py)
+name, ticket history and target cases also passed. These observations
+cover the synthetic iterator through EOF. Device delivery and
+directory publication remain separate.
+
 ## Mapping root data
 
 [TK-EXT4-BLOCK-001](design/root-block.md#tk-ext4-block-001) starts from

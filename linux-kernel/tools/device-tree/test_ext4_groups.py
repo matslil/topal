@@ -8,10 +8,11 @@ from test_ext4 import REGION, HeaderComparison
 from test_ext4_allocation import BITS, BITMAP_CRC
 from test_ext4_blocks import ONES, SMALL, marked
 from test_ext4_descriptor import SEED
-from test_ext4_directory import entries, expected, sealed_leaf
+from test_ext4_directory import DirectoryComparison, change, entries, expected, sealed_leaf
 from test_ext4_extents import leaf
 from test_ext4_inode import descriptor, inode
 from test_ext4_integrity import sealed
+from test_ext4_iteration import HEAD, LINUX, TAIL, plan
 
 
 GROUPS = SMALL | {0: 28 * 64, 4: 1793, 96: 0xC2, 206: 3}
@@ -266,6 +267,65 @@ fetch is filesystems ext4 directory-block-read
         ], self.bind("one", one) + """
 done is finish (start, Some (facts, 15, 2080, 32, one))
 """, changes={0: 128, 4: 122}, physical=64, count=2)
+
+    def walk(self, cases, *, tail=TAIL, count=2):
+        # One contiguous extent ends its first block just before group 2.
+        left = marked({65, 66, 128}, first=65)
+        right = marked({129, *range(186, 193)}, first=129)
+        one = descriptor(1, bitmap=25, allocation=26, start=27, width=32,
+                         block_crc=crc32c(left, SEED))
+        two = descriptor(2, bitmap=43, allocation=44, start=45, width=32,
+                         block_crc=crc32c(right, SEED))
+        source = (self.bind("one", one) + self.bind("two", two)
+                  + self.bind("left", left) + self.bind("right", right)
+                  + DirectoryComparison.bind_block(self, "first", HEAD)
+                  + DirectoryComparison.bind_block(self, "second", tail)
+                  + self.bind("name", b"shell"))
+        self.volume(cases, source + ONES + """
+next is finish (start, Some (facts, 15, 2080, 32, one))
+done is finish (next, Some (facts, 16, 2112, 32, two))
+walk is filesystems ext4 grouped-root-walk
+query is filesystems ext4 root-walk-read
+receive is filesystems ext4 root-walk-return
+visible is filesystems ext4 root-walk-rows
+failed? is filesystems ext4 root-walk-failed?
+lookup is filesystems ext4 lookup-root
+initial is walk done
+padding is ones9 select-index (8 .. 1024)
+first-map is receive ((initial, 17, 1024), Some (facts, 17, 25600, 1024, left concat padding))
+first-block is receive ((first-map, 18, 1024), Some (facts, 18, 131072, 1024, first))
+last-map is receive ((first-block, 19, 1024), Some (facts, 19, 44032, 1024, right concat padding))
+last-block is receive ((last-map, 20, 1024), Some (facts, 20, 132096, 1024, second))
+""", physical=128, count=count)
+
+    def test_walk(self):
+        self.walk([
+            ("failed? (walk next)", "true"),
+            ("query (initial, (17, 1024))", plan(17, 25)),
+            ("query (first-map, (18, 1024))", plan(18, 128)),
+            ("visible first-block", "None"),
+            ("query (first-block, (15, 1024))", "None"),
+            ("query (first-block, (17, 1024))", "None"),
+            ("query (first-block, (18, 1024))", "None"),
+            ("query (first-block, (19, 1024))", plan(19, 43)),
+            ("query (last-map, (16, 1024))", "None"),
+            ("query (last-map, (20, 1024))", plan(20, 129)),
+            ("visible last-map", "None"),
+            ("visible last-block", display(Some(LINUX))),
+            ("query (last-block, (21, 1024))", "None"),
+            ("lookup (last-block, name)", "UnavailableLookup"),
+        ])
+
+    def test_late(self):
+        self.walk([
+            ("query (last-map, (20, 1024))", plan(20, 129)),
+            ("failed? last-block", "true"),
+            ("visible last-block", "None"),
+        ], tail=change(TAIL, -13))
+
+    def test_hash(self):
+        # A plain single leaf with the directory index feature may use hash cookies.
+        self.walk([("ready? done", "true"), ("failed? initial", "true")], count=1)
 
 
 if __name__ == "__main__":
