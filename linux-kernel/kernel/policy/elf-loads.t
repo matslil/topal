@@ -2146,6 +2146,59 @@ pub private-image-stored is fn (
     None then NoPrivateImage
     Some fields then observed-file (fields, (image, live, part, destination, observed bytes))
 
+# TK-DEC-666. Retain the request separately from the transfer.
+# Storage supplies only the complete observed record at confirmation.
+pub ImageWrite is Union
+  NoImageWrite
+  PendingImageWrite : (PrivateImage, (Int, Int, Int, Int, Int, Int, Boolean), (Int, Int, Int, Int))
+
+hold-write is fn (
+  staged : PrivateImage, (piece : (Int, Int, Int, Int, Int, Int, Boolean), destination : (Int, Int, Int, Int))
+) -> ImageWrite
+  staged
+    UpdatingImage fields then PendingImageWrite (staged, piece, destination)
+    otherwise NoImageWrite
+
+requested-write is fn (
+  (image : PrivateImage, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int)), piece : (Int, Int, Int, Int, Int, Int, Boolean), destination : Optional (Int, Int, Int, Int)),
+  (answer : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int), supplied : (Int, Int, Int, Int), data : List Int)
+) -> ImageWrite
+  destination
+    None then NoImageWrite
+    Some target then hold-write (private-image-prepare ((image, live), (answer, supplied, data)), (piece, target))
+
+pub image-write-begin is fn (
+  (image : PrivateImage, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))),
+  (answer : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int), supplied : (Int, Int, Int, Int), data : List Int)
+) -> ImageWrite
+  request is private-image-next (image, live)
+  request part
+    None then NoImageWrite
+    Some piece then requested-write ((image, live, piece, request destination), (answer, supplied, data))
+
+write-image is fn ((staged : PrivateImage, piece : (Int, Int, Int, Int, Int, Int, Boolean), destination : (Int, Int, Int, Int))) -> PrivateImage
+  staged
+
+pub image-write-transfer is fn (
+  write : ImageWrite, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))
+) -> (Optional ((Int, Int, Int, Int, Int, Int, Int, Int), (Boolean, Boolean, Boolean)), List (Int, Int, Int))
+  write
+    NoImageWrite then no-transfer-words ()
+    PendingImageWrite fields then private-image-transfer (write-image fields, live)
+
+confirm-write is fn (
+  (staged : PrivateImage, piece : (Int, Int, Int, Int, Int, Int, Boolean), destination : (Int, Int, Int, Int)),
+  (live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int)), record : List Int)
+) -> PrivateImage
+  private-image-stored ((staged, live), (piece, destination, record))
+
+pub image-write-finish is fn (
+  write : ImageWrite, (live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int)), record : List Int)
+) -> PrivateImage
+  write
+    NoImageWrite then NoPrivateImage
+    PendingImageWrite fields then confirm-write (fields, (live, record))
+
 # Require the original reservation in slot order before dropping
 # the slot labels for the existing full-image handoff comparison.
 append-observation is fn (

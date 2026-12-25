@@ -755,7 +755,10 @@ The [kernel inventory](step-4-runtime-environments.md#checking-compiled-binding-
 checks each stored proposal against the independent target before handoff.
 The [backing request](step-4-runtime-environments.md#requesting-backing-for-the-next-piece)
 keeps the first page ticket separate from the most recent receipt.
-Both compiled answers for `ElfImage.test_backing_records` remain open.
+The [pending write](step-4-runtime-environments.md#keeping-the-file-request-through-confirmation)
+retains the request independently of the observed bytes. Both compiled
+answers for each of `ElfImage.test_backing_records` and
+`ElfImage.test_write_sequence` remain open.
 The [final request](step-4-runtime-environments.md#using-only-the-confirmed-stack-pages)
 takes counts and ranges from the completed stack even when the
 reservation includes an unused page.

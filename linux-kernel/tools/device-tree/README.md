@@ -3839,6 +3839,13 @@ zero fill. A new base needs a new key and no previous receipt.
 ticket, progress and payload. The [saved comparison](../../step-4-runtime-environments.md#requesting-backing-for-the-next-piece)
 leaves both compiled answers for that method open.
 
+For `test_write_sequence`, use the [pending write](../../design/elf-placement.md#tk-linux-elf-image-write-001)
+for two reads followed by two zero fills. Return only the observed
+record at each confirmation. Reject the same bytes under the wrong
+ticket and different bytes under the right ticket. Check permissions
+and every word at the first fill, then require a fresh inventory.
+See the [comparison limits](../../step-4-runtime-environments.md#keeping-the-file-request-through-confirmation).
+
 Compare the [complete inventory](../../step-4-elf-interpreter.md#checking-every-private-page-at-handoff)
 against two independent observations. A short page budget must
 prevent admission. Check the first page again after confirming the

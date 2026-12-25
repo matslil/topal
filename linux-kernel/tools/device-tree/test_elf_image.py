@@ -245,6 +245,48 @@ failed is stage-image ((initial, current), (answer1, backing0))
             cases.append((f"prepare (({state}, {owner}), (answer{answer}, {key}, {data}))", FAILED))
         self.compare_rows(cases, "\n" + "\n".join(setup) + "\n")
 
+    def test_write_sequence(self):
+        # TK-DEC-666. Neither piece nor destination comes back from storage.
+        setup = self.backing_records() + [
+            "begin-write is policy elf-loads image-write-begin",
+            "transfer is policy elf-loads image-write-transfer",
+            "finish-write is policy elf-loads image-write-finish",
+        ]
+        prior = "initial"
+        for i, data in enumerate(("sampleblank", "record0", "record1", "sampleblank")):
+            key = "first-key" if i < 3 else "last-key"
+            setup.extend([
+                f"write{i} is begin-write (({prior}, current), (answer{i}, {key}, {data}))",
+                f"done{i} is finish-write (write{i}, (current, record{i}))",
+            ])
+            prior = f"done{i}"
+        setup.extend([
+            "loaded is check-image ((done3, current), report)",
+            "wrong is begin-write ((done0, current), (answer1, first-key, sampleprefix))",
+            "late is begin-write ((done3, current), (answer3, last-key, sampleblank))",
+            "changed is sampleprior1 concat sampleprefix",
+        ])
+        header = ((31, 8, 21, 0, 21, 256, 127, 23), (True, False, True))
+        words = [(j, int.from_bytes(PAGE[j:j + 8], "little")) for j in range(0, 128, 8)]
+        self.compare_rows([
+            ("step (done0, current)", "ReadImageFile"),
+            ("step (done1, current)", "FillImageZeros"),
+            ("step (done2, current)", "FillImageZeros"),
+            ("step (done3, current)", "ObserveImageStorage"),
+            ("loaded proposal", display(PROPOSAL)),
+            ("transfer (write2, current)", display((Some(header), [(j, w, w) for j, w in words]))),
+            ("transfer (write1, stale)", "(None, Empty)"),
+            ("transfer (wrong, current)", "(None, Empty)"),
+            ("transfer (late, current)", "(None, Empty)"),
+            *((f"finish-write ({write}, ({owner}, {record}))", FAILED)
+              for write, owner, record in [
+                  ("write0", "stale", "record0"), ("write1", "live", "record1"),
+                  ("write1", "current", "changed"), ("write1", "current", "record2"),
+                  ("write2", "current", "record1"), ("write3", "current", "sampleblank"),
+                  ("wrong", "current", "record1"), ("late", "current", "record3"),
+              ]),
+        ], "\n" + "\n".join(setup) + "\n")
+
     def test_storage_receipts(self):
         # TK-DEC-650. The zero tail leaves the bytes unchanged. Only
         # the ticket distinguishes the two complete observations.

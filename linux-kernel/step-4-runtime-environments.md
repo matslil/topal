@@ -1906,6 +1906,23 @@ signal 15 for its direct child before confirming the first compiled
 build of that method. The cause and both compiled answers remain
 unknown. The selection used the [512 MiB profile](tools/device-tree/README.md#check-every-private-image-page).
 
+### Keeping the file request through confirmation
+
+The [owner](kernel/policy/elf-loads.t) now retains the piece and
+destination [before staging](design/elf-placement.md#tk-linux-elf-image-write-001).
+The [four-write sequence](tools/device-tree/test_elf_image.py)
+confirms each change with a separate 192-byte record. Ticket 23
+preserves every word and proposes read and execute access. Swapping
+the observations at 22 and 23 fails in either order. The complete
+sequence still needs two fresh observations at handoff.
+
+The first directory comparison rejected a packaged argument.
+Explicit positional inputs corrected it. Both interpreter modes
+then passed the 17 comparisons in `ElfImage.test_write_sequence`.
+The 512 MiB runner reported signal 15 for its direct child before
+confirming the first compiled build. The cause and both compiled
+results are unknown.
+
 ### Distinguishing reader loss from a failed load
 
 The [two readers](tools/device-tree/README.md#check-entry-from-private-reads)

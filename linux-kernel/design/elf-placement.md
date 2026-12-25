@@ -461,6 +461,24 @@ The request cannot confirm a store, reserve a slot, authorize access
 or change the bounds. A mismatched response discards the attempt.
 Page width comes from the placement, independently of target ABI.
 
+## TK-LINUX-ELF-IMAGE-WRITE-001
+
+TK-DEC-666 retains the next piece and its destination before
+[preparing the page](#tk-linux-elf-image-backing-request-001).
+Keep these request fields alongside a successful staged change.
+A failed request or preparation yields no pending write. Issue
+the [transfer](#tk-linux-elf-slot-words-001) only from that change
+after checking the live owners. Preserve its requested permissions.
+
+To finish, take only the pending write, current owners and the
+[independently observed record](#tk-linux-elf-slot-receipt-001).
+Use the saved request to check that record against the staged
+change. A payload cannot substitute for a receipt even when the
+write left all bytes unchanged. Discard the attempt on a missing
+write, lost ownership, wrong ticket or any other failed check.
+Require a new inventory at delivery. The caller still serializes
+the exchange and prevents reuse of an old pending write.
+
 ## TK-LINUX-ELF-IMAGE-LAYOUT-001
 
 TK-DEC-642 carries the checked layout across the
