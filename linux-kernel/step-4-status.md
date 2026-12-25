@@ -722,6 +722,9 @@ array. The [binding action](step-4-runtime-environments.md#retaining-the-first-a
 keeps the first page ticket, placement and grant in private metadata.
 The [paired exchange](step-4-runtime-environments.md#reading-the-separate-page-at-every-transfer)
 compares all 22 separate reads with the model and staging records.
+Each read now returns the [stored assignment](step-4-runtime-environments.md#reading-the-first-assignment-alongside-each-page)
+to the Topal inventory check. The model checks the expected identity
+independently.
 The [target check](step-4-runtime-environments.md#checking-each-proposed-target-against-the-frame-owner)
 now derives one run per proposed virtual page from the checked
 grants. The [inactive space check](step-4-runtime-environments.md#accounting-for-the-complete-inactive-space)

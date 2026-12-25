@@ -1575,6 +1575,36 @@ surroundings. Both separate byte tests, the file loader and partial
 reservation cleanup also passed. These checks use ordinary arrays.
 They cannot establish ownership of physical frames.
 
+### Reading the first assignment alongside each page
+
+The [staging caller](tools/toolchain-gate-builder/tests/x86_64/image_slots.c)
+now sends the first six offer fields, the page extent and both
+provider observations to the [binding caller](tools/toolchain-gate-builder/tests/x86_64/image_bindings.c)
+before beginning each transfer. Six offers assign a slot. The
+second interpreter piece compares the existing assignment. Its
+current ticket advances to 14 while the first ticket stays 13.
+
+On each read the caller decodes the six immutable words of the
+staging header and uses the [page owner's](tools/toolchain-gate-builder/tests/x86_64/image_pages.c)
+current provider and grant. After a stale grant fails and the
+actual grant matches, it returns the 72 stored bytes following the
+staging record and page. The [paired test](tools/toolchain-gate-builder/tests/x86_64/paired_slots.rs)
+checks each field against the allocator model, then sends the
+observed assignment and page to the [Topal inventory check](kernel/memory/image-frames.t).
+The caller verifies erasure of the staging record and separate page
+before retiring the assignment. All model grants remain held until
+the caller finishes successfully.
+
+The exact `paired_slots::paired_file_and_stack` selection passed in
+450 seconds under the [bounded Cargo profile](#passing-the-file-offers-to-two-storage-slots).
+The binding action accepted 35 calls and refused 22. All 22 reads
+matched the independent model. The nine refusals after retirement
+included substituting the latest transfer ticket for the first
+ticket in a copy of the interpreter assignment. The successful
+launch decision still required the exact positions and all 384
+auxiliary bytes. This checks a hosted exchange on synthetic data.
+It supplies no evidence of a live frame mapping or process entry.
+
 ### Distinguishing reader loss from a failed load
 
 The [two readers](tools/device-tree/README.md#check-entry-from-private-reads)

@@ -332,15 +332,18 @@ static void inventory(unsigned start) {
         for (unsigned i = 0; i < WORDS; ++i)
             check(current[slot], COMPARE, 8 * i, 0, contents[slot][i], 1);
         assert(fwrite(storage + 1, extent, 1, stdout) == 1);
-        observe_image_page(slot, contents[slot]);
+        observe_image_page(slot, contents[slot], storage + 1);
     }
 }
 
 static void clear_image(unsigned count) {
     for (unsigned slot = 0; slot < count; ++slot) {
         select_slot(slot);
-        release_image_page(slot);
+        /* Verify both erasures before retiring the first assignment. */
+        unsigned char header[48];
+        memcpy(header, storage + 1, sizeof header);
         retire(current[slot], 0);
+        release_image_page(slot, header);
     }
 }
 
@@ -349,6 +352,7 @@ static int paired_pages(void) {
     const uint64_t bases[] = {12288, 20480, 28672, 53248, 57344, 61440};
     const uint64_t first[] = {11, 12, 13, 15, 16, 17};
     unsigned held = 0;
+    initialize_image_bindings();
     for (unsigned slot = 0; slot < SLOTS; ++slot) {
         select_slot(slot);
         reset(4096);
@@ -368,6 +372,7 @@ static int paired_pages(void) {
         select_slot(slot);
         current[slot] = k;
         held = slot + 1;
+        accept_image_binding(slot, p, binding);
         check(k, BEGIN, 0, 0, 0, 1);
         for (unsigned i = 0; i < WORDS; ++i) {
             const uint64_t *word = p + 8 + 3 * i;
@@ -380,7 +385,7 @@ static int paired_pages(void) {
                 check(k, op, 8 * i, 0, contents[slot][i], 1);
         apply_image_page(slot, binding, p + 8);
         assert(fwrite(storage + 1, extent, 1, stdout) == 1);
-        observe_image_page(slot, contents[slot]);
+        observe_image_page(slot, contents[slot], storage + 1);
         if (piece >= 3)
             inventory(0);
         if (piece == 6)
@@ -391,6 +396,7 @@ static int paired_pages(void) {
     clear_image(held);
     assert(accepted == 21511 && refused == 21);
     check_image_page_counts();
+    check_image_binding_counts();
     return 0;
 }
 

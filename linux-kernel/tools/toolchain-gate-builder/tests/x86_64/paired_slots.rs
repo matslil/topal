@@ -344,15 +344,25 @@ fn observed(
             wanted[i], record[i]
         );
     }
-    // The Rust mapping is an independent expectation. Return the
-    // separate compiled page read to the Topal inventory comparison.
+    // Keep the Rust mapping and first assignment as independent
+    // expectations. Return both compiled reads to the Topal comparison.
     let mut actual = vec![0; WIDTH];
     output.read_exact(&mut actual).unwrap();
     assert_eq!(actual, page.data, "model read for piece {piece}");
     assert_eq!(actual, record[HEADER..], "staged payload for piece {piece}");
+    let mut metadata = [0; 72];
+    output.read_exact(&mut metadata).unwrap();
+    let retained =
+        std::array::from_fn(|i| u64::from_le_bytes(metadata[8 * i..8 * i + 8].try_into().unwrap()));
+    assert_eq!(
+        retained, page.retained,
+        "first assignment for piece {piece}"
+    );
+    assert_eq!(&metadata[64..], &((WIDTH - 1) as u64).to_le_bytes());
     (
         record,
         frames::Observation {
+            retained,
             data: actual,
             ..page
         },
@@ -428,7 +438,7 @@ fn paired_file_and_stack() {
         exchange(&root, &records, &pages, Some(&report)),
         Reply::Delivered
     ));
-    // Keep every grant live through erasure of both compiled arrays.
+    // Keep every grant live through erasure of all three compiled arrays.
     drop(input);
     assert_eq!(output.read(&mut [0]).unwrap(), 0);
     assert!(caller.0.wait().unwrap().success());
@@ -476,6 +486,16 @@ fn paired_file_and_stack() {
         exchange(&root, &stale, &pages, Some(&report)),
         Reply::Refused
     ));
+    // The second interpreter piece advances the staging ticket only.
+    // Its bytes match, but its ticket cannot replace the first assignment.
+    assert_eq!(pages[2].retained[4], 13);
+    pages[2].retained[4] = 14;
+    assert!(matches!(
+        exchange(&root, &records, &pages, Some(&report)),
+        Reply::Refused
+    ));
+    pages[2].retained[4] = 13;
+    eprintln!("rejected the latest transfer ticket as a first assignment");
     // A blank segment and the alignment page cannot share a grant.
     assert_eq!(pages[1].data, pages[4].data);
     let original = pages[4].grant;

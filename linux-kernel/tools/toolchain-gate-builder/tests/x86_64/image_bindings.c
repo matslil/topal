@@ -46,7 +46,7 @@ struct Assignment {
 static unsigned char storage[COUNT][CAPACITY], expected[COUNT][CAPACITY];
 static uint64_t generations[COUNT];
 
-static void initialize(void) {
+void initialize_image_bindings(void) {
     for (unsigned i = 0; i < COUNT; ++i) {
         memset(storage[i], 0xa5, CAPACITY);
         memset(storage[i] + 1, 0, LENGTH);
@@ -91,8 +91,51 @@ static void exact(unsigned slot, unsigned op, struct Assignment key, uint64_t wa
     check(slot, LENGTH, op, key, key.fields[6], key.fields[7], want);
 }
 
+void accept_image_binding(unsigned slot, const uint64_t offer[8], const uint64_t binding[4]) {
+    assert(slot < COUNT && offer[3] == slot);
+    struct Assignment key = {{offer[0], offer[1], offer[2], offer[3], offer[4], offer[5],
+                              binding[0], binding[1], offer[6]}};
+    unsigned op = offer[4] == offer[7] ? ASSIGN : COMPARE;
+    check(slot, LENGTH, op, key, binding[2], binding[3], 1);
+}
+
+/* Read the six immutable words of the unaligned staging header.
+   The latest transfer ticket and mutable progress do not belong here. */
+static struct Assignment from_header(unsigned slot, const unsigned char header[48],
+                                     uint64_t provider, uint64_t grant, uint64_t last) {
+    struct Assignment key = {{0}};
+    for (unsigned i = 0; i < 48; ++i)
+        key.fields[i / 8] |= (uint64_t)header[i] << (8 * (i % 8));
+    assert(slot < COUNT && key.fields[3] == slot);
+    key.fields[6] = provider;
+    key.fields[7] = grant;
+    key.fields[8] = last;
+    return key;
+}
+
+void observe_image_binding(unsigned slot, const unsigned char header[48],
+                           uint64_t provider, uint64_t grant, uint64_t last) {
+    struct Assignment key = from_header(slot, header, provider, grant, last);
+    check(slot, LENGTH, COMPARE, key, provider, grant + 1, 0);
+    exact(slot, COMPARE, key, 1);
+    assert(fwrite(storage[slot] + 1, LENGTH, 1, stdout) == 1);
+}
+
+void retire_image_binding(unsigned slot, const unsigned char header[48],
+                          uint64_t provider, uint64_t grant, uint64_t last) {
+    exact(slot, RETIRE, from_header(slot, header, provider, grant, last), 1);
+}
+
+void check_image_binding_counts(void) {
+    /* Six new assignments, one continuation, 22 reads and six retirements. */
+    assert(accepted == 6 + 1 + 22 + 6 && refused == 22);
+    for (unsigned slot = 0; slot < COUNT; ++slot)
+        for (unsigned i = 1; i <= LENGTH; ++i)
+            assert(storage[slot][i] == 0);
+}
+
 int test_image_binding(void) {
-    initialize();
+    initialize_image_bindings();
     const struct Assignment key = {{31, 8, 11, 1, 12, 12288, 73, 17, 4095}};
     exact(1, COMPARE, key, 0);
     exact(1, RETIRE, key, 0);

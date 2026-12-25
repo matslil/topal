@@ -1,6 +1,7 @@
 /* TK-LINUX-ELF-FRAME-BYTES-001. A separate Topal instance owns the
    page action. Only ordinary arrays are lent to this test object. */
 #include "image_pages.h"
+#include "image_bindings.h"
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -129,18 +130,20 @@ void apply_image_page(unsigned slot, const uint64_t binding[4], const uint64_t *
     }
 }
 
-void observe_image_page(unsigned slot, const uint64_t *staged) {
+void observe_image_page(unsigned slot, const uint64_t *staged, const unsigned char header[48]) {
     assert(slot < COUNT && pages[slot].extent == WIDTH);
     struct Binding crossed = {observed[slot].provider, observed[slot].grant + 1};
     check(slot, crossed, COMPARE, WIDTH - 1, 0, 0, staged[0], 0);
     for (unsigned i = 0; i < WIDTH / 8; ++i)
         check(slot, observed[slot], COMPARE, WIDTH - 1, 8 * i, 0, staged[i], 1);
     assert(fwrite(pages[slot].bytes + 1, WIDTH, 1, stdout) == 1);
+    observe_image_binding(slot, header, observed[slot].provider, observed[slot].grant, WIDTH - 1);
 }
 
-void release_image_page(unsigned slot) {
+void release_image_page(unsigned slot, const unsigned char header[48]) {
     assert(slot < COUNT && pages[slot].extent == WIDTH);
     clear_page(slot);
+    retire_image_binding(slot, header, observed[slot].provider, observed[slot].grant, WIDTH - 1);
     pages[slot].extent = 0;
     pages[slot].held = observed[slot] = (struct Binding){0};
 }
