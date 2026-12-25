@@ -1766,6 +1766,12 @@ direct-reader-version is fn (
 
 checked-direct-version is fn (
   (image : (Int, Int), block : (Int, List Int), stack : StackDeclaration),
+  readers : ((Int, Int, Int), Optional (Int, Int, List Int, Int, Int, Int, Int))
+) -> List (Int, Int, Int)
+  single-reader-versions (image, readers)
+
+single-reader-versions is fn (
+  image : (Int, Int),
   (owner : (Int, Int, Int), retained : Optional (Int, Int, List Int, Int, Int, Int, Int))
 ) -> List (Int, Int, Int)
   empty : List (Int, Int, Int) is Empty
@@ -1775,6 +1781,12 @@ checked-direct-version is fn (
 
 checked-pair-versions is fn (
   (key : (Int, Int, List Int, Int, Int, Int, Int), block : (Int, List Int), header : List Int, table : List Int, stack : StackDeclaration),
+  readers : ((Int, Int, Int), Optional (Int, Int, List Int, Int, Int, Int, Int))
+) -> List (Int, Int, Int)
+  two-reader-versions (key, readers)
+
+two-reader-versions is fn (
+  key : (Int, Int, List Int, Int, Int, Int, Int),
   (owner : (Int, Int, Int), retained : Optional (Int, Int, List Int, Int, Int, Int, Int))
 ) -> List (Int, Int, Int)
   empty : List (Int, Int, Int) is Empty
@@ -1823,6 +1835,54 @@ current-reader is fn (
   checked
     None then missing
     Some key then checked-main-reader (key, held)
+
+# TK-DEC-678. A map can be needed to read the first metadata.
+# Use the same held keys as completed files. Keep this observation
+# separate from the record checks that authorize load inputs.
+pub inspection-main-versions is fn (
+  state : MainInspection,
+  (checked : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), keys : Record (main : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), retained : Optional (Int, Int, List Int, Int, Int, Int, Int)))
+) -> List (Int, Int, Int)
+  empty : List (Int, Int, Int) is Empty
+  state
+    InspectPrefix image then prefix-versions (image, (current-reader (checked, keys main), keys retained))
+    otherwise empty
+
+prefix-versions is fn (
+  image : (Int, Int),
+  (current : Optional (Int, Int, Int), retained : Optional (Int, Int, List Int, Int, Int, Int, Int))
+) -> List (Int, Int, Int)
+  empty : List (Int, Int, Int) is Empty
+  current
+    None then empty
+    Some owner then single-reader-versions (image, (owner, retained))
+
+header-versions is fn (
+  (format : MainFormat, records : MainProgram, header : InterpreterHeader, observed : List (Int, List Int)),
+  readers : ((Int, Int, Int), Optional (Int, Int, List Int, Int, Int, Int, Int))
+) -> List (Int, Int, Int)
+  empty : List (Int, Int, Int) is Empty
+  header
+    ReadInterpreterHeader key then two-reader-versions (key, readers)
+    otherwise empty
+
+pending-peer-versions is fn (
+  state : InterpreterInspection,
+  readers : ((Int, Int, Int), Optional (Int, Int, List Int, Int, Int, Int, Int))
+) -> List (Int, Int, Int)
+  empty : List (Int, Int, Int) is Empty
+  state
+    InspectHeader fields then header-versions (fields, readers)
+    otherwise empty
+
+pub inspection-peer-versions is fn (
+  state : InterpreterInspection,
+  (checked : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), keys : Record (main : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), retained : Optional (Int, Int, List Int, Int, Int, Int, Int)))
+) -> List (Int, Int, Int)
+  empty : List (Int, Int, Int) is Empty
+  current-reader (checked, keys main)
+    None then empty
+    Some owner then pending-peer-versions (state, (owner, keys retained))
 
 pub program-reader-versions is fn (
   files : ProgramFiles,

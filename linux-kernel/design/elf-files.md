@@ -90,6 +90,32 @@ the references, confirm current approvals, serialize replies, retire
 abandoned work and release the files on every exit. The transaction
 cannot establish permissions, pin storage or start a process.
 
+## TK-X64-ELF-INSPECTION-VERSIONS-001
+
+TK-DEC-678 supplies the file identities needed to
+[prepare a private extent map](root-block.md#tk-ext4-program-map-001)
+before the first metadata read. Take the keys and views from one
+[idle observation](interpreter-file.md#tk-vfs-program-observation-001).
+Require the current main approval to match the complete held main
+key, including the caller and spelling. Use the same identity checks
+as for [completed readers](#tk-x64-elf-files-001).
+
+* While the [main prefix](#tk-x64-elf-inspection-001) is pending,
+  require the selected object and description and no second key.
+  Supply the main object, description and size.
+* While the [interpreter header](#tk-x64-elf-paired-inspection-001)
+  is pending, match the main identity and the complete interpreter
+  key retained at attachment. Supply both triples in file order,
+  including for two descriptions of the same object.
+
+Any other state or a mismatch supplies no versions. Repeat the
+observation and approval check when the map returns. Storage must
+match all views and triples at both boundaries. Only the serialized
+owner can keep the approval and media current or prevent replay.
+These observations allow preparation before decoding. They supply
+no table, load row or placement. The completed records still need
+their own approval and storage checks.
+
 ## TK-X64-ELF-PAIRED-INSPECTION-001
 
 TK-DEC-600 continues a [completed main inspection](#tk-x64-elf-inspection-001)

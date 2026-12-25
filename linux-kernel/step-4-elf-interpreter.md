@@ -625,6 +625,29 @@ control, memory layout, deployment of either file and guest startup
 remain open. The [private diagnostic](step-4-status.md#diagnostic-handoff)
 stays paused.
 
+## Checking reader identities before the first metadata read
+
+The [ELF reader](kernel/arch/x86_64/linux/elf64-programs.t) needs
+the file map to fetch an external extent's bytes. At that point
+the tables cannot yet supply the versions required for
+[private map preparation](design/root-block.md#tk-ext4-program-map-001).
+[TK-DEC-678](design/elf-files.md#tk-x64-elf-inspection-versions-001)
+uses the original inspection and a fresh approval matched against
+the idle keys. It shares the identity comparisons with the
+[completed reader check](design/elf-loads.md#tk-x64-elf-load-set-001).
+
+At the pending prefix, object 8 had description 41 and size 124.
+At the interpreter header, object 9 added description 42 and
+size 120. Changing the caller, description or interpreter name
+withheld the result. Two descriptions of object 8 both retained
+size 404. After a header reply the preparation check supplied
+nothing. Only completed tables could supply the later records.
+
+The [five comparisons](tools/device-tree/README.md#check-reader-identity-before-decoding)
+passed both interpreter modes and the hosted x86-64 builds,
+manifests and exact answers at `-O0` and `-O2` under 512 MiB.
+These cases use synthetic data and supplied approval observations.
+
 ## Keeping the main inspection together
 
 [TK-DEC-599](design/elf-files.md#tk-x64-elf-inspection-001) keeps

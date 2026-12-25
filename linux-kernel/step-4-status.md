@@ -474,6 +474,9 @@ uses a separate private reference and preserves the main file position.
 The [next check](step-4-elf-interpreter.md#checking-the-interpreter-table)
 orders the main file result before the interpreter format checks
 and reads the complete requested table on the same reference.
+The [initial reader identities](step-4-elf-interpreter.md#checking-reader-identities-before-the-first-metadata-read)
+can now come from the pending prefix or interpreter header and the
+current approval and idle keys before the tables are available.
 The [combined records](step-4-elf-interpreter.md#retaining-both-program-tables)
 now derive the main result and stack declaration from the accepted
 table. The native x86-64 kernel reads no GNU property payload. An

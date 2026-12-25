@@ -58,6 +58,44 @@ class PairedInspection(InspectionComparison):
                                 spelling=SPELLING, head=header(3) if head is None else head,
                                 rows=rows, **data)
 
+    def test_map_versions(self):
+        # TK-DEC-678. A map can be required before the prefix or header.
+        # Neither observation can stand in for the completed file records.
+        main = [(8, 41, 124)]
+        both = display([*main, (9, 42, 120)])
+        self.compare_pair([
+            ("primary (initial, (allowed, single))", display(main)),
+            ("primary (inspect (Some (8, 43)), (allowed, single))", "Empty"),
+            ("primary (initial, (moved, single))", "Empty"),
+            ("primary (initial, (gone, single))", "Empty"),
+            ("primary (initial, (allowed, live))", "Empty"),
+            ("primary (pending, (allowed, single))", "Empty"),
+            ("primary (ready, (allowed, single))", "Empty"),
+            ("primary (named, (allowed, single))", "Empty"),
+            ("peer (pending-header, (allowed, live))", both),
+            ("peer (pending-header, (moved, live))", "Empty"),
+            ("peer (pending-header, (allowed, single))", "Empty"),
+            ("peer (pending-header, (allowed, live with (retained is reopened)))", "Empty"),
+            ("peer (pending-header, (allowed, live with (retained is alias-key)))", "Empty"),
+            ("peer (pending-header, (allowed, live with (main is gone)))", "Empty"),
+            ("peer (pending-table, (allowed, live))", "Empty"),
+            ("peer (completed, (allowed, live))", "Empty"),
+            ("versions (pair (pending-header, (key, peer-hooks)), (allowed, live))", "Empty"),
+            ("versions (pair (completed, (key, peer-hooks)), (allowed, live))", both),
+        ], """
+primary is linux elf64-programs inspection-main-versions
+peer is linux elf64-programs inspection-peer-versions
+versions is linux elf64-programs program-reader-versions
+origin is (31, 7, 42, 47, 8, 32768)
+filename is spelling select-index (0 .. 3)
+allowed is Some (origin, filename, 8, 124, 365, 41)
+moved is Some ((31, 7, 42, 48, 8, 32768), filename, 8, 124, 365, 41)
+gone : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int) is None
+single is (main is allowed, retained is released)
+live is single with (retained is key)
+alias-key is Some (8, 41, spelling, 9, 120, 365, 42)
+""")
+
     def test_pair(self):
         tables = (f"PairedTables ({display(KEY)}, {display((64, RECORD))}, "
                   f"{display(header(3))}, {display(bytes(56))}, DefaultStack)")
@@ -146,6 +184,9 @@ files is pair (completed, (key, peer-hooks))
         head = header(offset=320)
         rows = row(3, 400, len(SPELLING))
         extra = """
+alias-main is Some ((31, 7, 42, 47, 8, 32768), spelling select-index (0 .. 3), 8, 404, 365, 41)
+alias-keys is (main is alias-main, retained is key)
+alias-versions is linux elf64-programs inspection-peer-versions (pending-header, (alias-main, alias-keys))
 different-row is answer-table with (bytes is Some altered)
 incomplete is selection with (selected is Some (8, 403, 365))
 small-file is resolve (step, incomplete)
@@ -154,6 +195,7 @@ partial is answer-header with (bytes is Some (head select-index (0 .. 63)))
 failed is answer-table with (bytes is absent)
 """
         self.compare_inspection([
+            ("alias-versions", display([(8, 41, 404), (8, 42, 404)])),
             ("ask pending-header", display(Some((4, 8, 42, 0, 64)))),
             ("ask pending-table", display(Some((5, 8, 42, 320, 56)))),
             ("order files", display([(8, 41), (8, 42)])),
