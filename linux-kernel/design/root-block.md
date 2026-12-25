@@ -636,6 +636,23 @@ flags separately in group order. Reservation of an uninitialized
 object permits no use of its contents. This scan reads no backup
 bytes and cannot establish their integrity or a stable device view.
 
+TK-DEC-683 selects an initialized root extent from a complete scan.
+Apply the [root map checks](#tk-ext4-block-001) to the whole selected
+run against all reservations, including those outside the requested
+block's group. Select the descriptor by the physical block's group
+number. The bitmap's own location does not determine the group it
+describes. Decline an uninitialized block bitmap.
+
+Use the original region and the selected descriptor's bitmap and
+checksum. Exclude the four root tickets and all consumed descriptor
+tickets from both reads. Keep the existing checksum, whole delivery
+and padding checks. In the covered prefix require all reserved
+intervals intersecting this physical group, clipped at both ends.
+Test the requested block relative to the same group start. Only an
+allocated result permits a data request with a distinct ticket.
+Retain the inode seed, actual logical position, feature word and
+total inode count for the [directory reader](#tk-ext4-directory-001).
+
 ## TK-EXT4-BLOCK-001
 
 TK-DEC-469 reads the [extent map](../knowledge/common/kernel-design.md#lk-core-ext4-006--extents-and-block-allocation)

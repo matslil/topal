@@ -2,9 +2,13 @@
 
 import unittest
 
-from test_ext4 import HeaderComparison
+from test_crc32c import crc32c
+from test_device_tree import Some, display
+from test_ext4 import REGION, HeaderComparison
 from test_ext4_allocation import BITS, BITMAP_CRC
-from test_ext4_blocks import SMALL
+from test_ext4_blocks import ONES, SMALL, marked
+from test_ext4_descriptor import SEED
+from test_ext4_directory import entries, expected, sealed_leaf
 from test_ext4_extents import leaf
 from test_ext4_inode import descriptor, inode
 from test_ext4_integrity import sealed
@@ -52,8 +56,8 @@ plain is decode (current, Some (facts, 11, 1024, 1024, unchecked))
             "unchecked": GROUPS,
         })
 
-    def root(self, row, physical=25):
-        data = inode(mapping=leaf((0, 1, physical)), size=1024, sectors=2)
+    def root(self, row, physical=25, count=1):
+        data = inode(mapping=leaf((0, count, physical)), size=count * 1024, sectors=count * 2)
         return (self.bind("desc", row) + self.bind("bits", BITS)
                 + self.bind("item", data) + BOUNDS + """
 check is filesystems ext4 group-descriptor
@@ -73,11 +77,11 @@ locate is filesystems ext4 root-block
             ("locate (entry, 0)", "NoRootBlock"),
         ], self.root(row), fields={"header": sealed(SMALL | {0: 128, 4: 122, 96: 0x242})})
 
-    def volume(self, cases, extra="", *, changes=None, physical=25, block_crc=0):
+    def volume(self, cases, extra="", *, changes=None, physical=25, count=1, block_crc=0):
         row = descriptor(bitmap=3, allocation=4, bitmap_crc=BITMAP_CRC,
                          block_crc=block_crc, width=32)
         fields = SMALL | {0: 192, 4: 186, 96: 0x242} | (changes or {})
-        setup = self.root(row, physical) + """
+        setup = self.root(row, physical, count) + """
 begin is filesystems ext4 group-scan
 ask is filesystems ext4 group-scan-read
 finish is filesystems ext4 group-scan-return
@@ -153,6 +157,115 @@ second is Some (facts, 16, 2112, 32, two)
         ], self.bind("own", local) + self.bind("other", foreign) + """
 done is finish (start, Some (facts, 15, 2080, 32, own))
 """, changes={0: 128, 4: 122, 96: 0x42})
+
+    def grouped(self, cases, extra="", *, physical=154, absent=None, flags=4):
+        # The table for group 1 crosses into group 2. Group 2 has no backup.
+        # Its bitmap lives in group 0, at block 43.
+        used = {*range(129, 139), 154, *range(186, 193)}
+        if absent is not None:
+            used.remove(absent)
+        prefix = marked(used, first=129)
+        one = descriptor(1, bitmap=25, allocation=26, start=123, width=32)
+        two = descriptor(2, bitmap=43, allocation=44, start=45, width=32,
+                         block_crc=crc32c(prefix, SEED), flags=flags)
+        source = self.bind("one", one) + self.bind("two", two) + self.bind("prefix", prefix)
+        self.volume(cases, source + ONES + """
+next is finish (start, Some (facts, 15, 2080, 32, one))
+done is finish (next, Some (facts, 16, 2112, 32, two))
+lookup is filesystems ext4 grouped-root-block
+candidate is lookup (done, 0)
+bitmap-read is filesystems ext4 block-bitmap-read
+check-block is filesystems ext4 block-bitmap
+bitmap is prefix concat (ones9 select-index (8 .. 1024))
+verify is (candidate, 17, 1024)
+allocation is check-block (verify, Some (facts, 17, 44032, 1024, bitmap))
+fetch is filesystems ext4 directory-block-read
+""" + extra, physical=physical)
+
+    def test_delivery(self):
+        block = sealed_leaf(entries())
+        self.assertEqual(block[64:1008], bytes(944))
+        data = self.bind("head-bytes", block[:64]) + self.bind("tail-bytes", block[1008:])
+        self.grouped([
+            ("lookup (next, 0)", "NoRootBlock"),
+            ("lookup (done, 1)", "NoRootBlock"),
+            ("bitmap-read (candidate, (17, 1024))", display(Some((REGION, (17, 44032, 1024, 1024))))),
+            ("fetch (allocation, (18, 1024))", display(Some((REGION, (18, 157696, 1024, 1024))))),
+            ("rows (result (read (key, Some (facts, 18, 157696, 1024, data))))", expected()),
+            ("rows (result (read (key, Some (facts, 18, 44032, 1024, data))))", "None"),
+        ], data + """
+data is head-bytes concat (pad9 select-index (64 .. 1008)) concat tail-bytes
+key is (allocation, 18, 1024)
+read is filesystems ext4 directory-block
+result is filesystems ext4 root-listing
+rows is filesystems ext4 root-rows
+""")
+
+    def test_tickets(self):
+        self.grouped([
+            (f"bitmap-read (candidate, ({i}, 1024))", "None")
+            for i in range(11, 17)
+        ] + [
+            (f"fetch (allocation, ({i}, 1024))", "None")
+            for i in range(11, 18)
+        ] + [
+            ("bitmap-read (candidate, (17, 1023))", "None"),
+            ("check-block (verify, Some (facts, 16, 44032, 1024, bitmap))", "UnavailableBlockMap"),
+            ("check-block (verify, Some (facts, 17, 44032, 1024, altered))", "BadBlockChecksum"),
+            ("check-block (verify, Some (facts, 17, 44032, 1024, short))", "InvalidBlockBitmap"),
+            ("fetch (allocation, (18, 1024))", display(Some((REGION, (18, 157696, 1024, 1024))))),
+        ], """
+altered is zero concat (bitmap select-index (1 .. 1024))
+short is (bitmap select-index (0 .. 1023)) append 254
+""")
+
+    def test_table_bit(self):
+        self.grouped([("allocation", "InvalidBlockBitmap")], absent=138)
+
+    def test_last_bit(self):
+        self.grouped([("allocation", "InvalidBlockBitmap")], absent=186)
+
+    def test_free(self):
+        self.grouped([("allocation", "FreeRootBlock"),
+                      ("fetch (allocation, (18, 1024))", "None")], absent=154)
+
+    def test_uninitialized(self):
+        self.grouped([("ready? done", "true"), ("candidate", "NoRootBlock")], flags=6)
+
+    def test_foreign_table(self):
+        self.grouped([("ready? done", "true"), ("candidate", "NoRootBlock")], physical=138)
+
+    def test_middle(self):
+        # The same table ends outside this group's bitmap. Require its first
+        # six blocks, both backup blocks, and the data bit relative to 65.
+        prefix = marked({65, 66, 100, *range(123, 129)}, first=65)
+        one = descriptor(1, bitmap=25, allocation=26, start=123, width=32,
+                         block_crc=crc32c(prefix, SEED))
+        two = descriptor(2, bitmap=43, allocation=44, start=45, width=32)
+        source = self.bind("one", one) + self.bind("two", two) + self.bind("prefix", prefix)
+        self.volume([
+            ("ask-bits (candidate, (17, 1024))", display(Some((REGION, (17, 25600, 1024, 1024))))),
+            ("fetch (allocation, (18, 1024))", display(Some((REGION, (18, 102400, 1024, 1024))))),
+        ], source + ONES + """
+next is finish (start, Some (facts, 15, 2080, 32, one))
+done is finish (next, Some (facts, 16, 2112, 32, two))
+candidate is filesystems ext4 grouped-root-block (done, 0)
+ask-bits is filesystems ext4 block-bitmap-read
+check-block is filesystems ext4 block-bitmap
+bitmap is prefix concat (ones9 select-index (8 .. 1024))
+allocation is check-block ((candidate, 17, 1024), Some (facts, 17, 25600, 1024, bitmap))
+fetch is filesystems ext4 directory-block-read
+""", physical=100)
+
+    def test_run_tail(self):
+        # Block 64 is clear. The next block belongs to the group 1 backup.
+        one = descriptor(1, bitmap=25, allocation=26, start=27, width=32)
+        self.volume([
+            ("ready? done", "true"),
+            ("filesystems ext4 grouped-root-block (done, 0)", "NoRootBlock"),
+        ], self.bind("one", one) + """
+done is finish (start, Some (facts, 15, 2080, 32, one))
+""", changes={0: 128, 4: 122}, physical=64, count=2)
 
 
 if __name__ == "__main__":

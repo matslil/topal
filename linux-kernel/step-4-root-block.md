@@ -1241,6 +1241,43 @@ reader carries a named origin through the helpers and uses
 Pairwise interval checking takes quadratic work. These are bounded
 synthetic comparisons, without measured distribution performance.
 
+## Reading a root block in another group
+
+[TK-DEC-683](design/root-block.md#tk-ext4-groups-001) uses the complete
+[scan](#accounting-for-movable-group-metadata) to select a bitmap by
+the physical data block. In this [three-group fixture](tools/device-tree/test_ext4_groups.py)
+the middle group's inode table crosses from block 123 through 138.
+Blocks 123 to 128 must be set in the middle bitmap and 129 to 138
+in the last bitmap. Both bitmaps themselves reside in group zero.
+
+| Group | Physical interval | Bitmap block | Requested data block | Bit index |
+| --- | --- | --- | --- | --- |
+| 1 | [65, 129) | 25 | 100 | 35 |
+| 2 | [129, 186) | 43 | 154 | 25 |
+
+The last bitmap arrived at byte 44,032 on ticket 17. The subsequent
+request was for 1,024 bytes at 157,696 on ticket 18. The existing
+[directory decoder](kernel/filesystems/ext4-directory.t) returned
+`.`, `..`, `bin` and `shell`. Identical directory bytes delivered at
+the bitmap offset supplied no listing.
+
+With recomputed checksums, clearing table block 138 or padding bit
+for block 186 invalidated the bitmap. Clearing block 154 instead
+reported free storage. Checks also cover a damaged checksum,
+incomplete scan, uninitialized bitmap, ticket reuse, changed suffix
+and attempts to read a table or an extent ending in a backup.
+A bounded fold picks the descriptor because the native compiler
+does not support slicing a list of these tuples.
+
+All nine comparisons passed both interpreter modes and both hosted
+x86-64 profiles with artifact checks under 512 MiB. Five previous
+[block cases](tools/device-tree/test_ext4_blocks.py) and the
+[indexed member](tools/device-tree/test_ext4_indexed_file.py)
+delivery and free-node controls passed again. These inputs exercise
+one grouped directory block. A continuing walk and a regular file
+read on the same scan, a live device view and a distribution boot
+remain open.
+
 ## Mapping root data
 
 [TK-EXT4-BLOCK-001](design/root-block.md#tk-ext4-block-001) starts from

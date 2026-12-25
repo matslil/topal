@@ -872,6 +872,19 @@ available. An earlier table can overlap a later backup header.
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_groups.py -f -v Ext4Groups.test_scan Ext4Groups.test_overlap Ext4Groups.test_future_prefix Ext4Groups.test_ordinary
 ```
 
+For a [root block outside group zero](../../step-4-root-block.md#reading-a-root-block-in-another-group)
+check the bitmap location and data position independently. Require
+both halves of the table crossing the group boundary and all
+padding in the short group. The [directory fixture](test_ext4_directory.py)
+supplies only invented entries.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_groups.py -f -v \
+  Ext4Groups.test_delivery Ext4Groups.test_tickets Ext4Groups.test_table_bit \
+  Ext4Groups.test_last_bit Ext4Groups.test_free Ext4Groups.test_uninitialized \
+  Ext4Groups.test_foreign_table Ext4Groups.test_middle Ext4Groups.test_run_tail
+```
+
 The [allocation and read cases](test_ext4_blocks.py) reuse the
 [synthetic root](#check-a-root-allocation). Check the staged source
 files and the expected replies first. In the 1 KiB example, bits 57

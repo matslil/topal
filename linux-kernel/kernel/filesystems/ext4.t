@@ -1377,6 +1377,7 @@ pub group-scan-return is fn (scan : GroupScan, reply : Optional ((Int, Int, Int,
 # count at the end of the layout for the directory decoder.
 pub BlockPlan is Union
   NoRootBlock
+  GroupedRootBlock : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), List (Int, Int))
   MappedRootBlock : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int))
 
 outside-metadata? is fn (
@@ -1520,6 +1521,100 @@ pub root-block is fn (entry : RootEntry, logical : Int) -> BlockPlan
     AllocatedDirectory fields then entry-block (fields, logical)
     otherwise NoRootBlock
 
+# TK-DEC-683. The full-volume extent check uses the primary floor.
+# All fixed and movable reservations are checked again against the
+# selected run before selecting the physical group's bitmap.
+group-source is fn ((ticket : Int, groups : Int, space : Int), bitmap : Int) -> (Int, Int, Int)
+  (bitmap, ticket, (ticket + groups) - 1)
+
+group-candidate is fn (
+  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int, Int, Int), grant : (Int, Int, Int), seed : Int, initial : Int, mapping : (Int, Int, Int, Int), ranges : List (Int, Int)),
+  (bitmap : Int, low : Int, high : Int, flags : Int)
+) -> BlockPlan
+  (flags % 4) >= 2
+    true then NoRootBlock
+    false then GroupedRootBlock (region, tickets, layout, group-source (grant, bitmap), (seed, low, high, initial), mapping, ranges)
+
+group-layout is fn (
+  (size : Int, first : Int, blocks : Int, span : Int, floor : Int, features : Int, inodes : Int),
+  group : Int
+) -> (Int, Int, Int, Int, Int, Int, Int)
+  start is first + (group * span)
+  (size, start, group-end (start + span, blocks), span, floor, features, inodes)
+
+physical-group is fn (
+  (size : Int, first : Int, blocks : Int, span : Int, floor : Int, features : Int, inodes : Int),
+  physical : Int
+) -> Int
+  divide (physical - first, span)
+
+bitmap-at is fn (
+  (index : Int, answer : Optional (Int, Int, Int, Int)), (wanted : Int, bitmap : (Int, Int, Int, Int))
+) -> (Int, Optional (Int, Int, Int, Int))
+  index = wanted
+    true then (index + 1, Some bitmap)
+    false then (index + 1, answer)
+
+selected-group is fn (
+  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int, Int, Int), grant : (Int, Int, Int), seed : Int, initial : Int, mapping : (Int, Int, Int, Int), ranges : List (Int, Int)),
+  (count : Int, selected : Optional (Int, Int, Int, Int))
+) -> BlockPlan
+  context is (region, tickets, layout, grant, seed, initial, mapping, ranges)
+  selected
+    None then NoRootBlock
+    Some bitmap then group-candidate (context, bitmap)
+
+group-run is fn (
+  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), volume : (Int, Int, Int, Int, Int, Int, Int), grant : (Int, Int, Int), ranges : List (Int, Int), maps : List (Int, Int, Int, Int), seed : Int, initial : Int, length : Int, flags : Int, logical : Int),
+  (physical : Int, start : Int, stop : Int)
+) -> BlockPlan
+  group is physical-group (volume, physical)
+  layout is group-layout (volume, group)
+  mapping is (length, flags, logical, physical)
+  absent : Optional (Int, Int, Int, Int) is None
+  selected is maps fold (0, absent) { state, bitmap } bitmap-at (state, (group, bitmap))
+  context is (region, tickets, layout, grant, seed, initial, mapping, ranges)
+  clear-interval? (ranges, (start, stop))
+    false then NoRootBlock
+    true then selected-group (context, selected)
+
+group-extent is fn (
+  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), volume : (Int, Int, Int, Int, Int, Int, Int), grant : (Int, Int, Int), ranges : List (Int, Int), maps : List (Int, Int, Int, Int), seed : Int, logical : Int, blocks : Int),
+  (length : Int, flags : Int, initial : Int, bytes : List Int)
+) -> BlockPlan
+  extent-address (volume, (blocks, logical, length, flags, bytes))
+    None then NoRootBlock
+    Some run then group-run ((region, tickets, volume, grant, ranges, maps, seed, initial, length, flags, logical), run)
+
+group-volume is fn (
+  (region : (Int, Int, Int, Int, Int, Int), prior : Int, size : Int, blocks : Int, first : Int, groups : Int, span : Int, per-group : Int, inode : Int, width : Int, compatible : Int, incompatible : Int, readonly : Int),
+  (tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), ranges : List (Int, Int), maps : List (Int, Int, Int, Int), seed : Int, reserved : Int, logical : Int)
+) -> BlockPlan
+  floor is first + (fixed-blocks ((0, readonly), (groups, size, width, reserved)))
+  volume is (size, first, blocks, span, floor, incompatible, groups * per-group)
+  (entry-count maps) = groups
+    false then NoRootBlock
+    true then group-extent ((region, tickets, volume, grant, ranges, maps, seed, logical, blocks), directory)
+
+group-geometry is fn (
+  (facts : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), seed : Int, creator : Int, reserved : Int, bounds : (Int, Int, Int, Int, Int, Int)),
+  (tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), ranges : List (Int, Int), maps : List (Int, Int, Int, Int), logical : Int)
+) -> BlockPlan
+  group-volume (facts, (tickets, directory, grant, ranges, maps, seed, reserved, logical))
+
+scanned-block is fn (
+  (primary : Primary, tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), ranges : List (Int, Int), maps : List (Int, Int, Int, Int)),
+  logical : Int
+) -> BlockPlan
+  primary
+    ChecksummedGeometry info then group-geometry (info, (tickets, directory, grant, ranges, maps, logical))
+    otherwise NoRootBlock
+
+pub grouped-root-block is fn (scan : GroupScan, logical : Int) -> BlockPlan
+  scan
+    InvalidGroups then NoRootBlock
+    GroupRows fields then scanned-block (fields, logical)
+
 # TK-DEC-471. A full bitmap block has three distinct boundaries.
 # The group span determines checksum coverage, the actual group end
 # starts the padding, and the filesystem block ends the delivery.
@@ -1559,9 +1654,34 @@ block-selection is fn (
 ) -> Selection
   full-block ((region, tickets, block-size-of layout), (bitmap-location metadata, block-seed checks, ticket, space))
 
-select-bitmap is fn (plan : BlockPlan, input : (Int, Int)) -> Selection
+# Both requests exclude every descriptor ticket, including those
+# used to locate metadata outside the selected physical group.
+group-request is fn (
+  (bitmap : Int, first : Int, end : Int),
+  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), size : Int, checks : (Int, Int, Int, Int), mapping : (Int, Int, Int, Int), ticket : Int, space : Int, data : Boolean)
+) -> Selection
+  (ticket >= first) and (ticket < end)
+    true then NoSelection
+    false then group-request-kind ((region, tickets, size, ticket, space), (checks, mapping, bitmap, data))
+
+group-request-kind is fn (
+  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), size : Int, ticket : Int, space : Int),
+  (checks : (Int, Int, Int, Int), mapping : (Int, Int, Int, Int), bitmap : Int, data : Boolean)
+) -> Selection
+  data
+    false then full-block ((region, tickets, size), (bitmap, block-seed checks, ticket, space))
+    true then full-block ((region, tickets, size), (physical-block mapping, inode-initial checks, ticket, space))
+
+grouped-selection is fn (
+  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int, Int, Int), source : (Int, Int, Int), checks : (Int, Int, Int, Int), mapping : (Int, Int, Int, Int), ranges : List (Int, Int)),
+  (ticket : Int, space : Int, data : Boolean)
+) -> Selection
+  group-request (source, (region, tickets, block-size-of layout, checks, mapping, ticket, space, data))
+
+select-bitmap is fn (plan : BlockPlan, (ticket : Int, space : Int)) -> Selection
   plan
-    MappedRootBlock fields then block-selection (fields, input)
+    MappedRootBlock fields then block-selection (fields, (ticket, space))
+    GroupedRootBlock fields then grouped-selection (fields, (ticket, space, false))
     otherwise NoSelection
 
 pub block-bitmap-read is fn (
@@ -1633,43 +1753,93 @@ allocated-block is fn (
     false then FreeRootBlock
     true then AllocatedRootBlock (plan, ticket)
 
-checked-bits is fn (
+# A flexible group's bitmap describes all metadata physically
+# present here. Tables may straddle the group boundary.
+reserved-bits? is fn (
+  (bytes : List Int, first : Int, limit : Int), (start : Int, stop : Int)
+) -> Boolean
+  (stop <= first) or (start >= limit)
+    true then true
+    false then full-range? (bytes, ((clipped-start (start, first)) - first, (group-end (stop, limit)) - first))
+
+clipped-start is fn (start : Int, first : Int) -> Int
+  start >= first
+    true then start
+    false then first
+
+grouped-structure? is fn (
+  (size : Int, first : Int, limit : Int, span : Int, floor : Int, features : Int, inodes : Int),
+  (bytes : List Int, ranges : List (Int, Int))
+) -> Boolean
+  reserved is ranges fold true { ok, interval } ok and (reserved-bits? ((bytes, first, limit), interval))
+  reserved and (padding? (bytes, (limit - first, span)))
+
+local-bitmap? is fn (
   (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), checks : (Int, Int, Int, Int), mapping : (Int, Int, Int, Int)),
+  prefix : List Int
+) -> Boolean
+  structure? (layout, (prefix, metadata))
+
+grouped-bitmap? is fn (
+  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int, Int, Int), source : (Int, Int, Int), checks : (Int, Int, Int, Int), mapping : (Int, Int, Int, Int), ranges : List (Int, Int)),
+  prefix : List Int
+) -> Boolean
+  grouped-structure? (layout, (prefix, ranges))
+
+bitmap-structure? is fn (plan : BlockPlan, prefix : List Int) -> Boolean
+  plan
+    NoRootBlock then false
+    MappedRootBlock fields then local-bitmap? (fields, prefix)
+    GroupedRootBlock fields then grouped-bitmap? (fields, prefix)
+
+checked-bits is fn (
+  (checks : (Int, Int, Int, Int), index : Int),
   (plan : BlockPlan, ticket : Int, bytes : List Int, prefix : List Int, residue : Int)
 ) -> BlockAllocation
   block-match? (checks, residue)
     false then BadBlockChecksum
-    true then valid-bits ((layout, metadata, mapping), (plan, ticket, bytes, prefix))
+    true then valid-bits ((plan, ticket, bytes, prefix), index)
 
 # Metadata and the selected bit must be inside the checked prefix.
 # Inspect all remaining bytes once. The last group's partial byte
 # is still in the prefix and needs a separate padding check.
 valid-bits is fn (
-  (layout : (Int, Int, Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), mapping : (Int, Int, Int, Int)),
-  (plan : BlockPlan, ticket : Int, bytes : List Int, prefix : List Int)
+  (plan : BlockPlan, ticket : Int, bytes : List Int, prefix : List Int), index : Int
 ) -> BlockAllocation
   suffix is bytes select-index ((entry-count prefix) .. (entry-count bytes))
   filled is suffix fold true { ok, b } ok and (b = 255)
-  filled and (structure? (layout, (prefix, metadata)))
+  filled and (bitmap-structure? (plan, prefix))
     false then InvalidBlockBitmap
-    true then allocated-block (plan, (ticket, block-index (layout, mapping), prefix))
+    true then allocated-block (plan, (ticket, index, prefix))
 
 measure-block-map is fn (
-  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), checks : (Int, Int, Int, Int), mapping : (Int, Int, Int, Int)),
+  (layout : (Int, Int, Int, Int, Int, Int, Int), checks : (Int, Int, Int, Int), mapping : (Int, Int, Int, Int)),
   (plan : BlockPlan, seed : Int, ticket : Int, bytes : List Int)
 ) -> BlockAllocation
   prefix is bytes select-index (0 .. (coverage layout))
-  fields is (region, tickets, layout, metadata, checks, mapping)
   checksums crc32c crc32c (seed, prefix)
     None then UnavailableBlockMap
-    Some residue then checked-bits (fields, (plan, ticket, bytes, prefix, residue))
+    Some residue then checked-bits ((checks, block-index (layout, mapping)), (plan, ticket, bytes, prefix, residue))
+
+local-receipt is fn (
+  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), checks : (Int, Int, Int, Int), mapping : (Int, Int, Int, Int)),
+  (plan : BlockPlan, seed : Int, ticket : Int, bytes : List Int)
+) -> BlockAllocation
+  measure-block-map ((layout, checks, mapping), (plan, seed, ticket, bytes))
+
+grouped-receipt is fn (
+  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int, Int, Int), source : (Int, Int, Int), checks : (Int, Int, Int, Int), mapping : (Int, Int, Int, Int), ranges : List (Int, Int)),
+  (plan : BlockPlan, seed : Int, ticket : Int, bytes : List Int)
+) -> BlockAllocation
+  measure-block-map ((layout, checks, mapping), (plan, seed, ticket, bytes))
 
 block-receipt is fn (
   plan : BlockPlan, (seed : Int, ticket : Int, bytes : List Int)
 ) -> BlockAllocation
   plan
     NoRootBlock then UnavailableBlockMap
-    MappedRootBlock fields then measure-block-map (fields, (plan, seed, ticket, bytes))
+    MappedRootBlock fields then local-receipt (fields, (plan, seed, ticket, bytes))
+    GroupedRootBlock fields then grouped-receipt (fields, (plan, seed, ticket, bytes))
 
 matched-block is fn (
   selection : Selection, delivery : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
@@ -1723,9 +1893,10 @@ allocation-range is fn (
     true then NoSelection
     false then data-range (plan, (ticket, space))
 
-data-range is fn (plan : BlockPlan, input : (Int, Int)) -> Selection
+data-range is fn (plan : BlockPlan, (ticket : Int, space : Int)) -> Selection
   plan
-    MappedRootBlock fields then data-selection (fields, input)
+    MappedRootBlock fields then data-selection (fields, (ticket, space))
+    GroupedRootBlock fields then grouped-selection (fields, (ticket, space, true))
     otherwise NoSelection
 
 directory-selection is fn (allocation : BlockAllocation, input : (Int, Int)) -> Selection
@@ -1779,9 +1950,15 @@ leaf-context is fn (
 ) -> LeafInput
   leaf-position (mapping, (layout, inode-initial checks, bytes))
 
+grouped-leaf is fn (
+  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int, Int, Int), source : (Int, Int, Int), checks : (Int, Int, Int, Int), mapping : (Int, Int, Int, Int), ranges : List (Int, Int)), bytes : List Int
+) -> LeafInput
+  leaf-position (mapping, (layout, inode-initial checks, bytes))
+
 leaf-allocation is fn ((plan : BlockPlan, ticket : Int), bytes : List Int) -> LeafInput
   plan
     MappedRootBlock fields then leaf-context (fields, bytes)
+    GroupedRootBlock fields then grouped-leaf (fields, bytes)
     otherwise NoLeaf
 
 leaf-record is fn ((allocation : BlockAllocation, ticket : Int, bytes : List Int)) -> LeafInput
@@ -2858,8 +3035,8 @@ select-index-node is fn (
   source is IndexOrigin (target, purpose, context, bounds)
   plan is index-plan (context, child)
   plan
-    NoRootBlock then InvalidIndexedFile
     MappedRootBlock fields then LoadingIndex (source, tickets, tree, NeedMap plan)
+    otherwise InvalidIndexedFile
 
 index-step is fn (
   (source : IndexedSource, tickets : List Int),
@@ -2957,8 +3134,8 @@ index-node is fn (
   (source : IndexedSource, tickets : List Int, tree : ((Int, Int, Int, Int), List (Int, Int, Int, Int), List (Int, Int), List (Int, Int, Int)), bytes : List Int), (plan : BlockPlan, serial : Int)
 ) -> IndexedFile
   plan
-    NoRootBlock then InvalidIndexedFile
     MappedRootBlock fields then resume-index ((source, tickets, tree, bytes), fields)
+    otherwise InvalidIndexedFile
 
 index-data is fn (
   (source : IndexedSource, tickets : List Int, tree : ((Int, Int, Int, Int), List (Int, Int, Int, Int), List (Int, Int), List (Int, Int, Int)), bytes : List Int), allocation : BlockAllocation

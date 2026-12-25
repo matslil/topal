@@ -269,6 +269,11 @@ The [descriptor scan](step-4-root-block.md#accounting-for-movable-group-metadata
 now reserves movable metadata and every group header before
 declaring the synthetic volume layout complete.
 
+A [single root block](step-4-root-block.md#reading-a-root-block-in-another-group)
+now yields checked names from the short final group. Its allocation
+bitmap was in group zero. The continuing walk and regular file path
+still require local storage.
+
 The [root block reader](step-4-root-block.md#mapping-root-data)
 checks inode-resident extents and group zero allocation before
 accepting one full synthetic directory block. The [directory reader](step-4-root-block.md#checking-the-first-directory-block)
@@ -475,7 +480,8 @@ The [descriptor path](step-4-source-descriptors.md#reading-a-regular-root-member
 requires both an exact byte receipt and the matching target result
 before advancing an alias. Live permission
 checks, user copies, stable media, indexed directories,
-external extent nodes, other groups, live partition discovery, queue
+external directory extent nodes, multi-group walks and regular files,
+live partition discovery, queue
 operation, full filesystem validation and a live root mount remain open.
 
 The [ELF interpreter decision](step-4-elf-interpreter.md) now reads
