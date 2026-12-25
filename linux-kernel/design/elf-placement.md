@@ -574,6 +574,32 @@ verification and later comparison. The issued values alone cannot
 confirm storage. Preserve the independent [receipt and inventory
 checks](#tk-linux-elf-private-image-001) and owner lifetime rules.
 
+## TK-LINUX-ELF-TRANSFER-ACCESS-001
+
+TK-DEC-662 carries the requested application rights with the
+[slot words](#tk-linux-elf-slot-words-001) for a single transfer.
+Return the eight original facts and three Booleans for read, write
+and execute together in one optional header, alongside the ordered
+word triples. Failure withholds the header and returns an empty
+list. Keep the existing eight-field storage interface unchanged.
+
+Take the original file destination and the data from the same
+current offer. Require unsigned 32-bit segment flags. Decode the
+low three bits as for the [complete layout](#tk-linux-elf-image-access-001).
+Reject simultaneous write and execute. Every piece, including a
+zero fill, carries the rights of its load segment. A continuation
+must preserve the first request for that slot. A stack page requests
+read and write access with execution disabled.
+
+The provider must determine whether it can represent the request.
+It must use its own live grant and the requested interval and
+rights when proposing a [target](#tk-linux-elf-frame-targets-001).
+Never infer rights from an address, slot number or equal payload.
+Keep the staging mapping private and non-executable. These facts
+cannot grant authority, change an existing mapping or confirm a
+translation. Recompute the full requested ranges independently at
+construction and launch. Target-specific restrictions still apply.
+
 ## TK-LINUX-ELF-SLOT-RECEIPT-001
 
 TK-DEC-650 consumes an independent observation of a [private

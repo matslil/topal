@@ -741,6 +741,8 @@ space is built. The [model provider](step-4-runtime-environments.md#building-the
 uses that request to build its pages, then returns an independent walk.
 The [paired loader](step-4-runtime-environments.md#receiving-page-proposals-from-the-provider)
 uses the model provider's first assignments and nonconsecutive grants.
+The [file and stack transfers](step-4-runtime-environments.md#carrying-requested-rights-with-each-transfer)
+carry the requested application permissions with the original storage facts.
 The [final request](step-4-runtime-environments.md#using-only-the-confirmed-stack-pages)
 takes counts and ranges from the completed stack even when the
 reservation includes an unused page.

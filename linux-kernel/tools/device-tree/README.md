@@ -3687,9 +3687,9 @@ Review the fixed inputs in the [small page](test_elf_image.py),
 cases. Stop at the first discrepancy.
 
 ```sh
-rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_elf_image.py -f -v ElfImage.test_slot_words ElfImage.test_word_bounds ElfImage.test_slots ElfImage.test_supply ElfImage.test_inventory
-rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_exec_ranges.py -f -v ExecRanges.test_slot_words
-rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_stack_load.py -f -v StackLoad.test_slot_words StackLoad.test_slots StackLoad.test_backing
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_elf_image.py -f -v ElfImage.test_transfer ElfImage.test_transfer_flags ElfImage.test_slot_words ElfImage.test_word_bounds ElfImage.test_slots ElfImage.test_supply ElfImage.test_inventory
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_exec_ranges.py -f -v ExecRanges.test_transfer ExecRanges.test_slot_words
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_stack_load.py -f -v StackLoad.test_transfer StackLoad.test_slot_words StackLoad.test_slots StackLoad.test_backing
 ```
 
 Compare every shared fact and word triple. The reads sharing offset
@@ -3698,6 +3698,13 @@ two-reader case, page ticket 13 remains fixed while piece ticket 14
 confirms a zero fill. All stack pages have zero prior words. Missing
 or stale offers must return `(None, Empty)`. These comparisons leave
 storage and publication to the owner.
+
+Check the [requested rights](../../design/elf-placement.md#tk-linux-elf-transfer-access-001)
+alongside the words. Vary only the first segment's flags and keep
+the entry in another segment. Verify the low three bits, reject
+simultaneous write and execute, and require unsigned 32-bit flags.
+The two interpreter pieces must carry the same read and execute
+request. Every stack page must request read and write only.
 
 ## Check complete slot observations
 

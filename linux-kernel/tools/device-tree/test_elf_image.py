@@ -8,6 +8,7 @@ from test_device_tree import Some, display
 from test_elf_interpreter import POLICY
 from test_elf_loads import LOADS
 from test_elf_pages import BLANK, DESTINATIONS, KEY, LAST, PAGE, PARTS, PREFIX, PROPOSAL, ROW, direct_pages
+from test_elf_placement import source_rows
 from test_elf_session import TARGET
 
 
@@ -118,6 +119,12 @@ loaded is check-image ((complete, current), report)
         ], "\nexpired is current with (successor is Some (31, 9))\n")
 
     def test_slot_words(self):
+        self.compare_words(False)
+
+    def test_transfer(self):
+        self.compare_words(True)
+
+    def compare_words(self, rights):
         # TK-DEC-649. Bytes 64..67 share a word with the second read.
         cases = []
         for i, (prior, after) in enumerate(((BLANK, PREFIX), (PREFIX, PAGE),
@@ -126,17 +133,44 @@ loaded is check-image ((complete, current), report)
             facts = (31, 8, 21, slot, page, base, 127, 21 + i)
             words = [(j, int.from_bytes(prior[j:j + 8], "little"),
                       int.from_bytes(after[j:j + 8], "little")) for j in range(0, 128, 8)]
-            cases.append((f"slot-words (change{i}, current)", display((Some(facts), words))))
+            header = (facts, (True, False, True)) if rights else facts
+            cases.append((f"slot-words (change{i}, current)", display((Some(header), words))))
+        action = "private-image-transfer" if rights else "private-image-words"
         self.compare_rows(cases + [
             ("slot-words (initial, current)", "(None, Empty)"),
             ("slot-words (change1, expired)", "(None, Empty)"),
             ("slot-words (change3, live)", "(None, Empty)"),
             ("slot-words (after3, current)", "(None, Empty)"),
             ("ready proposal", display(PROPOSAL)),
-        ], """
-slot-words is policy elf-loads private-image-words
+        ], f"""
+slot-words is policy elf-loads {action}
 expired is current with (successor is Some (31, 9))
 """)
+
+    def test_transfer_flags(self):
+        # TK-DEC-662. The entry stays in the second segment. All
+        # first transfers have exactly the same base, ticket and data.
+        setup = [
+            "transfer is policy elf-loads private-image-transfer",
+            "window is domain with (ceiling is 1024, low is 768, high is 896)",
+        ]
+        words = [(j, 0, int.from_bytes(PREFIX[j:j + 8], "little")) for j in range(0, 128, 8)]
+        header = (31, 8, 21, 0, 21, 256, 127, 21)
+        cases = []
+        for i, flags in enumerate([*range(8), 0x80000002, 0xfffffffd, -1, 2**32]):
+            rows = [(0, flags, 4, 4, 200, 252, 128), (1, 5, 256, 256, 1, 1, 128)]
+            main = source_rows((*TARGET, 3, 256, 64, 2), rows)
+            setup.extend([
+                f"plan{i} is joint (solo with (main is {main}), window)",
+                f"state{i} is begin-image ((plan{i}, copied), (current, 21, 40, 64, 3))",
+                f"pending{i} is stage-image ((state{i}, current), (answer0, backing0))",
+            ])
+            expected = (None, [])
+            if 0 <= flags < 2**32 and flags & 3 != 3:
+                rights = tuple(bool(flags & mask) for mask in (4, 2, 1))
+                expected = (Some((header, rights)), words)
+            cases.append((f"transfer (pending{i}, current)", display(expected)))
+        self.compare_rows(cases, "\n" + "\n".join(setup))
 
     def test_storage_receipts(self):
         # TK-DEC-650. The zero tail leaves the bytes unchanged. Only

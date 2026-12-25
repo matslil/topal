@@ -367,6 +367,12 @@ earlier is make-plan ((program, delivery with (storage is Some (31, 8, 62, 4))),
 """)
 
     def test_slot_words(self):
+        self.compare_words(False)
+
+    def test_transfer(self):
+        self.compare_words(True)
+
+    def compare_words(self, rights):
         # TK-DEC-649. Include the zero alignment page and both occupied ends.
         _, _, memory = expected_pages(0, 8192)
         cases = []
@@ -375,14 +381,16 @@ earlier is make-plan ((program, delivery with (storage is Some (31, 8, 62, 4))),
             page = memory[4096 * i:4096 * (i + 1)]
             words = [(j, 0, int.from_bytes(page[j:j + 8], "little"))
                      for j in range(0, 4096, 8)]
-            cases.append((f"slot-words (change{i}, (chosen, key{i}))", (Some(facts), words)))
+            header = (facts, (True, True, False)) if rights else facts
+            cases.append((f"slot-words (change{i}, (chosen, key{i}))", (Some(header), words)))
+        action = "stack-slot-transfer" if rights else "stack-slot-words"
         self.compare_rows(cases + [
             ("slot-words (change0, (chosen, key1))", (None, [])),
             ("slot-words (change1, (earlier, key1))", (None, [])),
             ("slot-words (missing, (chosen, key0))", (None, [])),
             ("approved", KEY),
-        ], """
-slot-words is startup exec stack-slot-words
+        ], f"""
+slot-words is startup exec {action}
 earlier is make-plan ((program, delivery with (storage is Some (31, 8, 62, 4))), machine-report)
 missing is write-stack ((initial, chosen), (key1, pad4096))
 """)

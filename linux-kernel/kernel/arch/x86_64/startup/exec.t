@@ -629,6 +629,21 @@ pub stack-slot-words is fn (
     None then no-stack-words ()
     Some slot then stack-words ((slot, key), stack-offer (change, (current, key)))
 
+# TK-DEC-662. The caller cannot supply a different stack permission.
+stack-transfer is fn (
+  (header : Optional (Int, Int, Int, Int, Int, Int, Int, Int), words : List (Int, Int, Int))
+) -> (Optional ((Int, Int, Int, Int, Int, Int, Int, Int), (Boolean, Boolean, Boolean)), List (Int, Int, Int))
+  missing : Optional ((Int, Int, Int, Int, Int, Int, Int, Int), (Boolean, Boolean, Boolean)) is None
+  empty : List (Int, Int, Int) is Empty
+  header
+    None then (missing, empty)
+    Some facts then (Some (facts, (true, true, false)), words)
+
+pub stack-slot-transfer is fn (
+  change : StackChange, (current : StackPlan, key : (Int, Int, Int, Int))
+) -> (Optional ((Int, Int, Int, Int, Int, Int, Int, Int), (Boolean, Boolean, Boolean)), List (Int, Int, Int))
+  stack-transfer (stack-slot-words (change, (current, key)))
+
 confirm-stack is fn (
   (plan : StackPlan, key : (Int, Int, Int, Int), stop : Int, bytes : List Int, pages : List ((Int, Int, Int, Int), List Int)),
   (current : StackPlan, slot : (Int, Int, Int, Int), supplied : (Int, Int, Int, Int), observed : List Int)

@@ -1850,20 +1850,68 @@ require-slot is fn (valid : Boolean, slot : Optional (Int, Int, Int, Int)) -> Op
     true then slot
     false then missing
 
-pending-words is fn (
+# TK-DEC-662. Read the original flags from the same live offer as
+# the words. These are requested application rights only.
+no-transfer-words is fn () -> (Optional ((Int, Int, Int, Int, Int, Int, Int, Int), (Boolean, Boolean, Boolean)), List (Int, Int, Int))
+  missing : Optional ((Int, Int, Int, Int, Int, Int, Int, Int), (Boolean, Boolean, Boolean)) is None
+  empty : List (Int, Int, Int) is Empty
+  (missing, empty)
+
+transfer-rights is fn (
+  (base : Int, width : Int, start : Int, flags : Int),
+  (header : Optional (Int, Int, Int, Int, Int, Int, Int, Int), words : List (Int, Int, Int))
+) -> (Optional ((Int, Int, Int, Int, Int, Int, Int, Int), (Boolean, Boolean, Boolean)), List (Int, Int, Int))
+  bits is (flags >= 0) and (flags < 4294967296)
+  read is (flags % 8) >= 4
+  write is (flags % 4) >= 2
+  execute is (flags % 2) = 1
+  bits and (not (write and execute))
+    false then no-transfer-words ()
+    true then with-rights ((header, words), (read, write, execute))
+
+with-rights is fn (
+  (header : Optional (Int, Int, Int, Int, Int, Int, Int, Int), words : List (Int, Int, Int)),
+  rights : (Boolean, Boolean, Boolean)
+) -> (Optional ((Int, Int, Int, Int, Int, Int, Int, Int), (Boolean, Boolean, Boolean)), List (Int, Int, Int))
+  header
+    None then no-transfer-words ()
+    Some facts then (Some (facts, rights), words)
+
+file-transfer is fn (
+  input : (Optional (Int, Int, Int, Int), List Int),
+  (key : (Int, Int, Int, Int), part : (Int, Int, Int, Int, Int, Int, Boolean), destination : (Int, Int, Int, Int), data : List Int)
+) -> (Optional ((Int, Int, Int, Int, Int, Int, Int, Int), (Boolean, Boolean, Boolean)), List (Int, Int, Int))
+  transfer-rights (destination, file-words (input, (key, part, destination, data)))
+
+pending-transfer is fn (
   (change : PageChange, budget : (Int, Int, Int, Int), prior : List ((Int, Int, Int, Int), Int, List Int), before : List Int),
   live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))
-) -> (Optional (Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int))
+) -> (Optional ((Int, Int, Int, Int, Int, Int, Int, Int), (Boolean, Boolean, Boolean)), List (Int, Int, Int))
   page-load-offer (change, live)
+    None then no-transfer-words ()
+    Some offer then file-transfer ((current-slot (change, budget, prior, before), before), offer)
+
+pub private-image-transfer is fn (
+  image : PrivateImage, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))
+) -> (Optional ((Int, Int, Int, Int, Int, Int, Int, Int), (Boolean, Boolean, Boolean)), List (Int, Int, Int))
+  image
+    UpdatingImage fields then pending-transfer (fields, live)
+    otherwise no-transfer-words ()
+
+storage-header is fn ((facts : (Int, Int, Int, Int, Int, Int, Int, Int), rights : (Boolean, Boolean, Boolean))) -> (Int, Int, Int, Int, Int, Int, Int, Int)
+  facts
+
+storage-words is fn (
+  (header : Optional ((Int, Int, Int, Int, Int, Int, Int, Int), (Boolean, Boolean, Boolean)), words : List (Int, Int, Int))
+) -> (Optional (Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int))
+  header
     None then no-slot-words ()
-    Some offer then file-words ((current-slot (change, budget, prior, before), before), offer)
+    Some fields then (Some (storage-header fields), words)
 
 pub private-image-words is fn (
   image : PrivateImage, live : Record (running : Optional (Int, Int, Int, Int, Int, Int), successor : Optional (Int, Int), files : List (Int, Int, Int))
 ) -> (Optional (Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int))
-  image
-    UpdatingImage fields then pending-words (fields, live)
-    otherwise no-slot-words ()
+  storage-words (private-image-transfer (image, live))
 
 # The stack builder checks the complete blank page before constructing
 # its offer. One ticket covers the page, so no earlier piece can exist.

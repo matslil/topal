@@ -1720,6 +1720,32 @@ construction refusals and nine launch refusals. These results cover
 the hosted adapter and ordinary byte arrays. Live ownership, address
 space activation and process execution remain open.
 
+### Carrying requested rights with each transfer
+
+The [file owner](kernel/policy/elf-loads.t) now takes the
+[requested permissions](design/elf-placement.md#tk-linux-elf-transfer-access-001)
+from the destination of the same current piece that supplies
+the page bytes. The [stack owner](kernel/arch/x86_64/startup/exec.t)
+returns read and write requests only for a valid current transfer.
+Both owners withhold permission information alongside missing
+or stale words. Storage still takes the original eight facts.
+
+The [small file cases](tools/device-tree/test_elf_image.py)
+varied the flags of one segment while retaining the same placement,
+first ticket, bytes and a separate executable entry. All eight low
+bit combinations, two high-bit values and both out-of-range values
+matched. The [two readers](tools/device-tree/test_exec_ranges.py)
+returned a read-only header page and executable text and interpreter
+pages. The second interpreter piece kept the same rights during
+its zero fill. All [three stack pages](tools/device-tree/test_stack_load.py)
+requested read and write access, including the blank middle page.
+
+Both interpreter modes, hosted x86-64 builds at `-O0` and `-O2`,
+manifests and outputs passed the [transfer comparisons](tools/device-tree/README.md#check-storage-words-from-current-offers).
+The prior word comparisons and unsigned bounds also passed.
+These are requests. The provider must still check its capabilities,
+retain the original rights and return an independent observation.
+
 ### Distinguishing reader loss from a failed load
 
 The [two readers](tools/device-tree/README.md#check-entry-from-private-reads)
