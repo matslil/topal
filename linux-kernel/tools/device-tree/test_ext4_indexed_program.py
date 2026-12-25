@@ -51,10 +51,14 @@ pair-ready is finish-index (main-done, both)
 
 
 class IndexedProgramComparison(RootFileComparison):
-    def compare_text(self, body, libraries, modules, answer, *, check_file=False):
-        super().compare_text(body, libraries, [*modules, TREE], answer, check_file=check_file)
+    libraries = ""
+    sources = ()
 
-    def compare_indexed(self, cases, extra="", *, owner=13, inline=False):
+    def compare_text(self, body, libraries, modules, answer, *, check_file=False):
+        super().compare_text(body, libraries + self.libraries, [*modules, TREE, *self.sources],
+                             answer, check_file=check_file)
+
+    def compare_indexed(self, cases, extra="", *, owner=13, inline=False, observation=OBSERVE):
         mapping = leaf((0, 1, 30)) if inline else index((0, 27))
         data = inode(13, mode=0o100555, size=120, sectors=2 if inline else 4, mapping=mapping)
         setup = self.bind("data", data) + self.bind("child", external([(0, 1, 30)], owner=owner))
@@ -62,7 +66,7 @@ class IndexedProgramComparison(RootFileComparison):
 complete is accept (searched, (waiting is false, delivered is Some (facts, 17, 11264, 256, data)))
 no-ranges : List (Int, Int) is Empty
 invalid is filesystems ext4-tree tree-begin ((3, 58, 1024, 0), (zero, no-ranges))
-""" + STORAGE_SOURCE + IDLE_CALLS + OBSERVE + PREPARE + extra
+""" + STORAGE_SOURCE + IDLE_CALLS + observation + PREPARE + extra
         control = ("filesystems ext4-tree tree-request invalid", "None")
         self.compare_path([control, *cases], setup, path=b"shell", stop=18, mount=8,
                           follow=True, allowance=40, file_id=VIEW)

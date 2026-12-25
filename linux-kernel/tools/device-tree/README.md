@@ -757,6 +757,18 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4Extents.test_data_ranges Ext4Extents.test_windows Ext4Extents.test_intervals
 ```
 
+## Read a split ELF span from an indexed file
+
+The [indexed segment case](test_ext4_indexed_segments.py) supplies
+one decoded load row and a numbered file. Follow the VFS view
+through [map preparation and allocation](../../step-4-root-block.md#reading-a-split-elf-span-from-an-indexed-file).
+Check both requests, byte slices, ticket counts, placement and
+release. The fixture stays in the hosted comparison.
+
+The last confirmed stage of `IndexedSegments.test_split` was the
+file interpreter result. The bounded runner reported signal 15
+for its direct child. Neither compiled result was confirmed.
+
 ## Prepare a private extent map
 
 The [private map cases](test_ext4_indexed_program.py) compare the

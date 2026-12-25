@@ -4883,6 +4883,40 @@ and storage changes. Neither command built or executed a caller.
 | Retry | `2bbe8ce0164a90ee8533cacbe0144fedd36e19aba99fac59f55563fadd3c22df` |
 | Seven windows | `c780901beea3e0a607b0eb8bee24f0f61782de8472ac280ef9a72a2b22c1c57c` |
 
+#### Reading a split ELF span from an indexed file
+
+The [indexed segment comparison](tools/device-tree/README.md#read-a-split-elf-span-from-an-indexed-file)
+uses a synthetic 120-byte file, a supplied execution decision
+and one decoded read-only row. The VFS takes a private reference
+on the lookup result. Its view supplies the observation for
+[map preparation](design/root-block.md#tk-ext4-program-map-001).
+Bitmap ticket 18 and node ticket 19 establish the mapping.
+
+The whole window would fit the two remaining tickets. With a
+64-byte limit the [ELF plan](design/elf-placement.md#tk-linux-elf-file-spans-001)
+visits block 30 twice. The [allocator](design/root-block.md#tk-ext4-program-allocation-001)
+rejected a proposal reusing 19 and another offering three tickets.
+It assigned `[22, 26)` from `[22, 28)`, retiring the old grant.
+
+| ELF ticket | File bytes | Bitmap | Data |
+|---|---|---|---|
+| 7 | `[0, 64)` | 22 | 23 |
+| 8 | `[64, 120)` | 24 | 25 |
+
+Both pieces matched independent byte expectations. No idle view
+was available during the first outstanding answer. The second
+piece began after retirement, checked allocation again and left
+no unused ticket in the file grant. The policy confirmed the
+[placement](design/elf-placement.md#tk-linux-elf-segments-001)
+and the VFS released the reference.
+
+Both interpreter modes passed under 512 MiB. The bounded runner
+reported that its direct child terminated on signal 15 before
+the first compiled build was confirmed. The cause and both
+compiled results remain unknown. This comparison uses fixed
+records. ELF decoding from an indexed file, live storage and
+native loading remain open.
+
 #### Preparing a private file before the first read
 
 [TK-DEC-677](design/root-block.md#tk-ext4-program-map-001)

@@ -251,6 +251,10 @@ retains the same map for ELF sizing and subsequent windows.
 The [private map comparison](step-4-root-block.md#preparing-a-private-file-before-the-first-read)
 checks external nodes before the first read and rechecks both
 descriptions before returning either file.
+One [read-only ELF row](step-4-root-block.md#reading-a-split-elf-span-from-an-indexed-file)
+now drives allocation and two VFS deliveries from that map.
+The row and execution decision are supplied. Both interpreter modes
+passed. Both compiled results remain open after signal 15.
 The [root block reader](step-4-root-block.md#mapping-root-data)
 checks inode-resident extents and group zero allocation before
 accepting one full synthetic directory block. The [directory reader](step-4-root-block.md#checking-the-first-directory-block)
