@@ -3419,6 +3419,24 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   StackLoad.test_inventory StackLoad.test_contents
 ```
 
+## Check the startup values from a held inventory
+
+Use the [stack comparison](#check-stack-confirmation-and-approval)
+with four file records and three independent stack observations.
+These two methods supply synthetic records in place of the earlier
+file and frame checks. They use the same five modules and stop after
+the first failed comparison.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_stack_load.py -f -v \
+  StackLoad.test_launch StackLoad.test_launch_inventory
+```
+
+Expect one complete result with an interpreter entry of 28674, a
+stack position of 56848 and the full auxiliary bytes for main entry
+20481. The other 18 comparisons must withhold every field. The
+positions are data. The test starts no guest application.
+
 ## Check the ordinary x86-64 auxiliary vector
 
 Review the [fixed inputs](test_elf_auxiliary.py), [shared procfs

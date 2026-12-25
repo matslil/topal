@@ -391,6 +391,70 @@ missing is write-stack ((initial, chosen), (key1, pad4096))
             setup.append(f"record{i} is {head} concat observed{i}")
         return setup
 
+    def launch_inputs(self):
+        # TK-DEC-657. The two owners supply a file inventory apiece.
+        # These fixtures stand in for the prior file and frame checks.
+        setup = self.held_records()
+        for i, base in enumerate((12288, 20480, 24576, 28672)):
+            ticket = 63 + 2 * i
+            data = struct.pack("<8Q", 31, 8, 63, i, ticket, base, ticket + 1, 8192)
+            header = self.bind_bytes(f"file{i}", data, setup)
+            setup.append(f"slot-file{i} is {header} concat pad4096")
+        return "\n" + "\n".join(setup) + """
+launch is startup exec stack-launch
+held is (after2, chosen)
+records : List List Int is Empty
+three is records append slot-file0 append slot-file1 append slot-file2
+prefix is three append slot-file3
+all-slots is prefix append record0 append record1 append record2
+owner is Some (31, 8, 63, 73, 91)
+missing-owner : Optional (Int, Int, Int, Int, Int) is None
+handoff is (records is all-slots, runs is all-runs, owner is owner)
+live is (last is Some key2, access is observed-access, files is prefix, approval is granted)
+"""
+
+    def test_launch(self):
+        # Seven native words precede the 24 auxiliary pairs. The
+        # interpreter starts first, while AT_ENTRY names the main file.
+        first, _, memory = expected_pages(0, 8192)
+        start = 56848 - first + 7 * 8
+        vector = bytes(memory[start:start + 24 * 16])
+        self.assertIn(struct.pack("<QQ", 9, 20481), vector)
+        expected = Some((KEY.value, (31, 8, 63, 73, 91), 28674, 56848, vector))
+        self.compare_rows([
+            ("launch (held, (live, handoff))", expected),
+            ("launch ((after1, chosen), (live, handoff))", None),
+            ("launch ((after2, changed), (live, handoff))", None),
+            ("launch (held, (live with (last is Some key1), handoff))", None),
+            ("launch (held, (live with (approval is unknown), handoff))", None),
+            ("launch (held, (live with (access is file-access), handoff))", None),
+            ("launch (held, (live, handoff with (runs is first-stack)))", None),
+            ("launch (held, (live, handoff with (owner is missing-owner)))", None),
+        ], self.launch_inputs() + """
+rotated is (random select-index (1 .. 16)) append 0
+changed is make-plan ((program, delivery), machine-report with (entropy is rotated))
+""")
+
+    def test_launch_inventory(self):
+        mismatches = [(32, 8, 63, 73, 91), (31, 9, 63, 73, 91), (31, 8, 62, 73, 91),
+                      (31, 8, 63, 0, 91), (31, 8, 63, 73, 2**64)]
+        self.compare_rows([
+            *((f"launch (held, (live, handoff with (owner is Some {display(row)})))", None)
+              for row in mismatches),
+            ("launch (held, (live with (files is three), handoff))", None),
+            ("launch (held, (live with (files is wrong), handoff))", None),
+            ("launch (held, (live, handoff with (records is longer)))", None),
+            ("launch (held, (live, handoff with (records is shorter)))", None),
+            ("launch (held, (live, handoff with (records is dirty)))", None),
+            ("launch (held, (live, handoff with (records is swapped)))", None),
+        ], self.launch_inputs() + """
+wrong is three append ((slot-file3 select-index (0 .. 4159)) append 1)
+longer is all-slots append record2
+shorter is prefix append record0 append record1
+dirty is prefix append record0 append ((record1 select-index (0 .. 4159)) append 1) append record2
+swapped is prefix append record1 append record0 append record2
+""")
+
     def test_storage_receipts(self):
         # TK-DEC-650. Each stack page must still have its initial ticket.
         setup = ["stored is startup exec stack-stored", *self.held_records()]

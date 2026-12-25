@@ -1477,6 +1477,26 @@ alignment page. The descriptors, startup receipts and page assignments
 are synthetic. This test leaves live ownership, application execution
 and delivery through the process filesystem open.
 
+### Retaining the entry from the approved stack
+
+Under [TK-DEC-657](design/exec-input.md#tk-x64-exec-launch-001) the
+[x86-64 startup module](kernel/arch/x86_64/startup/exec.t) compares
+the file prefix from delivery with the corresponding records from
+the final inventory. It uses the original file count to select the
+stack records and checks the whole suffix. The result carries the
+program decision, construction, two initial positions and auxiliary
+bytes together. It discards the transient stack contents.
+
+The [four-file-page example](tools/device-tree/README.md#check-the-startup-values-from-a-held-inventory)
+returned interpreter entry 28674 and stack position 56848. The
+384 saved bytes matched the independent layout, including main entry
+20481. All 18 refusals withheld the complete result. They include
+a rotated entropy input, a change to the final file byte, a changed
+alignment page and an extra stack record. Both interpreter modes
+and hosted builds, manifests and results at `-O0` and `-O2` passed
+under 512 MiB with swap disabled. This case assumes the earlier file
+and frame checks. The provider still owns actual process entry.
+
 ### Distinguishing reader loss from a failed load
 
 The [two readers](tools/device-tree/README.md#check-entry-from-private-reads)

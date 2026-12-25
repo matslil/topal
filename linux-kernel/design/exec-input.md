@@ -588,3 +588,24 @@ This comparison grants no mapping authority. The serialized owner must
 guarantee freshness, exclusive preparation, indivisible adoption and
 actual startup or retirement. Other targets can use the same identities
 with their own translation and cache completion rules.
+
+## TK-X64-EXEC-LAUNCH-001
+
+TK-DEC-657 carries one approved entry from the [checked inventory](elf-placement.md#tk-linux-elf-inactive-space-001)
+to [installation](#tk-vfs-image-installation-001). Compare the lifetime,
+successor and first file ticket with the plan. Require the exact file
+records that established delivery as the prefix of this inventory.
+Both observations must come from their existing file and frame checks.
+Use the plan's file count to split the records. Check the entire
+remaining suffix against the occupied stack, including the last
+confirmation, permissions, backing and independent program approval.
+Extra records, changed file bytes or a missing owner withhold the result.
+
+Carry the approved program key, construction, initial instruction
+position, stack position and saved auxiliary bytes together. Take all
+three startup values from the same checked entry. A dynamically loaded
+program starts at its interpreter while the main entry remains in
+`AT_ENTRY`. Keep arguments, environment and entropy out of this result.
+Only the serialized process owner can adopt it, after validating all
+live bindings. The positions describe an x86-64 layout. They confer
+no memory access or right to enter a process.

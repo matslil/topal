@@ -870,6 +870,89 @@ pub stack-approval is fn (
     HeldStack fields then held-approval (fields, (current, report, approval))
     otherwise absent
 
+# TK-DEC-657. Keep the approved entry and its saved vector together.
+# The file owner supplies the exact prefix used to establish delivery.
+no-launch is fn () -> Optional (((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int), (Int, Int, Int, Int, Int), Int, Int, List Int)
+  missing : Optional (((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int), (Int, Int, Int, Int, Int), Int, Int, List Int) is None
+  missing
+
+launch-stack is fn (
+  (key : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int), space : (Int, Int, Int, Int, Int), initial : Int),
+  (owner : (Int, Int), position : Int, words : List Int, vector : List Int, payloads : List (Int, List Int))
+) -> Optional (((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int), (Int, Int, Int, Int, Int), Int, Int, List Int)
+  Some (key, space, initial, position, vector)
+
+launch-entry is fn (
+  (key : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int), space : (Int, Int, Int, Int, Int)),
+  (source : (Int, Int, Int, Int, Int, Int), target : (Int, Int, Int), initial : Int, stack : ((Int, Int), Int, List Int, List Int, List (Int, List Int)))
+) -> Optional (((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int), (Int, Int, Int, Int, Int), Int, Int, List Int)
+  launch-stack ((key, space, initial), stack)
+
+approved-launch is fn (
+  (entry : EntryProposal, space : (Int, Int, Int, Int, Int)), approval : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)
+) -> Optional (((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int), (Int, Int, Int, Int, Int), Int, Int, List Int)
+  approval
+    None then no-launch ()
+    Some key then with-entry ((key, space), entry)
+
+with-entry is fn (
+  authorized : (((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int), (Int, Int, Int, Int, Int)), entry : EntryProposal
+) -> Optional (((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int), (Int, Int, Int, Int, Int), Int, Int, List Int)
+  entry
+    NoEntryProposal then no-launch ()
+    PreparedEntry fields then launch-entry (authorized, fields)
+
+launch-owner? is fn (
+  (life : Int, generation : Int, first : Int, files : Int),
+  (owner : Int, fresh : Int, start : Int, provider : Int, construction : Int)
+) -> Boolean
+  same is (life, generation, first) = (owner, fresh, start)
+  valid is (provider > 0) and (provider < 18446744073709551616)
+  same and (valid and ((construction > 0) and (construction < 18446744073709551616)))
+
+launch-inventory? is fn (
+  (life : Int, generation : Int, first : Int, files : Int),
+  (space : (Int, Int, Int, Int, Int), prefix : List List Int, records : List List Int)
+) -> Boolean
+  held is launch-owner? ((life, generation, first, files), space)
+  held and (((entry-count prefix) = files) and ((entry-count records) > files))
+    false then false
+    true then prefix = (records select-index (0 .. files))
+
+launch-pages is fn (
+  plan : StackPlan, (space : (Int, Int, Int, Int, Int), prefix : List List Int, records : List List Int)
+) -> List ((Int, Int, Int, Int), List Int)
+  empty : List ((Int, Int, Int, Int), List Int) is Empty
+  plan
+    NoStackPlan then empty
+    PlannedStack fields then inventory-suffix (fields, (space, prefix, records))
+
+inventory-suffix is fn (
+  (entry : EntryProposal, layout : StackLayout, key : (Int, Int, Int, Int), budget : (Int, Int, Int)),
+  (space : (Int, Int, Int, Int, Int), prefix : List List Int, records : List List Int)
+) -> List ((Int, Int, Int, Int), List Int)
+  empty : List ((Int, Int, Int, Int), List Int) is Empty
+  launch-inventory? (layout-reservation layout, (space, prefix, records))
+    false then empty
+    true then checked-stack-inventory ((entry, layout, key, budget), records select-index ((entry-count prefix) .. (entry-count records)))
+
+check-launch is fn (
+  (load : StackLoad, plan : StackPlan, space : (Int, Int, Int, Int, Int)),
+  (observed : Record (last : Optional (Int, Int, Int, Int), access : List (Int, Int, Boolean, Boolean, Boolean), files : List List Int, approval : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)), records : List List Int, runs : List (Int, Int, Int, Int, Int, Int, Boolean, Boolean, Boolean))
+) -> Optional (((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int), (Int, Int, Int, Int, Int), Int, Int, List Int)
+  pages is launch-pages (plan, (space, observed files, records))
+  report is (last is observed last, pages is pages, access is observed access, runs is runs)
+  approved is stack-approval ((load, plan), (report, observed approval))
+  approved-launch ((stack-entry plan, space), approved)
+
+pub stack-launch is fn (
+  (load : StackLoad, plan : StackPlan),
+  (observed : Record (last : Optional (Int, Int, Int, Int), access : List (Int, Int, Boolean, Boolean, Boolean), files : List List Int, approval : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)), checked : Record (records : List List Int, runs : List (Int, Int, Int, Int, Int, Int, Boolean, Boolean, Boolean), owner : Optional (Int, Int, Int, Int, Int)))
+) -> Optional (((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int), (Int, Int, Int, Int, Int), Int, Int, List Int)
+  checked owner
+    None then no-launch ()
+    Some space then check-launch ((load, plan, space), (observed, checked records, checked runs))
+
 # Project only the saved vector after matching every visible field.
 # The transient payloads must not become part of the procfs file.
 no-vector is fn () -> Optional (Int, Int, List Int)
