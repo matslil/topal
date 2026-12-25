@@ -619,6 +619,9 @@ alternates two descriptions of one object and checks their actual
 VFS requests, ext4 confirmations and returned byte lists together.
 A [two-piece read](step-4-root-block.md#completing-one-private-read-across-a-hole)
 crosses from stored bytes into a hole under one VFS ticket.
+The [same sparse interval](step-4-root-block.md#reading-a-complete-image-interval-across-a-hole)
+requires an exact in-file length for the loader while an ordinary
+read can stop at EOF.
 The [direct metadata comparison](step-4-root-block.md#reading-elf-metadata-from-an-ext4-member)
 connects inspection, both private windows and one read-only load
 row to the same ext4 file. Release removes the current version.

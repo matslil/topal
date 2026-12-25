@@ -3856,6 +3856,26 @@ The five-module case passed both interpreter modes, hosted x86-64
 builds, artifact checks and result comparisons at `-O0` and `-O2`
 in 162 seconds under 512 MiB with swap disabled.
 
+### Reading a complete image interval across a hole
+
+The [same member](#completing-one-private-read-across-a-hole)
+now exercises the [image window](design/interpreter-file.md#tk-vfs-image-window-001).
+An ordinary 64-byte read at offset 1,022 returns the five available
+bytes. An image request for 64 there gets no provider request or
+storage. The exact five-byte image request keeps its original
+ticket through the stored `AB` and the three zeros from the hole.
+After the prefix only the remaining range at 1,024 is visible.
+No second initial request or extra block read occurs.
+
+The [comparison](tools/device-tree/test_ext4_program_ranges.py)
+checked both confirmations against description 41. Repeating the
+first receipt for the zero piece left neither ticket nor data.
+The complete answer resumed storage at block ticket 23. Both
+methods passed the [five-module comparison](tools/device-tree/README.md#check-a-private-read-across-a-hole)
+in directory and file mode and at hosted x86-64 `-O0` and `-O2`
+with manifest and output checks in 150 seconds under 512 MiB.
+All blocks were synthetic. Live storage and application entry remain open.
+
 ### Reading ELF metadata from an ext4 member
 
 The [combined caller](tools/device-tree/README.md#check-elf-inspection-on-ext4)

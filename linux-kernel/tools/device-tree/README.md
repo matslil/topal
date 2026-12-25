@@ -1419,11 +1419,14 @@ Inspect the [sparse window](test_ext4_program_ranges.py) and the
 [fixed one-block inode](test_ext4_path_stat.py). Use the same
 five modules as the interleaved comparison. Check [both receipts
 and the complete answer](../../step-4-root-block.md#completing-one-private-read-across-a-hole).
-The hole requires no block report.
+The hole requires no block report. Compare the [image request](../../step-4-root-block.md#reading-a-complete-image-interval-across-a-hole)
+with an ordinary 64-byte read from the same starting byte. Only
+the image read must refuse a count beyond EOF. Check its remaining
+range after two bytes and verify that both paths resume at ticket 23.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_program_ranges.py -f -v \
-  Ext4ProgramRanges.test_sparse_window
+  Ext4ProgramRanges.test_sparse_image Ext4ProgramRanges.test_sparse_window
 ```
 
 ### Check ELF inspection on ext4
