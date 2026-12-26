@@ -41,7 +41,7 @@ complete is accept (allocated, (waiting is false, delivered is Some (facts, 24, 
 """
 
 
-class Ext4GroupPath(GroupChildComparison):
+class GroupPathComparison(GroupChildComparison):
     def delegated(self, route, cases, extra="", *, stop=25, suffix=PATH, finish=FINISH, **options):
         setup = self.bind("suffix", suffix) + self.bind("normalized", b"bin/sh")
         self.tree(cases, setup + route + f"""
@@ -66,6 +66,8 @@ checked is accept (child, (waiting is false, delivered is Some (facts, 21, 44032
 found is accept (checked, (waiting is false, delivered is Some (facts, 22, 153600, 1024, child-page)))
 """ + finish + extra, **options)
 
+
+class Ext4GroupPath(GroupPathComparison):
     def test_stat(self):
         details = (STAT, 8, FILE, (0, 0, 1024, 2), (0,) * 6)
         self.delegated(STAT_ROUTE, [

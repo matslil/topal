@@ -2195,6 +2195,24 @@ the [ordinary stat error ordering](#tk-ext4-stat-result-001).
 Do not treat an absolute target or parent reference as a relative
 ordinary name. The owner must resolve such paths separately.
 
+TK-DEC-706 applies this rule and the [open path rules](#tk-ext4-path-001)
+to a relative [short link](#tk-ext4-link-001) in a
+[grouped directory](#tk-ext4-descent-001). Keep the completed
+scan, the containing directory's bytes and seed, the selected
+prefix, both directory numbers, visited directories and all
+exclusions. Replace only the search query. The link's inode
+bitmap proves its selection. It cannot supply the allocation
+of a replacement member.
+
+Validate the first relative name against the saved directory
+format. Start at its first logical block with a fresh bitmap
+read and retain every previous ticket through the link slot.
+The new request carries the verified directory prefix, link
+text and untouched remainder, with one fewer expansion. Keep
+the original request in the reply to the namespace. Require a
+fresh decision on the replacement member. An absolute target
+continues to require a separate namespace decision.
+
 ## TK-EXT4-STAT-RESTART-001
 
 TK-DEC-567 returns a checked [stat expansion](#tk-ext4-stat-follow-001)
@@ -2500,6 +2518,11 @@ the reply. A relative step retains the containing directory's path,
 ranges and allocation. Keep the existing local search and return
 its replacement prefix to the namespace owner. Both owners must
 agree on the request after that single step.
+
+The [grouped relative link rule](#tk-ext4-stat-follow-001)
+also applies when an open continues inside a scanned directory.
+Retain the proposal, directory requirement and final follow
+choice. Only a granted replacement member can supply a file.
 
 Absolute text leaves the containing directory. It supplies neither
 a local search nor a description. Keep the read tickets with that

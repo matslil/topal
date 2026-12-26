@@ -1141,6 +1141,22 @@ paused after both interpreter results. The child read and both
 grouped root controls in that batch did not run. Keep these
 results separate from the earlier root checks.
 
+Check [grouped relative links](../../step-4-root-block.md#following-relative-links-across-groups)
+for ticket reuse, exact path tails, exhausted reads and parent
+components. Leave the interrupted `Ext4GroupLink.test_open` and
+`Ext4GroupLink.test_stat` comparisons paused.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_group_link.py -f -v Ext4GroupLink.test_open_history Ext4GroupLink.test_stat_tail Ext4GroupLink.test_stat_exhaustion Ext4GroupLink.test_parent
+```
+
+Check the local stat target and child open through the shared
+link continuation.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- env PYTHONPATH=linux-kernel/tools/device-tree python3 -B -m unittest -f -v test_ext4_stat_follow.Ext4StatFollow.test_target test_ext4_follow.Ext4Follow.test_child
+```
+
 The [allocation and read cases](test_ext4_blocks.py) reuse the
 [synthetic root](#check-a-root-allocation). Check the staged source
 files and the expected replies first. In the 1 KiB example, bits 57

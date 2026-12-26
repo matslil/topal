@@ -2035,6 +2035,40 @@ and release after the VFS receipt. The earlier root file results
 predate the shared window helper. All inputs are synthetic.
 These checks do not execute the selected file.
 
+## Following relative links across groups
+
+[TK-DEC-706](design/root-block.md#tk-ext4-stat-follow-001)
+uses a [checked directory](kernel/filesystems/ext4.t) for
+both open and stat continuations. A link in a grouped directory
+retains the complete group scan and the containing directory's
+data, ancestry and reserved ranges. The replacement search drops
+the link's inode bitmap. It needs a new member allocation read.
+
+The [fixture](tools/device-tree/test_ext4_group_link.py) puts
+`sh` in inode group 1 and `busybox` in group 2. Both names are
+in `bin`, whose first block is 150. The request starts as
+`bin//sh`. Each interpreter returned `bin/busybox` with two
+expansions left. Ticket 25 checks group 2's bitmap again, 26
+reads the directory and 27 checks the replacement's inode
+bitmap before 28 reads inode 142. Only the matching new grant
+supplies the file or metadata.
+
+Both interpreter modes passed `Ext4GroupLink.test_open` and
+`Ext4GroupLink.test_stat`. In each comparison the [bounded
+runner](../scripts/run_bounded.py) reported signal 15 for its
+direct child before the [first build confirmation](tools/device-tree/test_compiled_policy.py).
+The cause and both compiled answers for each remain unknown.
+Leave these two comparisons paused.
+
+The read history, exact tail, exhausted read interval and
+parent component cases passed both interpreter modes and hosted
+x86-64 at `-O0` and `-O2`. They cover each earlier ticket from
+11 to 24, a replayed bitmap, a reply from a different group,
+stale grants and the untouched `///tool` suffix. The local
+[stat target](tools/device-tree/test_ext4_stat_follow.py) and
+[child open](tools/device-tree/test_ext4_follow.py) regressions
+passed in all four modes. All inputs were synthetic.
+
 ## Mapping root data
 
 [TK-EXT4-BLOCK-001](design/root-block.md#tk-ext4-block-001) starts from

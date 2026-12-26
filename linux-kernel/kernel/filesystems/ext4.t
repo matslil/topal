@@ -2307,25 +2307,42 @@ query-root is fn (entry : RootEntry, query : WalkQuery) -> RootWalk
     AllocatedDirectory fields then begin-walk (fields, query)
     otherwise UnavailableWalk
 
+# TK-DEC-706. Validate the directory and its new query before
+# resolving a block. A relative link can retain this same start.
+WalkStart is Union
+  NoWalkStart
+  ReadyDirectory : (WalkEntry, Int)
+
+check-group-start is fn (
+  (scan : WalkGroups, features : (Int, Int, Int)),
+  (length : Int, flags : Int, initial : Int, bytes : List Int)
+) -> WalkStart
+  supported-size? (features, (length, flags, query-name (group-query scan)))
+    false then NoWalkStart
+    true then ReadyDirectory (GroupedDirectory scan, length)
+
+group-start is fn (
+  (primary : Primary, tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), path : (Int, Int, List Int, List (Int, Int), List Int), rows : List (Int, List Int)),
+  query : WalkQuery
+) -> WalkStart
+  scan is save-rows ((primary, tickets, directory, grant, path, rows), query)
+  walk-group-format primary
+    None then NoWalkStart
+    Some features then check-group-start ((scan, features), directory)
+
+first-block is fn ((entry : WalkEntry, length : Int), history : List Int) -> RootWalk
+  rows : List (Int, Int, Int, List Int) is Empty
+  resume-block (entry, 0, length, history, rows)
+
 # TK-DEC-684, TK-DEC-703. Start with the root and descriptor
 # tickets once. Each descent keeps the previous walk's history.
-begin-grouped is fn (
-  (scan : WalkGroups, features : (Int, Int, Int), tickets : List Int),
-  (length : Int, flags : Int, initial : Int, bytes : List Int)
-) -> RootWalk
-  rows : List (Int, Int, Int, List Int) is Empty
-  supported-size? (features, (length, flags, query-name (group-query scan)))
-    false then UnavailableWalk
-    true then walk-plan ((GroupedDirectory scan, 0, length, tickets, rows), grouped-root-block (walk-scan scan, 0))
-
 grouped-walk is fn (
   (primary : Primary, tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), path : (Int, Int, List Int, List (Int, Int), List Int), rows : List (Int, List Int)),
   (query : WalkQuery, history : List Int)
 ) -> RootWalk
-  scan is save-rows ((primary, tickets, directory, grant, path, rows), query)
-  walk-group-format primary
-    None then UnavailableWalk
-    Some features then begin-grouped ((scan, features, history), directory)
+  group-start ((primary, tickets, directory, grant, path, rows), query)
+    NoWalkStart then UnavailableWalk
+    ReadyDirectory origin then first-block (origin, history)
 
 grouped-query is fn (scan : GroupScan, query : WalkQuery) -> RootWalk
   scan
@@ -5584,26 +5601,44 @@ restart-at is fn (
     true then MemberAbsolute (tickets, Followed (prior, text, tail))
     false then restart-relative (entry, (tickets, prior, text, tail))
 
-# Retain the containing directory's path, ranges and allocation.
-# Start with one relative component. Keep the complete replacement
-# suffix in the request for the next directory or link decision.
-restart-relative is fn (
-  entry : WalkEntry, next : (List Int, (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), List Int, List Int)
-) -> MemberOpen
-  entry
-    DirectoryAt fields then restart-directory (fields, next)
-    otherwise NoMemberOpen
+# TK-DEC-706. Restart in the containing directory. The link's
+# allocation map belongs to that member only. A grouped replacement
+# must select its own bitmap, even in the same inode group.
+restart-group-rows is fn (
+  (primary : Primary, tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int)),
+  (path : (Int, Int, List Int, List (Int, Int), List Int), query : WalkQuery)
+) -> WalkStart
+  group-start ((primary, tickets, directory, grant, path, rows), query)
 
-restart-directory is fn (
+restart-group is fn ((saved : WalkGroups, observation : WalkMap), query : WalkQuery) -> WalkStart
+  walk-scan saved
+    InvalidGroups then NoWalkStart
+    GroupRows fields then restart-group-rows (fields, (group-path saved, query))
+
+restart-local is fn (
   (observation : WalkMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), previous : WalkQuery),
+  query : WalkQuery
+) -> WalkStart
+  walk-origin ((walk-map observation, directory), query-name query)
+    None then NoWalkStart
+    Some size then ReadyDirectory (DirectoryAt (observation, directory, path, query), size)
+
+restart-directory is fn (entry : WalkEntry, query : WalkQuery) -> WalkStart
+  entry
+    DirectoryAt fields then restart-local (fields, query)
+    GroupedMember fields then restart-group (fields, query)
+    GroupedDirectory scan then NoWalkStart
+
+restart-relative is fn (
+  entry : WalkEntry,
   (tickets : List Int, prior : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), text : List Int, tail : List Int)
 ) -> MemberOpen
-  replacement is (directory-prefix path) concat text
+  replacement is (directory-prefix (entry-path entry)) concat text
   request is redirect-to (prior, replacement concat tail)
   step is Followed (prior, replacement, tail)
   filesystems ext4-directory relative-name text
     None then NoMemberOpen
-    Some name then restart-name ((observation, directory, path, tickets), (request, name, step))
+    Some name then restart-name (restart-directory (entry, OpeningName (name, request)), (tickets, request, step))
 
 redirect-to is fn (
   (owner : Int, path : Optional List Int, id : Int, write : Boolean, required : Boolean, follow : Boolean, remaining : Int),
@@ -5612,21 +5647,22 @@ redirect-to is fn (
   (owner, Some suffix, id, false, required, follow, remaining - 1)
 
 restart-name is fn (
-  (observation : WalkMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), tickets : List Int),
-  (request : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), name : List Int, step : LinkStep)
+  start : WalkStart, (tickets : List Int, request : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), step : LinkStep)
 ) -> MemberOpen
-  updated is DirectoryAt (observation, directory, path, OpeningName (name, request))
-  walk-origin ((walk-map observation, directory), Some name)
-    None then NoMemberOpen
-    Some size then MemberRedirect (updated, size, tickets, request, step)
+  start
+    NoWalkStart then NoMemberOpen
+    ReadyDirectory origin then redirect-directory (origin, (tickets, request, step))
+
+redirect-directory is fn (
+  (entry : WalkEntry, size : Int), (tickets : List Int, request : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), step : LinkStep)
+) -> MemberOpen
+  MemberRedirect (entry, size, tickets, request, step)
 
 # Resolve the first block only when the caller resumes the search.
-# This uses the same mapping and ticket checks as a continuation page.
 redirect-walk is fn (
   (entry : WalkEntry, size : Int, tickets : List Int, request : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), step : LinkStep)
 ) -> RootWalk
-  rows : List (Int, Int, Int, List Int) is Empty
-  resume-block (entry, 0, size, tickets, rows)
+  first-block ((entry, size), tickets)
 
 pub open-search is fn (result : MemberOpen) -> RootWalk
   result
@@ -7405,45 +7441,28 @@ stat-restarted is fn (
     Some selection then StatLinkSearch (next, request, step)
 
 stat-restart-name is fn (
-  (load : ComponentLoad, entry : WalkEntry, tickets : List Int, size : Int),
-  (request : (Int, List Int, Boolean, Int), step : StatLinkStep)
+  start : WalkStart,
+  (load : ComponentLoad, tickets : List Int, request : (Int, List Int, Boolean, Int), step : StatLinkStep)
 ) -> StatFollow
-  rows : List (Int, Int, Int, List Int) is Empty
-  walk is resume-block (entry, 0, size, tickets, rows)
-  stat-restarted (resume-component (load, walk), (request, step))
+  start
+    NoWalkStart then NoStatFollow
+    ReadyDirectory origin then stat-restarted (resume-component (load, first-block (origin, tickets)), (request, step))
 
 stat-redirect-to is fn (
   (owner : Int, path : List Int, follow : Boolean, remaining : Int), suffix : List Int
 ) -> (Int, List Int, Boolean, Int)
   (owner, suffix, follow, remaining - 1)
 
-stat-restart-directory is fn (
-  (observation : WalkMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), previous : WalkQuery),
-  (load : ComponentLoad, tickets : List Int, name : List Int, prior : (Int, List Int, Boolean, Int), text : List Int, tail : List Int)
-) -> StatFollow
-  replacement is (directory-prefix path) concat text
-  request is stat-redirect-to (prior, replacement concat tail)
-  step is StatFollowed (prior, replacement, tail)
-  updated is DirectoryAt (observation, directory, path, StatName (name, request))
-  walk-origin ((walk-map observation, directory), Some name)
-    None then NoStatFollow
-    Some size then stat-restart-name ((load, updated, tickets, size), (request, step))
-
 stat-relative-link is fn (
   (entry : WalkEntry, tickets : List Int, load : ComponentLoad, prior : (Int, List Int, Boolean, Int), text : List Int, tail : List Int),
   name : Optional List Int
 ) -> StatFollow
+  replacement is (directory-prefix (entry-path entry)) concat text
+  request is stat-redirect-to (prior, replacement concat tail)
+  step is StatFollowed (prior, replacement, tail)
   name
     None then NoStatFollow
-    Some key then stat-restart-at (entry, (load, tickets, key, prior, text, tail))
-
-stat-restart-at is fn (
-  entry : WalkEntry,
-  (load : ComponentLoad, tickets : List Int, name : List Int, prior : (Int, List Int, Boolean, Int), text : List Int, tail : List Int)
-) -> StatFollow
-  entry
-    DirectoryAt fields then stat-restart-directory (fields, (load, tickets, name, prior, text, tail))
-    otherwise NoStatFollow
+    Some key then stat-restart-name (restart-directory (entry, StatName (key, request)), (load, tickets, request, step))
 
 stat-link-kind is fn (
   (entry : WalkEntry, tickets : List Int),

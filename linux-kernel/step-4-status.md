@@ -326,6 +326,15 @@ root controls did not run in that batch. The separate local
 `Ext4PathStat.test_program_file` regression passed both
 interpreters. Both compiled results remain open after signal 15.
 
+[Grouped relative links](step-4-root-block.md#following-relative-links-across-groups)
+now reuse the containing directory and require a new bitmap
+for the replacement. Both interpreter modes resolved `bin//sh`
+to `bin/busybox` for open and stat. In each comparison the
+bounded runner reported signal 15 for its direct child before
+confirming the first compiled build. Both compiled results
+remain open for each case. Four grouped boundary cases and two
+local regressions passed both interpreters and hosted profiles.
+
 The [root block reader](step-4-root-block.md#mapping-root-data)
 checks inode-resident extents and group zero allocation before
 accepting one full synthetic directory block. The [directory reader](step-4-root-block.md#checking-the-first-directory-block)
