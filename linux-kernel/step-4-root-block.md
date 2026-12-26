@@ -92,6 +92,31 @@ All three [queue cases](tools/device-tree/test_virtio_pci_root.py)
 passed both interpreters and hosted x86-64 at `-O0` and `-O2`
 under 512 MiB. No queue was enabled on hardware.
 
+## From PCI selection to partition discovery
+
+[TK-DEC-743](design/root-block.md#tk-x64-q35-root-001) connects
+the [PCI selection](kernel/transport/virtio-pci.t) and
+[active layout](kernel/transport/virtio-config.t) to the
+[board inquiry](kernel/arch/x86_64/board/q35-root.t).
+The inquiry takes its address from the selected function. An
+otherwise consistent session and assignment for another lifetime
+cannot replace that function. The assignment reserves tickets
+55 through 73 and provides 1024 bytes for table preparation.
+
+The [synthetic reply](tools/device-tree/test_virtio_pci_root.py)
+returns the serial `topal-root` on ticket 55. After the transport
+reclaims the response, the board offers the 12 GiB disk, partition
+number one, tickets 56 through 73 and the same table workspace to
+the scanner. A wrong serial, mismatched ticket, device failure or
+unreclaimed response leaves the scanner without a disk.
+
+Both cases passed. The final run covered all 19 new PCI cases and
+three [existing session cases](tools/device-tree/test_virtio_session.py)
+in both interpreters and hosted x86-64 at `-O0` and `-O2` under
+512 MiB. The three changed Topal modules passed lint. These
+checks stop before a partition read. Live discovery, queue
+transactions and a boot from this root disk remain open.
+
 ## Reserving tickets on one device
 
 [TK-DEC-631](design/root-block.md#tk-block-tickets-001) keeps an

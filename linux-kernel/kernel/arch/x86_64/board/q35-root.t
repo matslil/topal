@@ -234,6 +234,43 @@ pub root-probe is fn (
     None then NoRootProbe
     Some current then check-assignment ((current, address, space), (request, receipt))
 
+# TK-DEC-743. The PCI path derives the address from the original
+# function. Never substitute an address from a separate board lookup.
+assigned-controller? is fn (
+  (device : Int, generation : Int, length : Int), (requested : Int, epoch : Int, first : Int, end : Int, stop : Int)
+) -> Boolean
+  (device = requested) and (generation = epoch)
+
+probe-controller is fn (
+  source : (Int, Int, Int, Int, Int, Int, Int),
+  (selected : Optional (Int, Int, Int), session : Optional (Int, Int, Int, Int, Int),
+    grant : ((Int, Int, Int, Int, Int), Optional (Int, Int, Int, Int, Int), Int))
+) -> RootProbe
+  selected
+    None then NoRootProbe
+    Some fields then probe-selected ((source, fields, session), grant)
+
+probe-selected is fn (
+  (source : (Int, Int, Int, Int, Int, Int, Int), fields : (Int, Int, Int), session : Optional (Int, Int, Int, Int, Int)),
+  (request : (Int, Int, Int, Int, Int), receipt : Optional (Int, Int, Int, Int, Int), space : Int)
+) -> RootProbe
+  (current-root? (source, fields)) and (assigned-controller? (fields, request))
+    false then NoRootProbe
+    true then root-probe ((session, pci-address source), (request, receipt, space))
+
+pci-address is fn (
+  (device : Int, generation : Int, segment : Int, bus : Int, slot : Int, function : Int, length : Int)
+) -> (Int, Int, Int)
+  (bus, slot, function)
+
+pub pci-root-probe is fn (
+  (source : Optional (Int, Int, Int, Int, Int, Int, Int), controller : Optional (Int, Int, Int), session : Optional (Int, Int, Int, Int, Int)),
+  grant : ((Int, Int, Int, Int, Int), Optional (Int, Int, Int, Int, Int), Int)
+) -> RootProbe
+  source
+    None then NoRootProbe
+    Some fields then probe-controller (fields, (controller, session, grant))
+
 identity-ticket is fn (
   (device : Int, generation : Int, ticket : Int, bus : Int, slot : Int, function : Int)
 ) -> Int

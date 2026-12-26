@@ -423,6 +423,16 @@ serial before offering slot one to the [partition scanner](#tk-gpt-discovery-001
 It starts at the next ticket with the same assignment end and capacity.
 The owner serializes the reservation and retires it even on failure.
 
+TK-DEC-743 uses the [selected PCI function](#tk-virtio-pci-001)
+for that reservation. Take the address from the function observation.
+Recheck the original controller, including its configuration length,
+and require the same device and lifetime on the request. Use the
+ready session for the inquiry and its active layout for the port.
+The assignment still needs its own exact receipt and sufficient
+table workspace. A queue budget describes the transport buffers
+only. Reclaim the identity reply before offering a scan. Keep the
+whole negotiated session and the assignment end through that handoff.
+
 TK-DEC-725 rechecks the identified session when publishing a primary
 partition. Select the same whole disk and slot one. Validate the
 returned disk, slot and sector extent through the existing root binding.

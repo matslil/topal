@@ -5,8 +5,10 @@ import unittest
 
 from published_directory import PublishedComparison
 from test_block_read import BLOCK, BOARD, DRIVERS, MANIFEST, PROFILE, TRANSPORT, VIRTIO
+from test_block_tickets import TICKETS
 from test_device_tree import Some, display
 from test_virtio_config import CONFIG
+from test_virtio_message import field
 from test_virtio_pci import CHAIN, HEADER, LAYOUT, PCI, SETUP, variant, walk
 
 
@@ -61,16 +63,45 @@ enabled is enable (queue, (key, 11))
 ready is start (enabled, (key, 15))
 session is active ready
 """
+INQUIRY = QUEUE + """
+reserve is drivers block-tickets reserve-on-device
+probe is board q35-root pci-root-probe
+choose is board q35-root root-inquiry
+proposal is (7, 3, 55, 74, 90)
+assignment is reserve ((7, 3, 55, 90), Some proposal)
+grant is (proposal, assignment receipt, 1024)
+selected-root is probe ((source, controller, session), grant)
+selection is choose selected-root
+"""
+REPLY = INQUIRY + field("name", b"topal-root" + bytes(10)) + """
+open is transport virtio-block open-port
+resources-of is transport virtio-config active-layout
+identify is transport virtio-block selected-identity
+submit is transport virtio-block port-posted
+used is transport virtio-block port-used
+copy is transport virtio-block port-reclaimed
+observe-reply is transport virtio-block selected-identity-reply
+resolve is board q35-root root-plan
+scan is board q35-root root-discovery
+port is open (resources-of ready, (0, 0))
+order is identify (port, selection)
+tag is (7, 3, 42, 1)
+posted is submit (order, (tag, (0, 1, 0), (0, 512, 20)))
+seen is used (posted, (tag, 1, Some (0, 0, 21)))
+reclaimed is copy (seen, (tag, name append 0))
+answer is observe-reply (reclaimed, selection)
+bound is resolve (selected-root, answer)
+"""
 
 
 class VirtioPCIRoot(PublishedComparison):
     show_stages = True
 
-    def compare_root(self, cases, extra=""):
+    def compare_root(self, cases, extra="", *, tickets=False):
         calls, expected = zip(("unidentified", None), ("frame premature", None), *cases, strict=True)
         body = SETUP + LAYOUT + ROOT + extra + "\n(\n  " + ",\n  ".join(calls) + "\n)\n"
-        self.compare_text(body, PROFILE + DRIVERS + TRANSPORT, [BOARD, BLOCK, VIRTIO, CONFIG, PCI],
-                          display(expected), check_file=True)
+        modules = [BOARD, BLOCK] + ([TICKETS] if tickets else []) + [VIRTIO, CONFIG, PCI]
+        self.compare_text(body, PROFILE + DRIVERS + TRANSPORT, modules, display(expected), check_file=True)
 
     def test_source(self):
         devices = json.loads(MANIFEST.read_bytes())["devices"]
@@ -130,6 +161,41 @@ exact is confirm (setup (select (observe (full-layout, owner)), offer), receipt)
 retry is transport virtio-config config-changed?
 changed is inspect (accepted, (7, 3, 11, 42, 43, words))
 """)
+
+    def test_assignment(self):
+        self.compare_root([
+            ("assignment remaining", (7, 3, 74, 90)),
+            ("selection", Some((SESSION, 55))),
+            ("choose (probe ((seed-source, controller, session), grant))", None),
+            ("choose (probe ((observe (layout, stale), controller, session), grant))", None),
+            ("choose (probe ((source, select seed-source, session), grant))", None),
+            ("choose (probe ((source, Some (7, 3, 24), session), grant))", None),
+            ("choose (probe ((source, controller, active enabled), grant))", None),
+            ("choose (probe ((source, controller, other), other-grant))", None),
+            ("choose (probe ((source, controller, session), (proposal, assignment receipt, 1023)))", None),
+        ], SEED + INQUIRY + """
+other is Some (7, 4, 25165824, 512, 1024)
+other-request is (7, 4, 55, 74, 90)
+other-grant is (other-request, Some other-request, 1024)
+""", tickets=True)
+
+    def test_identified(self):
+        root = json.loads(MANIFEST.read_bytes())["devices"]["root_disk"]
+        self.assertEqual((root["serial"], root["virtual_size_gib"]), ("topal-root", 12))
+        disk = (7, 3, 0, 12 * 1024**3, 512, 1024)
+        self.compare_root([
+            ("selection", Some((SESSION, 55))),
+            ("answer", Some((SESSION, (7, 3, 55, b"topal-root")))),
+            ("scan bound", Some((disk, 1, 56, 74, 1024))),
+            ("scan (resolve (selected-root, observe-reply (seen, selection)))", None),
+            ("scan (resolve (selected-root, observe-reply (reclaimed, crossed)))", None),
+            ("scan (resolve (selected-root, observe-reply (wrong, selection)))", None),
+            ("scan (resolve (selected-root, observe-reply (failed, selection)))", None),
+        ], REPLY + field("different", b"topal-seed" + bytes(10)) + """
+crossed is Some ((7, 3, 25165824, 512, 1024), 56)
+wrong is copy (seen, (tag, different append 0))
+failed is copy (seen, (tag, name append 1))
+""", tickets=True)
 
     def test_queue(self):
         root = json.loads(MANIFEST.read_bytes())["devices"]["root_disk"]

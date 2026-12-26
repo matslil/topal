@@ -451,6 +451,16 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   VirtioPCIRoot.test_queue VirtioPCIRoot.test_queue_source VirtioPCIRoot.test_queue_limits
 ```
 
+Follow the [inquiry](../../step-4-root-block.md#from-pci-selection-to-partition-discovery)
+from the same PCI function through the ready session. Check that
+the transport reclaims the reply and the board confirms the serial
+before offering a disk to the partition scanner.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_virtio_pci_root.py -f -v \
+  VirtioPCIRoot.test_assignment VirtioPCIRoot.test_identified
+```
+
 ## Check virtio configuration and readiness
 
 Review the [configuration module](../../kernel/transport/virtio-config.t),

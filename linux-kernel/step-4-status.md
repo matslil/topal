@@ -216,6 +216,9 @@ excludes the seed and carries the configuration length into negotiation
 and sampling. The [queue check](step-4-root-block.md#checking-the-root-queue)
 requires the same controller, a usable notification field and the
 manifest's single 256-entry queue before planning transfers.
+The [identity inquiry](step-4-root-block.md#from-pci-selection-to-partition-discovery)
+now uses that function and the ready session to select the disk
+for partition discovery after a matching serial reply.
 These observations are synthetic. Live PCI access remains open.
 
 The [root partition reader](step-4-root-block.md) selects the Q35
