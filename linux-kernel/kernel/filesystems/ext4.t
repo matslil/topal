@@ -7980,33 +7980,45 @@ pub stat-restart-grouped-root is fn (
 ) -> RootWalk
   stat-restart-site ((source, ScannedSite scan), (request, grant))
 
-# TK-DEC-606. A return to the process root can select a different
+# TK-DEC-606, TK-DEC-709. A return to the process root can select a different
 # mount. Only the namespace can supply its new delegation.
 restart-program-root is fn (
   (source : StatFollow, origin : (Int, Int, List Int), initial : Int),
-  (entry : RootEntry, request : Optional (Optional (Int, Int, List Int), Int, (Int, List Int, Boolean, Int)),
+  (site : RestartSite, request : Optional (Optional (Int, Int, List Int), Int, (Int, List Int, Boolean, Int)),
    grant : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)), budget : (Int, Int, Int))
 ) -> ProgramSearch
   request
     None then NoProgramSearch
-    Some pending then restart-program-request ((source, origin, initial, entry, grant, budget), pending)
+    Some pending then restart-program-request ((source, origin, initial, site, grant, budget), pending)
 
 restart-program-request is fn (
-  (source : StatFollow, origin : (Int, Int, List Int), initial : Int, entry : RootEntry,
+  (source : StatFollow, origin : (Int, Int, List Int), initial : Int, site : RestartSite,
    grant : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)), budget : (Int, Int, Int)),
   (returned : Optional (Int, Int, List Int), allowance : Int, query : (Int, List Int, Boolean, Int))
 ) -> ProgramSearch
   same-program-origin? ((origin, initial), (returned, allowance))
     false then NoProgramSearch
-    true then SearchingProgram (component-load (stat-restart-root ((source, entry), (Some query, grant)), budget), origin, initial, query)
+    true then SearchingProgram (component-load (stat-restart-site ((source, site), (Some query, grant)), budget), origin, initial, query)
+
+restart-program-at is fn (
+  (redirect : ProgramRedirect, site : RestartSite, request : Optional (Optional (Int, Int, List Int), Int, (Int, List Int, Boolean, Int))),
+  (grant : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)), budget : (Int, Int, Int))
+) -> ProgramSearch
+  redirect
+    NoProgramRedirect then NoProgramSearch
+    RedirectedProgram fields then restart-program-root (fields, (site, request, grant, budget))
 
 pub program-search-restart is fn (
   (redirect : ProgramRedirect, entry : RootEntry, request : Optional (Optional (Int, Int, List Int), Int, (Int, List Int, Boolean, Int))),
   (grant : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)), budget : (Int, Int, Int))
 ) -> ProgramSearch
-  redirect
-    NoProgramRedirect then NoProgramSearch
-    RedirectedProgram fields then restart-program-root (fields, (entry, request, grant, budget))
+  restart-program-at ((redirect, AllocatedSite entry, request), (grant, budget))
+
+pub grouped-program-search-restart is fn (
+  (redirect : ProgramRedirect, scan : GroupScan, request : Optional (Optional (Int, Int, List Int), Int, (Int, List Int, Boolean, Int))),
+  (grant : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)), budget : (Int, Int, Int))
+) -> ProgramSearch
+  restart-program-at ((redirect, ScannedSite scan, request), (grant, budget))
 
 checked-search-member is fn (
   (load : ComponentLoad, origin : (Int, Int, List Int), initial : Int, query : (Int, List Int, Boolean, Int)),

@@ -56,8 +56,9 @@ def directory_page(current=141, parent=2, *, owner=141, number=75, name=b"sh", k
 
 class GroupChildComparison(GroupVolume):
     def tree(self, cases, extra, *, mapping=None, sectors=2, flags=0x80000,
-             file_block=151, child_block=None, occupied=True, compatible=0x3C):
-        # The root uses block 100 in group 1. Its 'bin' selects inode
+             file_block=151, child_block=None, occupied=True, compatible=0x3C,
+             root_block=ROOT_PAGE):
+        # The root uses block 100 in group 1. By default 'bin' selects inode
         # 141 in group 2. That directory uses block 150 and names inode
         # 75 in group 1. All three groups keep their bitmaps in group 0.
         middle = marked({65, 66, 100, 101}, first=65)
@@ -78,7 +79,7 @@ class GroupChildComparison(GroupVolume):
             "directory": child, "file-data": item,
         }
         setup = "".join(self.bind(label, data) for label, data in fields.items())
-        setup += DirectoryComparison.bind_block(self, "root-page", ROOT_PAGE)
+        setup += DirectoryComparison.bind_block(self, "root-page", root_block)
         setup += DirectoryComparison.bind_block(self, "child-page", child_block or directory_page())
         self.volume(cases, setup + ONES + """
 next is finish (start, Some (facts, 15, 2080, 32, one))

@@ -347,6 +347,12 @@ and both sets of ticket exclusions. Five synthetic cases and
 three local regressions passed in all four modes. The grouped
 cases supply the namespace decisions directly.
 
+A [program search across scanned mounts](step-4-root-block.md#restarting-a-program-search-at-a-scanned-root)
+retains the original caller, spelling and initial allowance.
+The destination needs a fresh grant and a smaller remaining
+allowance. Four cases with synthetic namespace decisions and
+one local interpreter lookup passed in all four modes.
+
 The [root block reader](step-4-root-block.md#mapping-root-data)
 checks inode-resident extents and group zero allocation before
 accepting one full synthetic directory block. The [directory reader](step-4-root-block.md#checking-the-first-directory-block)

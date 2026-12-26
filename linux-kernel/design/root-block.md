@@ -2058,6 +2058,17 @@ Keep the submitted spelling and main file identity through the
 [interpreter permission check](interpreter-lookup.md#tk-x64-elf-search-001).
 The live owner still has to pin the mount and validate the grant.
 
+TK-DEC-709 extends a second delegation to a [scanned
+mount](#tk-ext4-stat-restart-001). Keep the original program
+identity, submitted bytes and initial allowance with the redirect.
+Only the namespace can select the new mount, suffix and remaining
+allowance. Require the exact new root grant and a complete scan.
+Restart the component load with that scan, excluding both the
+source reads and the destination metadata tickets. A missing
+namespace reply cannot be replaced by a grant. Recheck the new
+delegation when reporting the member, even if the two mounts
+refer to the same volume.
+
 ## TK-EXT4-PROGRAM-ACQUIRE-001
 
 TK-DEC-608 acquires [private storage](#tk-ext4-program-storage-001)

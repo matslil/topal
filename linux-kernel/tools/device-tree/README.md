@@ -1185,6 +1185,19 @@ requests that return to the namespace.
 rtk scripts/run_bounded.py --memory-limit 512M -- env PYTHONPATH=linux-kernel/tools/device-tree python3 -B -m unittest -f -v test_ext4_restart.Ext4RestartRoot.test_listing test_ext4_restart.Ext4RestartRoot.test_grants test_ext4_stat_restart.Ext4StatRestart.test_return
 ```
 
+Check [program search across scanned mounts](../../step-4-root-block.md#restarting-a-program-search-at-a-scanned-root)
+with separate source and destination requests.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_group_program_restart.py -f -v Ext4GroupProgramRestart.test_member Ext4GroupProgramRestart.test_identity Ext4GroupProgramRestart.test_grants Ext4GroupProgramRestart.test_history
+```
+
+Check the local interpreter lookup through the shared restart.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- env PYTHONPATH=linux-kernel/tools/device-tree python3 -B -m unittest -f -v test_ext4_interpreter_search.Ext4InterpreterSearch.test_absolute
+```
+
 The [allocation and read cases](test_ext4_blocks.py) reuse the
 [synthetic root](#check-a-root-allocation). Check the staged source
 files and the expected replies first. In the 1 KiB example, bits 57

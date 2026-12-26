@@ -2148,6 +2148,38 @@ regressions](tools/device-tree/test_ext4_restart.py) and the
 [local metadata test through the namespace](tools/device-tree/test_ext4_stat_restart.py)
 passed in the same four modes.
 
+## Restarting a program search at a scanned root
+
+[TK-DEC-709](design/root-block.md#tk-ext4-program-restart-001)
+lets the program loader continue an absolute link on a scanned
+mount. Both destination types pass through the same origin
+check and [metadata restart](#restarting-at-a-scanned-root-after-an-absolute-link).
+The caller must supply a namespace decision as well as a root
+grant. The [filesystem](kernel/filesystems/ext4.t) retains the
+original spelling and both identifiers across the change.
+
+The [fixture](tools/device-tree/test_ext4_group_program_restart.py)
+supplies two delegations on a synthetic volume. The original
+`/tmp/shell` selects mount 7 and inode 141. Its link text
+`/usr/busybox` takes the search to mount 8. The original
+allowance remains 40 and the second delegation has 39 left.
+Tickets 52 and 53 check group 1's bitmap and directory block.
+Ticket 54 reads group 2's inode bitmap and 55 reads the slot
+at byte 49408. Only the new delegation and stable metadata
+for inode 142 yield the five-byte regular file's attributes.
+
+The remaining cases check an absent reply, either changed
+identifier, a changed spelling or initial allowance, stale and
+crossed grants, a partial scan, a changed follow choice and an
+unspent expansion. Neither the old read tickets nor the second
+scan's descriptor tickets can start the next component. A stale
+bitmap reply fails and cancellation remains terminal.
+
+All four grouped cases and the [local interpreter search](tools/device-tree/test_ext4_interpreter_search.py)
+regression passed both interpreter entry points and hosted
+x86-64 at `-O0` and `-O2`. These synthetic comparisons stop at
+selection. They do not execute the selected file.
+
 ## Mapping root data
 
 [TK-EXT4-BLOCK-001](design/root-block.md#tk-ext4-block-001) starts from
