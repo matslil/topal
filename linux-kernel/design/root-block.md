@@ -1246,6 +1246,16 @@ that load. A direct window still has no description and accepts
 only the direct receipt. These rules also apply to equal views
 and byte ranges belonging to different opens.
 
+TK-DEC-695 applies this entry point to a grouped regular file
+with an [inode leaf](#tk-ext4-file-001). Keep the same open,
+view, interval, grant and exclusions used for a local file.
+After the complete scan, verify every run against the directory
+and volume reservations. A leaf has no pending index request.
+Hand the remaining grant to the file loader unchanged. Stored
+data requires a fresh ticket for its physical group's bitmap
+before a separate ticket for the block. Reject an external tree
+until the index owner can check allocation against the same scan.
+
 ## TK-EXT4-PROGRAM-LOAD-001
 
 TK-DEC-573 binds the first [private program window](exec-input.md#tk-vfs-range-main-window-001)

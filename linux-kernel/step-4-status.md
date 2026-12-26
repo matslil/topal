@@ -294,6 +294,9 @@ can also supply the ranges before the first read. The
 and [retained inode bitmap](step-4-root-block.md#sharing-checked-inode-bitmaps)
 now pass all five grouped map comparisons in both interpreter modes
 and both hosted x86-64 compiler profiles.
+The [first read from a grouped open](step-4-root-block.md#starting-a-grouped-read-from-an-open-file)
+can also start without preparing a separate map. It keeps the
+description and interval through collection.
 Grouped searches are independent. Delegated root searches and
 external extent nodes still use local allocation.
 

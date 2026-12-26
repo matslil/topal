@@ -1599,6 +1599,55 @@ and `-O2` with 512 MiB and 60 seconds per invocation. These tests
 use synthetic data. The earlier interrupted index grant comparison
 remains unverified.
 
+## Starting a grouped read from an open file
+
+[TK-DEC-695](design/root-block.md#tk-ext4-open-load-001) lets
+`open-member-load` use the regular file chosen from a complete group
+scan. It checks the description, both views, byte interval and
+grant before selecting the source. A valid inode leaf passes through
+the same scheduler as a local leaf. The index owner has no pending
+request. The file loader retains the description and original
+interval for collection.
+
+The [grouped cases](tools/device-tree/test_ext4_groups.py) use
+inode 141. Its lookup spent tickets 19 and 20 on the inode bitmap
+and slot. With a grant of `[21, 23)`, the first read asks for bitmap
+block 43 on ticket 21 and data block 150 on ticket 22. Only the two
+requested bytes `ab` reach the offer. A receipt for another open
+or a shifted interval fails. The matching receipt completes the read.
+
+A window in a hole returns two zero bytes even with zero space
+and no tickets. That grant fails on the first stored block.
+An external index for block 151 supplies no data or pending
+request. The group-zero path cannot check that node.
+
+The grant test keeps a separate phase comparison for the reused
+bitmap and inode tickets, short buffer, crossed open, stale
+generation and window beyond EOF. It checks each result against
+the confirmed unavailable phase for a missing call. A fresh
+request in the same list must differ. The direct control checks
+the actual bitmap request.
+
+The first version used six separate calls. Both interpreters and
+hosted `-O0` passed. The `-O2` build exceeded 60 seconds. A list
+of optional windows and grants passed the interpreters but used
+a classifier the compiler did not support. The final fixture
+uses one call site for the six refusals and a positive control.
+Each row supplies the open identity, generation, offset, first
+ticket and space. The end ticket and request length stay fixed.
+This comparison does not establish the cause of the timeout.
+
+All four grouped cases passed both interpreter entry points, the
+hosted x86-64 builds, artifact checks and result comparisons at
+`-O0` and `-O2` under 512 MiB with 60 seconds per invocation.
+The [local cases](tools/device-tree/test_ext4_indexed_file.py)
+`MemberSchedule.test_leaf` and `MemberSchedule.test_remaining`
+passed all four modes. The latter ran separately because the
+batch stopped at `MemberSchedule.test_binding`. Its two interpreter
+runs and hosted `-O0` comparison passed. Its `-O2` build exceeded
+60 seconds. The optimized result and cause remain unknown.
+These cases use synthetic data. They do not verify live storage.
+
 ## Mapping root data
 
 [TK-EXT4-BLOCK-001](design/root-block.md#tk-ext4-block-001) starts from

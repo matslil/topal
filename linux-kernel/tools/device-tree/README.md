@@ -983,6 +983,21 @@ stat and independent opens. Run the existing cases unchanged.
 rtk scripts/run_bounded.py --memory-limit 512M -- env PYTHONPATH=linux-kernel/tools/device-tree python3 -B -m unittest -f -v test_ext4_indexed_file.MemberSchedule.test_leaf test_ext4_lookup.Ext4Lookup.test_history test_ext4_lookup.Ext4Lookup.test_free test_ext4_follow.Ext4Follow.test_child test_ext4_stat_follow.Ext4StatFollow.test_target test_ext4_open.Ext4Open.test_open_load
 ```
 
+Check [a direct read on a grouped open](../../step-4-root-block.md#starting-a-grouped-read-from-an-open-file).
+Check the two tickets and exact receipt, the refusal list with
+a positive control, a hole with no tickets and an external index.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_groups.py -f -v Ext4Groups.test_member_read Ext4Groups.test_member_read_grant Ext4Groups.test_member_read_hole Ext4Groups.test_member_read_index
+```
+
+Check the local inode leaf and the external node path through
+the same entry point, including the grant after a collection.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_indexed_file.py -f -v MemberSchedule.test_leaf MemberSchedule.test_binding MemberSchedule.test_remaining
+```
+
 The [allocation and read cases](test_ext4_blocks.py) reuse the
 [synthetic root](#check-a-root-allocation). Check the staged source
 files and the expected replies first. In the 1 KiB example, bits 57

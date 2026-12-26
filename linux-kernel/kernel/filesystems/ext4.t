@@ -5024,6 +5024,13 @@ pub open-file-load is fn (
 
 # TK-DEC-673. Choose the decoder from the retained inode. A bad
 # index cannot become a hole. Keep the provider key across the walk.
+schedule-member-leaf is fn (
+  leaf : FileLeaf,
+  (target : MemberTarget, offset : Int, amount : Int, grant : (Int, Int, Int, Optional (Int, Int, Int)))
+) -> IndexLoad
+  step is read-piece (first-piece (leaf, (target, offset, amount)))
+  EndIndex (schedule-file (step, grant))
+
 schedule-local-member is fn (
   (context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), limits : (Int, Int), bounds : (Int, Int, Int, Int), bytes : List Int, containing : (List Int, List (Int, Int)), tickets : List Int),
   (target : MemberTarget, offset : Int, amount : Int, grant : (Int, Int, Int, Optional (Int, Int, Int)))
@@ -5031,17 +5038,28 @@ schedule-local-member is fn (
   fields is (context, limits, bounds, bytes, containing, tickets)
   selection is (target, offset, amount)
   (little (bytes, 6, 2)) = 0
-    true then EndIndex (schedule-file (read-piece (first-piece (local-file-leaf fields, selection)), grant))
+    true then schedule-member-leaf (local-file-leaf fields, (target, offset, amount, grant))
     false then schedule-index (index-file (fields, selection), grant)
+
+schedule-local-window is fn (
+  window : FileWindow,
+  (target : MemberTarget, offset : Int, amount : Int, grant : (Int, Int, Int, Optional (Int, Int, Int)))
+) -> IndexLoad
+  window
+    NoWindow then EndIndex NoFileLoad
+    PreparedWindow fields then schedule-local-member (fields, (target, offset, amount, grant))
 
 prepare-member-load is fn (
   (target : MemberTarget, id : Int, offset : Int, amount : Int),
   (ticket : Int, stop : Int, space : Int)
 ) -> IndexLoad
   grant is (ticket, stop, space, Some (id, offset, amount))
-  prepare-file (file-source target)
-    NoWindow then EndIndex NoFileLoad
-    PreparedWindow fields then schedule-local-member (fields, (target, offset, amount, grant))
+  request is (target, offset, amount, grant)
+  source is file-source target
+  # TK-DEC-695. Only an inode leaf can use the completed scan here.
+  source
+    GroupedFile fields then schedule-member-leaf (grouped-file-leaf fields, request)
+    otherwise schedule-local-window (prepare-file source, request)
 
 admit-member-load is fn (
   (target : MemberTarget, id : Int, observed : (Int, Int, Int, Int, Int, Int, Int, Int, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),

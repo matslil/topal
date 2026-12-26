@@ -1032,6 +1032,94 @@ stored is Some (1, verified, 1024, 3)
             ("phase initial", "FileLoadUnavailable"),
         ], sectors=4, mapping=index((0, 151)), blocks=(150, 151))
 
+    def member_read(self, cases, extra="", **options):
+        self.member_loader(cases, """
+schedule is filesystems ext4 open-member-load
+take is filesystems ext4 file-load-collect
+after is filesystems ext4 file-collected-load
+no-window : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+call is Some (1, verified, 0, 2)
+grant is (21, 23, 1024)
+scheduled is schedule ((picked, call), grant)
+ready is handoff scheduled
+""" + extra, **options)
+
+    def test_member_read(self):
+        # TK-DEC-695. The bitmap and data occupy the whole two-ticket
+        # grant. The collection must retain the exact open and interval.
+        view = (*REGION[:4], 141, GENERATION, 5, 0o755, 2)
+        self.member_read([
+            ("pending scheduled", "None"),
+            ("query ready", plan(21, 43)),
+            ("query allocated", plan(22, 150)),
+            ("piece offered", display(Some((view, 0, b"ab")))),
+            ("phase (after (take (offered, receipt)))", "FileLoadComplete"),
+            ("phase (after (take (offered, crossed)))", "FileLoadUnavailable"),
+            ("phase (after (take (offered, shifted)))", "FileLoadUnavailable"),
+        ], self.bind("data-head", b"abcdeTAIL") + """
+payload is data-head concat (pad9 select-index (9 .. 1024))
+allocated is resume (ready, (waiting is false, delivered is Some (facts, 21, 44032, 1024, last-bitmap)))
+offered is resume (allocated, (waiting is false, delivered is Some (facts, 22, 153600, 1024, payload)))
+receipt is (Some (1, 0, 2), piece offered, no-window)
+crossed is (Some (2, 0, 2), piece offered, no-window)
+shifted is (Some (1, 1, 2), piece offered, no-window)
+""")
+
+    def test_member_read_grant(self):
+        rows = [
+            (1, GENERATION, 0, 19, 1024),
+            (1, GENERATION, 0, 20, 1024),
+            (1, GENERATION, 0, 21, 1023),
+            (2, GENERATION, 0, 21, 1024),
+            (1, GENERATION + 1, 0, 21, 1024),
+            (1, GENERATION, 4, 21, 1024),
+            (1, GENERATION, 0, 21, 1024),
+        ]
+        prefix = ", ".join(map(str, REGION[:4]))
+        # Check the exact phase for every call. Include a working call
+        # through the same fold and check its first block separately.
+        self.member_read([
+            ("denied", "FileLoadUnavailable"),
+            ("refusals", display([True] * 6 + [False])),
+            ("query ready", plan(21, 43)),
+        ], f"""
+missing-call : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+denied is phase (handoff (schedule ((picked, missing-call), grant)))
+checked : List (Int, Int, Int, Int, Int) is {display(rows)}
+answers : List Boolean is Empty
+refusals is checked fold answers {{ seen, (id, generation, position, ticket, space) }} {{
+  view is ({prefix}, 141, generation, 5, {0o755}, 2)
+  window is Some (id, view, position, 2)
+  load is handoff (schedule ((picked, window), (ticket, 23, space)))
+  seen append ((phase load) = denied)
+}}
+""")
+
+    def test_member_read_hole(self):
+        view = (*REGION[:4], 141, GENERATION, 1027, 0o755, 2)
+        self.member_read([
+            ("pending hole", "None"),
+            ("piece offered", display(Some((view, 0, bytes(2))))),
+            ("phase (after (take (offered, report)))", "FileLoadComplete"),
+            ("phase (handoff refused)", "FileLoadUnavailable"),
+            ("query (handoff stored)", plan(21, 43)),
+        ], """
+exhausted is (21, 21, 0)
+hole is schedule ((picked, call), exhausted)
+offered is handoff hole
+report is (Some (1, 0, 2), piece offered, no-window)
+other is Some (1, verified, 1024, 3)
+refused is schedule ((picked, other), exhausted)
+stored is schedule ((picked, other), grant)
+""", mapping=leaf((1, 1, 150)), size=1027, sectors=2)
+
+    def test_member_read_index(self):
+        self.member_read([
+            ("pending scheduled", "None"),
+            ("phase ready", "FileLoadUnavailable"),
+            ("piece ready", "None"),
+        ], sectors=4, mapping=index((0, 151)), blocks=(150, 151))
+
 
 if __name__ == "__main__":
     unittest.main()
