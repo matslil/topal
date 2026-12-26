@@ -258,6 +258,25 @@ isolated transfer calculations also passed their LLVM and allocation
 checks with the complete configuration source under 1455 MiB. The
 survey itself has only hosted evidence from synthetic inputs.
 
+## Locating activation fields
+
+TK-DEC-804 uses the [PCI layout](kernel/transport/virtio-pci.t)
+retained at negotiation. In the [synthetic example](tools/device-tree/test_virtio_pci.py)
+the gateway is at 132, the common region starts at zero in BAR 4
+and its length is 4096. Enabling the queue requires both bytes at
+28. Setting driver readiness needs only byte 20. No other activation
+step can request a write.
+
+High-risk self-review covered the shared feature and activation
+location calculation, bounds on each field and the checks on returning
+reports. Changing any controller or field component of the enable
+write breaks its match. The decoder preserves a rejected position
+so the next read cannot stand in for the failed write.
+
+Topal lint and all 19 PCI comparisons passed under 512 MiB in both
+interpreters and hosted x86-64 at `-O0` and `-O2`. These comparisons
+use invented reports and perform no device transactions.
+
 ## Confirming block queue activation
 
 TK-DEC-803 adds a [configuration policy](kernel/transport/virtio-config.t)

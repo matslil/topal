@@ -250,6 +250,8 @@ now use the same calculation and receipt checks as queue activation.
 The [block activation checks](step-4-root-block.md#confirming-block-queue-activation)
 derive enablement and readiness from individual reports. The owner
 must preserve all three buffers through any failed readback.
+The [PCI activation fields](step-4-root-block.md#locating-activation-fields)
+restrict the two writes to the selected controller's common region.
 The [board startup](step-4-root-block.md#starting-the-q35-storage-session)
 now derives a session and budget together from the PCI function,
 configuration and publication records.

@@ -5,6 +5,7 @@ import unittest
 from published_directory import PublishedComparison
 from test_block_read import TRANSPORT, VIRTIO
 from test_device_tree import Some, display
+from test_virtio_activation import ACTIVATION
 from test_virtio_negotiation import REPORTS, SURVEY, prefixes
 
 
@@ -42,6 +43,8 @@ DISCOVERY = [(CONTROLLER, step, (132, 4, 0 if kind == 1 else 8192, 4096, delta, 
 QUEUE_REPORTS = """
 q0 : List ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Boolean, Int) is Empty
 """ + prefixes(DISCOVERY, "q")
+ENABLING = [(CONTROLLER, step, (132, 4, 0, 4096, delta, width), write, value)
+            for step, delta, width, write, value in ACTIVATION]
 
 
 def selected_site(name, rows=ROWS):
@@ -220,6 +223,55 @@ read : Optional Int is None
         wrong = (*DISCOVERY[3][:-1], 1)
         cases.append((f"decode (site, q3 append {display(wrong)} append {display(DISCOVERY[4])})",
                       SURVEY[:3] + [invalid, SURVEY[4]]))
+        self.compare_pci(cases, setup)
+
+    def test_activation_fields(self):
+        setup = selected_site("site") + selected_site("missing", ROWS[1:]) + selected_site("short", [
+            (*row[:4], 29, row[5]) if row[1] == 1 else row for row in ROWS
+        ]) + """
+project is transport virtio-pci activation-field
+read : Optional Int is None
+absent : Optional (Int, Int, Int, Optional Int) is None
+"""
+        cases = [
+            ("project (site, absent)", None),
+            ("project (missing, Some (31, 20, 1, read))", None),
+            ("project (short, Some (36, 28, 2, Some 1))", None),
+        ]
+        for owner, step, field, write, value in ENABLING:
+            output = f"Some {value}" if write else "read"
+            request = f"Some ({step}, {field[4]}, {field[5]}, {output})"
+            expected = Some((owner, step, field, Some(value) if write else None))
+            cases.append((f"project (site, {request})", expected))
+        for invalid in ["30, 20, 1, read", "49, 20, 1, read", "31, 20, 2, read", "32, 21, 2, read",
+                        "33, 22, 1, read", "34, 24, 4, read", "35, 28, 2, Some 1",
+                        "36, 28, 2, read", "36, 28, 2, Some 0", "36, 24, 2, Some 1",
+                        "37, 30, 2, read", "41, 20, 1, Some 15", "42, 20, 1, read",
+                        "42, 20, 1, Some 0", "42, 20, 1, Some 11", "42, 21, 1, Some 15",
+                        "43, 18, 2, read", "44, 22, 2, Some 0"]:
+            cases.append((f"project (site, Some ({invalid}))", None))
+        self.compare_pci(cases, setup)
+
+    def test_activation_reports(self):
+        setup = selected_site("site") + """
+decode is transport virtio-pci activation-words
+a0 : List ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Boolean, Int) is Empty
+""" + prefixes(ENABLING, "a")
+        invalid = (0, 0, 0, False, 0)
+        cases = [("decode (site, a18)", ACTIVATION),
+                 (f"decode (site, a18 append {display(ENABLING[-1])})", [invalid])]
+        for part in (0, 2):
+            for i in range(len(ENABLING[5][part])):
+                row = list(ENABLING[5])
+                fields = list(row[part])
+                fields[i] += 1
+                row[part] = tuple(fields)
+                cases.append((f"decode (site, a0 append {display(tuple(row))})", [invalid]))
+        for i, step, write, value in [(5, 35, True, 1), (5, 36, True, 0), (5, 36, False, 1),
+                                      (11, 42, True, 11), (11, 42, False, 15), (11, 43, True, 15)]:
+            row = (CONTROLLER, step, ENABLING[i][2], write, value)
+            cases.append((f"decode (site, a{i} append {display(row)} append {display(ENABLING[i+1])})",
+                          ACTIVATION[:i] + [invalid, ACTIVATION[i+1]]))
         self.compare_pci(cases, setup)
 
     def test_feature_reports(self):

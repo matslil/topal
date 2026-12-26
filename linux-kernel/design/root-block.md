@@ -202,6 +202,15 @@ only of zero to the common queue selector. Preserve every observation
 position, including a failure. Never treat a missing or rejected row
 as evidence that the controller supplied a shorter valid sequence.
 
+TK-DEC-804 resolves [block activation](#tk-virtio-config-001) in the
+same common region. Allow byte reads of status and generation and
+two-byte reads of selector, size and enable state. The two possible
+writes are enable 1 at step 36 and status 15 at step 42. Apply the
+same access checks to requests and reports. Retain the complete
+controller and field until both match, including the gateway and
+region bounds. The configuration owner checks read order and values.
+No projected field authorizes access by itself.
+
 TK-DEC-742 checks queue discovery against the same PCI layout
 before sizing the transfer. Require a usable notification field
 on the reported queue. Keep the controller and configuration extent

@@ -557,7 +557,7 @@ feature-width? is fn ((delta : Int, width : Int, write : Boolean)) -> Boolean
     = 12 then (width = 4) and write
     otherwise false
 
-feature-location is fn (
+common-location is fn (
   rows : List (Int, Int, Int, Int, Int, Int),
   (position : Int, kind : Int, bar : Int, base : Int, length : Int, scale : Int)
 ) -> (Int, Int, Int, Int)
@@ -588,7 +588,7 @@ validated-features is fn (
   reports : List ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Boolean, Int)
 ) -> List (Int, Int, Int, Boolean, Int)
   empty : List (Int, Int, Int, Boolean, Int) is Empty
-  location is feature-location (rows, region-of (rows, 1))
+  location is common-location (rows, region-of (rows, 1))
   (entry-count reports) <= 15
     false then empty append (0, 0, 0, false, 0)
     true then reports fold empty { result, row } result append (feature-row ((source, location), row))
@@ -621,9 +621,9 @@ feature-target is fn (
   valid is (step >= 1) and (step <= 15)
   valid and (feature-access? (delta, width, output))
     false then absent
-    true then bounded-feature ((source, step, delta, width, output), location)
+    true then bounded-common ((source, step, delta, width, output), location)
 
-bounded-feature is fn (
+bounded-common is fn (
   (source : (Int, Int, Int, Int, Int, Int, Int), step : Int, delta : Int, width : Int, output : Optional Int),
   (gate : Int, bar : Int, base : Int, length : Int)
 ) -> Optional ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Optional Int)
@@ -639,7 +639,70 @@ pub feature-field is fn (
   absent : Optional ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Optional Int) is None
   operation
     None then absent
-    Some fields then feature-target ((source, feature-location (rows, region-of (rows, 1))), fields)
+    Some fields then feature-target ((source, common-location (rows, region-of (rows, 1))), fields)
+
+# TK-DEC-804. The activation policy checks the precise read sequence.
+# Both directions here use one common region and just two legal writes.
+activation-access? is fn ((step : Int, delta : Int, width : Int, write : Boolean, value : Int)) -> Boolean
+  inside is (step >= 31) and (step <= 48)
+  byte is (width = 1) and ((delta = 20) or (delta = 21))
+  half is (width = 2) and ((delta = 22) or ((delta = 24) or (delta = 28)))
+  step
+    = 36 then (delta, width, write, value) = (28, 2, true, 1)
+    = 42 then (delta, width, write, value) = (20, 1, true, 15)
+    otherwise (inside and (not write)) and (byte or half)
+
+activation-request? is fn ((step : Int, delta : Int, width : Int, output : Optional Int)) -> Boolean
+  output
+    None then activation-access? (step, delta, width, false, 0)
+    Some value then activation-access? (step, delta, width, true, value)
+
+activation-target is fn (
+  (source : (Int, Int, Int, Int, Int, Int, Int), location : (Int, Int, Int, Int)),
+  (step : Int, delta : Int, width : Int, output : Optional Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Optional Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Optional Int) is None
+  activation-request? (step, delta, width, output)
+    false then absent
+    true then bounded-common ((source, step, delta, width, output), location)
+
+pub activation-field is fn (
+  (source : (Int, Int, Int, Int, Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int)),
+  operation : Optional (Int, Int, Int, Optional Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Optional Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Optional Int) is None
+  operation
+    None then absent
+    Some fields then activation-target ((source, common-location (rows, region-of (rows, 1))), fields)
+
+activation-value is fn (
+  (location : (Int, Int, Int, Int), step : Int, write : Boolean, value : Int),
+  (gate : Int, bar : Int, base : Int, length : Int, delta : Int, width : Int)
+) -> (Int, Int, Int, Boolean, Int)
+  current is (gate, bar, base, length) = location
+  fits is (gate > 0) and ((delta + width) <= length)
+  row is (step, delta, width, write, value)
+  (current and fits) and (activation-access? row)
+    true then row
+    false then (0, 0, 0, false, 0)
+
+activation-row is fn (
+  (source : (Int, Int, Int, Int, Int, Int, Int), location : (Int, Int, Int, Int)),
+  (observed : (Int, Int, Int, Int, Int, Int, Int), step : Int, field : (Int, Int, Int, Int, Int, Int), write : Boolean, value : Int)
+) -> (Int, Int, Int, Boolean, Int)
+  source = observed
+    true then activation-value ((location, step, write, value), field)
+    false then (0, 0, 0, false, 0)
+
+pub activation-words is fn (
+  (source : (Int, Int, Int, Int, Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int)),
+  reports : List ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Boolean, Int)
+) -> List (Int, Int, Int, Boolean, Int)
+  empty : List (Int, Int, Int, Boolean, Int) is Empty
+  location is common-location (rows, region-of (rows, 1))
+  (entry-count reports) <= 18
+    false then empty append (0, 0, 0, false, 0)
+    true then reports fold empty { result, row } result append (activation-row ((source, location), row))
 
 # TK-DEC-781. Bind the read-to-clear field to the same controller
 # and notification field. A capability alone cannot prove INTx mode.
