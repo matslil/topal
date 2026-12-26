@@ -256,6 +256,9 @@ A partial access cannot confirm the logical publication.
 The [Q35 publication path](step-4-root-block.md#publishing-the-surveyed-queue)
 alternates buffer requests with publication of the matching reference.
 Only the third confirmed reference starts activation.
+The [stopped publication](step-4-root-block.md#retaining-buffers-on-publication-failure)
+retains the confirmed parts and identifies a prepared buffer
+whose publication may have taken effect.
 The [block activation checks](step-4-root-block.md#confirming-block-queue-activation)
 derive enablement and readiness from individual reports. The owner
 must preserve all three buffers through any failed readback.

@@ -943,6 +943,16 @@ reply ends the attempt. Only the third confirmation can supply the
 initial activation state on this path. The provider must serialize
 the operations and preserve device ownership through any failure.
 
+TK-DEC-810 keeps [the known buffer obligations](../step-4-root-block.md#retaining-buffers-on-publication-failure)
+when the owner stops publication before handing off to activation.
+Preserve the exact confirmed prefix separately from any prepared
+part whose reference might already be visible. Use the same rule
+on refusal and ignore late replies once stopped. Never add a
+mismatched report to the trusted history. The provider keeps its own
+ownership records, including any allocation or transfer that the
+driver cannot confirm. This evidence permits neither reuse nor
+continuation and cannot establish quiescence.
+
 TK-DEC-805 starts [ordered activation](../step-4-root-block.md#activating-the-surveyed-q35-queue)
 on that survey and publication. Retain the survey, provider limits,
 all three receipts and prior observations in the pending state.

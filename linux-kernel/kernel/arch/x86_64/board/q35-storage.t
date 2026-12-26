@@ -414,6 +414,45 @@ pub StoragePublication is Union
   BufferDue : (PublicationAttempt, ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
   ReferenceDue : (PublicationAttempt, (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int), ((Int, Int, Int, Int, Int, Int, Int), ((Int, Int, Int, Int, Int, Int), Int, Int, Int), (Int, Int, Int, Int, Int, Int)))
   ReferencesPublished : PublicationAttempt
+  PublicationStopped : (List (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int), Optional (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int))
+
+# TK-DEC-810. A missing confirmation cannot tell us whether the
+# device has seen the pending reference. Keep that part separately.
+published-parts is fn (
+  (survey : StorageSurvey, resources : (Int, Int, Int), receipts : List (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int))
+) -> List (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int)
+  receipts
+
+confirmed-parts is fn (attempt : PublicationAttempt) -> List (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int)
+  attempt
+    QueueParts data then published-parts data
+
+stop-prefix is fn (attempt : PublicationAttempt) -> StoragePublication
+  absent : Optional (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int) is None
+  PublicationStopped (confirmed-parts attempt, absent)
+
+stop-preparation is fn (
+  (attempt : PublicationAttempt, requirement : ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
+) -> StoragePublication
+  stop-prefix attempt
+
+stop-reference is fn (
+  (attempt : PublicationAttempt, part : (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int), operation : ((Int, Int, Int, Int, Int, Int, Int), ((Int, Int, Int, Int, Int, Int), Int, Int, Int), (Int, Int, Int, Int, Int, Int)))
+) -> StoragePublication
+  PublicationStopped (confirmed-parts attempt, Some part)
+
+pub stop-publication is fn (state : StoragePublication) -> StoragePublication
+  state
+    BufferDue data then stop-preparation data
+    ReferenceDue data then stop-reference data
+    ReferencesPublished attempt then stop-prefix attempt
+    otherwise state
+
+pub publication-hold is fn (state : StoragePublication) -> Optional (List (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int), Optional (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int))
+  absent : Optional (List (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int), Optional (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int)) is None
+  state
+    PublicationStopped data then Some data
+    otherwise absent
 
 end-publication is fn (attempt : PublicationAttempt, labels : List Int) -> StoragePublication
   (entry-count labels) = 4
@@ -455,7 +494,7 @@ propose-reference is fn (
   proposal : Optional ((Int, Int, Int, Int, Int, Int, Int), ((Int, Int, Int, Int, Int, Int), Int, Int, Int), (Int, Int, Int, Int, Int, Int))
 ) -> StoragePublication
   proposal
-    None then NoPublication
+    None then stop-prefix attempt
     Some operation then ReferenceDue (attempt, part, operation)
 
 prepare-at is fn (
@@ -490,7 +529,7 @@ pub publication-prepared is fn (
 ) -> StoragePublication
   state
     BufferDue current then prepare-reference (current, observation)
-    otherwise NoPublication
+    otherwise stop-publication state
 
 due-reference is fn (
   (attempt : PublicationAttempt, part : (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int), operation : ((Int, Int, Int, Int, Int, Int, Int), ((Int, Int, Int, Int, Int, Int), Int, Int, Int), (Int, Int, Int, Int, Int, Int)))
@@ -518,7 +557,7 @@ confirm-reference is fn (
   result : (Optional ((Int, Int, Int, Int, Int, Int, Int), ((Int, Int, Int, Int, Int, Int), Int, Int, Int), (Int, Int, Int, Int, Int, Int)), Boolean)
 ) -> StoragePublication
   transport virtio-pci reference-published? (Some operation, result)
-    false then NoPublication
+    false then stop-reference (attempt, part, operation)
     true then accept-reference (attempt, part)
 
 pub publication-received is fn (
@@ -526,7 +565,7 @@ pub publication-received is fn (
 ) -> StoragePublication
   state
     ReferenceDue current then confirm-reference (current, result)
-    otherwise NoPublication
+    otherwise stop-publication state
 
 activate-parts is fn (
   (survey : StorageSurvey, resources : (Int, Int, Int), receipts : List (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int))

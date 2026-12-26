@@ -258,6 +258,27 @@ isolated transfer calculations also passed their LLVM and allocation
 checks with the complete configuration source under 1455 MiB. The
 survey itself has only hosted evidence from synthetic inputs.
 
+## Retaining buffers on publication failure
+
+TK-DEC-810 records what the [board](kernel/arch/x86_64/board/q35-storage.t)
+knows when publication stops. Before activation takes over,
+`stop-publication` closes the attempt. A failed operation does
+the same. Use `publication-hold` on that successor to distinguish
+the confirmed parts from the one prepared part whose publication
+is uncertain. Both keep the original queue key and buffer labels.
+
+For example, after preparing label 33 the owner receives no
+confirmation for the used ring. Labels 31 and 32 remain confirmed.
+Label 33 stays separate even after a late success. A rejected
+preparation cannot supply trusted evidence of another buffer. The
+provider must account for its own outstanding work in either case.
+Only independent recovery can establish safe reclamation.
+
+High-risk self-review covered all seven stopping points, failed
+operations, late replies and repeated stops. Topal lint and five
+[board cases](tools/device-tree/test_q35_storage.py) passed under
+512 MiB in both interpreters and hosted x86-64 at `-O0` and `-O2`.
+
 ## Publishing the surveyed queue
 
 TK-DEC-809 adds a [board path](kernel/arch/x86_64/board/q35-storage.t)

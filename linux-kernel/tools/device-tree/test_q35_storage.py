@@ -100,6 +100,11 @@ part0 is start (complete-survey, resources)
     for i, name in enumerate(("table", "available", "returned"))
 ) + "step0 is proceed part3\n"
 PUBLISHED = SURVEY_START + PUBLISH_QUEUE + ACTIVATE_QUEUE
+HOLD = """
+stop is board q35-storage stop-publication
+held is board q35-storage publication-hold
+"""
+PREPARED_PARTS = [((KEY, 1, 4096, 16), 31), ((KEY, 2, 518, 2), 32), ((KEY, 3, 2054, 4), 33)]
 READY = """
 observe is transport virtio-pci block-controller
 report is transport virtio-pci block-queue-source
@@ -409,6 +414,40 @@ class Q35Storage(PublishedComparison):
             failed, f"publish ({failed}, (Some {last}, true))",
             f"publish (part3, (Some {last}, true))",
         ])
+
+    def test_publication_stop(self):
+        setup = HOLD
+        cases = []
+        for i in range(7):
+            slot = i // 2
+            current = f"pending{slot}" if i % 2 else f"part{slot}"
+            setup += f"stopped{i} is stop {current}\n"
+            uncertain = Some(PREPARED_PARTS[slot]) if i % 2 else None
+            hold = Some((PREPARED_PARTS[:slot], uncertain))
+            cases.extend([
+                (f"held {current}", None), (f"held stopped{i}", hold),
+                (f"held (stop stopped{i})", hold),
+                (f"required stopped{i}", None), (f"reference stopped{i}", None),
+                (f"activation-request (proceed stopped{i})", None),
+            ])
+        self.compare_negotiation(cases, setup, startup=PUBLISHED)
+
+    def test_publication_hold(self):
+        pending = Some((PREPARED_PARTS[:2], Some(PREPARED_PARTS[2])))
+        self.compare_negotiation([
+            ("held lost", pending), ("held late", pending),
+            ("held (prepare (lost, (returned, true, true)))", pending),
+            ("held (prepare (pending2, (table, true, true)))", pending),
+            ("held (publish (pending2, (reference pending1, true)))", pending),
+            ("held (publish (pending2, (reference part2, true)))", pending),
+            ("held (prepare (part2, (table, true, true)))", Some((PREPARED_PARTS[:2], None))),
+            ("held (prepare (part2, (returned, true, false)))", Some((PREPARED_PARTS[:2], None))),
+            ("held (publish (part3, (reference pending2, true)))", Some((PREPARED_PARTS, None))),
+            ("activation-request (proceed late)", None),
+        ], HOLD + """
+lost is publish (pending2, (reference pending2, false))
+late is publish (lost, (reference pending2, true))
+""", startup=PUBLISHED)
 
     def test_activation(self):
         cases = []
