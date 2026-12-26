@@ -1934,6 +1934,16 @@ proves complete coverage. Discard the reservations and return only
 the exact search result. Missing coverage, a malformed late block
 or a duplicate name invalidates the whole walk.
 
+TK-DEC-719 exercises this rule at the [delegated metadata boundary](#tk-ext4-stat-result-001).
+A leaf in a different block group can contain the final name
+before the last interior read. Wait for the complete walk before
+requesting that file's allocation bit or inode. Keep the exact
+original spelling through [mount confirmation](immutable-file-description.md#tk-vfs-path-stat-001),
+including separators omitted from the stored member path. Use
+only the confirmed file attributes for the [x86-64 result](boot-stat.md#tk-x64-mount-stat-001).
+The directory blocks, their allocation and their inode supply no
+fields of the target record.
+
 ## TK-EXT4-SEARCH-001
 
 TK-DEC-495 separates [one exact name](../knowledge/common/kernel-design.md#lk-core-ext4-012--lookup-and-iteration)

@@ -57,12 +57,12 @@ def directory_page(current=141, parent=2, *, owner=141, number=75, name=b"sh", k
 class GroupChildComparison(GroupVolume):
     def tree(self, cases, extra, *, mapping=None, sectors=2, flags=0x80000,
              file_block=151, child_block=None, occupied=True, compatible=0x3C,
-             root_block=ROOT_PAGE, directory_size=1024):
+             root_block=ROOT_PAGE, directory_size=1024, extra_last=()):
         # The root uses block 100 in group 1. By default 'bin' selects inode
         # 141 in group 2. That directory uses block 150 and names inode
         # 75 in group 1. All three groups keep their bitmaps in group 0.
         middle = marked({65, 66, 100, 101}, first=65)
-        last = marked({150, 151, *range(186, 193)}, first=129)
+        last = marked({150, 151, *extra_last, *range(186, 193)}, first=129)
         middle_inodes = marked({11, 64} if occupied else {12, 64})
         last_inodes = marked({13, 14, 64})
         one = descriptor(1, bitmap=25, allocation=26, start=27, width=32,

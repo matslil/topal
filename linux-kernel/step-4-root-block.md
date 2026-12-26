@@ -2489,6 +2489,41 @@ The scan visits every block and compares new references with prior
 ones. The tests do not establish name placement by hash, support
 for deeper indexes, directory iteration or live storage.
 
+## Returning stat through a late interior block
+
+[TK-DEC-719](design/root-block.md#tk-ext4-directory-index-001)
+checks the [grouped component walk](kernel/filesystems/ext4.t)
+through [mount confirmation](kernel/vfs/immutable-file.t) and
+the [x86-64 stat encoder](kernel/arch/x86_64/vfs/stat.t).
+The [synthetic case](tools/device-tree/test_ext4_indirect_stat.py)
+selects inode 141 for `bin`. Its three blocks use the child's
+seed. The index at block 150 assigns logical block 2 the
+interior role. The leaf at block 101 already contains `sh`,
+but the next request must check the allocation of block 152.
+Only after that node confirms the leaf can the walk read the
+allocation bit and slot for inode 75.
+
+Both interpreter modes confirmed the original `bin//sh`
+request and the stored path `bin/sh`. The latter spelling
+cannot replace the original in the grant. The 144 bytes match
+an independently packed regular file record with length five,
+two links, mode 0100555 and device 0x12345678. A 143-byte
+destination yields `-EFAULT` without output. Changing just
+the last reserved byte in the receipt confirms neither success
+nor output.
+
+The [bounded runner](../scripts/run_bounded.py) reported signal
+15 for its direct child after both interpreter results and
+before the [first compiled build confirmation](tools/device-tree/test_compiled_policy.py).
+The cause and both compiled answers are unknown. Leave this
+comparison paused. Neither live media nor native application
+memory was involved.
+
+The [plain child stat control](tools/device-tree/test_ext4_group_path.py)
+passed separately in both interpreter modes and hosted x86-64 at
+`-O0` and `-O2` with the original group allocation bits. It
+does not exercise the extra node or the final record.
+
 ## Mapping root data
 
 [TK-EXT4-BLOCK-001](design/root-block.md#tk-ext4-block-001) starts from

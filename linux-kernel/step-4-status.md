@@ -404,6 +404,12 @@ in the directory file. Ten hosted cases passed in all four
 modes, including refusal of a checksummed but unreferenced
 leaf. Deeper indexes and live directory reads remain open.
 
+For [stat through a late interior block](step-4-root-block.md#returning-stat-through-a-late-interior-block),
+both interpreters confirmed all 144 bytes and the refusal cases.
+The runner reported signal 15 for its direct child before
+confirming the first compiled build. The cause and both compiled
+results are unknown. Leave that comparison paused.
+
 The [root block reader](step-4-root-block.md#mapping-root-data)
 checks inode-resident extents and group zero allocation before
 accepting one full synthetic directory block. The [directory reader](step-4-root-block.md#checking-the-first-directory-block)

@@ -1270,6 +1270,12 @@ its batch paused.
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_index_path.py -f -v Ext4IndexPath.test_stat
 ```
 
+The [indirect child stat case](test_ext4_indirect_stat.py)
+adds the immutable file and x86-64 stat modules to the four
+filesystem comparison inputs. It uses synthetic receipts.
+Both interpreter checks passed. Leave the [interrupted comparison](../../step-4-root-block.md#returning-stat-through-a-late-interior-block)
+paused, including its builds.
+
 Check the original delegated metadata case with the plain child.
 
 ```sh
