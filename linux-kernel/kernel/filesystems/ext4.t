@@ -5220,14 +5220,28 @@ local-file-tickets is fn (
 # to the retained member after a grouped read completes.
 grouped-file-tickets is fn (
   (checked : ScannedVolume, tickets : List Int, length : Int, flags : Int, initial : Int, bytes : List Int)
-) -> List Int
-  tickets
+) -> Optional List Int
+  absent : Optional List Int is None
+  checked
+    NoVolume then absent
+    CompleteVolume fields then Some tickets
+
+# TK-DEC-700. Both a new storage grant and a read from a retained
+# map must exclude the same original search, including the slot.
+file-search-tickets is fn (source : FileSource) -> Optional List Int
+  absent : Optional List Int is None
+  source
+    NoFileSource then absent
+    FileOrigin fields then Some (local-file-tickets fields)
+    GroupedFile fields then grouped-file-tickets fields
 
 resume-member-map is fn (
-  tickets : List Int,
+  history : Optional List Int,
   (target : MemberTarget, retained : FileMap, offset : Int, amount : Int, grant : (Int, Int, Int, Optional (Int, Int, Int)))
 ) -> FileLoad
-  schedule-file (begin-file (target, tickets, offset, amount, retained), grant)
+  history
+    None then NoFileLoad
+    Some tickets then schedule-file (begin-file (target, tickets, offset, amount, retained), grant)
 
 restart-member-map is fn (
   (target : MemberTarget, retained : FileMap),
@@ -5235,17 +5249,7 @@ restart-member-map is fn (
 ) -> FileLoad
   (matching-view? (member-view target, view)) and (within-file? (view, (offset, amount)))
     false then NoFileLoad
-    true then restart-member-source (file-source target, (target, retained, offset, amount, grant))
-
-restart-member-source is fn (
-  source : FileSource,
-  (target : MemberTarget, retained : FileMap, offset : Int, amount : Int, grant : (Int, Int, Int, Optional (Int, Int, Int)))
-) -> FileLoad
-  pending is (target, retained, offset, amount, grant)
-  source
-    FileOrigin fields then resume-member-map (local-file-tickets fields, pending)
-    GroupedFile fields then resume-member-map (grouped-file-tickets fields, pending)
-    NoFileSource then NoFileLoad
+    true then resume-member-map (file-search-tickets (file-source target), (target, retained, offset, amount, grant))
 
 # TK-DEC-675. Resolve the map without requesting any file bytes.
 # The same tree traversal checks all metadata before a seek or read.
@@ -6029,16 +6033,13 @@ pub program-storage-absent? is fn (storage : ProgramStorage) -> Boolean
 
 # TK-DEC-609. Compare the whole grant with the same history the file
 # reader uses. A second walk may have spent tickets in a different range.
-outside-search? is fn (
-  (layout : RootLayout, containing : (List Int, List (Int, Int)), tickets : List Int),
-  (first : Int, stop : Int)
-) -> Boolean
+outside-search? is fn (tickets : List Int, (first : Int, stop : Int)) -> Boolean
   tickets fold true { clear, ticket } clear and ((ticket < first) or (ticket >= stop))
 
 fresh-program-grant? is fn (target : MemberTarget, interval : (Int, Int)) -> Boolean
-  file-source target
-    FileOrigin fields then outside-search? (fields, interval)
-    otherwise false
+  file-search-tickets (file-source target)
+    None then false
+    Some tickets then outside-search? (tickets, interval)
 
 store-program is fn (
   (target : MemberTarget, id : Int, observed : (Int, Int, Int, Int, Int, Int, Int, Int, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),

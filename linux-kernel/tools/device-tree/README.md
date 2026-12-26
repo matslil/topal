@@ -1073,6 +1073,21 @@ and leave that comparison aside.
 rtk scripts/run_bounded.py --memory-limit 512M -- env PYTHONPATH=linux-kernel/tools/device-tree python3 -B -m unittest -f -v test_ext4_path_stat.Ext4PathStat.test_admission test_ext4_path_stat.Ext4PathStat.test_observe
 ```
 
+Check [private storage after a grouped lookup](../../step-4-root-block.md#reserving-tickets-after-a-grouped-lookup).
+Exercise every search ticket, two readers, renewal and a read
+clipped at EOF followed by a second request.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_groups.py -f -v Ext4Groups.test_grouped_storage Ext4Groups.test_grouped_renewal Ext4Groups.test_grouped_storage_pair Ext4Groups.test_grouped_storage_read
+```
+
+Recheck local ticket histories, renewal, repeated reads and the
+grouped map's identity checks after sharing the search history.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- env PYTHONPATH=linux-kernel/tools/device-tree python3 -B -m unittest -f -v test_ext4_storage_pair.Ext4StoragePair.test_search_tickets test_ext4_renewal.Ext4Renewal.test_searches test_ext4_file_load.Ext4FileLoad.test_series test_ext4_groups.Ext4Groups.test_open_map_identity
+```
+
 The [allocation and read cases](test_ext4_blocks.py) reuse the
 [synthetic root](#check-a-root-allocation). Check the staged source
 files and the expected replies first. In the 1 KiB example, bits 57

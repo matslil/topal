@@ -1481,6 +1481,136 @@ accepted is take (ready, (Some (41, 0, 5), piece ready, no-more))
 rejected is take (ready, (Some (42, 0, 5), piece ready, no-more))
 """, last_crc=crc32c(last, SEED))
 
+    def grouped_storage(self, cases, extra="", **options):
+        # TK-DEC-700. Reuse the checked search and grant a separate
+        # private description. Keep the provider's pinned view intact.
+        self.delegated_stat(cases, """
+retain is filesystems ext4 component-program-file
+store is filesystems ext4 program-storage
+absent? is filesystems ext4 program-storage-absent?
+held is retain (complete, (Some (intent, 41, verified), true))
+storage is store (held, (101, 21, 23, 1024))
+""" + extra, **options)
+
+    def test_grouped_storage(self):
+        # Four initial reads, two descriptors, directory bitmap and
+        # data, selected inode bitmap and slot. The stop is exclusive.
+        self.grouped_storage([
+            ("absent? storage", "false"),
+            ("absent? (store (held, (101, 10, 11, 1024)))", "false"),
+            ("absent? (store (held, (101, 20, 20, 1024)))", "false"),
+            ("absent? (store (held, (101, 10, 12, 1024)))", "true"),
+            ("absent? (store (held, (101, 10, 21, 1024)))", "true"),
+            ("absent? (store (held, (0, 21, 23, 1024)))", "true"),
+            ("absent? (store (unconfirmed, (101, 21, 23, 1024)))", "true"),
+            *((f"absent? (store (held, (101, {ticket}, {ticket + 1}, 1024)))", "true")
+              for ticket in range(11, 21)),
+        ], """
+unconfirmed is retain (selected, (Some (intent, 41, verified), true))
+""")
+
+    def test_grouped_renewal(self):
+        self.grouped_storage([
+            ("versions (storage, current-files)", display([(101, 41, 5)])),
+            ("versions (storage, stale)", "Empty"),
+            ("demand ((idle storage, current-files), window)", "Some (101, 41, 21, 23, 2)"),
+            ("demand ((idle renewed, current-files), window)", "Some (101, 41, 23, 25, 2)"),
+            ("demand ((idle renewed, current-files), ((101, 42), (0, 5)))", "None"),
+            ("absent? (renew ((storage, stale), change))", "true"),
+            ("absent? (renew ((storage, current-files), (key, old, (15, 17))))", "true"),
+            ("absent? (renew ((storage, current-files), (key, old, (20, 21))))", "true"),
+            ("absent? (renew ((renewed, current-files), (key, fresh, old)))", "true"),
+        ], """
+versions is filesystems ext4 program-storage-versions
+idle is filesystems ext4 program-storage-idle
+demand is filesystems ext4 program-idle-demand
+renew is filesystems ext4 program-storage-renew
+no-pins : List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)) is Empty
+no-files : List (Int, Int, Int) is Empty
+pins is no-pins append (101, 41, verified)
+current-files is (pins, no-files append (101, 41, 5))
+stale is (pins, no-files append (101, 41, 6))
+key is (101, 41)
+window is (key, (0, 5))
+old is (21, 23)
+fresh is (23, 25)
+change is (key, old, fresh)
+renewed is renew ((storage, current-files), change)
+""")
+
+    def test_grouped_storage_pair(self):
+        # The second selection shares the root and descriptors but
+        # uses 25..28. Neither grant may include a peer's observation.
+        self.grouped_storage([
+            ("absent? other", "false"),
+            ("absent? early", "false"),
+            ("absent? late", "false"),
+            ("absent? (pair (storage, other))", "false"),
+            ("absent? (pair (other, storage))", "false"),
+            ("absent? (pair (storage, early))", "true"),
+            ("absent? (pair (late, other))", "true"),
+            ("absent? (pair (storage, overlap))", "true"),
+            ("absent? (pair (storage, storage))", "true"),
+        ], """
+pair is filesystems ext4 program-storage-pair
+second is load (delegated, (25, 29, 1024))
+scanned is accept (second, (waiting is false, delivered is Some (facts, 25, 25600, 1024, bitmap)))
+hit is accept (scanned, (waiting is false, delivered is Some (facts, 26, 102400, 1024, page)))
+allocated is accept (hit, (waiting is false, delivered is Some (facts, 27, 45056, 8, target-map)))
+got is accept (allocated, (waiting is false, delivered is Some (facts, 28, 49152, 256, object)))
+peer is retain (got, (Some (intent, 42, verified), true))
+other is store (peer, (101, 23, 25, 1024))
+early is store (peer, (101, 20, 21, 1024))
+late is store (held, (101, 28, 29, 1024))
+overlap is store (peer, (101, 22, 24, 1024))
+""")
+
+    def test_grouped_storage_read(self):
+        # The provider clips at EOF. The VFS must still confirm the
+        # original count before any later read can use the retained map.
+        view = (*REGION[:4], 141, GENERATION, 5, 0o755, 2)
+        last = marked({150, *range(186, 193)}, first=129)
+        self.grouped_storage([
+            ("selected-block (active reading)", plan(21, 43)),
+            ("selected-block (active allocated)", plan(22, 150)),
+            ("offered", display(Some((view, 1, b"bcde")))),
+            ("absent? resumed", "false"),
+            ("absent? (finish-read (collected, clipped))", "true"),
+            ("absent? (finish-read (collected, wrong))", "true"),
+            ("selected-block (active again)", plan(23, 43)),
+            ("selected-block (active later)", plan(24, 150)),
+            ("piece (active returned)", display(Some((view, 0, b"ab")))),
+            ("absent? (provide (again, allocation-report))", "true"),
+        ], self.bind("last-prefix", last) + self.bind("data-head", b"abcdeTAIL") + """
+last-bitmap is last-prefix concat (ones9 select-index (8 .. 1024))
+payload is data-head concat (pad9 select-index (9 .. 1024))
+start-read is filesystems ext4 program-storage-start
+active is filesystems ext4 program-storage-load
+provide is filesystems ext4 program-storage-return
+take is filesystems ext4 program-storage-collect
+finish-read is filesystems ext4 program-storage-finish
+selected-block is filesystems ext4 file-load-request
+piece is filesystems ext4 file-load-piece
+no-bytes : Optional List Int is None
+no-more : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+pending is (ticket is Some (6, 101, 41, 1, 12), bytes is no-bytes)
+window is Some (41, verified, 1, 4)
+reading is start-read (store (held, (101, 21, 25, 1024)), (pending, window))
+allocation-report is (waiting is false, delivered is Some (facts, 21, 44032, 1024, last-bitmap))
+allocated is provide (reading, allocation-report)
+first-read is provide (allocated, (waiting is false, delivered is Some (facts, 22, 153600, 1024, payload)))
+offered is piece (active first-read)
+collected is take (first-read, (Some (41, 1, 4), offered, no-more))
+answer is pending with (bytes is Some (payload select-index (1 .. 5)))
+clipped is answer with (ticket is Some (6, 101, 41, 1, 4))
+wrong is answer with (bytes is Some (payload select-index (0 .. 4)))
+resumed is finish-read (collected, answer)
+next-read is pending with (ticket is Some (2, 101, 41, 0, 2))
+again is start-read (resumed, (next-read, Some (41, verified, 0, 2)))
+later is provide (again, (waiting is false, delivered is Some (facts, 23, 44032, 1024, last-bitmap)))
+returned is provide (later, (waiting is false, delivered is Some (facts, 24, 153600, 1024, payload)))
+""", last_crc=crc32c(last, SEED))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1829,6 +1829,45 @@ unknown. The subsequent grouped open regression did not run
 in this batch. The earlier [open results](#opening-a-file-at-the-grouped-root)
 cover TK-DEC-698.
 
+## Reserving tickets after a grouped lookup
+
+[TK-DEC-700](design/root-block.md#tk-ext4-program-history-001)
+uses the same search history for private storage and for reading
+a retained file map. The original tickets come from the verified
+file. A missing source or incomplete group scan gives no history
+and prevents either operation.
+
+The [grouped storage tests](tools/device-tree/test_ext4_groups.py)
+use object 101 and description 41. The first four tickets,
+11 through 14, identify the root. Tickets 15 and 16 read the
+remaining descriptors. The root bitmap and directory use 17 and
+18. The target bitmap and slot use 19 and 20. Each ticket fails
+as a one-ticket grant. Starting at 10 and stopping at 12 also
+fails because the interval contains 11. Stopping at 11 succeeds,
+as does the empty interval at 20.
+
+A second selection of inode 141 shares the first six tickets,
+then uses 25 through 28. Descriptions 41 and 42 can join with
+adjacent grants [21, 23) and [23, 25) in either order. The pair
+rejects an overlap or either reader reusing the other's slot,
+even though each grant works on its own. Renewing a single file
+preserves the demand of two tickets for five bytes. Neither a
+stale size nor reuse of the retired grant can renew the file.
+
+A separate four-ticket grant reads bitmap block 43 and data
+block 150 twice. A request for 12 bytes at offset 1 offers
+`bcde`. The caller must confirm the original count and those
+four bytes. Only then can a new request use tickets 23 and 24
+to obtain `ab` from offset 0. Replaying ticket 21 fails.
+
+All four comparisons passed both interpreter modes and both
+hosted x86-64 profiles at `-O0` and `-O2`. So did the local
+[pair](tools/device-tree/test_ext4_storage_pair.py),
+[renewal](tools/device-tree/test_ext4_renewal.py),
+[repeated read](tools/device-tree/test_ext4_file_load.py) and
+grouped map identity regressions. These checks supply synthetic
+VFS answers. The test performs no physical reads.
+
 ## Mapping root data
 
 [TK-EXT4-BLOCK-001](design/root-block.md#tk-ext4-block-001) starts from

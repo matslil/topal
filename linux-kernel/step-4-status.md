@@ -307,10 +307,12 @@ now retains the request through the inode bitmap and slot reads.
 A [grouped metadata query](step-4-root-block.md#reading-metadata-at-the-grouped-root)
 can return a regular file's attributes or a confirmed miss. A
 separate private grant allows a direct read of the synthetic
-file. Grouped child traversal and admission to the private
-storage owner still require work. The local private read
-regression passed both interpreters. Both compiled results
-remain open after signal 15.
+file. The [private storage owner](step-4-root-block.md#reserving-tickets-after-a-grouped-lookup)
+checks both readers' lookup tickets, preserves the file across
+renewal and uses its retained map for a second read. Grouped
+program search and child traversal still require work.
+The local private read regression passed both interpreters.
+Both compiled results remain open after signal 15.
 
 The [root block reader](step-4-root-block.md#mapping-root-data)
 checks inode-resident extents and group zero allocation before

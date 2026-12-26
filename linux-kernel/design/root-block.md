@@ -1547,6 +1547,20 @@ the searches. An empty interval contains no ticket. Adjacent grants
 and unused gaps between disjoint intervals remain available. Do
 not replace the history with a single span across a gap.
 
+TK-DEC-700 applies the same checks to a [grouped metadata
+lookup](#tk-ext4-stat-path-001). Obtain the history from the
+verified member, just as when restarting a retained file map.
+Require the complete group scan. Exclude all four initial tickets,
+every additional group descriptor read, every directory block
+and bitmap read, the selected inode bitmap and the inode slot.
+An unavailable source cannot supply an empty history.
+
+Check the complete interval at acquisition, on joining another
+file and on [renewal](#tk-ext4-program-renew-001). Keep the
+original file identity and view when calculating demand. The
+storage grant permits no change to the volume, description or
+provider window.
+
 ## TK-EXT4-PROGRAM-RENEW-001
 
 TK-DEC-615 lets the owner supply more block tickets after inspecting
