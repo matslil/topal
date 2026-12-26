@@ -314,6 +314,24 @@ initial reads. All ten discovery tests passed both interpreters
 and hosted x86-64 at `-O0` and `-O2` under 512 MiB. The budget
 check itself reads no table.
 
+## Reserving startup tickets
+
+[TK-DEC-755](design/root-block.md#tk-x64-q35-root-001) takes
+the logical block size from the [confirmed session](kernel/arch/x86_64/board/q35-storage.t).
+`reserve-startup` sets aside one inquiry, the estimated table reads
+and an explicit allowance of at least four filesystem reads. The
+[board cases](tools/device-tree/test_q35_storage.py) start at 55.
+With a 128-slot limit and four filesystem reads, the first unused
+supply ticket is 94 for 512-byte blocks and 66 for 4096-byte blocks.
+Slot 129 needs an extra page on the smaller unit.
+
+An interval short by one, too little workspace, an invalid slot
+limit, fewer than four filesystem reads or loss of the queue
+leaves the supply unchanged. Manual reservations have no declared
+slot limit. The actual group count still needs checking after the
+ext4 primary arrives. All ten storage cases passed both interpreters
+and hosted x86-64 at `-O0` and `-O2` under 512 MiB. The board passed lint.
+
 ## From PCI selection to partition discovery
 
 [TK-DEC-743](design/root-block.md#tk-x64-q35-root-001) connects

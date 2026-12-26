@@ -489,10 +489,13 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
 Check the [assignment](../../step-4-root-block.md#reserving-the-root-inquiry).
 Use the returned supply for a later reservation. Expect the
 original supply on refusal and no port layout or inquiry.
+For [startup sizing](../../step-4-root-block.md#reserving-startup-tickets),
+check the two disk units, a partial page and an interval one
+ticket short. Keep the existing manual reservation cases.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_q35_storage.py -f -v \
-  Q35Storage.test_supply Q35Storage.test_refused
+  Q35Storage.test_supply Q35Storage.test_refused Q35Storage.test_sizing Q35Storage.test_shortage
 ```
 
 Check the [identity return](../../step-4-root-block.md#returning-the-identity-and-port).

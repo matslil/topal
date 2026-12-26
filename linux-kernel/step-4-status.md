@@ -271,6 +271,8 @@ now assigns the read tickets, checks the complete page budget and
 selects the partition used for the first filesystem request.
 The [GPT reservation](step-4-root-block.md#sizing-a-gpt-reservation)
 uses the logical block size to count pages before reading the header.
+The [startup reservation](step-4-root-block.md#reserving-startup-tickets)
+adds the identity request and a filesystem allowance to that bound.
 The [completed scan](step-4-root-block.md#returning-the-remaining-tickets-with-a-partition)
 retains the original grant and first unused ticket with that partition.
 The [Q35 handoff](step-4-root-block.md#from-one-reservation-to-the-first-ext4-request)

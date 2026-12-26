@@ -494,6 +494,16 @@ storage and advance the supply immediately. Later failures cannot
 return issued tickets to the supply. Derive the inquiry and the
 port layout from the same assignment.
 
+TK-DEC-755 lets the board reserve one inquiry, the
+[maximum table reads](#tk-gpt-discovery-001) for a declared
+entry limit and an explicit allowance for filesystem reads.
+Use the logical block size from the confirmed session. Require at
+least four filesystem tickets, enough for the first group. Larger
+filesystems still need space for all their group descriptors.
+Apply the same supply, lifetime and workspace checks as a manual
+reservation. Keep the table limit with the assignment. Any refusal
+preserves the original supply.
+
 TK-DEC-749 retains the board plan across the [GPT scan](#tk-gpt-discovery-001).
 Match the identity reply to the reserved session and budget before
 forming the plan. Check the current controller, session and full

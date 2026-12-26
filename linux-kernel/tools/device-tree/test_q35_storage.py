@@ -5,7 +5,9 @@ import unittest
 from published_directory import PublishedComparison
 from test_block_read import BLOCK, BOARD, DRIVERS, PROFILE, TRANSPORT, VIRTIO
 from test_block_tickets import TICKETS
+from test_crc32 import CHECKSUMS, CRC32
 from test_device_tree import Some, display
+from test_gpt import GPT
 from test_virtio_config import CONFIG
 from test_virtio_message import field
 from test_virtio_pci import LAYOUT, PCI, SETUP, variant
@@ -81,11 +83,15 @@ class Q35Storage(PublishedComparison):
 
     def compare_storage(self, cases, extra=""):
         calls, expected = zip(("choice", Some((7, 3, 68, 1))), ("frame stale-read", None),
+                              ("checksums crc32 crc32 (0, name-empty)", Some(0)),
+                              ("drivers gpt discovery-tickets (512, 128)", Some(34)),
                               ("next remaining", (7, 3, 82, 90)),
                               *cases, strict=True)
-        body = SETUP + LAYOUT + OBSERVATIONS + extra + "\n(\n  " + ",\n  ".join(calls) + "\n)\n"
-        modules = [BOARD, STORAGE, BLOCK, TICKETS, VIRTIO, CONFIG, PCI]
-        self.compare_text(body, PROFILE + DRIVERS + TRANSPORT, modules, display(expected), check_file=True)
+        setup = SETUP + LAYOUT + OBSERVATIONS + "name-empty : List Int is Empty\n" + extra
+        body = setup + "\n(\n  " + ",\n  ".join(calls) + "\n)\n"
+        modules = [BOARD, STORAGE, CRC32, BLOCK, TICKETS, GPT, VIRTIO, CONFIG, PCI]
+        self.compare_text(body, PROFILE + CHECKSUMS + DRIVERS + TRANSPORT, modules,
+                          display(expected), check_file=True)
 
     def test_startup(self):
         self.compare_storage([
@@ -123,6 +129,48 @@ minimum is reserve (storage, (supply, 8, 1024))
 entire is reserve (storage, (supply, 35, 1024))
 later is reserve (storage, (remaining assigned, 16, 1024))
 exhausted is reserve (storage, (remaining entire, 8, 1024))
+""")
+
+    def test_sizing(self):
+        self.compare_storage([
+            ("remaining full", (7, 3, 94, 94)),
+            ("inquiry full", Some((SESSION, 55))),
+            ("bound full", Some(128)),
+            ("remaining one-more", (7, 3, 95, 100)),
+            ("bound one-more", Some(129)),
+            ("remaining tiny", (7, 3, 63, 90)),
+            ("bound tiny", Some(4)),
+            ("remaining large", (7, 3, 66, 90)),
+            ("inquiry large", Some(((7, 3, 25165824, 4096, 4096), 55))),
+            ("bound large", Some(128)),
+            ("bound assigned", None),
+        ], """
+fund is board q35-storage reserve-startup
+bound is board q35-storage storage-limit
+full is fund (storage, ((7, 3, 55, 94), 128, 4, 1024))
+one-more is fund (storage, ((7, 3, 55, 100), 129, 4, 1024))
+tiny is fund (storage, (supply, 4, 4, 1024))
+wide is empty append (0, 25165824) append (4, 0) append (12, 254) append (20, 4096)
+sample4k is (7, 3, 11, 42, 42, wide)
+disk4k is configure ((source, candidate, offer, acceptance, sample4k, (4096, 4097, 9)), receipts)
+large is fund (disk4k, (supply, 128, 4, 4096))
+""")
+
+    def test_shortage(self):
+        cases = []
+        for state, end, slots, reads, space in [
+                ("storage", 93, 128, 4, 1024), ("storage", 94, 129, 4, 1024),
+                ("storage", 94, 128, 3, 1024), ("storage", 94, 128, 4, 1023),
+                ("storage", 94, 0, 4, 1024), ("storage", 94, 2**32, 4, 1024),
+                ("lost", 94, 128, 4, 1024)]:
+            initial = (7, 3, 55, end)
+            request = f"fund ({state}, ({display(initial)}, {slots}, {reads}, {space}))"
+            cases.extend([(f"remaining ({request})", initial), (f"inquiry ({request})", None),
+                          (f"bound ({request})", None)])
+        self.compare_storage(cases, """
+fund is board q35-storage reserve-startup
+bound is board q35-storage storage-limit
+lost is configure (inputs, (table, available, returned, enabled, enabled))
 """)
 
     def test_refused(self):

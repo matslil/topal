@@ -90,7 +90,7 @@ pub storage-layout is fn (
 # the subsequent inquiry or partition scan fails.
 pub StorageAssignment is Union
   NoAssignment : (Int, Int, Int, Int)
-  AssignedStorage : ((Int, Int, Int, Int), ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int))), (Int, Int, Int, Int, Int), Int)
+  AssignedStorage : ((Int, Int, Int, Int), ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int))), (Int, Int, Int, Int, Int), Int, Optional Int)
 
 storage-request is fn (
   (source : (Int, Int, Int, Int, Int, Int, Int), session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), binding : ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int))),
@@ -99,41 +99,80 @@ storage-request is fn (
   board q35-root root-request ((source, session), need)
 
 reserve-request is fn (
-  (supply : (Int, Int, Int, Int), space : Int),
+  (supply : (Int, Int, Int, Int), space : Int, slots : Optional Int),
   (fields : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int))), request : (Int, Int, Int, Int, Int))
 ) -> StorageAssignment
   assigned is drivers block-tickets reserve-on-device (supply, Some request)
   assigned receipt
     None then NoAssignment (assigned remaining)
-    Some receipt then checked-assignment ((assigned remaining, fields, request, space), receipt)
+    Some receipt then checked-assignment ((assigned remaining, fields, request, space, slots), receipt)
 
 checked-assignment is fn (
   (remaining : (Int, Int, Int, Int), fields : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int))),
-    request : (Int, Int, Int, Int, Int), space : Int), receipt : (Int, Int, Int, Int, Int)
+    request : (Int, Int, Int, Int, Int), space : Int, slots : Optional Int), receipt : (Int, Int, Int, Int, Int)
 ) -> StorageAssignment
   request = receipt
     false then NoAssignment remaining
-    true then AssignedStorage (remaining, fields, receipt, space)
+    true then AssignedStorage (remaining, fields, receipt, space, slots)
 
 assign-storage is fn (
   fields : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int))),
-  (supply : (Int, Int, Int, Int), count : Int, space : Int)
+  (supply : (Int, Int, Int, Int), count : Int, space : Int, slots : Optional Int)
 ) -> StorageAssignment
   need is (supply, count, space)
   storage-request (fields, need)
     None then NoAssignment supply
-    Some request then reserve-request ((supply, space), (fields, request))
+    Some request then reserve-request ((supply, space, slots), (fields, request))
 
 pub reserve-storage is fn (
   storage : RootStorage, (supply : (Int, Int, Int, Int), count : Int, space : Int)
 ) -> StorageAssignment
+  manual : Optional Int is None
   storage
     StorageAbsent then NoAssignment supply
-    ActiveStorage fields then assign-storage (fields, (supply, count, space))
+    ActiveStorage fields then assign-storage (fields, (supply, count, space, manual))
+
+# TK-DEC-755. Reserve for the largest admitted table before any
+# identity or disk read. The filesystem owns its separate estimate.
+startup-table-cost is fn (
+  (device : Int, lifetime : Int, sectors : Int, unit : Int, maximum : Int), (slots : Int, reads : Int)
+) -> Optional Int
+  absent : Optional Int is None
+  reads < 4
+    true then absent
+    false then drivers gpt discovery-tickets (unit, slots)
+
+reserve-sized is fn (
+  (source : (Int, Int, Int, Int, Int, Int, Int), session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), binding : ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int))),
+  (supply : (Int, Int, Int, Int), slots : Int, reads : Int, space : Int)
+) -> StorageAssignment
+  fields is (source, session, budget, binding)
+  startup-table-cost (session, (slots, reads))
+    None then NoAssignment supply
+    Some count then assign-storage (fields, (supply, 1 + count + reads, space, Some slots))
+
+pub reserve-startup is fn (
+  storage : RootStorage, (supply : (Int, Int, Int, Int), slots : Int, reads : Int, space : Int)
+) -> StorageAssignment
+  storage
+    StorageAbsent then NoAssignment supply
+    ActiveStorage fields then reserve-sized (fields, (supply, slots, reads, space))
+
+reserved-limit is fn (
+  (remaining : (Int, Int, Int, Int), fields : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int))),
+    receipt : (Int, Int, Int, Int, Int), space : Int, slots : Optional Int)
+) -> Optional Int
+  slots
+
+pub storage-limit is fn (assignment : StorageAssignment) -> Optional Int
+  absent : Optional Int is None
+  assignment
+    NoAssignment supply then absent
+    AssignedStorage data then reserved-limit data
 
 remaining-supply is fn (
   (remaining : (Int, Int, Int, Int), fields : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int))),
-    receipt : (Int, Int, Int, Int, Int), space : Int)
+    receipt : (Int, Int, Int, Int, Int), space : Int, slots : Optional Int)
 ) -> (Int, Int, Int, Int)
   remaining
 
@@ -144,7 +183,7 @@ pub storage-remaining is fn (assignment : StorageAssignment) -> (Int, Int, Int, 
 
 reserved-layout is fn (
   (remaining : (Int, Int, Int, Int), fields : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int))),
-    receipt : (Int, Int, Int, Int, Int), space : Int)
+    receipt : (Int, Int, Int, Int, Int), space : Int, slots : Optional Int)
 ) -> Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int))
   port-layout fields
 
@@ -168,7 +207,7 @@ select-inquiry is fn (
 
 assigned-inquiry is fn (
   (remaining : (Int, Int, Int, Int), fields : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int))),
-    receipt : (Int, Int, Int, Int, Int), space : Int)
+    receipt : (Int, Int, Int, Int, Int), space : Int, slots : Optional Int)
 ) -> Optional ((Int, Int, Int, Int, Int), Int)
   select-inquiry (fields, (receipt, space))
 
@@ -192,7 +231,7 @@ identified-storage is fn (
 
 confirmed-inquiry is fn (
   (remaining : (Int, Int, Int, Int), fields : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int))),
-    receipt : (Int, Int, Int, Int, Int), space : Int),
+    receipt : (Int, Int, Int, Int, Int), space : Int, slots : Optional Int),
   (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), identity : (Int, Int, Int, List Int))
 ) -> Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), Int, (Int, Int, Int, List Int))
   identified-storage (fields, (receipt, space, session, budget, identity))
@@ -294,7 +333,7 @@ same-storage is fn (
 
 check-storage is fn (
   (remaining : (Int, Int, Int, Int), fields : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int))),
-    receipt : (Int, Int, Int, Int, Int), space : Int), storage : RootStorage
+    receipt : (Int, Int, Int, Int, Int), space : Int, slots : Optional Int), storage : RootStorage
 ) -> Optional (Int, Int, Int, Int, Int)
   absent : Optional (Int, Int, Int, Int, Int) is None
   storage
