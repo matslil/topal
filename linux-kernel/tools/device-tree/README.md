@@ -444,6 +444,10 @@ across both wrap points and require a matching prepared token.
 For [used bytes](../../step-4-root-block.md#checking-the-used-ring-bytes),
 keep the index sample separate from its optional entry. Confirm that
 malformed fields retain the order for recovery.
+For [ordered shutdown](../../step-4-root-block.md#retiring-an-ordered-submission),
+try the aggregate stop flags, vary the ticket and buffer labels,
+exhaust the status reads and fail each retirement. Confirm that
+the failed step survives a second close without reissuing work.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_virtio_port.py -f -v \
@@ -454,6 +458,7 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   VirtioPort.test_notice VirtioPort.test_notice_failure \
   VirtioPort.test_collection VirtioPort.test_collection_wait \
   VirtioPort.test_collection_failure VirtioPort.test_collection_binding \
+  VirtioPort.test_ordered_stop VirtioPort.test_cleanup VirtioPort.test_cleanup_failure VirtioPort.test_cleanup_identity \
   VirtioPort.test_bindings VirtioPort.test_descriptors VirtioPort.test_descriptor_bounds VirtioPort.test_reader_descriptors \
   VirtioPort.test_ring_update VirtioPort.test_available \
   VirtioPort.test_used_index VirtioPort.test_used_entry \

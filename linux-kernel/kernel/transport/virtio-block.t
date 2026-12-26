@@ -326,6 +326,10 @@ return-policy is fn (order : Order) -> ReturnPolicy
 
 ReturnStep is Enum (SignalStep, CheckBeforeWait, CheckBeforeControl, ControlStep, IndexStep, HeadStep, LengthStep, ResumeStep, TableStep, AvailableStep, HeaderStep, ReplyStep, RearmStep, CopyStep)
 
+# TK-DEC-789. Retire rings before the table and the table before
+# the request buffers it can reference. Preserve the failed step.
+pub CleanupStep is Enum (MaskSignals, RequestReset, CheckReset, DrainAccess, SettleRequest, ReleaseUsed, ReleaseAvailable, ReleaseTable, ReleaseReply, ReleaseHeader)
+
 # Keep the order once, independent of the current progress. Only a
 # reclaimed submission holds returned bytes.
 Progress is Union
@@ -339,6 +343,8 @@ Progress is Union
   Returned : List Int
   Malformed
   Closing
+  Retiring : (Boolean, Int, Int, CleanupStep)
+  CleanupFailed : (Boolean, Int, Int, CleanupStep)
 
 pub BlockPort is Union
   NoPort
@@ -347,6 +353,11 @@ pub BlockPort is Union
   StoppedPort
 
 pub PortPhase is Enum (Unavailable, Idle, Prepared, Building, Published, Notifying, Completing, Posted, Used, Replied, Broken, Draining, Stopped)
+
+cleanup-phase is fn ((broken : Boolean, remaining : Int, index : Int, step : CleanupStep)) -> PortPhase
+  broken
+    true then Broken
+    false then Draining
 
 held-phase is fn ((order : Order, progress : Progress)) -> PortPhase
   progress
@@ -360,6 +371,8 @@ held-phase is fn ((order : Order, progress : Progress)) -> PortPhase
     Returned bytes then Replied
     Malformed then Broken
     Closing then Draining
+    Retiring fields then cleanup-phase fields
+    CleanupFailed fields then cleanup-phase fields
 
 pub port-phase is fn (port : BlockPort) -> PortPhase
   port
@@ -1847,6 +1860,8 @@ pub inquiry-observation is fn (
 close-order is fn ((order : Order, progress : Progress)) -> BlockPort
   progress
     Malformed then HeldPort (order, Malformed)
+    Retiring fields then HeldPort (order, progress)
+    CleanupFailed fields then HeldPort (order, progress)
     otherwise HeldPort (order, Closing)
 
 pub close-port is fn (port : BlockPort) -> BlockPort
@@ -1859,6 +1874,8 @@ drain-order is fn ((order : Order, progress : Progress)) -> Reservation
   progress
     Closing then Current order
     Malformed then Current order
+    Retiring fields then Current order
+    CleanupFailed fields then Current order
     otherwise Inactive
 
 closing-order is fn (port : BlockPort) -> Reservation
@@ -1895,9 +1912,14 @@ pub port-abort is fn (port : BlockPort) -> Optional ((Int, Int, Int, Int, Int), 
     Current order then abort-command (retained order, (port-phase port) = Broken)
     otherwise absent
 
+aggregate-stop? is fn (order : Order, token : (Int, Int, Int, Int)) -> Boolean
+  return-policy order
+    WholeReturn then same-order? (order, token)
+    TrackReturn fields then false
+
 draining? is fn (port : BlockPort, token : (Int, Int, Int, Int)) -> Boolean
   closing-order port
-    Current order then same-order? (order, token)
+    Current order then aggregate-stop? (order, token)
     otherwise false
 
 pub port-stopped is fn (
@@ -1906,6 +1928,149 @@ pub port-stopped is fn (
   (draining? (port, token)) and (handled and (quiescent and reclaimed))
     false then port
     true then StoppedPort
+
+# TK-DEC-789. The owner uses the original binding even after losing
+# a discovery record or rejecting the current installation.
+pub QueueCleanup is Union
+  NoCleanup
+  Clean : ((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int, Boolean, Int, Int, CleanupStep)
+
+begin-cleanup is fn ((order : Order, progress : Progress), polls : Int) -> BlockPort
+  progress
+    Closing then HeldPort (order, Retiring (false, polls, 0, MaskSignals))
+    Malformed then HeldPort (order, Retiring (true, polls, 0, MaskSignals))
+    otherwise HeldPort (order, progress)
+
+ordered-cleanup is fn ((order : Order, progress : Progress), polls : Int) -> BlockPort
+  return-policy order
+    WholeReturn then HeldPort (order, progress)
+    TrackReturn fields then begin-cleanup ((order, progress), polls)
+
+pub port-retire is fn (port : BlockPort, polls : Int) -> BlockPort
+  polls > 0
+    false then port
+    true then start-cleanup (port, polls)
+
+start-cleanup is fn (port : BlockPort, polls : Int) -> BlockPort
+  port
+    HeldPort data then ordered-cleanup (data, polls)
+    otherwise port
+
+cleanup-work is fn (
+  (token : (Int, Int, Int, Int), key : (Int, Int, Int, Int, Int), controls : (Int, Int, Int, Int), message : Int, reply : Int),
+  (broken : Boolean, remaining : Int, index : Int, step : CleanupStep)
+) -> QueueCleanup
+  Clean (token, key, controls, message, reply, broken, remaining, index, step)
+
+cleanup-buffers is fn (
+  (order : Order, cursor : (Boolean, Int, Int, CleanupStep), key : (Int, Int, Int, Int, Int)),
+  (controls : (Int, Int, Int, Int), message : Int, reply : Int)
+) -> QueueCleanup
+  cleanup-work ((private-key (proposal order), key, controls, message, reply), cursor)
+
+cleanup-key is fn (
+  (order : Order, cursor : (Boolean, Int, Int, CleanupStep)), key : (Int, Int, Int, Int, Int)
+) -> QueueCleanup
+  return-policy order
+    WholeReturn then NoCleanup
+    TrackReturn fields then cleanup-buffers ((order, cursor, key), fields)
+
+cleanup-at is fn (order : Order, cursor : (Boolean, Int, Int, CleanupStep)) -> QueueCleanup
+  completion-key (retained order)
+    None then NoCleanup
+    Some key then cleanup-key ((order, cursor), key)
+
+cleanup-observation is fn ((order : Order, progress : Progress), failed : Boolean) -> QueueCleanup
+  progress
+    Retiring data then selected-cleanup ((order, data), not failed)
+    CleanupFailed data then selected-cleanup ((order, data), failed)
+    otherwise NoCleanup
+
+selected-cleanup is fn ((order : Order, cursor : (Boolean, Int, Int, CleanupStep)), wanted : Boolean) -> QueueCleanup
+  wanted
+    true then cleanup-at (order, cursor)
+    false then NoCleanup
+
+pub port-cleanup is fn (port : BlockPort) -> QueueCleanup
+  port
+    HeldPort data then cleanup-observation (data, false)
+    otherwise NoCleanup
+
+pub port-cleanup-failure is fn (port : BlockPort) -> QueueCleanup
+  port
+    HeldPort data then cleanup-observation (data, true)
+    otherwise NoCleanup
+
+CleanupEvidence is Union
+  ActionDone : Boolean
+  ResetStatus : Optional Int
+
+cleanup-action is fn ((broken : Boolean, remaining : Int, index : Int, step : CleanupStep), order : Order) -> BlockPort
+  step
+    MaskSignals then HeldPort (order, Retiring (broken, remaining, 0, RequestReset))
+    DrainAccess then HeldPort (order, Retiring (broken, remaining, index, SettleRequest))
+    SettleRequest then HeldPort (order, Retiring (broken, remaining, index, ReleaseUsed))
+    ReleaseUsed then HeldPort (order, Retiring (broken, remaining, index, ReleaseAvailable))
+    ReleaseAvailable then HeldPort (order, Retiring (broken, remaining, index, ReleaseTable))
+    ReleaseTable then HeldPort (order, Retiring (broken, remaining, index, ReleaseReply))
+    ReleaseReply then HeldPort (order, Retiring (broken, remaining, index, ReleaseHeader))
+    ReleaseHeader then StoppedPort
+    otherwise HeldPort (order, CleanupFailed (broken, remaining, index, step))
+
+reset-result is fn (
+  (broken : Boolean, remaining : Int, index : Int, step : CleanupStep), (order : Order, value : Int)
+) -> BlockPort
+  busy is ((value > 0) and (value < 256)) and (remaining > 1)
+  (step, value = 0, busy)
+    = (RequestReset, true, false) then HeldPort (order, Retiring (broken, remaining, 1, CheckReset))
+    = (CheckReset, true, false) then HeldPort (order, Retiring (broken, remaining - 1, index, DrainAccess))
+    = (CheckReset, false, true) then HeldPort (order, Retiring (broken, remaining - 1, index + 1, CheckReset))
+    otherwise HeldPort (order, CleanupFailed (broken, remaining, index, step))
+
+cleanup-status is fn (
+  (order : Order, cursor : (Boolean, Int, Int, CleanupStep)), status : Optional Int
+) -> BlockPort
+  status
+    None then HeldPort (order, CleanupFailed cursor)
+    Some value then reset-result (cursor, (order, value))
+
+confirmed-cleanup is fn (
+  (order : Order, cursor : (Boolean, Int, Int, CleanupStep)), success : Boolean
+) -> BlockPort
+  success
+    false then HeldPort (order, CleanupFailed cursor)
+    true then cleanup-action (cursor, order)
+
+apply-cleanup is fn (
+  (order : Order, cursor : (Boolean, Int, Int, CleanupStep)), evidence : CleanupEvidence
+) -> BlockPort
+  evidence
+    ActionDone success then confirmed-cleanup ((order, cursor), success)
+    ResetStatus status then cleanup-status ((order, cursor), status)
+
+match-cleanup is fn (
+  (order : Order, cursor : (Boolean, Int, Int, CleanupStep)), (observed : QueueCleanup, evidence : CleanupEvidence)
+) -> BlockPort
+  observed = (cleanup-at (order, cursor))
+    false then HeldPort (order, Retiring cursor)
+    true then apply-cleanup ((order, cursor), evidence)
+
+accept-cleanup is fn (
+  (order : Order, progress : Progress), (observed : QueueCleanup, evidence : CleanupEvidence)
+) -> BlockPort
+  progress
+    Retiring cursor then match-cleanup ((order, cursor), (observed, evidence))
+    otherwise HeldPort (order, progress)
+
+pub port-cleaned is fn (port : BlockPort, (observed : QueueCleanup, success : Boolean)) -> BlockPort
+  port
+    HeldPort data then accept-cleanup (data, (observed, ActionDone success))
+    otherwise port
+
+pub port-reset is fn (port : BlockPort, (observed : QueueCleanup, status : Optional Int)) -> BlockPort
+  port
+    HeldPort data then accept-cleanup (data, (observed, ResetStatus status))
+    otherwise port
 
 # TK-DEC-531. Keep the selection for the entire logical read.
 # Only a finished reader can return the port after admission.

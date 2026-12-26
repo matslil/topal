@@ -1968,6 +1968,42 @@ order the observation after index publication and prove that
 the observation is permitted while device writes remain possible.
 No CPU read of a device-owned buffer is authorized by this model.
 
+## Retiring an ordered submission
+
+[TK-DEC-789](design/root-block.md#tk-virtio-port-001) closes a gap
+in the [port](kernel/transport/virtio-block.t). In the original
+[comparison](tools/device-tree/test_virtio_port.py), three true
+flags changed both a cancelled inquiry and a broken inquiry to
+`Stopped` and discarded the drain identity. An ordered operation now
+retains its original status and key through shutdown. Only the
+aggregate path still accepts that form of confirmation.
+
+After cancellation or failure, `port-retire` takes the owner's
+positive read allowance. Inspect `port-cleanup` before each action.
+Keep the original request and installation together until the last
+release. The fixture uses this sequence.
+
+| Action | Required observation |
+| --- | --- |
+| Mask signals | Provider confirms no new delivery |
+| Request device reset | Confirmation of the zero write |
+| Check reset | First read returns 15, second returns zero |
+| Drain access | Provider has settled all outstanding callbacks and DMA |
+| Settle the request | Owner has handled cancellation or failure |
+| Retire storage | Separate confirmations for used ring 33, available ring 32, table 31, reply 35 and header 34 |
+
+Use `port-reset` for reset observations and `port-cleaned` for the
+other actions. Duplicate and unrelated receipts leave the operation
+pending. Failure at any step preserves the failed action in
+`port-cleanup-failure` and offers no further work. In particular,
+after failure on reply 35 a second close cannot start releasing
+the rings again. The owner must enforce the deadline and ensure
+that a pending action is issued once.
+
+Twelve port cases passed in both interpreters and hosted x86-64 at
+`-O0` and `-O2` under 512 MiB. Lint passed. Synthetic receipts
+test the protocol. They cannot establish actual reset or release.
+
 ## Collecting one submission in order
 
 [TK-DEC-779](design/root-block.md#tk-virtio-port-001) adds

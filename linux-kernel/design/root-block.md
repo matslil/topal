@@ -582,6 +582,31 @@ have been reclaimed before forgetting it. Never reuse that queue.
 Stopping an idle port closes admission only. It gives no evidence that
 the provider has reclaimed the queue itself.
 
+TK-DEC-789 gives an ordered submission a separate
+[teardown sequence](../knowledge/common/driver-frameworks.md#lk-driver-pci-virtio-004--stopping-a-live-block-queue).
+After cancellation or failure, retain its original device, lifetime,
+generation, ordinal, command key, domain and all five buffer labels.
+Require a positive finite allowance for status reads. Stop new signal
+delivery, request device reset once, and observe status through the
+same provider until zero or exhaustion. A write acknowledgement
+cannot replace a read. Only then drain outstanding accesses and
+callbacks, settle the owner's request, retire the used and available
+rings, retire the table and finally retire the reply and header.
+Each retirement requires the provider to account for the actual
+ownership state, regain exclusive CPU access if necessary, remove
+references and release the corresponding allocation exactly once.
+The provider must keep the original resources reserved through these
+steps even if the current discovery or configuration check fails.
+
+Match the entire pending operation. An unrelated or duplicate
+receipt cannot advance it. Failed work, a malformed reset result
+or exhausted reads leave the failed step and original drain identity
+available for recovery with no automatic retry. Neither a second
+close nor the aggregate stop confirmation can discard this evidence.
+The aggregate path remains for submissions without ordered buffer
+tracking. Serializing actual provider actions and enforcing a time
+limit remain owner obligations.
+
 Pure state transitions rely on a serialized owner. They cannot
 prove publication, prevent copying an old state, authenticate
 hardware observations or establish reclamation by themselves.

@@ -168,6 +168,24 @@ alone cannot determine the enabled mode. MSI-X queue interrupts
 need a separate vector mapping and handling path. Revisit this
 decision for additional queues, modes or status bits.
 
+## LK-DRIVER-PCI-VIRTIO-004 — Stopping a live block queue
+
+For the Linux 7.2.9 comparison and Q35 single-queue profile,
+[VIRTIO 1.2 sections 2.4, 2.6.1, 3.3 and 4.1.4.3](https://docs.oasis-open.org/virtio/virtio/v1.2/virtio-v1.2.html)
+distinguish device reset from optional individual queue reset.
+The [selected features](../../design/root-block.md#tk-virtio-config-001)
+exclude individual queue reset. A driver must stop a live queue before
+removing exposed buffers. PCI device reset uses a zero write to the
+common status byte. Wait for a zero readback. Clearing queue enable
+is prohibited. A reset cannot establish whether an outstanding
+request completed.
+
+The [Topal teardown](../../design/root-block.md#tk-virtio-port-001)
+also requires the owner to drain callbacks and DMA, settle the
+request and account for each allocation. These are separate
+[lifetime obligations](#lk-driver-management-001--managed-acquisition-and-teardown). Revisit this
+choice for another transport, queue reset support or shared queues.
+
 ## LK-DRIVER-BLOCK-001 — Partition reads over modern virtio
 
 Reviewed for Linux 7.2.9 and the [Step 3 devices](../x86_64/platform-and-board.md#lk-x64-virtio-001--qualified-initial-virtual-device-set).

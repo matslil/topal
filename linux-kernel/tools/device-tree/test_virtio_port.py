@@ -109,6 +109,40 @@ live is supply (installed, report)
 inquiry-buffers is supply (installed, (needs (inquiry, 9), 34, 35))
 """
 
+CLEANUP = SUPPLY + CLOSE + """
+retire is transport virtio-block port-retire
+todo is transport virtio-block port-cleanup
+failure is transport virtio-block port-cleanup-failure
+done is transport virtio-block port-cleaned
+reset is transport virtio-block port-reset
+tracked is transport virtio-block port-begin-ordered
+action is transport virtio-block port-work
+building is tracked (inquiry, inquiry-buffers)
+failed is transport virtio-block port-confirm (building, (installed, action (building, installed), false))
+closing is close building
+"""
+CLEANUP_STEPS = ["MaskSignals", "RequestReset", "CheckReset", "CheckReset", "DrainAccess",
+                 "SettleRequest", "ReleaseUsed", "ReleaseAvailable", "ReleaseTable",
+                 "ReleaseReply", "ReleaseHeader"]
+
+
+def cleanup_path(initial="closing"):
+    steps = [f"p0 is retire ({initial}, 2)"]
+    for i, stage in enumerate(CLEANUP_STEPS):
+        steps.append(f"w{i} is todo p{i}")
+        if stage in ("RequestReset", "CheckReset"):
+            steps.append(f"p{i+1} is reset (p{i}, (w{i}, Some {15 if i == 2 else 0}))")
+        else:
+            steps.append(f"p{i+1} is done (p{i}, (w{i}, true))")
+    return CLEANUP + "\n".join(steps) + "\n"
+
+
+def cleanup_step(i, broken=False):
+    remaining, index = [(2, 0), (2, 0), (2, 1), (1, 2)][i] if i < 4 else (0, 2)
+    key = ((7, 3, 0, 1), (7, 3, 55, 0, 0), (9, 31, 32, 33), 34, 35, broken, remaining, index)
+    return f"Clean {display(key)[:-1]}, {CLEANUP_STEPS[i]})"
+
+
 BUILD = SUPPLY + """
 begin is transport virtio-block port-begin
 work is transport virtio-block port-work
@@ -540,6 +574,96 @@ again is confirm-return (resumed, (installed, select-return (resumed, installed)
 visible is confirm-return (again, (installed, select-return (again, installed), no-value, true))
 moved is confirm-return (visible, (installed, select-return (visible, installed), skip-flags, true))
 cancelled is transport virtio-block close-port moved
+""")
+
+    def test_ordered_stop(self):
+        drain = display(Some(((7, 3, 0, 1), (7, 3, 55, 0, 0))))
+        self.compare_port([
+            ("phase closing", "Draining"),
+            ("phase failed", "Broken"),
+            ("phase (stop (closing, claimed))", "Draining"),
+            ("phase (stop (failed, claimed))", "Broken"),
+            ("closed-key (stop (failed, claimed))", drain),
+        ], ORDERED + """
+stop is transport virtio-block port-stopped
+closing is transport virtio-block close-port stage0
+failed is confirm-return (stage0, (installed, select-return (stage0, installed), no-value, false))
+claimed is (tag, true, true, true)
+""")
+
+    def test_cleanup(self):
+        self.compare_port([
+            ("todo (retire (building, 2))", "NoCleanup"),
+            ("todo (retire (closing, 0))", "NoCleanup"),
+            ("todo (retire (closing, -1))", "NoCleanup"),
+            *((f"w{i}", cleanup_step(i)) for i in range(len(CLEANUP_STEPS))),
+            ("todo (close p3)", cleanup_step(3)),
+            ("todo (retire (p3, 5))", cleanup_step(3)),
+            ("todo (done (p7, (w6, true)))", cleanup_step(7)),
+            ("todo (done (p2, (w4, true)))", cleanup_step(2)),
+            ("todo (reset (p3, (w2, Some 0)))", cleanup_step(3)),
+            ("phase p10", "Draining"),
+            ("phase p11", "Stopped"),
+            ("phase (identify (p11, 55))", "Stopped"),
+            ("drain p11", "None"),
+            ("todo p11", "NoCleanup"),
+            ("failure p11", "NoCleanup"),
+        ], cleanup_path())
+
+    def test_cleanup_failure(self):
+        drain = display(Some(((7, 3, 0, 1), (7, 3, 55, 0, 0))))
+        cases = []
+        for i in range(len(CLEANUP_STEPS)):
+            cases.append((f"failure (done (p{i}, (w{i}, false)))", cleanup_step(i, True)))
+        self.compare_port(cases + [
+            ("failure (reset (p0, (w0, Some 0)))", cleanup_step(0, True)),
+            ("failure (done (p1, (w1, true)))", cleanup_step(1, True)),
+            ("failure (reset (p1, (w1, Some 1)))", cleanup_step(1, True)),
+            ("failure (done (p2, (w2, true)))", cleanup_step(2, True)),
+            ("failure (reset (p2, (w2, absent)))", cleanup_step(2, True)),
+            ("failure (reset (p2, (w2, Some 256)))", cleanup_step(2, True)),
+            ("failure (reset (p2, (w2, Some (-1))))", cleanup_step(2, True)),
+            ("failure stalled", cleanup_step(3, True)),
+            ("todo stalled", "NoCleanup"),
+            ("drain stalled", drain),
+            ("failure retried", cleanup_step(3, True)),
+            ("failure (reset (retried, (w3, Some 0)))", cleanup_step(3, True)),
+            ("failure (stop (retried, ((7, 3, 0, 1), true, true, true)))", cleanup_step(3, True)),
+            ("phase retried", "Broken"),
+            ("phase p10", "Broken"),
+            ("phase p11", "Stopped"),
+        ], cleanup_path("failed") + """
+absent : Optional Int is None
+stalled is reset (p3, (w3, Some 15))
+retried is retire (close stalled, 5)
+""")
+
+    def test_cleanup_identity(self):
+        drain = display(Some(((7, 3, 0, 1), (7, 3, 55, 0, 0))))
+        self.compare_port([
+            ("todo (retire (close grouped, 2))", "NoCleanup"),
+            ("todo (done (p0, (todo alternate, true)))", cleanup_step(0)),
+            ("todo (done (p0, (todo changed, true)))", cleanup_step(0)),
+            ("todo (done (p0, (todo broken, true)))", cleanup_step(0)),
+            ("todo (done (p0, (todo larger, true)))", cleanup_step(0)),
+            ("todo (done (p0, (todo port, true)))", cleanup_step(0)),
+            ("todo (done (p0, (todo other-read, false)))", cleanup_step(0)),
+            ("todo (done (p0, (w0, true)))", cleanup_step(1)),
+            ("todo (close partial)", "NoCleanup"),
+            ("drain partial", drain),
+            ("failure (retire (close partial, 3))", cleanup_step(9)),
+            ("failure (done (partial, (w9, true)))", cleanup_step(9)),
+        ], cleanup_path() + """
+grouped is transport virtio-block port-begin (inquiry, inquiry-buffers)
+replacement is supply (installed, (needs (inquiry, 9), 34, 36))
+changed is retire (close (tracked (inquiry, replacement)), 2)
+other is identify (port, 56)
+alternative is supply (installed, (needs (other, 9), 34, 35))
+alternate is retire (close (tracked (other, alternative)), 2)
+broken is retire (failed, 2)
+larger is retire (closing, 3)
+other-read is retire (close (tracked (first, live)), 2)
+partial is done (p9, (w9, false))
 """)
 
     def test_collection_failure(self):

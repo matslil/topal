@@ -333,7 +333,10 @@ or uses the wrong width. The [Q35 inquiry](step-4-root-block.md#rechecking-the-r
 now checks 13 synthetic reports against the active assignment and
 the pending operation before accepting the used ring. Live
 configuration changes remain open.
-Live queue ownership and device I/O remain open.
+[Ordered shutdown](step-4-root-block.md#retiring-an-ordered-submission)
+keeps the original request and all five buffer labels until separate
+reset, drain, owner and retirement confirmations. Live queue ownership
+and device I/O remain open.
 The [Q35 identity request](step-4-root-block.md#assigning-the-q35-identity-and-table-reads)
 now spends the first ticket of a checked device reservation and keeps
 the whole session with the serial through the board decision.
