@@ -7336,6 +7336,98 @@ map-demand is fn (retained : FileMap, window : FileDemand) -> Optional Int
   retained
     RetainedMap fields then mapped-demand (fields, window)
 
+# TK-DEC-736. A later descriptor read keeps the complete map but
+# must check allocation again for every initialized block.
+local-file-region is fn (
+  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), checks : (Int, Int, Int, Int), length : Int, flags : Int)
+) -> (Int, Int, Int, Int, Int, Int)
+  region
+
+scanned-file-region is fn (
+  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), volume : (Int, Int, Int, Int, Int, Int, Int), grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int), seed : Int, initial : Int, length : Int, flags : Int)
+) -> (Int, Int, Int, Int, Int, Int)
+  region
+
+storage-region is fn (
+  (storage : FileBlocks, bounds : (Int, Int, Int, Int), runs : List (Int, Int, Int))
+) -> (Int, Int, Int, Int, Int, Int)
+  storage
+    LocalFileBlocks fields then local-file-region fields
+    ScannedFileBlocks fields then scanned-file-region fields
+
+map-region is fn (retained : FileMap) -> (Int, Int, Int, Int, Int, Int)
+  retained
+    RetainedMap fields then storage-region fields
+
+on-region? is fn (retained : FileMap, current : Optional (Int, Int, Int, Int, Int, Int)) -> Boolean
+  current
+    None then false
+    Some region then (map-region retained) = region
+
+window-space? is fn ((size : Int, kind : Int, length : Int, flags : Int), space : Int) -> Boolean
+  space >= size
+
+window-budget is fn (
+  (id : Int, next : Int, stop : Int, space : Int, bounds : (Int, Int, Int, Int)), count : Int
+) -> Optional (Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  (count = 0) or (window-space? (bounds, space))
+    false then absent
+    true then Some (id, next, stop, space, count)
+
+measure-map is fn (
+  (storage : FileBlocks, bounds : (Int, Int, Int, Int), runs : List (Int, Int, Int)),
+  (id : Int, next : Int, stop : Int, space : Int, offset : Int, amount : Int)
+) -> Optional (Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  filesystems ext4-extents retained-read-tickets ((bounds, runs), (offset, amount))
+    None then absent
+    Some count then window-budget ((id, next, stop, space, bounds), count)
+
+mapped-window-budget is fn (
+  (target : MemberTarget, retained : FileMap, id : Int, next : Int, stop : Int, space : Int),
+  (owner : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), offset : Int, amount : Int)
+) -> Optional (Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  same is ((id > 0) and (id = owner)) and (matching-view? (member-view target, view))
+  valid is (next > 0) and ((next <= stop) and (space >= 0))
+  same and valid
+    false then absent
+    true then retained-budget (retained, (id, next, stop, space, offset, amount))
+
+retained-budget is fn (
+  retained : FileMap, request : (Int, Int, Int, Int, Int, Int)
+) -> Optional (Int, Int, Int, Int, Int)
+  retained
+    RetainedMap fields then measure-map (fields, request)
+
+current-file-budget is fn (
+  (target : MemberTarget, retained : FileMap, id : Int, next : Int, stop : Int, space : Int),
+  (current : Optional (Int, Int, Int, Int, Int, Int), request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+) -> Optional (Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  on-region? (retained, current)
+    false then absent
+    true then requested-budget ((target, retained, id, next, stop, space), request)
+
+requested-budget is fn (
+  (target : MemberTarget, retained : FileMap, id : Int, next : Int, stop : Int, space : Int),
+  request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+) -> Optional (Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  request
+    None then absent
+    Some window then mapped-window-budget ((target, retained, id, next, stop, space), window)
+
+pub mapped-file-budget is fn (
+  load : IndexLoad,
+  (current : Optional (Int, Int, Int, Int, Int, Int), request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+) -> Optional (Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  load
+    MappedOpen fields then current-file-budget (fields, (current, request))
+    otherwise absent
+
 program-demand is fn ((target : MemberTarget, mapping : ProgramMap), window : FileDemand) -> Optional Int
   mapping
     InitialProgramMap then target-demand (target, window)

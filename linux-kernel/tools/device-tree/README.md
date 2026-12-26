@@ -3284,6 +3284,19 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4FileLoad.test_unallocated Ext4FileLoad.test_collection Ext4FileLoad.test_series
 ```
 
+## Check storage for a later descriptor read
+
+The [file grant cases](test_ext4_file_grant.py) retain a verified
+file map on an invented volume. Check the [ticket count](../../step-4-root-block.md#counting-tickets-for-the-next-descriptor-read)
+across initialized data, unwritten runs and holes. Change the
+description, file generation, partition observation and byte capacity
+independently.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_file_grant.py -f -v \
+  Ext4FileGrant.test_budget Ext4FileGrant.test_source Ext4FileGrant.test_sparse
+```
+
 ## Check several open file descriptions
 
 The [collection comparisons](test_range_files.py) use the

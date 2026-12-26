@@ -1985,6 +1985,23 @@ Preserve the remaining grant and redo allocation even when reading the
 same block again. Reject a different description, stale view, wrong
 piece or already spent grant. A sparse interval still needs no ticket.
 
+## TK-EXT4-FILE-RENEW-001
+
+TK-DEC-736 counts tickets for a new [provider request](immutable-file-description.md#tk-vfs-range-provider-001)
+on the [completed file map](#tk-ext4-file-series-001). Require a
+positive matching description, the complete file view and the same
+partition including the generation, alignment and transfer limit.
+Check the entire nonempty byte window against the retained file size.
+Report the description, next unused ticket, exclusive end, retained
+byte capacity and total ticket count for this window.
+
+Use the [retained map](#tk-ext4-data-ranges-001) to count two reads
+for every initialized block touched, including a partial block or a
+repeat of the previous request. A hole or unwritten run needs zero.
+Require space for a full block if any storage read is needed. A
+missing map or invalid request yields no count. This observation
+neither spends tickets nor establishes current allocation.
+
 ## TK-EXT4-DESCENT-001
 
 TK-DEC-492 checks the two [leading entries](../knowledge/common/kernel-design.md#lk-core-ext4-011--child-directories)

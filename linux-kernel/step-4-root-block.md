@@ -490,6 +490,27 @@ interpreters and hosted x86-64 at `-O0` and `-O2` under 512 MiB.
 This checks the next interval only. Renewing the reader, live I/O,
 application copy and native execution remain open.
 
+## Counting tickets for the next descriptor read
+
+[TK-DEC-736](design/root-block.md#tk-ext4-file-renew-001) takes a new
+provider request and the [map](kernel/filesystems/ext4.t) retained for
+that description. The [comparisons](tools/device-tree/test_ext4_file_grant.py)
+use initialized data at block 30. Even a single byte needs two tickets.
+A read spanning the last byte of block 30 and the first byte of
+block 31 needs four. Crossing into unwritten storage from block 31
+needs two. An unwritten or absent block alone needs none.
+
+The first comparison exposed a mix-up between two six-field values.
+The inode summary describes the file. The local or scanned block map
+supplies the partition. The check now compares all six partition
+fields after unwrapping the optional observation, since the hosted
+compiler cannot compare those optional tuples directly.
+
+All three cases passed both interpreters and hosted x86-64 at
+`-O0` and `-O2` under 512 MiB. A changed description, inode
+generation, transfer limit or device generation withheld the count.
+These cases observe local maps without drawing new tickets.
+
 ## Looking up a file on the original queue
 
 [TK-DEC-727](design/root-block.md#tk-ext4-root-prepare-001)
