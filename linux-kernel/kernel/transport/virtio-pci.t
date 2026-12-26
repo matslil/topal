@@ -338,14 +338,22 @@ notify-word is fn (
     false then absent
     true then Some (gateway, bar, offset, length, delta, 2)
 
+region-notice is fn (
+  rows : List (Int, Int, Int, Int, Int, Int), index : Int
+) -> Optional (Int, Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int, Int) is None
+  (index >= 0) and (index < 65536)
+    false then absent
+    true then notify-word (region-of (rows, 2), (gate-position (region-of (rows, 5)), index))
+
 notification is fn (
   (owner : (Int, Int, Int, Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int)), (source : (Int, Int, Int, Int, Int, Int), queue : Int, index : Int)
 ) -> Optional (Int, Int, Int, Int, Int, Int)
   absent : Optional (Int, Int, Int, Int, Int, Int) is None
   current is (owner = source) and (queue = 0)
-  current and ((index >= 0) and (index < 65536))
+  current
     false then absent
-    true then notify-word (region-of (rows, 2), (gate-position (region-of (rows, 5)), index))
+    true then region-notice (rows, index)
 
 pub queue-notification is fn (
   layout : BlockLayout, observation : ((Int, Int, Int, Int, Int, Int), Int, Int)
@@ -373,6 +381,66 @@ pub block-controller is fn (
   layout-regions (layout, owner)
     None then absent
     Some rows then Some (controller (owner, rows))
+
+# TK-DEC-786. Take the controller and selected regions from one
+# function. The running sample never reads the interrupt status.
+pub running-site is fn (
+  layout : BlockLayout, owner : (Int, Int, Int, Int, Int, Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int)) is None
+  layout-regions (layout, owner)
+    None then absent
+    Some rows then Some (controller (owner, rows), rows)
+
+running-width? is fn ((kind : Int, delta : Int, width : Int)) -> Boolean
+  empty : List Int is Empty
+  queue is empty append 18 append 22 append 24 append 28 append 30
+  block is empty append 0 append 4 append 8 append 12 append 20
+  byte is (width = 1) and ((delta = 20) or (delta = 21))
+  half is (width = 2) and (queue contains-entry delta)
+  kind
+    = 1 then byte or half
+    = 4 then (width = 4) and (block contains-entry delta)
+    otherwise false
+
+append-read is fn (
+  (result : List (Int, Int, Int, Int, Int, Int), gate : Int, delta : Int, width : Int),
+  (position : Int, kind : Int, bar : Int, offset : Int, length : Int, scale : Int)
+) -> List (Int, Int, Int, Int, Int, Int)
+  (running-width? (kind, delta, width)) and ((delta + width) <= length)
+    false then result
+    true then result append (gate, bar, offset, length, delta, width)
+
+selected-reads is fn (
+  (source : (Int, Int, Int, Int, Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int)), reads : List (Int, Int, Int)
+) -> List (Int, Int, Int, Int, Int, Int)
+  empty : List (Int, Int, Int, Int, Int, Int) is Empty
+  gate is gate-position (region-of (rows, 5))
+  fields is reads fold empty { result, (kind, delta, width) } append-read ((result, gate, delta, width), region-of (rows, kind))
+  (entry-count fields) = (entry-count reads)
+    true then fields
+    false then empty
+
+pub running-fields is fn (
+  site : Optional ((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int)), reads : List (Int, Int, Int)
+) -> List (Int, Int, Int, Int, Int, Int)
+  empty : List (Int, Int, Int, Int, Int, Int) is Empty
+  site
+    None then empty
+    Some data then selected-reads (data, reads)
+
+selected-notice is fn (
+  (source : (Int, Int, Int, Int, Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int)), index : Int
+) -> Optional (Int, Int, Int, Int, Int, Int)
+  region-notice (rows, index)
+
+pub running-notice is fn (
+  site : Optional ((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int)), index : Int
+) -> Optional (Int, Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int, Int) is None
+  site
+    None then absent
+    Some data then selected-notice (data, index)
 
 # TK-DEC-781. Bind the read-to-clear field to the same controller
 # and notification field. A capability alone cannot prove INTx mode.

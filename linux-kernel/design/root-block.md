@@ -150,6 +150,16 @@ extent, displacement and width. A register operation still needs
 the provider and the appropriate queue phase. Recheck the device
 configuration length against negotiated fields before using them.
 
+TK-DEC-786 projects the [running read sequence](#tk-virtio-config-001)
+onto the current function's selected regions. Keep the controller
+and regions together. Select only the specified common fields and
+block words, using each field's own width and region bound. Withhold
+the entire list on any invalid selection. Never include the
+read-to-clear interrupt region or a notification write. Use the same
+regions to resolve the reported notification offset after the sample.
+Only the effective notification field must match the installed one.
+The provider keeps this layout stable for the function's lifetime.
+
 TK-DEC-781 selects a [single status byte](../knowledge/common/driver-frameworks.md#lk-driver-pci-virtio-003--pci-interrupt-status)
 only on evidence that MSI-X is disabled for this function and
 lifetime. Require a checked queue-zero notification field in the

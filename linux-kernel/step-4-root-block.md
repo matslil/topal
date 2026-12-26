@@ -51,6 +51,24 @@ The source needed explicit grouping for Boolean operations and
 a fold to count matching BARs. These are relative bounds checks.
 They do not assign resources, map a BAR or issue a notification.
 
+## Selecting running configuration fields
+
+[TK-DEC-786](design/root-block.md#tk-virtio-pci-001) maps the
+[running read sequence](#checking-an-enabled-queue) through the
+[selected PCI regions](kernel/transport/virtio-pci.t). Common offset
+20 selects the status byte. Device offset 20 selects the four-byte
+logical block size only when negotiated. Return the ordered relative
+fields together, including the second generation and status reads.
+Neither the interrupt status nor a notification write belongs here.
+
+The [PCI comparisons](tools/device-tree/test_virtio_pci.py)
+checked all 14 fields in the largest sample. A region ending one
+byte early, a different lifetime or a single invalid field withheld
+the whole list. The notification check reused the startup calculation,
+including the zero multiplier. All 13 PCI cases passed in both
+interpreters and hosted x86-64 at `-O0` and `-O2` under 512 MiB.
+These tests select relative fields without accessing hardware.
+
 ## Selecting the interrupt status byte
 
 [TK-DEC-781](design/root-block.md#tk-virtio-pci-001) selects

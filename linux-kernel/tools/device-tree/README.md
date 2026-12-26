@@ -492,11 +492,13 @@ notification multipliers. Keep the assigned capacities synthetic.
 For [interrupt status](../../step-4-root-block.md#selecting-the-interrupt-status-byte),
 vary the mode observation and the one-byte extent. Check both
 indications from the same byte, including a combined interrupt.
+Check the [running fields](../../step-4-root-block.md#selecting-running-configuration-fields)
+in order. Common and device offset 20 have different widths.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_virtio_pci.py -f -v \
   VirtioPCI.test_regions VirtioPCI.test_notification VirtioPCI.test_bad_regions \
-  VirtioPCI.test_interrupt_field VirtioPCI.test_interrupt_bits \
+  VirtioPCI.test_interrupt_field VirtioPCI.test_interrupt_bits VirtioPCI.test_running_fields \
   VirtioPCI.test_preference VirtioPCI.test_gateway_limit
 ```
 

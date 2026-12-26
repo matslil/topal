@@ -148,6 +148,38 @@ class VirtioPCI(PublishedComparison):
             ("notify (wide-layout, (owner, 0, 65535))", None),
         ], LAYOUT + variant("shared", {124: 2, 128: 0}) + variant("wide", {128: 1 << 31}))
 
+    def test_running_fields(self):
+        common = [(1, 20, 1), (1, 21, 1), (1, 18, 2), (1, 22, 2),
+                  (1, 24, 2), (1, 28, 2), (1, 30, 2)]
+        reads = common + [(4, i, 4) for i in [0, 4, 8, 12, 20]] + common[1::-1]
+        fields = [(132, 4, 0 if kind == 1 else 8192, 4096, offset, width)
+                  for kind, offset, width in reads]
+        setup = LAYOUT + variant("short", {108: 23}) + variant("shared", {128: 0}) + """
+location is transport virtio-pci running-site
+map-fields is transport virtio-pci running-fields
+notice is transport virtio-pci running-notice
+site is location (layout, owner)
+old is location (layout, stale)
+shared-site is location (shared-layout, owner)
+start : List (Int, Int, Int) is Empty
+""" + "reads is start" + "".join(f" append {row}" for row in reads) + "\n"
+        cases = [
+            ("site", Some(((*OWNER, 4096), ROWS))),
+            ("old", None),
+            ("map-fields (site, reads)", fields),
+            ("map-fields (old, reads)", []),
+            ("map-fields (location (short-layout, owner), reads)", []),
+            ("notice (old, 0)", None),
+            ("notice (site, 1023)", Some((132, 4, 12288, 4096, 4092, 2))),
+            ("notice (site, 1024)", None),
+            ("notice (shared-site, 65535)", Some((132, 4, 12288, 4096, 0, 2))),
+            ("notice (shared-site, 65536)", None),
+        ]
+        for invalid in [(1, 20, 2), (1, 24, 1), (1, 26, 2), (1, 32, 4), (4, 20, 1),
+                        (4, -4, 4), (4, 16, 4), (2, 0, 2), (3, 0, 1), (5, 0, 4), (0, 0, 4)]:
+            cases.append((f"map-fields (site, start append (1, 20, 1) append {invalid})", []))
+        self.compare_pci(cases, setup)
+
     def test_interrupt_field(self):
         source = (*OWNER, 4096)
         notify = (132, 4, 12288, 4096, 4092, 2)
