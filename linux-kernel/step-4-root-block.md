@@ -1366,6 +1366,28 @@ on the second piece of a read. Both new cases and three controls
 passed both interpreters and hosted x86-64 at `-O0` and `-O2` under
 512 MiB. Driver lint passed. The test observes no device writes.
 
+## Checking the used ring bytes
+
+[TK-DEC-765](design/root-block.md#tk-virtio-port-001) compares
+the [used fields](knowledge/common/driver-frameworks.md#lk-driver-block-007--split-ring-fields)
+with the posted order. Supply the submission token, index offset
+and two observed bytes to `port-used-index`. An unchanged index
+means wait. Only the next index selects a slot. Supply the original
+observation and the entry at that offset to `port-used-fields`.
+
+The [comparisons](tools/device-tree/test_virtio_port.py) vary field
+width, byte order, offset, head and returned length. Values outside
+the byte range cannot compensate for one another. Stale tokens and
+old entries at an unchanged index leave the port posted. A malformed
+completion breaks it and retains the token and command to drain.
+Even a correct identity entry supplies no serial before reclamation.
+
+The first caller used list constructors without an element type.
+The final caller builds observations from a typed empty list. Both
+new cases and four controls passed both interpreters and hosted
+x86-64 at `-O0` and `-O2` under 512 MiB. Driver lint passed.
+These observations assume the provider has synchronized the ring.
+
 ## Tracking a split queue request
 
 [TK-DEC-526 to 529](design/root-block.md#tk-virtio-port-001)

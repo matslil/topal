@@ -360,6 +360,17 @@ same saved position as the publication receipt. The provider owns
 visibility, ordering and notification. Calculating the fields alone
 cannot advance the port or satisfy the receipt.
 
+TK-DEC-765 takes [used ring observations](../knowledge/common/driver-frameworks.md#lk-driver-block-007--split-ring-fields)
+after the provider has made the queue control fields available to
+the CPU. First check the token and two index bytes at offset two.
+Only one step forward selects an eight-byte entry. Read that field
+after the provider has established visibility. Keep the original
+index observation and token with the entry. Recheck both against
+the posted order when applying it. Ignore a stale token or stale
+slot data at an unchanged index. On progress require the exact byte
+offset, head and full writable length. A malformed observation for
+this order breaks the port and leaves the drain obligation intact.
+
 TK-DEC-528 requires a separate return of buffer ownership before
 decoding any copied bytes. Accept exactly the confirmed count for
 the same submission. Route identity and read replies through their

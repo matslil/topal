@@ -266,6 +266,9 @@ selects each header or reply span and encodes length, flags and link
 while keeping device references private to the provider.
 The [available ring](step-4-root-block.md#encoding-the-available-ring)
 uses the same order to choose the head slot and next index bytes.
+The [used ring check](step-4-root-block.md#checking-the-used-ring-bytes)
+selects the entry after index progress and checks every byte before
+allowing a separate return of the payload.
 Live queue ownership and device I/O remain open.
 The [Q35 identity request](step-4-root-block.md#assigning-the-q35-identity-and-table-reads)
 now spends the first ticket of a checked device reservation and keeps

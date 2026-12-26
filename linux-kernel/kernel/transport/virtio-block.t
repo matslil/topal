@@ -688,11 +688,11 @@ private-key is fn (
 same-order? is fn (order : Order, token : (Int, Int, Int, Int)) -> Boolean
   (private-key (proposal order)) = token
 
-check-used is fn (
-  (order : Order, slot : Int), entry : (Int, Int, Int)
-) -> BlockPort
-  length is (payload (retained order)) + 1
-  entry = (slot, 0, length)
+written-length is fn (order : Order) -> Int
+  (payload (retained order)) + 1
+
+checked-entry is fn (order : Order, valid : Boolean) -> BlockPort
+  valid
     false then HeldPort (order, Malformed)
     true then HeldPort (order, AwaitingReturn)
 
@@ -701,7 +701,7 @@ used-slot is fn (
 ) -> BlockPort
   report
     None then HeldPort (order, Malformed)
-    Some entry then check-used ((order, slot), entry)
+    Some entry then checked-entry (order, entry = (slot, 0, written-length order))
 
 progress is fn (
   (order : Order, slot : Int, next : Int),
@@ -734,10 +734,81 @@ pub port-used is fn (
     Current order then check-index (proposal order, (order, token, index, report))
     otherwise port
 
+# TK-DEC-765. Only an observed advance selects the used entry.
+# Check exact little-endian bytes without truncating malformed fields.
+pub UsedStep is Union
+  NoUsedStep
+  WaitForUsed
+  InvalidUsedIndex
+  ReadUsedEntry : (Int, Int)
+
+index-step is fn (
+  (slot : Int, next : Int, head : Int), bytes : List Int
+) -> UsedStep
+  bytes = (little-half next)
+    true then ReadUsedEntry (4 + (slot * 8), 8)
+    false then previous-index (next, bytes)
+
+previous-index is fn (next : Int, bytes : List Int) -> UsedStep
+  bytes = (little-half ((next + 65535) % 65536))
+    true then WaitForUsed
+    false then InvalidUsedIndex
+
+posted-index is fn (
+  (expected : (Int, Int, Int, Int), entry : (Int, Int, Int), shape : (Int, Int, Int)),
+  (token : (Int, Int, Int, Int), offset : Int, bytes : List Int)
+) -> UsedStep
+  expected = token
+    false then NoUsedStep
+    true then located-index (entry, (offset, bytes))
+
+located-index is fn (
+  entry : (Int, Int, Int), (offset : Int, bytes : List Int)
+) -> UsedStep
+  offset = 2
+    false then InvalidUsedIndex
+    true then index-step (entry, bytes)
+
+pub port-used-index is fn (
+  port : BlockPort, sample : ((Int, Int, Int, Int), Int, List Int)
+) -> UsedStep
+  order-at (port, Posted)
+    Current order then posted-index (proposal order, sample)
+    otherwise NoUsedStep
+
+match-entry is fn (
+  (order : Order, expected : (Int, Int)), (offset : Int, bytes : List Int)
+) -> BlockPort
+  fields is (little-word 0) concat (little-word (written-length order))
+  located is (offset, entry-count bytes) = expected
+  checked-entry (order, located and (bytes = fields))
+
+used-entry is fn (
+  (order : Order, expected : (Int, Int)), report : Optional (Int, List Int)
+) -> BlockPort
+  report
+    None then HeldPort (order, Malformed)
+    Some field then match-entry ((order, expected), field)
+
+apply-index is fn (
+  order : Order, (sample : ((Int, Int, Int, Int), Int, List Int), report : Optional (Int, List Int))
+) -> BlockPort
+  posted-index (proposal order, sample)
+    ReadUsedEntry position then used-entry ((order, position), report)
+    InvalidUsedIndex then HeldPort (order, Malformed)
+    otherwise HeldPort (order, AwaitingCompletion)
+
+pub port-used-fields is fn (
+  port : BlockPort, fields : (((Int, Int, Int, Int), Int, List Int), Optional (Int, List Int))
+) -> BlockPort
+  order-at (port, Posted)
+    Current order then apply-index (order, fields)
+    otherwise port
+
 # TK-DEC-528. A used entry establishes the count only. A separate
 # owner observation returns the bytes for this exact submission.
 copied is fn (order : Order, bytes : List Int) -> BlockPort
-  expected is (payload (retained order)) + 1
+  expected is written-length order
   (entry-count bytes) = expected
     false then HeldPort (order, Malformed)
     true then HeldPort (order, Returned bytes)

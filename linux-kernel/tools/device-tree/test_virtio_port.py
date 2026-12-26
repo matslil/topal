@@ -80,6 +80,23 @@ abort is drivers block-read block-abort
 """
 
 
+def octets(values):
+    return "(no-bytes" + "".join(f" append ({value})" for value in values) + ")"
+
+
+CONTROL = f"""
+inspect-index is transport virtio-block port-used-index
+used-fields is transport virtio-block port-used-fields
+no-bytes : List Int is Empty
+old-index is (tag, 2, {octets(pack("<H", 0))})
+next-index is (tag, 2, {octets(pack("<H", 1))})
+unrelated-index is (later, 2, {octets(pack("<H", 1))})
+no-entry : Optional (Int, List Int) is None
+serial-entry is Some (4, {octets(pack("<II", 0, 21))})
+read-entry is Some (4, {octets(pack("<II", 0, 8705))})
+"""
+
+
 def descriptor(role, slot, offset, length, flags, following):
     fields = pack("<IHH", length, flags, following)
     return role + "Descriptor " + display((slot * 16, offset, length, fields))
@@ -304,6 +321,47 @@ finished is transfer (halfway, ((later, (1, 2, 0), shape), (later, 2, Some (1, 0
             ("phase (identify (fault, 3))", "Broken"),
             ("phase used", "Used"),
         ], POST + "fault is observe (posted, (tag, 1, missing))\n")
+
+    def test_used_index(self):
+        cases = [
+            ("inspect-index (first, next-index)", "NoUsedStep"),
+            ("inspect-index (posted, unrelated-index)", "NoUsedStep"),
+            ("inspect-index (posted, old-index)", "WaitForUsed"),
+            ("inspect-index (posted, next-index)", "ReadUsedEntry (4, 8)"),
+            ("inspect-index (used, next-index)", "NoUsedStep"),
+            ("phase (used-fields (posted, (unrelated-index, no-entry)))", "Posted"),
+            ("phase (used-fields (posted, (old-index, serial-entry)))", "Posted"),
+            ("phase (used-fields (posted, (next-index, no-entry)))", "Broken"),
+            ("phase (used-fields (posted, (next-index, read-entry)))", "Used"),
+        ]
+        for offset, raw in [(0, [1, 0]), (2, [1]), (2, [1, 0, 0]), (2, [0, 1]),
+                            (2, [2, 0]), (2, [-255, 1]), (2, [257, -1])]:
+            sample = f"(tag, {offset}, {octets(raw)})"
+            cases.append((f"inspect-index (posted, {sample})", "InvalidUsedIndex"))
+            cases.append((f"phase (used-fields (posted, ({sample}, read-entry)))", "Broken"))
+        self.compare_port(cases, RECLAIM + CONTROL)
+
+    def test_used_entry(self):
+        good = pack("<II", 0, 21)
+        serial = "DeviceIdentity " + display((7, 3, 55, b"topal-root"))
+        self.compare_port([
+            ("phase checked", "Used"),
+            ("answer checked", "NoIdentityReply"),
+            ("answer (copy (checked, (tag, serial-data)))", serial),
+            ("phase (used-fields (checked, (next-index, no-entry)))", "Used"),
+            ("phase broken", "Broken"),
+            ("phase (copy (broken, (tag, serial-data)))", "Broken"),
+            ("drain broken", display(Some(((7, 3, 0, 1), (7, 3, 55, 0, 0))))),
+        ] + [(f"phase (used-fields (serial, (next-index, Some ({offset}, {octets(raw)}))))",
+              "Broken") for offset, raw in [
+                  (12, good), (5, good), (4, good[:-1]), (4, good + bytes(1)),
+                  (4, pack("<II", 65536, 21)), (4, pack(">II", 0, 21)),
+                  (4, pack("<II", 0, 20)), (4, pack("<II", 0, 22)),
+                  (4, [256, -1, 0, 0, 21, 0, 0, 0]),
+              ]], RECLAIM + CLOSE + CONTROL + """
+checked is used-fields (serial, (next-index, serial-entry))
+broken is used-fields (serial, (next-index, read-entry))
+""")
 
     def test_reclamation(self):
         serial = "DeviceIdentity " + display((7, 3, 55, b"topal-root"))
