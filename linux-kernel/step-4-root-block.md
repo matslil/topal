@@ -2222,6 +2222,25 @@ order publication and device access, manage the buffers, establish
 quiescence and revoke old state. No disk, image, VM or device was
 used. Boot and native queue operation remain open.
 
+## Bounding the smaller operand
+
+TK-DEC-794 extends the [isolated count analysis](../src/topal-compiler/src/systems_word_count.rs)
+used for [file reads](step-4-proc-directory.md#compiling-the-shared-read-count).
+On the true arm of `x < y`, cap `x` at the upper bound of `y`
+minus one. On the false arm, cap `y` at the inclusive upper bound
+of `x`. Apply a tighter bound only to the smaller local and retain
+the original interval if the intersection is empty. Check both
+arms and charge the full product before selecting either value.
+
+Both orders of a 128-bit product and the chain limit passed LLVM
+verification. Each uses at most 320 bytes for the multiplication.
+Reversing the comparison fails the unsigned result check in both
+orders. The equality case rejects a sum one past the largest word.
+All seven count checks and the transfer predicate passed under
+1455 MiB. High-risk self-review covered the inclusive endpoint,
+immutable identities, cache inputs and isolation from the published
+profiles. This check alone does not establish a bound for rounding.
+
 ## Choosing the largest whole transfer
 
 TK-DEC-793 uses [one calculation](kernel/transport/virtio-config.t)

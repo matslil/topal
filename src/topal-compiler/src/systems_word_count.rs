@@ -51,10 +51,11 @@ pub fn emit_systems_word_count_component(
     })
 }
 
-// Only the true branch inherits this fact about one immutable storage
-// identity. Both branches are still checked, even if a test is constant.
-pub(super) fn positive_branch(
+// Refine immutable storage identities only within the tested branch.
+// Check both branches even when their incoming ranges are disjoint.
+pub(super) fn branch(
     test: &CompilerExpression,
+    outcome: bool,
     env: &BTreeMap<String, Value>,
 ) -> Option<BTreeMap<String, Value>> {
     let K::Binary {
@@ -65,10 +66,35 @@ pub(super) fn positive_branch(
     else {
         return None;
     };
-    let (K::Local(name), K::Int(zero)) = (&left.kind, &right.kind) else {
+    let K::Local(name) = &left.kind else {
         return None;
     };
-    if zero != &BigInt::from(0) {
+    if let (Op::Less, K::Local(other)) = (operation, &right.kind) {
+        // TK-DEC-794. x < y implies x <= max(y) - 1. Its negation
+        // implies y <= max(x), including equality at the upper end.
+        let (small, large) = if outcome {
+            (name, other)
+        } else {
+            (other, name)
+        };
+        let Value::Number(value) = env.get(small)? else {
+            return None;
+        };
+        let Value::Number(bound) = env.get(large)? else {
+            return None;
+        };
+        let upper = &bound.1 - u8::from(outcome);
+        if small == large || upper < value.0 || upper >= value.1 {
+            return None;
+        }
+        let mut branch = env.clone();
+        branch.insert(
+            small.clone(),
+            Value::Number(super::Range(value.0.clone(), upper)),
+        );
+        return Some(branch);
+    }
+    if !outcome || !matches!(&right.kind, K::Int(zero) if zero == &BigInt::from(0)) {
         return None;
     }
     let lower = match operation {
@@ -100,6 +126,44 @@ mod tests {
 
     fn compile(source: &str) -> Result<SystemsWordCountComponent, CompileError> {
         emit_systems_word_count_component(source, "amount", 2)
+    }
+
+    #[test]
+    fn minimum_bounds_only_the_smaller_local_and_keeps_equality() {
+        // TK-DEC-794, TOPAL-SYSTEMS-NUMERIC-RUNTIME-001
+        let source = "use language (version is v0.1)
+minimum is fn (x : Int, y : Int) -> Int
+  x < y
+    true then x
+    false then y
+pub amount is fn (a : Int, b : Int) -> Int
+  minimum (a * b, 4294967279)
+";
+        for args in ["a * b, 4294967279", "4294967279, a * b"] {
+            let bounded = source.replace("a * b, 4294967279", args);
+            let checked = compile(&bounded).unwrap();
+            assert_eq!(checked.allocation.maximum_operand_bits, 128);
+            assert_eq!(checked.allocation.source_evaluation_bytes, 320);
+            verify_word_ir(&checked.llvm);
+            let maximum = bounded.replace("x < y", "y < x");
+            assert!(
+                compile(&maximum)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("outside unsigned word range")
+            );
+        }
+        // At x = y = 1 the false arm must retain 1. The sum overflows.
+        let equal = source.replace("true then x", "true then 0").replace(
+            "minimum (a * b, 4294967279)",
+            "(minimum (1, a * b)) + 18446744073709551615",
+        );
+        assert!(
+            compile(&equal)
+                .unwrap_err()
+                .to_string()
+                .contains("outside unsigned word range")
+        );
     }
 
     #[test]

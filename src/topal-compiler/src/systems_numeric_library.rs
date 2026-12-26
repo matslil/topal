@@ -520,12 +520,16 @@ impl Bounds<'_> {
                 when_false,
             } => {
                 let tested = self.expression(subject, env)?;
-                let refined = self
-                    .word_count
-                    .then(|| count::positive_branch(subject, env))
-                    .flatten();
-                let a = self.expression(when_true, refined.as_ref().unwrap_or(env))?;
-                let b = self.expression(when_false, env)?;
+                let (yes, no) = if self.word_count {
+                    (
+                        count::branch(subject, true, env),
+                        count::branch(subject, false, env),
+                    )
+                } else {
+                    (None, None)
+                };
+                let a = self.expression(when_true, yes.as_ref().unwrap_or(env))?;
+                let b = self.expression(when_false, no.as_ref().unwrap_or(env))?;
                 (
                     a.value.union(&b.value)?,
                     cost_add(tested.bytes, a.bytes.max(b.bytes))?,
