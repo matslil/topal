@@ -318,8 +318,11 @@ of the synthetic file through release. A [grouped child search](step-4-root-bloc
 now reads `bin/sh` across groups and retains the parent’s block
 reservations and earlier tickets. [Delegated open and stat](step-4-root-block.md#checking-delegated-paths-across-groups)
 retain the exact request across that descent. The two-directory
-stat case passed both interpreters. Both compiled results remain
-open after signal 15. The separate local
+stat case and the [nested program binding](step-4-root-block.md#binding-a-program-below-a-grouped-directory)
+passed both interpreters. Each run ended with signal 15 before
+confirmation of the first compiled build. Both compiled results
+for each case remain open. The nested VFS read and two grouped
+root controls did not run in that batch. The separate local
 `Ext4PathStat.test_program_file` regression passed both
 interpreters. Both compiled results remain open after signal 15.
 

@@ -2009,6 +2009,32 @@ signal 15 for its direct child before the [first build confirmation](tools/devic
 The cause and both compiled answers remain unknown. Leave this
 comparison paused.
 
+## Binding a program below a grouped directory
+
+[TK-DEC-705](design/root-block.md#tk-ext4-program-acquire-001)
+extends the [root file check](#reading-a-grouped-program-file-through-the-vfs)
+to `/tmp/bin/sh`. The namespace delegates `bin/sh` to mount 7
+with an allowance of 40. The [caller](tools/device-tree/test_ext4_group_acquire.py)
+requires a separate decision for `bin` and keeps the original
+pathname and delegation through selection of inode 75. The
+storage owner rejects a directory, a shortened request, a
+crossed confirmation and a separate one-ticket interval for
+each of the 14 earlier reads.
+
+Both interpreter modes passed `Ext4GroupAcquire.test_child_binding`.
+The [bounded runner](../scripts/run_bounded.py) reported signal
+15 for its direct child before the [first build confirmation](tools/device-tree/test_compiled_policy.py).
+The cause and both compiled answers remain unknown. Leave this
+comparison paused.
+
+The batch stopped before `test_child_read` and the grouped root
+controls `test_binding` and `test_read`. The child read still
+needs to confirm bitmap and data tickets 25 and 26, block 151,
+`hello` with the original 256-byte ticket, no bytes from the tail,
+and release after the VFS receipt. The earlier root file results
+predate the shared window helper. All inputs are synthetic.
+These checks do not execute the selected file.
+
 ## Mapping root data
 
 [TK-EXT4-BLOCK-001](design/root-block.md#tk-ext4-block-001) starts from

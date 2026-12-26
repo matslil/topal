@@ -1134,6 +1134,13 @@ comparison out of this selection.
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_group_path.py -f -v Ext4GroupPath.test_stat Ext4GroupPath.test_open Ext4GroupPath.test_stat_grants Ext4GroupPath.test_open_grants Ext4GroupPath.test_stat_miss Ext4GroupPath.test_stat_free Ext4GroupPath.test_open_interval
 ```
 
+The [nested program comparison](../../step-4-root-block.md#binding-a-program-below-a-grouped-directory)
+uses the same three groups with a namespace request for
+`/tmp/bin/sh`. `Ext4GroupAcquire.test_child_binding` remains
+paused after both interpreter results. The child read and both
+grouped root controls in that batch did not run. Keep these
+results separate from the earlier root checks.
+
 The [allocation and read cases](test_ext4_blocks.py) reuse the
 [synthetic root](#check-a-root-allocation). Check the staged source
 files and the expected replies first. In the 1 KiB example, bits 57

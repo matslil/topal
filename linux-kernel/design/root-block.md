@@ -2089,6 +2089,23 @@ then check the VFS receipt before returning idle storage. The
 completed reader must retire its answer before it can supply
 another provider binding.
 
+TK-DEC-705 applies the same checks to a file selected after
+[grouped directory descent](#tk-ext4-component-continue-001).
+Retain the original namespace identities, full pathname and
+delegated suffix through every directory grant. Require the
+matching final file, provider and stable storage confirmation
+before the first private read. A grant for an intermediate
+directory cannot supply the file.
+
+The [ticket history](#tk-ext4-program-history-001) includes
+each directory's allocation and data reads as well as each
+selected inode's bitmap and slot, even if a later read uses
+the same physical bitmap. Require a fresh storage interval.
+For each data block, select the bitmap by its physical block
+group, even when the file's inode belongs to another group.
+Keep the original positional request through EOF clipping,
+receipt and release.
+
 ## TK-EXT4-PROGRAM-ATTACH-001
 
 TK-DEC-610 joins the interpreter's [completed search](#tk-ext4-program-acquire-001)
