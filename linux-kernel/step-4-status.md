@@ -318,8 +318,10 @@ keeps that choice across sector boundaries. Failure on the
 second copy withholds the entire result.
 The [Q35 signal check](step-4-root-block.md#matching-the-q35-interrupt-to-a-wait)
 compares the operation number as well as the queue, buffers,
-controller and field. A combined indication needs a configuration
-recheck. Live handling of that change remains open.
+controller and field. The [combined signal](step-4-root-block.md#keeping-the-queue-indication-through-revalidation)
+retains queue activity through a synthetic configuration recheck
+before the identity request can advance to partition discovery.
+Live configuration changes remain open.
 Live queue ownership and device I/O remain open.
 The [Q35 identity request](step-4-root-block.md#assigning-the-q35-identity-and-table-reads)
 now spends the first ticket of a checked device reservation and keeps

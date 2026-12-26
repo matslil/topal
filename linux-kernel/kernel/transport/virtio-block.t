@@ -324,7 +324,7 @@ return-policy is fn (order : Order) -> ReturnPolicy
   order
     Reserved fields then policy-of fields
 
-ReturnStep is Enum (SignalStep, ControlStep, IndexStep, HeadStep, LengthStep, ResumeStep, TableStep, AvailableStep, HeaderStep, ReplyStep, RearmStep, CopyStep)
+ReturnStep is Enum (SignalStep, CheckBeforeWait, CheckBeforeControl, ControlStep, IndexStep, HeadStep, LengthStep, ResumeStep, TableStep, AvailableStep, HeaderStep, ReplyStep, RearmStep, CopyStep)
 
 # Keep the order once, independent of the current progress. Only a
 # reclaimed submission holds returned bytes.
@@ -878,6 +878,7 @@ pub QueueOperation is Union
   OrderHead : Int
   PrepareAvailable : Int
   ConfirmSignal
+  ConfirmConfiguration : Boolean
   ReturnUsed : Int
   ReadUsedIndex : (Int, Int, Int)
   ReadUsedHead : (Int, Int, Int)
@@ -1418,6 +1419,8 @@ collection-action is fn (
   offset is used-offset (ring-entry (proposal order))
   step
     SignalStep then ConfirmSignal
+    CheckBeforeWait then ConfirmConfiguration false
+    CheckBeforeControl then ConfirmConfiguration true
     ControlStep then ReturnUsed used
     IndexStep then ReadUsedIndex (used, 2, 2)
     HeadStep then ReadUsedHead (used, offset, 4)
@@ -1518,6 +1521,8 @@ apply-collection is fn (
   empty is bytes = none
   step
     SignalStep then continue-collection (cursor, (ControlStep, empty))
+    CheckBeforeWait then continue-collection (cursor, (SignalStep, empty))
+    CheckBeforeControl then continue-collection (cursor, (ControlStep, empty))
     ControlStep then continue-collection (cursor, (IndexStep, empty))
     IndexStep then collection-index (cursor, bytes)
     HeadStep then continue-collection (cursor, (LengthStep, bytes = (little-word 0)))
@@ -1541,33 +1546,65 @@ other-work? is fn (order : Order, observed : QueueWork) -> Boolean
     NoWork then false
     Perform data then not (same-order? (order, work-token data))
 
-match-collection is fn (
-  (order : Order, cursor : (ReturnStep, Int)), (expected : QueueWork, observed : QueueWork, bytes : List Int, success : Boolean)
-) -> BlockPort
-  other-work? (order, observed)
-    true then HeldPort (order, Collecting cursor)
-    false then accept-collection ((order, cursor), (bytes, success and (observed = expected)))
+# TK-DEC-783. A configuration indication and a queue indication
+# can share one observation. Keep the queue bit through revalidation.
+ReturnEvidence is Union
+  CompletedAction : (List Int, Boolean)
+  SampledSignal : Optional (Boolean, Boolean)
 
-accept-collection is fn (
-  (order : Order, cursor : (ReturnStep, Int)), (bytes : List Int, matches : Boolean)
+signal-step is fn ((queue : Boolean, changed : Boolean)) -> ReturnStep
+  (queue, changed)
+    = (false, false) then SignalStep
+    = (true, false) then ControlStep
+    = (false, true) then CheckBeforeWait
+    otherwise CheckBeforeControl
+
+apply-signal is fn (
+  (order : Order, indications : Optional (Boolean, Boolean)), (step : ReturnStep, index : Int)
 ) -> BlockPort
-  matches
+  indications
+    None then HeldPort (order, Malformed)
+    Some flags then continue-collection ((order, index), (signal-step flags, step = SignalStep))
+
+apply-action is fn ((order : Order, cursor : (ReturnStep, Int)), (bytes : List Int, success : Boolean)) -> BlockPort
+  success
     false then HeldPort (order, Malformed)
     true then apply-collection ((order, bytes), cursor)
 
+matching-evidence is fn (
+  (order : Order, cursor : (ReturnStep, Int)), evidence : ReturnEvidence
+) -> BlockPort
+  evidence
+    CompletedAction data then apply-action ((order, cursor), data)
+    SampledSignal bits then apply-signal ((order, bits), cursor)
+
+match-collection is fn (
+  (order : Order, cursor : (ReturnStep, Int)), (expected : QueueWork, observed : QueueWork, evidence : ReturnEvidence)
+) -> BlockPort
+  other-work? (order, observed)
+    true then HeldPort (order, Collecting cursor)
+    false then accept-collection ((order, cursor), (evidence, observed = expected))
+
+accept-collection is fn (
+  (order : Order, cursor : (ReturnStep, Int)), (evidence : ReturnEvidence, matches : Boolean)
+) -> BlockPort
+  matches
+    false then HeldPort (order, Malformed)
+    true then matching-evidence ((order, cursor), evidence)
+
 check-collection is fn (
-  (order : Order, progress : Progress), (expected : QueueWork, observed : QueueWork, bytes : List Int, success : Boolean)
+  (order : Order, progress : Progress), (expected : QueueWork, observed : QueueWork, evidence : ReturnEvidence)
 ) -> BlockPort
   progress
-    Collecting cursor then confirm-collection ((order, cursor), (expected, observed, bytes, success))
+    Collecting cursor then confirm-collection ((order, cursor), (expected, observed, evidence))
     otherwise HeldPort (order, progress)
 
 confirm-collection is fn (
-  (order : Order, cursor : (ReturnStep, Int)), (expected : QueueWork, observed : QueueWork, bytes : List Int, success : Boolean)
+  (order : Order, cursor : (ReturnStep, Int)), (expected : QueueWork, observed : QueueWork, evidence : ReturnEvidence)
 ) -> BlockPort
   expected
     NoWork then HeldPort (order, Malformed)
-    otherwise match-collection ((order, cursor), (expected, observed, bytes, success))
+    otherwise match-collection ((order, cursor), (expected, observed, evidence))
 
 pub port-collected is fn (
   port : BlockPort,
@@ -1575,7 +1612,16 @@ pub port-collected is fn (
     observed : QueueWork, bytes : List Int, success : Boolean)
 ) -> BlockPort
   port
-    HeldPort data then check-collection (data, (port-collection (port, installation), observed, bytes, success))
+    HeldPort data then check-collection (data, (port-collection (port, installation), observed, CompletedAction (bytes, success)))
+    otherwise port
+
+pub port-signalled is fn (
+  port : BlockPort,
+  (installation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)),
+    observed : QueueWork, indications : Optional (Boolean, Boolean))
+) -> BlockPort
+  port
+    HeldPort data then check-collection (data, (port-collection (port, installation), observed, SampledSignal indications))
     otherwise port
 
 completion-key is fn (command : BlockCommand) -> Optional (Int, Int, Int, Int, Int)
@@ -2152,6 +2198,15 @@ pub reader-collection is fn (
   reader : BlockReader, installation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))
 ) -> QueueWork
   port-collection (active-port reader, installation)
+
+pub reader-signalled is fn (
+  reader : BlockReader,
+  (installation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)),
+    observed : QueueWork, indications : Optional (Boolean, Boolean))
+) -> BlockReader
+  read-progress reader
+    ActiveRead data then waiting-read (port-signalled (reader-port reader, (installation, observed, indications)), data)
+    otherwise reader
 
 pub reader-collected is fn (
   reader : BlockReader,

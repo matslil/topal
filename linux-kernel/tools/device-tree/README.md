@@ -343,6 +343,7 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   VirtioReader.test_used_fields VirtioReader.test_used_failure \
   VirtioReader.test_construction VirtioReader.test_construction_failure \
   VirtioReader.test_ordered VirtioReader.test_ordered_failure VirtioReader.test_ordered_admission \
+  VirtioReader.test_ordered_signals \
   VirtioReader.test_ring_transfer VirtioReader.test_ring_keys \
   VirtioReader.test_transfer VirtioReader.test_transfer_keys \
   VirtioReader.test_partial_transfer VirtioReader.test_transfer_failure VirtioReader.test_transfer_order
@@ -579,12 +580,17 @@ For the [Q35 interrupt](../../step-4-root-block.md#matching-the-q35-interrupt-to
 reuse the same synthetic byte for the two indications. Compare
 the transaction fields independently and reject the first signal
 receipt after the owner has returned to the wait.
+Follow a [combined indication](../../step-4-root-block.md#keeping-the-queue-indication-through-revalidation)
+through a repeated configuration check and the original inquiry.
+Keep the signal and configuration operations distinct. Confirm
+that a replaced assignment or failed recheck preserves the drain key.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_q35_storage.py -f -v \
   Q35Storage.test_installation Q35Storage.test_identity Q35Storage.test_acknowledgement Q35Storage.test_binding \
   Q35Storage.test_notification Q35Storage.test_notification_receipt \
-  Q35Storage.test_interrupt Q35Storage.test_interrupt_assignment Q35Storage.test_interrupt_receipt
+  Q35Storage.test_interrupt Q35Storage.test_interrupt_assignment Q35Storage.test_interrupt_receipt \
+  Q35Storage.test_interrupt_recheck Q35Storage.test_interrupt_inquiry
 ```
 
 Check the [partition handoff](test_q35_storage_scan.py) using

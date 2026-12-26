@@ -385,6 +385,37 @@ stale is returned (right10, (installed, first-copy, left append 0, true))
 done is returned (stale, (installed, second-copy, right append 0, true))
 """)
 
+    def test_ordered_signals(self):
+        prefix = "Perform ((7, 3, 42, 2), (7, 3, 11, 2049, 1), (9, 31, 32, 33), 36, 37, "
+        self.compare_reader([
+            ("collection (after-queue, installed)", prefix + "1, ReturnUsed 33)"),
+            ("collection (quiet, installed)", prefix + "1, ConfirmSignal)"),
+            ("check-only", prefix + "1, ConfirmConfiguration false)"),
+            ("check-joint", prefix + "1, ConfirmConfiguration true)"),
+            ("collection (after-change, installed)", prefix + "2, ConfirmSignal)"),
+            ("collection (after-joint, installed)", prefix + "2, ReturnUsed 33)"),
+            ("deliver (after-joint, owner)", "None"),
+            ("result (invalid, owner)", "InvalidTransfer"),
+            ("deliver (invalid, owner)", "None"),
+            ("drain (release (invalid, owner))", DRAIN),
+            ("result (stopped, owner)", "CancelledRead"),
+            ("deliver (stopped, owner)", "None"),
+            ("drain (release (stopped, owner))", DRAIN),
+        ], SECOND + CLOSE + """
+notify is transport virtio-block reader-signalled
+action is collection (right0, installed)
+after-queue is notify (right0, (installed, action, Some (true, false)))
+quiet is notify (right0, (installed, action, Some (false, false)))
+changed is notify (right0, (installed, action, Some (false, true)))
+joint is notify (right0, (installed, action, Some (true, true)))
+check-only is collection (changed, installed)
+check-joint is collection (joint, installed)
+after-change is returned (changed, (installed, check-only, no-value, true))
+after-joint is returned (joint, (installed, check-joint, no-value, true))
+invalid is returned (joint, (installed, check-joint, no-value, false))
+stopped is cancel (joint, owner)
+""")
+
     def test_ordered_failure(self):
         self.compare_reader([
             ("result (broken, owner)", "InvalidTransfer"),

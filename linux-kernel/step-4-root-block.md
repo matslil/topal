@@ -578,6 +578,48 @@ Lint passed. High-risk self-review covered the clear-on-read
 boundary, the current installation, stale signals and mixed
 indications. The tests used synthetic observations only.
 
+## Keeping the queue indication through revalidation
+
+[TK-DEC-783](design/root-block.md#tk-virtio-port-001) accepts both
+indications from the [same Q35 status observation](#matching-the-q35-interrupt-to-a-wait).
+Pass them together through `port-signalled` or `reader-signalled`.
+The original aggregate confirmation remains available to an
+owner that already established a queue signal with no outstanding
+configuration obligation.
+
+| Queue | Configuration | Next operation | After successful revalidation |
+| --- | --- | --- | --- |
+| Clear | Clear | Wait with a fresh operation number | No recheck |
+| Set | Clear | Return used ring | No recheck |
+| Clear | Set | Confirm configuration, no queue indication pending | Wait with a fresh operation number |
+| Set | Set | Confirm configuration, queue indication pending | Return used ring |
+
+The [Q35 inquiry](tools/device-tree/test_q35_storage.py) supplied
+status three. The comparison repeated configuration from the fixed
+observations and checked the assignment again. Only then did the
+provider report return of the used ring. After head zero and
+length 21, the serial remained private until all ownership steps
+and the final copy completed. The owner consumed the identity
+and obtained the first partition scan at ticket 56. This needed
+no second status observation.
+
+A missing byte, a mismatched recheck, an expired installation
+or a failed recheck broke the order. The [reader](tools/device-tree/test_virtio_reader.py)
+applies the same rules to a second sector while holding the prefix.
+The owner must still bound waits, repeat real configuration
+observations with the required ordering, handle any change and
+retain the installation until the outstanding order is drained.
+
+The board comparison now renders phase names as enum alternatives.
+The first hosted inquiry build declined a function capture. The
+caller passes the installation explicitly and names both qualified
+driver operations. All 18 board cases, four port cases and five
+reader cases passed both interpreters and hosted x86-64 at `-O0`
+and `-O2` under 512 MiB. Lint passed. High-risk self-review covered
+simultaneous indications, fresh wait numbers, release after a
+recheck, failed confirmation and cancellation. The evidence is
+synthetic. Live interrupt delivery and ownership remain open.
+
 ## Checking publication across the partition boundary
 
 [TK-DEC-778](design/root-block.md#tk-x64-q35-root-001) exercises

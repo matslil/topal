@@ -144,6 +144,24 @@ bits is indications (board-state, (pending, line, observed, queue-byte))
 queue-only is board q35-storage queue-signal?
 signalled is accept (posted, (installation, call, no-value, queue-only bits))
 """)
+RECHECK = ORDERED_POST + """
+status is transport virtio-block port-signalled
+phase is transport virtio-block port-phase
+drain is transport virtio-block port-drain
+both is indications (board-state, (pending, line, observed, clear append 3))
+changed is indications (board-state, (pending, line, observed, clear append 2))
+quiet is indications (board-state, (pending, line, observed, clear append 0))
+missing is indications (board-state, (pending, line, observed, clear))
+joint is status (posted, (installation, call, both))
+only is status (posted, (installation, call, changed))
+restart is status (posted, (installation, call, quiet))
+layout-again is configure (inputs, receipts)
+refreshed is board q35-storage storage-installation (assigned, layout-again)
+check-joint is collecting (joint, refreshed)
+check-only is collecting (only, refreshed)
+confirmed-joint is accept (joint, (refreshed, check-joint, no-value, true))
+confirmed-only is accept (only, (refreshed, check-only, no-value, true))
+"""
 
 
 class Q35Storage(PublishedComparison):
@@ -158,8 +176,11 @@ class Q35Storage(PublishedComparison):
         setup = SETUP + LAYOUT + OBSERVATIONS + "name-empty : List Int is Empty\n" + extra
         body = setup + "\n(\n  " + ",\n  ".join(calls) + "\n)\n"
         modules = [BOARD, STORAGE, CRC32, BLOCK, TICKETS, GPT, VIRTIO, CONFIG, PCI]
+        # A phase is a bare enum alternative. Render data strings with quotes.
+        values = [value if call.startswith("phase ") else display(value)
+                  for call, value in zip(calls, expected, strict=True)]
         self.compare_text(body, PROFILE + CHECKSUMS + DRIVERS + TRANSPORT, modules,
-                          display(expected), check_file=True)
+                          "(" + ", ".join(values) + ")", check_file=True)
 
     def test_startup(self):
         self.compare_storage([
@@ -397,6 +418,51 @@ overlap is Some ((7, 3, 0, 0, 3, 0, 4096), (132, 4, 12288, 4096, 4092, 2), (132,
             *((f"board q35-storage queue-signal? (indications (board-state, (pending, line, observed, clear append {byte})))",
                byte == 1) for byte in range(5)),
         ], FIXED_STATUS)
+
+    def test_interrupt_recheck(self):
+        drain = Some((STATUS[0], (7, 3, 55, 0, 0)))
+        self.compare_storage([
+            ("signal (collecting (restart, installation))", Some((*STATUS[:2], (0, 34, 35, 1)))),
+            ("signal check-only", None),
+            ("signal check-joint", None),
+            ("signal (collecting (confirmed-only, installation))", Some((*STATUS[:2], (0, 34, 35, 2)))),
+            ("signal (collecting (confirmed-joint, installation))", None),
+            ("phase (status (posted, (installation, call, missing)))", "Broken"),
+            ("phase (status (restart, (installation, call, bits)))", "Broken"),
+            ("phase (status (joint, (installation, check-joint, bits)))", "Broken"),
+            ("phase (accept (joint, (refreshed, check-only, no-value, true)))", "Broken"),
+            ("phase (accept (joint, (refreshed, check-joint, queue-byte, true)))", "Broken"),
+            ("phase failed", "Broken"),
+            ("drain failed", drain),
+            ("drain replaced", drain),
+            ("phase (transport virtio-block close-port joint)", "Draining"),
+        ], RECHECK + """
+failed is accept (joint, (refreshed, check-joint, no-value, false))
+lost is board q35-storage storage-installation (assigned, moved)
+replaced is accept (joint, (lost, check-joint, no-value, true))
+""")
+
+    def test_interrupt_inquiry(self):
+        serial = (7, 3, 55, b"topal-root")
+        self.compare_storage([
+            ("phase confirmed-joint", "Completing"),
+            ("observe-id (consume (before-copy, (selected, tag)))", None),
+            ("answer", Some((SESSION, BUDGET, serial))),
+            ("phase (successor result)", "Idle"),
+            ("scan (board-state, answer)", Some((DISK, 1, 56, 74, 1024))),
+        ], RECHECK + """
+advance : Function is { state, current, data } transport virtio-block port-collected (state, (current, transport virtio-block port-collection (state, current), data, true))
+visible is advance (confirmed-joint, refreshed, no-value)
+indexed is advance (visible, refreshed, queue-byte append 0)
+zero is no-value append 0 append 0 append 0 append 0
+head is advance (indexed, refreshed, zero)
+count is advance (head, refreshed, no-value append 21 append 0 append 0 append 0)
+returns is collect (0 iterate ({ i } i + 1) take-while ({ i } i < 5))
+before-copy is returns fold count { state, i } advance (state, refreshed, no-value)
+copied is advance (before-copy, refreshed, name append 0)
+result is consume (copied, (selected, tag))
+answer is observe-id result
+""")
 
     def test_identity(self):
         serial = (7, 3, 55, b"topal-root")

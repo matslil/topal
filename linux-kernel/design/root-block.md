@@ -483,6 +483,20 @@ the provider needs bounded signal handling, exclusive ownership
 and visibility for each return, including a spurious signal.
 This policy cannot by itself establish any of those prerequisites.
 
+TK-DEC-783 retains both [interrupt indications](#tk-x64-q35-root-001)
+when the owner supplies a sampled signal. Require the exact signal
+receipt and current installation. A clear sample starts a new
+numbered wait. A queue indication alone requests return of the
+used ring. On a configuration indication require a separate
+confirmation that the original configuration and installation
+are still valid. Keep any queue indication through this check.
+With that indication, request return of the used ring after
+confirmation. Otherwise start another numbered wait. The owner
+must revalidate the original stable configuration, including its
+generation and feature-dependent fields. An unchanged generation
+alone is insufficient. A changed or unverifiable configuration
+breaks the order and leaves the original drain obligation.
+
 TK-DEC-764 returns the descriptor count and two [available ring fields](../knowledge/common/driver-frameworks.md#lk-driver-block-007--split-ring-fields)
 only for the prepared token. Use consecutive descriptors starting
 at zero. Write the head to the slot for the current ordinal before
