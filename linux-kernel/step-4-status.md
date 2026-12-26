@@ -223,8 +223,9 @@ confirming a compiled build. The cause and both compiled answers
 remain unknown.
 The [reusable root session](step-4-root-block.md#reusing-the-prepared-root-for-separate-opens)
 retains the directory across lookups and assigns a separate ticket
-interval to each reader. Serialization and mount stability remain
-the responsibility of the owner.
+interval to each reader. A [fresh reservation](step-4-root-block.md#renewing-the-root-ticket-range)
+can replace a short tail without repeating the metadata scan.
+Serialization and mount stability remain the responsibility of the owner.
 One [compiled application](step-4-root-block.md#from-disk-identity-to-ext4-in-one-application)
 now follows the same queue through identification, the scheduled
 GPT reads and both ext4 transfers. Only the second transfer supplied

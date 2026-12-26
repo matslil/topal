@@ -760,6 +760,22 @@ keep the mount stable, and finish or drain the outstanding operation
 before reusing queue or buffer capacity. Immutable values alone cannot
 prevent replay of an old session. A file still needs its own decision.
 
+TK-DEC-729 renews a session when its remaining interval cannot cover
+the owner's next positive ticket count. Recheck the mount and
+partition. Derive the device and generation from that partition
+and request a [driver reservation](#tk-block-tickets-001) from the
+current device supply. The supply cursor must be at or beyond the
+old exclusive end. Other consumers may have advanced it. The entire
+count must fit before the supply limit.
+
+At confirmation, repeat the calculation on the current session with
+the original supply bounds and count. Require the exact five-field
+receipt. On success discard the whole old tail, retain only the new
+prefix and preserve the scan and byte capacity. Otherwise keep the
+session unchanged. Never roll back an accepted driver reservation,
+even when the session refuses its receipt. Keep the reservation,
+receipt and successor private to the serialized owner.
+
 ## TK-EXT4-GROUPS-001
 
 TK-DEC-681 derives a half-open group interval and the first block

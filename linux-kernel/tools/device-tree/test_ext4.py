@@ -6,6 +6,7 @@ from published_directory import PublishedComparison
 from test_block_read import (
     BLOCK, BOARD, DRIVERS, KERNEL, PROFILE, Q35, START, TRANSPORT, VIRTIO, request,
 )
+from test_block_tickets import TICKETS
 from test_crc32c import CHECKSUMS, CRC
 from test_device_tree import display
 
@@ -102,7 +103,7 @@ class HeaderComparison(PublishedComparison):
         bindings.append(f"{name} is " + " concat ".join(parts))
         return "\n".join(bindings) + "\n"
 
-    def compare_headers(self, cases, setup="", *, fields=None, board=False):
+    def compare_headers(self, cases, setup="", *, fields=None, board=False, tickets=False):
         source = HEADER + (ROOT if board else DATA)
         for label, changes in (fields or {"header": {}}).items():
             source += self.header(label, changes)
@@ -118,6 +119,10 @@ class HeaderComparison(PublishedComparison):
         if board:
             libraries = PROFILE + CHECKSUMS + DRIVERS + FILESYSTEMS + TRANSPORT
             modules = [BOARD, CRC, BLOCK, EXT4, DIRECTORY, EXTENTS, VIRTIO]
+        if tickets:
+            if not board:
+                libraries = CHECKSUMS + DRIVERS + FILESYSTEMS
+            modules.insert(modules.index(EXT4), TICKETS)
         self.compare_text(body, libraries, modules, "(" + ", ".join(expected) + ")",
                           check_file=True)
 

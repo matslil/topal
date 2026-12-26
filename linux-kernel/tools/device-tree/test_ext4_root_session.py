@@ -24,13 +24,25 @@ prefix is (session, volume, 17, 21)
 BEFORE = "Some (17, 25, 1024)"
 AFTER = "Some (21, 25, 1024)"
 EMPTY = "Some (25, 25, 1024)"
+RENEW = """
+propose is filesystems ext4 root-session-reservation
+renew is filesystems ext4 root-session-renew
+reserve is drivers block-tickets reserve-on-device
+previous is issue (prefix, authorization)
+remaining is successor previous
+owner is (remaining, live)
+needed is (29, 40, 5)
+proposal is propose (owner, needed)
+allocated is reserve ((7, 3, 29, 40), proposal)
+renewed is renew (owner, (needed, allocated receipt))
+"""
 
 
 class Ext4RootSession(PreparedFixture):
-    def compare_session(self, cases, extra=""):
+    def compare_session(self, cases, extra="", *, tickets=False):
         setup = (START.format(stop=25) + self.records() + self.bind("name", b"hello")
                  + OPEN + SESSION + extra)
-        self.compare_headers(cases, setup, fields={"header": sealed(THREE)})
+        self.compare_headers(cases, setup, fields={"header": sealed(THREE)}, tickets=tickets)
 
     def test_pin(self):
         cases = []
@@ -97,6 +109,63 @@ second is (7, Some name, 2, false, false, true, 3)
 b is issue ((successor replay, volume, 21, 25), (Some second, Some (second, root-id)))
 spent is successor b
 """)
+
+    def test_renew(self):
+        self.compare_session([
+            ("budget (remaining, live)", AFTER),
+            ("proposal", "Some (7, 3, 29, 34, 40)"),
+            ("allocated remaining", "(7, 3, 34, 40)"),
+            ("budget (renewed, live)", "Some (29, 34, 1024)"),
+            ("query (reader old)", "None"),
+            ("query (reader current-open)", request(29, 25600, 1024)),
+            ("budget (spent, live)", "Some (34, 34, 1024)"),
+            ("budget (replayed, live)", "Some (34, 34, 1024)"),
+            ("propose (next-owner, (34, 40, 6))", "Some (7, 3, 34, 40, 40)"),
+            ("budget (final-session, live)", "Some (34, 40, 1024)"),
+            ("final-reservation remaining", "(7, 3, 40, 40)"),
+        ], RENEW + """
+old is issue ((renewed, volume, 21, 25), authorization)
+current-open is issue ((successor old, volume, 29, 34), authorization)
+spent is successor current-open
+next-owner is (spent, live)
+replayed is renew (next-owner, (needed, allocated receipt))
+amount is (34, 40, 6)
+final-reservation is reserve (allocated remaining, propose (next-owner, amount))
+final-session is renew (next-owner, (amount, final-reservation receipt))
+""", tickets=True)
+
+    def test_proposal(self):
+        high = 2 ** 64
+        self.compare_session([
+            ("propose (owner, (25, 40, 4))", "None"),
+            ("propose (owner, (25, 40, 0))", "None"),
+            ("propose (owner, (25, 40, -1))", "None"),
+            ("propose (owner, (24, 40, 5))", "None"),
+            ("propose (owner, (25, 29, 5))", "None"),
+            ("propose (owner, (25, 30, 5))", "Some (7, 3, 25, 30, 30)"),
+            ("propose ((remaining, (8, volume)), needed)", "None"),
+            (f"propose (owner, ({high-1}, {high+4}, 5))",
+             f"Some (7, 3, {high-1}, {high+4}, {high+4})"),
+            ("budget (renew ((session, live), (needed, allocated receipt)), live)", BEFORE),
+        ], RENEW, tickets=True)
+
+    def test_receipt(self):
+        proposal = (7, 3, 29, 34, 40)
+        cases = []
+        for i, value in enumerate(proposal):
+            crossed = (*proposal[:i], value + 1, *proposal[i+1:])
+            cases.append((f"budget (renew (owner, (needed, Some {display(crossed)})), live)", AFTER))
+        self.compare_session(cases + [
+            ("refused receipt", "None"),
+            ("refused remaining", "(7, 4, 29, 40)"),
+            ("budget (renew (owner, (needed, refused receipt)), live)", AFTER),
+            ("budget (renew (stale, (needed, allocated receipt)), live)", AFTER),
+            ("budget (renew (owner, ((29, 41, 5), allocated receipt)), live)", AFTER),
+            ("allocated remaining", "(7, 3, 34, 40)"),
+        ], RENEW + """
+refused is reserve ((7, 4, 29, 40), proposal)
+stale is (remaining, (7, Some (7, 4, 1048576, 2097152, 512, 512)))
+""", tickets=True)
 
 
 if __name__ == "__main__":

@@ -204,6 +204,15 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4RootSession.test_pin Ext4RootSession.test_refusals Ext4RootSession.test_bounds Ext4RootSession.test_reuse
 ```
 
+The [renewal comparison](../../step-4-root-block.md#renewing-the-root-ticket-range)
+also selects the [ticket driver](../../kernel/drivers/block-tickets.t).
+Check both the driver's successor and the new range on the mount.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_root_session.py -f -v \
+  Ext4RootSession.test_renew Ext4RootSession.test_proposal Ext4RootSession.test_receipt
+```
+
 ## Check partition discovery
 
 Review the [scheduler](../../kernel/drivers/gpt.t), [reader](../../kernel/transport/virtio-block.t),

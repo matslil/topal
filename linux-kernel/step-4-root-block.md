@@ -377,6 +377,30 @@ interpreters and hosted x86-64 at `-O0` and `-O2` under 512 MiB.
 These are synthetic read decisions. Live serialization, device
 stability and publication of descriptors still require evidence.
 
+## Renewing the root ticket range
+
+[TK-DEC-729](design/root-block.md#tk-ext4-root-session-001)
+uses the [block allocator](kernel/drivers/block-tickets.t) to
+replace a short tail. The [comparison](tools/device-tree/test_ext4_root_session.py)
+starts with four tickets left, `[21, 25)`. A request for four
+keeps that range. For five, the driver has already advanced to
+29 on device 7, generation 3. It assigns `[29, 34)` and keeps
+`[34, 40)`. The lookup on the retained directory now starts at
+29 with the original 1024-byte capacity. Neither reusing 21 nor
+returning the same receipt to the exhausted session works.
+Reserving the remaining six tickets advances both exclusive ends
+to 40.
+
+The boundary cases include an earlier supply, an insufficient
+range, a nonpositive count and a reservation spanning 2⁶⁴.
+Changing any one receipt field, changing the partition generation
+or returning no receipt preserves the old grant. A driver that
+already assigned the prefix still keeps its successor.
+
+All three renewal comparisons passed both interpreter modes and
+hosted x86-64 at `-O0` and `-O2` under 512 MiB. The driver and
+filesystem ran in the same application on invented supplies.
+
 ## Looking up a file on the original queue
 
 [TK-DEC-727](design/root-block.md#tk-ext4-root-prepare-001)

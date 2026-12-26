@@ -5277,6 +5277,77 @@ pub root-issue-load is fn (issue : RootIssue) -> ComponentLoad
     RefusedRootIssue state then UnusableComponent
     IssuedRootRead data then issued-load data
 
+# TK-DEC-729. Draw a new prefix only when the old tail cannot
+# cover the next operation. Other consumers may have moved first.
+session-proposal is fn (
+  (device : Int, generation : Int, base : Int, length : Int, unit : Int, limit : Int),
+  (first : Int, end : Int, stop : Int)
+) -> Optional (Int, Int, Int, Int, Int)
+  Some (device, generation, first, end, stop)
+
+session-shortfall is fn (
+  (next : Int, previous : Int, space : Int),
+  (region : (Int, Int, Int, Int, Int, Int), first : Int, stop : Int, count : Int)
+) -> Optional (Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  short is (count > 0) and ((previous - next) < count)
+  end is first + count
+  short and ((previous <= first) and (end <= stop))
+    false then absent
+    true then session-proposal (region, (first, end, stop))
+
+replacement-prefix is fn (
+  (mount : Int, region : (Int, Int, Int, Int, Int, Int), scan : GroupScan, grant : (Int, Int, Int)),
+  (first : Int, stop : Int, count : Int)
+) -> Optional (Int, Int, Int, Int, Int)
+  session-shortfall (grant, (region, first, stop, count))
+
+pub root-session-reservation is fn (
+  (state : RootSession, current : (Int, Optional (Int, Int, Int, Int, Int, Int))), proposal : (Int, Int, Int)
+) -> Optional (Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  live-session (state, current)
+    NoRootSession then absent
+    RetainedRoot data then replacement-prefix (data, proposal)
+
+replacement-grant is fn (
+  (next : Int, previous : Int, space : Int), (device : Int, generation : Int, first : Int, end : Int, stop : Int)
+) -> (Int, Int, Int)
+  (first, end, space)
+
+renew-session is fn (
+  (mount : Int, region : (Int, Int, Int, Int, Int, Int), scan : GroupScan, grant : (Int, Int, Int)),
+  (proposal : (Int, Int, Int), receipt : (Int, Int, Int, Int, Int))
+) -> RootSession
+  data is (mount, region, scan, grant)
+  replacement-prefix (data, proposal)
+    None then RetainedRoot data
+    Some expected then confirm-session (data, (expected, receipt))
+
+confirm-session is fn (
+  (mount : Int, region : (Int, Int, Int, Int, Int, Int), scan : GroupScan, grant : (Int, Int, Int)),
+  (expected : (Int, Int, Int, Int, Int), receipt : (Int, Int, Int, Int, Int))
+) -> RootSession
+  expected = receipt
+    false then RetainedRoot (mount, region, scan, grant)
+    true then RetainedRoot (mount, region, scan, replacement-grant (grant, receipt))
+
+renew-current is fn (
+  (state : RootSession, current : (Int, Optional (Int, Int, Int, Int, Int, Int))),
+  (proposal : (Int, Int, Int), receipt : (Int, Int, Int, Int, Int))
+) -> RootSession
+  live-session (state, current)
+    NoRootSession then state
+    RetainedRoot data then renew-session (data, (proposal, receipt))
+
+pub root-session-renew is fn (
+  (state : RootSession, current : (Int, Optional (Int, Int, Int, Int, Int, Int))),
+  (proposal : (Int, Int, Int), receipt : Optional (Int, Int, Int, Int, Int))
+) -> RootSession
+  receipt
+    None then state
+    Some approved then renew-current ((state, current), (proposal, approved))
+
 # Only the selected member supplies the path and directory. A missing
 # next component must never turn this request into a listing.
 open-child-name is fn (
