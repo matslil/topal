@@ -323,6 +323,8 @@ compares the operation number as well as the queue, buffers,
 controller and field. The [combined signal](step-4-root-block.md#keeping-the-queue-indication-through-revalidation)
 retains queue activity through a synthetic configuration recheck
 before the identity request can advance to partition discovery.
+Both port and reader require a [configuration receipt](step-4-root-block.md#matching-a-configuration-receipt)
+for the pending operation. An ordinary completion cannot advance it.
 The [running configuration check](step-4-root-block.md#checking-an-enabled-queue)
 requires the exact queue and device fields between two matching
 generation bytes. The [PCI projection](step-4-root-block.md#selecting-running-configuration-fields)

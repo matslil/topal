@@ -159,8 +159,12 @@ layout-again is configure (inputs, receipts)
 refreshed is board q35-storage storage-installation (assigned, layout-again)
 check-joint is collecting (joint, refreshed)
 check-only is collecting (only, refreshed)
-confirmed-joint is accept (joint, (refreshed, check-joint, no-value, true))
-confirmed-only is accept (only, (refreshed, check-only, no-value, true))
+review is transport virtio-block recheck-request
+recheck is transport virtio-block port-rechecked
+joint-receipt is review check-joint
+only-receipt is review check-only
+confirmed-joint is recheck (joint, (refreshed, check-joint, joint-receipt))
+confirmed-only is recheck (only, (refreshed, check-only, only-receipt))
 """
 
 
@@ -425,6 +429,9 @@ overlap is Some ((7, 3, 0, 0, 3, 0, 4096), (132, 4, 12288, 4096, 4092, 2), (132,
             ("signal (collecting (restart, installation))", Some((*STATUS[:2], (0, 34, 35, 1)))),
             ("signal check-only", None),
             ("signal check-joint", None),
+            ("review call", None),
+            ("joint-receipt", Some((*STATUS[:2], (0, 34, 35, 1), True))),
+            ("only-receipt", Some((*STATUS[:2], (0, 34, 35, 1), False))),
             ("signal (collecting (confirmed-only, installation))", Some((*STATUS[:2], (0, 34, 35, 2)))),
             ("signal (collecting (confirmed-joint, installation))", None),
             ("phase (status (posted, (installation, call, missing)))", "Broken"),
@@ -432,14 +439,20 @@ overlap is Some ((7, 3, 0, 0, 3, 0, 4096), (132, 4, 12288, 4096, 4092, 2), (132,
             ("phase (status (joint, (installation, check-joint, bits)))", "Broken"),
             ("phase (accept (joint, (refreshed, check-only, no-value, true)))", "Broken"),
             ("phase (accept (joint, (refreshed, check-joint, queue-byte, true)))", "Broken"),
+            ("phase (accept (joint, (refreshed, check-joint, no-value, true)))", "Broken"),
+            ("phase (recheck (posted, (refreshed, call, joint-receipt)))", "Broken"),
+            ("phase (recheck (joint, (refreshed, check-only, only-receipt)))", "Broken"),
+            ("phase (recheck (joint, (refreshed, check-joint, only-receipt)))", "Broken"),
+            ("phase (recheck (joint, (refreshed, check-joint, old)))", "Broken"),
             ("phase failed", "Broken"),
             ("drain failed", drain),
             ("drain replaced", drain),
             ("phase (transport virtio-block close-port joint)", "Draining"),
         ], RECHECK + """
-failed is accept (joint, (refreshed, check-joint, no-value, false))
+old is Some (tag, controls, (0, 34, 35, 0), true)
+failed is recheck (joint, (refreshed, check-joint, review call))
 lost is board q35-storage storage-installation (assigned, moved)
-replaced is accept (joint, (lost, check-joint, no-value, true))
+replaced is recheck (joint, (lost, check-joint, joint-receipt))
 """)
 
     def test_interrupt_inquiry(self):

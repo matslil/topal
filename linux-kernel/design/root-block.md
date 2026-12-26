@@ -521,6 +521,17 @@ generation and feature-dependent fields. An unchanged generation
 alone is insufficient. A changed or unverifiable configuration
 breaks the order and leaves the original drain obligation.
 
+TK-DEC-787 binds that separate confirmation to the submission token,
+installation labels, queue, request buffers, operation number and
+saved queue indication. Only a pending configuration operation
+exposes this request. Require a matching receipt and the current
+installation at the port or byte reader. A generic successful action
+with empty bytes cannot discharge the configuration obligation.
+Missing or mismatched evidence for the current operation retains
+the drain key and withholds any prefix already read. As with other
+collection work, ignore an unrelated submission's work while the
+installation remains current.
+
 TK-DEC-764 returns the descriptor count and two [available ring fields](../knowledge/common/driver-frameworks.md#lk-driver-block-007--split-ring-fields)
 only for the prepared token. Use consecutive descriptors starting
 at zero. Write the head to the slot for the current ordinal before

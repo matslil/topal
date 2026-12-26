@@ -337,6 +337,9 @@ For [ordered collection](../../step-4-root-block.md#collecting-both-sectors-of-a
 try both aggregate transfer formats on the second prepared sector.
 Check the second entry offsets, late first copy, short second copy
 and device error. Only complete success releases the five bytes.
+For a [configuration receipt](../../step-4-root-block.md#matching-a-configuration-receipt),
+change the saved queue indication and try a generic empty completion.
+Neither may release a prefix or lose the drain identity.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_virtio_reader.py -f -v \

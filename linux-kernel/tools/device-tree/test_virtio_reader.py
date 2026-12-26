@@ -392,9 +392,15 @@ done is returned (stale, (installed, second-copy, right append 0, true))
             ("collection (quiet, installed)", prefix + "1, ConfirmSignal)"),
             ("check-only", prefix + "1, ConfirmConfiguration false)"),
             ("check-joint", prefix + "1, ConfirmConfiguration true)"),
+            ("review action", "None"),
+            ("review check-joint", "Some ((7, 3, 42, 2), (9, 31, 32, 33), (0, 36, 37, 1), true)"),
             ("collection (after-change, installed)", prefix + "2, ConfirmSignal)"),
             ("collection (after-joint, installed)", prefix + "2, ReturnUsed 33)"),
             ("deliver (after-joint, owner)", "None"),
+            ("result (wrong, owner)", "InvalidTransfer"),
+            ("result (generic, owner)", "InvalidTransfer"),
+            ("deliver (generic, owner)", "None"),
+            ("drain (release (generic, owner))", DRAIN),
             ("result (invalid, owner)", "InvalidTransfer"),
             ("deliver (invalid, owner)", "None"),
             ("drain (release (invalid, owner))", DRAIN),
@@ -410,9 +416,13 @@ changed is notify (right0, (installed, action, Some (false, true)))
 joint is notify (right0, (installed, action, Some (true, true)))
 check-only is collection (changed, installed)
 check-joint is collection (joint, installed)
-after-change is returned (changed, (installed, check-only, no-value, true))
-after-joint is returned (joint, (installed, check-joint, no-value, true))
-invalid is returned (joint, (installed, check-joint, no-value, false))
+review is transport virtio-block recheck-request
+recheck is transport virtio-block reader-rechecked
+after-change is recheck (changed, (installed, check-only, review check-only))
+after-joint is recheck (joint, (installed, check-joint, review check-joint))
+invalid is recheck (joint, (installed, check-joint, review action))
+wrong is recheck (joint, (installed, check-joint, review check-only))
+generic is returned (joint, (installed, check-joint, no-value, true))
 stopped is cancel (joint, owner)
 """)
 

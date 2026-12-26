@@ -1500,6 +1500,37 @@ pub signal-request is fn (work : QueueWork) -> Optional ((Int, Int, Int, Int), (
     NoWork then absent
     Perform data then pending-signal data
 
+# TK-DEC-787. A recheck receipt also identifies the queue indication
+# held across the check. A successful empty action cannot replace it.
+pending-check is fn (
+  (token : (Int, Int, Int, Int), key : (Int, Int, Int, Int, Int), controls : (Int, Int, Int, Int),
+    message : Int, reply : Int, index : Int, action : QueueOperation)
+) -> Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean)
+  absent : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean) is None
+  action
+    ConfirmConfiguration queue then Some (token, controls, (0, message, reply, index), queue)
+    otherwise absent
+
+pub recheck-request is fn (work : QueueWork) -> Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean)
+  absent : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean) is None
+  work
+    NoWork then absent
+    Perform data then pending-check data
+
+same-check? is fn (
+  expected : ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean), receipt : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean)
+) -> Boolean
+  receipt
+    None then false
+    Some fields then fields = expected
+
+checked-work? is fn (
+  work : QueueWork, receipt : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean)
+) -> Boolean
+  recheck-request work
+    None then false
+    Some expected then same-check? (expected, receipt)
+
 continue-collection is fn (
   (order : Order, index : Int), (next : ReturnStep, valid : Boolean)
 ) -> BlockPort
@@ -1521,8 +1552,8 @@ apply-collection is fn (
   empty is bytes = none
   step
     SignalStep then continue-collection (cursor, (ControlStep, empty))
-    CheckBeforeWait then continue-collection (cursor, (SignalStep, empty))
-    CheckBeforeControl then continue-collection (cursor, (ControlStep, empty))
+    CheckBeforeWait then HeldPort (order, Malformed)
+    CheckBeforeControl then HeldPort (order, Malformed)
     ControlStep then continue-collection (cursor, (IndexStep, empty))
     IndexStep then collection-index (cursor, bytes)
     HeadStep then continue-collection (cursor, (LengthStep, bytes = (little-word 0)))
@@ -1551,6 +1582,7 @@ other-work? is fn (order : Order, observed : QueueWork) -> Boolean
 ReturnEvidence is Union
   CompletedAction : (List Int, Boolean)
   SampledSignal : Optional (Boolean, Boolean)
+  Rechecked : Boolean
 
 signal-step is fn ((queue : Boolean, changed : Boolean)) -> ReturnStep
   (queue, changed)
@@ -1571,12 +1603,21 @@ apply-action is fn ((order : Order, cursor : (ReturnStep, Int)), (bytes : List I
     false then HeldPort (order, Malformed)
     true then apply-collection ((order, bytes), cursor)
 
+apply-check is fn (
+  (order : Order, valid : Boolean), (step : ReturnStep, index : Int)
+) -> BlockPort
+  step
+    CheckBeforeWait then continue-collection ((order, index), (SignalStep, valid))
+    CheckBeforeControl then continue-collection ((order, index), (ControlStep, valid))
+    otherwise HeldPort (order, Malformed)
+
 matching-evidence is fn (
   (order : Order, cursor : (ReturnStep, Int)), evidence : ReturnEvidence
 ) -> BlockPort
   evidence
     CompletedAction data then apply-action ((order, cursor), data)
     SampledSignal bits then apply-signal ((order, bits), cursor)
+    Rechecked valid then apply-check ((order, valid), cursor)
 
 match-collection is fn (
   (order : Order, cursor : (ReturnStep, Int)), (expected : QueueWork, observed : QueueWork, evidence : ReturnEvidence)
@@ -1613,6 +1654,15 @@ pub port-collected is fn (
 ) -> BlockPort
   port
     HeldPort data then check-collection (data, (port-collection (port, installation), observed, CompletedAction (bytes, success)))
+    otherwise port
+
+pub port-rechecked is fn (
+  port : BlockPort,
+  (installation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)),
+    observed : QueueWork, receipt : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean))
+) -> BlockPort
+  port
+    HeldPort data then check-collection (data, (port-collection (port, installation), observed, Rechecked (checked-work? (observed, receipt))))
     otherwise port
 
 pub port-signalled is fn (
@@ -2206,6 +2256,15 @@ pub reader-signalled is fn (
 ) -> BlockReader
   read-progress reader
     ActiveRead data then waiting-read (port-signalled (reader-port reader, (installation, observed, indications)), data)
+    otherwise reader
+
+pub reader-rechecked is fn (
+  reader : BlockReader,
+  (installation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)),
+    observed : QueueWork, receipt : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean))
+) -> BlockReader
+  read-progress reader
+    ActiveRead data then waiting-read (port-rechecked (reader-port reader, (installation, observed, receipt)), data)
     otherwise reader
 
 pub reader-collected is fn (

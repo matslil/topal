@@ -636,6 +636,28 @@ only when it matches the next expected row. One mismatch leaves
 at least one row outstanding. These synthetic checks cannot establish
 freshness or serialization on a real device.
 
+## Matching a configuration receipt
+
+[TK-DEC-787](design/root-block.md#tk-virtio-port-001) gives a
+configuration recheck its own completion path. The
+[driver](kernel/transport/virtio-block.t) exposes a request only
+for that operation. After validating the configuration, return
+the matching receipt with the current installation and original
+work through `port-rechecked` or `reader-rechecked`. A configuration
+receipt cannot acknowledge the preceding signal. A generic empty
+completion, a changed operation number or a different saved queue
+indication cannot release the used ring.
+
+The [second-sector checks](tools/device-tree/test_virtio_reader.py)
+use synthetic receipts. They confirm that a refused recheck keeps
+the prefix private and leaves the original drain identity available.
+The [inquiry checks](tools/device-tree/test_q35_storage.py) also
+exercise the two different successors and loss of the installation.
+Four ordered reader cases and five board interrupt cases passed
+in both interpreters and hosted x86-64 at `-O0` and `-O2` under
+512 MiB. These checks cover receipt matching, independently of
+how a provider obtains fresh device observations.
+
 ## Keeping the queue indication through revalidation
 
 [TK-DEC-783](design/root-block.md#tk-virtio-port-001) accepts both
