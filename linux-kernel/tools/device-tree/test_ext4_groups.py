@@ -1363,6 +1363,124 @@ confirmed is report (miss complete, (Some intent, Some 1, -2))
 error is filesystems ext4 open-miss (miss complete, (Some intent, Some 1, -2))
 """, occupied=False)
 
+    def delegated_stat(self, cases, extra="", *, follow=True, **options):
+        root = (*REGION[:4], 2, GENERATION, 1024, 0o755, 2)
+        view = (*REGION[:4], 141, GENERATION, 5, 0o755, 2)
+        route = f"""
+start-stat is filesystems ext4 grouped-root-stat
+retained is filesystems ext4 component-stat-request
+inspect-stat is filesystems ext4 component-stat
+attributes is filesystems ext4 path-stat-fields
+stat-error is filesystems ext4 path-stat-error
+root-id is {display(root)}
+verified is {display(view)}
+intent is (7, name, {display(follow)}, 3)
+permit is Some (intent, root-id)
+delegated is start-stat (done, (Some intent, permit))
+no-view : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int) is None
+"""
+        self.component(cases, extra, route=route, **options)
+
+    def test_grouped_stat(self):
+        request = (7, b"shell", False, 3)
+        view = (*REGION[:4], 141, GENERATION, 5, 0o755, 2)
+        details = (request, 8, view, (0, 0, 1024, 2), (0,) * 6)
+        self.delegated_stat([
+            ("query initial", plan(17, 25)),
+            ("retained searched", "None"),
+            ("retained selected", "None"),
+            ("retained complete", display(Some(request))),
+            ("filesystems ext4 component-delegation complete", "None"),
+            ("attributes result", display(Some(details))),
+            ("stat-error (result, (-2, -20))", "None"),
+            ("inspect-stat ((complete, Some other), (Some verified, true))", "UnavailablePathStat"),
+            ("inspect-stat ((complete, Some intent), (Some root-id, true))", "UnavailablePathStat"),
+            ("inspect-stat ((complete, Some intent), (Some verified, false))", "UnavailablePathStat"),
+            ("filesystems ext4 component-program-file (complete, (Some (intent, 41, verified), true))",
+             "NoProgramFile"),
+        ], """
+result is inspect-stat ((complete, Some intent), (Some verified, true))
+other is (7, name, true, 3)
+""", follow=False)
+
+    def test_grouped_stat_grant(self):
+        self.delegated_stat([
+            ("failed? (start-stat (next, (Some intent, permit)))", "true"),
+            ("failed? (start-stat (done, (Some intent, Some (intent, verified))))", "true"),
+            ("failed? (start-stat (done, (Some intent, Some (other, root-id))))", "true"),
+            ("failed? (start-stat (done, (Some intent, Some (changed, root-id))))", "true"),
+            ("failed? (start-stat (done, (Some intent, absent)))", "true"),
+            ("failed? delegated", "false"),
+        ], """
+other is (8, name, true, 3)
+changed is (7, name, true, 2)
+absent : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)) is None
+""")
+
+    def test_grouped_stat_miss(self):
+        self.delegated_stat([
+            ("retained mapped", "None"),
+            ("phase complete", "ComponentMissing"),
+            ("retained complete", display(Some((7, b"other", True, 3)))),
+            ("stat-error (result, (-2, -20))", "Some -2"),
+            ("attributes result", "None"),
+            ("stat-error (wrong, (-2, -20))", "None"),
+        ], """
+result is inspect-stat ((complete, Some intent), (no-view, true))
+wrong is inspect-stat ((complete, Some intent), (Some verified, true))
+""", name=b"other", stop=19)
+
+    def test_grouped_stat_free(self):
+        self.delegated_stat([
+            ("phase complete", "ComponentUnavailable"),
+            ("retained complete", "None"),
+            ("stat-error (result, (-2, -20))", "None"),
+            ("attributes result", "None"),
+        ], """
+result is inspect-stat ((complete, Some intent), (no-view, true))
+""", occupied=False)
+
+    def test_grouped_program_file(self):
+        # A regular-file metadata answer can support a private read
+        # only with a fresh decision for the same query and description.
+        view = (*REGION[:4], 141, GENERATION, 5, 0o755, 2)
+        last = marked({150, *range(186, 193)}, first=129)
+        self.delegated_stat([
+            ("retain (complete, (private-grant, false))", "NoProgramFile"),
+            ("retain (complete, (Some (other, 41, verified), true))", "NoProgramFile"),
+            ("retain (complete, (Some (intent, 41, root-id), true))", "NoProgramFile"),
+            ("ask-data (read-file ((held, window), (20, 23, 1024)))", "None"),
+            ("ask-data (read-file ((held, crossed), tickets))", "None"),
+            ("ask-data planned", plan(21, 43)),
+            ("ask-data allocated", plan(22, 150)),
+            ("piece ready", display(Some((view, 0, b"abcde")))),
+            ("phase-of (after accepted)", "FileLoadComplete"),
+            ("phase-of (after rejected)", "FileLoadUnavailable"),
+        ], self.bind("last-prefix", last) + self.bind("data-head", b"abcdeTAIL") + """
+last-bitmap is last-prefix concat (ones9 select-index (8 .. 1024))
+payload is data-head concat (pad9 select-index (9 .. 1024))
+retain is filesystems ext4 component-program-file
+read-file is filesystems ext4 program-file-load
+ask-data is filesystems ext4 file-load-request
+deliver is filesystems ext4 file-load-return
+piece is filesystems ext4 file-load-piece
+take is filesystems ext4 file-load-collect
+phase-of is filesystems ext4 file-load-phase
+after is filesystems ext4 file-collected-load
+other is (7, name, true, 2)
+private-grant is Some (intent, 41, verified)
+held is retain (complete, (private-grant, true))
+tickets is (21, 23, 1024)
+window is Some (41, verified, 0, 5)
+crossed is Some (42, verified, 0, 5)
+planned is read-file ((held, window), tickets)
+allocated is deliver (planned, (waiting is false, delivered is Some (facts, 21, 44032, 1024, last-bitmap)))
+ready is deliver (allocated, (waiting is false, delivered is Some (facts, 22, 153600, 1024, payload)))
+no-more : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+accepted is take (ready, (Some (41, 0, 5), piece ready, no-more))
+rejected is take (ready, (Some (42, 0, 5), piece ready, no-more))
+""", last_crc=crc32c(last, SEED))
+
 
 if __name__ == "__main__":
     unittest.main()

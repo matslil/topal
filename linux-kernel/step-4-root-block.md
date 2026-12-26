@@ -1792,6 +1792,43 @@ two-block listing and external file read still worked. The
 [miss binding](tools/device-tree/test_ext4_miss.py) cases
 retained their request and ticket checks.
 
+## Reading metadata at the grouped root
+
+[TK-DEC-699](design/root-block.md#tk-ext4-stat-path-001) shares
+the root view and request checks between `stat-root` and
+`grouped-root-stat`. The latter keeps the original query with
+the complete group scan. The directory hit and the target bitmap
+are intermediate observations. The checked slot on ticket 20
+allows a separate attribute decision for inode 141.
+
+The [grouped metadata tests](tools/device-tree/test_ext4_groups.py)
+use mount owner 7, name `shell` and a link budget of three. A
+no-follow query returns a five-byte regular file with mode
+`0755`, two sectors and a preferred block size of 1024. It
+supplies no open request or private program file. The checks
+reject a different follow choice, mount owner, budget or inode,
+an incomplete scan, a missing grant and unstable media.
+A confirmed miss for `other` returns `-2` only without an
+attribute grant. A clear inode bit gives no answer.
+
+A second query requests final following. With a matching
+private grant for description 41, the reader selects bitmap
+block 43 on ticket 21 and data block 150 on ticket 22. It
+returns `abcde` and excludes the trailing bytes. Reusing ticket
+20 fails. Description 42 cannot start the read or collect the
+answer. The test only reads synthetic data. It does not execute
+the file.
+
+All five comparisons and the [local admission and attribute tests](tools/device-tree/test_ext4_path_stat.py)
+passed both interpreter modes and both hosted x86-64 profiles
+at `-O0` and `-O2`. The local `Ext4PathStat.test_program_file`
+also passed both interpreters. The bounded runner then reported
+signal 15 for its direct child before confirming the first
+compiled build. The cause and both compiled answers remain
+unknown. The subsequent grouped open regression did not run
+in this batch. The earlier [open results](#opening-a-file-at-the-grouped-root)
+cover TK-DEC-698.
+
 ## Mapping root data
 
 [TK-EXT4-BLOCK-001](design/root-block.md#tk-ext4-block-001) starts from

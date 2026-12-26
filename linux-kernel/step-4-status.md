@@ -304,8 +304,13 @@ retained by the target, the local index binding comparison now
 passes both interpreter modes and both hosted profiles.
 A [delegated open at the grouped root](step-4-root-block.md#opening-a-file-at-the-grouped-root)
 now retains the request through the inode bitmap and slot reads.
-Grouped metadata requests, child traversal and private program
-admission still require work.
+A [grouped metadata query](step-4-root-block.md#reading-metadata-at-the-grouped-root)
+can return a regular file's attributes or a confirmed miss. A
+separate private grant allows a direct read of the synthetic
+file. Grouped child traversal and admission to the private
+storage owner still require work. The local private read
+regression passed both interpreters. Both compiled results
+remain open after signal 15.
 
 The [root block reader](step-4-root-block.md#mapping-root-data)
 checks inode-resident extents and group zero allocation before

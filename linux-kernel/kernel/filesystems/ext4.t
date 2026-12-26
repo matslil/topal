@@ -5613,15 +5613,22 @@ stat-start is fn (
     None then UnavailableWalk
     Some component then query-root (entry, StatName (component, expected))
 
+permitted-stat-component is fn (
+  (view : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int), request : Optional (Int, List Int, Boolean, Int)),
+  (expected : (Int, List Int, Boolean, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> Optional List Int
+  absent : Optional List Int is None
+  empty : List Int is Empty
+  matching-view? (view, allowed)
+    false then absent
+    true then stat-next (filesystems ext4-directory stat-tail ((empty, request), expected))
+
 stat-granted-root is fn (
   (entry : RootEntry, request : Optional (Int, List Int, Boolean, Int)),
   (expected : (Int, List Int, Boolean, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
 ) -> RootWalk
-  empty : List Int is Empty
-  tail is filesystems ext4-directory stat-tail ((empty, request), expected)
-  matching-view? (root-view entry, allowed)
-    false then UnavailableWalk
-    true then stat-start ((entry, expected), stat-next tail)
+  name is permitted-stat-component ((root-view entry, request), (expected, allowed))
+  stat-start ((entry, expected), name)
 
 pub stat-root is fn (
   entry : RootEntry,
@@ -5631,6 +5638,26 @@ pub stat-root is fn (
   grant
     None then UnavailableWalk
     Some permission then stat-granted-root ((entry, request), permission)
+
+# TK-DEC-699. Bind the same metadata decision to the completed
+# group scan. Keep the query until the member or miss is known.
+stat-granted-group is fn (
+  (scan : GroupScan, request : Optional (Int, List Int, Boolean, Int)),
+  (expected : (Int, List Int, Boolean, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> RootWalk
+  name is permitted-stat-component ((grouped-root-view scan, request), (expected, allowed))
+  name
+    None then UnavailableWalk
+    Some component then grouped-query (scan, StatName (component, expected))
+
+pub grouped-root-stat is fn (
+  scan : GroupScan,
+  (request : Optional (Int, List Int, Boolean, Int),
+   grant : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)))
+) -> RootWalk
+  grant
+    None then UnavailableWalk
+    Some permission then stat-granted-group ((scan, request), permission)
 
 stat-searched is fn (
   (name : List Int, request : (Int, List Int, Boolean, Int)),

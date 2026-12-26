@@ -1055,6 +1055,24 @@ without a delegation, a listing and an external file read.
 rtk scripts/run_bounded.py --memory-limit 512M -- env PYTHONPATH=linux-kernel/tools/device-tree python3 -B -m unittest -f -v test_ext4_path.Ext4DirectoryPath.test_root test_ext4_miss.Ext4Miss.test_binding test_ext4_groups.Ext4Groups.test_component test_ext4_groups.Ext4Groups.test_walk test_ext4_groups.Ext4Groups.test_index_member
 ```
 
+Check [the grouped metadata request](../../step-4-root-block.md#reading-metadata-at-the-grouped-root)
+through the directory hit, bitmap and slot reads. Compare a
+missing name with a clear inode bit and require a separate
+private grant to read the five synthetic bytes.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_groups.py -f -v Ext4Groups.test_grouped_stat Ext4Groups.test_grouped_stat_grant Ext4Groups.test_grouped_stat_miss Ext4Groups.test_grouped_stat_free Ext4Groups.test_grouped_program_file
+```
+
+The [local stat checks](test_ext4_path_stat.py) cover root
+admission and the selected attributes. The private file comparison
+stopped after the two interpreter results. See the [reported gap](../../step-4-root-block.md#reading-metadata-at-the-grouped-root)
+and leave that comparison aside.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- env PYTHONPATH=linux-kernel/tools/device-tree python3 -B -m unittest -f -v test_ext4_path_stat.Ext4PathStat.test_admission test_ext4_path_stat.Ext4PathStat.test_observe
+```
+
 The [allocation and read cases](test_ext4_blocks.py) reuse the
 [synthetic root](#check-a-root-allocation). Check the staged source
 files and the expected replies first. In the 1 KiB example, bits 57

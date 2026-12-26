@@ -833,7 +833,8 @@ A direct interval, [open read](#tk-ext4-open-load-001) and
 selection. Keep their respective receipt and ticket rules. Once
 the map is complete, choose each data bitmap independently from
 the same scanned volume. A completed map alone cannot supply
-data. Private program admission still requires a local origin.
+data. The [private program path](#tk-ext4-stat-path-001) has
+separate request and grant checks.
 
 ## TK-EXT4-DIRECTORY-001
 
@@ -1900,6 +1901,24 @@ are equivalent during traversal. A changed spelling in the grant is
 still a different request. Preserve the visited directories, extent
 exclusions and remaining ticket interval. Do not follow a link or
 turn a missing next component into a listing.
+
+TK-DEC-699 applies TK-DEC-558 to a complete group scan. Use
+the [same root view](#tk-ext4-path-001) as the grouped open and
+the ordinary stat route check. Store the original query with the
+scan. Preserve the mount owner, spelling, follow decision and
+link budget through both the inode bitmap and slot reads. Only
+a completed target or confirmed miss may return that query. The
+root decision and attribute grant remain separate. A missing
+allocation is not a missing name.
+
+The [private file reader](#tk-ext4-program-load-001) can use a
+terminal regular member selected this way only with its own
+matching description and grant. Require final following, stable
+media and the exact retained request. Keep the complete ticket
+history and physical group checks on the file read. This does
+not open an application descriptor or authorize execution.
+The [storage owner](#tk-ext4-program-storage-001) must check
+its entire grant separately.
 
 ## TK-EXT4-STAT-RESULT-001
 
