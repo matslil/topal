@@ -43,6 +43,24 @@ seed-layout is bind (seed-read, (seed, bars))
 seed-source is observe (seed-layout, seed)
 """
 LIMITS = Some(((7, 3, 68, 1), 42, (25165824, 512, 2**32 - 1, 254)))
+SESSION = (7, 3, 25165824, 512, 1024)
+QUEUE = """
+report is transport virtio-pci block-queue-source
+check is board q35-root root-queue
+plan is transport virtio-config plan-pci-queue
+budget is transport virtio-config queue-budget
+enable is transport virtio-config queue-enabled
+start is transport virtio-config queue-ready
+active is transport virtio-config active-session
+path is report (layout, (owner, 1, 0, 1023, 256, 0))
+selected is check (controller, path)
+resources is (512, 1025)
+queue is plan ((limits, selected), resources)
+key is (7, 3, 42, 0, 256, 1)
+enabled is enable (queue, (key, 11))
+ready is start (enabled, (key, 15))
+session is active ready
+"""
 
 
 class VirtioPCIRoot(PublishedComparison):
@@ -110,6 +128,47 @@ exact is confirm (setup (select (observe (full-layout, owner)), offer), receipt)
             ("stable changed", None), ("retry changed", True), ("retry limits", False),
         ], """
 retry is transport virtio-config config-changed?
+changed is inspect (accepted, (7, 3, 11, 42, 43, words))
+""")
+
+    def test_queue(self):
+        root = json.loads(MANIFEST.read_bytes())["devices"]["root_disk"]
+        self.assertEqual((root["queues"], root["queue_size"]), (1, 256))
+        self.compare_root([
+            ("path", Some(((7, 3, 0, 0, 3, 0, 4096), (1, 0, 256, 0)))),
+            ("selected", Some((7, 3, 0, 256, 0))),
+            ("budget queue", Some((256, 254, 512, 1024))),
+            ("active enabled", None),
+            ("session", Some(SESSION)),
+            ("active (start (enabled, (key, 11)))", None),
+            ("active (start (enabled, ((7, 3, 43, 0, 256, 1), 15)))", None),
+            ("active (start (enable (queue, (key, 15)), (key, 15)))", None),
+        ], QUEUE)
+
+    def test_queue_source(self):
+        self.compare_root([
+            ("check (controller, report (seed-layout, (seed, 1, 0, 0, 256, 0)))", None),
+            ("check (select seed-source, path)", None),
+            ("check (controller, report (short-layout, (owner, 1, 0, 0, 256, 0)))", None),
+            ("check (Some (7, 4, 4096), path)", None),
+            ("check (Some (8, 3, 4096), path)", None),
+            ("report (layout, (stale, 1, 0, 0, 256, 0))", None),
+            ("report (layout, (owner, 1, 0, 1024, 256, 0))", None),
+            ("report (layout, (owner, 1, 1, 0, 256, 0))", None),
+        ], SEED + variant("short", {108: 24}) + QUEUE)
+
+    def test_queue_limits(self):
+        self.compare_root([
+            *((f"check (controller, report (layout, (owner, {facts})))", None)
+              for facts in ("0, 0, 0, 256, 0", "2, 0, 0, 256, 0", "1, 0, 0, 128, 0",
+                            "1, 0, 0, 512, 0", "1, 0, 0, 256, 1")),
+            ("budget (plan ((limits, missing), resources))", None),
+            ("budget (plan ((limits, Some (7, 4, 0, 256, 0)), resources))", None),
+            ("budget (plan ((changed, selected), resources))", None),
+            ("budget (plan ((limits, selected), (512, 512)))", None),
+            ("budget (plan ((limits, selected), (512, 513)))", Some((256, 254, 512, 512))),
+        ], QUEUE + """
+missing is check (controller, report (layout, (owner, 1, 0, 1024, 256, 0)))
 changed is inspect (accepted, (7, 3, 11, 42, 43, words))
 """)
 

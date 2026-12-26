@@ -213,7 +213,10 @@ bind the register ranges to the supported BAR capacities and verify
 the whole notification field.
 The [Q35 selection](step-4-root-block.md#selecting-the-root-controller)
 excludes the seed and carries the configuration length into negotiation
-and sampling. These observations are synthetic. Live PCI access remains open.
+and sampling. The [queue check](step-4-root-block.md#checking-the-root-queue)
+requires the same controller, a usable notification field and the
+manifest's single 256-entry queue before planning transfers.
+These observations are synthetic. Live PCI access remains open.
 
 The [root partition reader](step-4-root-block.md) selects the Q35
 root device separately from the seed, checks partition bounds, splits

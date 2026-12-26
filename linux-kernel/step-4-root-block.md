@@ -71,6 +71,27 @@ The initial fixture had inconsistent module dependencies across
 entry points. The caller now also checks that a missing serial
 prevents disk selection and any read message. No device was queried.
 
+## Checking the root queue
+
+[TK-DEC-742](design/root-block.md#tk-virtio-pci-001) ties the
+[Q35 queue](kernel/arch/x86_64/board/q35-root.t) to the selected
+controller and its configuration extent. A notification at offset
+1023 fits the fixture. Offset 1024 prevents a queue plan. A second
+queue, wrong size, enabled queue, changed length or seed observation
+also fails selection. A stale lifetime or changing configuration
+generation prevents planning.
+
+With 256 entries, a 512-byte mapping limit and 1025 writable bytes,
+the session permits a 1024-byte transfer after both readbacks.
+With 513 bytes it permits one sector. With only 512 bytes there is
+no room for the status byte alongside a sector.
+
+The compiler declined equality between optional tuples. The board
+now handles absence explicitly and compares the three fields.
+All three [queue cases](tools/device-tree/test_virtio_pci_root.py)
+passed both interpreters and hosted x86-64 at `-O0` and `-O2`
+under 512 MiB. No queue was enabled on hardware.
+
 ## Reserving tickets on one device
 
 [TK-DEC-631](design/root-block.md#tk-block-tickets-001) keeps an

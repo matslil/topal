@@ -322,6 +322,20 @@ pub plan-queue is fn (
     StableLimits data then inspect-queue (data, observation)
     otherwise NoQueue
 
+# TK-DEC-742. Only a selected PCI queue can reach the planner.
+pci-queue is fn (
+  (limits : BlockLimits, mapping : Int, space : Int),
+  (device : Int, lifetime : Int, index : Int, entries : Int, enabled : Int)
+) -> BlockQueue
+  plan-queue (limits, (device, lifetime, index, entries, enabled, mapping, space))
+
+pub plan-pci-queue is fn (
+  (limits : BlockLimits, source : Optional (Int, Int, Int, Int, Int)), (mapping : Int, space : Int)
+) -> BlockQueue
+  source
+    None then NoQueue
+    Some fields then pci-queue ((limits, mapping, space), fields)
+
 budget-fields is fn (
   (device : Int, lifetime : Int, capacity : Int, unit : Int, maximum : Int),
   (revision : Int, entries : Int, segment : Int, slots : Int, space : Int)

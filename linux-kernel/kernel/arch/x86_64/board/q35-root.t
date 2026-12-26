@@ -37,6 +37,43 @@ pub root-controller is fn (
     None then absent
     Some fields then at-root fields
 
+# TK-DEC-742. Check the observed function again before applying the
+# manifest's single disabled queue geometry.
+current-root? is fn (
+  source : (Int, Int, Int, Int, Int, Int, Int), selected : (Int, Int, Int)
+) -> Boolean
+  at-root source
+    None then false
+    Some fields then fields = selected
+
+check-root-queue is fn (
+  (device : Int, generation : Int, length : Int),
+  (source : (Int, Int, Int, Int, Int, Int, Int), facts : (Int, Int, Int, Int))
+) -> Optional (Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  current is current-root? (source, (device, generation, length))
+  current and (facts = (1, 0, 256, 0))
+    false then absent
+    true then Some (device, generation, 0, 256, 0)
+
+selected-queue is fn (
+  selected : (Int, Int, Int),
+  candidate : Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> Optional (Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  candidate
+    None then absent
+    Some observation then check-root-queue (selected, observation)
+
+pub root-queue is fn (
+  controller : Optional (Int, Int, Int),
+  candidate : Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> Optional (Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  controller
+    None then absent
+    Some selected then selected-queue (selected, candidate)
+
 root-device? is fn (
   (device : Int, generation : Int, bus : Int, slot : Int, function : Int, serial : List Int),
   session : (Int, Int, Int, Int, Int)

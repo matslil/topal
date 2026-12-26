@@ -441,6 +441,16 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   VirtioPCIRoot.test_source VirtioPCIRoot.test_offer VirtioPCIRoot.test_length VirtioPCIRoot.test_sample
 ```
 
+Check the [root queue](../../step-4-root-block.md#checking-the-root-queue)
+against that controller. Vary the queue count, size, offset, lifetime
+and configuration length. Require space for a sector and the status
+byte, then check enable and ready separately.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_virtio_pci_root.py -f -v \
+  VirtioPCIRoot.test_queue VirtioPCIRoot.test_queue_source VirtioPCIRoot.test_queue_limits
+```
+
 ## Check virtio configuration and readiness
 
 Review the [configuration module](../../kernel/transport/virtio-config.t),

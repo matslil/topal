@@ -162,6 +162,17 @@ and still lack a negotiated optional field. Withhold the entire
 sample in that case. No device name or disk capacity follows from
 PCI selection alone.
 
+TK-DEC-742 checks queue discovery against the same PCI layout
+before sizing the transfer. Require a usable notification field
+on the reported queue. Keep the controller and configuration extent
+with the queue count, selected index, maximum size and enable state.
+The [Q35 profile](../labs/qemu/x86_64/manifest.json) expects one
+queue, index zero, 256 entries and an initially disabled queue.
+Recheck the board address, device, lifetime and length against the
+original selection. Plan only against stable limits on that device
+and lifetime. Keep the existing separate enable and ready readbacks.
+The provider must keep the layout stable throughout that lifetime.
+
 ## TK-VIRTIO-CONFIG-001
 
 TK-DEC-522 selects the read protocol from a modern PCI block
