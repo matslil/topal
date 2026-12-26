@@ -1442,6 +1442,38 @@ passed the buffer, descriptor, boundary and reader cases under
 Rust development optimization level two. These checks cover
 selection and sizing. They require no live buffer allocation.
 
+## Checking the buffer receipt
+
+[TK-DEC-771](design/root-block.md#tk-virtio-port-001) checks each
+receipt before selecting stores. Each result names a buffer, byte
+offset, width and integer value. With labels 34 and 35 the
+[17-sector comparison](tools/device-tree/test_virtio_port.py)
+expects the following operations on fresh zeroed buffers.
+
+| Buffer | Offset | Width | Value |
+| ---: | ---: | ---: | ---: |
+| 34 | 0 | 4 | 0 |
+| 34 | 4 | 4 | 0 |
+| 34 | 8 | 8 | 2048 |
+| 35 | 8704 | 1 | 255 |
+
+The identity request uses type eight, sector zero and status
+offset 20. A single sector at 4294967313 keeps its high word.
+Neither request can reuse the other's receipt. Changes to the
+domain, ticket, sector, capacity or segment budget, a missing
+installation, duplicate or invalid labels and a closed or posted
+order all withhold stores. The second transfer of a split read
+requires its own receipt even with the same ticket.
+
+The first parameter pattern nested a tuple too deeply. Splitting
+the controls and unpacking the receipt at the function boundary
+resolved the parser and interpreter diagnostics. The fixture
+also needed distinct names for the geometry and report.
+All five buffer, boundary and reader selections passed with
+both interpreters and hosted x86-64 at `-O0` and `-O2` under
+512 MiB. Lint passed. This checks proposals over invented labels.
+Live ownership and provider execution remain open.
+
 ## Encoding direct block descriptors
 
 [TK-DEC-763](design/root-block.md#tk-virtio-port-001) derives

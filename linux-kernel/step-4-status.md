@@ -282,6 +282,8 @@ checks integer fields and full reference spans against declared DMA
 buffer sizes and alignment while retaining the sealed entropy profile.
 The [block requests](step-4-root-block.md#sizing-the-header-and-reply)
 reserve space for the final status byte on every transfer.
+The [provider receipt check](step-4-root-block.md#checking-the-buffer-receipt)
+withholds header and status stores on stale requests or conflicting labels.
 Live queue ownership and device I/O remain open.
 The [Q35 identity request](step-4-root-block.md#assigning-the-q35-identity-and-table-reads)
 now spends the first ticket of a checked device reservation and keeps

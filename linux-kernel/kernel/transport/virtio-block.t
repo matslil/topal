@@ -600,6 +600,124 @@ pub port-buffers is fn (port : BlockPort, domain : Int) -> BufferRequest
     Inactive then NoBuffers
     Current order then order-buffers (proposal order, (domain, command-frame (retained order)))
 
+# TK-DEC-771. Keep the installation and the provider's original
+# request together. Labels describe observations, never addresses.
+pub BufferSupply is Union
+  NoSupply
+  Supplied : ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), BufferRequest, Int, Int)
+
+fresh-label? is fn (label : Int, (table : Int, available : Int, used : Int)) -> Boolean
+  (label > 0) and (not ((label = table) or ((label = available) or (label = used))))
+
+distinct-storage? is fn (
+  (domain : Int, table : Int, available : Int, used : Int), (message : Int, reply : Int)
+) -> Boolean
+  controls is (table, available, used)
+  distinct is not ((table = available) or ((table = used) or (available = used)))
+  live is ((domain > 0) and (table > 0)) and ((available > 0) and (used > 0))
+  fresh is (fresh-label? (message, controls)) and (fresh-label? (reply, controls))
+  (distinct and live) and (fresh and (not (message = reply)))
+
+reported-supply is fn (
+  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), controls : (Int, Int, Int, Int)),
+  (request : BufferRequest, message : Int, reply : Int)
+) -> BufferSupply
+  Supplied (session, budget, controls, request, message, reply)
+
+pub buffer-supply is fn (
+  installation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)),
+  (request : BufferRequest, message : Int, reply : Int)
+) -> BufferSupply
+  installation
+    None then NoSupply
+    Some fields then reported-supply (fields, (request, message, reply))
+
+Construction is Union
+  NoConstruction
+  Construct : (Order, Int, Int, Int, Int)
+
+same-buffers? is fn (
+  expected : ((Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int), (Int, Int), (Int, Int)),
+  observed : BufferRequest
+) -> Boolean
+  observed
+    NoBuffers then false
+    RequestBuffers actual then actual = expected
+
+matching-buffers? is fn (expected : BufferRequest, observed : BufferRequest) -> Boolean
+  expected
+    NoBuffers then false
+    RequestBuffers fields then same-buffers? (fields, observed)
+
+cursor-layout is fn (
+  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), completed : Int)
+) -> ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int))
+  (session, budget)
+
+reserved-layout is fn ((cursor : Cursor, command : BlockCommand)) -> ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int))
+  cursor
+    Position data then cursor-layout data
+
+order-layout is fn (order : Order) -> ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int))
+  order
+    Reserved fields then reserved-layout fields
+
+construction is fn (
+  order : Order,
+  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), controls : (Int, Int, Int, Int),
+    request : BufferRequest, message : Int, reply : Int)
+) -> Construction
+  distinct is distinct-storage? (controls, (message, reply))
+  distinct and ((order-layout order) = (session, budget))
+    false then NoConstruction
+    true then check-receipt ((order, request, message, reply), controls)
+
+check-receipt is fn (
+  (order : Order, request : BufferRequest, message : Int, reply : Int),
+  (domain : Int, table : Int, available : Int, used : Int)
+) -> Construction
+  wanted is order-buffers (proposal order, (domain, command-frame (retained order)))
+  matching-buffers? (wanted, request)
+    false then NoConstruction
+    true then Construct (order, table, available, message, reply)
+
+supplied-order is fn (order : Order, supply : BufferSupply) -> Construction
+  supply
+    NoSupply then NoConstruction
+    Supplied data then construction (order, data)
+
+construction-at is fn (port : BlockPort, supply : BufferSupply) -> Construction
+  order-at (port, Prepared)
+    Inactive then NoConstruction
+    Current order then supplied-order (order, supply)
+
+# Each store is (buffer, offset, width, value). The fresh reply is
+# already zeroed. Initialize the final status to a non-success value.
+initial-stores is fn (
+  (message : Int, reply : Int), (kind : Int, sector : Int, size : Int)
+) -> List (Int, Int, Int, Int)
+  empty : List (Int, Int, Int, Int) is Empty
+  words is empty append (message, 0, 4, kind) append (message, 4, 4, 0)
+  words append (message, 8, 8, sector) append (reply, size, 1, 255)
+
+read-stores is fn (
+  labels : (Int, Int), (device : Int, generation : Int, ticket : Int, sector : Int, count : Int)
+) -> List (Int, Int, Int, Int)
+  initial-stores (labels, (0, sector, count * 512))
+
+command-stores is fn ((order : Order, table : Int, available : Int, message : Int, reply : Int)) -> List (Int, Int, Int, Int)
+  empty : List (Int, Int, Int, Int) is Empty
+  retained order
+    NoCommand then empty
+    GetIdentity owner then initial-stores ((message, reply), (8, 0, 20))
+    ReadSectors details then read-stores ((message, reply), sector-key details)
+
+pub port-stores is fn (port : BlockPort, supply : BufferSupply) -> List (Int, Int, Int, Int)
+  empty : List (Int, Int, Int, Int) is Empty
+  construction-at (port, supply)
+    NoConstruction then empty
+    Construct data then command-stores data
+
 # TK-DEC-763. Bind the reference at the table offset through the
 # buffer provider. Only the eight bytes at offset + 8 are ordinary data.
 pub DirectDescriptor is Union
@@ -1222,6 +1340,9 @@ pub reader-plan is fn (reader : BlockReader) -> Publication
 
 pub reader-buffers is fn (reader : BlockReader, domain : Int) -> BufferRequest
   port-buffers (active-port reader, domain)
+
+pub reader-stores is fn (reader : BlockReader, supply : BufferSupply) -> List (Int, Int, Int, Int)
+  port-stores (active-port reader, supply)
 
 pub reader-descriptor is fn (
   reader : BlockReader, selection : ((Int, Int, Int, Int), Int)

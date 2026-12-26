@@ -96,6 +96,19 @@ serial-entry is Some (4, {octets(pack("<II", 0, 21))})
 read-entry is Some (4, {octets(pack("<II", 0, 8705))})
 """
 
+SUPPLY = """
+needs is transport virtio-block port-buffers
+supply is transport virtio-block buffer-supply
+stores is transport virtio-block port-stores
+session is (7, 3, 25165824, 512, 65536)
+geometry is (0, 256, 4096, 254, 65537)
+controls is (9, 31, 32, 33)
+installed is Some (session, geometry, controls)
+report is (needs (first, 9), 34, 35)
+live is supply (installed, report)
+inquiry-buffers is supply (installed, (needs (inquiry, 9), 34, 35))
+"""
+
 
 def descriptor(role, slot, offset, length, flags, following):
     fields = pack("<IHH", length, flags, following)
@@ -111,6 +124,12 @@ def buffers(ordinal, ticket, sector, count, domain=9):
     key = (7, 3, ticket, sector, count)
     payload = 512 * count if count else 20
     return "RequestBuffers " + display((token, domain, key, (16, 8), (payload + 1, 1)))
+
+
+def stores(sector, count, message=34, reply=35):
+    kind, length = (0, count * 512) if count else (8, 20)
+    return display([(message, 0, 4, kind), (message, 4, 4, 0),
+                    (message, 8, 8, sector), (reply, length, 1, 255)])
 
 
 class VirtioPort(PublishedComparison):
@@ -210,6 +229,56 @@ class VirtioPort(PublishedComparison):
             ("phase first", "Prepared"),
         ], POST + CLOSE + "needs is transport virtio-block port-buffers\n")
 
+    def test_buffer_stores(self):
+        self.compare_port([
+            ("stores (first, live)", stores(2048, 17)),
+            ("stores (inquiry, inquiry-buffers)", stores(0, 0)),
+            ("stores (inquiry, live)", "Empty"),
+            ("stores (first, inquiry-buffers)", "Empty"),
+            ("stores (posted, live)", "Empty"),
+            ("stores (close first, live)", "Empty"),
+            ("stores (port, live)", "Empty"),
+            ("stores (first, supply (installed, (needs (port, 9), 34, 35)))", "Empty"),
+            ("phase first", "Prepared"),
+        ], POST + CLOSE + SUPPLY)
+
+    def test_buffer_supply(self):
+        cases = []
+        for header, reply in [(0, 35), (34, -1), (35, 35), (31, 35), (32, 35), (33, 35),
+                              (34, 31), (34, 32), (34, 33)]:
+            labels = f"(needs (first, 9), {header}, {reply})"
+            cases.append((f"stores (first, supply (installed, {labels}))", "Empty"))
+        for controls in [(8, 31, 32, 33), (9, 0, 32, 33), (9, 31, 31, 33),
+                         (9, 31, 32, 31), (9, 31, 32, 32)]:
+            installed = f"Some (session, geometry, {display(controls)})"
+            cases.append((f"stores (first, supply ({installed}, report))", "Empty"))
+        self.compare_port(cases + [
+            ("stores (first, supply (absent, report))", "Empty"),
+            ("stores (first, supply (changed, report))", "Empty"),
+            ("stores (first, supply (smaller, report))", "Empty"),
+            ("stores (first, supply (installed, (needs (other, 9), 34, 35)))", "Empty"),
+            ("stores (first, supply (installed, (needs (shifted, 9), 34, 35)))", "Empty"),
+            ("stores (first, supply (installed, (needs (first, 9), 9, 36)))", stores(2048, 17, 9, 36)),
+        ], SUPPLY + """
+absent : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+changed is Some ((7, 3, 25165825, 512, 65536), geometry, controls)
+smaller is Some (session, (0, 256, 4096, 253, 65537), controls)
+other is send (port, Some (7, 3, 12, 1048576, 8704))
+shifted is send (port, Some (7, 3, 11, 1049088, 8704))
+""")
+
+    def test_buffer_sector(self):
+        sector = 2**32 + 17
+        self.compare_port([
+            ("stores (high, supplied)", stores(sector, 1)),
+            ("frame high", display(Some(((7, 3, 11, sector, 1), pack("<IIQ", 0, 0, sector), 513)))),
+        ], SUPPLY + f"""
+large is (7, 3, {sector + 1}, 512, 65536)
+opened is open (Some (large, geometry), (0, 0))
+high is send (opened, Some (7, 3, 11, {sector * 512}, 512))
+supplied is supply (Some (large, geometry, controls), (needs (high, 9), 34, 35))
+""")
+
     def test_descriptors(self):
         header = descriptor("Header", 0, 0, 16, 1, 1)
         self.compare_port([
@@ -256,6 +325,10 @@ deep is send (open (deep-layout, (0, 0)), Some (7, 3, 12, 0, {last}))
             ("needs (reading, 9)", buffers(1, 11, 2048, 1)),
             ("needs (halfway, 9)", buffers(2, 11, 2049, 1)),
             ("needs (finished, 9)", "NoBuffers"),
+            ("stores (reading, original)", stores(2048, 1)),
+            ("stores (halfway, original)", "Empty"),
+            ("stores (halfway, replacement)", stores(2049, 1, 36, 37)),
+            ("stores (finished, replacement)", "Empty"),
             ("writes (reading, tag)", display(Some((3, available(0))))),
             ("writes (halfway, tag)", "None"),
             ("writes (halfway, later)", display(Some((3, available(1))))),
@@ -272,6 +345,8 @@ deep is send (open (deep-layout, (0, 0)), Some (7, 3, 12, 0, {last}))
         ], POST + SECTORS + """
 part is transport virtio-block reader-descriptor
 needs is transport virtio-block reader-buffers
+stores is transport virtio-block reader-stores
+supply is transport virtio-block buffer-supply
 writes is transport virtio-block reader-publication
 begin is transport virtio-block selected-reader
 transfer is transport virtio-block reader-transfer
@@ -284,6 +359,9 @@ shape is (0, 4096, 512)
 later is (7, 3, 0, 2)
 halfway is transfer (reading, ((tag, slot, shape), (tag, 1, Some (0, 0, 513)), (tag, left append 0)))
 finished is transfer (halfway, ((later, (1, 2, 0), shape), (later, 2, Some (1, 0, 513)), (later, right append 0)))
+installed is Some ((7, 3, 25165824, 512, 512), (0, 256, 4096, 254, 513), (9, 31, 32, 33))
+original is supply (installed, (needs (reading, 9), 34, 35))
+replacement is supply (installed, (needs (halfway, 9), 36, 37))
 """)
 
     def test_ring_update(self):

@@ -372,6 +372,21 @@ suffices for that buffer. Use the same rule for each transfer of
 a logical read. The queue owner must supply the actual domain and
 keep both labels separate from all live storage.
 
+TK-DEC-771 pairs a provider's original request and two positive
+buffer labels with the current installation. Before returning any
+stores, compare the session and queue bounds with the prepared
+order. Recompute the request in the installed domain. Compare
+the whole receipt, including the ticket, sector and ordinal.
+The three control labels and two message labels must all differ.
+The domain and buffer labels occupy separate namespaces.
+
+Propose the header type, reserved word and sector as little-endian
+integer stores of widths four, four and eight. Set the status byte
+to 255 before publication. Require a freshly cleared identity field
+even when the previous command also requested identity. The owner
+must use the actual current installation, serialize access and
+prove disjoint CPU-owned memory for every operation.
+
 TK-DEC-764 returns the descriptor count and two [available ring fields](../knowledge/common/driver-frameworks.md#lk-driver-block-007--split-ring-fields)
 only for the prepared token. Use consecutive descriptors starting
 at zero. Write the head to the slot for the current ordinal before
